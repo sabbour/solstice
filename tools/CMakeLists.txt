@@ -1,1 +1,1 @@
-# Tool targets will live here.
+add_subdirectory(vst3-probe)
