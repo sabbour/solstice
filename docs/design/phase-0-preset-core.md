@@ -141,16 +141,7 @@ The probe CLI uses these flags:
 - Use `--load-preset <file>`.
 - Use `--render <out.wav>`.
 
-Use Binary Ninja on the ROLI binaries to discover the state contract.
-Prove the contract through the public VST3 API:
-
-- Read the state again.
-- Render audio.
-- Record the observed state contract, macro parameter IDs, and level parameter ID.
-- Add the records to a new "VST3 state contract" section in `docs/specs/PRESET_FORMAT.md`.
-
-The repository contains only the observed state layout and behavior in original words.
-The repository never contains ROLI code, decompiled code, or proprietary data.
+The proof of the state contract is black-box: state readback and rendered audio through the public VST3 API. The repository records only the observed state layout and behavior in our own words. It never contains ROLI code or proprietary data.
 
 `PresetStateAdapter::build(presetBytes) -> PluginStateBlob` follows the observed contract.
 The adapter receives bytes from a parsed `PresetDocument` after Slice B lands.
