@@ -34,9 +34,23 @@ npm run version:plan
 
 ## Build
 
-Install CMake 3.22+ and Visual Studio 2022 Build Tools with the C++ workload. The project uses MSVC x64, C++17, JUCE 8, and CTest.
+Install Visual Studio 2022 Build Tools with the C++ workload. The project uses MSVC x64, C++17, JUCE 8, and CTest.
 
-Commands will be finalized when `CMakeLists.txt` and `CMakePresets.json` land in Phase 0. Do not commit `build/`, CMake cache, Visual Studio files, local binaries, or ROLI payloads.
+Run these commands from the repository root:
+
+```powershell
+./tools/dev.ps1 configure -Preset x64-debug
+./tools/dev.ps1 build -Preset x64-debug
+./tools/dev.ps1 test -Preset x64-debug
+```
+
+Run `./tools/dev.ps1 all -Preset x64-debug` to perform all three steps. Use `x64-release` for a release build.
+
+CTest skips tests labeled `realhost` unless `SOLSTICE_REAL_HOST=1`. A real-host test executable must return 77 to report this skip.
+
+Add one test executable with `solstice_add_test(<module> SOURCES <files> [LABELS <labels>])` in `tests/<module>/CMakeLists.txt`.
+
+Do not commit `build/`, CMake cache, Visual Studio files, local binaries, or ROLI payloads.
 
 ## Change boundaries
 

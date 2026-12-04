@@ -61,12 +61,24 @@ For Equator2 engine ID 2, the patch clears the preset allowlist gate so all Equa
 
 Run `npm run changeset` for each user-visible change. Run `npm run version:plan` to inspect the pending release and `npm run version:apply` to apply versions and release notes. Solstice is a private native application, so Changesets does not publish an npm package.
 
-## Build prerequisites (Solstice desktop app)
+## Build
 
 - Windows 10/11
-- CMake 3.22+
 - Visual Studio 2022 Build Tools (Desktop development with C++ / MSVC v143)
-- JUCE 8 (fetched automatically by CMake; GPL-compatible source release)
+
+The build uses Visual Studio's CMake and Ninja tools. CMake fetches JUCE 8.0.10 and doctest 2.4.11.
+
+Run these commands from the repository root:
+
+```powershell
+./tools/dev.ps1 configure -Preset x64-debug
+./tools/dev.ps1 build -Preset x64-debug
+./tools/dev.ps1 test -Preset x64-debug
+```
+
+Use `./tools/dev.ps1 all -Preset x64-debug` to run all three steps. Replace `x64-debug` with `x64-release` for a release build.
+
+CTest skips tests labeled `realhost` unless `SOLSTICE_REAL_HOST=1`. A real-host test executable must return 77 to report this skip.
 
 ## Direct presets
 

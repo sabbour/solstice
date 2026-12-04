@@ -1,0 +1,58 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory, Position = 0)]
+    [ValidateSet('configure', 'build', 'test', 'all')]
+    [string] $Command,
+
+    [ValidateSet('x64-debug', 'x64-release')]
+    [string] $Preset = 'x64-debug'
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+if (-not (Test-Path $vswhere)) {
+    throw 'vswhere.exe was not found. Install Visual Studio 2022 Build Tools.'
+}
+
+$vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (-not $vs) {
+    throw 'Visual Studio 2022 Build Tools with the MSVC x64 C++ toolset was not found.'
+}
+
+$vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
+    $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvarsarm64_amd64.bat'
+}
+if (-not (Test-Path $vcvars)) {
+    throw "Visual Studio environment script was not found: $vcvars"
+}
+
+$cmakeRoot = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake'
+$cmake = Join-Path $cmakeRoot 'CMake\bin\cmake.exe'
+$ctest = Join-Path $cmakeRoot 'CMake\bin\ctest.exe'
+$cmakeBin = Join-Path $cmakeRoot 'CMake\bin'
+$ninja = Join-Path $cmakeRoot 'Ninja'
+$vsInstaller = Split-Path -Parent $vswhere
+
+function Invoke-SolsticeCommand([string] $Action) {
+    $tool = if ($Action -eq 'test') { $ctest } else { $cmake }
+    $verb = switch ($Action) {
+        'configure' { '--preset' }
+        'build' { '--build --preset' }
+        'test' { '--preset' }
+    }
+    $shellCommand = "set `"PATH=$vsInstaller;$cmakeBin;$ninja;%PATH%`" && call `"$vcvars`" >nul && `"$tool`" $verb `"$Preset`""
+    Push-Location $root
+    try {
+        & $env:ComSpec /d /c $shellCommand
+        if ($LASTEXITCODE -ne 0) {
+            throw "$Action failed with exit code $LASTEXITCODE."
+        }
+    } finally {
+        Pop-Location
+    }
+}
+
+$actions = if ($Command -eq 'all') { @('configure', 'build', 'test') } else { @($Command) }
+$actions | ForEach-Object { Invoke-SolsticeCommand $_ }
