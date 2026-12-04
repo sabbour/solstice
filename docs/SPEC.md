@@ -23,7 +23,7 @@ Solstice is a GPL-licensed JUCE 8 Windows desktop application for editing Equato
 - **Canonical Baseline:** New presets use an independently compiled Equator2 2.0.11 baseline derived from the hashed, user-created `init MPE` clean-room fixture (458 `<PARAM>` entries). The fixture is build-time evidence, not a runtime dependency.
 - **Preservation:** The reader and writer preserve all unknown XML-like tags (including `<MacroDescription:0 .../>` and `<WAVETABlE>`) and mutate only supported parameters, modulation connections, and metadata (`uuid`, `tags`, `description`).
 - **UUIDs:** New and Save As generate one unique 32-character lowercase hexadecimal UUID. Normal Save preserves the existing UUID.
-- **V1 Source Scope:** Built-in Wavetable and Noise sources (`Source 1`–`6`) plus Filter 1–2, Routing, FX 1–2, Macros, Envelopes, LFOs, Keytracking, and Global settings. Sampler, Granular, and external audio assets are out of scope for V1.
+- **V1 Source Scope:** Built-in Wavetable and Noise sources (`Source 1`–`6`) plus Filter 1–2, Routing, FX 1–2, Macros, Envelopes, LFOs, Keytracking, and Global settings. Sampler, Granular, and external audio assets are out of scope for V1. The schema labels every 2.0.11 field as `editable`, `read-only`, or `out-of-scope`; the UI generator ignores out-of-scope controls and shows read-only fields only in advanced views.
 
 ## 5. VST3 Auditioning
 
@@ -67,20 +67,23 @@ Solstice is a GPL-licensed JUCE 8 Windows desktop application for editing Equato
 
 ## 9. Implementation Phase Specification
 
-### Phase 0: Format Research
+### Phase 0: Exact-Format and Host Feasibility
 
 - Parse `init MPE.equatorpreset` without XML normalization.
 - Record every V1 parameter, value type, default, range or enum, display transform, and dependency.
 - Define the owned preset fields and the byte-preserving edit boundary.
-- Record two deterministic fixture presets for the later VST3 host probe.
+- Add editable/read-only/out-of-scope classification, type, range or enum, display transform, dependencies, writer, and host evidence to every field.
+- Build a production-shared VST3 probe. Prove the exact preset-to-state adapter, same-instance reload, macro IDs, state readback, and deterministic fixed-MIDI output before Phase 1.
+- Record two deterministic preset fixtures and Soundpack fixtures. Add `docs/SOUNDPACK_FORMAT.md` with manifest grammar, cover-art, MPE/Standard, and host-discovery behavior.
+- Generate the canonical 2.0.11 baseline from documented constants and schema data. Do not embed fixture bytes in runtime output.
 
 ### Phase 1: First-Launch Onboarding
 
 - Check EXE and VST3 original/patched hashes without changing either file.
 - Show each missing, original, patched, unsupported, or busy state beside the actual target path.
 - Preflight both target hashes and backup paths before modifying either binary.
-- Run `Patch-RoliStudioPlayer.ps1` only after the user selects **Patch EXE + VST3 (Admin)**.
-- Treat EXE and VST3 as one patch transaction. Restore both from verified original backups if either patch fails.
+- The Solstice `setup` module performs the patch directly in C++ after the user selects **Patch EXE + VST3 (Admin)**. `Patch-RoliStudioPlayer.ps1` remains a manual fallback and reference implementation but is not launched by the app. The C++ implementation maps PE RVAs, checks bytes and hashes, creates backups, writes both files atomically, journals the pair, restores both originals on failure, and recovers interrupted work after restart.
+- Treat EXE and VST3 as one C++ patch transaction. Restore both from verified original backups if either patch fails.
 - Recheck both binary hashes and backups before enabling **Continue to Synth Editor**.
 - Create or validate `%PUBLIC%\Documents\ROLI\Soundpacks` and the resolved user Equator2 preset folder.
 - Never show the synth editor while a required target is unsupported or unpatched.
@@ -127,3 +130,16 @@ Solstice is a GPL-licensed JUCE 8 Windows desktop application for editing Equato
 - If a pack exists, require replacement approval and create a timestamped backup.
 - Move staged content atomically, remove the stage after success, and restore the backup after failure.
 - Keep Studio Player patch badges read-only on this screen because patching belongs to onboarding.
+
+## 10. Architecture decisions
+
+Current decisions are recorded in [`docs/adr/README.md`](adr/README.md):
+
+- ADR 001: native C++ patch helper; PowerShell stays as a manual fallback.
+- ADR 002: exact Equator2 2.0.11 preset format, lossless import, canonical generation.
+- ADR 003: host patched ROLI Studio Player VST3 for audio.
+- ADR 004: native JUCE controls; SVG is for icons and static art only.
+- ADR 005: persistent multi-Soundpack workspace with per-pack install state.
+- ADR 006: Changesets is the application version source.
+
+Add or supersede an ADR when one of these decisions changes. Do not duplicate the ADR text in feature issues; link the record.

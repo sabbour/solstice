@@ -62,6 +62,16 @@ The lexer works by byte offsets. It recognizes:
 
 The lexer must stop at an error span instead of reserializing the file through a DOM. Unknown input remains readable only when it is still structurally safe to preserve.
 
+### Field State
+
+Every observed parameter has one state:
+
+- `editable`: the native type, range or enum, display transform, dependencies, writer, and host evidence are complete.
+- `read-only`: Solstice displays and preserves the value. V1 does not expose an editor control for this field.
+- `out-of-scope`: the field belongs to Sampler, Granular, or another deferred subsystem and remains byte-preserved.
+
+The `CONTROL_MATRIX.md` inventory includes observed fields for completeness, but UI generation uses only `editable` fields. Advanced views show `read-only` values without editing them. Out-of-scope fields do not generate controls.
+
 ### Versioned Document Schema
 
 `preset-schema/2.0.11.document.json` defines the full document contract before control fields are implemented. It records:

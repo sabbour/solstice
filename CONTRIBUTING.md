@@ -34,6 +34,8 @@ Commands will be finalized when `CMakeLists.txt` and `CMakePresets.json` land in
 
 Commit complete, verified slices often. Keep each commit focused on one phase, design decision, or bug fix. Do not combine unrelated work in one commit. Never commit build output, local binaries, ROLI assets, samples, or secrets.
 
+Keep plans and reviews direct. Use the smallest process that proves real behavior, prevents data loss, or removes a concrete build/runtime risk. Do not add approval steps, process gates, or abstractions without an immediate owner and use case.
+
 ## Required checks
 
 Run the smallest check that covers the change. Add focused tests for logic, state transitions, path handling, parser boundaries, and recovery. A UI change updates the component gallery snapshot and the relevant surface mock when the composition changes.

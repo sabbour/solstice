@@ -13,6 +13,8 @@ Read `docs/ARCHITECTURE.md`, `docs/SPEC.md`, `docs/PRESET_FORMAT.md`, and `CONTR
 - Add a Changeset for user-visible changes.
 - Commit complete, verified slices often. Keep each commit focused on one phase, design decision, or bug fix.
 - Never mix generated build output, local binaries, ROLI assets, or unrelated changes in a commit.
+- Do not add process gates, approval theater, or speculative abstractions. Keep the smallest design that proves the real behavior, prevents data loss, or removes a concrete build/runtime risk.
+- Review findings must identify a reproducible failure, user harm, data-loss path, or architecture break. Do not add ceremony or blocker labels without direct evidence.
 - Use `docs/CONTROL_MATRIX.md` and `preset-schema/2.0.11.document.json` as generated views from the same source.
 - Never commit ROLI binaries, factory samples, or proprietary extracted assets.
 - Use Simple Technical English and dehedge all user-facing text.

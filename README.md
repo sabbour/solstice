@@ -1,6 +1,6 @@
 # Solstice
 
-Solstice is a planned Windows desktop editor, Soundpack installer, and ROLI Studio Player patcher for Equator2 presets. The project starts at `0.1.0` and uses Changesets for versioning and release notes. It hosts the patched `ROLI Studio Player.vst3` for audio output instead of implementing a separate synth engine.
+Solstice is a planned Windows desktop editor, Soundpack installer, and ROLI Studio Player patcher for Equator2 presets. The app will implement patching in C++; the retained PowerShell script is a manual fallback and reference tool. The project starts at `0.1.0` and uses Changesets for versioning and release notes. It hosts the patched `ROLI Studio Player.vst3` for audio output instead of implementing a separate synth engine.
 
 Solstice is designed to read, edit, and generate the exact Equator2 2.0.11 `.equatorpreset` format. Imported files are edited through byte-range patches so unknown content stays unchanged. New files use a canonical 2.0.11 emitter and are considered compatible only after Equator2, Studio Player EXE, and Studio Player VST3 accept them and preserve the expected state.
 
@@ -105,3 +105,8 @@ A minimal manifest is:
 The manifest `path` is relative to the pack folder. `uuid` must match the UUID in the preset XML and must be unique.
 
 Restart ROLI Studio Player after adding or changing preset files. Check the `.equatorpreset` extension, filename, XML, UUID, and resolved Documents path if a preset does not appear.
+
+
+## License
+
+Solstice source code is licensed under GPL-3.0-or-later. This includes code that links to JUCE under JUCE's GPL terms. ROLI binaries, soundpacks, presets, samples, wavetables, cover art, trademarks, and other third-party assets are not covered by this license and are not included unless their own license permits redistribution.
