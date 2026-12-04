@@ -25,13 +25,21 @@ struct PluginStateBlob
 class PresetStateAdapter
 {
 public:
-    // Any thread. The source bytes remain valid for the call.
-    // The result owns its bytes. Invalid or unsupported input returns an error without throwing.
-    [[nodiscard]] static PluginStateBlob build (std::string_view presetBytes);
-
-    // Any thread. The source document remains valid. The result owns its bytes.
-    // Invalid or unsupported input returns an error without throwing.
+    // Message thread. The function borrows the preset and state for the call.
+    // The result owns its bytes. Invalid input returns an error.
     [[nodiscard]] static PluginStateBlob build (
-        const solstice::preset::PresetDocument& preset);
+        std::string_view presetBytes,
+        const PluginStateBlob& currentState);
+
+    // Message thread. The function borrows the document and state for the call.
+    // The result owns its bytes. Invalid input returns an error.
+    [[nodiscard]] static PluginStateBlob build (
+        const solstice::preset::PresetDocument& preset,
+        const PluginStateBlob& currentState);
+
+    // Message thread. The function borrows the state for the call.
+    // It returns the loaded uuid. It returns an empty string for unreadable state.
+    [[nodiscard]] static std::string loadedPresetUuid (
+        const PluginStateBlob& state);
 };
 } // namespace solstice::host

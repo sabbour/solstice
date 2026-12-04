@@ -15,17 +15,33 @@
 #include <string_view>
 #include <vector>
 
+#include <windows.h>
+
 namespace
 {
 constexpr auto defaultPlugin =
     R"(C:\Program Files\Common Files\VST3\ROLI Studio Player.vst3)";
 
+struct Step
+{
+    enum class Kind
+    {
+        initial,
+        preset,
+        rawState
+    };
+
+    Kind kind = Kind::initial;
+    std::filesystem::path inputPath;
+    std::filesystem::path dumpStatePath;
+    std::filesystem::path renderPath;
+    int pumpMilliseconds = 0;
+};
+
 struct Options
 {
     std::filesystem::path pluginPath = defaultPlugin;
-    std::filesystem::path dumpStatePath;
-    std::filesystem::path presetPath;
-    std::filesystem::path renderPath;
+    std::vector<Step> steps {Step {}};
     bool dumpParameters = false;
 };
 
@@ -52,14 +68,33 @@ bool parseOptions (const std::vector<std::string>& arguments, Options& options)
             continue;
         }
         if (arguments[index] == "--dump-state"
-            && takeValue (arguments, index, options.dumpStatePath))
-            continue;
-        if (arguments[index] == "--load-preset"
-            && takeValue (arguments, index, options.presetPath))
+            && takeValue (
+                arguments, index, options.steps.back().dumpStatePath))
             continue;
         if (arguments[index] == "--render"
-            && takeValue (arguments, index, options.renderPath))
+            && takeValue (
+                arguments, index, options.steps.back().renderPath))
             continue;
+        if (arguments[index] == "--pump-ms"
+            && index + 1 < arguments.size())
+        {
+            options.steps.back().pumpMilliseconds =
+                std::stoi (arguments[++index]);
+            continue;
+        }
+        if (arguments[index] == "--load-preset"
+            || arguments[index] == "--set-state-file")
+        {
+            Step step;
+            step.kind = arguments[index] == "--load-preset"
+                ? Step::Kind::preset
+                : Step::Kind::rawState;
+            if (takeValue (arguments, index, step.inputPath))
+            {
+                options.steps.push_back (step);
+                continue;
+            }
+        }
         std::cerr << "Unknown or incomplete option: " << arguments[index]
                   << '\n';
         return false;
@@ -72,6 +107,83 @@ std::string readFile (const std::filesystem::path& path)
     std::ifstream stream (path, std::ios::binary);
     return {std::istreambuf_iterator<char> (stream),
             std::istreambuf_iterator<char>()};
+}
+
+void pumpMessages (const int milliseconds)
+{
+    const auto end =
+        GetTickCount64() + static_cast<ULONGLONG> (milliseconds);
+    while (GetTickCount64() < end)
+    {
+        MSG message {};
+        while (PeekMessageW (&message, nullptr, 0, 0, PM_REMOVE) != 0)
+        {
+            TranslateMessage (&message);
+            DispatchMessageW (&message);
+        }
+        Sleep (5);
+    }
+}
+
+// The plugin applies state on the message thread. A startup restore can
+// replace state that arrives early. Apply the state again if the readback differs.
+bool loadPreset (solstice::host::HostSession& session,
+                 const std::string& preset)
+{
+    using solstice::host::PresetStateAdapter;
+    constexpr int attempts = 3;
+    constexpr int pollMilliseconds = 500;
+    constexpr int timeoutMilliseconds = 20000;
+    for (int attempt = 1; attempt <= attempts; ++attempt)
+    {
+        const auto current = session.getState();
+        if (! current.ok())
+        {
+            std::cerr << current.error << '\n';
+            return false;
+        }
+        const auto state =
+            PresetStateAdapter::build (preset, current);
+        if (! state.ok())
+        {
+            std::cerr << state.error << '\n';
+            return false;
+        }
+        if (const auto result = session.setState (state); ! result.ok())
+        {
+            std::cerr << result.error << '\n';
+            return false;
+        }
+
+        const auto expected = PresetStateAdapter::loadedPresetUuid (state);
+        for (int waited = 0;
+             waited < timeoutMilliseconds;
+             waited += pollMilliseconds)
+        {
+            pumpMessages (pollMilliseconds);
+            if (PresetStateAdapter::loadedPresetUuid (session.getState())
+                == expected)
+            {
+                std::cout << "confirmed\t" << expected << "\tattempt "
+                          << attempt << '\t'
+                          << waited + pollMilliseconds << " ms\n";
+                return true;
+            }
+        }
+    }
+    std::cerr << "The plugin did not keep the preset state.\n";
+    return false;
+}
+
+double rms (const solstice::host::RenderResult& render)
+{
+    if (render.interleavedSamples.empty())
+        return 0.0;
+    double sum = 0.0;
+    for (const auto sample : render.interleavedSamples)
+        sum += static_cast<double> (sample) * sample;
+    return std::sqrt (
+        sum / static_cast<double> (render.interleavedSamples.size()));
 }
 
 bool writeFile (const std::filesystem::path& path,
@@ -164,61 +276,77 @@ int run (const Options& options)
                       << parameter.name << '\n';
     }
 
-    if (! options.presetPath.empty())
+    for (const auto& step : options.steps)
     {
-        const auto preset = readFile (options.presetPath);
-        if (preset.empty())
+        if (step.kind != Step::Kind::initial)
         {
-            std::cerr << "Could not read preset: "
-                      << options.presetPath.string() << '\n';
-            return 1;
+            const auto input = readFile (step.inputPath);
+            if (input.empty())
+            {
+                std::cerr << "Could not read input: "
+                          << step.inputPath.string() << '\n';
+                return 1;
+            }
+            if (step.kind == Step::Kind::preset)
+            {
+                if (! loadPreset (*loaded.session, input))
+                    return 1;
+            }
+            else
+            {
+                solstice::host::PluginStateBlob state;
+                const auto* data =
+                    reinterpret_cast<const std::byte*> (input.data());
+                state.bytes.assign (data, data + input.size());
+                if (const auto result =
+                        loaded.session->setState (state);
+                    ! result.ok())
+                {
+                    std::cerr << result.error << '\n';
+                    return 1;
+                }
+            }
+            std::cout << "loaded\t" << step.inputPath.string() << '\n';
         }
-        const auto state =
-            solstice::host::PresetStateAdapter::build (preset);
-        if (! state.ok())
+
+        if (step.pumpMilliseconds > 0)
+            pumpMessages (step.pumpMilliseconds);
+
+        if (! step.dumpStatePath.empty())
         {
-            std::cerr << state.error << '\n';
-            return 1;
+            const auto state = loaded.session->getState();
+            if (! state.ok())
+            {
+                std::cerr << state.error << '\n';
+                return 1;
+            }
+            if (! writeFile (step.dumpStatePath, state))
+            {
+                std::cerr << "Could not write state: "
+                          << step.dumpStatePath.string() << '\n';
+                return 1;
+            }
         }
-        const auto result = loaded.session->setState (state);
-        if (! result.ok())
+
+        if (! step.renderPath.empty())
         {
-            std::cerr << result.error << '\n';
-            return 1;
+            const auto render = loaded.session->renderFixedMidi();
+            if (! render.ok())
+            {
+                std::cerr << render.error << '\n';
+                return 1;
+            }
+            if (! writeWaveFile (step.renderPath, render))
+            {
+                std::cerr << "Could not write render: "
+                          << step.renderPath.string() << '\n';
+                return 1;
+            }
+            std::cout << "rms\t" << std::setprecision (6) << rms (render)
+                      << '\t' << step.renderPath.string() << '\n';
         }
     }
 
-    if (! options.dumpStatePath.empty())
-    {
-        const auto state = loaded.session->getState();
-        if (! state.ok())
-        {
-            std::cerr << state.error << '\n';
-            return 1;
-        }
-        if (! writeFile (options.dumpStatePath, state))
-        {
-            std::cerr << "Could not write state: "
-                      << options.dumpStatePath.string() << '\n';
-            return 1;
-        }
-    }
-
-    if (! options.renderPath.empty())
-    {
-        const auto render = loaded.session->renderFixedMidi();
-        if (! render.ok())
-        {
-            std::cerr << render.error << '\n';
-            return 1;
-        }
-        if (! writeWaveFile (options.renderPath, render))
-        {
-            std::cerr << "Could not write render: "
-                      << options.renderPath.string() << '\n';
-            return 1;
-        }
-    }
     return 0;
 }
 } // namespace

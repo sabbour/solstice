@@ -143,8 +143,9 @@ The probe CLI uses these flags:
 
 The proof of the state contract is black-box: state readback and rendered audio through the public VST3 API. The repository records only the observed state layout and behavior in our own words. It never contains ROLI code or proprietary data.
 
-`PresetStateAdapter::build(presetBytes) -> PluginStateBlob` follows the observed contract.
-The adapter receives bytes from a parsed `PresetDocument` after Slice B lands.
+`PresetStateAdapter::build(presetDocument, currentState) -> PluginStateBlob`
+follows the observed contract. The adapter puts the preset in the
+`Equator2` graph node of the current plugin state.
 
 Add real-host tests with the CTest label `realhost`:
 

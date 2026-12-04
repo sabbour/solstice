@@ -2,23 +2,265 @@
 
 #include "Preset.h"
 
+#include <juce_core/juce_core.h>
+#include <juce_data_structures/juce_data_structures.h>
+
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <utility>
+
 namespace solstice::host
 {
-PluginStateBlob PresetStateAdapter::build (const std::string_view presetBytes)
+namespace
+{
+// This layout comes from black-box VST3 state observations.
+constexpr std::uint32_t hostMagic = 0x21324356U;
+constexpr std::size_t bankSizeOffset = 0x14;
+constexpr std::size_t bankSizeBase = 0x18;
+constexpr std::size_t chunkSizeOffset = 0xAC;
+constexpr std::size_t chunkOffset = 0xB0;
+constexpr std::array<std::uint8_t, 4> equator2StateHeader {
+    0x20, 0x00, 0x47, 0xFF};
+
+PluginStateBlob fail (std::string error)
+{
+    return {{}, std::move (error)};
+}
+
+std::uint32_t readBigEndian (const juce::MemoryBlock& block,
+                             const std::size_t offset)
+{
+    const auto* data =
+        static_cast<const std::uint8_t*> (block.getData()) + offset;
+    return (static_cast<std::uint32_t> (data[0]) << 24U)
+        | (static_cast<std::uint32_t> (data[1]) << 16U)
+        | (static_cast<std::uint32_t> (data[2]) << 8U)
+        | static_cast<std::uint32_t> (data[3]);
+}
+
+void writeBigEndian (juce::MemoryBlock& block,
+                     const std::size_t offset,
+                     const std::uint32_t value)
+{
+    auto* data = static_cast<std::uint8_t*> (block.getData()) + offset;
+    data[0] = static_cast<std::uint8_t> (value >> 24U);
+    data[1] = static_cast<std::uint8_t> (value >> 16U);
+    data[2] = static_cast<std::uint8_t> (value >> 8U);
+    data[3] = static_cast<std::uint8_t> (value);
+}
+
+bool hasTag (const juce::MemoryBlock& block,
+             const std::size_t offset,
+             const char* tag)
+{
+    return block.getSize() >= offset + 4
+        && std::memcmp (
+               static_cast<const char*> (block.getData()) + offset, tag, 4)
+            == 0;
+}
+
+struct DecodedState
+{
+    juce::String hostXml;
+    int componentStart = 0;
+    int componentEnd = 0;
+    juce::MemoryBlock component;
+    std::uint32_t chunkSize = 0;
+    std::size_t treeSize = 0;
+    juce::ValueTree player;
+};
+
+std::string decode (const PluginStateBlob& currentState,
+                    DecodedState& decoded)
+{
+    const auto& state = currentState.bytes;
+    if (state.size() < 9)
+        return "Current plugin state is too short.";
+
+    const auto magic =
+        juce::ByteOrder::littleEndianInt (state.data());
+    const auto xmlSize =
+        juce::ByteOrder::littleEndianInt (state.data() + 4);
+    if (magic != hostMagic || xmlSize > state.size() - 8)
+        return "Current plugin state is not a ROLI Studio Player state.";
+
+    decoded.hostXml = juce::String::fromUTF8 (
+        reinterpret_cast<const char*> (state.data() + 8),
+        static_cast<int> (xmlSize));
+    const auto openTag = juce::String ("<IComponent>");
+    const auto start = decoded.hostXml.indexOf (openTag);
+    decoded.componentEnd = decoded.hostXml.indexOf ("</IComponent>");
+    if (start < 0 || decoded.componentEnd < start)
+        return "Current plugin state has no component state.";
+    decoded.componentStart = start + openTag.length();
+
+    auto& component = decoded.component;
+    if (! component.fromBase64Encoding (decoded.hostXml.substring (
+            decoded.componentStart, decoded.componentEnd))
+        || ! hasTag (component, 0, "VstW")
+        || ! hasTag (component, 0x10, "CcnK")
+        || ! hasTag (component, 0x18, "FBCh")
+        || component.getSize() < chunkOffset)
+        return "Current plugin component state has an unknown layout.";
+
+    decoded.chunkSize = readBigEndian (component, chunkSizeOffset);
+    if (decoded.chunkSize > component.getSize() - chunkOffset)
+        return "Current plugin component state is truncated.";
+
+    juce::MemoryInputStream chunkStream (
+        static_cast<const char*> (component.getData()) + chunkOffset,
+        decoded.chunkSize,
+        false);
+    decoded.player = juce::ValueTree::readFromStream (chunkStream);
+    decoded.treeSize =
+        static_cast<std::size_t> (chunkStream.getPosition());
+    return {};
+}
+
+juce::MemoryBlock equator2State (const juce::ValueTree& preset)
+{
+    juce::ValueTree core ("Eq2CoreState");
+    core.setProperty ("modified", false, nullptr);
+    core.appendChild (preset, nullptr);
+
+    juce::MemoryOutputStream stream;
+    stream.write (equator2StateHeader.data(), equator2StateHeader.size());
+    stream.writeString (preset.getProperty ("uuid").toString());
+    core.writeToStream (stream);
+    return stream.getMemoryBlock();
+}
+} // namespace
+
+PluginStateBlob PresetStateAdapter::build (
+    const std::string_view presetBytes,
+    const PluginStateBlob& currentState)
 {
     if (presetBytes.empty())
-        return {{}, "Preset bytes are empty."};
-
+        return fail ("Preset bytes are empty.");
     if (presetBytes.find ("<EQUATOR_PRESET ") == std::string_view::npos
         || presetBytes.find ("</EQUATOR_PRESET>") == std::string_view::npos)
-        return {{}, "Preset bytes do not contain an Equator preset document."};
+        return fail (
+            "Preset bytes do not contain an Equator preset document.");
+    if (presetBytes.size()
+        > static_cast<std::size_t> (std::numeric_limits<int>::max()))
+        return fail ("Preset bytes are too large.");
 
-    return {{}, "Preset bytes do not map to an accepted VST3 state blob."};
+    const auto presetXml = juce::XmlDocument::parse (juce::String::fromUTF8 (
+        presetBytes.data(), static_cast<int> (presetBytes.size())));
+    if (presetXml == nullptr || ! presetXml->hasTagName ("EQUATOR_PRESET"))
+        return fail ("Preset bytes are not a readable Equator preset document.");
+    const auto preset = juce::ValueTree::fromXml (*presetXml);
+
+    DecodedState decoded;
+    if (auto error = decode (currentState, decoded); ! error.empty())
+        return fail (std::move (error));
+
+    auto& player = decoded.player;
+    auto graph = player.getChildWithName ("PluginGraph");
+    if (! player.hasType ("RoliStudioPlayer") || ! graph.isValid())
+        return fail ("Current plugin state has no plugin graph.");
+
+    auto synthIndex = graph.indexOf (graph.getChildWithName ("Equator2"));
+    if (synthIndex < 0)
+        synthIndex = graph.indexOf (graph.getChildWithName ("Equator"));
+    if (synthIndex < 0)
+        return fail ("Current plugin state has no Equator node.");
+
+    // Equator2 plays 2.x presets. The older Equator node does not.
+    const auto oldNode = graph.getChild (synthIndex);
+    juce::ValueTree node ("Equator2");
+    node.copyPropertiesFrom (oldNode, nullptr);
+    node.removeProperty ("presetUid", nullptr);
+    node.setProperty (
+        "stateData", equator2State (preset).toBase64Encoding(), nullptr);
+    graph.removeChild (synthIndex, nullptr);
+    graph.addChild (node, synthIndex, nullptr);
+
+    juce::MemoryOutputStream chunk;
+    player.writeToStream (chunk);
+    chunk.write (
+        static_cast<const char*> (decoded.component.getData())
+            + chunkOffset + decoded.treeSize,
+        decoded.chunkSize - decoded.treeSize);
+
+    juce::MemoryBlock newComponent (
+        decoded.component.getData(), chunkOffset);
+    newComponent.append (chunk.getData(), chunk.getDataSize());
+    if (chunk.getDataSize()
+        > std::numeric_limits<std::uint32_t>::max())
+        return fail ("Plugin state chunk is too large.");
+    writeBigEndian (
+        newComponent,
+        chunkSizeOffset,
+        static_cast<std::uint32_t> (chunk.getDataSize()));
+    writeBigEndian (
+        newComponent,
+        bankSizeOffset,
+        static_cast<std::uint32_t> (
+            newComponent.getSize() - bankSizeBase));
+
+    const auto newXml =
+        (decoded.hostXml.substring (0, decoded.componentStart)
+         + newComponent.toBase64Encoding()
+         + decoded.hostXml.substring (decoded.componentEnd))
+            .toStdString();
+    if (newXml.size()
+        > std::numeric_limits<std::uint32_t>::max())
+        return fail ("Plugin state XML is too large.");
+
+    PluginStateBlob result;
+    result.bytes.resize (8 + newXml.size() + 1);
+    auto* output = result.bytes.data();
+    const auto xmlSize = static_cast<std::uint32_t> (newXml.size());
+    for (std::size_t index = 0; index < 4; ++index)
+    {
+        output[index] = static_cast<std::byte> (
+            (hostMagic >> (index * 8U)) & 0xFFU);
+        output[index + 4] = static_cast<std::byte> (
+            (xmlSize >> (index * 8U)) & 0xFFU);
+    }
+    std::memcpy (output + 8, newXml.data(), newXml.size());
+    return result;
 }
 
 PluginStateBlob PresetStateAdapter::build (
-    const solstice::preset::PresetDocument& preset)
+    const solstice::preset::PresetDocument& preset,
+    const PluginStateBlob& currentState)
 {
-    return build (*preset.bytes());
+    return build (*preset.bytes(), currentState);
+}
+
+std::string PresetStateAdapter::loadedPresetUuid (
+    const PluginStateBlob& state)
+{
+    DecodedState decoded;
+    if (! decode (state, decoded).empty())
+        return {};
+
+    const auto graph = decoded.player.getChildWithName ("PluginGraph");
+    const auto node = graph.getChildWithName ("Equator2");
+    juce::MemoryBlock data;
+    if (! node.isValid()
+        || ! data.fromBase64Encoding (
+            node.getProperty ("stateData").toString())
+        || data.getSize() <= equator2StateHeader.size())
+        return {};
+
+    const auto* bytes = static_cast<const char*> (data.getData());
+    const auto size = data.getSize();
+    auto position = equator2StateHeader.size();
+    while (position < size && bytes[position] != 0)
+        ++position;
+    if (position >= size)
+        return {};
+
+    const auto core = juce::ValueTree::readFromData (
+        bytes + position + 1, size - position - 1);
+    return core.getChildWithName ("EQUATOR_PRESET")
+        .getProperty ("uuid")
+        .toString()
+        .toStdString();
 }
 } // namespace solstice::host
