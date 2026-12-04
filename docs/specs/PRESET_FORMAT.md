@@ -282,11 +282,94 @@ blob:
 | XML root | `VST3PluginState` |
 | XML child | `IComponent` |
 
-The observed XML `IComponent` text uses JUCE binary encoding. It starts
-with the decimal byte count and `.`, followed by six-bit characters from
+The XML `IComponent` text uses JUCE base64 encoding. It starts with the
+decimal byte count and `.`, followed by six-bit characters from
 `.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+`.
-The decoded component state is 3,956 bytes. The complete host blob is
-5,388 bytes. The XML contains no `IEditController` child.
+Each character holds six bits, least significant bit first. The XML has
+no `IEditController` child.
+
+The decoded component state is a VST2-style bank:
+
+| Offset | Size | Field |
+| ---: | ---: | --- |
+| `0x00` | 4 | `VstW` |
+| `0x04` | 12 | Big-endian 8, 1, and 0 |
+| `0x10` | 4 | `CcnK` |
+| `0x14` | 4 | Big-endian byte count after offset `0x18` |
+| `0x18` | 4 | `FBCh` |
+| `0x1C` | 4 | Big-endian bank version 2 |
+| `0x20` | 4 | Plugin ID `RSMe` |
+| `0x24` | 4 | Big-endian plugin version |
+| `0x28` | 4 | Big-endian program count 0 |
+| `0x2C` | 128 | Zero bytes |
+| `0xAC` | 4 | Big-endian chunk size |
+| `0xB0` | chunk size | Chunk |
+
+The chunk starts with a JUCE binary `ValueTree` of type
+`RoliStudioPlayer`. Other bytes follow the tree and must stay unchanged.
+The tree has this shape:
+
+```text
+RoliStudioPlayer version="1.2.0"
+  PluginGraph
+    MidiInspector, StudioChordGenerator, StudioArpeggiator, MidiInspector,
+    Equator or Equator2, Fused x4, Volume
+  BlocksClient
+  GUIState
+```
+
+Each `PluginGraph` node has an integer `graphNodeId` and a `stateData`
+string. `stateData` is the JUCE base64 text of that node's own state.
+A node can also have a `presetUid` string for a library preset.
+
+The plugin builds the graph on the message thread after it loads. If
+the host does not dispatch messages, `getStateInformation` returns a
+5,388-byte state, and the graph nodes have no properties. After about one
+second of message dispatch, the nodes have `graphNodeId` and `stateData`.
+Later, often three to four seconds after load, the plugin can restore a
+startup preset. This restore replaces a state that the host set before it.
+In some runs the restore does not occur.
+
+### Equator2 node
+
+The `Equator` node runs the older Equator 1 engine. It stores parameter
+IDs such as `Amp EnvelopeSustain`. It does not play Equator2 2.x
+presets. It keeps their parameters as unknown entries, and the note
+renders silent.
+
+The `Equator2` node plays 2.x presets. Its decoded `stateData` has this
+structure:
+
+| Part | Content |
+| --- | --- |
+| Bytes 0-3 | `20 00 47 FF` |
+| Next | Preset uuid as UTF-8, then one null byte |
+| Next | JUCE binary `ValueTree` of type `Eq2CoreState` |
+
+`Eq2CoreState` has the boolean property `modified` and the children
+`EQUATOR_PRESET`, `MPEConfiguration`, `GUIState`, and `MasterClock`.
+`EQUATOR_PRESET` is the preset document converted with
+`ValueTree::fromXml`. All attribute values stay strings.
+
+To load a preset, the host takes the current state and replaces the
+`Equator` or `Equator2` graph node with an `Equator2` node. The new node
+keeps `graphNodeId`, drops `presetUid`, and has `stateData` with only the
+`EQUATOR_PRESET` child in `Eq2CoreState`. The plugin adds the other
+children itself. The host then updates both big-endian size fields and
+encodes the component again. `host/PresetStateAdapter` implements this
+contract.
+
+The plugin applies state on the message thread. The host must dispatch
+messages and read the state back until the `EQUATOR_PRESET` `uuid` in the
+`Equator2` node matches the preset. If the startup restore replaced the
+state, the host sets it again. A readback taken too early can show an
+empty `EQUATOR_PRESET`. A readback can show a new `graphNodeId`, an empty
+uuid before `Eq2CoreState`, and engine version `2.0.16` in
+`EQUATOR_PRESET`.
+
+The plugin ignores MIDI in the first block that it processes after
+`prepareToPlay` or a state change. The host processes one silent block
+before the first note.
 
 The relevant public parameter IDs and names are:
 
@@ -301,10 +384,19 @@ The relevant public parameter IDs and names are:
 
 The host does not expose parameters with the names X or Y.
 
-The fixture `init-mpe.equatorpreset` is 32,649 bytes. Solstice loaded
-the fixture bytes directly in `IComponent`, `IEditController`, or both.
-These calls did not change the 3,956-byte component state from
-`getStateInformation`. Every readback matched the initial state.
-The host returned no synchronous error. The current evidence does not
-define a mapping from an `.equatorpreset` document to an accepted VST3
-state blob.
+A direct `setStateInformation` load of raw `.equatorpreset` bytes in
+`IComponent`, `IEditController`, or both has no effect. The readback
+stays byte-identical.
+
+The proof loads the fixture as preset A. It loads a copy with `Preset
+Level` set to 0.2 as preset B. It then loads preset A again in the same
+plugin instance. Each readback holds the uuid and `Preset Level` of the
+loaded preset. The render uses middle C at velocity 100 on MIDI channel 1.
+The note lasts one second. The render lasts two seconds at 48,000 Hz with
+512-sample blocks:
+
+| Preset | RMS |
+| --- | ---: |
+| A | 0.0698899 |
+| B | 0.0148883 |
+| A again | 0.0698899 |

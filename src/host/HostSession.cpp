@@ -198,6 +198,10 @@ RenderResult HostSession::renderFixedMidi()
         result.frames = frames;
         result.interleavedSamples.resize (frames * channels);
 
+        // The plugin drops MIDI in the first block after prepare or a state change.
+        juce::MidiBuffer noMidi;
+        impl->instance->processBlock (buffer, noMidi);
+
         std::size_t position = 0;
         while (position < frames)
         {

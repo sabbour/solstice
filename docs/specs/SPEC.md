@@ -34,7 +34,7 @@ Solstice is a GPL-licensed JUCE 8 Windows desktop application for editing Equato
 
 ## 6. Clean-Room Preset Implementation
 
-- **Boundary:** Implement the preset subsystem from Equator2 UI exports, user-created presets, installed Soundpack manifests, and black-box load/save behavior. Do not copy proprietary implementation logic or use Equator2/Studio Player decompiled code. The existing binary patch remains a separate subsystem.
+- **Boundary:** Implement the preset subsystem from Equator2 UI exports, user-created presets, installed Soundpack manifests, and black-box load/save behavior. Do not copy proprietary code or data into the repository. The existing binary patch remains a separate subsystem.
 - **Evidence Pipeline:** An observer exports presets before and after one controlled UI change. The specification records the input, action, and byte-level output. The implementation receives the specification and fixture files, not the proprietary binary analysis.
 - **Required Compatibility:** Solstice reads and writes the exact Equator2 `.equatorpreset` 2.0.11 format. It does not define a Solstice preset format and does not translate to another format. Every generated field, tag, value, block, and ordering requirement must match what Equator2 2.0.11 accepts.
 - **Format Dialect:** Treat `.equatorpreset` as a tolerant line-oriented tag document, not standard XML. The observed version `2.0.11` document contains numeric `<PARAM>` records, nested modulation curves and connections, wavetable and effect slot blocks, five nonstandard `<MacroDescription:N>` records, and opaque sections that Equator2 2.0.11 consumers require.
