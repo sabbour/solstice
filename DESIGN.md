@@ -26,7 +26,33 @@ The interface supports operation, not presentation. Dense synth controls must st
 | Press | `#27cbdd` |
 | Lift | `#7b6dff` |
 
-Typography uses a clear system sans-serif face with the closest available Red Hat Display for headings if distribution terms are satisfied. Use sentence case for prose and uppercase only for compact navigation labels and technical status chips.
+## Typography
+
+Use one family across every mock and screen: **Red Hat Display**. If the face is unavailable while composing a mock, use `Segoe UI` only as a temporary fallback and label the mock unapproved. Production embeds the licensed `Red Hat Display` face used by the final source.
+
+| Role | Size | Weight | Color | Use |
+| --- | ---: | ---: | --- | --- |
+| Page title | 18 px | 600 | `#f2f2ef` | Screen and modal title |
+| Section title | 11 px | 600 | `#b8b8b4` | Tile headers and groups |
+| Control label | 11 px | 500 | `#b8b8b4` | Parameter names |
+| Control value | 12 px | 500 | `#f2f2ef` | Numeric and enum values |
+| Caption | 10 px | 400 | `#8c8c88` | Units, hints, paths |
+| Status | 10 px | 600 | token-specific | Badges and readiness text |
+
+Use uppercase only for compact navigation labels and fixed technical badges. Track screen titles at 0.08 em. Do not add a second display face.
+
+## Semantic colors
+
+| State | Color |
+| --- | --- |
+| Success | `#a8dc3c` |
+| Warning | `#ff9a1f` |
+| Error | `#f0302f` |
+| Information and focus | `#27cbdd` |
+| Selected surface | `#2c2c31` |
+| Disabled text | `#5e5e5a` |
+
+Use the 5D dimension hues only for their named MPE dimensions in synth, modulation, and graph contexts. Reuse the semantic colors for status; never use a blue-only selection system.
 
 ## Shape and spacing
 

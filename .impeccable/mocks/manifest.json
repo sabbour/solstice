@@ -26,6 +26,19 @@
         "busy",
         "failed",
         "ready"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "INSTALL",
+        "preset selector",
+        "New",
+        "Open",
+        "Save",
+        "VST3 Ready"
       ]
     },
     {
@@ -53,6 +66,19 @@
         "disabled",
         "invalid",
         "unsaved"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "INSTALL",
+        "preset selector",
+        "New",
+        "Open",
+        "Save",
+        "VST3 Ready"
       ]
     },
     {
@@ -77,6 +103,19 @@
         "muted",
         "solo",
         "invalid-route"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "INSTALL",
+        "preset selector",
+        "New",
+        "Open",
+        "Save",
+        "VST3 Ready"
       ]
     },
     {
@@ -185,6 +224,19 @@
         "read-only",
         "invalid",
         "busy"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "INSTALL",
+        "preset selector",
+        "New",
+        "Open",
+        "Save",
+        "VST3 Ready"
       ]
     },
     {
@@ -215,6 +267,19 @@
         "empty",
         "modified",
         "dragging"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "INSTALL",
+        "preset selector",
+        "New",
+        "Open",
+        "Save",
+        "VST3 Ready"
       ]
     },
     {
@@ -246,7 +311,35 @@
         "busy",
         "empty",
         "invalid"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "INSTALL",
+        "preset selector",
+        "New",
+        "Open",
+        "Save",
+        "VST3 Ready"
       ]
     }
-  ]
+  ],
+  "paletteVerification": {
+    "method": "tools/normalize_mock_palette.py",
+    "scope": "native-resolution exact matches for neutral UI surface and ink tokens",
+    "coveragePercent": {
+      "00-onboarding.png": 98.63,
+      "01-synth.png": 98.21,
+      "02-routing.png": 98.67,
+      "03-effects-global.png": 98.41,
+      "04-install-patch.png": 98.05,
+      "05-control-library.png": 97.99,
+      "06-structural-controls.png": 97.2,
+      "07-workflow-controls.png": 97.55
+    },
+    "typographyContract": "Red Hat Display; exact font verification occurs in the JUCE component gallery, not from raster mocks"
+  }
 }
