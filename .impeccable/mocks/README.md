@@ -1,6 +1,6 @@
 # Solstice mock gallery
 
-The PNG is the visual reference. All neutral UI surfaces and inks are normalized to exact `DESIGN.md` tokens with `tools/normalize_mock_palette.py`. The measured native-resolution coverage is 97.2–98.7 percent. The remaining pixels are saturated accents, cover art, and anti-aliasing. Typography is specified as Red Hat Display; the JUCE component gallery defines exact font output, because raster mocks cannot prove font identity.
+The PNG is the visual reference. Palette and typography are specified in [`DESIGN.md`](../../DESIGN.md); raster mocks remain visual references, not token-perfect renders.
 
 The entries below are the text contract used by issues, tests, implementation, and agents. Machine-readable data lives in [`manifest.json`](manifest.json). [`DESIGN.md`](../../DESIGN.md) owns the visual system.
 
