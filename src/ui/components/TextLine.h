@@ -1,0 +1,36 @@
+#pragma once
+
+#include "theme/Tokens.h"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+namespace solstice::ui
+{
+/**
+ * One line of read-only text in a token type role. Its parent owns it.
+ * Construct, update, and paint it on the JUCE message thread. It cannot fail
+ * and writes no disk state.
+ */
+class TextLine : public juce::Component
+{
+public:
+    /** Copies the role. The text is empty. */
+    explicit TextLine(const tokens::TypeRole& role,
+                      juce::Justification justification = juce::Justification::centredLeft);
+
+    /** Replaces the text and repaints. The text is also the accessibility title. */
+    void setText(juce::String text);
+    /** Returns the current text. */
+    const juce::String& getText() const;
+
+    /** JUCE calls this method on the message thread for painting. It cannot fail. */
+    void paint(juce::Graphics&) override;
+    /** JUCE calls this method on the message thread. It returns a static text handler. */
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+
+private:
+    tokens::TypeRole role_;
+    juce::Justification justification_;
+    juce::String text_;
+};
+} // namespace solstice::ui
