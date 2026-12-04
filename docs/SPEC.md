@@ -87,7 +87,10 @@ Solstice is a GPL-licensed JUCE 8 Windows desktop application for editing Equato
 
 ### Phase 2: Unwired Editor UI
 
-- Implement all V1 controls and the multi-Soundpack workspace as view models backed only by fixture data.
+- Generate all V1 controls as native JUCE `Component` objects from the 2.0.11 schema and `docs/CONTROL_MATRIX.md`. Use one reusable primitive per field type and typed view models. Back every control with fixture data only.
+- Provide rotary and linear controls, toggles, checkboxes, segmented selectors, combo boxes, numeric editors, steppers, text and tag fields, file selectors, icon/action buttons, status and validation UI, tabs, list rows, progress, curves, routing, FX slots, X/Y pads, and piano keytracking. Use SVG only for fixed icons.
+- Compose those primitives into `SourceCard`, `FilterCard`, `EnvelopeEditor`, `LfoEditor`, `ModulationEditor`, `RoutingMatrix`, `EffectChain`, `WavetableSlots`, `MacroPad`, `GlobalSettings`, `PianoKeytracking`, `PresetList`, `SoundpackLibrary`, and `InstallTarget`. Components own presentation and input only. Services own files, plugin calls, and install jobs.
+- Add a non-production component gallery with normal, hover, focus, disabled, error, compact, and loading states plus snapshot and interaction tests.
 - `SYNTH`: six source cards, filter cards, macro controls, envelopes, LFOs, math, multi-mod, 5D curves, and piano Keytracking.
 - `ROUTING`: source-to-filter, FX 1, FX 2, dry, ring mod, filter topology, and output gains.
 - `EFFECTS`: 12 effect slots and selected-effect controls.

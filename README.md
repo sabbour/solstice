@@ -1,11 +1,15 @@
 # Solstice
 
-Solstice is a planned Windows desktop editor, Soundpack installer, and ROLI Studio Player patcher for Equator2 presets. It hosts the patched `ROLI Studio Player.vst3` for audio output instead of implementing a separate synth engine.
+Solstice is a planned Windows desktop editor, Soundpack installer, and ROLI Studio Player patcher for Equator2 presets. The project starts at `0.1.0` and uses Changesets for versioning and release notes. It hosts the patched `ROLI Studio Player.vst3` for audio output instead of implementing a separate synth engine.
 
 Solstice is designed to read, edit, and generate the exact Equator2 2.0.11 `.equatorpreset` format. Imported files are edited through byte-range patches so unknown content stays unchanged. New files use a canonical 2.0.11 emitter and are considered compatible only after Equator2, Studio Player EXE, and Studio Player VST3 accept them and preserve the expected state.
 
 ## Project documents
 
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — module boundaries, contracts, threading, and tests
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — build, Changesets, and contribution workflow
+- [`AGENTS.md`](AGENTS.md) — source-of-truth guidance for coding agents
+- [`docs/CONTROL_MATRIX.md`](docs/CONTROL_MATRIX.md) — complete observed control inventory
 - [`PRODUCT.md`](PRODUCT.md) — product scope and constraints
 - [`docs/SPEC.md`](docs/SPEC.md) — UI, onboarding, VST3 hosting, Soundpack install, and release scope
 - [`docs/PRESET_FORMAT.md`](docs/PRESET_FORMAT.md) — exact-format parser, emitter, field ownership, and compatibility tests
@@ -48,6 +52,10 @@ To patch a specific file:
 ```
 
 For Equator2 engine ID 2, the patch clears the preset allowlist gate so all Equator2 presets pass, and routes custom Soundpack cards through the valid-manifests path. Every other byte stays unchanged.
+
+## Versioning
+
+Run `npm run changeset` for each user-visible change. Run `npm run version:plan` to inspect the pending release and `npm run version:apply` to apply versions and release notes. Solstice is a private native application, so Changesets does not publish an npm package.
 
 ## Build prerequisites (Solstice desktop app)
 

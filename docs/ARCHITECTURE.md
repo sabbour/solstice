@@ -1,0 +1,130 @@
+# Solstice Architecture
+
+## Goal
+
+Solstice is one Windows JUCE 8 desktop application. It keeps the preset format, UI, audio host, binary setup, filesystem transactions, and Soundpack workflow in separate modules with one-way dependencies. This separation keeps the editor testable without ROLI software and keeps native-platform work out of the UI.
+
+## Module map
+
+```text
+src/
+  app/         composition root, startup, navigation, sessions, background jobs
+  ui/          views, theme, generated controls, component gallery
+  preset/      exact Equator2 2.0.11 parser, schema, edit plans, canonical emitter
+  host/        ROLI Studio Player VST3 adapter, audio and MIDI, state reload
+  setup/       EXE/VST3 readiness and transactional patch coordinator
+  soundpacks/  multi-pack workspace, validation, manifests, install and recovery
+  win/         Windows Known Folders, paths, identity, durable file operations
+
+tests/
+  preset/      format, schema, preservation, UUID and generation tests
+  ui/          component snapshots and interaction tests
+  host/         fake-host tests and real-host probes
+  setup/        hash, backup, failure and recovery tests
+  soundpacks/  manifests, collisions, batch install and journal recovery
+```
+
+## Dependency rules
+
+- `app` depends on all feature modules. Feature modules do not depend on `app`.
+- `ui` consumes typed view models and emits typed actions. It does not open files, run patch scripts, or call the VST3 directly.
+- `preset` depends only on the C++ standard library and generated schema data. It knows nothing about JUCE, Windows paths, or VST3.
+- `host` depends on JUCE Audio plus small `win` utilities. It never parses editor text.
+- `setup` and `soundpacks` own their own recovery journals. Do not create a generic transaction framework for two different operations.
+- `win` owns filesystem details and never knows Equator2 concepts.
+
+## Shared contracts
+
+### Preset editing
+
+```text
+parse(bytes) -> PresetDocument
+plan(document, edit) -> EditPlan
+apply(document, plan) -> PresetDocument
+emit(model, version, uuid) -> PresetDocument
+```
+
+`PresetDocument` holds immutable bytes, typed values, diagnostics, byte spans, and a revision. `EditPlan` stores source revision, expected bytes, offsets, and replacements. Apply rejects overlap and stale revisions, splices from the highest offset, and reparses once.
+
+### UI state
+
+```text
+ControlSpec + ViewState -> native JUCE Component
+User event -> UiAction
+```
+
+`ControlSpec` comes from the generated schema. Components are stateless over typed props where practical. Domain views own presentation state only. Application services own files, plugin state, and install jobs.
+
+### VST3 host
+
+```text
+loadPlugin(path) -> HostSession
+reload(revision, presetBytes) -> HostResult
+setMacro(id, value) -> HostResult
+processMidi(event) -> audio
+```
+
+The adapter suspends and drains processing before full-state reload. Macro parameters update live. Revision IDs prevent stale callbacks from reporting old sound state as current.
+
+### Onboarding
+
+```text
+inspect() -> SetupReport
+applyPair(report, consent) -> SetupResult
+recoverPair(journal) -> SetupResult
+```
+
+Setup treats EXE and VST3 as one patch transaction. It preflights both targets and backups, writes recovery state before replacement, verifies both output hashes, and restores both originals on failure.
+
+### Soundpacks
+
+```text
+PackDraft -> BatchPreview -> InstallSnapshot -> PackResult[]
+```
+
+Each pack has a stable workspace ID independent of display name. Batch install freezes draft revisions and file digests, validates once after confirmation, stages complete packs, journals each rename, and recovers interrupted replacements on restart.
+
+## Reusable UI component structure
+
+Primitive controls live in `src/ui/components`:
+
+- `Knob`, `HorizontalSlider`, `VerticalSlider`
+- `Toggle`, `Checkbox`, `SegmentedSelector`, `ComboBox`
+- `NumberEditor`, `Stepper`, `TextField`, `TagInput`, `FileSelector`
+- `IconButton`, `ActionButton`, `StatusBadge`, `Tooltip`
+- `ValidationMessage`, `SectionTile`, `ListRow`, `TabButton`, `ProgressBar`
+- `CurveGraph`, `EnvelopeGraph`, `LfoGraph`, `RoutingGraph`
+
+Domain composites live in `src/ui/panels`: `SourceCard`, `FilterCard`, `EnvelopeEditor`, `LfoEditor`, `ModulationEditor`, `RoutingMatrix`, `EffectChain`, `WavetableSlots`, `MacroPad`, `GlobalSettings`, `PianoKeytracking`, `PresetList`, `SoundpackLibrary`, and `InstallTarget`.
+
+Use composition and typed props. Avoid deep component inheritance. Each control exposes stable `schemaId`, accessibility description, focus behavior, disabled/error state, unit or enum, and reset behavior.
+
+The non-production `solstice-component-gallery` target renders normal, hover, focus, disabled, error, compact, and loading states. CI takes deterministic snapshots from this gallery.
+
+## Runtime threading
+
+- Main/message thread: UI, state coordination, file-dialog results, and job status.
+- Background jobs: hashing, preset parsing, package validation, staging, PowerShell invocation, and VST3 scan.
+- Audio thread: plugin processing and MIDI only. Do not allocate, parse, serialize, hash, or touch UI from this callback.
+- Use revision-tagged asynchronous results. Ignore stale results after navigation or document replacement.
+
+## Testing and CI
+
+- Preset: byte-identical no-op, one-span edits, deterministic generation, invalid input, UUID lifecycle, structural transitions.
+- UI: descriptor coverage, component gallery snapshots, keyboard and pointer tests, narrow layout checks.
+- Host: fake-adapter unit tests, same-instance state reload, fixed offline MIDI render, failure-state behavior.
+- Setup: missing/busy/unsupported targets, mismatched backups, second-target failure, restart recovery.
+- Soundpacks: copied workspace, duplicate UUID rewrite, cross-pack collisions, immutable snapshots, crash injection around each rename.
+
+## Documentation system
+
+- `README.md`: user entry point and build commands.
+- `docs/SPEC.md`: product and acceptance behavior.
+- `docs/PRESET_FORMAT.md`: exact format and compatibility method.
+- `docs/ARCHITECTURE.md`: ownership, dependencies, contracts, and threading.
+- `docs/CONTROL_MATRIX.md`: complete observed control inventory.
+- `CONTRIBUTING.md`: build, test, and change process.
+- `AGENTS.md`: source-of-truth rules for coding agents.
+- `.github/copilot-instructions.md`: short pointer to `AGENTS.md`.
+
+Keep code comments focused on non-obvious format, state, or recovery behavior. Public headers document ownership, thread, and failure contracts.

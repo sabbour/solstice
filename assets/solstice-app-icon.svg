@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
+  <title id="title">Solstice app icon</title>
+  <desc id="desc">A circular orbital mark with a bright horizon and a five-color modulation ring.</desc>
+  <defs>
+    <clipPath id="disc"><circle cx="512" cy="512" r="386"/></clipPath>
+  </defs>
+  <rect width="1024" height="1024" rx="224" fill="#131315"/>
+  <circle cx="512" cy="512" r="386" fill="#1b1b1e"/>
+  <g clip-path="url(#disc)" fill="none" stroke-linecap="round">
+    <path d="M80 548 C228 330 674 290 938 474" stroke="#f2f2ef" stroke-width="72"/>
+    <path d="M84 590 C260 748 726 704 944 492" stroke="#27cbdd" stroke-width="54"/>
+    <path d="M132 684 C330 782 698 758 884 606" stroke="#7b6dff" stroke-width="18"/>
+  </g>
+  <circle cx="512" cy="512" r="174" fill="#111113" stroke="#2c2c31" stroke-width="28"/>
+  <circle cx="512" cy="512" r="92" fill="#f2f2ef"/>
+  <circle cx="512" cy="512" r="34" fill="#a8dc3c"/>
+  <g fill="none" stroke-width="28" stroke-linecap="round">
+    <path d="M218 284 A352 352 0 0 1 324 202" stroke="#f0302f"/>
+    <path d="M360 182 A352 352 0 0 1 490 158" stroke="#ff9a1f"/>
+    <path d="M530 158 A352 352 0 0 1 676 194" stroke="#a8dc3c"/>
+    <path d="M716 218 A352 352 0 0 1 802 296" stroke="#27cbdd"/>
+    <path d="M826 338 A352 352 0 0 1 854 420" stroke="#7b6dff"/>
+  </g>
+</svg>

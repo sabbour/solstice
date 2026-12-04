@@ -47,3 +47,4 @@ __pycache__/
 *.user
 *.suo
 *.VC.db
+node_modules/

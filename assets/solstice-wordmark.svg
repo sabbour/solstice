@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="240" viewBox="0 0 960 240" role="img" aria-labelledby="title desc">
+  <title id="title">Solstice</title>
+  <desc id="desc">Solstice orbital mark and wordmark.</desc>
+  <rect width="960" height="240" rx="28" fill="#131315"/>
+  <g transform="translate(44 36)">
+    <circle cx="84" cy="84" r="70" fill="#1b1b1e"/>
+    <circle cx="84" cy="84" r="43" fill="none" stroke="#2c2c31" stroke-width="10"/>
+    <path d="M14 102 C42 54 126 48 154 78" fill="none" stroke="#f2f2ef" stroke-width="10" stroke-linecap="round"/>
+    <path d="M16 106 C51 132 120 127 153 88" fill="none" stroke="#27cbdd" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="84" cy="84" r="20" fill="#f2f2ef"/>
+    <circle cx="84" cy="84" r="10" fill="#a8dc3c"/>
+  </g>
+  <text x="246" y="143" fill="#f2f2ef" font-family="Arial, Helvetica, sans-serif" font-size="86" font-weight="600" letter-spacing="13">SOLSTICE</text>
+</svg>

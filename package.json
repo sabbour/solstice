@@ -1,0 +1,14 @@
+{
+  "name": "solstice",
+  "version": "0.1.0",
+  "private": true,
+  "description": "JUCE desktop editor and installer for Equator2 presets and Soundpacks",
+  "scripts": {
+    "changeset": "changeset",
+    "version:plan": "changeset status --verbose",
+    "version:apply": "changeset version"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.29.7"
+  }
+}
