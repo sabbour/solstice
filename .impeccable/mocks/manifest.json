@@ -111,7 +111,8 @@
         "Open",
         "Save",
         "VST3 Ready"
-      ]
+      ],
+      "componentConsistency": "Same native JUCE primitive controls, knob geometry, label scale, wells, radii, spacing, icon buttons, and tile rhythm as Synth and Routing."
     },
     {
       "id": "soundpacks",
@@ -152,7 +153,8 @@
         "Open",
         "Save",
         "VST3 Ready"
-      ]
+      ],
+      "componentConsistency": "Same native JUCE primitive controls, knob geometry, label scale, wells, radii, spacing, icon buttons, and tile rhythm as Synth and Routing."
     },
     {
       "id": "control-library",
