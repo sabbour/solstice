@@ -20,6 +20,7 @@ The interface supports operation, not presentation. Dense synth controls must st
 | Primary ink | `#f2f2ef` |
 | Secondary ink | `#b8b8b4` |
 | Caption | `#8c8c88` |
+| Hairline | `#222226` |
 | Strike | `#f0302f` |
 | Glide | `#ff9a1f` |
 | Slide | `#a8dc3c` |
@@ -32,39 +33,53 @@ Use one family across every mock and screen: **Red Hat Display**. If the face is
 
 | Role | Size | Weight | Color | Use |
 | --- | ---: | ---: | --- | --- |
-| Page title | 18 px | 600 | `#f2f2ef` | Screen and modal title |
-| Section title | 11 px | 600 | `#b8b8b4` | Tile headers and groups |
+| Wordmark | 18 px | 700 | `#f2f2ef` | `SOLSTICE` in the top bar |
+| Page name | 11.5 px | 400 | `#f2f2ef` | Current page in the top bar |
+| Page title | 22 px | 600 | `#f2f2ef` | Screen and modal title |
+| Page subtitle | 12 px | 400 | `#b8b8b4` | One line under the page title |
+| Section title | 10.5 px | 600 | `#f2f2ef` | Tile headers and groups |
+| Item title | 12.5 px | 500 | `#f2f2ef` | List row titles |
 | Control label | 11 px | 500 | `#b8b8b4` | Parameter names |
 | Control value | 12 px | 500 | `#f2f2ef` | Numeric and enum values |
-| Caption | 10 px | 400 | `#8c8c88` | Units, hints, paths |
+| Detail | 10.5 px | 400 | `#b8b8b4` | Paths, row status, and notes |
+| Caption | 10 px | 400 | `#8c8c88` | Units and hints |
 | Status | 10 px | 600 | token-specific | Badges and readiness text |
+| Button | 11.5 px | 500 | token-specific | Action button labels |
+| Compact button | 10 px | 500 | token-specific | Button labels inside rows and banners |
 
-Use uppercase only for compact navigation labels and fixed technical badges. Track screen titles at 0.08 em. Do not add a second display face.
+Use uppercase only for the wordmark, section titles, compact navigation labels, and fixed technical badges. Track the wordmark at 0.5 em and section titles at 0.22 em. Do not track other text. Do not add a second display face.
 
 ## Semantic colors
 
 | State | Color |
 | --- | --- |
-| Success | `#a8dc3c` |
-| Warning | `#ff9a1f` |
+| Success | `#46cb75` |
+| Warning | `#f7b84c` |
 | Error | `#f0302f` |
 | Information and focus | `#27cbdd` |
 | Selected surface | `#2c2c31` |
-| Disabled text | `#5e5e5a` |
+| Disabled text | `#8c8c88` |
 
-Use the 5D dimension hues only for their named MPE dimensions in synth, modulation, and graph contexts. Reuse the semantic colors for status; never use a blue-only selection system.
+Use the 5D dimension hues only for their named MPE dimensions in synth, modulation, and graph contexts. Use the semantic colors for status. They are separate from the dimension hues; never use a blue-only selection system.
 
 ## Shape and spacing
 
-- Tile radius: 16 px
-- Control radius: 10 px
-- Inset radius: 12 px
+Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/ui/theme/Tokens.h` holds every value in this document as constexpr data. UI code reads only those tokens.
+
+- Tile radius: 4 px
+- Control radius: 3 px
+- Inset radius: 4 px
+- Hairline border: 1 px
 - Gutter: 12 px
 - Tile padding: 16 px horizontal and 12 px vertical
+- Row padding: 14 px horizontal and 12 px vertical
 - Control height: 32 px
+- Compact control height: 24 px
 - Dense row height: 32 px
-- Top bar: 52 px
+- Status dot: 8 px
+- Top bar: 40 px
 - Status bar: 28 px
+- Page content: 832 px maximum width, 44 px top padding, 24 px minimum side margin
 - Focus ring: 2 px with a 2 px offset
 
 ## Native control rule

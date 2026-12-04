@@ -111,17 +111,18 @@ Keep services out of `src/ui`.
 - Put `ActionButton`, `StatusBadge`, `SectionTile`, and `ProgressBar` in `src/ui/components`.
 - Add only the primitives that onboarding uses. Issue #4 extends the primitives.
 - The `src/ui/panels/OnboardingView` view consumes `OnboardingViewModel`.
+- `OnboardingView` is a page inside `AppShell` and uses only `Tokens.h` values.
 
 The view model contains these values:
 
-- Two target rows with label, path, state, short hash, and backup state
+- Two target rows with label, path, version, state, short hash, and backup state
 - Two folder rows
 - A pending-recovery banner
 - A busy flag
 - Error text
 - Enabled flags
 
-The view emits `OnboardingAction { PatchPair, RecoverPair, Recheck, Continue }`.
+The view emits `OnboardingAction { PatchPair, RecoverPair, ChangeFolder, CreateFolders, Continue }`. `ChangeFolder` carries the folder index.
 The layout follows `.impeccable/mocks/00-onboarding.png` and `DESIGN.md`.
 Write all text in Simple Technical English and remove fine print.
 

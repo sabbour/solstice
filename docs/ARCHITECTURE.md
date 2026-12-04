@@ -96,6 +96,8 @@ Each pack has a stable workspace ID independent of display name. Batch install f
 
 ## Reusable UI component structure
 
+**App shell and tokens.** Every screen is a page inside `src/ui/shell/AppShell`. The shell draws the top bar, the focus ring, and later the status bar. A page does not draw window chrome. A page uses `PageHeader` and `pageBodyBounds` from `src/ui/components/PageLayout.h` for its title and content column. Panels and components read colors, type roles, spacing, radii, and control sizes only from `src/ui/theme/Tokens.h`. They contain no raw colors and no fixed pixel values. `Tokens.h` and `DESIGN.md` hold the same values.
+
 Primitive controls live in `src/ui/components`:
 
 - `Knob`, `HorizontalSlider`, `VerticalSlider`
