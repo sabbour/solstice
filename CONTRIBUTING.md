@@ -2,7 +2,25 @@
 
 ## Repository map
 
-Read `docs/ARCHITECTURE.md` before changing source. Preset format details live in `docs/PRESET_FORMAT.md`. User behavior lives in `docs/SPEC.md`.
+Read `docs/ARCHITECTURE.md` before changing source. Preset format details live in `docs/specs/PRESET_FORMAT.md`. User behavior lives in `docs/specs/SPEC.md`.
+
+- `docs/specs/`: what the product must do. Behavior, file formats, and acceptance criteria.
+- `docs/design/`: how one phase issue is built. Modules, work slices, tests, and order of work.
+- `docs/ARCHITECTURE.md`: module boundaries, contracts, threading, and long-lived decisions.
+
+## New feature
+
+1. Start from a GitHub issue. Each phase issue lists its documents under `## Specification`.
+2. If the feature changes product behavior or a file format, update the matching file in `docs/specs/` first.
+3. Write the design in `docs/design/phase-<N>-<name>.md`. Record the facts that drive the design, the work slices and their dependencies, the tests for each slice, and what is out of scope. Keep it short.
+4. Get one review of the design. Fix real problems. Ignore suggestions that only add process.
+5. Commit the design to `main` and add a link to it at the top of the issue's `## Specification` list.
+6. Create one branch and one fresh worktree for each pull request: `git worktree add .worktrees/<slug> -b <area>/<slug> main`. Do not reuse a worktree for a second pull request.
+7. Build the slice with focused tests. Run the build and tests from [Build](#build). Add a Changeset for user-visible changes.
+8. Review the complete diff locally once before you open the pull request. Fix real bugs.
+9. Open the pull request with `Closes #<issue>` or `Part of #<issue>`. Merge with rebase: `gh pr merge <number> --rebase`.
+10. If a long-lived decision changes, edit the document that owns it (see `docs/specs/SPEC.md` section 10). Do not add decision records in a separate folder.
+11. Open a GitHub bug issue for each problem you find that is outside the current slice.
 
 ## Development version
 

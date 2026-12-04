@@ -1,6 +1,6 @@
 # Phase 0 design: build foundation and exact preset core
 
-Issue: #2. Product behavior: [`SPEC.md` Phase 0](../SPEC.md#phase-0-exact-format-and-host-feasibility). Format: [`PRESET_FORMAT.md`](../PRESET_FORMAT.md).
+Issue: #2. Product behavior: [`SPEC.md` Phase 0](../specs/SPEC.md#phase-0-exact-format-and-host-feasibility). Format: [`PRESET_FORMAT.md`](../specs/PRESET_FORMAT.md).
 
 ## Facts that drive the design
 
@@ -42,7 +42,7 @@ Pure C++ in `src/preset`.
 
 - `HostSession`: load plugin from a path with `juce::VST3PluginFormat`, prepare at 48 kHz / 512 samples, list parameters, `getStateInformation`, `setStateInformation` with processing suspended, offline render of a fixed MIDI sequence.
 - Probe CLI: `--plugin <path>`, `--dump-params`, `--dump-state <out>`, `--load-preset <file>`, `--render <out.wav>`.
-- Black-box discovery only: observe state blobs and parameter lists through the public VST3/JUCE API. No disassembly of ROLI code for the preset path. Record the observed state contract, macro parameter IDs, and level parameter ID in `docs/PRESET_FORMAT.md` (new "VST3 state contract" section).
+- Black-box discovery only: observe state blobs and parameter lists through the public VST3/JUCE API. No disassembly of ROLI code for the preset path. Record the observed state contract, macro parameter IDs, and level parameter ID in `docs/specs/PRESET_FORMAT.md` (new "VST3 state contract" section).
 - `PresetStateAdapter::build(presetBytes) -> PluginStateBlob` follows the observed contract. It takes bytes from a parsed `PresetDocument` once Slice B lands.
 - Real-host tests (label `realhost`): two deterministic presets (baseline and baseline with `Preset Level` changed so the difference is audible, both made in the test from Slice B or from the fixture if B is not merged yet), load both into the same instance, read state back, render the same MIDI, and assert non-silent and distinct output. Explicit error for missing or unsupported plugin.
 - If the state contract cannot be built from preset bytes, stop and report the observed blob layout as evidence. Do not guess.

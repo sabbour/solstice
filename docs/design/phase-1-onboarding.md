@@ -1,6 +1,6 @@
 # Phase 1 design: onboarding and native patching
 
-Issue: #3. Product behavior: [`SPEC.md` Phase 1](../SPEC.md#phase-1-first-launch-onboarding). Patch boundary: [`ARCHITECTURE.md`](../ARCHITECTURE.md#patch-implementation-boundary). Build foundation: [Phase 0 design, Slice A](phase-0-preset-core.md#slice-a-build-foundation-blocks-everything).
+Issue: #3. Product behavior: [`SPEC.md` Phase 1](../specs/SPEC.md#phase-1-first-launch-onboarding). Patch boundary: [`ARCHITECTURE.md`](../ARCHITECTURE.md#patch-implementation-boundary). Build foundation: [Phase 0 design, Slice A](phase-0-preset-core.md#slice-a-build-foundation-blocks-everything).
 
 ## Facts that drive the design
 

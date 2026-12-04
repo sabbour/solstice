@@ -9,7 +9,7 @@ The preset subsystem is implemented without decompiling, disassembling, or readi
 ## Separation of Work
 
 1. **Observation:** Record a preset before and after one change made in Equator2. Store the action, original file, changed file, Equator2 version, preset type, and host result.
-2. **Specification:** Convert observed changes into `docs/PRESET_FORMAT.md` and a machine-readable field schema. The specification contains no proprietary implementation details.
+2. **Specification:** Convert observed changes into `docs/specs/PRESET_FORMAT.md` and a machine-readable field schema. The specification contains no proprietary implementation details.
 3. **Implementation:** Build the parser and emitter from the written format description and exported fixtures. Do not copy proprietary implementation logic or inspect Equator2/Studio Player implementation code for preset support.
 4. **Acceptance:** Load generated and mutated files in Equator2, patched Studio Player EXE, and patched Studio Player VST3. Record save-back state and rendered audio behavior.
 

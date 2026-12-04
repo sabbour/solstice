@@ -27,7 +27,7 @@ Solstice is a GPL-licensed JUCE 8 Windows desktop application for editing Equato
 
 ## 5. VST3 Auditioning
 
-- Solstice hosts the patched `ROLI Studio Player.vst3` via JUCE `VST3PluginFormat`.
+- Solstice hosts the patched `ROLI Studio Player.vst3` via JUCE `VST3PluginFormat`. It does not implement a second DSP engine.
 - Macros (1–3, X, Y) update via live VST3 parameters.
 - All other synth controls push updated `.equatorpreset` state on control release.
 - Users play notes via MIDI input or the Keytracking piano strip.
@@ -38,7 +38,7 @@ Solstice is a GPL-licensed JUCE 8 Windows desktop application for editing Equato
 - **Evidence Pipeline:** An observer exports presets before and after one controlled UI change. The specification records the input, action, and byte-level output. The implementation receives the specification and fixture files, not the proprietary binary analysis.
 - **Required Compatibility:** Solstice reads and writes the exact Equator2 `.equatorpreset` 2.0.11 format. It does not define a Solstice preset format and does not translate to another format. Every generated field, tag, value, block, and ordering requirement must match what Equator2 2.0.11 accepts.
 - **Format Dialect:** Treat `.equatorpreset` as a tolerant line-oriented tag document, not standard XML. The observed version `2.0.11` document contains numeric `<PARAM>` records, nested modulation curves and connections, wavetable and effect slot blocks, five nonstandard `<MacroDescription:N>` records, and opaque sections that Equator2 2.0.11 consumers require.
-- **Independent Schema:** `docs/PRESET_FORMAT.md` and `preset-schema/2.0.11.document.json` define the exact document grammar, lexical rules, block order, escaping, supported parameter IDs, types, defaults, ranges, display transforms, module dependencies, and owning text spans. The schema is generated from observations and stored separately from parser code.
+- **Independent Schema:** `docs/specs/PRESET_FORMAT.md` and `preset-schema/2.0.11.document.json` define the exact document grammar, lexical rules, block order, escaping, supported parameter IDs, types, defaults, ranges, display transforms, module dependencies, and owning text spans. The schema is generated from observations and stored separately from parser code.
 - **Two Document Paths:** Imported presets use span-based editing against the original bytes. Newly generated presets use an independently written canonical emitter from the typed schema and emit the exact Equator2 2.0.11 format. Unknown imported spans remain byte-for-byte unchanged on both paths.
 - **Patch Plan:** Parsing returns an immutable document with source offsets and a typed model. A control change creates an edit plan containing `(start, end, replacement)` tuples. Solstice applies plans from the highest offset to the lowest and then validates the complete result.
 - **Version Behavior:** Reject unsupported `EQUATOR_PRESET` versions for editing. Preserve version `2.0.11` opaque blocks but never infer their meaning.
@@ -74,7 +74,7 @@ Solstice is a GPL-licensed JUCE 8 Windows desktop application for editing Equato
 - Define the owned preset fields and the byte-preserving edit boundary.
 - Add editable/read-only/out-of-scope classification, type, range or enum, display transform, dependencies, writer, and host evidence to every field.
 - Build a production-shared VST3 probe. Prove the exact preset-to-state adapter, same-instance reload, macro IDs, state readback, and deterministic fixed-MIDI output before Phase 1.
-- Record two deterministic preset fixtures and Soundpack fixtures. Add `docs/SOUNDPACK_FORMAT.md` with manifest grammar, cover-art, MPE/Standard, and host-discovery behavior.
+- Record two deterministic preset fixtures and Soundpack fixtures. Add `docs/specs/SOUNDPACK_FORMAT.md` with manifest grammar, cover-art, MPE/Standard, and host-discovery behavior.
 - Generate the canonical 2.0.11 baseline from documented constants and schema data. Do not embed fixture bytes in runtime output.
 
 ### Phase 1: First-Launch Onboarding
@@ -90,7 +90,7 @@ Solstice is a GPL-licensed JUCE 8 Windows desktop application for editing Equato
 
 ### Phase 2: Unwired Editor UI
 
-- Generate all V1 controls as native JUCE `Component` objects from the 2.0.11 schema and `docs/CONTROL_MATRIX.md`. Use one reusable primitive per field type and typed view models. Back every control with fixture data only.
+- Generate all V1 controls as native JUCE `Component` objects from the 2.0.11 schema and `docs/specs/CONTROL_MATRIX.md`. Use one reusable primitive per field type and typed view models. Back every control with fixture data only.
 - Provide rotary and linear controls, toggles, checkboxes, segmented selectors, combo boxes, numeric editors, steppers, text and tag fields, file selectors, icon/action buttons, status and validation UI, tabs, list rows, progress, curves, routing, FX slots, X/Y pads, and piano keytracking. Use SVG only for fixed icons.
 - Compose those primitives into `SourceCard`, `FilterCard`, `EnvelopeEditor`, `LfoEditor`, `ModulationEditor`, `RoutingMatrix`, `EffectChain`, `WavetableSlots`, `MacroPad`, `GlobalSettings`, `PianoKeytracking`, `PresetList`, `SoundpackLibrary`, and `InstallTarget`. Components own presentation and input only. Services own files, plugin calls, and install jobs.
 - Add a non-production component gallery with normal, hover, focus, disabled, error, compact, and loading states plus snapshot and interaction tests.
@@ -133,13 +133,13 @@ Solstice is a GPL-licensed JUCE 8 Windows desktop application for editing Equato
 
 ## 10. Architecture decisions
 
-Current decisions are recorded in [`docs/adr/README.md`](adr/README.md):
+Each long-lived decision lives in the document that owns it:
 
-- ADR 001: native C++ patch helper; PowerShell stays as a manual fallback.
-- ADR 002: exact Equator2 2.0.11 preset format, lossless import, canonical generation.
-- ADR 003: host patched ROLI Studio Player VST3 for audio.
-- ADR 004: native JUCE controls; SVG is for icons and static art only.
-- ADR 005: persistent multi-Soundpack workspace with per-pack install state.
-- ADR 006: Changesets is the application version source.
+- Native C++ patch helper; PowerShell stays a manual fallback: [`ARCHITECTURE.md`](../ARCHITECTURE.md#patch-implementation-boundary).
+- Exact Equator2 2.0.11 format, lossless import, canonical generation: [`PRESET_FORMAT.md`](PRESET_FORMAT.md).
+- Host the patched ROLI Studio Player VST3 for sound: [section 5](#5-vst3-auditioning).
+- Native JUCE controls; SVG only for icons and static art: [`ARCHITECTURE.md`](../ARCHITECTURE.md#reusable-ui-component-structure).
+- Persistent multi-Soundpack workspace with per-pack install state: [section 7](#7-soundpack-installation).
+- Changesets is the application version source: [`VERSIONING.md`](../VERSIONING.md).
 
-Add or supersede an ADR when one of these decisions changes. Do not duplicate the ADR text in feature issues; link the record.
+When a decision changes, edit the owning document. Feature issues link to it and do not copy it.

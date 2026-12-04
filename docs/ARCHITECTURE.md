@@ -129,11 +129,14 @@ The non-production `solstice-component-gallery` target renders normal, hover, fo
 ## Documentation system
 
 - `README.md`: user entry point and build commands.
-- `docs/SPEC.md`: product and acceptance behavior.
-- `docs/PRESET_FORMAT.md`: exact format and compatibility method.
-- `docs/ARCHITECTURE.md`: ownership, dependencies, contracts, and threading.
-- `docs/CONTROL_MATRIX.md`: complete observed control inventory.
-- `docs/design/`: one implementation design per phase issue, written before the work starts.
+- `docs/specs/`: what the product must do.
+  - `SPEC.md`: product and acceptance behavior.
+  - `PRESET_FORMAT.md`: exact format and compatibility method.
+  - `SOUNDPACK_FORMAT.md`: Soundpack manifest and folder layout.
+  - `CONTROL_MATRIX.md`: complete observed control inventory.
+- `docs/design/`: how each phase is built. One design per phase issue, written before the work starts.
+- `docs/ARCHITECTURE.md`: ownership, dependencies, contracts, threading, and long-lived decisions.
+- `docs/VERSIONING.md`: version source and release naming.
 - `CONTRIBUTING.md`: build, test, and change process.
 - `AGENTS.md`: source-of-truth rules for coding agents.
 - `.github/copilot-instructions.md`: short pointer to `AGENTS.md`.

@@ -12,10 +12,11 @@ Solstice is designed to read, edit, and generate the exact Equator2 2.0.11 `.equ
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — module boundaries, contracts, threading, and tests
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — build, Changesets, and contribution workflow
 - [`AGENTS.md`](AGENTS.md) — source-of-truth guidance for coding agents
-- [`docs/CONTROL_MATRIX.md`](docs/CONTROL_MATRIX.md) — complete observed control inventory
+- [`docs/specs/CONTROL_MATRIX.md`](docs/specs/CONTROL_MATRIX.md) — complete observed control inventory
 - [`PRODUCT.md`](PRODUCT.md) — product scope and constraints
-- [`docs/SPEC.md`](docs/SPEC.md) — UI, onboarding, VST3 hosting, Soundpack install, and release scope
-- [`docs/PRESET_FORMAT.md`](docs/PRESET_FORMAT.md) — exact-format parser, emitter, field ownership, and compatibility tests
+- [`docs/specs/SPEC.md`](docs/specs/SPEC.md) — UI, onboarding, VST3 hosting, Soundpack install, and release scope
+- [`docs/specs/PRESET_FORMAT.md`](docs/specs/PRESET_FORMAT.md) — exact-format parser, emitter, field ownership, and compatibility tests
+- [`docs/design`](docs/design) — implementation design for each phase issue
 - [`preset-schema/2.0.11.document.json`](preset-schema/2.0.11.document.json) — observed 2.0.11 field and document schema
 - [`.impeccable/mocks`](.impeccable/mocks) — current Solstice UI mocks
 

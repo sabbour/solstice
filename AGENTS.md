@@ -1,7 +1,9 @@
 # Agent instructions
 
-Read `docs/ARCHITECTURE.md`, `docs/SPEC.md`, `docs/PRESET_FORMAT.md`, and `CONTRIBUTING.md` before editing Solstice.
+Read `docs/ARCHITECTURE.md`, `docs/specs/SPEC.md`, `docs/specs/PRESET_FORMAT.md`, and `CONTRIBUTING.md` before editing Solstice. Before you work on a phase issue, read its design in `docs/design/`.
 
+- Start new features with the `New feature` steps in `CONTRIBUTING.md`: specs in `docs/specs/`, design in `docs/design/`, then one worktree and branch for each pull request.
+- Put product behavior in `docs/specs/`, phase build plans in `docs/design/`, and long-lived decisions in the document that owns them. Do not create ADR files.
 - Preserve module direction: `app` composes feature modules. `ui`, `preset`, `host`, `setup`, `soundpacks`, and `win` do not depend on `app`.
 - Keep `preset` pure C++ over bytes. No JUCE, VST3, or Windows path types.
 - Keep UI components service-free. They consume typed view models and emit typed actions.
@@ -15,7 +17,7 @@ Read `docs/ARCHITECTURE.md`, `docs/SPEC.md`, `docs/PRESET_FORMAT.md`, and `CONTR
 - Never mix generated build output, local binaries, ROLI assets, or unrelated changes in a commit.
 - Do not add process gates, approval theater, or speculative abstractions. Keep the smallest design that proves the real behavior, prevents data loss, or removes a concrete build/runtime risk.
 - Review findings must identify a reproducible failure, user harm, data-loss path, or architecture break. Do not add ceremony or blocker labels without direct evidence.
-- Use `docs/CONTROL_MATRIX.md` and `preset-schema/2.0.11.document.json` as generated views from the same source.
+- Use `docs/specs/CONTROL_MATRIX.md` and `preset-schema/2.0.11.document.json` as generated views from the same source.
 - Never commit ROLI binaries, factory samples, or proprietary extracted assets.
 - Use Simple Technical English and dehedge all user-facing text.
 
