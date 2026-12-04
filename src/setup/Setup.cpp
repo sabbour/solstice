@@ -1,4 +1,658 @@
-int solsticeSetupVersion()
+#include "Setup.h"
+
+#include "Win.h"
+
+#include <Windows.h>
+#include <AclAPI.h>
+#include <Sddl.h>
+
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+#include <limits>
+#include <map>
+#include <memory>
+#include <sstream>
+#include <system_error>
+#include <utility>
+
+namespace solstice::setup {
+namespace {
+
+using std::filesystem::path;
+
+struct FileHandle {
+    HANDLE value = nullptr;
+    ~FileHandle() { if (value != nullptr && value != INVALID_HANDLE_VALUE) CloseHandle(value); }
+};
+
+std::uint16_t uint16(const std::vector<std::byte>& bytes, std::size_t offset)
 {
-    return 1;
+    std::uint16_t value = 0;
+    std::memcpy(&value, bytes.data() + offset, sizeof(value));
+    return value;
 }
+
+std::uint32_t uint32(const std::vector<std::byte>& bytes, std::size_t offset)
+{
+    std::uint32_t value = 0;
+    std::memcpy(&value, bytes.data() + offset, sizeof(value));
+    return value;
+}
+
+PeOffsetResult peError(PeError error, std::string message)
+{
+    return { false, error, 0, std::move(message) };
+}
+
+bool inBounds(const std::vector<std::byte>& bytes, std::size_t offset, std::size_t length)
+{
+    return offset <= bytes.size() && length <= bytes.size() - offset;
+}
+
+std::vector<std::byte> readFile(const path& file, bool& ok)
+{
+    std::ifstream stream(file, std::ios::binary | std::ios::ate);
+    if (!stream) {
+        ok = false;
+        return {};
+    }
+    const auto size = stream.tellg();
+    if (size < 0 || static_cast<unsigned long long>(size) >
+                        static_cast<unsigned long long>(std::numeric_limits<std::size_t>::max())) {
+        ok = false;
+        return {};
+    }
+    std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+    stream.seekg(0);
+    stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    ok = static_cast<std::size_t>(stream.gcount()) == bytes.size();
+    return bytes;
+}
+
+std::vector<std::byte> bytes(std::string_view text)
+{
+    std::vector<std::byte> result(text.size());
+    std::memcpy(result.data(), text.data(), text.size());
+    return result;
+}
+
+std::string utf8Path(const path& value)
+{
+    return value.lexically_normal().u8string();
+}
+
+bool fileExists(const path& file)
+{
+    const DWORD attributes = GetFileAttributesW(file.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES;
+}
+
+bool isBusy(const path& file)
+{
+    FileHandle handle {
+        CreateFileW(file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL, nullptr)
+    };
+    return handle.value == INVALID_HANDLE_VALUE;
+}
+
+FolderReport inspectFolder(const path& folder)
+{
+    const auto reparse = win::hasReparsePoint(folder);
+    if (!reparse.status.ok)
+        return { folder, FolderState::Unreadable };
+    if (reparse.present)
+        return { folder, FolderState::ReparsePoint };
+
+    const DWORD attributes = GetFileAttributesW(folder.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        const DWORD error = GetLastError();
+        return { folder, error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND
+                             ? FolderState::Missing : FolderState::Unreadable };
+    }
+    return { folder, (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0
+                         ? FolderState::Ready : FolderState::NotDirectory };
+}
+
+BackupState inspectBackup(const path& backup, std::string_view originalHash)
+{
+    if (!fileExists(backup))
+        return BackupState::None;
+    const auto reparse = win::hasReparsePoint(backup);
+    if (!reparse.status.ok || reparse.present)
+        return BackupState::Mismatch;
+    const auto hash = win::sha256File(backup);
+    if (!hash.status.ok || hash.sha256 != originalHash)
+        return BackupState::Mismatch;
+    return BackupState::ValidOriginal;
+}
+
+TargetReport inspectTarget(const path& target, const TargetSpec& spec)
+{
+    TargetReport report;
+    report.path = target;
+    report.backupPath = backupPath(target);
+    report.backup = inspectBackup(report.backupPath, spec.originalHash);
+
+    const DWORD attributes = GetFileAttributesW(target.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        const DWORD error = GetLastError();
+        report.state = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND
+                           ? TargetState::Missing : TargetState::Unsupported;
+        return report;
+    }
+    if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        report.state = TargetState::Unsupported;
+        return report;
+    }
+    const auto reparse = win::hasReparsePoint(target);
+    if (!reparse.status.ok || reparse.present) {
+        report.state = TargetState::Unsupported;
+        return report;
+    }
+    const auto hash = win::sha256File(target);
+    if (!hash.status.ok) {
+        report.state = hash.status.busy() ? TargetState::Busy : TargetState::Unsupported;
+        return report;
+    }
+    report.sha256 = hash.sha256;
+    if (report.sha256 == spec.originalHash)
+        report.state = TargetState::Original;
+    else if (report.sha256 == spec.patchedHash)
+        report.state = TargetState::Patched;
+    else
+        report.state = TargetState::Unsupported;
+
+    if (report.state != TargetState::Unsupported && isBusy(target))
+        report.state = TargetState::Busy;
+    return report;
+}
+
+SetupResult makeResult(SetupError error, std::string message)
+{
+    return { error == SetupError::None, error, std::move(message) };
+}
+
+bool removeFile(const path& file)
+{
+    if (DeleteFileW(file.c_str()))
+        return true;
+    return GetLastError() == ERROR_FILE_NOT_FOUND;
+}
+
+bool removeTemp(const path& file)
+{
+    return file.empty() || win::removeCreatedTemp(file).ok;
+}
+
+bool createSecureJournalDirectory(const path& directory, bool secure)
+{
+    std::error_code error;
+    if (!std::filesystem::create_directories(directory, error) &&
+        error != std::error_code()) {
+        return false;
+    }
+    if (!secure)
+        return true;
+
+    PSECURITY_DESCRIPTOR security = nullptr;
+    ULONG length = 0;
+    constexpr const wchar_t* kSddl =
+        L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FR;;;BU)";
+    // The protected journal accepts elevated writes and gives Users read access.
+    // The inherited ACL must not add write access.
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            kSddl, SDDL_REVISION_1, &security, &length)) {
+        return false;
+    }
+    PACL acl = nullptr;
+    BOOL present = FALSE;
+    BOOL defaulted = FALSE;
+    const BOOL readAcl = GetSecurityDescriptorDacl(security, &present, &acl, &defaulted);
+    DWORD apply = ERROR_INVALID_SECURITY_DESCR;
+    if (readAcl)
+        apply = SetNamedSecurityInfoW(const_cast<LPWSTR>(directory.c_str()),
+                                      SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                                      nullptr, nullptr, acl, nullptr);
+    LocalFree(security);
+    return apply == ERROR_SUCCESS;
+}
+
+FileHandle acquireLock(const path& directory)
+{
+    const path lockPath = directory / L"pair.lock";
+    // The helper opens the lock without sharing. This serializes apply and recovery.
+    return { CreateFileW(lockPath.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                         OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr) };
+}
+
+std::string journalText(const SetupPaths& paths, std::string_view phase)
+{
+    // The line format stays small enough for a process restart and a manual review.
+    std::ostringstream stream;
+    stream << "version=1\n"
+           << "phase=" << phase << '\n'
+           << "exe=" << utf8Path(paths.targets[0]) << '\n'
+           << "vst3=" << utf8Path(paths.targets[1]) << '\n';
+    return stream.str();
+}
+
+SetupResult writeJournal(const SetupPaths& paths, std::string_view phase)
+{
+    auto temp = win::writeTempFile(paths.journal, bytes(journalText(paths, phase)));
+    if (!temp.status.ok)
+        return makeResult(SetupError::Io, "Solstice did not write the setup journal.");
+    const auto replaced = win::replaceFile(temp.path, paths.journal);
+    if (!replaced.ok) {
+        removeTemp(temp.path);
+        return makeResult(SetupError::Io, "Solstice did not save the setup journal.");
+    }
+    return makeResult(SetupError::None, {});
+}
+
+bool parseJournal(const SetupPaths& paths, std::string& phase)
+{
+    bool read = false;
+    const auto bytesRead = readFile(paths.journal, read);
+    if (!read)
+        return false;
+    std::string text(bytesRead.size(), '\0');
+    for (std::size_t index = 0; index < bytesRead.size(); ++index)
+        text[index] = static_cast<char>(bytesRead[index]);
+
+    std::map<std::string, std::string> values;
+    std::istringstream stream(text);
+    std::string line;
+    while (std::getline(stream, line)) {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        const auto equals = line.find('=');
+        if (equals == std::string::npos)
+            return false;
+        values[line.substr(0, equals)] = line.substr(equals + 1);
+    }
+    if (values["version"] != "1" ||
+        values["exe"] != utf8Path(paths.targets[0]) ||
+        values["vst3"] != utf8Path(paths.targets[1]))
+        return false;
+    phase = values["phase"];
+    return phase == "prepared" || phase == "exe-patched" || phase == "both-patched";
+}
+
+SetupResult ensureBackup(const path& target, const TargetSpec& spec)
+{
+    const path backup = backupPath(target);
+    const BackupState existing = inspectBackup(backup, spec.originalHash);
+    if (existing == BackupState::ValidOriginal)
+        return makeResult(SetupError::None, {});
+    if (existing == BackupState::Mismatch)
+        return makeResult(SetupError::BackupMismatch, "A backup hash does not match the original file.");
+
+    auto temp = win::copyFileToTemp(target, backup);
+    if (!temp.status.ok)
+        return makeResult(SetupError::Io, "Solstice did not copy a backup.");
+    const auto tempHash = win::sha256File(temp.path);
+    if (!tempHash.status.ok || tempHash.sha256 != spec.originalHash) {
+        removeTemp(temp.path);
+        return makeResult(SetupError::BackupMismatch, "The backup copy does not match the original file.");
+    }
+    // Publish without replacement so a concurrent backup creation cannot overwrite
+    // an existing original.
+    const auto published = win::publishNewFile(temp.path, backup);
+    if (!published.ok) {
+        removeTemp(temp.path);
+        if (inspectBackup(backup, spec.originalHash) == BackupState::ValidOriginal)
+            return makeResult(SetupError::None, {});
+        return makeResult(SetupError::Io, "Solstice did not save the backup.");
+    }
+    if (inspectBackup(backup, spec.originalHash) != BackupState::ValidOriginal)
+        return makeResult(SetupError::BackupMismatch, "The saved backup does not match the original file.");
+    return makeResult(SetupError::None, {});
+}
+
+SetupResult patchTarget(const path& target, const TargetSpec& spec)
+{
+    bool read = false;
+    auto patched = readFile(target, read);
+    if (!read)
+        return makeResult(SetupError::Io, "Solstice did not read the target file.");
+
+    for (std::size_t index = 0; index < spec.patchCount; ++index) {
+        const auto& patch = spec.patches[index];
+        if (patch.beforeLength != patch.afterLength)
+            return makeResult(SetupError::PatchMismatch, "The patch lengths do not match.");
+        const auto offset = fileOffset(patched, patch.rva, patch.beforeLength);
+        if (!offset.ok ||
+            !std::equal(patch.before.begin(), patch.before.begin() + patch.beforeLength,
+                        patched.begin() + static_cast<std::ptrdiff_t>(offset.offset))) {
+            return makeResult(SetupError::PatchMismatch, "The source bytes do not match the patch table.");
+        }
+        std::copy_n(patch.after.begin(), patch.afterLength,
+                    patched.begin() + static_cast<std::ptrdiff_t>(offset.offset));
+    }
+
+    auto temp = win::writeTempFile(target, patched);
+    if (!temp.status.ok)
+        return makeResult(SetupError::Io, "Solstice did not stage the patched file.");
+    const auto tempHash = win::sha256File(temp.path);
+    if (!tempHash.status.ok || tempHash.sha256 != spec.patchedHash) {
+        removeTemp(temp.path);
+        return makeResult(SetupError::PatchMismatch, "The patched file hash does not match the patch table.");
+    }
+    const auto replaced = win::replaceFile(temp.path, target);
+    if (!replaced.ok) {
+        removeTemp(temp.path);
+        return makeResult(replaced.busy() ? SetupError::Busy : SetupError::Io,
+                          "Solstice did not replace the target file.");
+    }
+    const auto finalHash = win::sha256File(target);
+    if (!finalHash.status.ok || finalHash.sha256 != spec.patchedHash)
+        return makeResult(SetupError::PatchMismatch, "The saved file hash does not match the patch table.");
+    return makeResult(SetupError::None, {});
+}
+
+SetupResult restoreTarget(const path& target, const TargetSpec& spec)
+{
+    const path backup = backupPath(target);
+    const auto backupHash = inspectBackup(backup, spec.originalHash);
+    if (backupHash != BackupState::ValidOriginal)
+        return makeResult(SetupError::BackupMismatch, "The original backup is missing or invalid.");
+
+    if (fileExists(target)) {
+        const auto current = win::sha256File(target);
+        if (!current.status.ok)
+            return makeResult(current.status.busy() ? SetupError::Busy : SetupError::Io,
+                              "Solstice did not read the target for rollback.");
+        if (current.sha256 == spec.originalHash)
+            return makeResult(SetupError::None, {});
+        if (current.sha256 != spec.patchedHash)
+            return makeResult(SetupError::Unsupported,
+                              "The target changed during setup. No file was replaced.");
+    }
+
+    auto temp = win::copyFileToTemp(backup, target);
+    if (!temp.status.ok)
+        return makeResult(SetupError::Io, "Solstice did not stage the original file.");
+    const auto tempHash = win::sha256File(temp.path);
+    if (!tempHash.status.ok || tempHash.sha256 != spec.originalHash) {
+        removeTemp(temp.path);
+        return makeResult(SetupError::BackupMismatch, "The staged backup does not match the original file.");
+    }
+    const auto replaced = win::replaceFile(temp.path, target);
+    if (!replaced.ok) {
+        removeTemp(temp.path);
+        return makeResult(replaced.busy() ? SetupError::Busy : SetupError::Io,
+                          "Solstice did not restore the original file.");
+    }
+    const auto finalHash = win::sha256File(target);
+    if (!finalHash.status.ok || finalHash.sha256 != spec.originalHash)
+        return makeResult(SetupError::RollbackFailed, "The restored file hash does not match the original file.");
+    return makeResult(SetupError::None, {});
+}
+
+SetupResult restorePair(const SetupPaths& paths, const CompatibilityTable& table)
+{
+    for (std::size_t index = 0; index < 2; ++index) {
+        auto restored = restoreTarget(paths.targets[index], table[index]);
+        if (!restored.ok)
+            return restored;
+    }
+    for (std::size_t index = 0; index < 2; ++index) {
+        const auto hash = win::sha256File(paths.targets[index]);
+        if (!hash.status.ok || hash.sha256 != table[index].originalHash)
+            return makeResult(SetupError::RollbackFailed, "Solstice did not restore the original pair.");
+    }
+    return makeResult(SetupError::None, {});
+}
+
+bool fault(const FaultHook& hook, Step step)
+{
+    return hook && hook(step);
+}
+
+SetupResult deleteJournal(const SetupPaths& paths)
+{
+    if (!removeFile(paths.journal))
+        return makeResult(SetupError::Io, "Solstice did not remove the completed setup journal.");
+    return makeResult(SetupError::None, {});
+}
+
+} // namespace
+
+PeOffsetResult fileOffset(const std::vector<std::byte>& bytes,
+                          std::uint32_t rva,
+                          std::size_t length)
+{
+    try {
+        if (bytes.size() < 64 || uint16(bytes, 0) != 0x5A4D || !inBounds(bytes, 0x3C, 4))
+            return peError(PeError::InvalidImage, "The file is not a valid PE image.");
+        const std::size_t pe = uint32(bytes, 0x3C);
+        if (!inBounds(bytes, pe, 24) || uint32(bytes, pe) != 0x00004550)
+            return peError(PeError::InvalidImage, "The file is not a valid PE image.");
+        const std::size_t sectionCount = uint16(bytes, pe + 6);
+        const std::size_t optionalSize = uint16(bytes, pe + 20);
+        const std::size_t sectionTable = pe + 24 + optionalSize;
+        if (sectionCount > (std::numeric_limits<std::size_t>::max() - sectionTable) / 40 ||
+            !inBounds(bytes, sectionTable, sectionCount * 40))
+            return peError(PeError::InvalidSectionTable, "The PE section table is invalid.");
+
+        for (std::size_t index = 0; index < sectionCount; ++index) {
+            const std::size_t section = sectionTable + index * 40;
+            const std::uint64_t virtualSize = uint32(bytes, section + 8);
+            const std::uint64_t virtualAddress = uint32(bytes, section + 12);
+            const std::uint64_t rawSize = uint32(bytes, section + 16);
+            const std::uint64_t rawAddress = uint32(bytes, section + 20);
+            const std::uint64_t mappedSize = std::max(virtualSize, rawSize);
+            if (static_cast<std::uint64_t>(rva) >= virtualAddress &&
+                static_cast<std::uint64_t>(rva) - virtualAddress < mappedSize) {
+                const std::uint64_t relative = static_cast<std::uint64_t>(rva) - virtualAddress;
+                if (relative > rawSize || static_cast<std::uint64_t>(length) > rawSize - relative)
+                    return peError(PeError::RvaHasNoFileBytes,
+                                   "The RVA has no file-backed bytes.");
+                const std::uint64_t offset = rawAddress + relative;
+                if (offset > std::numeric_limits<std::size_t>::max() ||
+                    !inBounds(bytes, static_cast<std::size_t>(offset), length))
+                    return peError(PeError::RvaOutsideFile, "The RVA is outside the file.");
+                return { true, PeError::None, static_cast<std::size_t>(offset), {} };
+            }
+        }
+        return peError(PeError::RvaOutsideSections, "The RVA is outside the PE sections.");
+    } catch (...) {
+        return peError(PeError::InvalidImage, "The file is not a valid PE image.");
+    }
+}
+
+std::filesystem::path backupPath(const std::filesystem::path& target)
+{
+    return target.wstring() + L".before-equator2-presets.bak";
+}
+
+SetupPathsResult defaultSetupPaths()
+{
+    const auto documents = win::knownFolder(win::KnownFolder::Documents);
+    const auto publicDocuments = win::knownFolder(win::KnownFolder::PublicDocuments);
+    const auto programData = win::knownFolder(win::KnownFolder::ProgramData);
+    const auto programFiles = win::knownFolder(win::KnownFolder::ProgramFiles);
+    const auto commonFiles = win::knownFolder(win::KnownFolder::ProgramFilesCommon);
+    for (const auto* result : { &documents, &publicDocuments, &programData, &programFiles, &commonFiles }) {
+        if (!result->status.ok)
+            return { false, "The system did not resolve a required known folder.", {} };
+    }
+
+    SetupPaths paths;
+    paths.targets[0] = programFiles.path / L"ROLI" / L"ROLI Studio Player" /
+                       L"ROLI Studio Player.exe";
+    paths.targets[1] = commonFiles.path / L"VST3" / L"ROLI Studio Player.vst3" /
+                       L"Contents" / L"x86_64-win" / L"ROLI Studio Player.vst3";
+    paths.userPresets = documents.path / L"ROLI" / L"Equator2" / L"Presets";
+    paths.soundpacks = publicDocuments.path / L"ROLI" / L"Soundpacks";
+    paths.journalDirectory = programData.path / L"Solstice" / L"setup";
+    paths.journal = paths.journalDirectory / L"pair-journal";
+    return { true, {}, std::move(paths) };
+}
+
+SetupReport inspect(const SetupPaths& paths, const CompatibilityTable& table)
+{
+    SetupReport report;
+    try {
+        for (std::size_t index = 0; index < 2; ++index)
+            report.targets[index] = inspectTarget(paths.targets[index], table[index]);
+        report.folders[0] = inspectFolder(paths.userPresets);
+        report.folders[1] = inspectFolder(paths.soundpacks);
+        report.pendingJournal = fileExists(paths.journal);
+        report.ok = true;
+    } catch (...) {
+        report.ok = false;
+        report.message = "Solstice did not inspect the files.";
+    }
+    return report;
+}
+
+SetupReport ensureFolders(const SetupPaths& paths, const CompatibilityTable& table)
+{
+    try {
+        for (const path* folder : { &paths.userPresets, &paths.soundpacks }) {
+            auto state = inspectFolder(*folder);
+            if (state.state == FolderState::Missing) {
+                std::error_code error;
+                std::filesystem::create_directories(*folder, error);
+                if (error)
+                    return inspect(paths, table);
+            }
+        }
+    } catch (...) {
+        auto report = inspect(paths, table);
+        report.ok = false;
+        report.message = "Solstice did not create the preset folders.";
+        return report;
+    }
+    return inspect(paths, table);
+}
+
+SetupResult applyPair(const SetupPaths& paths,
+                      const CompatibilityTable& table,
+                      const SetupOptions& options,
+                      const FaultHook& faultHook)
+{
+    bool journalWritten = false;
+    try {
+        if (!createSecureJournalDirectory(paths.journalDirectory, options.secureJournalDirectory))
+            return makeResult(SetupError::Io, "Solstice did not create the setup directory.");
+        auto lock = acquireLock(paths.journalDirectory);
+        if (lock.value == INVALID_HANDLE_VALUE)
+            return makeResult(SetupError::Locked, "Another setup operation holds the setup lock.");
+        if (fault(faultHook, Step::LockAcquired))
+            return makeResult(SetupError::FaultInjected, "The patch stopped.");
+
+        const auto report = inspect(paths, table);
+        if (!report.ok)
+            return makeResult(SetupError::Io, report.message);
+        bool allPatched = true;
+        for (const auto& target : report.targets) {
+            if (target.state == TargetState::Busy)
+                return makeResult(SetupError::Busy, "ROLI Studio Player is in use. Close it and retry.");
+            if (target.state == TargetState::Missing)
+                return makeResult(SetupError::Missing, "A ROLI Studio Player file is missing.");
+            if (target.state == TargetState::Unsupported)
+                return makeResult(SetupError::Unsupported, "A ROLI Studio Player file is unsupported.");
+            if (target.backup == BackupState::Mismatch)
+                return makeResult(SetupError::BackupMismatch, "A backup hash does not match the original file.");
+            allPatched = allPatched && target.state == TargetState::Patched;
+        }
+        if (allPatched)
+            return makeResult(SetupError::None, {});
+
+        for (std::size_t index = 0; index < 2; ++index) {
+            if (report.targets[index].state == TargetState::Original) {
+                const auto backup = ensureBackup(paths.targets[index], table[index]);
+                if (!backup.ok)
+                    return backup;
+            } else if (report.targets[index].backup != BackupState::ValidOriginal) {
+                return makeResult(SetupError::BackupMissing,
+                                  "Both original backups are required to patch the pair.");
+            }
+            if (fault(faultHook, index == 0 ? Step::ExeBackupReady : Step::Vst3BackupReady))
+                return makeResult(SetupError::FaultInjected, "The patch stopped.");
+        }
+
+        // Both verified backups exist before setup writes either target.
+        const auto journal = writeJournal(paths, "prepared");
+        if (!journal.ok)
+            return journal;
+        journalWritten = true;
+        if (fault(faultHook, Step::JournalWritten))
+            return makeResult(SetupError::FaultInjected, "The patch stopped.");
+
+        const auto failWithRollback = [&](const SetupResult& failure) -> SetupResult {
+            const auto rollback = restorePair(paths, table);
+            if (!rollback.ok)
+                return makeResult(SetupError::RollbackFailed,
+                                  "The patch failed and rollback failed.");
+            const auto completed = deleteJournal(paths);
+            if (!completed.ok)
+                return completed;
+            return failure;
+        };
+
+        for (std::size_t index = 0; index < 2; ++index) {
+            if (report.targets[index].state == TargetState::Original) {
+                const auto patched = patchTarget(paths.targets[index], table[index]);
+                if (!patched.ok)
+                    return failWithRollback(patched);
+            }
+            const auto journalUpdate =
+                writeJournal(paths, index == 0 ? "exe-patched" : "both-patched");
+            if (!journalUpdate.ok)
+                return failWithRollback(journalUpdate);
+            if (fault(faultHook, index == 0 ? Step::ExePatched : Step::Vst3Patched))
+                return makeResult(SetupError::FaultInjected, "The patch stopped.");
+        }
+        return deleteJournal(paths);
+    } catch (...) {
+        // A process can resume through the journal after an uncaught failure.
+        if (journalWritten) {
+            const auto rollback = restorePair(paths, table);
+            if (rollback.ok)
+                deleteJournal(paths);
+        }
+        return makeResult(SetupError::Io, "The patch operation failed.");
+    }
+}
+
+SetupResult recoverPair(const SetupPaths& paths, const CompatibilityTable& table)
+{
+    try {
+        if (!fileExists(paths.journal))
+            return makeResult(SetupError::None, {});
+        auto lock = acquireLock(paths.journalDirectory);
+        if (lock.value == INVALID_HANDLE_VALUE)
+            return makeResult(SetupError::Locked,
+                              "Another setup operation holds the setup lock.");
+        std::string phase;
+        if (!parseJournal(paths, phase))
+            return makeResult(SetupError::JournalInvalid, "The setup journal is invalid.");
+
+        bool bothPatched = true;
+        for (std::size_t index = 0; index < 2; ++index) {
+            const auto target = inspectTarget(paths.targets[index], table[index]);
+            if (target.state == TargetState::Busy)
+                return makeResult(SetupError::Busy, "ROLI Studio Player is in use. Close it and retry.");
+            if (target.state == TargetState::Unsupported)
+                return makeResult(SetupError::Unsupported, "A target changed during setup. No file was replaced.");
+            bothPatched = bothPatched && target.state == TargetState::Patched;
+        }
+        if (bothPatched)
+            return deleteJournal(paths);
+
+        // A partial pair always returns to both originals before journal removal.
+        const auto restored = restorePair(paths, table);
+        if (!restored.ok)
+            return restored;
+        return deleteJournal(paths);
+    } catch (...) {
+        return makeResult(SetupError::Io, "Solstice did not recover the setup operation.");
+    }
+}
+
+} // namespace solstice::setup
