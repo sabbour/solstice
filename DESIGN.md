@@ -109,14 +109,7 @@ Motion remains short and functional. Use it for focus, press feedback, dialog en
 
 ## Impeccable references
 
-- `.impeccable/mocks/00-onboarding.png`
-- `.impeccable/mocks/01-synth.png`
-- `.impeccable/mocks/02-routing.png`
-- `.impeccable/mocks/03-effects-global.png`
-- `.impeccable/mocks/04-install-patch.png`
-- `.impeccable/mocks/05-control-library.png`
-- `.impeccable/mocks/06-structural-controls.png`
-- `.impeccable/mocks/07-workflow-controls.png`
+Use [the mock gallery](.impeccable/mocks/README.md) for visual previews and text contracts. Use [`manifest.json`](.impeccable/mocks/manifest.json) for machine-readable mock goals, regions, states, and issue ownership. Do not infer state or component behavior from the PNG alone.
 
 The screen mocks define composition. The component sheets define control families and interaction states. Both inherit the tokens in this document.
 
