@@ -1,0 +1,53 @@
+#pragma once
+
+#include "Setup.h"
+#include "SetupHelperCommand.h"
+
+#include <filesystem>
+#include <string>
+
+namespace solstice::app
+{
+/**
+ * Owns no process handle. The caller owns the result. Any thread can construct
+ * or inspect it. runHelper waits for the helper, so the app must call it on a
+ * background thread. Failure returns an error result without a live process.
+ */
+struct HelperRunResult
+{
+    bool ok { false };
+    bool cancelled { false };
+    unsigned long launchError { 0 };
+    setup::SetupError error { setup::SetupError::Io };
+    std::string message;
+};
+
+/**
+ * Runs disk setup services for the app. The caller owns the service and paths.
+ * Setup inspection and folder creation can run on a background thread.
+ * Helper execution must run on a background thread and waits for process exit.
+ */
+class SetupService final
+{
+public:
+    /** Copies the helper path. Construction performs no I/O and cannot fail. */
+    explicit SetupService(std::filesystem::path helperPath);
+
+    /** Resolves fixed setup paths. Any thread can call. Failure changes no files. */
+    setup::SetupPathsResult resolvePaths() const;
+    /** Inspects files and folders without writes. Any thread can call. */
+    setup::SetupReport inspect(const setup::SetupPaths& paths) const;
+    /** Creates missing folders and inspects again. Any background thread can call. */
+    setup::SetupReport ensureFolders(const setup::SetupPaths& paths) const;
+
+    /**
+     * Starts the helper with UAC elevation and waits for it. A caller must use a
+     * background thread. UAC cancellation returns cancelled true. Other launch
+     * and process errors return ok false with a message.
+     */
+    HelperRunResult runHelper(setup::HelperOperation operation) const;
+
+private:
+    std::filesystem::path helperPath_;
+};
+} // namespace solstice::app

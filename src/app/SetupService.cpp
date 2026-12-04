@@ -1,0 +1,155 @@
+#include "SetupService.h"
+
+#include <Windows.h>
+#include <Shellapi.h>
+#include <objbase.h>
+
+#include <utility>
+
+namespace solstice::app
+{
+namespace
+{
+HelperRunResult failed(setup::SetupError error, std::string message,
+                       unsigned long launchError = 0)
+{
+    return { false, false, launchError, error, std::move(message) };
+}
+
+class ComScope
+{
+public:
+    ComScope() : result_(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)) {}
+    ~ComScope()
+    {
+        if (SUCCEEDED(result_))
+            CoUninitialize();
+    }
+
+    bool ok() const
+    {
+        return SUCCEEDED(result_);
+    }
+
+private:
+    HRESULT result_;
+};
+
+setup::SetupError setupError(setup::HelperExitCode code)
+{
+    using Exit = setup::HelperExitCode;
+    using Error = setup::SetupError;
+
+    switch (code)
+    {
+        case Exit::Success: return Error::None;
+        case Exit::Io: return Error::Io;
+        case Exit::Missing: return Error::Missing;
+        case Exit::Busy: return Error::Busy;
+        case Exit::Unsupported: return Error::Unsupported;
+        case Exit::BackupMismatch: return Error::BackupMismatch;
+        case Exit::BackupMissing: return Error::BackupMissing;
+        case Exit::Locked: return Error::Locked;
+        case Exit::PatchMismatch: return Error::PatchMismatch;
+        case Exit::JournalInvalid: return Error::JournalInvalid;
+        case Exit::FaultInjected: return Error::FaultInjected;
+        case Exit::RollbackFailed: return Error::RollbackFailed;
+        case Exit::ReparsePoint: return Error::ReparsePoint;
+        case Exit::InternalError:
+        case Exit::InvalidArguments:
+            return Error::Io;
+    }
+
+    return Error::Io;
+}
+
+std::string errorText(setup::SetupError error)
+{
+    using Error = setup::SetupError;
+
+    switch (error)
+    {
+        case Error::None: return {};
+        case Error::Missing: return "A ROLI Studio Player file is missing.";
+        case Error::Busy: return "ROLI Studio Player is in use. Close it and retry.";
+        case Error::Unsupported: return "A ROLI Studio Player file is not supported.";
+        case Error::BackupMismatch: return "A backup hash does not match the original file.";
+        case Error::BackupMissing: return "An original backup is missing.";
+        case Error::Locked: return "Another setup operation is in progress.";
+        case Error::PatchMismatch: return "The patched file hash is not valid.";
+        case Error::JournalInvalid: return "The setup journal is not valid.";
+        case Error::FaultInjected: return "The setup operation stopped.";
+        case Error::RollbackFailed: return "The patch failed and rollback failed.";
+        case Error::ReparsePoint: return "A setup path uses a reparse point.";
+        case Error::Io: return "Solstice did not complete the setup operation.";
+    }
+
+    return "Solstice did not complete the setup operation.";
+}
+} // namespace
+
+SetupService::SetupService(std::filesystem::path helperPath)
+    : helperPath_(std::move(helperPath))
+{
+}
+
+setup::SetupPathsResult SetupService::resolvePaths() const
+{
+    return setup::defaultSetupPaths();
+}
+
+setup::SetupReport SetupService::inspect(const setup::SetupPaths& paths) const
+{
+    return setup::inspect(paths, setup::kCompatibilityTable);
+}
+
+setup::SetupReport SetupService::ensureFolders(const setup::SetupPaths& paths) const
+{
+    return setup::ensureFolders(paths, setup::kCompatibilityTable);
+}
+
+HelperRunResult SetupService::runHelper(setup::HelperOperation operation) const
+{
+    ComScope com;
+    if (!com.ok())
+        return failed(setup::SetupError::Io, "Windows did not prepare the setup helper.");
+
+    const auto arguments = setup::helperArgument(operation);
+    const auto directory = helperPath_.parent_path().wstring();
+    SHELLEXECUTEINFOW information {};
+    information.cbSize = sizeof(information);
+    information.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+    information.lpVerb = L"runas";
+    information.lpFile = helperPath_.c_str();
+    information.lpParameters = arguments.c_str();
+    information.lpDirectory = directory.c_str();
+    information.nShow = SW_HIDE;
+
+    if (!ShellExecuteExW(&information))
+    {
+        const auto error = GetLastError();
+        if (error == ERROR_CANCELLED)
+            return { false, true, error, setup::SetupError::None,
+                     "Administrator approval was canceled. No setup file changed." };
+        return failed(setup::SetupError::Io, "Windows did not start the setup helper.", error);
+    }
+
+    HANDLE process = information.hProcess;
+    if (process == nullptr)
+        return failed(setup::SetupError::Io, "Windows did not return the setup process.");
+
+    const auto wait = WaitForSingleObject(process, INFINITE);
+    DWORD exitCode = 0;
+    const auto readExit = GetExitCodeProcess(process, &exitCode);
+    CloseHandle(process);
+
+    if (wait != WAIT_OBJECT_0 || !readExit)
+        return failed(setup::SetupError::Io, "Solstice did not read the setup result.");
+
+    const auto error = setupError(static_cast<setup::HelperExitCode>(exitCode));
+    if (error == setup::SetupError::None)
+        return { true, false, 0, setup::SetupError::None, {} };
+
+    return failed(error, errorText(error));
+}
+} // namespace solstice::app
