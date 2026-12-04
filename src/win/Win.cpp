@@ -164,16 +164,17 @@ HashResult sha256File(const std::filesystem::path& path)
 
     std::array<UCHAR, 64 * 1024> buffer {};
     DWORD read = 0;
+    DWORD readError = 0;
     while (status >= 0) {
         if (!ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr)) {
-            status = static_cast<NTSTATUS>(GetLastError());
+            readError = GetLastError();
             break;
         }
         if (read == 0)
             break;
         status = BCryptHashData(hash, buffer.data(), read, 0);
     }
-    if (status >= 0)
+    if (status >= 0 && readError == 0)
         status = BCryptFinishHash(hash, digest.data(), hashSize, 0);
 
     if (hash != nullptr)
@@ -182,6 +183,8 @@ HashResult sha256File(const std::filesystem::path& path)
         BCryptCloseAlgorithmProvider(algorithm, 0);
     CloseHandle(file);
 
+    if (readError != 0)
+        return { resultFromError(readError), {} };
     if (status < 0)
         return { failedMessage(static_cast<DWORD>(status), "The system did not hash the file."), {} };
     static constexpr char hex[] = "0123456789ABCDEF";
