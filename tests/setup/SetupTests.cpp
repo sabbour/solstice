@@ -219,6 +219,42 @@ TEST_CASE("a pair patch creates both backups and verifies both outputs")
     requireNoTempFiles(fixture.root);
 }
 
+TEST_CASE("folder states do not affect a pair patch")
+{
+    Fixture fixture("invalid-folders");
+    fixture.paths.userPresets = fixture.paths.targets[0];
+    fixture.paths.soundpacks = fixture.paths.targets[1];
+
+    const auto report = setup::inspect(fixture.paths, fixture.table);
+    CHECK(report.folders[0].state == setup::FolderState::NotDirectory);
+    CHECK(report.folders[1].state == setup::FolderState::NotDirectory);
+
+    const auto result = setup::applyPair(fixture.paths, fixture.table);
+    REQUIRE(result.ok);
+    CHECK(targetHashes(fixture.paths)[0] == fixture.hashes[2]);
+    CHECK(targetHashes(fixture.paths)[1] == fixture.hashes[3]);
+}
+
+TEST_CASE("folder states do not affect pair recovery")
+{
+    Fixture fixture("recovery-invalid-folders");
+    fixture.paths.userPresets = fixture.paths.targets[0];
+    fixture.paths.soundpacks = fixture.paths.targets[1];
+    const auto stopped = setup::applyPair(
+        fixture.paths,
+        fixture.table,
+        {},
+        [](setup::Step step) { return step == setup::Step::ExePatched; });
+    CHECK_FALSE(stopped.ok);
+    CHECK(std::filesystem::exists(fixture.paths.journal));
+
+    const auto recovered = setup::recoverPair(fixture.paths, fixture.table);
+    REQUIRE(recovered.ok);
+    CHECK(targetHashes(fixture.paths)[0] == fixture.hashes[0]);
+    CHECK(targetHashes(fixture.paths)[1] == fixture.hashes[1]);
+    CHECK_FALSE(std::filesystem::exists(fixture.paths.journal));
+}
+
 TEST_CASE("second target failure restores the first target")
 {
     Fixture fixture("second-failure");
