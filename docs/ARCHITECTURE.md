@@ -133,6 +133,7 @@ The non-production `solstice-component-gallery` target renders normal, hover, fo
 - `docs/PRESET_FORMAT.md`: exact format and compatibility method.
 - `docs/ARCHITECTURE.md`: ownership, dependencies, contracts, and threading.
 - `docs/CONTROL_MATRIX.md`: complete observed control inventory.
+- `docs/design/`: one implementation design per phase issue, written before the work starts.
 - `CONTRIBUTING.md`: build, test, and change process.
 - `AGENTS.md`: source-of-truth rules for coding agents.
 - `.github/copilot-instructions.md`: short pointer to `AGENTS.md`.
