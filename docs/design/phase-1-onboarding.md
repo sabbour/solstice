@@ -23,7 +23,7 @@ Put these functions in `src/win`:
 
 - The `sha256File` function uses BCrypt.
 - The `knownFolder(Documents | PublicDocuments | ProgramData)` function resolves Known Folders.
-- The reparse-point check over the full path
+- The reparse-point check examines each component of the full path.
 - The `writeFileDurable` function creates a temporary file in the same directory.
 - The `writeFileDurable` function uses `CREATE_NEW` and `FlushFileBuffers`.
 - The `replaceFile` function uses `MoveFileExW` replacement and write-through.

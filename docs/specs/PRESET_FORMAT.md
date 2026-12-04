@@ -4,13 +4,13 @@
 
 Solstice must read, edit, and generate the exact `.equatorpreset` format accepted by Equator2 2.0.11 and ROLI Studio Player 1.4.1. Solstice does not define a private preset format and does not use a translation layer.
 
-The preset subsystem is implemented without decompiling, disassembling, or reading proprietary Equator2 or Studio Player implementation code. The evidence set consists of user-created UI exports, controlled UI mutations, installed manifests, and black-box load/save results.
+The repository contains no Equator2 or Studio Player code and no proprietary data. The format description comes from user-created UI exports, controlled UI mutations, installed manifests, and black-box load and save results.
 
 ## Separation of Work
 
 1. **Observation:** Record a preset before and after one change made in Equator2. Store the action, original file, changed file, Equator2 version, preset type, and host result.
 2. **Specification:** Convert observed changes into `docs/specs/PRESET_FORMAT.md` and a machine-readable field schema. The specification contains no proprietary implementation details.
-3. **Implementation:** Build the parser and emitter from the written format description and exported fixtures. Do not copy proprietary implementation logic or inspect Equator2/Studio Player implementation code for preset support.
+3. **Implementation:** Build the parser and emitter from the written format description and exported fixtures. Do not copy proprietary code or data into the repository.
 4. **Acceptance:** Load generated and mutated files in Equator2, patched Studio Player EXE, and patched Studio Player VST3. Record save-back state and rendered audio behavior.
 
 The binary patch remains a separate subsystem and supplies only the verified patch script and supported hashes.
