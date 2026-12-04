@@ -1,1 +1,1 @@
-solstice_add_test(ui SOURCES Smoke.cpp)
+solstice_add_test(ui SOURCES OnboardingTests.cpp)

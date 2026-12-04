@@ -9,6 +9,8 @@ add_library(solstice_ui STATIC
     components/SectionTile.cpp
     components/StatusBadge.cpp
     components/TextLine.cpp
+    panels/OnboardingControls.cpp
+    panels/OnboardingView.cpp
 )
 target_include_directories(solstice_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(solstice_ui
