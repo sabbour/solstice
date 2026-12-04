@@ -2,6 +2,7 @@
 
 #include "HostSession.h"
 #include "PresetStateAdapter.h"
+#include "Preset.h"
 
 #include <filesystem>
 #include <fstream>
@@ -28,6 +29,22 @@ TEST_CASE("preset state adapter reports the unsupported contract")
     REQUIRE_FALSE(preset.empty());
 
     const auto result = solstice::host::PresetStateAdapter::build (preset);
+    CHECK_FALSE(result.ok());
+    CHECK(result.error.find ("do not map") != std::string::npos);
+}
+
+TEST_CASE("preset state adapter accepts a parsed preset document")
+{
+    const auto bytes = readFile (
+        std::filesystem::path (SOLSTICE_SOURCE_DIR)
+        / "test-data"
+        / "equator2-2.0.11"
+        / "init-mpe.equatorpreset");
+    const auto parsed = solstice::preset::parse (bytes);
+    REQUIRE(parsed.valid());
+
+    const auto result =
+        solstice::host::PresetStateAdapter::build (*parsed.document);
     CHECK_FALSE(result.ok());
     CHECK(result.error.find ("do not map") != std::string::npos);
 }
