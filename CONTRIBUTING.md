@@ -18,7 +18,7 @@ Read `docs/ARCHITECTURE.md` before changing source. Preset format details live i
 6. Create one branch and one fresh worktree for each pull request: `git worktree add .worktrees/<slug> -b <area>/<slug> main`. Do not reuse a worktree for a second pull request.
 7. Build the slice with focused tests. Run the build and tests from [Build](#build). Add a Changeset for user-visible changes.
 8. Review the complete diff locally once before you open the pull request. Fix real bugs.
-9. Open the pull request with `Closes #<issue>` or `Part of #<issue>`. Merge with rebase: `gh pr merge <number> --rebase`.
+9. Open the pull request with `Closes #<issue>` or `Part of #<issue>`. Merge with rebase: `gh pr merge <number> --rebase`. After the merge, remove the worktree and the local branch: `git worktree remove .worktrees/<slug>` and `git branch -D <area>/<slug>`.
 10. If a long-lived decision changes, edit the document that owns it (see `docs/specs/SPEC.md` section 10). Do not add decision records in a separate folder.
 11. Open a GitHub bug issue for each problem you find that is outside the current slice.
 
