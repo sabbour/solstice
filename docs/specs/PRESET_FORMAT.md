@@ -265,3 +265,46 @@ A lexical or schema test is not enough for compatibility. The main proof is blac
 - Every host save-back compares all owned values and hashes every required opaque section. A host must not silently normalize or remove state.
 
 These checks define Equator2 compatibility for generated files. For render comparison, record sample rate, block size, MIDI stream, random-seed controls, and expected output bands.
+
+## VST3 state contract
+
+The observations use JUCE 8.0.10, `ROLI Studio Player.vst3`, 48,000 Hz,
+and a block size of 512 samples. The x86_64 VST3 exposes 2,152 parameters.
+
+The public host state from `getStateInformation` is a JUCE XML binary
+blob:
+
+| Part | Observed value |
+| --- | --- |
+| Bytes 0-3 | Little-endian magic `0x21324356` |
+| Bytes 4-7 | Little-endian XML length |
+| Remaining bytes | UTF-8 XML, then one null byte |
+| XML root | `VST3PluginState` |
+| XML child | `IComponent` |
+
+The observed XML `IComponent` text uses JUCE binary encoding. It starts
+with the decimal byte count and `.`, followed by six-bit characters from
+`.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+`.
+The decoded component state is 3,956 bytes. The complete host blob is
+5,388 bytes. The XML contains no `IEditController` child.
+
+The relevant public parameter IDs and names are:
+
+| ID | Name |
+| ---: | --- |
+| 659925057 | Synth Macro 1 |
+| 659925058 | Synth Macro 2 |
+| 659925059 | Synth Macro 3 |
+| 659925060 | Synth Macro 4 |
+| 659925061 | Synth Macro 5 |
+| 1335647034 | Volume |
+
+The host does not expose parameters with the names X or Y.
+
+The fixture `init-mpe.equatorpreset` is 32,649 bytes. Solstice loaded
+the fixture bytes directly in `IComponent`, `IEditController`, or both.
+These calls did not change the 3,956-byte component state from
+`getStateInformation`. Every readback matched the initial state.
+The host returned no synchronous error. The current evidence does not
+define a mapping from an `.equatorpreset` document to an accepted VST3
+state blob.
