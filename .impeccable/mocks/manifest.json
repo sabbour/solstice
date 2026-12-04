@@ -98,6 +98,19 @@
         "bypassed",
         "modified",
         "modal-open"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "INSTALL",
+        "preset selector",
+        "New",
+        "Open",
+        "Save",
+        "VST3 Ready"
       ]
     },
     {
@@ -126,6 +139,19 @@
         "backed-up",
         "installed",
         "failed"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "INSTALL",
+        "preset selector",
+        "New",
+        "Open",
+        "Save",
+        "VST3 Ready"
       ]
     },
     {

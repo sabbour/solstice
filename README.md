@@ -1,4 +1,7 @@
-# Solstice
+<p align="center">
+  <img src="assets/solstice-wordmark.svg" width="720" alt="Solstice">
+</p>
+
 
 Solstice is a planned Windows desktop editor, Soundpack installer, and ROLI Studio Player patcher for Equator2 presets. The app will implement patching in C++; the retained PowerShell script is a manual fallback and reference tool. The project starts at `0.1.0` and uses Changesets for versioning and release notes. It hosts the patched `ROLI Studio Player.vst3` for audio output instead of implementing a separate synth engine.
 
