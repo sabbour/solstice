@@ -2,6 +2,8 @@
 /ROLI Studio Player.exe
 /ROLI Studio Player.exe.before-equator2-presets.bak
 /ROLI Studio Player.exe.before-equator2-id.bak
+*.bndb
+*.bndb-journal
 /binary_0x*.txt
 /out/
 /raw/
