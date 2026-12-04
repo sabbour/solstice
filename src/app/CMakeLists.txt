@@ -16,3 +16,8 @@ target_link_libraries(Solstice
         solstice_host
         solstice_juce
 )
+add_dependencies(Solstice solstice-setup-helper)
+add_custom_command(TARGET Solstice POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:solstice-setup-helper>
+        $<TARGET_FILE_DIR:Solstice>/solstice-setup-helper.exe)
