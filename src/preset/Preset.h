@@ -7,21 +7,30 @@
 #include <string>
 #include <vector>
 
+// Exact Equator2 2.0.11 byte-level preset module.
+// The module uses pure C++ and no XML DOM, JUCE, or Windows path types.
+// Parsing, planning, and emission allocate memory and must not run on the audio thread.
+
 namespace solstice::preset
 {
 
+/// A half-open source byte range. The end offset points one byte past the last byte.
+/// A span uses offsets into PresetDocument::bytes() and stays valid while that document lives.
 struct ByteSpan
 {
     std::size_t start = 0;
     std::size_t end = 0;
 };
 
+/// A copied attribute value and its owned-document byte span.
+/// The value owns its text. The span remains meaningful only with the source document.
 struct AttributeValue
 {
     std::string value;
     ByteSpan valueSpan;
 };
 
+/// One parse, plan, or apply error. offset is a byte offset into the relevant source.
 struct Diagnostic
 {
     std::string code;
@@ -29,18 +38,23 @@ struct Diagnostic
     std::size_t offset = 0;
 };
 
+/// One PARAM record. id is the native Equator2 parameter ID.
+/// value owns the copied text, and its span locates that text in the source document.
 struct ParameterRecord
 {
     std::string id;
     AttributeValue value;
 };
 
+/// One top-level element range. span is half-open.
+/// The span covers the tag, or both paired tags and their content.
 struct TopLevelBlock
 {
     std::string name;
     ByteSpan span;
 };
 
+/// One modulation curve node. coef is absent because the last 2.0.11 curve node omits it.
 struct ModMatrixNode
 {
     AttributeValue x;
@@ -48,6 +62,7 @@ struct ModMatrixNode
     std::optional<AttributeValue> coef;
 };
 
+/// One modulation connection with its weight and ordered curve nodes.
 struct ModMatrixConnection
 {
     std::string source;
@@ -56,21 +71,36 @@ struct ModMatrixConnection
     std::vector<ModMatrixNode> nodes;
 };
 
+/// An immutable parsed document that shares its exact source bytes.
+/// Read access is safe from multiple threads. The document contains no parse or edit mutation API.
 class PresetDocument
 {
 public:
+    /// Opaque state that clients cannot construct.
     struct Data;
 
+    /// Returns the shared, immutable source bytes.
     const std::shared_ptr<const std::string>& bytes() const;
+    /// Returns the edit revision. Parsing starts at zero.
+    /// apply stores the source revision plus one in each returned revised document.
     std::uint64_t revision() const;
+    /// Returns the root version and its source span.
     const AttributeValue& version() const;
+    /// Returns the root UUID and its source span.
     const AttributeValue& uuid() const;
+    /// Returns the root tags and their source span.
     const AttributeValue& tags() const;
+    /// Returns the root description and its source span.
     const AttributeValue& description() const;
+    /// Returns immutable parsed parameter records.
     const std::vector<ParameterRecord>& parameters() const;
+    /// Returns immutable top-level block ranges.
     const std::vector<TopLevelBlock>& blocks() const;
+    /// Returns immutable modulation connections and curve nodes.
     const std::vector<ModMatrixConnection>& connections() const;
+    /// Returns all parser diagnostics.
     const std::vector<Diagnostic>& diagnostics() const;
+    /// Returns true when the parser found no diagnostic.
     bool valid() const;
 
 private:
@@ -80,15 +110,22 @@ private:
     friend class DocumentFactory;
 };
 
+/// The parse result. parse() always stores a non-null document, including an invalid document.
+/// A default-constructed result has no document and is invalid.
 struct ParseResult
 {
     std::shared_ptr<const PresetDocument> document;
+    /// Returns true only when document exists and has no diagnostic.
     bool valid() const;
+    /// Returns the document diagnostics, or an empty static list when document is null.
     const std::vector<Diagnostic>& diagnostics() const;
 };
 
+/// Parses exact source bytes and returns format errors as diagnostics.
+/// The function does not use an XML DOM. Allocation exceptions propagate.
 ParseResult parse(std::string bytes);
 
+/// One exact replacement. start and end form a half-open range, and fieldId names the owned field.
 struct Edit
 {
     std::size_t start = 0;
@@ -98,63 +135,105 @@ struct Edit
     std::string expectedOriginal;
 };
 
+/// A value-owned plan for an apply operation.
+/// sourceRevision binds the plan to one document revision.
 struct EditPlan
 {
     std::uint64_t sourceRevision = 0;
     std::vector<Edit> edits;
 };
 
+/// A typed edit plan and its planning diagnostics.
+/// Planners return format errors in diagnostics. They allocate and propagate allocation exceptions.
+/// Planners read an immutable document and do not retain document references.
 struct PlanResult
 {
     EditPlan plan;
     std::vector<Diagnostic> diagnostics;
+    /// Returns true when diagnostics is empty.
     bool valid() const;
 };
 
+/// An apply result. Preflight failures leave document null and the source document unchanged.
+/// Reparse failures leave a non-null revised document with diagnostics.
 struct ApplyResult
 {
     std::shared_ptr<const PresetDocument> document;
     std::vector<Diagnostic> diagnostics;
+    /// Returns true only when document exists and has no diagnostic.
     bool valid() const;
 };
 
+/// Plans one PARAM value replacement with field ID PARAM.<id>.value.
+/// The planner validates the observed decimal token and returns format errors as diagnostics.
 PlanResult planParamValue(const PresetDocument& document, const std::string& id, std::string replacement);
+/// Plans one modulation weight replacement with field ID MODMATRIX.connection.<i>.weight.
+/// The planner returns missing-field or invalid-number diagnostics.
 PlanResult planModMatrixWeight(const PresetDocument& document, std::size_t connectionIndex, std::string replacement);
+/// Plans one curve x replacement with field ID MODMATRIX.connection.<i>.node.<j>.x.
+/// The planner returns missing-field or invalid-number diagnostics.
 PlanResult planModMatrixNodeX(const PresetDocument& document, std::size_t connectionIndex,
     std::size_t nodeIndex, std::string replacement);
+/// Plans one curve y replacement with field ID MODMATRIX.connection.<i>.node.<j>.y.
+/// The planner returns missing-field or invalid-number diagnostics.
 PlanResult planModMatrixNodeY(const PresetDocument& document, std::size_t connectionIndex,
     std::size_t nodeIndex, std::string replacement);
+/// Plans one curve coef replacement when that node has coef.
+/// The field ID uses MODMATRIX.connection.<i>.node.<j>.coef.
+/// The planner returns missing-field or invalid-number diagnostics.
 PlanResult planModMatrixNodeCoef(const PresetDocument& document, std::size_t connectionIndex,
     std::size_t nodeIndex, std::string replacement);
+/// Plans a 32-character lowercase hexadecimal root UUID.
+/// The planner returns invalid-uuid for another form.
 PlanResult planRootUuid(const PresetDocument& document, std::string replacement);
+/// Plans root tags. The planner rejects `"`, `&`, `<`, carriage return, and line feed.
+/// These characters stay unsupported because metadata escaping has no observed rule.
+/// The planner returns invalid-metadata for a rejected character.
 PlanResult planRootTags(const PresetDocument& document, std::string replacement);
+/// Plans root description text with the same character rule as tags.
+/// The planner returns invalid-metadata for a rejected character.
 PlanResult planRootDescription(const PresetDocument& document, std::string replacement);
+/// Plans a replacement without number or metadata validation.
+/// Use this low-level planner only after the caller validates the replacement.
+/// The planner checks the document span and returns invalid-span or span-mismatch.
 PlanResult planReplacement(const PresetDocument& document, const AttributeValue& value,
     std::string replacement, std::string fieldId);
+/// Applies a plan without changing the source document.
+/// Stale revisions, mismatched bytes, and overlap return diagnostics and a null result document.
+/// Allocation exceptions propagate. Reparse errors return a non-null result document with diagnostics.
 ApplyResult apply(const PresetDocument& document, EditPlan plan);
 
+/// Supplies four 32-bit values for a preset UUID. Implementations own their state and thread contract.
 class RandomSource
 {
 public:
     virtual ~RandomSource() = default;
+    /// Returns the next 32-bit value.
     virtual std::uint32_t nextUInt32() = 0;
 };
 
+/// Builds a lowercase 32-hex UUID from four source values. The caller owns source synchronization.
+/// The function does not retain source. The returned string owns its bytes.
 std::string newPresetUuid(RandomSource& source);
+/// Builds a UUID from std::random_device. Construction or generation exceptions propagate.
+/// The returned string owns its bytes.
 std::string newPresetUuid();
 
+/// One generated baseline parameter in source order. The value owns its strings.
 struct BaselineParameter
 {
     std::string id;
     std::string defaultToken;
 };
 
+/// Selects generated parameter text or preserved opaque baseline text.
 enum class BaselinePartKind
 {
     Parameter,
     Opaque,
 };
 
+/// One ordered baseline segment. parameterIndex applies only to Parameter parts.
 struct BaselinePart
 {
     BaselinePartKind kind = BaselinePartKind::Opaque;
@@ -162,6 +241,7 @@ struct BaselinePart
     std::string opaqueText;
 };
 
+/// Exact text layout used by the canonical baseline emitter.
 struct BaselineLayout
 {
     std::string xmlDeclaration;
@@ -171,6 +251,8 @@ struct BaselineLayout
     std::string rootContinuationIndent;
 };
 
+/// A caller-owned byte-generation model for the canonical 2.0.11 document.
+/// The model has value ownership. The caller must synchronize concurrent mutation and reads.
 struct Baseline
 {
     std::string version;
@@ -181,7 +263,11 @@ struct Baseline
     std::vector<BaselinePart> parts;
 };
 
+/// Returns the generated baseline. Function-local static initialization is thread-safe.
+/// The returned object remains valid for process lifetime and must not change.
 const Baseline& baseline();
+/// Emits canonical 2.0.11 bytes. Invalid UUID or baseline parameter index throws std::invalid_argument.
+/// The function does not retain source, and the returned string owns its bytes. Allocation exceptions propagate.
 std::string emitCanonical(const Baseline& source, const std::string& uuid);
 
 } // namespace solstice::preset

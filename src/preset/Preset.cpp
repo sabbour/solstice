@@ -172,6 +172,7 @@ void addDiagnostic(PresetDocument::Data& data, std::string_view code, std::strin
 
 bool isNameCharacter(char character)
 {
+    // Equator2 permits non-XML names such as MacroDescription:N and exact spellings such as WAVETABlE.
     return (character >= 'a' && character <= 'z')
         || (character >= 'A' && character <= 'Z')
         || (character >= '0' && character <= '9')
@@ -180,6 +181,7 @@ bool isNameCharacter(char character)
 
 bool scanTag(const std::string& bytes, std::size_t start, Tag& tag, std::size_t& errorOffset)
 {
+    // Byte offsets preserve exact bytes and avoid decoding this non-XML Equator2 format.
     const std::size_t size = bytes.size();
     std::size_t end = start + 1;
     bool quoted = false;
@@ -280,6 +282,7 @@ const AttributeValue* findAttribute(const Tag& tag, const std::string& name)
 
 bool validNumber(std::string_view token)
 {
+    // The 2.0.11 schema observes decimal text with an optional minus and fraction, but no plus or exponent.
     if (token.empty())
         return false;
     std::size_t cursor = token.front() == '-' ? 1 : 0;
@@ -341,6 +344,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
     bool rootClosed = false;
 
     std::size_t cursor = 0;
+    // The stack tracks close order and open tags. presentBlocks tracks required top-level presence.
     while (cursor < data->bytes->size())
     {
         const std::size_t start = data->bytes->find('<', cursor);
@@ -476,6 +480,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
         addDiagnostic(*data, "invalid-version", "Preset version must be 2.0.11.", data->version.valueSpan.start);
     if (!validUuid(data->uuid.value))
         addDiagnostic(*data, "invalid-uuid", "Preset UUID must be 32 lowercase hexadecimal characters.", data->uuid.valueSpan.start);
+    // Presence is separate from nesting balance because required blocks can be empty or self-closing.
     for (const char* required : requiredBlocks)
     {
         if (presentBlocks.find(required) == presentBlocks.end())
@@ -647,6 +652,7 @@ ApplyResult apply(const PresetDocument& document, EditPlan plan)
     if (document.revision() != plan.sourceRevision)
         return {{}, {diagnostic("stale-revision", "The edit plan belongs to another document revision.", plan.sourceRevision)}};
 
+    // The sort gives overlap checks and reverse splices one stable byte-offset order.
     std::sort(plan.edits.begin(), plan.edits.end(), [](const Edit& left, const Edit& right) {
         return left.start < right.start;
     });
@@ -662,8 +668,10 @@ ApplyResult apply(const PresetDocument& document, EditPlan plan)
     }
 
     std::string edited = *document.bytes();
+    // Reverse splices keep every earlier source offset valid when replacements change length.
     for (auto edit = plan.edits.rbegin(); edit != plan.edits.rend(); ++edit)
         edited.replace(edit->start, edit->end - edit->start, edit->replacement);
+    // One full reparse validates all structure and refreshes spans for the revised document.
     auto parsed = parseDocument(std::move(edited), document.revision() + 1);
     return {parsed, parsed->diagnostics()};
 }
