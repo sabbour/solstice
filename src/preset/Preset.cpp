@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <array>
+#include <iomanip>
+#include <random>
 #include <set>
+#include <sstream>
 #include <string_view>
 #include <utility>
 
@@ -486,6 +489,197 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
 ParseResult parse(std::string bytes)
 {
     return {parseDocument(std::move(bytes), 0)};
+}
+
+bool PlanResult::valid() const
+{
+    return diagnostics.empty();
+}
+
+bool ApplyResult::valid() const
+{
+    return document && diagnostics.empty();
+}
+
+namespace
+{
+
+Diagnostic diagnostic(std::string code, std::string message, std::size_t offset = 0)
+{
+    return {std::move(code), std::move(message), offset};
+}
+
+PlanResult planAttribute(const PresetDocument& document, const AttributeValue& value,
+    std::string replacement, std::string fieldId)
+{
+    if (value.valueSpan.start > value.valueSpan.end
+        || value.valueSpan.end > document.bytes()->size())
+        return {{}, {diagnostic("invalid-span", "The field span is outside the document.")}};
+    const std::string original = document.bytes()->substr(
+        value.valueSpan.start, value.valueSpan.end - value.valueSpan.start);
+    if (original != value.value)
+        return {{}, {diagnostic("span-mismatch", "The parsed span no longer matches the document.", value.valueSpan.start)}};
+    return {{
+        document.revision(),
+        {{value.valueSpan.start, value.valueSpan.end, std::move(replacement), std::move(fieldId), std::move(original)}},
+    }, {}};
+}
+
+PlanResult planNumber(const PresetDocument& document, const AttributeValue& value,
+    std::string replacement, std::string fieldId)
+{
+    if (!validNumber(replacement))
+        return {{}, {diagnostic("invalid-number", "Replacement must be an observed decimal token.")}};
+    return planAttribute(document, value, std::move(replacement), std::move(fieldId));
+}
+
+bool validMetadata(const std::string& value)
+{
+    return value.find_first_of("\"&<\r\n") == std::string::npos;
+}
+
+PlanResult planMetadata(const PresetDocument& document, const AttributeValue& value,
+    std::string replacement, std::string fieldId)
+{
+    if (!validMetadata(replacement))
+        return {{}, {diagnostic("invalid-metadata", "Metadata must not contain quotes, ampersands, angle brackets, or line breaks.")}};
+    return planAttribute(document, value, std::move(replacement), std::move(fieldId));
+}
+
+PlanResult fieldMissing(std::string field)
+{
+    return {{}, {diagnostic("missing-field", "Parsed field is not present: " + std::move(field) + ".")}};
+}
+
+class RandomDeviceSource final : public RandomSource
+{
+public:
+    std::uint32_t nextUInt32() override
+    {
+        return static_cast<std::uint32_t>(device_());
+    }
+
+private:
+    std::random_device device_;
+};
+
+} // namespace
+
+PlanResult planParamValue(const PresetDocument& document, const std::string& id, std::string replacement)
+{
+    const auto found = std::find_if(document.parameters().begin(), document.parameters().end(),
+        [&id](const ParameterRecord& parameter) { return parameter.id == id; });
+    if (found == document.parameters().end())
+        return fieldMissing(id);
+    return planNumber(document, found->value, std::move(replacement), "PARAM." + id + ".value");
+}
+
+PlanResult planModMatrixWeight(const PresetDocument& document, std::size_t connectionIndex, std::string replacement)
+{
+    if (connectionIndex >= document.connections().size())
+        return fieldMissing("MODMATRIX.connection.weight");
+    return planNumber(document, document.connections()[connectionIndex].weight,
+        std::move(replacement), "MODMATRIX.connection." + std::to_string(connectionIndex) + ".weight");
+}
+
+PlanResult planModMatrixNodeX(const PresetDocument& document, std::size_t connectionIndex,
+    std::size_t nodeIndex, std::string replacement)
+{
+    if (connectionIndex >= document.connections().size()
+        || nodeIndex >= document.connections()[connectionIndex].nodes.size())
+        return fieldMissing("MODMATRIX.connection.node.x");
+    return planNumber(document, document.connections()[connectionIndex].nodes[nodeIndex].x,
+        std::move(replacement), "MODMATRIX.connection." + std::to_string(connectionIndex)
+            + ".node." + std::to_string(nodeIndex) + ".x");
+}
+
+PlanResult planModMatrixNodeY(const PresetDocument& document, std::size_t connectionIndex,
+    std::size_t nodeIndex, std::string replacement)
+{
+    if (connectionIndex >= document.connections().size()
+        || nodeIndex >= document.connections()[connectionIndex].nodes.size())
+        return fieldMissing("MODMATRIX.connection.node.y");
+    return planNumber(document, document.connections()[connectionIndex].nodes[nodeIndex].y,
+        std::move(replacement), "MODMATRIX.connection." + std::to_string(connectionIndex)
+            + ".node." + std::to_string(nodeIndex) + ".y");
+}
+
+PlanResult planModMatrixNodeCoef(const PresetDocument& document, std::size_t connectionIndex,
+    std::size_t nodeIndex, std::string replacement)
+{
+    if (connectionIndex >= document.connections().size()
+        || nodeIndex >= document.connections()[connectionIndex].nodes.size())
+        return fieldMissing("MODMATRIX.connection.node.coef");
+    const auto& coef = document.connections()[connectionIndex].nodes[nodeIndex].coef;
+    if (!coef)
+        return fieldMissing("MODMATRIX.connection.node.coef");
+    return planNumber(document, *coef, std::move(replacement),
+        "MODMATRIX.connection." + std::to_string(connectionIndex)
+            + ".node." + std::to_string(nodeIndex) + ".coef");
+}
+
+PlanResult planRootUuid(const PresetDocument& document, std::string replacement)
+{
+    if (!validUuid(replacement))
+        return {{}, {diagnostic("invalid-uuid", "Replacement UUID must be 32 lowercase hexadecimal characters.")}};
+    return planAttribute(document, document.uuid(), std::move(replacement), "EQUATOR_PRESET.uuid");
+}
+
+PlanResult planRootTags(const PresetDocument& document, std::string replacement)
+{
+    return planMetadata(document, document.tags(), std::move(replacement), "EQUATOR_PRESET.tags");
+}
+
+PlanResult planRootDescription(const PresetDocument& document, std::string replacement)
+{
+    return planMetadata(document, document.description(), std::move(replacement), "EQUATOR_PRESET.description");
+}
+
+PlanResult planReplacement(const PresetDocument& document, const AttributeValue& value,
+    std::string replacement, std::string fieldId)
+{
+    return planAttribute(document, value, std::move(replacement), std::move(fieldId));
+}
+
+ApplyResult apply(const PresetDocument& document, EditPlan plan)
+{
+    if (document.revision() != plan.sourceRevision)
+        return {{}, {diagnostic("stale-revision", "The edit plan belongs to another document revision.", plan.sourceRevision)}};
+
+    std::sort(plan.edits.begin(), plan.edits.end(), [](const Edit& left, const Edit& right) {
+        return left.start < right.start;
+    });
+    for (std::size_t index = 0; index < plan.edits.size(); ++index)
+    {
+        const Edit& edit = plan.edits[index];
+        if (edit.start > edit.end || edit.end > document.bytes()->size())
+            return {{}, {diagnostic("invalid-span", "The edit span is outside the document.", edit.start)}};
+        if (document.bytes()->substr(edit.start, edit.end - edit.start) != edit.expectedOriginal)
+            return {{}, {diagnostic("expected-original", "The source bytes do not match the edit plan.", edit.start)}};
+        if (index > 0 && edit.start < plan.edits[index - 1].end)
+            return {{}, {diagnostic("overlap", "The edit spans overlap.", edit.start)}};
+    }
+
+    std::string edited = *document.bytes();
+    for (auto edit = plan.edits.rbegin(); edit != plan.edits.rend(); ++edit)
+        edited.replace(edit->start, edit->end - edit->start, edit->replacement);
+    auto parsed = parseDocument(std::move(edited), document.revision() + 1);
+    return {parsed, parsed->diagnostics()};
+}
+
+std::string newPresetUuid(RandomSource& source)
+{
+    std::ostringstream output;
+    output << std::hex << std::nouppercase << std::setfill('0');
+    for (int index = 0; index < 4; ++index)
+        output << std::setw(8) << source.nextUInt32();
+    return output.str();
+}
+
+std::string newPresetUuid()
+{
+    RandomDeviceSource source;
+    return newPresetUuid(source);
 }
 
 } // namespace solstice::preset

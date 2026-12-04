@@ -89,4 +89,58 @@ struct ParseResult
 
 ParseResult parse(std::string bytes);
 
+struct Edit
+{
+    std::size_t start = 0;
+    std::size_t end = 0;
+    std::string replacement;
+    std::string fieldId;
+    std::string expectedOriginal;
+};
+
+struct EditPlan
+{
+    std::uint64_t sourceRevision = 0;
+    std::vector<Edit> edits;
+};
+
+struct PlanResult
+{
+    EditPlan plan;
+    std::vector<Diagnostic> diagnostics;
+    bool valid() const;
+};
+
+struct ApplyResult
+{
+    std::shared_ptr<const PresetDocument> document;
+    std::vector<Diagnostic> diagnostics;
+    bool valid() const;
+};
+
+PlanResult planParamValue(const PresetDocument& document, const std::string& id, std::string replacement);
+PlanResult planModMatrixWeight(const PresetDocument& document, std::size_t connectionIndex, std::string replacement);
+PlanResult planModMatrixNodeX(const PresetDocument& document, std::size_t connectionIndex,
+    std::size_t nodeIndex, std::string replacement);
+PlanResult planModMatrixNodeY(const PresetDocument& document, std::size_t connectionIndex,
+    std::size_t nodeIndex, std::string replacement);
+PlanResult planModMatrixNodeCoef(const PresetDocument& document, std::size_t connectionIndex,
+    std::size_t nodeIndex, std::string replacement);
+PlanResult planRootUuid(const PresetDocument& document, std::string replacement);
+PlanResult planRootTags(const PresetDocument& document, std::string replacement);
+PlanResult planRootDescription(const PresetDocument& document, std::string replacement);
+PlanResult planReplacement(const PresetDocument& document, const AttributeValue& value,
+    std::string replacement, std::string fieldId);
+ApplyResult apply(const PresetDocument& document, EditPlan plan);
+
+class RandomSource
+{
+public:
+    virtual ~RandomSource() = default;
+    virtual std::uint32_t nextUInt32() = 0;
+};
+
+std::string newPresetUuid(RandomSource& source);
+std::string newPresetUuid();
+
 } // namespace solstice::preset
