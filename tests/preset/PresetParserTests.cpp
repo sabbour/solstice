@@ -250,3 +250,61 @@ TEST_CASE("deterministic parameter edits remain span exact")
         parsed = {std::move(applied.document)};
     }
 }
+
+TEST_CASE("canonical emitter reconstructs the exact baseline")
+{
+    const auto fixture = readFixture();
+    const auto emitted = solstice::preset::emitCanonical(
+        solstice::preset::baseline(), "848d262d8ecb4782b64c0cf785589366");
+
+    CHECK(emitted == fixture);
+    CHECK(solstice::preset::parse(emitted).valid());
+}
+
+TEST_CASE("new preset changes only the uuid span")
+{
+    class FixedSource final : public solstice::preset::RandomSource
+    {
+    public:
+        std::uint32_t nextUInt32() override
+        {
+            return 0;
+        }
+    } source;
+
+    const auto fixture = solstice::preset::parse(readFixture());
+    REQUIRE(fixture.valid());
+    const auto uuid = solstice::preset::newPresetUuid(source);
+    const auto emitted = solstice::preset::emitCanonical(solstice::preset::baseline(), uuid);
+    const auto parsed = solstice::preset::parse(emitted);
+    REQUIRE(parsed.valid());
+    CHECK(parsed.document->uuid().value == uuid);
+    CHECK(uuid != fixture.document->uuid().value);
+
+    CHECK(emitted.substr(0, parsed.document->uuid().valueSpan.start)
+        == fixture.document->bytes()->substr(0, fixture.document->uuid().valueSpan.start));
+    CHECK(emitted.substr(parsed.document->uuid().valueSpan.end)
+        == fixture.document->bytes()->substr(fixture.document->uuid().valueSpan.end));
+}
+
+TEST_CASE("compiled schema parameter order matches the fixture")
+{
+    const auto parsed = solstice::preset::parse(readFixture());
+    REQUIRE(parsed.valid());
+    const auto& generated = solstice::preset::baseline().parameters;
+    REQUIRE(generated.size() == 458);
+    REQUIRE(generated.size() == parsed.document->parameters().size());
+
+    for (std::size_t index = 0; index < generated.size(); ++index)
+    {
+        CHECK(generated[index].id == parsed.document->parameters()[index].id);
+        CHECK(generated[index].defaultToken == parsed.document->parameters()[index].value.value);
+    }
+}
+
+TEST_CASE("emitter rejects malformed uuid")
+{
+    CHECK_THROWS_WITH(
+        solstice::preset::emitCanonical(solstice::preset::baseline(), "not-a-uuid"),
+        "uuid must be 32 lowercase hexadecimal characters");
+}

@@ -6,6 +6,7 @@
 #include <random>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string_view>
 #include <utility>
 
@@ -680,6 +681,36 @@ std::string newPresetUuid()
 {
     RandomDeviceSource source;
     return newPresetUuid(source);
+}
+
+std::string emitCanonical(const Baseline& source, const std::string& uuid)
+{
+    if (!validUuid(uuid))
+        throw std::invalid_argument("uuid must be 32 lowercase hexadecimal characters");
+
+    std::string output = source.layout.xmlDeclaration;
+    output += source.layout.newline;
+    for (int line = 0; line < source.layout.blankLinesAfterDeclaration; ++line)
+        output += source.layout.newline;
+    output += "<EQUATOR_PRESET version=\"" + source.version + "\" uuid=\"" + uuid
+        + "\" tags=\"" + source.tags + "\"" + source.layout.newline
+        + source.layout.rootContinuationIndent + "description=\"" + source.description
+        + "\">" + source.layout.newline;
+    for (const BaselinePart& part : source.parts)
+    {
+        if (part.kind == BaselinePartKind::Opaque)
+        {
+            output += part.opaqueText;
+            continue;
+        }
+        if (part.parameterIndex >= source.parameters.size())
+            throw std::invalid_argument("baseline parameter index is out of range");
+        const BaselineParameter& parameter = source.parameters[part.parameterIndex];
+        output += source.layout.elementIndent + "<PARAM id=\"" + parameter.id
+            + "\" value=\"" + parameter.defaultToken + "\"/>" + source.layout.newline;
+    }
+    output += "</EQUATOR_PRESET>" + source.layout.newline;
+    return output;
 }
 
 } // namespace solstice::preset
