@@ -1,0 +1,97 @@
+#pragma once
+
+#include <cstddef>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace solstice::win {
+
+// The enum owns no data. Code on any thread can use it. The value cannot fail
+// and it performs no I/O.
+enum class KnownFolder {
+    Documents,
+    PublicDocuments,
+    ProgramData,
+    ProgramFiles,
+    ProgramFilesCommon
+};
+
+// The caller owns the result. Code on any thread can read it. A false result
+// carries a Win32 or HRESULT code and follows the disk contract of the operation.
+struct WinResult {
+    bool ok = false;
+    unsigned long error = 0;
+    std::string message;
+
+    // Reads this result only. Code on any thread can call it. It has no failure state
+    // and it leaves disk state unchanged.
+    [[nodiscard]] bool busy() const;
+};
+
+// The caller owns the string. Code on any thread can read it. Failure returns an
+// empty hash and leaves the input file unchanged.
+struct HashResult {
+    WinResult status;
+    std::string sha256;
+};
+
+// The caller owns the path. Code on any thread can read it. Failure returns an
+// empty path after the producer removes a partial temp.
+struct PathResult {
+    WinResult status;
+    std::filesystem::path path;
+};
+
+// The caller owns the flag. Code on any thread can read it. Failure means that
+// the filesystem state is unknown and it does not report a reparse point.
+struct ReparseResult {
+    WinResult status;
+    bool present = false;
+};
+
+// Resolves a process-independent Known Folder. The caller owns the returned path.
+// Code on any thread can call. Failure returns the Windows error and an empty path.
+PathResult knownFolder(KnownFolder folder);
+// Reads one file with BCrypt SHA-256. The caller owns the hash. Code on any
+// thread can call. Failure returns a Windows error and an empty hash.
+// The input file stays unchanged.
+HashResult sha256File(const std::filesystem::path& path);
+// Examines each existing path component. The caller owns the result. Any thread
+// can call. Failure reports that inspection stopped and makes no changes.
+ReparseResult hasReparsePoint(const std::filesystem::path& path);
+
+// Creates a flushed `.solstice-*.tmp` in the target directory. The caller owns the
+// returned temp and must publish or remove it. Code on any thread can call. Failure removes
+// a partial temp and returns its error.
+PathResult writeTempFile(const std::filesystem::path& target,
+                         const std::vector<std::byte>& bytes);
+// Copies and flushes source to a new temp beside target. The caller owns the temp.
+// Code on any thread can call. Failure leaves source unchanged and removes a partial temp.
+PathResult copyFileToTemp(const std::filesystem::path& source,
+                          const std::filesystem::path& target);
+// Atomically replaces target with temp. The caller owns both paths until success.
+// Elevated code calls this for protected targets. The function has no
+// elevation contract. Failure leaves target in place and leaves temp for cleanup.
+WinResult replaceFile(const std::filesystem::path& temp,
+                      const std::filesystem::path& target);
+// Atomically publishes a temp when target must not exist. The caller owns the
+// paths. Elevated code uses this for protected backups. Failure leaves temp for
+// cleanup and never replaces an existing target.
+WinResult publishNewFile(const std::filesystem::path& temp,
+                         const std::filesystem::path& target);
+// Stages, flushes, and replaces target. The caller retains bytes. Any thread with
+// required access can call. Failure removes the created temp and preserves target
+// when replacement did not complete.
+WinResult writeFileDurable(const std::filesystem::path& target,
+                           const std::vector<std::byte>& bytes);
+// Stages a flushed copy and replaces target. The caller owns both paths. Any
+// thread with required access can call. Failure removes the temp and preserves
+// target when replacement did not complete.
+WinResult copyFileDurable(const std::filesystem::path& source,
+                          const std::filesystem::path& target);
+// Removes only a temp returned by this module. The caller owns the path. Code on
+// any thread can call. A missing file means success. Other deletion errors return.
+WinResult removeCreatedTemp(const std::filesystem::path& temp);
+
+} // namespace solstice::win

@@ -1,4 +1,332 @@
-int solsticeWinVersion()
+#include "Win.h"
+
+#include <Windows.h>
+#include <bcrypt.h>
+#include <KnownFolders.h>
+#include <ShlObj.h>
+#include <Objbase.h>
+
+#include <array>
+#include <algorithm>
+#include <limits>
+#include <memory>
+#include <sstream>
+#include <system_error>
+#include <utility>
+
+#pragma comment(lib, "bcrypt.lib")
+
+namespace solstice::win {
+namespace {
+
+constexpr DWORD kNoCreateShare = 0;
+
+WinResult resultFromError(DWORD error)
 {
-    return 1;
+    if (error == 0)
+        return { true, 0, {} };
+
+    return { false, error, std::system_category().message(static_cast<int>(error)) };
 }
+
+WinResult failedMessage(DWORD error, std::string message)
+{
+    if (!message.empty())
+        return { false, error, std::move(message) };
+    return resultFromError(error);
+}
+
+PathResult newTempPath(const std::filesystem::path& target)
+{
+    GUID guid {};
+    const HRESULT hr = CoCreateGuid(&guid);
+    if (FAILED(hr))
+        return { failedMessage(static_cast<DWORD>(hr), "The system did not create a temporary name."), {} };
+
+    std::wstringstream stream;
+    stream << std::hex << guid.Data1 << L'-' << guid.Data2 << L'-' << guid.Data3;
+    const std::filesystem::path temp =
+        target.parent_path() / (L".solstice-" + stream.str() + L".tmp");
+    return { { true, 0, {} }, temp };
+}
+
+PathResult writeHandleToTemp(const std::filesystem::path& target, HANDLE source, DWORD sourceLength)
+{
+    auto pathResult = newTempPath(target);
+    if (!pathResult.status.ok)
+        return pathResult;
+
+    const HANDLE output = CreateFileW(pathResult.path.c_str(), GENERIC_WRITE, kNoCreateShare,
+                                      nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (output == INVALID_HANDLE_VALUE)
+        return { resultFromError(GetLastError()), {} };
+
+    DWORD total = 0;
+    std::array<std::byte, 64 * 1024> buffer {};
+    WinResult status { true, 0, {} };
+    while (total < sourceLength) {
+        const DWORD wanted = static_cast<DWORD>(
+            std::min<std::size_t>(buffer.size(), static_cast<std::size_t>(sourceLength - total)));
+        DWORD read = 0;
+        if (!ReadFile(source, buffer.data(), wanted, &read, nullptr) || read == 0) {
+            status = resultFromError(read == 0 ? ERROR_READ_FAULT : GetLastError());
+            break;
+        }
+
+        DWORD written = 0;
+        if (!WriteFile(output, buffer.data(), read, &written, nullptr) || written != read) {
+            status = resultFromError(GetLastError());
+            break;
+        }
+        total += read;
+    }
+
+    if (status.ok && !FlushFileBuffers(output))
+        status = resultFromError(GetLastError());
+    if (!CloseHandle(output) && status.ok)
+        status = resultFromError(GetLastError());
+
+    if (!status.ok) {
+        DeleteFileW(pathResult.path.c_str());
+        return { status, {} };
+    }
+    return pathResult;
+}
+
+const KNOWNFOLDERID& knownFolderId(KnownFolder folder)
+{
+    switch (folder) {
+    case KnownFolder::Documents:
+        return FOLDERID_Documents;
+    case KnownFolder::PublicDocuments:
+        return FOLDERID_PublicDocuments;
+    case KnownFolder::ProgramData:
+        return FOLDERID_ProgramData;
+    case KnownFolder::ProgramFiles:
+        return FOLDERID_ProgramFiles;
+    case KnownFolder::ProgramFilesCommon:
+        return FOLDERID_ProgramFilesCommon;
+    }
+    return FOLDERID_ProgramData;
+}
+
+WinResult deleteIfPresent(const std::filesystem::path& path)
+{
+    if (DeleteFileW(path.c_str()))
+        return { true, 0, {} };
+    const DWORD error = GetLastError();
+    if (error == ERROR_FILE_NOT_FOUND)
+        return { true, 0, {} };
+    return resultFromError(error);
+}
+
+} // namespace
+
+bool WinResult::busy() const
+{
+    // Windows normally denies a running PE image and reports sharing errors for open files.
+    // A user interface can show both cases as a transient busy state.
+    return error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION ||
+           (error == ERROR_ACCESS_DENIED);
+}
+
+PathResult knownFolder(KnownFolder folder)
+{
+    PWSTR raw = nullptr;
+    const HRESULT hr = SHGetKnownFolderPath(knownFolderId(folder), KF_FLAG_DEFAULT, nullptr, &raw);
+    if (FAILED(hr))
+        return { failedMessage(static_cast<DWORD>(hr), "The system did not resolve the known folder."), {} };
+
+    std::filesystem::path path(raw);
+    CoTaskMemFree(raw);
+    return { { true, 0, {} }, std::move(path) };
+}
+
+HashResult sha256File(const std::filesystem::path& path)
+{
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return { resultFromError(GetLastError()), {} };
+
+    BCRYPT_ALG_HANDLE algorithm = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    std::array<UCHAR, 32> digest {};
+    DWORD hashSize = 0;
+    DWORD hashSizeLength = 0;
+    NTSTATUS status = BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0);
+    if (status >= 0)
+        status = BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0);
+    if (status >= 0)
+        status = BCryptGetProperty(hash, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hashSize),
+                                   sizeof(hashSize), &hashSizeLength, 0);
+
+    std::array<UCHAR, 64 * 1024> buffer {};
+    DWORD read = 0;
+    while (status >= 0) {
+        if (!ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr)) {
+            status = static_cast<NTSTATUS>(GetLastError());
+            break;
+        }
+        if (read == 0)
+            break;
+        status = BCryptHashData(hash, buffer.data(), read, 0);
+    }
+    if (status >= 0)
+        status = BCryptFinishHash(hash, digest.data(), hashSize, 0);
+
+    if (hash != nullptr)
+        BCryptDestroyHash(hash);
+    if (algorithm != nullptr)
+        BCryptCloseAlgorithmProvider(algorithm, 0);
+    CloseHandle(file);
+
+    if (status < 0)
+        return { failedMessage(static_cast<DWORD>(status), "The system did not hash the file."), {} };
+    static constexpr char hex[] = "0123456789ABCDEF";
+    std::string value;
+    value.reserve(hashSize * 2);
+    for (DWORD index = 0; index < hashSize; ++index) {
+        value.push_back(hex[digest[index] >> 4]);
+        value.push_back(hex[digest[index] & 0x0f]);
+    }
+    return { { true, 0, {} }, std::move(value) };
+}
+
+ReparseResult hasReparsePoint(const std::filesystem::path& path)
+{
+    std::error_code error;
+    const std::filesystem::path absolute = std::filesystem::absolute(path, error);
+    if (error)
+        return { resultFromError(static_cast<DWORD>(error.value())), false };
+
+    std::filesystem::path prefix;
+    bool first = true;
+    for (const auto& part : absolute) {
+        if (first) {
+            prefix = part;
+            first = false;
+        } else {
+            prefix /= part;
+        }
+
+        const DWORD attributes = GetFileAttributesW(prefix.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES) {
+            const DWORD code = GetLastError();
+            if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND)
+                return { { true, 0, {} }, false };
+            return { resultFromError(code), false };
+        }
+        if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+            return { { true, 0, {} }, true };
+    }
+    return { { true, 0, {} }, false };
+}
+
+PathResult writeTempFile(const std::filesystem::path& target,
+                         const std::vector<std::byte>& bytes)
+{
+    auto pathResult = newTempPath(target);
+    if (!pathResult.status.ok)
+        return pathResult;
+
+    // CREATE_NEW prevents overwrite. No-share writes keep incomplete data private.
+    const HANDLE file = CreateFileW(pathResult.path.c_str(), GENERIC_WRITE, kNoCreateShare,
+                                    nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return { resultFromError(GetLastError()), {} };
+
+    DWORD total = 0;
+    WinResult status { true, 0, {} };
+    while (total < bytes.size()) {
+        DWORD written = 0;
+        const DWORD length = static_cast<DWORD>(std::min<std::size_t>(
+            bytes.size() - total, std::numeric_limits<DWORD>::max()));
+        if (!WriteFile(file, bytes.data() + total, length, &written, nullptr) || written != length) {
+            status = resultFromError(GetLastError());
+            break;
+        }
+        total += written;
+    }
+    if (status.ok && !FlushFileBuffers(file))
+        status = resultFromError(GetLastError());
+    if (!CloseHandle(file) && status.ok)
+        status = resultFromError(GetLastError());
+
+    if (!status.ok) {
+        DeleteFileW(pathResult.path.c_str());
+        return { status, {} };
+    }
+    return pathResult;
+}
+
+PathResult copyFileToTemp(const std::filesystem::path& source,
+                          const std::filesystem::path& target)
+{
+    const HANDLE input = CreateFileW(source.c_str(), GENERIC_READ,
+                                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                     nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (input == INVALID_HANDLE_VALUE)
+        return { resultFromError(GetLastError()), {} };
+
+    LARGE_INTEGER size {};
+    if (!GetFileSizeEx(input, &size) || size.QuadPart > static_cast<LONGLONG>(std::numeric_limits<DWORD>::max())) {
+        const DWORD error = GetLastError();
+        CloseHandle(input);
+        return { failedMessage(error, "The file is too large to copy."), {} };
+    }
+
+    auto copy = writeHandleToTemp(target, input, static_cast<DWORD>(size.QuadPart));
+    CloseHandle(input);
+    return copy;
+}
+
+WinResult replaceFile(const std::filesystem::path& temp, const std::filesystem::path& target)
+{
+    // One name change is atomic. WRITE_THROUGH asks Windows to flush metadata,
+    // while each caller flushes file bytes before this operation.
+    if (MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        return { true, 0, {} };
+    return resultFromError(GetLastError());
+}
+
+WinResult publishNewFile(const std::filesystem::path& temp, const std::filesystem::path& target)
+{
+    if (MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH))
+        return { true, 0, {} };
+    return resultFromError(GetLastError());
+}
+
+WinResult writeFileDurable(const std::filesystem::path& target,
+                           const std::vector<std::byte>& bytes)
+{
+    auto temp = writeTempFile(target, bytes);
+    if (!temp.status.ok)
+        return temp.status;
+    const auto status = replaceFile(temp.path, target);
+    if (!status.ok)
+        deleteIfPresent(temp.path);
+    return status;
+}
+
+WinResult copyFileDurable(const std::filesystem::path& source,
+                          const std::filesystem::path& target)
+{
+    auto temp = copyFileToTemp(source, target);
+    if (!temp.status.ok)
+        return temp.status;
+    const auto status = replaceFile(temp.path, target);
+    if (!status.ok)
+        deleteIfPresent(temp.path);
+    return status;
+}
+
+WinResult removeCreatedTemp(const std::filesystem::path& temp)
+{
+    if (temp.empty())
+        return { true, 0, {} };
+    return deleteIfPresent(temp);
+}
+
+} // namespace solstice::win
