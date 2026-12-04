@@ -1,2 +1,22 @@
-add_library(solstice_preset STATIC Preset.cpp)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+
+set(preset_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(preset_baseline_source "${preset_generated_dir}/Baseline.cpp")
+set(preset_baseline_manifest "${preset_generated_dir}/baseline-provenance.json")
+
+add_custom_command(
+    OUTPUT "${preset_baseline_source}" "${preset_baseline_manifest}"
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/schema/compile_baseline.py"
+        --schema "${PROJECT_SOURCE_DIR}/preset-schema/2.0.11.document.json"
+        --fixture "${PROJECT_SOURCE_DIR}/test-data/equator2-2.0.11/init-mpe.equatorpreset"
+        --output "${preset_baseline_source}"
+        --manifest "${preset_baseline_manifest}"
+    DEPENDS
+        "${PROJECT_SOURCE_DIR}/tools/schema/compile_baseline.py"
+        "${PROJECT_SOURCE_DIR}/preset-schema/2.0.11.document.json"
+        "${PROJECT_SOURCE_DIR}/test-data/equator2-2.0.11/init-mpe.equatorpreset"
+    VERBATIM
+)
+
+add_library(solstice_preset STATIC Preset.cpp "${preset_baseline_source}")
 target_include_directories(solstice_preset PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

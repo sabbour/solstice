@@ -143,4 +143,45 @@ public:
 std::string newPresetUuid(RandomSource& source);
 std::string newPresetUuid();
 
+struct BaselineParameter
+{
+    std::string id;
+    std::string defaultToken;
+};
+
+enum class BaselinePartKind
+{
+    Parameter,
+    Opaque,
+};
+
+struct BaselinePart
+{
+    BaselinePartKind kind = BaselinePartKind::Opaque;
+    std::size_t parameterIndex = 0;
+    std::string opaqueText;
+};
+
+struct BaselineLayout
+{
+    std::string xmlDeclaration;
+    std::string newline;
+    int blankLinesAfterDeclaration = 0;
+    std::string elementIndent;
+    std::string rootContinuationIndent;
+};
+
+struct Baseline
+{
+    std::string version;
+    std::string tags;
+    std::string description;
+    BaselineLayout layout;
+    std::vector<BaselineParameter> parameters;
+    std::vector<BaselinePart> parts;
+};
+
+const Baseline& baseline();
+std::string emitCanonical(const Baseline& source, const std::string& uuid);
+
 } // namespace solstice::preset
