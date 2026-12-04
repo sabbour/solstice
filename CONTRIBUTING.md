@@ -16,9 +16,14 @@ Read `docs/ARCHITECTURE.md` before changing source. Preset format details live i
 4. Get one review of the design. Fix real problems. Ignore suggestions that only add process.
 5. Commit the design to `main` and add a link to it at the top of the issue's `## Specification` list.
 6. Create one branch and one fresh worktree for each pull request: `git worktree add .worktrees/<slug> -b <area>/<slug> main`. Do not reuse a worktree for a second pull request.
-7. Build the slice with focused tests. Run the build and tests from [Build](#build). Add a Changeset for user-visible changes.
+7. Build the slice with focused tests. Run the build and tests from [Build](#build). Add header contracts and comments as [Code comments](#code-comments) tells you. Add a Changeset for user-visible changes.
 8. Review the complete diff locally once before you open the pull request. Fix real bugs.
-9. Open the pull request with `Closes #<issue>` or `Part of #<issue>`. If the slice changes many files, split it into ordered commits that each build and pass tests, and submit them as stacked pull requests with `gh stack`. Merge each pull request when its review is done; do not wait to batch them. Merge with rebase: `gh pr merge <number> --rebase`. After the merge, remove the worktree and the local branch: `git worktree remove .worktrees/<slug>` and `git branch -D <area>/<slug>`.
+9. Open the pull request with `Closes #<issue>` or `Part of #<issue>`.
+   - If the slice changes many files, split it into ordered commits. Each commit must build and pass its tests.
+   - Submit these commits as stacked pull requests with `gh stack`.
+   - Merge each pull request when its review is done. Do not wait to merge pull requests together.
+   - Merge with rebase: `gh pr merge <number> --rebase`.
+   - After the merge, remove the worktree with `git worktree remove .worktrees/<slug>`. Then remove the local branch with `git branch -D <area>/<slug>`.
 10. If a long-lived decision changes, edit the document that owns it (see `docs/specs/SPEC.md` section 10). Do not add decision records in a separate folder.
 11. Open a GitHub bug issue for each problem you find that is outside the current slice.
 
@@ -61,6 +66,33 @@ Do not commit `build/`, CMake cache, Visual Studio files, local binaries, or ROL
 - Preserve unknown `.equatorpreset` bytes. A normal Open/Save must be byte-identical.
 - Keep VST3 work off the audio thread except audio and MIDI processing.
 - Treat onboarding patching and each Soundpack replacement as separate recoverable operations.
+
+## Code comments
+
+- Each public header documents three contracts for each type and function: ownership and lifetime, the thread that can call it, and how it fails.
+- In source files, add a short comment where the behavior is not obvious. Examples: a format quirk, the reason for a Windows API choice, or the order of steps in a recovery path.
+- Do not write a comment that repeats the code.
+
+## Writing
+
+Write code comments, commit messages, docs, issue text, pull request text, and UI strings in Simple Technical English (ASD-STE100 style):
+
+- Use a maximum of 20 words in an instruction and 25 words in a description.
+- Write one fact or one instruction in each sentence.
+- Use active voice and simple tenses.
+- Use only the modal verbs `can`, `will`, and `must`.
+- Do not use semicolons or contractions.
+- Put a condition before its instruction: "If the build fails, read the log."
+- Use one word for one thing in the full text.
+- Do not change code, identifiers, paths, or quoted errors.
+
+Remove all fine print. Do not write hedges, exclusions that nobody asked about, "only if" gates, or notes about what you checked. Say what the thing is and what to do.
+
+Before you commit text or post it on GitHub, scan it with the dehedge scanner and fix each hit:
+
+```powershell
+python $env:USERPROFILE\.copilot\skills\dehedge\scripts\cya_scan.py <files>
+```
 
 ## Commit cadence
 
