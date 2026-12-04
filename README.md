@@ -1,6 +1,6 @@
 # Solstice
 
-Solstice is a planned Windows desktop editor, Soundpack installer, and ROLI Studio Player 1.4.1 patcher for Equator2 presets. It hosts the patched `ROLI Studio Player.vst3` for audio output instead of implementing a separate synth engine.
+Solstice is a planned Windows desktop editor, Soundpack installer, and ROLI Studio Player patcher for Equator2 presets. It hosts the patched `ROLI Studio Player.vst3` for audio output instead of implementing a separate synth engine.
 
 Solstice is designed to read, edit, and generate the exact Equator2 2.0.11 `.equatorpreset` format. Imported files are edited through byte-range patches so unknown content stays unchanged. New files use a canonical 2.0.11 emitter and are considered compatible only after Equator2, Studio Player EXE, and Studio Player VST3 accept them and preserve the expected state.
 
@@ -20,7 +20,7 @@ Solstice is designed to read, edit, and generate the exact Equator2 2.0.11 `.equ
 4. Control-to-preset wiring and reload on control release
 5. Multi-Soundpack creation, validation, and installation
 
-## Supported Studio Player 1.4.1 binaries
+## Supported Studio Player binaries
 
 `Patch-RoliStudioPlayer.ps1` accepts only original ROLI Studio Player 1.4.1 binaries:
 
