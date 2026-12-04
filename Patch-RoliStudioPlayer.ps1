@@ -1,12 +1,61 @@
 [CmdletBinding()]
 param(
-    [string]$Path = 'C:\Program Files\ROLI\ROLI Studio Player\ROLI Studio Player.exe'
+    [string]$Path
 )
 
 $ErrorActionPreference = 'Stop'
 
-$OriginalHash = 'E777EE1565C54781D2AD234942171CB31A6BE868E8205290AABF10336318F0C5'
-$PatchedHash = '3A79708CFA8F44FA8F12C2C3E081FB32A6C58660DC307F059A1B515E5CDBA928'
+$DefaultTargets = @(
+    'C:\Program Files\ROLI\ROLI Studio Player\ROLI Studio Player.exe',
+    'C:\Program Files\Common Files\VST3\ROLI Studio Player.vst3\Contents\x86_64-win\ROLI Studio Player.vst3'
+)
+
+$Specs = @(
+    @{
+        Name = 'ROLI Studio Player 1.4.1 (EXE)'
+        OriginalHash = 'E777EE1565C54781D2AD234942171CB31A6BE868E8205290AABF10336318F0C5'
+        PatchedHash = '3A79708CFA8F44FA8F12C2C3E081FB32A6C58660DC307F059A1B515E5CDBA928'
+        Patches = @(
+            @{
+                Rva = [uint32]0xD5A417
+                Before = [byte[]](0xE8, 0x64, 0x8E, 0xBB, 0xFF)
+                After = [byte[]](0xE8, 0x55, 0x02, 0x00, 0x00)
+            },
+            @{
+                Rva = [uint32]0xD5A671
+                Before = [byte[]](0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC)
+                After = [byte[]](0x83, 0xFE, 0x02, 0x75, 0x03, 0xB0, 0x01, 0xC3, 0xE9, 0x02, 0x8C, 0xBB, 0xFF, 0xCC, 0xCC)
+            },
+            @{
+                Rva = [uint32]0xEB3683
+                Before = [byte[]](0x0F, 0x85, 0x99, 0x00, 0x00, 0x00)
+                After = [byte[]](0x90, 0x90, 0x90, 0x90, 0x90, 0x90)
+            }
+        )
+    },
+    @{
+        Name = 'ROLI Studio Player 1.4.1 (VST3)'
+        OriginalHash = '6F380C1D473B4AF8007F13CF380DAD5B190896390B06E0DE985FEFAC2C95917A'
+        PatchedHash = '3A8E62F879649039870902CAB4196ACC39F0C61A7E8E86F066C51AF6111B7EA5'
+        Patches = @(
+            @{
+                Rva = [uint32]0xE93617
+                Before = [byte[]](0xE8, 0xE4, 0xF6, 0xB3, 0xFF)
+                After = [byte[]](0xE8, 0x55, 0x02, 0x00, 0x00)
+            },
+            @{
+                Rva = [uint32]0xE93871
+                Before = [byte[]](0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC)
+                After = [byte[]](0x83, 0xFE, 0x02, 0x75, 0x03, 0xB0, 0x01, 0xC3, 0xE9, 0x82, 0xF4, 0xB3, 0xFF, 0xCC, 0xCC)
+            },
+            @{
+                Rva = [uint32]0xF012E3
+                Before = [byte[]](0x0F, 0x85, 0x99, 0x00, 0x00, 0x00)
+                After = [byte[]](0x90, 0x90, 0x90, 0x90, 0x90, 0x90)
+            }
+        )
+    }
+)
 
 function Get-UInt16([byte[]]$Bytes, [int]$Offset) {
     if ($Offset -lt 0 -or $Offset + 2 -gt $Bytes.Length) {
@@ -75,38 +124,24 @@ function Test-Bytes([byte[]]$Bytes, [int]$Offset, [byte[]]$Expected) {
     return $true
 }
 
-try {
-    $resolvedPath = (Get-Item -LiteralPath $Path -ErrorAction Stop).FullName
+function Invoke-PatchTarget([string]$TargetPath, [array]$Specs) {
+    $resolvedPath = (Get-Item -LiteralPath $TargetPath -ErrorAction Stop).FullName
     $hash = (Get-FileHash -LiteralPath $resolvedPath -Algorithm SHA256).Hash
-    if ($hash -eq $PatchedHash) {
-        Write-Output "Already patched: $resolvedPath"
-        Write-Output "SHA-256: $PatchedHash"
-        exit 0
+
+    $patchedSpec = $Specs | Where-Object { $_.PatchedHash -eq $hash } | Select-Object -First 1
+    if ($patchedSpec) {
+        Write-Output "Already patched ($($patchedSpec.Name)): $resolvedPath"
+        Write-Output "SHA-256: $hash"
+        return
     }
-    if ($hash -ne $OriginalHash) {
-        throw "Refusing unsupported ROLI Studio Player 1.4.1 binary. SHA-256: $hash"
+
+    $spec = $Specs | Where-Object { $_.OriginalHash -eq $hash } | Select-Object -First 1
+    if (-not $spec) {
+        throw "Refusing unsupported ROLI Studio Player 1.4.1 binary. SHA-256: $hash ($resolvedPath)"
     }
 
     $bytes = [IO.File]::ReadAllBytes($resolvedPath)
-    $patches = @(
-        @{
-            Rva = [uint32]0xD5A417
-            Before = [byte[]](0xE8, 0x64, 0x8E, 0xBB, 0xFF)
-            After = [byte[]](0xE8, 0x55, 0x02, 0x00, 0x00)
-        },
-        @{
-            Rva = [uint32]0xD5A671
-            Before = [byte[]](0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC)
-            After = [byte[]](0x83, 0xFE, 0x02, 0x75, 0x03, 0xB0, 0x01, 0xC3, 0xE9, 0x02, 0x8C, 0xBB, 0xFF, 0xCC, 0xCC)
-        },
-        @{
-            Rva = [uint32]0xEB3683
-            Before = [byte[]](0x0F, 0x85, 0x99, 0x00, 0x00, 0x00)
-            After = [byte[]](0x90, 0x90, 0x90, 0x90, 0x90, 0x90)
-        }
-    )
-
-    foreach ($patch in $patches) {
+    foreach ($patch in $spec.Patches) {
         $offset = Get-FileOffset $bytes $patch.Rva $patch.Before.Length
         if (-not (Test-Bytes $bytes $offset $patch.Before)) {
             throw "Source bytes do not match at RVA 0x$($patch.Rva.ToString('X'))."
@@ -116,32 +151,37 @@ try {
 
     $backupPath = "$resolvedPath.before-equator2-presets.bak"
     if (Test-Path -LiteralPath $backupPath) {
-        throw "Backup already exists: $backupPath"
-    }
-    $sourceStream = $null
-    $backupStream = $null
-    try {
-        $sourceStream = [IO.File]::Open($resolvedPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
-        $backupStream = [IO.FileStream]::new($backupPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
-        $sourceStream.CopyTo($backupStream)
-        $backupStream.Flush($true)
-    }
-    catch {
-        if ($backupStream) {
-            $backupStream.Dispose()
-            $backupStream = $null
+        $backupHash = (Get-FileHash -LiteralPath $backupPath -Algorithm SHA256).Hash
+        if ($backupHash -ne $spec.OriginalHash) {
+            throw "Backup already exists with unexpected hash: $backupPath"
         }
-        if (Test-Path -LiteralPath $backupPath) {
-            Remove-Item -LiteralPath $backupPath -Force
-        }
-        throw
     }
-    finally {
-        if ($backupStream) {
-            $backupStream.Dispose()
+    else {
+        $sourceStream = $null
+        $backupStream = $null
+        try {
+            $sourceStream = [IO.File]::Open($resolvedPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+            $backupStream = [IO.FileStream]::new($backupPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+            $sourceStream.CopyTo($backupStream)
+            $backupStream.Flush($true)
         }
-        if ($sourceStream) {
-            $sourceStream.Dispose()
+        catch {
+            if ($backupStream) {
+                $backupStream.Dispose()
+                $backupStream = $null
+            }
+            if (Test-Path -LiteralPath $backupPath) {
+                Remove-Item -LiteralPath $backupPath -Force
+            }
+            throw
+        }
+        finally {
+            if ($backupStream) {
+                $backupStream.Dispose()
+            }
+            if ($sourceStream) {
+                $sourceStream.Dispose()
+            }
         }
     }
 
@@ -149,10 +189,10 @@ try {
     $tempPath = Join-Path $directory ([IO.Path]::GetRandomFileName())
     try {
         [IO.File]::WriteAllBytes($tempPath, $bytes)
-        if ((Get-FileHash -LiteralPath $tempPath -Algorithm SHA256).Hash -ne $PatchedHash) {
-            throw "Patched output hash does not match $PatchedHash."
+        if ((Get-FileHash -LiteralPath $tempPath -Algorithm SHA256).Hash -ne $spec.PatchedHash) {
+            throw "Patched output hash does not match $($spec.PatchedHash)."
         }
-        Move-Item -LiteralPath $tempPath -Destination $resolvedPath -Force -ErrorAction Stop
+        [IO.File]::Replace($tempPath, $resolvedPath, [NullString]::Value)
         $tempPath = $null
     }
     finally {
@@ -162,13 +202,28 @@ try {
     }
 
     $writtenHash = (Get-FileHash -LiteralPath $resolvedPath -Algorithm SHA256).Hash
-    if ($writtenHash -ne $PatchedHash) {
-        throw "Saved executable hash does not match $PatchedHash."
+    if ($writtenHash -ne $spec.PatchedHash) {
+        throw "Saved binary hash does not match $($spec.PatchedHash)."
     }
 
-    Write-Output "Patched: $resolvedPath"
+    Write-Output "Patched ($($spec.Name)): $resolvedPath"
     Write-Output "Backup: $backupPath"
     Write-Output "SHA-256: $writtenHash"
+}
+
+try {
+    if ($Path) {
+        Invoke-PatchTarget $Path $Specs
+    }
+    else {
+        $targets = $DefaultTargets | Where-Object { Test-Path -LiteralPath $_ }
+        if (-not $targets) {
+            throw 'No default ROLI Studio Player 1.4.1 EXE or VST3 targets found.'
+        }
+        foreach ($target in $targets) {
+            Invoke-PatchTarget $target $Specs
+        }
+    }
 }
 catch {
     Write-Error "Patch failed: $($_.Exception.Message)"

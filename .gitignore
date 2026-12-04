@@ -1,3 +1,4 @@
+# Local binaries and reverse-engineering artifacts
 /ROLI Studio Player.exe
 /ROLI Studio Player.exe.before-equator2-presets.bak
 /ROLI Studio Player.exe.before-equator2-id.bak
@@ -8,5 +9,41 @@
 /raw/
 /analysis/
 /temp/
+
+# CMake, C++, JUCE, and Visual Studio outputs
+/build/
+/cmake-build-*/
+/CMakeFiles/
+/CMakeCache.txt
+/_deps/
+/.juce/
+/*.sln
+/*.vcxproj
+/*.vcxproj.filters
+/.vs/
+/x64/
+/Win32/
+/Debug/
+/Release/
+*.obj
+*.pch
+*.pdb
+*.idb
+*.ilk
+*.exp
+*.lib
+
+# Local Impeccable runtime/review state; committed mocks stay in .impeccable/mocks
+/.impeccable/build/
+/.impeccable/review/
+/.impeccable/local/
+/.impeccable/config.local.json
+
+# Python and editor-local files
 __pycache__/
 *.pyc
+.vscode/
+.idea/
+*.user
+*.suo
+*.VC.db
