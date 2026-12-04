@@ -492,16 +492,30 @@ SetupPathsResult defaultSetupPaths()
     return { true, {}, std::move(paths) };
 }
 
-SetupReport inspect(const SetupPaths& paths, const CompatibilityTable& table)
+static SetupReport inspectPair(const SetupPaths& paths, const CompatibilityTable& table)
 {
     SetupReport report;
     try {
         for (std::size_t index = 0; index < 2; ++index)
             report.targets[index] = inspectTarget(paths.targets[index], table[index]);
-        report.folders[0] = inspectFolder(paths.userPresets);
-        report.folders[1] = inspectFolder(paths.soundpacks);
         report.pendingJournal = fileExists(paths.journal);
         report.ok = true;
+    } catch (...) {
+        report.ok = false;
+        report.message = "Solstice did not inspect the files.";
+    }
+    return report;
+}
+
+SetupReport inspect(const SetupPaths& paths, const CompatibilityTable& table)
+{
+    auto report = inspectPair(paths, table);
+    if (!report.ok)
+        return report;
+
+    try {
+        report.folders[0] = inspectFolder(paths.userPresets);
+        report.folders[1] = inspectFolder(paths.soundpacks);
     } catch (...) {
         report.ok = false;
         report.message = "Solstice did not inspect the files.";
@@ -545,7 +559,7 @@ SetupResult applyPair(const SetupPaths& paths,
         if (fault(faultHook, Step::LockAcquired))
             return makeResult(SetupError::FaultInjected, "The patch stopped.");
 
-        const auto report = inspect(paths, table);
+        const auto report = inspectPair(paths, table);
         if (!report.ok)
             return makeResult(SetupError::Io, report.message);
         bool allPatched = true;

@@ -1,4 +1,4 @@
-solstice_add_test(setup SOURCES SetupTests.cpp)
+solstice_add_test(setup SOURCES SetupTests.cpp SetupHelperCommandTests.cpp)
 target_compile_definitions(solstice_tests_setup
     PRIVATE SOLSTICE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
