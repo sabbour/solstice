@@ -27,7 +27,13 @@ public:
     }
 
 private:
-    juce::DocumentWindow window_{"Solstice", juce::Colours::black, juce::DocumentWindow::allButtons};
+    struct MainWindow final : juce::DocumentWindow
+    {
+        MainWindow() : juce::DocumentWindow("Solstice", juce::Colours::black, juce::DocumentWindow::allButtons) {}
+        void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
+    };
+
+    MainWindow window_;
 };
 
 START_JUCE_APPLICATION(SolsticeApplication)
