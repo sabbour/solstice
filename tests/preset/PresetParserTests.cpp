@@ -4,7 +4,9 @@
 
 #include <fstream>
 #include <iterator>
+#include <random>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -31,6 +33,21 @@ bool hasDiagnostic(const solstice::preset::ParseResult& result, const std::strin
         if (diagnostic.code == code)
             return true;
     return false;
+}
+
+bool hasDiagnostic(const solstice::preset::ApplyResult& result, const std::string& code)
+{
+    for (const auto& diagnostic : result.diagnostics)
+        if (diagnostic.code == code)
+            return true;
+    return false;
+}
+
+void checkSingleSpanDiff(const std::string& before, const std::string& after, const solstice::preset::Edit& edit)
+{
+    CHECK(after.substr(0, edit.start) == before.substr(0, edit.start));
+    CHECK(after.substr(edit.start + edit.replacement.size())
+        == before.substr(edit.end));
 }
 
 } // namespace
@@ -86,5 +103,150 @@ TEST_CASE("parser reports document validation errors")
         const auto result = solstice::preset::parse(unbalanced);
         CHECK(hasDiagnostic(result, "unclosed-tag"));
         CHECK(hasDiagnostic(result, "unbalanced-root"));
+    }
+}
+
+TEST_CASE("empty plan preserves bytes and increments revision")
+{
+    const auto fixture = readFixture();
+    const auto parsed = solstice::preset::parse(fixture);
+    REQUIRE(parsed.valid());
+
+    const auto applied = solstice::preset::apply(*parsed.document, {parsed.document->revision(), {}});
+
+    REQUIRE(applied.valid());
+    CHECK(*applied.document->bytes() == fixture);
+    CHECK(applied.document->revision() == 1);
+}
+
+TEST_CASE("parameter edit changes only its value span")
+{
+    const auto fixture = readFixture();
+    const auto parsed = solstice::preset::parse(fixture);
+    REQUIRE(parsed.valid());
+    const auto plan = solstice::preset::planParamValue(*parsed.document, "FMEnabled", "1.25");
+    REQUIRE(plan.valid());
+
+    const auto applied = solstice::preset::apply(*parsed.document, plan.plan);
+
+    REQUIRE(applied.valid());
+    checkSingleSpanDiff(fixture, *applied.document->bytes(), plan.plan.edits[0]);
+}
+
+TEST_CASE("apply rejects stale mismatched and overlapping plans")
+{
+    const auto fixture = readFixture();
+    const auto parsed = solstice::preset::parse(fixture);
+    REQUIRE(parsed.valid());
+    const auto plan = solstice::preset::planParamValue(*parsed.document, "FMEnabled", "1.0");
+    REQUIRE(plan.valid());
+
+    SUBCASE("stale revision")
+    {
+        const auto first = solstice::preset::apply(*parsed.document, plan.plan);
+        REQUIRE(first.valid());
+        const auto stale = solstice::preset::apply(*first.document, plan.plan);
+        CHECK(hasDiagnostic(stale, "stale-revision"));
+    }
+    SUBCASE("expected original")
+    {
+        auto mismatch = plan.plan;
+        mismatch.edits[0].expectedOriginal = "wrong";
+        CHECK(hasDiagnostic(solstice::preset::apply(*parsed.document, mismatch), "expected-original"));
+    }
+    SUBCASE("overlap")
+    {
+        auto overlap = plan.plan;
+        overlap.edits.push_back(overlap.edits.front());
+        CHECK(hasDiagnostic(solstice::preset::apply(*parsed.document, overlap), "overlap"));
+    }
+}
+
+TEST_CASE("planners reject invalid values")
+{
+    const auto parsed = solstice::preset::parse(readFixture());
+    REQUIRE(parsed.valid());
+
+    CHECK_FALSE(solstice::preset::planParamValue(*parsed.document, "FMEnabled", "1e2").valid());
+    CHECK_FALSE(solstice::preset::planRootUuid(*parsed.document, "ABC").valid());
+    for (const char* value : {"a\"b", "a&b", "a<b", "a\rb", "a\nb"})
+    {
+        CHECK_FALSE(solstice::preset::planRootTags(*parsed.document, value).valid());
+        CHECK_FALSE(solstice::preset::planRootDescription(*parsed.document, value).valid());
+    }
+}
+
+TEST_CASE("modmatrix planners own one numeric span")
+{
+    const auto fixture = readFixture();
+    const auto parsed = solstice::preset::parse(fixture);
+    REQUIRE(parsed.valid());
+
+    const auto weight = solstice::preset::planModMatrixWeight(*parsed.document, 0, "-0.5");
+    REQUIRE(weight.valid());
+    const auto weightApplied = solstice::preset::apply(*parsed.document, weight.plan);
+    REQUIRE(weightApplied.valid());
+    checkSingleSpanDiff(fixture, *weightApplied.document->bytes(), weight.plan.edits[0]);
+
+    const auto node = solstice::preset::planModMatrixNodeCoef(*parsed.document, 0, 1, "0.25");
+    REQUIRE(node.valid());
+    const auto nodeApplied = solstice::preset::apply(*parsed.document, node.plan);
+    REQUIRE(nodeApplied.valid());
+    checkSingleSpanDiff(fixture, *nodeApplied.document->bytes(), node.plan.edits[0]);
+}
+
+TEST_CASE("save as changes only uuid")
+{
+    const auto fixture = readFixture();
+    const auto parsed = solstice::preset::parse(fixture);
+    REQUIRE(parsed.valid());
+    const auto plan = solstice::preset::planRootUuid(
+        *parsed.document, "00000000000000000000000000000001");
+    REQUIRE(plan.valid());
+
+    const auto saved = solstice::preset::apply(*parsed.document, plan.plan);
+
+    REQUIRE(saved.valid());
+    CHECK(saved.document->uuid().value == "00000000000000000000000000000001");
+    checkSingleSpanDiff(fixture, *saved.document->bytes(), plan.plan.edits[0]);
+}
+
+TEST_CASE("fixed source produces lowercase uuids")
+{
+    class FixedSource final : public solstice::preset::RandomSource
+    {
+    public:
+        std::uint32_t nextUInt32() override
+        {
+            return values[index++];
+        }
+
+    private:
+        std::vector<std::uint32_t> values = {0, 1, 0xabcdef, 0xffffffff};
+        std::size_t index = 0;
+    } source;
+
+    CHECK(solstice::preset::newPresetUuid(source)
+        == "000000000000000100abcdefffffffff");
+}
+
+TEST_CASE("deterministic parameter edits remain span exact")
+{
+    auto parsed = solstice::preset::parse(readFixture());
+    REQUIRE(parsed.valid());
+    std::mt19937 random(8765);
+    for (int iteration = 0; iteration < 200; ++iteration)
+    {
+        const auto& parameters = parsed.document->parameters();
+        const auto index = static_cast<std::size_t>(random() % parameters.size());
+        const std::string replacement = std::to_string(random() % 10000) + ".0";
+        const auto plan = solstice::preset::planParamValue(
+            *parsed.document, parameters[index].id, replacement);
+        REQUIRE(plan.valid());
+        const std::string before = *parsed.document->bytes();
+        const auto applied = solstice::preset::apply(*parsed.document, plan.plan);
+        REQUIRE(applied.valid());
+        checkSingleSpanDiff(before, *applied.document->bytes(), plan.plan.edits[0]);
+        parsed = {std::move(applied.document)};
     }
 }
