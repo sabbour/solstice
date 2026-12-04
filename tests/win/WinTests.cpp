@@ -1,0 +1,116 @@
+#include "Win.h"
+
+#include <doctest/doctest.h>
+#include <Windows.h>
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+std::filesystem::path tempDirectory(const char* name)
+{
+    wchar_t base[MAX_PATH] {};
+    REQUIRE(GetTempPathW(MAX_PATH, base) != 0);
+    const auto path = std::filesystem::path(base) / (std::string("solstice-") + name + "-" +
+                                                       std::to_string(GetCurrentProcessId()));
+    std::filesystem::remove_all(path);
+    REQUIRE(std::filesystem::create_directories(path));
+    return path;
+}
+
+std::vector<std::byte> bytes(std::string text)
+{
+    std::vector<std::byte> result(text.size());
+    std::memcpy(result.data(), text.data(), text.size());
+    return result;
+}
+
+} // namespace
+
+TEST_CASE("sha256File hashes known bytes")
+{
+    const auto directory = tempDirectory("hash");
+    const auto path = directory / "known.txt";
+    const auto status = solstice::win::writeFileDurable(path, bytes("abc"));
+    REQUIRE(status.ok);
+    const auto hash = solstice::win::sha256File(path);
+    REQUIRE(hash.status.ok);
+    CHECK(hash.sha256 ==
+          "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD");
+    std::filesystem::remove_all(directory);
+}
+
+TEST_CASE("durable writes and replacements do not leave temporary files")
+{
+    const auto directory = tempDirectory("replace");
+    const auto path = directory / "target.bin";
+    REQUIRE(solstice::win::writeFileDurable(path, bytes("first")).ok);
+    auto temp = solstice::win::writeTempFile(path, bytes("second"));
+    REQUIRE(temp.status.ok);
+    REQUIRE(solstice::win::replaceFile(temp.path, path).ok);
+    CHECK(std::filesystem::file_size(path) == 6);
+
+    for (const auto& entry : std::filesystem::directory_iterator(directory))
+        CHECK(entry.path().filename().wstring().find(L".solstice-") != 0);
+    std::filesystem::remove_all(directory);
+}
+
+TEST_CASE("reparse detection walks every path component")
+{
+    const auto directory = tempDirectory("reparse");
+    const auto target = directory / "target";
+    const auto junction = directory / "junction";
+    REQUIRE(std::filesystem::create_directory(target));
+    const std::wstring command = L"cmd.exe /d /c mklink /J \"" + junction.wstring() +
+                                 L"\" \"" + target.wstring() + L"\" >nul 2>&1";
+    const bool created = _wsystem(command.c_str()) == 0;
+    if (!created) {
+        WARN("The test skipped the junction check because the system did not create one.");
+        std::filesystem::remove_all(directory);
+        return;
+    }
+
+    const auto child = junction / "child";
+    const auto result = solstice::win::hasReparsePoint(child);
+    REQUIRE(result.status.ok);
+    CHECK(result.present);
+    std::filesystem::remove_all(directory);
+}
+
+TEST_CASE("replaceFile classifies a running copied image as busy")
+{
+    const auto directory = tempDirectory("busy");
+    const auto running = directory / "busy.exe";
+    REQUIRE(CopyFileW(SOLSTICE_WIN_BUSY_HELPER, running.c_str(), FALSE));
+
+    STARTUPINFOW startup {};
+    PROCESS_INFORMATION process {};
+    startup.cb = sizeof(startup);
+    REQUIRE(CreateProcessW(running.c_str(), nullptr, nullptr, nullptr, FALSE,
+                           CREATE_NO_WINDOW, nullptr, directory.c_str(), &startup, &process));
+    CloseHandle(process.hThread);
+    Sleep(200);
+    DWORD exitCode = 0;
+    REQUIRE(GetExitCodeProcess(process.hProcess, &exitCode));
+    REQUIRE(exitCode == STILL_ACTIVE);
+
+    const auto replacement = solstice::win::writeTempFile(running, bytes("new"));
+    REQUIRE(replacement.status.ok);
+    const auto result = solstice::win::replaceFile(replacement.path, running);
+    CHECK_FALSE(result.ok);
+    CHECK(result.busy());
+    solstice::win::removeCreatedTemp(replacement.path);
+
+    WaitForSingleObject(process.hProcess, 5000);
+    CloseHandle(process.hProcess);
+    for (int attempt = 0; attempt < 10; ++attempt) {
+        std::error_code error;
+        std::filesystem::remove_all(directory, error);
+        if (!error)
+            break;
+        Sleep(100);
+    }
+}
