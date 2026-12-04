@@ -12,7 +12,7 @@ Solstice is a GPL-licensed JUCE 8 Windows desktop application for editing Equato
 
 ## 3. Visual System (GRAB Theme)
 
-- **Reference:** GRAB (`demixme/GRAB`) slate-gray studio bento layout (no copied GRAB code, art, or fonts).
+- **Reference:** `DESIGN.md` and the GRAB (`demixme/GRAB`) slate-gray studio bento layout. Do not copy GRAB code, art, or fonts.
 - **Exact Palette:** `#0e0e10` top/status bars, `#131315` window gutters, `#1b1b1e` bento tiles, `#111113` sunken control wells, `#0c0c0e` recessed graph displays, `#232327` knob faces, `#2c2c31` tracks and active segments, `#f2f2ef` primary ink, `#b8b8b4` secondary labels, `#8c8c88` captions.
 - **5D Dimension Hues:** Strike `#f0302f`, Glide `#ff9a1f`, Slide `#a8dc3c`, Press `#27cbdd`, Lift `#7b6dff`.
 - **Views:** `ONBOARDING` (first launch), `SYNTH`, `ROUTING`, `EFFECTS`, `GLOBAL` (modal), and `INSTALL` (Soundpacks & patch status).
