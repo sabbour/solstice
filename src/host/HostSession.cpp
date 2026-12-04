@@ -1,0 +1,241 @@
+#include "HostSession.h"
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include <algorithm>
+#include <limits>
+#include <utility>
+
+namespace solstice::host
+{
+class HostSession::Impl
+{
+public:
+    explicit Impl (std::unique_ptr<juce::AudioPluginInstance> instanceIn)
+        : instance (std::move (instanceIn))
+    {
+    }
+
+    std::unique_ptr<juce::AudioPluginInstance> instance;
+};
+
+namespace
+{
+PluginStateBlob errorBlob (std::string error)
+{
+    return {{}, std::move (error)};
+}
+
+std::string exceptionMessage (const std::string& operation)
+{
+    return operation + " failed in the VST3 host.";
+}
+} // namespace
+
+HostSession::HostSession (std::unique_ptr<Impl> implIn)
+    : impl (std::move (implIn))
+{
+}
+
+HostSession::HostSession (HostSession&&) noexcept = default;
+HostSession& HostSession::operator= (HostSession&&) noexcept = default;
+HostSession::~HostSession() = default;
+
+HostSession::LoadResult HostSession::load (
+    const std::filesystem::path& pluginPath)
+{
+    try
+    {
+        const juce::File file (pluginPath.string());
+        if (! file.exists())
+            return {nullptr, "VST3 plugin was not found: " + pluginPath.string()};
+
+        juce::VST3PluginFormat format;
+        juce::OwnedArray<juce::PluginDescription> descriptions;
+        format.findAllTypesForFile (descriptions, file.getFullPathName());
+        if (descriptions.isEmpty())
+            return {nullptr, "No VST3 instrument was found in: "
+                                 + pluginPath.string()};
+
+        juce::String error;
+        auto instance = format.createInstanceFromDescription (
+            *descriptions[0], sampleRate, blockSize, error);
+        if (instance == nullptr)
+            return {nullptr, "VST3 load failed: " + error.toStdString()};
+
+        if (instance->getTotalNumOutputChannels() < 1)
+            return {nullptr, "VST3 plugin has no output channel."};
+
+        instance->prepareToPlay (sampleRate, blockSize);
+        return {std::unique_ptr<HostSession> (
+                    new HostSession (std::make_unique<Impl> (std::move (instance)))),
+                {}};
+    }
+    catch (const std::exception& exception)
+    {
+        return {nullptr, std::string ("VST3 load failed: ") + exception.what()};
+    }
+    catch (...)
+    {
+        return {nullptr, exceptionMessage ("VST3 load")};
+    }
+}
+
+ParameterResult HostSession::listParameters() const
+{
+    try
+    {
+        if (impl == nullptr || impl->instance == nullptr)
+            return {{"Host session is not loaded."}, {}};
+
+        ParameterResult result;
+        const auto& parameters = impl->instance->getParameters();
+        result.parameters.reserve (static_cast<std::size_t> (parameters.size()));
+        for (int index = 0; index < parameters.size(); ++index)
+        {
+            const auto* parameter = parameters[index];
+            const auto* hostedParameter =
+                dynamic_cast<const juce::HostedAudioProcessorParameter*> (
+                    parameter);
+            result.parameters.push_back (
+                {static_cast<std::size_t> (index),
+                 hostedParameter != nullptr
+                     ? hostedParameter->getParameterID().getLargeIntValue()
+                     : -1,
+                 parameter->getName (128).toStdString(),
+                 parameter->getValue()});
+        }
+        return result;
+    }
+    catch (const std::exception& exception)
+    {
+        return {{std::string ("Parameter list failed: ") + exception.what()}, {}};
+    }
+    catch (...)
+    {
+        return {{exceptionMessage ("Parameter list")}, {}};
+    }
+}
+
+PluginStateBlob HostSession::getState() const
+{
+    try
+    {
+        if (impl == nullptr || impl->instance == nullptr)
+            return errorBlob ("Host session is not loaded.");
+
+        juce::MemoryBlock memory;
+        impl->instance->getStateInformation (memory);
+        if (memory.getSize() == 0)
+            return errorBlob ("VST3 plugin returned an empty state.");
+
+        // getStateInformation returns a JUCE XML wrapper.
+        // HostSession copies the bytes. The plugin can then release its memory.
+        PluginStateBlob result;
+        const auto* data = static_cast<const std::byte*> (memory.getData());
+        result.bytes.assign (data, data + memory.getSize());
+        return result;
+    }
+    catch (const std::exception& exception)
+    {
+        return errorBlob (
+            std::string ("VST3 state read failed: ") + exception.what());
+    }
+    catch (...)
+    {
+        return errorBlob (exceptionMessage ("VST3 state read"));
+    }
+}
+
+HostResult HostSession::setState (const PluginStateBlob& state)
+{
+    if (! state.ok())
+        return {state.error.empty() ? "VST3 state blob is invalid." : state.error};
+    if (impl == nullptr || impl->instance == nullptr)
+        return {"Host session is not loaded."};
+
+    try
+    {
+        // State replacement must complete while the plugin processing callback
+        // is suspended, and processing resumes before every return.
+        impl->instance->suspendProcessing (true);
+        impl->instance->setStateInformation (
+            state.bytes.data(),
+            static_cast<int> (std::min<std::size_t> (
+                state.bytes.size(),
+                static_cast<std::size_t> (
+                    std::numeric_limits<int>::max()))));
+        impl->instance->suspendProcessing (false);
+        return {};
+    }
+    catch (const std::exception& exception)
+    {
+        impl->instance->suspendProcessing (false);
+        return {std::string ("VST3 state load failed: ") + exception.what()};
+    }
+    catch (...)
+    {
+        impl->instance->suspendProcessing (false);
+        return {exceptionMessage ("VST3 state load")};
+    }
+}
+
+RenderResult HostSession::renderFixedMidi()
+{
+    if (impl == nullptr || impl->instance == nullptr)
+        return {{"Host session is not loaded."}, 0, 0, 0, {}};
+
+    try
+    {
+        constexpr std::size_t frames = 48000U * 2U;
+        const auto channels = static_cast<std::size_t> (
+            std::max (1, impl->instance->getTotalNumOutputChannels()));
+        juce::AudioBuffer<float> buffer (
+            static_cast<int> (channels), blockSize);
+        RenderResult result;
+        result.sampleRate = static_cast<std::uint32_t> (sampleRate);
+        result.channels = channels;
+        result.frames = frames;
+        result.interleavedSamples.resize (frames * channels);
+
+        std::size_t position = 0;
+        while (position < frames)
+        {
+            const auto blockFrames = std::min (
+                static_cast<std::size_t> (blockSize), frames - position);
+            buffer.clear();
+            juce::MidiBuffer midi;
+
+            // MIDI positions are offsets within each 512-sample process block.
+            if (position <= 0 && position + blockFrames > 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, 60, 100.0F), 0);
+            constexpr std::size_t noteOff = 48000U;
+            if (position < noteOff && position + blockFrames > noteOff)
+                midi.addEvent (juce::MidiMessage::noteOff (1, 60),
+                               static_cast<int> (noteOff - position));
+
+            impl->instance->processBlock (buffer, midi);
+            for (std::size_t frame = 0; frame < blockFrames; ++frame)
+                for (std::size_t channel = 0; channel < channels; ++channel)
+                    result.interleavedSamples[(position + frame) * channels
+                                              + channel] =
+                        buffer.getReadPointer (static_cast<int> (channel))[frame];
+            position += blockFrames;
+        }
+
+        return result;
+    }
+    catch (const std::exception& exception)
+    {
+        return {{std::string ("VST3 render failed: ") + exception.what()},
+                0,
+                0,
+                0,
+                {}};
+    }
+    catch (...)
+    {
+        return {{exceptionMessage ("VST3 render")}, 0, 0, 0, {}};
+    }
+}
+} // namespace solstice::host

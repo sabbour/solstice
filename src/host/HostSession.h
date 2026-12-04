@@ -1,0 +1,90 @@
+#pragma once
+
+#include "PresetStateAdapter.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace solstice::host
+{
+struct HostResult
+{
+    // Host operations report errors here. They do not throw.
+    std::string error;
+
+    // Any thread. If error is not empty, this function returns false.
+    [[nodiscard]] bool ok() const { return error.empty(); }
+};
+
+struct ParameterInfo
+{
+    std::size_t index = 0;
+    std::int64_t id = 0;
+    std::string name;
+    float value = 0.0F;
+};
+
+struct ParameterResult : HostResult
+{
+    std::vector<ParameterInfo> parameters;
+};
+
+struct RenderResult : HostResult
+{
+    std::uint32_t sampleRate = 0;
+    std::size_t channels = 0;
+    std::size_t frames = 0;
+    std::vector<float> interleavedSamples;
+};
+
+// Owns one prepared plugin instance.
+// A session does not support concurrent access.
+// State calls and destruction must run on the message thread.
+class HostSession
+{
+public:
+    static constexpr double sampleRate = 48000.0;
+    static constexpr int blockSize = 512;
+
+    struct LoadResult
+    {
+        // The result owns the loaded plugin session.
+        std::unique_ptr<HostSession> session;
+        std::string error;
+
+        // Any thread. If session exists and error is empty, this function returns true.
+        [[nodiscard]] bool ok() const { return session != nullptr && error.empty(); }
+    };
+
+    // Message thread. Moves ownership. The source session no longer owns the plugin.
+    HostSession (HostSession&&) noexcept;
+    HostSession& operator= (HostSession&&) noexcept;
+    ~HostSession();
+
+    HostSession (const HostSession&) = delete;
+    HostSession& operator= (const HostSession&) = delete;
+
+    // Message thread. Returns a prepared session or a null session with an error.
+    [[nodiscard]] static LoadResult load (const std::filesystem::path& pluginPath);
+
+    // Message thread. Returns parameter data or an error with no data.
+    [[nodiscard]] ParameterResult listParameters() const;
+
+    // Message thread. Returns owned state bytes or an error with no bytes.
+    [[nodiscard]] PluginStateBlob getState() const;
+
+    // Message thread. The caller keeps the state. If loading fails, this function returns an error.
+    [[nodiscard]] HostResult setState (const PluginStateBlob& state);
+
+    // Call on a dedicated offline thread. This function returns owned interleaved audio or an error with no audio.
+    [[nodiscard]] RenderResult renderFixedMidi();
+
+private:
+    class Impl;
+    explicit HostSession (std::unique_ptr<Impl>);
+    std::unique_ptr<Impl> impl;
+};
+} // namespace solstice::host
