@@ -62,6 +62,8 @@ Use uppercase only for the wordmark, section titles, compact navigation labels, 
 
 Use the 5D dimension hues only for their named MPE dimensions in synth, modulation, and graph contexts. Use the semantic colors for status. They are separate from the dimension hues; never use a blue-only selection system.
 
+A 5D curve draws its trace and nodes in the dimension hue. The dimension name is above the curve in the same hue. A disabled curve uses the disabled colors and keeps its name.
+
 ## Shape and spacing
 
 Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/ui/theme/Tokens.h` holds every value in this document as constexpr data. UI code reads only those tokens.
@@ -97,6 +99,9 @@ Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/
 - Cover art well: 128 px square
 - Icon: 16 px, 12 px compact
 - Control column: 96 px minimum width of an effect slot. A generated stepper adds one control height.
+- Instance tab: 96 px maximum width for one segment of an instance selector
+- Split panel: 640 px minimum content width for a graph beside its controls. A narrower composite puts the graph under the controls.
+- Curve thumbnail: 48 px wide, compact control height
 
 ## Value control states
 
