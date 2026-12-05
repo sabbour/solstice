@@ -87,8 +87,12 @@ add_library(solstice_ui STATIC
     components/VerticalSlider.cpp
     components/XyPad.cpp
     panels/ControlFactory.cpp
+    panels/EffectChain.cpp
+    panels/GlobalSettings.cpp
     panels/OnboardingControls.cpp
     panels/OnboardingView.cpp
+    panels/RoutingMatrix.cpp
+    panels/SchemaControls.cpp
     "${ui_control_catalog_source}"
 )
 target_include_directories(solstice_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

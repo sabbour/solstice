@@ -235,6 +235,10 @@ Owner: Claude Opus 5.5 agent. Depends on Slices C and E.
 - `EffectChain` shows the 12 `Effect N Type` and `Effect N Enabled` pairs and a selected-slot inspector.
 - Use the same generation and coverage rules as Slice F.
 - Add `RoutingSection` to the gallery.
+- `SchemaControls` holds the shared parts: the generated control grid, the advanced area, the group tile, and the tile row layout.
+- `RoutingMatrix` reads the graph rows and columns from the gain labels `<source> to <destination> Mixer Gain`. A cell without a gain field is not available.
+- An `EffectChain` slot shows the type and the state of its pair. The inspector holds the generated controls. Only the selected slot shows its controls.
+- `GlobalSettings` puts controls into groups by words in their labels.
 
 ### Slice I: Soundpack composites
 
