@@ -1,0 +1,206 @@
+#include <doctest/doctest.h>
+
+#include "panels/ControlFactory.h"
+#include "panels/EffectsPage.h"
+#include "panels/GlobalPanel.h"
+#include "panels/InstallPage.h"
+#include "panels/RoutingPage.h"
+#include "panels/SynthPage.h"
+#include "shell/AppShell.h"
+
+#include <map>
+#include <vector>
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOGDI
+#define NOGDI
+#endif
+#include <windows.h>
+
+namespace
+{
+using namespace solstice::ui;
+
+juce::String text(std::string_view value)
+{
+    return juce::String::fromUTF8(value.data(), static_cast<int>(value.size()));
+}
+
+// Each component in the tree, by component ID.
+void collect(juce::Component& component, std::map<juce::String, std::vector<juce::Component*>>& found)
+{
+    if (component.getComponentID().isNotEmpty())
+        found[component.getComponentID()].push_back(&component);
+
+    for (auto* child : component.getChildren())
+        collect(*child, found);
+}
+
+// JUCE sends focus listener callbacks as posted messages. The test runs no message loop, so it dispatches them here.
+void dispatchPostedMessages()
+{
+    MSG message;
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0)
+    {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+}
+} // namespace
+
+TEST_CASE("Each visible catalog spec appears as exactly one control on one editor page")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SynthPage synth;
+    RoutingPage routing;
+    EffectsPage effects;
+    GlobalPanel global;
+
+    std::map<juce::String, std::vector<juce::Component*>> found;
+    for (juce::Component* page : std::initializer_list<juce::Component*> { &synth, &routing, &effects, &global })
+        collect(*page, found);
+
+    auto visible = 0;
+    for (const auto& spec : controlCatalog())
+    {
+        const auto id = text(spec.schemaId);
+        CAPTURE(id);
+        const auto entry = found.find(id);
+
+        if (spec.placement == ControlPlacement::Hidden)
+        {
+            CHECK(entry == found.end());
+            continue;
+        }
+
+        ++visible;
+        REQUIRE(entry != found.end());
+        REQUIRE(entry->second.size() == 1);
+        const auto* model = controlModel(*entry->second.front());
+        REQUIRE(model != nullptr);
+        CHECK(model->id == id);
+    }
+
+    CHECK(visible > 0);
+}
+
+TEST_CASE("GLOBAL opens as a modal, Escape closes it, and the focus returns to the opener")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    AppShell shell;
+    EffectsPage effects;
+    GlobalPanel global;
+
+    // The app wiring: GLOBAL opens the panel, and a close request closes it.
+    shell.setGlobalCallback([&] { shell.showModal(&global, &shell.globalButton()); });
+    global.setCloseCallback([&] { shell.closeModal(); });
+    shell.setNavigationVisible(true);
+    shell.setPage(&effects, "EFFECTS");
+    shell.setBounds(0, 0, 1024, 700);
+    shell.addToDesktop(0);
+    shell.setVisible(true);
+
+    shell.globalButton().onClick();
+    REQUIRE(shell.modal() == &global);
+    CHECK(global.getBounds() == shell.getLocalBounds());
+    auto* focused = juce::Component::getCurrentlyFocusedComponent();
+    REQUIRE(focused != nullptr);
+    CHECK(global.isParentOf(focused));
+
+    // Tab stays in the card, because the panel is a focus container.
+    const auto traverser = focused->createKeyboardFocusTraverser();
+    for (auto* component : traverser->getAllComponents(&global))
+        CHECK(global.isParentOf(component));
+
+    // The peer sends the key to the focused control. A control without a drag gives Escape to the panel.
+    REQUIRE(shell.getPeer() != nullptr);
+    CHECK(shell.getPeer()->handleKeyPress(juce::KeyPress(juce::KeyPress::escapeKey)));
+    CHECK(shell.modal() == nullptr);
+    CHECK(global.getParentComponent() == nullptr);
+    CHECK(juce::Component::getCurrentlyFocusedComponent() == &shell.globalButton());
+
+    // The Close button also sends the close request.
+    shell.globalButton().onClick();
+    REQUIRE(shell.modal() == &global);
+    global.closeButton().press();
+    CHECK(shell.modal() == nullptr);
+
+    shell.removeFromDesktop();
+}
+
+TEST_CASE("A focused control below the visible area scrolls the page")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    AppShell shell;
+    SynthPage page;
+    shell.setNavigationVisible(true);
+    shell.setPage(&page, "SYNTH");
+    shell.setBounds(0, 0, 1024, 600);
+    shell.addToDesktop(0);
+    shell.setVisible(true);
+    REQUIRE(page.viewport().getViewPositionY() == 0);
+    CHECK_FALSE(page.viewport().getWantsKeyboardFocus());
+
+    auto& piano = page.keytracking().keyboard();
+    piano.grabKeyboardFocus();
+    REQUIRE(juce::Component::getCurrentlyFocusedComponent() == &piano);
+    dispatchPostedMessages();
+
+    const auto view = page.viewport().getViewArea();
+    const auto area = page.content().getLocalArea(&piano, piano.getLocalBounds());
+    CHECK(page.viewport().getViewPositionY() > 0);
+    CHECK(view.contains(area));
+
+    shell.removeFromDesktop();
+}
+
+TEST_CASE("A source selection on the SYNTH page shows the slot list of that source")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SynthPage page;
+    page.setSize(1024, 768);
+    CHECK(page.selectedSource() == 0);
+    CHECK(page.source(0).model().selected);
+
+    // A click on the card background selects the source. It is presentation state, so the page sends no edit.
+    auto edits = 0;
+    page.setActionCallback([&edits](const SynthPageAction&) { ++edits; });
+    const auto now = juce::Time::getCurrentTime();
+    auto& card = page.source(4);
+    const juce::Point<float> corner { 2.0f, 2.0f };
+    card.mouseDown({ juce::Desktop::getInstance().getMainMouseSource(), corner, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &card,
+                     &card, now, corner, now, 1, false });
+
+    CHECK(page.selectedSource() == 4);
+    CHECK(page.source(4).model().selected);
+    CHECK_FALSE(page.source(0).model().selected);
+    CHECK(page.wavetableSlots().model().id == "Source 5 Wavetable Slots");
+    CHECK(edits == 0);
+}
+
+TEST_CASE("Pages lay out in one column below the narrow breakpoint and scroll when they are taller than the window")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    InstallPage page;
+    page.setModel(makeInstallPageModel(soundpackWorkspaceFixture()));
+
+    page.setSize(tokens::size::editorNarrowWidth, 4000);
+    CHECK(page.library().getY() == page.details().getY());
+    CHECK(page.presets().getY() > page.library().getBottom());
+    CHECK(page.presets().getX() == page.library().getX());
+
+    page.setSize(tokens::size::editorNarrowWidth - 1, 4000);
+    CHECK(page.details().getY() > page.library().getBottom());
+    CHECK(page.details().getX() == page.library().getX());
+
+    // A short page shows a vertical scroll bar. A page under the minimum width keeps the content at that width.
+    page.setSize(tokens::size::editorMinWidth / 2, 300);
+    CHECK(page.content().getWidth() == tokens::size::editorMinWidth);
+    CHECK(page.content().getHeight() > 300);
+    CHECK(page.viewport().canScrollVertically());
+}
