@@ -1,7 +1,9 @@
 #include <doctest/doctest.h>
 
 #include "HostSession.h"
+#include "PerformanceParameters.h"
 #include "Preset.h"
+#include "PresetReload.h"
 #include "PresetStateAdapter.h"
 
 #include <juce_events/juce_events.h>
@@ -14,88 +16,16 @@
 #include <iterator>
 #include <string>
 
-#include <windows.h>
-
 namespace
 {
 constexpr auto pluginPath =
     R"(C:\Program Files\Common Files\VST3\ROLI Studio Player.vst3)";
-
-struct LoadResult
-{
-    solstice::host::PluginStateBlob state;
-    std::string error;
-
-    [[nodiscard]] bool ok() const
-    {
-        return state.ok() && error.empty();
-    }
-};
 
 std::string readFile (const std::filesystem::path& path)
 {
     std::ifstream stream (path, std::ios::binary);
     return {std::istreambuf_iterator<char> (stream),
             std::istreambuf_iterator<char>()};
-}
-
-void pumpMessages (const int milliseconds)
-{
-    const auto end =
-        GetTickCount64() + static_cast<ULONGLONG> (milliseconds);
-    while (GetTickCount64() < end)
-    {
-        MSG message {};
-        while (PeekMessageW (&message, nullptr, 0, 0, PM_REMOVE) != 0)
-        {
-            TranslateMessage (&message);
-            DispatchMessageW (&message);
-        }
-        Sleep (5);
-    }
-}
-
-LoadResult loadPreset (
-    solstice::host::HostSession& session,
-    const solstice::preset::PresetDocument& preset)
-{
-    using solstice::host::PresetStateAdapter;
-    constexpr int attempts = 3;
-    constexpr int pollMilliseconds = 500;
-    constexpr int timeoutMilliseconds = 20000;
-
-    for (int attempt = 1; attempt <= attempts; ++attempt)
-    {
-        const auto current = session.getState();
-        if (! current.ok())
-            return {{}, current.error};
-
-        const auto state =
-            PresetStateAdapter::build (preset, current);
-        if (! state.ok())
-            return {{}, state.error};
-        const auto expected = PresetStateAdapter::loadedPresetUuid (state);
-        if (expected.empty())
-            return {{}, "The built state has no preset uuid."};
-
-        const auto setResult = session.setState (state);
-        if (! setResult.ok())
-            return {{}, setResult.error};
-
-        for (int waited = 0;
-             waited < timeoutMilliseconds;
-             waited += pollMilliseconds)
-        {
-            pumpMessages (pollMilliseconds);
-            const auto readback = session.getState();
-            if (! readback.ok())
-                return {{}, readback.error};
-            if (PresetStateAdapter::loadedPresetUuid (readback)
-                == expected)
-                return {readback, {}};
-        }
-    }
-    return {{}, "The plugin did not keep the preset state."};
 }
 
 double rms (const solstice::host::RenderResult& render)
@@ -139,7 +69,10 @@ TEST_CASE("real host reloads A B A in one instance")
         *levelEdit.document, uuidPlan.plan);
     REQUIRE(presetB.valid());
 
-    const auto loadedA = loadPreset (*loaded.session, *presetA.document);
+    const auto loadedA = solstice::host::reloadBlocking (
+        *loaded.session,
+        *presetA.document,
+        solstice::host::presetReloadFirstLoadSettlePolls);
     REQUIRE_MESSAGE(loadedA.ok(), loadedA.error);
     CHECK(solstice::host::PresetStateAdapter::loadedPresetUuid (
               loadedA.state)
@@ -149,7 +82,8 @@ TEST_CASE("real host reloads A B A in one instance")
     const auto rmsA = rms (renderA);
     CHECK(rmsA > 0.000001);
 
-    const auto loadedB = loadPreset (*loaded.session, *presetB.document);
+    const auto loadedB = solstice::host::reloadBlocking (
+        *loaded.session, *presetB.document, 0);
     REQUIRE_MESSAGE(loadedB.ok(), loadedB.error);
     CHECK(solstice::host::PresetStateAdapter::loadedPresetUuid (
               loadedB.state)
@@ -160,8 +94,8 @@ TEST_CASE("real host reloads A B A in one instance")
     CHECK(rmsB > 0.000001);
     CHECK(rmsB < rmsA);
 
-    const auto loadedAAgain =
-        loadPreset (*loaded.session, *presetA.document);
+    const auto loadedAAgain = solstice::host::reloadBlocking (
+        *loaded.session, *presetA.document, 0);
     REQUIRE_MESSAGE(loadedAAgain.ok(), loadedAAgain.error);
     CHECK(solstice::host::PresetStateAdapter::loadedPresetUuid (
               loadedAAgain.state)
@@ -174,6 +108,25 @@ TEST_CASE("real host reloads A B A in one instance")
 
     std::cout << "RMS A=" << std::setprecision (9) << rmsA
               << " B=" << rmsB << " A2=" << rmsAAgain << '\n';
+}
+
+TEST_CASE("real host finds performance parameters")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+
+    const auto parameters = loaded.session->listParameters();
+    REQUIRE(parameters.ok());
+    const auto performance =
+        solstice::host::findPerformanceParameters (parameters);
+    REQUIRE_MESSAGE(performance.ok(), performance.error);
+    CHECK(performance.macro1.id == 659925057);
+    CHECK(performance.macro2.id == 659925058);
+    CHECK(performance.macro3.id == 659925059);
+    CHECK(performance.x.id == 659925060);
+    CHECK(performance.y.id == 659925061);
+    CHECK(performance.level.id == 1335647034);
 }
 
 TEST_CASE("real host reports a missing plugin path")
