@@ -48,6 +48,7 @@ add_library(solstice_ui STATIC
     components/Tooltip.cpp
     components/ValueControl.cpp
     components/VerticalSlider.cpp
+    panels/ControlFactory.cpp
     panels/OnboardingControls.cpp
     panels/OnboardingView.cpp
     "${ui_control_catalog_source}"
