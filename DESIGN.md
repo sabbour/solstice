@@ -29,7 +29,7 @@ The interface supports operation, not presentation. Dense synth controls must st
 
 ## Typography
 
-Use one family across every mock and screen: **Red Hat Display**. If the face is unavailable while composing a mock, use `Segoe UI` only as a temporary fallback and label the mock unapproved. Production embeds the licensed `Red Hat Display` face used by the final source.
+Use one family across every mock and screen: **Red Hat Display**. Solstice embeds Red Hat Display from `assets/fonts/RedHatDisplay` under the SIL Open Font License 1.1. If the face is unavailable while you compose a mock, use `Segoe UI` as a temporary fallback and label the mock unapproved.
 
 | Role | Size | Weight | Color | Use |
 | --- | ---: | ---: | --- | --- |

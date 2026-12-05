@@ -1,25 +1,56 @@
 #include "theme/SolsticeTheme.h"
 
+#include <SolsticeFonts.h>
+
 namespace solstice::ui
 {
 namespace
 {
-bool hasDesignFace()
+struct EmbeddedFaces
 {
-    static const auto installed = juce::Font::findAllTypefaceNames().contains("Red Hat Display");
-    return installed;
+    juce::Typeface::Ptr regular;
+    juce::Typeface::Ptr medium;
+    juce::Typeface::Ptr semiBold;
+    juce::Typeface::Ptr bold;
+};
+
+juce::Typeface::Ptr loadFace(const char* data, int size)
+{
+    auto face = juce::Typeface::createSystemTypefaceFor(data, static_cast<std::size_t>(size));
+    jassert(face != nullptr);
+    return face;
 }
 
-juce::String styleFor(int weight, bool designFace)
+const EmbeddedFaces& embeddedFaces()
 {
+    static const auto faces = [] {
+        EmbeddedFaces loaded {
+            loadFace(SolsticeFonts::RedHatDisplayRegular_ttf, SolsticeFonts::RedHatDisplayRegular_ttfSize),
+            loadFace(SolsticeFonts::RedHatDisplayMedium_ttf, SolsticeFonts::RedHatDisplayMedium_ttfSize),
+            loadFace(SolsticeFonts::RedHatDisplaySemiBold_ttf, SolsticeFonts::RedHatDisplaySemiBold_ttfSize),
+            loadFace(SolsticeFonts::RedHatDisplayBold_ttf, SolsticeFonts::RedHatDisplayBold_ttfSize),
+        };
+
+        for (auto* face : { &loaded.medium, &loaded.semiBold, &loaded.bold })
+            if (*face == nullptr)
+                *face = loaded.regular;
+
+        return loaded;
+    }();
+    return faces;
+}
+
+juce::Typeface::Ptr faceFor(int weight)
+{
+    const auto& faces = embeddedFaces();
+
     if (weight >= 700)
-        return "Bold";
+        return faces.bold;
 
-    if (designFace)
-        return weight >= 600 ? "SemiBold" : weight >= 500 ? "Medium" : "Regular";
+    if (weight >= 600)
+        return faces.semiBold;
 
-    // Segoe UI has no Medium face. Semibold is the nearest match for 500.
-    return weight >= 500 ? "Semibold" : "Regular";
+    return weight >= 500 ? faces.medium : faces.regular;
 }
 
 bool isSecondary(const juce::Button& button)
@@ -35,11 +66,10 @@ juce::Colour colour(std::uint32_t argb)
 
 juce::Font font(const tokens::TypeRole& role)
 {
-    const auto designFace = hasDesignFace();
-    juce::Font result { juce::FontOptions {}
-                            .withName(designFace ? "Red Hat Display" : "Segoe UI")
-                            .withStyle(styleFor(role.weight, designFace))
-                            .withPointHeight(role.size) };
+    const auto face = faceFor(role.weight);
+    // FontOptions reads the face name. A null face must use the default options.
+    const auto options = face != nullptr ? juce::FontOptions { face } : juce::FontOptions {};
+    juce::Font result { options.withPointHeight(role.size) };
     // JUCE tracking is a fraction of the font height. The token is a fraction of the em size.
     return result.withExtraKerningFactor(role.tracking * role.size / result.getHeight());
 }
