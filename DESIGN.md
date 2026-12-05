@@ -94,6 +94,7 @@ Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/
 - Routing cell: 24 px, 18 px compact
 - X/Y pad: 128 px square, 88 px compact
 - Piano white key: 64 px high, 40 px compact
+- Cover art well: 128 px square
 - Icon: 16 px, 12 px compact
 - Control column: 96 px minimum width of an effect slot. A generated stepper adds one control height.
 
