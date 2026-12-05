@@ -101,6 +101,8 @@ Solstice is a GPL-licensed JUCE 8 Windows desktop application for editing Equato
 - `INSTALL`: pack library navigation, New, Duplicate, Delete, Import, cover-art selection, searchable preset checkboxes, MPE/Standard selection, package preview, cross-pack validation, batch selection, destination, collision policy, and Install Selected action.
 - Add keyboard access, focus rings, values and units, disabled controls, unsaved state, error state, and normal/narrow layouts.
 - Do not instantiate `ROLI Studio Player.vst3` and do not write `.equatorpreset` files during this phase. Pack Import and Duplicate use in-memory fixture copies only.
+- In this phase, a control changes only the fixture view state. Phase 4 applies the schema editability to each control.
+- The 2.0.11 schema has no enum labels, units, or ranges. Controls show raw values until Phase 4 adds this evidence to the schema.
 
 ### Phase 3: VST3 Host
 
