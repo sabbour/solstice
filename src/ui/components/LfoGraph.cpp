@@ -10,18 +10,13 @@ namespace
 // 128 samples keep each straight part under 2 px at the widest graph.
 constexpr int cycleSamples { 128 };
 
-bool isBaseShape(int shape)
-{
-    return shape >= 0 && shape < lfoShapeCount;
-}
-
 // Graph Y 0 is an output of -1 and graph Y 1 is +1.
 double toGraphY(double output)
 {
     return (output + 1.0) * 0.5;
 }
 
-std::vector<GraphPoint> baseTrace(int shape, double phase)
+std::vector<GraphPoint> baseTrace(LfoShape shape, double phase)
 {
     const auto at = [shape](double position) { return toGraphY(lfoShapeValue(shape, position)); };
     std::vector<GraphPoint> trace;
@@ -34,7 +29,7 @@ std::vector<GraphPoint> baseTrace(int shape, double phase)
         trace.push_back({ phase, at(0.0) });
     }
 
-    if (shape == 4)
+    if (shape == LfoShape::Square)
     {
         const auto middle = phase + 0.5 >= 1.0 ? phase - 0.5 : phase + 0.5;
         if (middle > 0.0 && middle < 1.0)
@@ -62,23 +57,25 @@ std::vector<GraphPoint> baseTrace(int shape, double phase)
 }
 } // namespace
 
-double lfoShapeValue(int shape, double position)
+double lfoShapeValue(LfoShape shape, double position)
 {
     switch (shape)
     {
-        case 0:
+        case LfoShape::Sine:
             return std::sin(juce::MathConstants<double>::twoPi * position);
-        case 1:
+        case LfoShape::Triangle:
             return 1.0 - 4.0 * std::abs(position - 0.5);
-        case 2:
+        case LfoShape::RampUp:
             return 2.0 * position - 1.0;
-        case 3:
+        case LfoShape::RampDown:
             return 1.0 - 2.0 * position;
-        case 4:
+        case LfoShape::Square:
             return position < 0.5 ? 1.0 : -1.0;
-        default:
-            return 0.0;
+        case LfoShape::None:
+            break;
     }
+
+    return 0.0;
 }
 
 CurveModel lfoCurve(const LfoModel& model)
@@ -108,7 +105,7 @@ CurveModel lfoCurve(const LfoModel& model)
         return curve;
     }
 
-    if (!isBaseShape(model.shape))
+    if (model.shape == LfoShape::None)
         return curve;
 
     const auto phase = juce::jlimit(0.0, 1.0, model.phase);
@@ -127,7 +124,7 @@ LfoModel lfoWithNode(LfoModel model, int node, GraphPoint position)
         return model;
     }
 
-    if (node == 0 && isBaseShape(model.shape))
+    if (node == 0 && model.shape != LfoShape::None)
         model.phase = juce::jlimit(0.0, 1.0, position.x);
 
     return model;

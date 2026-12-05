@@ -5,9 +5,23 @@
 namespace solstice::ui
 {
 /**
- * View model for one LFO cycle. The shape index selects a base shape: 0 sine,
- * 1 triangle, 2 ramp up, 3 ramp down, and 4 square. The phase goes from 0 to 1
- * and delays the base shape. If the points are not empty, the graph shows them
+ * Base shape of an LFO cycle. None shows the empty state. The primitive knows
+ * only these typed shapes. The LFO composite maps schema values to them. Any
+ * thread can read the values. Conversion cannot fail.
+ */
+enum class LfoShape
+{
+    Sine,
+    Triangle,
+    RampUp,
+    RampDown,
+    Square,
+    None
+};
+
+/**
+ * View model for one LFO cycle. The phase goes from 0 to 1 and delays the base
+ * shape. If the points are not empty, the graph shows them
  * as a custom cycle and ignores the shape and the phase. Points use graph
  * space, where Y 0 is -1 and Y 1 is +1. It is plain data. Any thread can make
  * or copy it. It cannot fail.
@@ -16,22 +30,19 @@ struct LfoModel
 {
     juce::String id;    // schema ID or automation ID
     juce::String label; // accessible name and tooltip
-    int shape { 0 };
+    LfoShape shape { LfoShape::Sine };
     double phase { 0.0 };
     std::vector<GraphPoint> points;
     bool enabled { true };
     bool readOnly { false };
 };
 
-/** Count of base shapes. A shape index at or above it with no points shows the empty state. Any thread can read it. */
-inline constexpr int lfoShapeCount { 5 };
-
 /**
  * Returns the output of a base shape at a cycle position from 0 to 1. The
- * output goes from -1 to 1. An unknown shape gives 0. Any thread can call it.
+ * output goes from -1 to 1. None gives 0. Any thread can call it.
  * It cannot fail.
  */
-double lfoShapeValue(int shape, double position);
+double lfoShapeValue(LfoShape shape, double position);
 
 /**
  * Makes the curve model of an LFO cycle. A base shape gets one Phase node that

@@ -249,7 +249,7 @@ TEST_CASE("An LFO phase node moves on X and sets the phase")
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     LfoModel model;
     model.id = "LFO 1 Wave Shape";
-    model.shape = 2;
+    model.shape = LfoShape::RampUp;
     model.phase = 0.25;
 
     const auto curve = lfoCurve(model);
@@ -263,7 +263,7 @@ TEST_CASE("An LFO phase node moves on X and sets the phase")
         jumps += curve.trace[index].x == curve.trace[index - 1].x ? 1 : 0;
     CHECK(jumps >= 1);
 
-    model.shape = lfoShapeCount;
+    model.shape = LfoShape::None;
     CHECK(lfoCurve(model).trace.empty());
     CHECK(lfoCurve(model).nodes.empty());
 
