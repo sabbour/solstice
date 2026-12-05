@@ -122,6 +122,12 @@ inline constexpr int graphHeight { 112 };
 inline constexpr float graphTraceWidth { 2.0f };
 inline constexpr float graphNodeDiameter { 8.0f };
 inline constexpr float graphNodeHitRadius { 12.0f };
+inline constexpr int routingCell { 24 };
+inline constexpr int compactRoutingCell { 18 };
+inline constexpr int xyPad { 128 };
+inline constexpr int compactXyPad { 88 };
+inline constexpr int pianoKeyHeight { 64 };
+inline constexpr int compactPianoKeyHeight { 40 };
 } // namespace size
 } // namespace solstice::ui::tokens
 
@@ -155,5 +161,41 @@ constexpr std::uint32_t toneColour(StatusTone tone)
     }
 
     return tokens::colour::caption;
+}
+
+/** One named MPE dimension, or None for every other source. Any thread can read it. It cannot fail. */
+enum class MpeDimension
+{
+    None,
+    Strike,
+    Glide,
+    Slide,
+    Press,
+    Lift
+};
+
+/**
+ * Maps a dimension to its hue token. None gives secondary ink, so only the
+ * five named dimensions get a hue. Any thread can call it. It cannot fail.
+ */
+constexpr std::uint32_t dimensionColour(MpeDimension dimension)
+{
+    switch (dimension)
+    {
+        case MpeDimension::Strike:
+            return tokens::colour::strike;
+        case MpeDimension::Glide:
+            return tokens::colour::glide;
+        case MpeDimension::Slide:
+            return tokens::colour::slide;
+        case MpeDimension::Press:
+            return tokens::colour::press;
+        case MpeDimension::Lift:
+            return tokens::colour::lift;
+        case MpeDimension::None:
+            break;
+    }
+
+    return tokens::colour::secondaryInk;
 }
 } // namespace solstice::ui

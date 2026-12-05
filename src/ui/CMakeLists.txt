@@ -32,6 +32,7 @@ add_library(solstice_ui STATIC
     theme/SolsticeTheme.cpp
     shell/AppShell.cpp
     components/ActionButton.cpp
+    components/Announcement.cpp
     components/ComboBox.cpp
     components/CurveGraph.cpp
     components/EnvelopeGraph.cpp
@@ -41,7 +42,9 @@ add_library(solstice_ui STATIC
     components/MessageBanner.cpp
     components/NumberEditor.cpp
     components/PageLayout.cpp
+    components/PianoKeyboard.cpp
     components/ProgressBar.cpp
+    components/RoutingGraph.cpp
     components/SectionTile.cpp
     components/SegmentedSelector.cpp
     components/StatusBadge.cpp
@@ -51,6 +54,7 @@ add_library(solstice_ui STATIC
     components/Tooltip.cpp
     components/ValueControl.cpp
     components/VerticalSlider.cpp
+    components/XyPad.cpp
     panels/ControlFactory.cpp
     panels/OnboardingControls.cpp
     panels/OnboardingView.cpp

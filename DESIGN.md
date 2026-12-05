@@ -91,6 +91,9 @@ Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/
 - Tooltip: 240 px maximum width
 - Graph: 112 px display well, 2 px trace
 - Graph node: 8 px diameter, 12 px slider thumb diameter when selected, 12 px hit radius
+- Routing cell: 24 px, 18 px compact
+- X/Y pad: 128 px square, 88 px compact
+- Piano white key: 64 px high, 40 px compact
 
 ## Value control states
 
