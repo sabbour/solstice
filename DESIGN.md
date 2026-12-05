@@ -20,6 +20,7 @@ The interface supports operation, not presentation. Dense synth controls must st
 | Primary ink | `#f2f2ef` |
 | Secondary ink | `#b8b8b4` |
 | Caption | `#8c8c88` |
+| Scrim | `#0e0e10` at 80% opacity |
 | Hairline | `#222226` |
 | Strike | `#f0302f` |
 | Glide | `#ff9a1f` |
@@ -102,6 +103,9 @@ Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/
 - Instance tab: 96 px maximum width for one segment of an instance selector
 - Split panel: 640 px minimum content width for a graph beside its controls. A narrower composite puts the graph under the controls.
 - Curve thumbnail: 48 px wide, compact control height
+- Editor page: 600 px minimum width, 960 px narrow breakpoint. An editor page uses the full window width and has the gutter on each side. Below the breakpoint, the page puts its tiles in one column and the top bar uses compact tabs. A window narrower than the minimum width scrolls the page horizontally.
+- Analyzer: 224 px minimum display well height
+- Modal panel: 720 px maximum width. The scrim covers the window behind it.
 
 ## Value control states
 
@@ -167,10 +171,10 @@ A composite owns layout and grouping. It does not open files, call a plugin, pat
 ## Screen grammar
 
 - `ONBOARDING`: verify EXE and VST3 state, patch as one explicit transaction, confirm preset and Soundpack folders, continue only when ready.
-- `SYNTH`: six source cards around a recessed analyzer, filters, modulation, envelopes, LFOs, macros, and piano keytracking.
+- `SYNTH`: a recessed analyzer and the wavetable slots of the selected source above six source cards, then filters, macros, math, modulation, envelopes, LFOs, and full-width piano keytracking.
 - `ROUTING`: source-to-filter/FX/dry routing, filter topology, ring modulation, and output gains.
 - `EFFECTS`: FX 1, FX 2, dry input, 12 effect slots, and the selected effect inspector.
-- `GLOBAL`: tempo, tuning, level, voice mode, FX modulation, slide mode, portamento, and sync.
+- `GLOBAL`: a modal panel over the current page. It holds tempo, tuning, level, voice mode, FX modulation, slide mode, portamento, and sync.
 - `INSTALL`: multi-pack library, pack metadata, cover art, preset selection, package preview, validation, target, collision policy, and Install Selected.
 
 ## Motion
