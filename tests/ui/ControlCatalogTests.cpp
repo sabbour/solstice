@@ -1,9 +1,8 @@
-#include <ostream>
-
 #include "schema/ControlCatalog.h"
 
 #include <doctest/doctest.h>
 
+#include <ostream> // Doctest needs the stream operator to print std::string_view.
 #include <set>
 #include <string_view>
 
@@ -52,6 +51,24 @@ TEST_CASE("Control catalog keeps fixture values inside each range")
         }
         if (spec.fixtureValue < -1.0 || spec.fixtureValue > 1.0)
             CHECK(spec.kind == ControlKind::Stepper);
+    }
+}
+
+TEST_CASE("Control catalog marks only toggle ranges as known")
+{
+    for (const auto& spec : controlCatalog())
+    {
+        CAPTURE(spec.schemaId);
+        if (spec.kind == ControlKind::Toggle)
+        {
+            CHECK(spec.minimum == 0.0);
+            CHECK(spec.maximum == 1.0);
+            CHECK(spec.rangeKnown);
+        }
+        else
+        {
+            CHECK_FALSE(spec.rangeKnown);
+        }
     }
 }
 

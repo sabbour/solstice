@@ -8,6 +8,7 @@ from pathlib import Path
 
 
 TOGGLE_SUFFIXES = ("Enabled", "Mute", "Solo", "Bypass")
+# Keep specific suffixes such as "Repeat Type" and "Quantise Resolution" before short rules such as "Type".
 STEP_RULES = (
     ("Repeat Type", 0.0, 7.0),
     ("Wave Shape", 0.0, 15.0),
@@ -25,6 +26,7 @@ STEP_RULES = (
     ("FM Modulator 1", 0.0, 7.0),
     ("FM Modulator 2", 0.0, 7.0),
 )
+# These stepper ranges contain fixture values. They are not known ranges until #6 adds evidence.
 ADVANCED_TOKENS = (
     "Attack Slope",
     "Decay Slope",
@@ -73,6 +75,7 @@ def parse_matrix(path):
             )
         sections.append((section, tuple(rows)))
 
+    # The ID prefix does not always give the section. "Effect Routing Type" belongs to Global.
     for line in path.read_text(encoding="utf-8").splitlines():
         heading = SECTION.match(line)
         if heading:
@@ -139,11 +142,12 @@ def validate(schema, sections):
 
 
 def classify(schema_id):
+    # "Trigger Enabled" is a Toggle, so check toggles before stepper suffixes.
     if schema_id == "FMEnabled" or schema_id.endswith(TOGGLE_SUFFIXES):
         return "Toggle", 0.0, 1.0, True
     for suffix, minimum, maximum in STEP_RULES:
         if schema_id == suffix or schema_id.endswith(" " + suffix):
-            return "Stepper", minimum, maximum, True
+            return "Stepper", minimum, maximum, False
     minimum = -1.0 if schema_id.endswith(BIPOLAR_SUFFIXES) else 0.0
     return "Knob", minimum, 1.0, False
 
