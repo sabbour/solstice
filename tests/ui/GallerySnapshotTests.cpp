@@ -1,0 +1,141 @@
+#include <doctest/doctest.h>
+
+#include "GallerySection.h"
+#include "shell/AppShell.h"
+
+namespace
+{
+using namespace solstice;
+
+constexpr int normalWidth { 1024 };
+constexpr int narrowWidth { 600 };
+// A channel can differ by this much before the pixel counts as different.
+constexpr int channelTolerance { 8 };
+// Font hinting can move a few edge pixels. More than this is a real change.
+constexpr int allowedDifferentPixels { 64 };
+
+bool updateSnapshots()
+{
+    return juce::SystemStats::getEnvironmentVariable("SOLSTICE_UPDATE_SNAPSHOTS", {}) == "1";
+}
+
+juce::File snapshotDirectory()
+{
+    return juce::File(juce::CharPointer_UTF8(SOLSTICE_SNAPSHOT_DIR));
+}
+
+juce::File outputDirectory()
+{
+    return juce::File::getSpecialLocation(juce::File::currentExecutableFile)
+        .getParentDirectory()
+        .getChildFile("snapshots");
+}
+
+juce::Image render(juce::Component& component, float scale)
+{
+    juce::Image image(juce::Image::ARGB,
+                      juce::roundToInt(static_cast<float>(component.getWidth()) * scale),
+                      juce::roundToInt(static_cast<float>(component.getHeight()) * scale),
+                      true,
+                      juce::SoftwareImageType());
+    juce::Graphics graphics(image);
+    graphics.addTransform(juce::AffineTransform::scale(scale));
+    component.paintEntireComponent(graphics, true);
+    return image;
+}
+
+bool writePng(const juce::Image& image, const juce::File& file)
+{
+    file.getParentDirectory().createDirectory();
+    file.deleteFile();
+    juce::FileOutputStream stream(file);
+    juce::PNGImageFormat format;
+    return stream.openedOk() && format.writeImageToStream(image, stream);
+}
+
+int channelDifference(juce::Colour a, juce::Colour b)
+{
+    return juce::jmax(std::abs(a.getRed() - b.getRed()),
+                      std::abs(a.getGreen() - b.getGreen()),
+                      std::abs(a.getBlue() - b.getBlue()),
+                      std::abs(a.getAlpha() - b.getAlpha()));
+}
+
+// Returns the count of different pixels and fills a difference image: red where pixels differ.
+int compare(const juce::Image& actual, const juce::Image& expected, juce::Image& difference)
+{
+    difference = juce::Image(juce::Image::ARGB, actual.getWidth(), actual.getHeight(), true, juce::SoftwareImageType());
+    auto count = 0;
+
+    for (int y = 0; y < actual.getHeight(); ++y)
+    {
+        for (int x = 0; x < actual.getWidth(); ++x)
+        {
+            const auto a = actual.getPixelAt(x, y);
+            const auto e = expected.getPixelAt(x, y);
+            const auto different = channelDifference(a, e) > channelTolerance;
+            count += different ? 1 : 0;
+            difference.setPixelAt(x, y, different ? juce::Colours::red : a.withMultipliedBrightness(0.3f));
+        }
+    }
+
+    return count;
+}
+} // namespace
+
+TEST_CASE("Gallery sections match the committed snapshots at normal and narrow widths")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+
+    for (const auto& entry : gallery::gallerySections())
+    {
+        for (const auto width : { normalWidth, narrowWidth })
+        {
+            const auto name = juce::String(entry.name) + "-" + juce::String(width);
+            CAPTURE(name);
+
+            ui::AppShell shell;
+            auto section = entry.create();
+            shell.setPage(section.get(), "COMPONENT GALLERY");
+            shell.setSize(width, ui::tokens::size::topBarHeight + section->heightForWidth(width));
+
+            const auto actual = render(shell, 1.0f);
+            REQUIRE(writePng(render(shell, 1.5f), outputDirectory().getChildFile(name + "@1.5x.png")));
+            const auto golden = snapshotDirectory().getChildFile(name + ".png");
+
+            if (update)
+            {
+                REQUIRE(writePng(actual, golden));
+                continue;
+            }
+
+            REQUIRE_MESSAGE(golden.existsAsFile(), "Run with SOLSTICE_UPDATE_SNAPSHOTS=1 to write " << golden.getFullPathName());
+            const auto expected = juce::ImageFileFormat::loadFrom(golden);
+            REQUIRE(expected.isValid());
+
+            const auto actualFile = outputDirectory().getChildFile(name + "-actual.png");
+            const auto differenceFile = outputDirectory().getChildFile(name + "-difference.png");
+            actualFile.deleteFile();
+            differenceFile.deleteFile();
+
+            if (expected.getBounds() != actual.getBounds())
+            {
+                REQUIRE(writePng(actual, actualFile));
+                FAIL("Snapshot size changed. Actual image: " << actualFile.getFullPathName());
+            }
+
+            juce::Image difference;
+            const auto count = compare(actual, expected, difference);
+
+            if (count > allowedDifferentPixels)
+            {
+                REQUIRE(writePng(actual, actualFile));
+                REQUIRE(writePng(difference, differenceFile));
+            }
+
+            CHECK_MESSAGE(count <= allowedDifferentPixels,
+                          count << " pixels differ. Difference image: " << differenceFile.getFullPathName());
+        }
+    }
+}
