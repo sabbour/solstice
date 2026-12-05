@@ -14,6 +14,8 @@ Solstice is a GPL-licensed Windows desktop application built with JUCE 8. You ca
 
 [Preset editing](PRESET_EDITING.md) describes how you create, open, edit, and save Equator2 presets. It owns the editing boundary that keeps the rest of each file intact.
 
+[Preset library](PRESET_LIBRARY.md) describes how you find and play the Equator2 factory presets and your own presets. It owns the save folder for Solstice presets and the play-only rule for presets with a version other than 2.0.11.
+
 [Soundpack installation](SOUNDPACKS.md) describes how you build and install packs from a persistent library. It owns validation, collision handling, and recovery for each pack.
 
 ## File formats and field inventory
@@ -36,6 +38,7 @@ The phase issues track delivery. Each feature specification contains its accepta
 | 3: VST3 Host | [#5](https://github.com/sabbour/solstice/issues/5) | [VST3 host and audible preview](../design/phase-3-vst3-host.md) | [Plugin loading, state reload, audio output, and MIDI input](VST3_HOST.md#phase-3-vst3-host) |
 | 4: Preset Control Wiring | [#6](https://github.com/sabbour/solstice/issues/6) | Not written | [Preset control wiring](PRESET_EDITING.md#delivery) and [MPE piano](MPE_PIANO.md#delivery) |
 | 5: Soundpack Creation and Installation | [#7](https://github.com/sabbour/solstice/issues/7) | Not written | [Multi-pack workspace and safe installation](SOUNDPACKS.md#delivery) |
+| Preset library | [#57](https://github.com/sabbour/solstice/issues/57) | Not written | [Equator2 factory and My presets library, play-only older versions](PRESET_LIBRARY.md#delivery) |
 | CI and acceptance | [#8](https://github.com/sabbour/solstice/issues/8) | Not written | Build and test automation, host acceptance, contributor documentation, application versioning, and release checks |
 
 ## Where decisions live

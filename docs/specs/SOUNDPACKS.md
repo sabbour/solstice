@@ -20,7 +20,7 @@ Solstice stores pack definitions as JSON in its application-data directory. Each
 
 ### Add presets and cover art
 
-The preset list lets you search for presets that Solstice owns and select them with checkboxes. For a preset outside that list, you can choose **Add From File**. Each row shows the preset type, MPE or Standard. You can select the type for that pack.
+The preset list lets you search for presets that Solstice owns, which are the presets in the **My presets** group of the [preset library](PRESET_LIBRARY.md), and select them with checkboxes. For a preset outside that list, you can choose **Add From File**. Each row shows the preset type, MPE or Standard. You can select the type for that pack.
 
 When you add or import a preset, Solstice copies the file into the workspace folder for that pack. Because each pack owns its MPE and Standard copies, edits to one pack stay with that pack. Solstice uses each copied file name and UUID to make the corresponding `<Preset>` entry in the manifest.
 

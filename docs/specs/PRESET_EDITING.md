@@ -12,7 +12,7 @@ The starting sound comes from a user-created `init MPE` export with 458 `<PARAM>
 
 ### Open or start a preset
 
-**Open** reads an Equator2 `.equatorpreset` file and keeps its original bytes, including the UUID. If the `EQUATOR_PRESET` version is not `2.0.11`, Solstice rejects the file for editing.
+**Open** reads an Equator2 `.equatorpreset` file and keeps its original bytes, including the UUID. If the `EQUATOR_PRESET` version is not `2.0.11`, Solstice rejects the file for editing. The [preset library](PRESET_LIBRARY.md) lists the presets in the Equator2 folders, plays presets of every version, and defines where **New** and **Save As** write.
 
 **New** starts from the canonical `init MPE` baseline and assigns one unique UUID of 32 lowercase hexadecimal characters. The new file uses the same native Equator2 2.0.11 format as an imported file.
 

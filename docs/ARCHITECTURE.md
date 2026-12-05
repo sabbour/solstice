@@ -143,6 +143,7 @@ The non-production `solstice-component-gallery` target renders normal, hover, fo
   - `VST3_HOST.md`: hosting ROLI Studio Player and live audio.
   - `MPE_PIANO.md`: the Keytracking piano as an MPE instrument.
   - `PRESET_EDITING.md`: open, edit, and save Equator2 presets.
+  - `PRESET_LIBRARY.md`: find and play Equator2 factory presets and your own presets.
   - `PRESET_FORMAT.md`: exact format and compatibility method.
   - `SOUNDPACKS.md`: the Soundpack workspace and install.
   - `SOUNDPACK_FORMAT.md`: Soundpack manifest and folder layout.
