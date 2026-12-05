@@ -1,8 +1,13 @@
+#include "EditorViewState.h"
 #include "OnboardingState.h"
 #include "SetupService.h"
 
-#include "components/PageLayout.h"
+#include "panels/EffectsPage.h"
+#include "panels/GlobalPanel.h"
+#include "panels/InstallPage.h"
 #include "panels/OnboardingView.h"
+#include "panels/RoutingPage.h"
+#include "panels/SynthPage.h"
 #include "shell/AppShell.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -26,23 +31,6 @@ std::filesystem::path executableSibling(const juce::String& fileName)
             .toWideCharPointer());
 }
 
-class EditorPlaceholder final : public juce::Component
-{
-public:
-    EditorPlaceholder() : header_("Synth editor", "The setup is complete.")
-    {
-        addAndMakeVisible(header_);
-    }
-
-    void resized() override
-    {
-        header_.setBounds(ui::pageBodyBounds(getLocalBounds()).removeFromTop(ui::PageHeader::preferredHeight()));
-    }
-
-private:
-    ui::PageHeader header_;
-};
-
 class MainWindow final : public juce::DocumentWindow
 {
 public:
@@ -57,7 +45,9 @@ public:
         setContentNonOwned(&shell_, true);
         onboarding_.setActionCallback([this](const ui::OnboardingActionEvent& event)
                                       { handleAction(event); });
-        setResizeLimits(900, 640, 1600, 1200);
+        connectEditor();
+        // The window can get as narrow as the minimum editor page. A narrower page would scroll sideways.
+        setResizeLimits(ui::tokens::size::editorMinWidth, 640, 1600, 1200);
     }
 
     void start()
@@ -140,7 +130,70 @@ private:
 
     void showOnboarding()
     {
+        // Onboarding hides the tabs and GLOBAL, so no editor page shows before the setup is ready.
+        shell_.setNavigationVisible(false);
         shell_.setPage(&onboarding_, ui::OnboardingView::pageName);
+    }
+
+    // The app owns navigation. The shell only reports the tab that the user selects.
+    void connectEditor()
+    {
+        shell_.setTabCallback([this](ui::EditorTab tab) { showEditorPage(tab); });
+        shell_.setGlobalCallback([this] { shell_.showModal(&globalPanel_, &shell_.globalButton()); });
+        globalPanel_.setCloseCallback([this] { shell_.closeModal(); });
+
+        // Phase 2 edits change only the fixture state. No preset file and no plugin get the change.
+        const auto control = [this](const ui::ControlEvent& event)
+        {
+            if (app::applyControl(editorState_, event) == app::EditResult::Changed)
+                updateEditorPages();
+        };
+        routingPage_.setControlCallback(control);
+        effectsPage_.setControlCallback(control);
+        globalPanel_.setControlCallback(control);
+        synthPage_.setActionCallback([this](const ui::SynthPageAction& action)
+        {
+            if (app::applySynthAction(editorState_, action) == app::EditResult::Changed)
+                updateEditorPages();
+        });
+        // An ignored action also gets a new model. A blank rename then shows the stored name again.
+        installPage_.setActionCallback([this](const ui::InstallPageAction& action)
+        {
+            app::applyInstallAction(editorState_, action);
+            installPage_.setModel(ui::makeInstallPageModel(editorState_.workspace));
+        });
+
+        updateEditorPages();
+        installPage_.setModel(ui::makeInstallPageModel(editorState_.workspace));
+    }
+
+    void updateEditorPages()
+    {
+        synthPage_.setModel({ editorState_.values, editorState_.synth, true });
+        routingPage_.setModel({ editorState_.values, true });
+        effectsPage_.setModel({ editorState_.values, true });
+        globalPanel_.setModel({ editorState_.values, true });
+        shell_.setUnsaved(editorState_.unsaved);
+    }
+
+    juce::Component* editorPage(ui::EditorTab tab)
+    {
+        switch (tab)
+        {
+            case ui::EditorTab::Synth: return &synthPage_;
+            case ui::EditorTab::Routing: return &routingPage_;
+            case ui::EditorTab::Effects: return &effectsPage_;
+            case ui::EditorTab::Install: return &installPage_;
+        }
+        return &synthPage_;
+    }
+
+    // Call it only after canEnterEditor passes. It is the one way to show an editor page.
+    void showEditorPage(ui::EditorTab tab)
+    {
+        shell_.setSelectedTab(tab);
+        shell_.setNavigationVisible(true);
+        shell_.setPage(editorPage(tab), ui::editorTabName(tab));
     }
 
     void completeInspection(const setup::SetupReport& report,
@@ -152,8 +205,8 @@ private:
             viewModel_.errorText = operationError;
 
         // Startup enters SYNTH only when both targets are patched and both folders are ready.
-        if (startup && ui::deriveControls(viewModel_).continueEnabled)
-            shell_.setPage(&editorPlaceholder_, "SYNTH");
+        if (startup && app::canEnterEditor(viewModel_))
+            showEditorPage(ui::EditorTab::Synth);
         else
             onboarding_.setViewModel(viewModel_);
         resized();
@@ -273,8 +326,8 @@ private:
                 break;
             case ui::OnboardingAction::Continue:
                 // The control gate prevents SYNTH while either binary or folder is incomplete.
-                if (ui::deriveControls(viewModel_).continueEnabled)
-                    shell_.setPage(&editorPlaceholder_, "SYNTH");
+                if (app::canEnterEditor(viewModel_))
+                    showEditorPage(ui::EditorTab::Synth);
                 break;
         }
     }
@@ -283,7 +336,12 @@ private:
     app::SetupService service_;
     ui::AppShell shell_;
     ui::OnboardingView onboarding_;
-    EditorPlaceholder editorPlaceholder_;
+    app::EditorViewState editorState_ { app::makeEditorViewState() };
+    ui::SynthPage synthPage_;
+    ui::RoutingPage routingPage_;
+    ui::EffectsPage effectsPage_;
+    ui::InstallPage installPage_;
+    ui::GlobalPanel globalPanel_;
     ui::OnboardingViewModel viewModel_;
     setup::SetupPaths paths_;
     std::unique_ptr<juce::FileChooser> folderChooser_;

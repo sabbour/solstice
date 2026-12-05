@@ -1,4 +1,5 @@
 add_library(solstice_app STATIC
+    EditorViewState.cpp
     OnboardingState.cpp
     SetupService.cpp)
 target_include_directories(solstice_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
