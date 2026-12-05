@@ -8,15 +8,9 @@ namespace
 {
 namespace tokens = ui::tokens;
 
-constexpr int minimumCellWidth()
+int columnCount(int contentWidth, int cells, int minimumCellWidth)
 {
-    // 96 px fits a slider, a combo box, and a stepper. At 1024 px this gives eight columns, one for each state.
-    return tokens::space::xxl * 3;
-}
-
-int columnCount(int contentWidth, int cells)
-{
-    const auto fit = (contentWidth + tokens::space::gutter) / (minimumCellWidth() + tokens::space::gutter);
+    const auto fit = (contentWidth + tokens::space::gutter) / (minimumCellWidth + tokens::space::gutter);
     // A tile never makes more columns than it has cells.
     return juce::jlimit(1, juce::jmax(1, cells), fit);
 }
@@ -106,7 +100,10 @@ void StateCell::resized()
     control_->setBounds(getLocalBounds().withHeight(controlHeight_()));
 }
 
-StateTile::StateTile(juce::String title) : ui::SectionTile(std::move(title)) {}
+StateTile::StateTile(juce::String title, int minimumCellWidth)
+    : ui::SectionTile(std::move(title)), minimumCellWidth_(minimumCellWidth)
+{
+}
 
 void StateTile::addCell(std::unique_ptr<StateCell> cell)
 {
@@ -117,7 +114,7 @@ void StateTile::addCell(std::unique_ptr<StateCell> cell)
 int StateTile::heightForWidth(int width) const
 {
     const auto contentWidth = width - tokens::space::tilePaddingX * 2;
-    const auto columns = columnCount(contentWidth, static_cast<int>(cells_.size()));
+    const auto columns = columnCount(contentWidth, static_cast<int>(cells_.size()), minimumCellWidth_);
     auto total = 0;
 
     for (std::size_t first = 0; first < cells_.size(); first += static_cast<std::size_t>(columns))
@@ -135,7 +132,7 @@ int StateTile::heightForWidth(int width) const
 void StateTile::resized()
 {
     const auto content = contentBounds();
-    const auto columns = columnCount(content.getWidth(), static_cast<int>(cells_.size()));
+    const auto columns = columnCount(content.getWidth(), static_cast<int>(cells_.size()), minimumCellWidth_);
     const auto cellWidth = (content.getWidth() - tokens::space::gutter * (columns - 1)) / columns;
     auto top = content.getY();
 

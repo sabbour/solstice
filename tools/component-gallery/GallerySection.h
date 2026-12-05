@@ -1,6 +1,7 @@
 #pragma once
 
 #include "components/SectionTile.h"
+#include "theme/Tokens.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -79,12 +80,17 @@ private:
     std::function<int()> controlHeight_;
 };
 
+/** Minimum cell width for value controls. 96 px fits a slider, a combo box, and a stepper. At 1024 px this gives eight columns. */
+inline constexpr int valueCellWidth { ui::tokens::space::xxl * 3 };
+/** Minimum cell width for workflow controls. 224 px fits a path, two tags, or a list row. At 1024 px this gives four columns. */
+inline constexpr int workflowCellWidth { ui::tokens::space::xxl * 7 };
+
 /** Section tile with a flow grid of state cells. The tile owns the cells. */
 class StateTile final : public ui::SectionTile
 {
 public:
-    /** Copies the title. */
-    explicit StateTile(juce::String title);
+    /** Copies the title. Each column is at least the minimum cell width. */
+    explicit StateTile(juce::String title, int minimumCellWidth = valueCellWidth);
 
     /** Takes ownership of a cell and adds it to the grid. */
     void addCell(std::unique_ptr<StateCell> cell);
@@ -97,6 +103,7 @@ public:
     void paintOverChildren(juce::Graphics&) override;
 
 private:
+    int minimumCellWidth_;
     std::vector<std::unique_ptr<StateCell>> cells_;
 };
 
@@ -128,4 +135,6 @@ std::unique_ptr<GallerySection> makeValueSection();
 std::unique_ptr<GallerySection> makeGraphSection();
 /** Makes the routing and performance section. */
 std::unique_ptr<GallerySection> makePerformanceSection();
+/** Makes the workflow control section. */
+std::unique_ptr<GallerySection> makeWorkflowSection();
 } // namespace solstice::gallery

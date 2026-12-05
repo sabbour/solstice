@@ -5,6 +5,7 @@ add_library(solstice_gallery_sections STATIC
     GraphSection.cpp
     PerformanceSection.cpp
     ValueSection.cpp
+    WorkflowSection.cpp
 )
 target_include_directories(solstice_gallery_sections PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(solstice_gallery_sections
