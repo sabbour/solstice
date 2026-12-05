@@ -1,179 +1,111 @@
 # Phase 0 design: build foundation and exact preset core
 
-Issue: #2. Product behavior: [`SPEC.md` Phase 0](../specs/SPEC.md#phase-0-exact-format-and-host-feasibility). Format: [`PRESET_FORMAT.md`](../specs/PRESET_FORMAT.md).
+Issue: #2. Product behavior: [PRESET_EDITING.md](../specs/PRESET_EDITING.md). Format: [PRESET_FORMAT.md](../specs/PRESET_FORMAT.md). Host behavior: [VST3_HOST.md](../specs/VST3_HOST.md).
 
-## Facts that drive the design
+## What this phase delivers
 
-- The repository has no build system and no `src/` yet.
-- The `preset-schema/2.0.11.document.json` file lists 458 fields. All fields are `read-only`. No field has a range or host evidence.
-- `ROLI Studio Player.vst3` ships only `Contents\x86_64-win`. The development machine is ARM64.
-- Solstice and its tools build as **x64** to load the plugin through x64 emulation on ARM64.
+Solstice can read an Equator2 2.0.11 preset, change a supported value, and preserve all other bytes. It can also make a new preset from the canonical baseline. A console probe loads presets into the patched ROLI Studio Player VST3 and renders a fixed MIDI sequence. This work gave the editor a preset core and showed that the plugin can play its output.
 
-## Slice A: build foundation (blocks everything)
+## Where we start
 
-- Use CMake 3.22+, Ninja, MSVC x64, and C++17.
-- Add `x64-debug` and `x64-release` configure, build, and test presets to `CMakePresets.json`.
-- Use `tools/dev.ps1` or `.cmd` to load the x64 toolset.
-- Use `vcvarsarm64_amd64` on ARM64 and `vcvars64` on x64.
-- Run the bundled CMake and CTest in the same process.
-- Pin JUCE 8.0.x to one exact FetchContent tag. Pin doctest to 2.4.11.
+The repository had no build system and no `src/`. The preset schema, `preset-schema/2.0.11.document.json`, already listed 458 fields. It marked them all `read-only` because it had no ranges or host evidence. The build had to support work on the preset core, the plugin probe, and onboarding at the same time.
 
-Give each module one `CMakeLists.txt` so parallel branches change only their module:
+## Building for the plugin
 
-- Target `solstice_preset` is static and uses only the standard library.
-- Target `solstice_preset` has no JUCE include directories. A JUCE include fails to compile.
-- Target `solstice_win` is static and uses Win32.
-- Target `solstice_setup` is static and links `solstice_win`.
-- Target `solstice_host` is static and links the JUCE audio modules and `solstice_win`.
-- Target `solstice_ui` is static and links the JUCE GUI modules.
-- Target `Solstice` is a JUCE GUI application in `src/app`. It links all modules.
+The development machine was ARM64, but `ROLI Studio Player.vst3` shipped its Windows binary under `Contents\x86_64-win`. Solstice and its tools build as x64. On ARM64, x64 emulation lets the host load the plugin in the same process.
 
-Add tests:
+The build uses CMake 3.22+, Ninja, MSVC x64, and C++17. `CMakePresets.json` defines configure, build, and test presets for `x64-debug` and `x64-release`. FetchContent pins JUCE 8.0.x to `8.0.10` and doctest to `2.4.11`.
 
-- Put one doctest executable per module under `tests/<module>`.
-- Register each executable with CTest.
-- Give real-host tests the CTest label `realhost`.
-- CTest skips a real-host test unless `SOLSTICE_REAL_HOST=1`.
-- Add the exact build and test commands to README and CONTRIBUTING.
+The design put the toolset setup in a PowerShell or `.cmd` entry point. Slice A used `tools/dev.ps1`. It selects `vcvarsarm64_amd64` on ARM64 and `vcvars64` on x64. It runs bundled CMake or CTest in the same shell so those tools receive the toolset environment.
 
-## Slice B (#2): preset document, span editor, UUIDs, canonical generator
+Each module has its own `CMakeLists.txt` so parallel branches can change their targets without editing a shared file. The targets put the dependency boundary into the build:
 
-Keep pure C++ in `src/preset`.
+| Target | Build contract |
+| --- | --- |
+| `solstice_preset` | Static library. It uses only the C++ standard library. A JUCE include fails to compile because the target has no JUCE include directories. |
+| `solstice_win` | Static library that uses Win32. |
+| `solstice_setup` | Static library that links `solstice_win`. |
+| `solstice_host` | Static library that links JUCE audio modules and `solstice_win`. |
+| `solstice_ui` | Static library that links JUCE GUI modules. |
+| `Solstice` | JUCE GUI application in `src/app`. It links all modules. |
 
-- The `parse(bytes) -> ParseResult` function returns an immutable `PresetDocument` and shares the original bytes.
-- The `PresetDocument` contains the revision.
-- The `PresetDocument` contains root attributes and their value spans.
-- The `PresetDocument` contains `PARAM` records with ID and value spans.
-- The `PresetDocument` contains a top-level block sequence with spans.
-- The `PresetDocument` contains `MODMATRIX` connections. Each connection has `source`, `dest`, and `weight` spans.
-- Each `MODMATRIX` node has `x`, `y`, and `coef` spans.
-- The `PresetDocument` contains diagnostics with byte offsets.
-- Use a tolerant lexer over byte offsets.
-- The lexer recognizes XML declarations and tags with names that contain `:` and digits, such as `MacroDescription:0`.
-- The lexer recognizes double-quoted attribute values.
-- The lexer uses a nesting stack for blocks and preserves unknown blocks as spans.
-- The preset module uses no DOM and does no reserialization.
+## Reading and editing preset bytes
 
-Validate these facts:
+An imported preset must keep details that a standard XML writer cannot preserve. Tag names such as `MacroDescription:0` also prevent a standard XML round trip. The pure C++ core in `src/preset` uses a tolerant lexer over byte offsets instead of a DOM. It recognizes XML declarations, tag names with colons and digits, and double-quoted attribute values. A nesting stack tracks balanced blocks. Unknown blocks stay as spans into the source.
 
-- The version is `2.0.11` for edits.
-- The UUID matches `^[0-9a-f]{32}$`.
-- All `PARAM` IDs are unique.
-- Numeric tokens match the observed decimal form.
-- The schema-required top-level blocks exist and remain balanced.
+`parse(bytes) -> ParseResult` returns an immutable `PresetDocument` that shares the original bytes. The document holds a revision and diagnostics with byte offsets. It stores root attribute value spans, `PARAM` ID and value spans, and the sequence of top-level blocks and their spans. For each `MODMATRIX` connection, it stores `source`, `dest`, and `weight` spans. Each node in the connection has `x`, `y`, and `coef` spans.
 
-Use `EditPlan { sourceRevision, edits[{start, end, replacement, fieldId, expectedOriginal}] }`.
+The parser validates the structure before an edit. Edits require version `2.0.11` and a UUID that matches `^[0-9a-f]{32}$`. `PARAM` IDs must be unique and numeric tokens must match the observed decimal form. The top-level blocks required by the schema must exist and stay balanced.
 
-The planners own these fields:
+An edit identifies the bytes it owns instead of reserializing the document. The revision and expected bytes tie a plan to the document it came from:
 
-- `PARAM` values
-- `MODMATRIX` weights and node values
-- Root `uuid`
-- Root `tags`
-- Root `description`
+```text
+EditPlan { sourceRevision, edits[{start, end, replacement, fieldId, expectedOriginal}] }
+```
 
-Metadata planners reject `"`, `&`, `<`, CR, and LF because Solstice has no observed escape form.
-The core planner works for every parsed field.
-The schema editability controls UI fields in later issues #4 and #6.
-The byte editor does not use schema editability.
+The planners own `PARAM` values, `MODMATRIX` weights and node values, and root `uuid`, `tags`, and `description`. The metadata planners reject `"`, `&`, `<`, CR, and LF because the format has no observed escape form for these characters. For the fields it owns, the core plans edits for every parsed value. Issues #4 and #6 govern how the UI uses schema editability. The byte editor does not use it.
 
-`apply(document, plan)` performs these steps in order:
+`apply(document, plan)` rejects a stale revision, mismatched expected bytes, and overlapping edits before it changes any bytes. It then splices from the highest offset so earlier offsets stay valid. It parses the result once and increases the revision. With an empty plan, the bytes stay the same.
 
-1. Reject a stale revision.
-2. Reject mismatched expected bytes.
-3. Reject an overlap.
-4. Splice from the highest offset.
-5. Parse the result again.
-6. Increase the revision.
+## Making a new preset
 
-Use this UUID behavior:
+An import has original bytes to preserve. New needs a complete document with the right blocks and layout. At build time, `tools/schema/compile_baseline.py` compares the fixture SHA-256 with `sourceEvidence.sha256`. It then writes C++ data to the build tree. A provenance manifest records the fixture hash and the emitted baseline hash.
 
-- The `newPresetUuid(RandomSource&)` function returns 32 lowercase hexadecimal characters.
-- The default random source is `std::random_device`.
-- Save preserves the UUID.
-- Save As plans a root `uuid` replacement.
-- New emits the canonical baseline with a new UUID.
+The generated data includes root defaults, ordered `PARAM` IDs and default tokens, and required opaque block text. It also records CRLF, indentation, and the wrapped root `description` line. `emitCanonical(baseline, uuid)` uses the typed data to write exact 2.0.11 text. The runtime gets the baseline from the build and never reads the fixture.
 
-`tools/schema/compile_baseline.py` creates the canonical baseline at build time:
+`newPresetUuid(RandomSource&)` returns 32 lowercase hexadecimal characters and uses `std::random_device` by default. New emits the canonical baseline with a new UUID. Save As plans a replacement of the root `uuid`, while normal Save preserves it.
 
-1. Check the fixture SHA-256 against `sourceEvidence.sha256`.
-2. Write generated C++ data to the build tree.
-3. Write root defaults, ordered `PARAM` IDs, and default tokens.
-4. Write the required opaque block text and layout facts.
-5. Include CRLF, indentation, and the wrapped root `description` line in the layout facts.
-6. Write a provenance manifest with the fixture hash and the emitted baseline hash.
+## Giving the plugin a preset it can play
 
-The runtime never reads the fixture.
-`emitCanonical(baseline, uuid)` writes the exact 2.0.11 text from the typed data.
+The parser and emitter can show that the bytes match the format. To show that the plugin accepts those bytes as a preset, the host must read the state back and render MIDI. Phase 0 used the public VST3 API for both. The repository describes the observed state layout and behavior in its own words. ROLI code and proprietary data stay outside the repository.
 
-Add these tests:
+`src/host` holds the JUCE audio code that the probe and later app builds share. `HostSession` loads the plugin path with `juce::VST3PluginFormat` and prepares the plugin at 48 kHz with 512-sample blocks. It lists parameters, calls `getStateInformation`, and calls `setStateInformation` with processing suspended. It can also render a fixed MIDI sequence offline.
 
-- A no-op parse and apply produces byte-identical output.
-- One `PARAM` edit changes only the value span.
-- The core rejects stale, overlap, and mismatch cases.
-- The parser rejects an invalid version, UUID, duplicate ID, bad number, or missing block.
-- A metadata planner rejects an unsupported character.
-- The `emitCanonical(baseline, fixtureUuid)` output equals the fixture bytes.
-- New output differs from the fixture only in the UUID span.
-- Save As changes only the UUID.
-- Each deterministic random valid `PARAM` mutation changes exactly one span.
-- Schema field IDs equal fixture `PARAM` IDs in the same order.
+[`PRESET_FORMAT.md`](../specs/PRESET_FORMAT.md#vst3-state-contract) records why a raw preset is not enough. `PresetStateAdapter::build(presetDocument, currentState) -> PluginStateBlob` puts the preset in the `Equator2` graph node of the current plugin state. If preset bytes cannot produce a state that follows this contract, the probe work stops at the observed blob layout. The layout is the evidence for the next change.
 
-## Slice C (#2): VST3 state probe and real-host tests
+The console application in `tools/solstice-vst3-probe` exposes the host operations through these flags:
 
-Put the JUCE audio code in `src/host`.
-Put the console application in `tools/solstice-vst3-probe`.
+| Flag | Operation |
+| --- | --- |
+| `--plugin <path>` | Load the plugin at the given path. |
+| `--dump-params` | List plugin parameters. |
+| `--dump-state <out>` | Write the state readback. |
+| `--load-preset <file>` | Load a preset through the adapter. |
+| `--render <out.wav>` | Render the fixed MIDI sequence to a WAV file. |
 
-`HostSession` performs these actions:
+## Build order
 
-- Load the plugin path with `juce::VST3PluginFormat`.
-- Prepare the plugin at 48 kHz and 512 samples.
-- List the parameters.
-- Call `getStateInformation`.
-- Call `setStateInformation` while processing is suspended.
-- Render a fixed MIDI sequence offline.
-
-The probe CLI uses these flags:
-
-- Use `--plugin <path>`.
-- Use `--dump-params`.
-- Use `--dump-state <out>`.
-- Use `--load-preset <file>`.
-- Use `--render <out.wav>`.
-
-The proof of the state contract is black-box: state readback and rendered audio through the public VST3 API. The repository records only the observed state layout and behavior in our own words. It never contains ROLI code or proprietary data.
-
-`PresetStateAdapter::build(presetDocument, currentState) -> PluginStateBlob`
-follows the observed contract. The adapter puts the preset in the
-`Equator2` graph node of the current plugin state.
-
-Add real-host tests with the CTest label `realhost`:
-
-- Create two deterministic presets. Use the canonical baseline and a baseline with an audible `Preset Level` change.
-- Create the presets from Slice B. If Slice B is not merged, create them from the fixture.
-- Load both presets into the same instance.
-- Read the state again.
-- Render the same MIDI.
-- Assert non-silent and distinct output.
-- Return an explicit error for a missing or unsupported plugin.
-
-If the preset bytes cannot produce the state contract, stop. Report the observed blob layout as evidence. Do not guess.
-
-## Parallel plan and dependencies
+Slice A provided the build for #2 and #3. Once A merged, the preset core, the probe, the Windows setup core, and the onboarding UI were independent work. The final adapter wiring needed the preset core. The helper and app flow needed both parts of onboarding. Each slice used its own worktree and branch from `main`, with a local review, a pull request, and a rebase merge.
 
 ```text
 A foundation ──┬─> B preset core ───────┐
-               ├─> C vst3 probe ─────────┴─> C final adapter wiring (after B)
+               ├─> C VST3 probe ────────┴─> C final adapter wiring
                ├─> D win + setup core ──┐
                └─> E onboarding UI ─────┴─> F helper + app flow
 ```
 
-Run each slice in its own worktree and branch from `main` after A merges.
-End each slice with a local code review, then a pull request, then a rebase merge.
+### Slice A: build foundation (blocks everything)
 
-## Out of scope
+Slice A added the presets, toolset entry points, and module targets. README and `CONTRIBUTING.md` record the exact build and test commands.
 
-- Equator2 UI sessions collect editable schema fields and controlled-mutation observations.
-- These slices keep all fields `read-only` and do not invent ranges.
-- Equator2 and Studio Player EXE load checks are manual acceptance steps in documentation.
-- Only the VST3 path is automated.
+The slice put one doctest executable per module in `tests/<module>` and registered each with CTest. The test registration gives real-host tests the `realhost` label. `SOLSTICE_REAL_HOST=1` enables those tests. By default, CTest skips them.
+
+### Slice B (#2): preset document, span editor, UUIDs, canonical generator
+
+Slice B added the parser, edit plans, span writer, UUID operations, and baseline compiler. The tests cover the three paths through the core:
+
+| Path | Tests |
+| --- | --- |
+| Parse | Reject an invalid version, invalid UUID, duplicate ID, bad number, or missing block. Match schema field IDs to fixture `PARAM` IDs in the same order. |
+| Edit and apply | Preserve bytes on a no-op parse and apply. Change one value span for one `PARAM` edit and for each deterministic random valid `PARAM` mutation. Reject stale, overlapping, and mismatched plans and unsupported metadata characters. |
+| Emit and save | Match fixture bytes with `emitCanonical(baseline, fixtureUuid)`. Change only the UUID span for New and only the UUID for Save As. |
+
+### Slice C (#2): VST3 state probe and real-host tests
+
+Slice C added `HostSession`, the probe, and `PresetStateAdapter`. The test design called for two deterministic presets from Slice B: the canonical baseline and a copy with an audible `Preset Level` change. The design also gave the probe a baseline before Slice B merged: the original fixture.
+
+The `realhost` reload test uses the fixture as A and an edited copy with `Preset Level` of `0.2` as B. It loads A, B, and A again into one instance. It reads back the state and renders the same MIDI after each load. The renders are non-silent, B is quieter than A, and the last render matches the level of A within the test tolerance. The load path reports a missing plugin or a bundle with no VST3 instrument. Phase 3 adds the ROLI Studio Player identity check.
+
+## Not in this phase
+
+All schema fields stayed `read-only`. Equator2 UI sessions supply the ranges, editable field evidence, and controlled-mutation observations for later work. Automated compatibility tests cover the VST3 path. Load checks in Equator2 and the Studio Player EXE remain manual acceptance steps in the documentation.
