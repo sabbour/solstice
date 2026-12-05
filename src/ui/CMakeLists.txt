@@ -88,10 +88,15 @@ add_library(solstice_ui STATIC
     components/XyPad.cpp
     panels/ControlFactory.cpp
     panels/EffectChain.cpp
+    panels/EnvelopeEditor.cpp
     panels/FilterCard.cpp
     panels/GlobalSettings.cpp
     panels/InstallTarget.cpp
+    panels/InstanceEditor.cpp
+    panels/LfoEditor.cpp
     panels/MacroPad.cpp
+    panels/MathEditor.cpp
+    panels/ModulationEditor.cpp
     panels/OnboardingControls.cpp
     panels/OnboardingView.cpp
     panels/PackDetails.cpp

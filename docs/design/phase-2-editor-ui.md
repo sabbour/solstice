@@ -226,6 +226,8 @@ Owner: Claude Opus 5.5 agent. Depends on Slice C.
 
 - Add `EnvelopeEditor`, `LfoEditor`, `MathEditor`, and `ModulationEditor`.
 - Use the same generation and coverage rules as Slice F.
+- The three section editors share `InstanceEditor`. It makes a `SchemaControlGrid` and an `AdvancedArea` for each instance and shows the selected instance. The tallest instance sets the tile height.
+- An envelope graph node sends a `ControlEvent` for each schema field that it changes. The LFO graph has no nodes, because no schema field stores an LFO phase.
 - `ModulationEditor` labels each 5D curve with its dimension name and its hue.
 - Add `ModulationSection` to the gallery.
 

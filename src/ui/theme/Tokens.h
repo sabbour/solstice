@@ -134,6 +134,12 @@ inline constexpr int icon { 16 };
 inline constexpr int compactIcon { 12 };
 /** Minimum width of an effect slot. A generated stepper adds one control height to it. */
 inline constexpr int controlColumn { 96 };
+/** Maximum width of one segment of an instance selector. */
+inline constexpr int instanceTabWidth { 96 };
+/** Minimum content width for a graph beside its controls. */
+inline constexpr int splitPanelMinWidth { 640 };
+/** Width of a curve preview in a modulation connection row. */
+inline constexpr int curveThumbnailWidth { 48 };
 } // namespace size
 } // namespace solstice::ui::tokens
 
