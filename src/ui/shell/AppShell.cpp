@@ -64,13 +64,9 @@ void AppShell::paintOverChildren(juce::Graphics& graphics)
     if (focused == nullptr || !isParentOf(focused) || !focused->isShowing())
         return;
 
-    const auto ring = getLocalArea(focused, focused->getLocalBounds())
-                          .toFloat()
-                          .expanded(tokens::size::focusRingOffset + tokens::size::focusRingWidth * 0.5f);
-    graphics.setColour(colour(tokens::colour::focus));
-    graphics.drawRoundedRectangle(ring,
-                                  tokens::size::controlRadius + tokens::size::focusRingOffset,
-                                  tokens::size::focusRingWidth);
+    drawFocusRing(graphics,
+                  getLocalArea(focused, focused->getLocalBounds()).toFloat(),
+                  hasRoundFocusRing(*focused));
 }
 
 void AppShell::resized()

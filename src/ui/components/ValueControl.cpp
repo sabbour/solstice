@@ -1,0 +1,400 @@
+#include "components/ValueControl.h"
+
+#include "components/Tooltip.h"
+
+#include <cmath>
+
+namespace solstice::ui
+{
+namespace
+{
+void setTooltipTree(juce::Component& component, const juce::String& text)
+{
+    if (auto* client = dynamic_cast<juce::SettableTooltipClient*>(&component))
+        client->setTooltip(text);
+
+    for (auto* child : component.getChildren())
+        setTooltipTree(*child, text);
+}
+
+bool isArrow(int keyCode)
+{
+    return keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey
+        || keyCode == juce::KeyPress::leftKey || keyCode == juce::KeyPress::rightKey;
+}
+} // namespace
+
+void ValueControl::setModel(ControlModel model)
+{
+    model_ = std::move(model);
+}
+
+void ValueControl::setEventCallback(ControlEventCallback callback)
+{
+    callback_ = std::move(callback);
+}
+
+bool ValueControl::acceptsInput() const noexcept
+{
+    return model_.enabled && !model_.readOnly && !model_.busy;
+}
+
+double ValueControl::clamp(double value) const noexcept
+{
+    return juce::jlimit(model_.minimum, juce::jmax(model_.minimum, model_.maximum), value);
+}
+
+void ValueControl::beginGesture(double startValue)
+{
+    if (!acceptsInput())
+        return;
+
+    gesture_ = true;
+    closed_ = false;
+    start_ = startValue;
+}
+
+void ValueControl::preview(double value)
+{
+    if (gesture_ && !closed_ && acceptsInput())
+        send(ControlGesture::Preview, clamp(value));
+}
+
+void ValueControl::endGesture(double value)
+{
+    const auto open = gesture_ && !closed_;
+    gesture_ = false;
+    closed_ = false;
+
+    if (open && acceptsInput() && clamp(value) != start_)
+        send(ControlGesture::Commit, clamp(value));
+}
+
+bool ValueControl::cancelGesture()
+{
+    if (!gesture_ || closed_)
+        return false;
+
+    closed_ = true;
+    closedValue_ = start_;
+    send(ControlGesture::Cancel, start_);
+    return true;
+}
+
+void ValueControl::commit(double value)
+{
+    if (!acceptsInput())
+        return;
+
+    closed_ = gesture_;
+    closedValue_ = clamp(value);
+    send(ControlGesture::Commit, closedValue_);
+}
+
+void ValueControl::reset()
+{
+    if (!acceptsInput())
+        return;
+
+    closed_ = gesture_;
+    closedValue_ = clamp(model_.defaultValue);
+    send(ControlGesture::Reset, closedValue_);
+}
+
+void ValueControl::step(double delta)
+{
+    const auto next = clamp(model_.value + delta);
+
+    if (next != model_.value)
+        commit(next);
+}
+
+bool ValueControl::handleKey(const juce::KeyPress& key, double stepSize, double fineStepSize)
+{
+    const auto code = key.getKeyCode();
+    const auto modifiers = key.getModifiers();
+
+    if (code == juce::KeyPress::escapeKey)
+        return cancelGesture();
+
+    if (modifiers.isCtrlDown() || modifiers.isAltDown() || modifiers.isCommandDown())
+        return false;
+
+    if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
+    {
+        if (!gesture_)
+            reset();
+        return true;
+    }
+
+    if (!isArrow(code))
+        return false;
+
+    if (!gesture_)
+    {
+        const auto size = modifiers.isShiftDown() ? fineStepSize : stepSize;
+        const auto up = code == juce::KeyPress::upKey || code == juce::KeyPress::rightKey;
+        step(up ? size : -size);
+    }
+
+    return true;
+}
+
+juce::String ValueControl::valueText(double shownValue, int maximumDecimals) const
+{
+    if (!gesture_ && model_.valueText.isNotEmpty())
+        return model_.valueText;
+
+    return formatValue(shownValue, maximumDecimals);
+}
+
+void ValueControl::send(ControlGesture gesture, double value)
+{
+    if (callback_)
+        callback_({ model_.id, gesture, value });
+}
+
+juce::String formatValue(double value, int maximumDecimals)
+{
+    auto text = juce::String(value, juce::jmax(0, maximumDecimals));
+
+    if (text.containsChar('.'))
+        text = text.trimCharactersAtEnd("0").trimCharactersAtEnd(".");
+
+    return text == "-0" ? juce::String("0") : text;
+}
+
+double coarseStep(const ControlModel& model)
+{
+    const auto range = model.maximum - model.minimum;
+
+    if (!(range > 0.0))
+        return 1.0;
+
+    return std::pow(10.0, std::floor(std::log10(range / 100.0)));
+}
+
+namespace
+{
+class ValueInterface final : public juce::AccessibilityValueInterface
+{
+public:
+    ValueInterface(ValueControl& control, std::function<juce::String()> valueText, double interval)
+        : control_(control), valueText_(std::move(valueText)), interval_(interval)
+    {
+    }
+
+    bool isReadOnly() const override { return !control_.acceptsInput(); }
+    double getCurrentValue() const override { return control_.model().value; }
+    juce::String getCurrentValueAsString() const override { return valueText_(); }
+    void setValue(double value) override { control_.commit(value); }
+    void setValueAsString(const juce::String& text) override { control_.commit(text.getDoubleValue()); }
+
+    AccessibleValueRange getRange() const override
+    {
+        const auto& model = control_.model();
+        return { { model.minimum, juce::jmax(model.minimum, model.maximum) }, interval_ };
+    }
+
+private:
+    ValueControl& control_;
+    std::function<juce::String()> valueText_;
+    double interval_;
+};
+} // namespace
+
+std::unique_ptr<juce::AccessibilityHandler> makeValueAccessibility(juce::Component& target,
+                                                                   ValueControl& control,
+                                                                   std::function<juce::String()> valueText,
+                                                                   double interval)
+{
+    return std::make_unique<juce::AccessibilityHandler>(
+        target,
+        juce::AccessibilityRole::slider,
+        juce::AccessibilityActions {},
+        juce::AccessibilityHandler::Interfaces { std::make_unique<ValueInterface>(control, std::move(valueText), interval) });
+}
+
+void applyModel(juce::Component& primitive,
+                juce::Component& focusTarget,
+                const ValueControl& control,
+                const juce::String& valueText)
+{
+    const auto& model = control.model();
+    primitive.setComponentID(model.id);
+    primitive.setTitle(model.label);
+    primitive.setEnabled(model.enabled);
+    focusTarget.setTitle(model.label);
+    focusTarget.setDescription(model.invalid ? model.errorText : juce::String());
+    focusTarget.setInterceptsMouseClicks(control.acceptsInput(), control.acceptsInput());
+    setControlFlags(focusTarget, model.readOnly, model.invalid, model.busy, model.compact);
+    setTooltipTree(primitive, tooltipText(model, valueText));
+    primitive.repaint();
+}
+
+ControlState primitiveState(const juce::Component& primitive, const juce::Component& focusTarget)
+{
+    auto state = controlState(focusTarget);
+    state.hover = state.hover || (state.enabled && primitive.isMouseOver(true));
+    return state;
+}
+
+void drawControlLabel(juce::Graphics& graphics,
+                      const ControlModel& model,
+                      juce::Rectangle<int> area,
+                      const tokens::TypeRole& role,
+                      juce::Colour ink,
+                      juce::Justification justification)
+{
+    if (!model.busy)
+    {
+        drawText(graphics, model.label, area, role, ink, justification);
+        return;
+    }
+
+    const auto dot = static_cast<int>(tokens::size::statusDot);
+    const auto width = juce::jmin(area.getWidth(),
+                                  dot + tokens::space::xs + static_cast<int>(std::ceil(textWidth(model.label, role))));
+    auto line = area;
+
+    if (justification.testFlags(juce::Justification::horizontallyCentred))
+        line = line.withSizeKeepingCentre(width, line.getHeight());
+    else if (justification.testFlags(juce::Justification::right))
+        line = line.withTrimmedLeft(line.getWidth() - width);
+
+    const auto dotArea = line.removeFromLeft(dot);
+    drawStatusDot(graphics, dotArea.getCentre().toFloat(), StatusTone::Information);
+    line.removeFromLeft(tokens::space::xs);
+    drawText(graphics, model.label, line, role, ink, juce::Justification::centredLeft);
+}
+
+void drawControlError(juce::Graphics& graphics,
+                      const ControlModel& model,
+                      juce::Rectangle<int> area,
+                      juce::Justification justification)
+{
+    if (model.invalid && !model.compact && model.enabled)
+        drawText(graphics, model.errorText, area, tokens::type::detail, colour(tokens::colour::error), justification);
+}
+
+int errorLineHeight(const ControlModel& model)
+{
+    return model.compact ? 0 : tokens::type::detail.lineHeight;
+}
+
+SliderBinding::SliderBinding(juce::Slider& slider, ValueControl& control, juce::Component& primitive)
+    : slider_(slider), control_(control), primitive_(primitive)
+{
+    slider_.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    slider_.setWantsKeyboardFocus(true);
+    slider_.setDoubleClickReturnValue(false, 0.0);
+    slider_.addMouseListener(&primitive_, false);
+    slider_.addKeyListener(this);
+    slider_.textFromValueFunction = [this](double value)
+    {
+        auto text = control_.valueText(value, 3);
+        if (control_.model().unit.isNotEmpty())
+            text << " " << control_.model().unit;
+        return text;
+    };
+    slider_.onDragStart = [this]
+    {
+        control_.beginGesture(slider_.getValue());
+        primitive_.repaint();
+    };
+    slider_.onValueChange = [this] { valueChanged(); };
+    slider_.onDragEnd = [this]
+    {
+        control_.endGesture(slider_.getValue());
+        sync();
+    };
+}
+
+SliderBinding::~SliderBinding()
+{
+    slider_.removeMouseListener(&primitive_);
+    slider_.removeKeyListener(this);
+    slider_.textFromValueFunction = nullptr;
+    slider_.onDragStart = nullptr;
+    slider_.onValueChange = nullptr;
+    slider_.onDragEnd = nullptr;
+}
+
+void SliderBinding::sync()
+{
+    const auto& model = control_.model();
+    const auto maximum = model.maximum > model.minimum ? model.maximum : model.minimum + 1.0;
+    slider_.setRange(model.minimum, maximum, 0.0);
+
+    if (!control_.gestureActive())
+        slider_.setValue(model.value, juce::dontSendNotification);
+
+    primitive_.repaint();
+}
+
+double SliderBinding::shownValue() const
+{
+    return slider_.getValue();
+}
+
+bool SliderBinding::handleKey(const juce::KeyPress& key)
+{
+    const auto step = coarseStep(control_.model());
+
+    if (!control_.handleKey(key, step, step / 10.0))
+        return false;
+
+    if (control_.gestureActive() && control_.gestureClosed())
+        slider_.setValue(control_.closedValue(), juce::dontSendNotification);
+    else
+        sync();
+
+    primitive_.repaint();
+    return true;
+}
+
+void SliderBinding::reset()
+{
+    control_.reset();
+    sync();
+}
+
+bool SliderBinding::keyPressed(const juce::KeyPress& key, juce::Component*)
+{
+    return handleKey(key);
+}
+
+void SliderBinding::valueChanged()
+{
+    if (!control_.gestureActive())
+    {
+        // Accessibility clients set the value without a drag. Treat that as one commit.
+        control_.commit(slider_.getValue());
+        sync();
+        return;
+    }
+
+    if (control_.gestureClosed())
+        slider_.setValue(control_.closedValue(), juce::dontSendNotification);
+    else
+        control_.preview(slider_.getValue());
+
+    primitive_.repaint();
+}
+
+KeyForwarder::KeyForwarder(juce::Component& target, juce::Component& primitive)
+    : target_(target), primitive_(primitive)
+{
+    target_.addKeyListener(this);
+}
+
+KeyForwarder::~KeyForwarder()
+{
+    target_.removeKeyListener(this);
+}
+
+bool KeyForwarder::keyPressed(const juce::KeyPress& key, juce::Component*)
+{
+    return primitive_.keyPressed(key);
+}
+} // namespace solstice::ui

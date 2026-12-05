@@ -54,6 +54,80 @@ void drawStatusDot(juce::Graphics& graphics, juce::Point<float> centre, StatusTo
  */
 const tokens::TypeRole& buttonRole(const juce::Button& button);
 
+/** Component property names that value primitives set for the look and feel. */
+namespace property
+{
+inline constexpr const char* readOnly { "solstice.readOnly" };
+inline constexpr const char* invalid { "solstice.invalid" };
+inline constexpr const char* busy { "solstice.busy" };
+inline constexpr const char* compact { "solstice.compact" };
+/** "switch" or "checkbox" on a juce::ToggleButton. */
+inline constexpr const char* style { "solstice.style" };
+/** If true, the focus ring is round. */
+inline constexpr const char* focusRound { "solstice.focusRound" };
+/** Fixture override on a component or an ancestor: "hover" or "active". */
+inline constexpr const char* visualState { "solstice.visualState" };
+} // namespace property
+
+/** Visual state of one control. */
+struct ControlState
+{
+    bool enabled { true };
+    bool hover { false };
+    bool active { false };
+    bool readOnly { false };
+    bool invalid { false };
+    bool busy { false };
+    bool compact { false };
+};
+
+/**
+ * Reads the visual state of a control. Hover and active come from JUCE mouse
+ * state or from a visualState property on the component or an ancestor. The
+ * other flags come from the component properties. Call it on the message
+ * thread. It cannot fail.
+ */
+ControlState controlState(const juce::Component& component);
+
+/** Writes the model flags as component properties. Call it on the message thread. It cannot fail. */
+void setControlFlags(juce::Component& component, bool readOnly, bool invalid, bool busy, bool compact);
+
+/** Token colors for one control state. DESIGN.md "Value control states" gives the rules. */
+struct ControlPalette
+{
+    juce::Colour body;
+    juce::Colour field;
+    juce::Colour outline;
+    juce::Colour track;
+    juce::Colour fill;
+    juce::Colour thumb;
+    juce::Colour ink;
+    juce::Colour labelInk;
+};
+
+/** Returns the token colors for a state. Any thread can call it. It cannot fail. */
+ControlPalette controlPalette(const ControlState& state);
+
+/**
+ * Draws a value in the control value role and a unit in the caption role
+ * after it. Call it on the message thread. It cannot fail.
+ */
+void drawValueText(juce::Graphics& graphics,
+                   const juce::String& value,
+                   const juce::String& unit,
+                   juce::Rectangle<int> area,
+                   juce::Colour valueInk,
+                   juce::Justification justification);
+
+/**
+ * Draws the focus ring around an area. A round ring uses the full corner
+ * radius. Call it on the message thread. It cannot fail.
+ */
+void drawFocusRing(juce::Graphics& graphics, juce::Rectangle<float> area, bool round);
+
+/** Returns true if the component asks for a round focus ring. Call it on the message thread. It cannot fail. */
+bool hasRoundFocusRing(const juce::Component& component);
+
 /**
  * Application look and feel. AppShell owns one instance and installs it on its
  * component tree. Construct and use it on the JUCE message thread. Drawing
@@ -71,5 +145,41 @@ public:
     void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool, bool) override;
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
     void drawButtonText(juce::Graphics&, juce::TextButton&, bool, bool) override;
+
+    /** JUCE calls this method on the message thread for painting. It cannot fail. */
+    void drawRotarySlider(juce::Graphics&, int, int, int, int, float, float, float, juce::Slider&) override;
+    /** JUCE calls this method on the message thread for painting. It cannot fail. */
+    void drawLinearSlider(juce::Graphics&,
+                          int,
+                          int,
+                          int,
+                          int,
+                          float,
+                          float,
+                          float,
+                          juce::Slider::SliderStyle,
+                          juce::Slider&) override;
+    /** JUCE calls this method on the message thread for layout. It cannot fail. */
+    int getSliderThumbRadius(juce::Slider&) override;
+    /** JUCE calls this method on the message thread for painting. It cannot fail. */
+    void drawToggleButton(juce::Graphics&, juce::ToggleButton&, bool, bool) override;
+    /** JUCE calls this method on the message thread for painting. It cannot fail. */
+    void drawComboBox(juce::Graphics&, int, int, bool, int, int, int, int, juce::ComboBox&) override;
+    /** JUCE calls this method on the message thread for text layout. It cannot fail. */
+    juce::Font getComboBoxFont(juce::ComboBox&) override;
+    /** JUCE calls this method on the message thread for layout. It cannot fail. */
+    void positionComboBoxText(juce::ComboBox&, juce::Label&) override;
+    /** JUCE calls this method on the message thread for text layout. It cannot fail. */
+    juce::Font getPopupMenuFont() override;
+    /** JUCE calls this method on the message thread for painting. It cannot fail. */
+    void drawPopupMenuBackground(juce::Graphics&, int width, int height) override;
+    /** JUCE calls this method on the message thread for painting. It cannot fail. */
+    void fillTextEditorBackground(juce::Graphics&, int width, int height, juce::TextEditor&) override;
+    /** JUCE calls this method on the message thread for painting. It cannot fail. */
+    void drawTextEditorOutline(juce::Graphics&, int width, int height, juce::TextEditor&) override;
+    /** JUCE calls this method on the message thread for tooltip layout. It cannot fail. */
+    juce::Rectangle<int> getTooltipBounds(const juce::String&, juce::Point<int>, juce::Rectangle<int>) override;
+    /** JUCE calls this method on the message thread for painting. It cannot fail. */
+    void drawTooltip(juce::Graphics&, const juce::String& text, int width, int height) override;
 };
 } // namespace solstice::ui
