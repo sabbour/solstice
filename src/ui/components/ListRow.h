@@ -13,7 +13,9 @@ namespace solstice::ui
  * One row of a list. It shows an optional checkbox, the title, the detail
  * line, and a status badge at the right end. A selected row has the selected
  * surface and a bar at its left edge, so selection does not rely on color
- * alone. An invalid row has an error outline.
+ * alone. An invalid row has an error outline. A model trailing width keeps
+ * the text and the badge out of an area at the right end. The owner can put
+ * a control over that area.
  *
  * A click or Return sends Select. Space or a click on the checkbox sends
  * Check with the new state. Space on a row with no checkbox sends Select. The

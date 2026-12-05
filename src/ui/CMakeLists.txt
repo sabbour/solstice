@@ -90,12 +90,17 @@ add_library(solstice_ui STATIC
     panels/EffectChain.cpp
     panels/FilterCard.cpp
     panels/GlobalSettings.cpp
+    panels/InstallTarget.cpp
     panels/MacroPad.cpp
     panels/OnboardingControls.cpp
     panels/OnboardingView.cpp
+    panels/PackDetails.cpp
     panels/PianoKeytracking.cpp
+    panels/PresetList.cpp
     panels/RoutingMatrix.cpp
     panels/SchemaControls.cpp
+    panels/SoundpackLibrary.cpp
+    panels/SoundpackModel.cpp
     panels/SourceParts.cpp
     panels/SourceCard.cpp
     panels/WavetableSlots.cpp

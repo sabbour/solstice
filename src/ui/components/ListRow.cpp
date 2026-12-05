@@ -165,7 +165,7 @@ void ListRow::paint(juce::Graphics& graphics)
         graphics.drawRect(bounds, static_cast<int>(tokens::size::hairline));
     }
 
-    auto content = bounds.reduced(tokens::space::rowPaddingX, 0);
+    auto content = bounds.reduced(tokens::space::rowPaddingX, 0).withTrimmedRight(model_.trailingWidth);
 
     if (model_.checkable)
         content.removeFromLeft(tokens::size::checkboxSize + tokens::space::md);
@@ -191,7 +191,7 @@ void ListRow::paint(juce::Graphics& graphics)
 
 void ListRow::resized()
 {
-    const auto content = getLocalBounds().reduced(tokens::space::rowPaddingX, 0);
+    const auto content = getLocalBounds().reduced(tokens::space::rowPaddingX, 0).withTrimmedRight(model_.trailingWidth);
     check_.setBounds(content.withWidth(tokens::size::checkboxSize)
                          .withSizeKeepingCentre(tokens::size::checkboxSize, tokens::size::checkboxSize));
 

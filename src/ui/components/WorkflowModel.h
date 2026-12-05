@@ -151,6 +151,7 @@ struct ListRowModel
     bool invalid { false };
     bool busy { false };
     bool compact { false };
+    int trailingWidth { 0 }; // width at the right end for a control that the owner puts over the row
 };
 
 /** View model for TabButton. */

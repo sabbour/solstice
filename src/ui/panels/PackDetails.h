@@ -1,0 +1,70 @@
+#pragma once
+
+#include "components/ActionButton.h"
+#include "components/SectionTile.h"
+#include "components/TextField.h"
+#include "panels/SoundpackModel.h"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <memory>
+
+namespace solstice::ui
+{
+/**
+ * Details of the active pack: the name field, the cover art well, and the
+ * Select Image and Crop buttons. The well shows the model image. The
+ * composite opens no image file and no crop dialog. Crop is enabled when the
+ * pack has cover art.
+ *
+ * Tab moves from the name field to Select Image and then to Crop.
+ *
+ * Its parent owns it. Construct, update, and use it on the JUCE message
+ * thread. A disabled model or a model with no pack sends no event. It does
+ * not store the name or the image. The owner sends a new model. It cannot
+ * fail and writes no disk state.
+ */
+class PackDetails final : public SectionTile
+{
+public:
+    /** Construction cannot fail. */
+    PackDetails();
+    /** Destruction cannot fail. */
+    ~PackDetails() override;
+
+    /** Shows a model. The model ID is the component ID. */
+    void setModel(PackDetailsModel model);
+    /** Returns the last model. */
+    const PackDetailsModel& model() const noexcept { return model_; }
+    /** Sets the one callback for all events. An empty callback drops each event. */
+    void setEventCallback(PackDetailsCallback callback);
+    /** Returns the height for the current model. The height does not depend on the width. */
+    int preferredHeight() const;
+
+    /** Sends SelectImage if the model accepts input. */
+    void requestSelectImage();
+    /** Sends Crop if the model accepts input and has cover art. */
+    void requestCrop();
+
+    /** JUCE calls this method on the message thread for painting. It cannot fail. */
+    void paint(juce::Graphics&) override;
+    /** JUCE calls this method on the message thread for layout. It cannot fail. */
+    void resized() override;
+
+private:
+    class CoverWell;
+
+    bool acceptsInput() const noexcept;
+    void send(PackDetailsAction action, const juce::String& text = {});
+    juce::Rectangle<int> coverLabelBounds() const;
+
+    PackDetailsModel model_;
+    PackDetailsCallback callback_;
+    TextField name_;
+    std::unique_ptr<CoverWell> well_;
+    ActionButton selectImage_ { "Select Image", ActionButton::Variant::Secondary };
+    ActionButton crop_ { "Crop", ActionButton::Variant::Secondary };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PackDetails)
+};
+} // namespace solstice::ui
