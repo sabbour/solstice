@@ -146,6 +146,7 @@ void WavetableSlots::setModel(WavetableSlotsModel model)
     list_->setComponentID(model_.id);
     list_->setTitle(model_.label);
     list_->setEnabled(model_.enabled);
+    setModified(model_.modified);
     resized();
     repaint();
     list_->repaint();
@@ -183,11 +184,6 @@ void WavetableSlots::select(int slot)
         callback_({ model_.id, slot });
 }
 
-void WavetableSlots::paint(juce::Graphics& graphics)
-{
-    SectionTile::paint(graphics);
-    paintTileState(graphics, *this, false, model_.modified);
-}
 
 void WavetableSlots::resized()
 {

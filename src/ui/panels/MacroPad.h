@@ -2,11 +2,13 @@
 
 #include "components/SectionTile.h"
 #include "components/XyPad.h"
-#include "panels/GeneratedControls.h"
+#include "panels/SchemaControls.h"
+#include "panels/SourceParts.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
+#include <memory>
 #include <variant>
 #include <vector>
 
@@ -36,7 +38,6 @@ struct MacroPadModel
     XyPadModel pad;
     bool selected { false };
     bool enabled { true };
-    bool compact { false };
     bool advancedOpen { false };
 };
 
@@ -47,11 +48,11 @@ using MacroPadCallback = std::function<void(const MacroPadAction&)>;
 
 /**
  * Tile for the "Macros" catalog section. It makes one value control for each
- * visible spec of the section through ControlFactory. It shows the macro
- * description under the control with the same schema ID. An X/Y pad sits at
- * the right of the controls, or under them in a narrow tile. The advanced
- * area holds the Advanced specs, if the section has them. A Hidden spec has
- * no control.
+ * visible spec of the section through SchemaControlGrid: one grid for the
+ * macro knobs and one for the Randomise knobs. A description list names each
+ * macro that has a description. An X/Y pad follows the lists. The items wrap
+ * to a new line in a narrow tile. The AdvancedArea holds the Advanced specs,
+ * if the section has them. A Hidden spec has no control.
  *
  * Each control sends a ControlEvent with its schema ID. The pad sends an
  * XyEvent with the pad ID of the model. The advanced button sends an
@@ -62,7 +63,7 @@ using MacroPadCallback = std::function<void(const MacroPadAction&)>;
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. The callback can send a new model. The callback must not delete the
- * tile. A description with an unknown schema ID has no effect. It cannot fail
+ * tile. A description with an unknown schema ID does not show. It cannot fail
  * and writes no disk state.
  */
 class MacroPad final : public SectionTile
@@ -70,6 +71,8 @@ class MacroPad final : public SectionTile
 public:
     /** Makes the controls of the section "Macros". Allocation can throw an exception. */
     MacroPad();
+    /** Destruction cannot fail. */
+    ~MacroPad() override;
 
     /** Shows a model. Each control gets its value from the model, or the fixture value. */
     void setModel(MacroPadModel model);
@@ -78,30 +81,36 @@ public:
     /** Sets the one callback for all actions. An empty callback drops each action. */
     void setActionCallback(MacroPadCallback callback);
     /** Returns the generated control with a schema ID, or nullptr. */
-    juce::Component* control(const juce::String& schemaId) const { return controls_.find(schemaId); }
+    juce::Component* control(const juce::String& schemaId) const;
     /** Returns the X/Y pad. */
     XyPad& pad() noexcept { return pad_; }
+    /** Returns the descriptions that show, as "label: text" lines in control order. */
+    juce::StringArray shownDescriptions() const;
     /** Returns the tile height for a width and the current model. */
-    int heightForWidth(int width);
+    int heightForWidth(int width) const;
 
-    /** JUCE calls this method on the message thread for painting. It cannot fail. */
-    void paint(juce::Graphics&) override;
     /** JUCE calls this method on the message thread for layout. It cannot fail. */
     void resized() override;
+    /** Draws the group captions. JUCE calls it on the message thread. It cannot fail. */
+    void paint(juce::Graphics&) override;
     /** Sends a SelectEvent for a click on the background. JUCE calls it on the message thread. */
     void mouseDown(const juce::MouseEvent&) override;
 
 private:
-    int layout(juce::Rectangle<int> content, bool apply);
+    class Descriptions;
+
+    int layout(juce::Rectangle<int> content, bool apply) const;
     void send(MacroPadAction action);
 
     const juce::String section_ { "Macros" };
     MacroPadModel model_;
     MacroPadCallback callback_;
     XyPad pad_;
-    GeneratedControls controls_;
-    std::vector<FlowGroup> body_;
-    std::vector<FlowGroup> advanced_;
+    std::unique_ptr<SchemaControlGrid> header_;
+    std::vector<std::unique_ptr<SchemaControlGrid>> grids_;
+    std::unique_ptr<Descriptions> descriptions_;
+    std::unique_ptr<AdvancedArea> advanced_;
+    mutable std::vector<FlowItem> body_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MacroPad)
 };

@@ -3,7 +3,7 @@
 #include "components/CurveGraph.h"
 #include "components/PianoKeyboard.h"
 #include "components/SectionTile.h"
-#include "panels/GeneratedControls.h"
+#include "panels/SourceParts.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
