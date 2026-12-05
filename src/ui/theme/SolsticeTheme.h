@@ -10,8 +10,14 @@ namespace solstice::ui
 juce::Colour colour(std::uint32_t argb);
 
 /**
- * Makes the font for a type role. Call it on the JUCE message thread. It uses
- * Red Hat Display when Windows has that face, and Segoe UI otherwise.
+ * Makes the font for a type role. The font uses the embedded Red Hat Display
+ * face that matches the role weight: 400 Regular, 500 Medium, 600 SemiBold,
+ * or 700 Bold. The first call loads the four faces from binary data in
+ * memory. The process keeps them until it exits.
+ *
+ * Call it on the JUCE message thread, after JUCE GUI initialization. If a face
+ * does not load, the theme uses the Regular face and a debug build asserts. If
+ * the Regular face does not load, JUCE uses its default sans-serif face.
  */
 juce::Font font(const tokens::TypeRole& role);
 

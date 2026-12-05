@@ -3,6 +3,7 @@
 #include "panels/OnboardingControls.h"
 #include "panels/OnboardingView.h"
 #include "shell/AppShell.h"
+#include "theme/SolsticeTheme.h"
 
 #include <array>
 #include <optional>
@@ -217,6 +218,43 @@ TEST_CASE("Onboarding page emits typed actions")
     REQUIRE(emitted.has_value());
     CHECK(emitted->action == OnboardingAction::ChangeFolder);
     CHECK(emitted->folderIndex == 1);
+}
+
+TEST_CASE("Theme fonts use the embedded Red Hat Display face for each type role")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+
+    struct Expected
+    {
+        const char* name;
+        const tokens::TypeRole& role;
+        const char* style;
+    };
+
+    const std::array roles {
+        Expected { "wordmark", tokens::type::wordmark, "Bold" },
+        Expected { "pageName", tokens::type::pageName, "Regular" },
+        Expected { "pageTitle", tokens::type::pageTitle, "SemiBold" },
+        Expected { "pageSubtitle", tokens::type::pageSubtitle, "Regular" },
+        Expected { "sectionTitle", tokens::type::sectionTitle, "SemiBold" },
+        Expected { "itemTitle", tokens::type::itemTitle, "Medium" },
+        Expected { "controlLabel", tokens::type::controlLabel, "Medium" },
+        Expected { "controlValue", tokens::type::controlValue, "Medium" },
+        Expected { "detail", tokens::type::detail, "Regular" },
+        Expected { "caption", tokens::type::caption, "Regular" },
+        Expected { "status", tokens::type::status, "SemiBold" },
+        Expected { "button", tokens::type::button, "Medium" },
+        Expected { "compactButton", tokens::type::compactButton, "Medium" },
+    };
+
+    for (const auto& expected : roles)
+    {
+        CAPTURE(expected.name);
+        const auto face = font(expected.role).getTypefacePtr();
+        REQUIRE(face != nullptr);
+        CHECK(face->getName() == "Red Hat Display");
+        CHECK(face->getStyle() == expected.style);
+    }
 }
 
 TEST_CASE("Onboarding page renders inside the app shell into the build directory")
