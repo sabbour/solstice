@@ -1,6 +1,6 @@
 # Agent instructions
 
-Read `docs/ARCHITECTURE.md`, `docs/specs/SPEC.md`, `docs/specs/PRESET_FORMAT.md`, and `CONTRIBUTING.md` before editing Solstice. Before you work on a phase issue, read its design in `docs/design/`.
+Read `docs/ARCHITECTURE.md`, `docs/specs/README.md` and the feature spec that you change, `docs/specs/PRESET_FORMAT.md`, and `CONTRIBUTING.md` before editing Solstice. Before you work on a phase issue, read its design in `docs/design/`.
 
 - Start new features with the `New feature` steps in `CONTRIBUTING.md`: specs in `docs/specs/`, design in `docs/design/`, then one worktree and branch for each pull request.
 - Put product behavior in `docs/specs/`, phase build plans in `docs/design/`, and long-lived decisions in the document that owns them. Do not create ADR files.
@@ -23,6 +23,6 @@ Read `docs/ARCHITECTURE.md`, `docs/specs/SPEC.md`, `docs/specs/PRESET_FORMAT.md`
 - Never commit ROLI binaries, factory samples, or proprietary extracted assets.
 - Document each public header: ownership and lifetime, the thread that can call each function, and the failure contract. In source files, add comments only for behavior that is not obvious from the code.
 - Write code comments, commit messages, docs, issue text, pull request text, and UI strings in Simple Technical English. Remove all fine print. See `Writing` in `CONTRIBUTING.md`.
-- Write designs and specs for a human reader. Explain what the work delivers, the problem, and the reason for each decision in connected paragraphs. Do not stitch rule-compliant sentences into a list.
+- Write designs and specs for a human reader. Explain what the work delivers, the problem, and the reason for each decision in connected paragraphs. Do not stitch rule-compliant sentences into a list. Start from `docs/specs/TEMPLATE.md` or `docs/design/TEMPLATE.md`.
 
 Validate the smallest relevant build and test target. For design changes, update the matching `.impeccable/mocks` image and design spec.

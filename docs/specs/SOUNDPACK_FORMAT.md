@@ -1,10 +1,10 @@
-# Solstice Soundpack Format
+# Soundpack format
 
-## Scope
+Solstice writes a Soundpack manifest so that ROLI Studio Player 1.4.1 can find the Equator2 presets in a pack. The manifest describes the pack and points to the files. Each preset uses the separate [Equator2 `.equatorpreset` format](PRESET_FORMAT.md).
 
-Solstice writes Soundpack manifests consumed by ROLI Studio Player 1.4.1. The format is separate from the Equator2 `.equatorpreset` format.
+## Pack layout
 
-## Initial observed layout
+An installed pack lives at `%PUBLIC%\Documents\ROLI\Soundpacks\<Pack Name>\`. The layout gives the manifest, cover art, and preset files separate locations:
 
 ```text
 <Pack Name>/
@@ -14,30 +14,22 @@ Solstice writes Soundpack manifests consumed by ROLI Studio Player 1.4.1. The fo
   Equator2/Presets/Standard/*.equatorpreset
 ```
 
-The manifest root is `<SoundPack>` with `name`, `version`, `roliSoundpacksVersion`, `id`, and `publicId`. A `<Preset>` entry has `engine="Equator2"`, `name`, relative `path`, and the preset's 32-character lowercase hexadecimal `uuid`.
+The manifest file takes its base name from the pack name. The `Equator2\Presets\MPE\` and `Equator2\Presets\Standard\` folders keep the two preset types separate.
 
-## Phase 0 evidence work
+The `CoverArt/` folder holds the cover assets. Before staging, Solstice validates the cover image size, format, and crop state. Phase 0 records the file formats, required dimensions, crop structure, and thumbnail behavior for cover art.
 
-- Record the exact `5D EDM` and `Equator2 Fundamentals` manifest bytes.
-- Record encoding, BOM, newline, attribute order, optional fields, escaping, and accepted version strings.
-- Record CoverArt file formats, required dimensions, crop structure, and thumbnail behavior.
-- Test one MPE-only pack, one Standard-only pack, and one mixed pack.
-- Test duplicate display names with unique UUIDs, duplicate UUIDs, invalid IDs, missing cover art, and missing relative files.
-- Prove Studio Player discovers the pack after a fresh process start and exposes the expected preset names and UUIDs.
+## Manifest grammar
 
-## Validation
+The manifest root is `<SoundPack>`. Its attributes are `name`, `version`, `roliSoundpacksVersion`, `id`, and `publicId`. Before staging, Solstice validates the pack name, ID, public ID, and version. The manifest must use UTF-8 and valid escaping.
 
-Before staging, Solstice validates:
+Each `<Preset>` entry has `engine="Equator2"`, `name`, `path`, and `uuid`. The `path` is relative to the pack root and points to a file within it. The `uuid` is a 32-character lowercase hexadecimal value. It matches the UUID in the root metadata of the preset file.
 
-- pack name, ID, public ID, and version;
-- manifest UTF-8 form and escaping;
-- each preset UUID against its root preset metadata;
-- unique UUIDs in the pack and selected batch;
-- unique target directory, pack ID, and manifest path across selected packs;
-- relative paths below the pack root;
-- readable preset files;
-- cover image size, format, and crop state.
+Phase 0 records the exact manifest bytes from `5D EDM` and `Equator2 Fundamentals`. The evidence includes the encoding, byte order mark (BOM), newline form, attribute order, optional fields, escaping, and accepted version strings.
 
-## Multiple packs
+## Host discovery
 
-Each pack stores copied preset payloads and cover assets under a stable workspace ID. Display-name changes do not move another pack's workspace. Duplicate creates a new pack ID and rewrites every copied preset UUID. Delete removes workspace data only.
+The discovery test starts a fresh ROLI Studio Player process with the pack installed. ROLI Studio Player must find the pack and show the expected preset names and UUIDs.
+
+Phase 0 tests three layouts: one MPE-only pack, one Standard-only pack, and one mixed pack. The tests also cover duplicate display names with unique UUIDs, duplicate UUIDs, invalid IDs, missing cover art, and missing relative files.
+
+The [Soundpack installation specification](SOUNDPACKS.md) describes how Solstice builds these packages from workspace files, validates a batch, and protects installed packs during replacement.

@@ -1,0 +1,54 @@
+# Solstice product specifications
+
+Solstice is a GPL-licensed Windows desktop application built with JUCE 8. You can edit Equator2 presets and hear the changes through `ROLI Studio Player.vst3`. Solstice also installs Soundpacks and patches the ROLI Studio Player 1.4.1 binaries.
+
+## Features
+
+[First-launch onboarding](ONBOARDING.md) prepares ROLI Studio Player and the preset and Soundpack folders before you enter the editor. It owns the startup checks and the patch operation for the two binaries.
+
+[Editor interface](EDITOR_UI.md) describes the workspaces and the native controls that you use to shape a preset. It shows where to find each group of controls as you move between views.
+
+[VST3 auditioning](VST3_HOST.md) describes how Solstice loads the patched plugin, plays a preset, and updates the sound as you edit.
+
+[MPE piano](MPE_PIANO.md) describes how you play the five ROLI gestures on the Keytracking piano. It also describes how the piano shows the gestures from your MIDI instrument.
+
+[Preset editing](PRESET_EDITING.md) describes how you create, open, edit, and save Equator2 presets. It owns the editing boundary that keeps the rest of each file intact.
+
+[Soundpack installation](SOUNDPACKS.md) describes how you build and install packs from a persistent library. It owns validation, collision handling, and recovery for each pack.
+
+## File formats and field inventory
+
+[Preset format](PRESET_FORMAT.md) owns the exact Equator2 2.0.11 file format and the [VST3 state contract](PRESET_FORMAT.md#vst3-state-contract).
+
+[Soundpack format](SOUNDPACK_FORMAT.md) owns the manifest grammar and the layout that ROLI Studio Player uses to discover a pack.
+
+[Control matrix](CONTROL_MATRIX.md) lists the observed fields in the 2.0.11 preset schema and groups them by control section.
+
+## Delivery
+
+The phase issues track delivery. Each feature specification contains its acceptance results.
+
+| Phase | Issue | Design | What it delivers |
+| --- | --- | --- | --- |
+| 0: Exact-Format and Host Feasibility | [#2](https://github.com/sabbour/solstice/issues/2) | [Exact preset core](../design/phase-0-preset-core.md) | [Preset format evidence](PRESET_EDITING.md#delivery), [VST3 probe](VST3_HOST.md#phase-0-host-feasibility), and [Soundpack fixtures](SOUNDPACKS.md#delivery) |
+| 1: First-Launch Onboarding | [#3](https://github.com/sabbour/solstice/issues/3) | [Onboarding and native patching](../design/phase-1-onboarding.md) | [Startup checks and patching](ONBOARDING.md#delivery) |
+| 2: Unwired Editor UI | [#4](https://github.com/sabbour/solstice/issues/4) | [Reusable JUCE controls and editor pages](../design/phase-2-editor-ui.md) | [Editor views, fixture controls, and component gallery](EDITOR_UI.md#delivery) |
+| 3: VST3 Host | [#5](https://github.com/sabbour/solstice/issues/5) | [VST3 host and audible preview](../design/phase-3-vst3-host.md) | [Plugin loading, state reload, audio output, and MIDI input](VST3_HOST.md#phase-3-vst3-host) |
+| 4: Preset Control Wiring | [#6](https://github.com/sabbour/solstice/issues/6) | Not written | [Preset control wiring](PRESET_EDITING.md#delivery) and [MPE piano](MPE_PIANO.md#delivery) |
+| 5: Soundpack Creation and Installation | [#7](https://github.com/sabbour/solstice/issues/7) | Not written | [Multi-pack workspace and safe installation](SOUNDPACKS.md#delivery) |
+| CI and acceptance | [#8](https://github.com/sabbour/solstice/issues/8) | Not written | Build and test automation, host acceptance, contributor documentation, application versioning, and release checks |
+
+## Where decisions live
+
+The owner of a decision depends on what the decision controls:
+
+| Decision | Owner |
+| --- | --- |
+| Native C++ patch helper and manual PowerShell fallback | [Patch implementation boundary](../ARCHITECTURE.md#patch-implementation-boundary) |
+| Exact Equator2 2.0.11 format, lossless import, and canonical generation | [Preset format](PRESET_FORMAT.md) |
+| Patched ROLI Studio Player VST3 as the sound engine | [VST3 auditioning](VST3_HOST.md) |
+| Native JUCE controls and SVG for icons and static art | [Reusable UI component structure](../ARCHITECTURE.md#reusable-ui-component-structure) |
+| Persistent multi-Soundpack workspace with install status per pack | [Soundpack installation](SOUNDPACKS.md) |
+| Changesets as the application version source | [Versioning](../VERSIONING.md) |
+
+If a decision changes, update the document that owns it. To keep the decision in one place, link to the document from the feature issue.

@@ -1,0 +1,55 @@
+# VST3 auditioning
+
+You can hear an Equator2 preset while you edit it in Solstice. The patched `ROLI Studio Player.vst3` plays the preset just as it does in ROLI Studio Player.
+
+## Background
+
+[Onboarding](ONBOARDING.md) prepares the patched plugin that can play Equator2 presets. The plugin takes VST3 state, so Solstice converts the `.equatorpreset` document before it sends the preset. The [VST3 state contract](PRESET_FORMAT.md#vst3-state-contract) defines that conversion and explains how the plugin reports the loaded preset.
+
+## Behavior
+
+### Start the host
+
+When you enter the editor, Solstice locates the patched plugin and opens it with JUCE `VST3PluginFormat`. The top bar shows `VST3 Loading` while the plugin loads the `init MPE` preset. Once the preset is ready, Solstice connects the default audio output and the MIDI inputs. The top bar then shows `VST3 Ready`.
+
+If the plugin fails to load, the top bar shows `VST3 Error` and a `Select VST3` button. The button opens a native file dialog for a `.vst3` bundle. Solstice checks the selected plugin against the patched VST3 hash because the unpatched plugin cannot load Equator2 presets.
+
+### Play and hear changes
+
+You can play notes from a MIDI input or the [Keytracking piano strip](MPE_PIANO.md). The host uses live VST3 parameters for Macros 1–3, X, and Y. The plugin has five synth macros and no parameter with the name X or Y, so X uses `Synth Macro 4` and Y uses `Synth Macro 5`. For all other synth controls, Solstice sends the updated `.equatorpreset` state on control release.
+
+The plugin applies a state change after a delay. On startup, it can also replace the requested preset with its own startup preset. Solstice reads the state back to make sure that the requested preset is ready to play.
+
+## Rules
+
+The hosted VST3 is the sole synth engine. The plugin instance stays open across preset changes. Before it applies full preset state, Solstice suspends processing and waits for the current audio block to finish.
+
+## Acceptance
+
+The host must meet these results for a generated preset and for repeated reloads:
+
+1. A preset created from `init MPE.equatorpreset` with changes to Wavetable, Filter, Envelope, Modulation, and FX loads and plays in `ROLI Studio Player.vst3`.
+2. Each of two deterministic presets loads into the same plugin instance. State readback identifies the requested preset after each load. For fixed MIDI at a fixed sample rate and block size, the offline renders produce distinct, expected output.
+3. An unsupported host returns an explicit error.
+
+## Delivery
+
+Phase 0 proves the state contract and Phase 3 uses it for live preview. Phase 4 connects the editor controls to the host.
+
+| Phase | Issue | Design | What it adds |
+| --- | --- | --- | --- |
+| 0: Exact-Format and Host Feasibility | [#2](https://github.com/sabbour/solstice/issues/2) | [Exact preset core](../design/phase-0-preset-core.md) | State probe and real-host proof |
+| 3: VST3 Host | [#5](https://github.com/sabbour/solstice/issues/5) | [VST3 host and audible preview](../design/phase-3-vst3-host.md) | Plugin selection, state reload, live audio and MIDI, and parameter discovery |
+| 4: Preset Control Wiring | [#6](https://github.com/sabbour/solstice/issues/6) | Not written | Live macro changes and state reload on control release |
+
+### Phase 0 host feasibility
+
+The VST3 probe shares the adapter with production code. Before Phase 1, the probe proved the exact preset-to-state conversion, reload in one instance, macro IDs, and state readback. It also proved that fixed MIDI produces deterministic output.
+
+### Phase 3 VST3 host
+
+Phase 3 discovers the VST3 parameter IDs for Macros 1–3, X, Y, and level. Its proof uses the two fixtures and fixed MIDI in [Acceptance](#acceptance). Phase 4 connects the UI callbacks and the Keytracking piano.
+
+## Related documents
+
+[VST3 host architecture](../ARCHITECTURE.md#vst3-host) owns the module boundary. [Preset editing](PRESET_EDITING.md#acceptance) covers the Equator2 and Studio Player EXE acceptance results for saved presets.

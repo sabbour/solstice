@@ -1,6 +1,6 @@
 # Phase 3 design: VST3 host and audible preview
 
-Issue: #5. Product behavior: [`SPEC.md` Phase 3](../specs/SPEC.md#phase-3-vst3-host) and [section 5](../specs/SPEC.md#5-vst3-auditioning). Host contract: [`ARCHITECTURE.md`](../ARCHITECTURE.md#vst3-host) and [`PRESET_FORMAT.md`](../specs/PRESET_FORMAT.md#vst3-state-contract). Visual contract: [mock gallery](../../.impeccable/mocks/README.md#synth).
+Issue: #5. Spec: [`VST3_HOST.md`](../specs/VST3_HOST.md). Host contract: [`ARCHITECTURE.md`](../ARCHITECTURE.md#vst3-host) and [`PRESET_FORMAT.md`](../specs/PRESET_FORMAT.md#vst3-state-contract). Visual contract: [mock gallery](../../.impeccable/mocks/README.md#synth).
 
 ## What this phase delivers
 
@@ -93,7 +93,7 @@ A preset reload can also occur while audio plays. `HostSession::setState` alread
 
 ## Finding the macro and level parameters
 
-Phase 4 will move the macros and the level through live VST3 parameters. This phase finds those parameters. Phase 4 changes their values.
+Phase 4 will move the macros through live VST3 parameters. This phase finds the macro parameters and the `Volume` parameter, as [`VST3_HOST.md`](../specs/VST3_HOST.md) asks. Phase 4 changes their values.
 
 `host::findPerformanceParameters(const ParameterResult&)` looks up each parameter by its exact name and keeps its ID and index:
 
@@ -190,6 +190,6 @@ Tests:
 ## Not in this phase
 
 - Control wiring, live macro changes, and preset reload on control release. Phase 4 (#6) adds them.
-- The on-screen piano and the analyzer. Phase 4 connects the piano as an MPE instrument ([MPE piano](../specs/SPEC.md#mpe-piano)).
+- The on-screen piano and the analyzer. Phase 4 connects the piano as an MPE instrument ([`MPE_PIANO.md`](../specs/MPE_PIANO.md)).
 - An audio or MIDI device selector. The app uses the default output device and all MIDI inputs.
 - Automated load tests in Equator2 and the Studio Player EXE. These stay manual acceptance steps.
