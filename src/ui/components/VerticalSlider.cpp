@@ -55,6 +55,7 @@ void VerticalSlider::paint(juce::Graphics& graphics)
 
 void VerticalSlider::resized()
 {
+    // The slider is a narrow column, so the focus ring wraps the track and not the labels.
     slider_.setBounds(getLocalBounds()
                           .withTrimmedTop(tokens::type::controlLabel.lineHeight + tokens::space::xs)
                           .withHeight(trackLength(model()))

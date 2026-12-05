@@ -15,6 +15,7 @@ Knob::Knob()
     slider_.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     // A 270 degree sweep leaves the gap at the bottom, the same as a hardware dial.
     slider_.setRotaryParameters(juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
+    // AppShell draws a round focus ring around the dial.
     slider_.getProperties().set(property::focusRound, true);
     addAndMakeVisible(slider_);
     setModel({});
@@ -64,6 +65,7 @@ void Knob::paint(juce::Graphics& graphics)
 void Knob::resized()
 {
     const auto size = diameter();
+    // The slider is only the dial square, so the focus ring circles the dial and not the text.
     slider_.setBounds(getLocalBounds().removeFromTop(size).withSizeKeepingCentre(size, size));
 }
 

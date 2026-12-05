@@ -44,6 +44,8 @@ double ValueControl::clamp(double value) const noexcept
     return juce::jlimit(model_.minimum, juce::jmax(model_.minimum, model_.maximum), value);
 }
 
+// A gesture is open from beginGesture until Cancel, Reset, or Commit closes it.
+// A closed gesture sends no more events until endGesture.
 void ValueControl::beginGesture(double startValue)
 {
     if (!acceptsInput())
@@ -56,6 +58,7 @@ void ValueControl::beginGesture(double startValue)
 
 void ValueControl::preview(double value)
 {
+    // The owner can send a busy or disabled model during a drag. From then on, the drag sends nothing.
     if (gesture_ && !closed_ && acceptsInput())
         send(ControlGesture::Preview, clamp(value));
 }
@@ -66,6 +69,8 @@ void ValueControl::endGesture(double value)
     gesture_ = false;
     closed_ = false;
 
+    // A release without a value change sends no Commit.
+    // A model that refuses input also refuses a late Commit from a drag or an edit.
     if (open && acceptsInput() && clamp(value) != start_)
         send(ControlGesture::Commit, clamp(value));
 }
@@ -76,6 +81,7 @@ bool ValueControl::cancelGesture()
         return false;
 
     closed_ = true;
+    // Cancel returns to the drag-start value. The owner then discards all previews with one event.
     closedValue_ = start_;
     send(ControlGesture::Cancel, start_);
     return true;
@@ -86,6 +92,7 @@ void ValueControl::commit(double value)
     if (!acceptsInput())
         return;
 
+    // A Commit or Reset during a drag closes it, so the release does not send a second Commit.
     closed_ = gesture_;
     closedValue_ = clamp(value);
     send(ControlGesture::Commit, closedValue_);
@@ -114,12 +121,16 @@ bool ValueControl::handleKey(const juce::KeyPress& key, double stepSize, double 
     const auto code = key.getKeyCode();
     const auto modifiers = key.getModifiers();
 
+    // Escape is a value key only during a drag. Otherwise the parent gets it, for example to close a panel.
     if (code == juce::KeyPress::escapeKey)
         return cancelGesture();
 
+    // Key chords with Ctrl or Alt belong to the app.
     if (modifiers.isCtrlDown() || modifiers.isAltDown() || modifiers.isCommandDown())
         return false;
 
+    // Delete is the keyboard reset. Discrete controls and the number editor use only Delete,
+    // because a click on them selects an option or opens the editor.
     if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
     {
         if (!gesture_)
@@ -127,9 +138,12 @@ bool ValueControl::handleKey(const juce::KeyPress& key, double stepSize, double 
         return true;
     }
 
+    // The control uses an arrow key also when it refuses input.
+    // Then juce::Slider and juce::ComboBox get no arrow keys.
     if (!isArrow(code))
         return false;
 
+    // During a drag the mouse sets the value. An arrow key then does nothing.
     if (!gesture_)
     {
         const auto size = modifiers.isShiftDown() ? fineStepSize : stepSize;
@@ -142,6 +156,7 @@ bool ValueControl::handleKey(const juce::KeyPress& key, double stepSize, double 
 
 juce::String ValueControl::valueText(double shownValue, int maximumDecimals) const
 {
+    // During a drag the model text shows the old value, so the live value is formatted.
     if (!gesture_ && model_.valueText.isNotEmpty())
         return model_.valueText;
 
@@ -158,6 +173,7 @@ juce::String formatValue(double value, int maximumDecimals)
 {
     auto text = juce::String(value, juce::jmax(0, maximumDecimals));
 
+    // juce::String pads to the count of decimals. Trailing zeros go, so 0.5 shows as 0.5 and not as 0.500.
     if (text.containsChar('.'))
         text = text.trimCharactersAtEnd("0").trimCharactersAtEnd(".");
 
@@ -168,9 +184,12 @@ double coarseStep(const ControlModel& model)
 {
     const auto range = model.maximum - model.minimum;
 
+    // This test also catches a NaN range.
     if (!(range > 0.0))
         return 1.0;
 
+    // The step is the power of ten at or below 1/100 of the range.
+    // A range of 0 to 1 steps by 0.01. A range of 20 to 300 steps by 1.
     return std::pow(10.0, std::floor(std::log10(range / 100.0)));
 }
 
@@ -226,6 +245,8 @@ void applyModel(juce::Component& primitive,
     primitive.setEnabled(model.enabled);
     focusTarget.setTitle(model.label);
     focusTarget.setDescription(model.invalid ? model.errorText : juce::String());
+    // A read-only or busy control stays enabled, so it can keep focus and give its value to a screen reader.
+    // It ignores the mouse instead.
     focusTarget.setInterceptsMouseClicks(control.acceptsInput(), control.acceptsInput());
     setControlFlags(focusTarget, model.readOnly, model.invalid, model.busy, model.compact);
     setTooltipTree(primitive, tooltipText(model, valueText));
@@ -235,6 +256,7 @@ void applyModel(juce::Component& primitive,
 ControlState primitiveState(const juce::Component& primitive, const juce::Component& focusTarget)
 {
     auto state = controlState(focusTarget);
+    // The pointer can be over the label, outside the inner control. That is also hover.
     state.hover = state.hover || (state.enabled && primitive.isMouseOver(true));
     return state;
 }
@@ -273,6 +295,7 @@ void drawControlError(juce::Graphics& graphics,
                       juce::Rectangle<int> area,
                       juce::Justification justification)
 {
+    // A compact control has no error line. Its error outline and its tooltip show the error.
     if (model.invalid && !model.compact && model.enabled)
         drawText(graphics, model.errorText, area, tokens::type::detail, colour(tokens::colour::error), justification);
 }
@@ -287,8 +310,11 @@ SliderBinding::SliderBinding(juce::Slider& slider, ValueControl& control, juce::
 {
     slider_.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     slider_.setWantsKeyboardFocus(true);
+    // juce::Slider would set the default as a drag. The primitive sends Reset instead.
     slider_.setDoubleClickReturnValue(false, 0.0);
+    // The primitive gets the slider mouse events for the double-click reset and for wheel events.
     slider_.addMouseListener(&primitive_, false);
+    // Key listeners run before juce::Slider::keyPressed, so each value step goes through ValueControl.
     slider_.addKeyListener(this);
     slider_.textFromValueFunction = [this](double value)
     {
@@ -323,9 +349,12 @@ SliderBinding::~SliderBinding()
 void SliderBinding::sync()
 {
     const auto& model = control_.model();
+    // juce::Slider needs a range with a positive size.
     const auto maximum = model.maximum > model.minimum ? model.maximum : model.minimum + 1.0;
     slider_.setRange(model.minimum, maximum, 0.0);
 
+    // During a drag the slider keeps the dragged value.
+    // If the owner follows the previews, the thumb must not jump back.
     if (!control_.gestureActive())
         slider_.setValue(model.value, juce::dontSendNotification);
 
@@ -344,6 +373,7 @@ bool SliderBinding::handleKey(const juce::KeyPress& key)
     if (!control_.handleKey(key, step, step / 10.0))
         return false;
 
+    // After Escape the drag continues until release. The thumb stays at the value that closed the gesture.
     if (control_.gestureActive() && control_.gestureClosed())
         slider_.setValue(control_.closedValue(), juce::dontSendNotification);
     else
@@ -374,6 +404,7 @@ void SliderBinding::valueChanged()
         return;
     }
 
+    // juce::Slider continues the drag after Cancel. Each move puts the thumb back to the closing value.
     if (control_.gestureClosed())
         slider_.setValue(control_.closedValue(), juce::dontSendNotification);
     else

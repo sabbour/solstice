@@ -7,6 +7,7 @@ namespace
 {
 using namespace solstice;
 
+// 1024 px is the editor width in the mocks. 600 px makes the narrow layout with four columns.
 constexpr int normalWidth { 1024 };
 constexpr int narrowWidth { 600 };
 // A channel can differ by this much before the pixel counts as different.
@@ -14,6 +15,7 @@ constexpr int channelTolerance { 8 };
 // Font hinting can move a few edge pixels. More than this is a real change.
 constexpr int allowedDifferentPixels { 64 };
 
+// SOLSTICE_UPDATE_SNAPSHOTS=1 writes new golden images. Examine them and commit them with the UI change.
 bool updateSnapshots()
 {
     return juce::SystemStats::getEnvironmentVariable("SOLSTICE_UPDATE_SNAPSHOTS", {}) == "1";
@@ -24,6 +26,7 @@ juce::File snapshotDirectory()
     return juce::File(juce::CharPointer_UTF8(SOLSTICE_SNAPSHOT_DIR));
 }
 
+// Failure images go into the build directory, never into the source tree.
 juce::File outputDirectory()
 {
     return juce::File::getSpecialLocation(juce::File::currentExecutableFile)
@@ -33,6 +36,7 @@ juce::File outputDirectory()
 
 juce::Image render(juce::Component& component, float scale)
 {
+    // SoftwareImageType does not use Direct2D. The pixels then do not depend on the GPU or the driver.
     juce::Image image(juce::Image::ARGB,
                       juce::roundToInt(static_cast<float>(component.getWidth()) * scale),
                       juce::roundToInt(static_cast<float>(component.getHeight()) * scale),
@@ -101,9 +105,11 @@ TEST_CASE("Gallery sections match the committed snapshots at normal and narrow w
             shell.setSize(width, ui::tokens::size::topBarHeight + section->heightForWidth(width));
 
             const auto actual = render(shell, 1.0f);
+            // The 1.5x preview has the scale of the mocks. It is for visual review. The test does not compare it.
             REQUIRE(writePng(render(shell, 1.5f), outputDirectory().getChildFile(name + "@1.5x.png")));
             const auto golden = snapshotDirectory().getChildFile(name + ".png");
 
+            // In update mode the test writes the golden image and does not compare.
             if (update)
             {
                 REQUIRE(writePng(actual, golden));
@@ -116,9 +122,11 @@ TEST_CASE("Gallery sections match the committed snapshots at normal and narrow w
 
             const auto actualFile = outputDirectory().getChildFile(name + "-actual.png");
             const auto differenceFile = outputDirectory().getChildFile(name + "-difference.png");
+            // Old failure images must not stay next to a pass.
             actualFile.deleteFile();
             differenceFile.deleteFile();
 
+            // A size change is a layout change. A count of different pixels has no meaning then.
             if (expected.getBounds() != actual.getBounds())
             {
                 REQUIRE(writePng(actual, actualFile));
