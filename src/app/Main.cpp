@@ -1,4 +1,5 @@
 #include "EditorViewState.h"
+#include "HostService.h"
 #include "OnboardingState.h"
 #include "SetupService.h"
 
@@ -41,6 +42,7 @@ public:
           service_(executableSibling("solstice-setup-helper.exe"))
     {
         configureSettings();
+        tooltipWindow_ = std::make_unique<juce::TooltipWindow>(this, 700);
         setUsingNativeTitleBar(true);
         setContentNonOwned(&shell_, true);
         onboarding_.setActionCallback([this](const ui::OnboardingActionEvent& event)
@@ -138,6 +140,10 @@ private:
     // The app owns navigation. The shell only reports the tab that the user selects.
     void connectEditor()
     {
+        hostService_.setStatusCallback(
+            [this](const ui::HostStatusModel& status)
+            { shell_.setHostStatus(status); });
+        shell_.setSelectPluginCallback([this] { hostService_.selectPlugin(); });
         shell_.setTabCallback([this](ui::EditorTab tab) { showEditorPage(tab); });
         shell_.setGlobalCallback([this] { shell_.showModal(&globalPanel_, &shell_.globalButton()); });
         globalPanel_.setCloseCallback([this] { shell_.closeModal(); });
@@ -194,6 +200,7 @@ private:
         shell_.setSelectedTab(tab);
         shell_.setNavigationVisible(true);
         shell_.setPage(editorPage(tab), ui::editorTabName(tab));
+        hostService_.start(paths_.targets[1]);
     }
 
     void completeInspection(const setup::SetupReport& report,
@@ -346,6 +353,8 @@ private:
     setup::SetupPaths paths_;
     std::unique_ptr<juce::FileChooser> folderChooser_;
     juce::ThreadPool threadPool_ { 1 };
+    std::unique_ptr<juce::TooltipWindow> tooltipWindow_;
+    app::HostService hostService_ { settings_ };
 };
 } // namespace
 
