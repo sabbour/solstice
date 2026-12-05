@@ -33,8 +33,11 @@ add_library(solstice_ui STATIC
     shell/AppShell.cpp
     components/ActionButton.cpp
     components/ComboBox.cpp
+    components/CurveGraph.cpp
+    components/EnvelopeGraph.cpp
     components/HorizontalSlider.cpp
     components/Knob.cpp
+    components/LfoGraph.cpp
     components/MessageBanner.cpp
     components/NumberEditor.cpp
     components/PageLayout.cpp

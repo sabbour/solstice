@@ -124,4 +124,6 @@ private:
 
 /** Makes the value control section. */
 std::unique_ptr<GallerySection> makeValueSection();
+/** Makes the curve graph section. */
+std::unique_ptr<GallerySection> makeGraphSection();
 } // namespace solstice::gallery

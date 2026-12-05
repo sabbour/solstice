@@ -89,6 +89,8 @@ Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/
 - Checkbox: 16 px
 - Vertical slider: 96 px track, 64 px compact track
 - Tooltip: 240 px maximum width
+- Graph: 112 px display well, 2 px trace
+- Graph node: 8 px diameter, 12 px slider thumb diameter when selected, 12 px hit radius
 
 ## Value control states
 
