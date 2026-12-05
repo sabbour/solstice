@@ -105,6 +105,18 @@ inline constexpr int denseRowHeight { 32 };
 inline constexpr int topBarHeight { 40 };
 inline constexpr int statusBarHeight { 28 };
 inline constexpr int pageMaxWidth { 832 };
+
+inline constexpr int knobDiameter { 44 };
+inline constexpr int compactKnobDiameter { 32 };
+inline constexpr float trackWidth { 4.0f };
+inline constexpr float thumbDiameter { 12.0f };
+inline constexpr float indicatorWidth { 2.0f };
+inline constexpr int switchWidth { 36 };
+inline constexpr int switchHeight { 20 };
+inline constexpr int checkboxSize { 16 };
+inline constexpr int verticalSliderLength { 96 };
+inline constexpr int compactVerticalSliderLength { 64 };
+inline constexpr int tooltipMaxWidth { 240 };
 } // namespace size
 } // namespace solstice::ui::tokens
 

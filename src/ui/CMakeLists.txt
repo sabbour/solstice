@@ -32,12 +32,22 @@ add_library(solstice_ui STATIC
     theme/SolsticeTheme.cpp
     shell/AppShell.cpp
     components/ActionButton.cpp
+    components/ComboBox.cpp
+    components/HorizontalSlider.cpp
+    components/Knob.cpp
     components/MessageBanner.cpp
+    components/NumberEditor.cpp
     components/PageLayout.cpp
     components/ProgressBar.cpp
     components/SectionTile.cpp
+    components/SegmentedSelector.cpp
     components/StatusBadge.cpp
+    components/Stepper.cpp
     components/TextLine.cpp
+    components/Toggle.cpp
+    components/Tooltip.cpp
+    components/ValueControl.cpp
+    components/VerticalSlider.cpp
     panels/OnboardingControls.cpp
     panels/OnboardingView.cpp
     "${ui_control_catalog_source}"

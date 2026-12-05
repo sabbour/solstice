@@ -81,6 +81,30 @@ Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/
 - Status bar: 28 px
 - Page content: 832 px maximum width, 44 px top padding, 24 px minimum side margin
 - Focus ring: 2 px with a 2 px offset
+- Knob: 44 px diameter, 32 px compact diameter
+- Slider track and knob arc: 4 px
+- Slider thumb: 12 px diameter
+- Knob pointer: 2 px
+- Switch: 36 px by 20 px
+- Checkbox: 16 px
+- Vertical slider: 96 px track, 64 px compact track
+- Tooltip: 240 px maximum width
+
+## Value control states
+
+Each value primitive draws its states from the same rules:
+
+| State | Knob body | Field | Value fill | Text |
+| --- | --- | --- | --- | --- |
+| Normal | Raised control | Control well | Secondary ink | Primary ink |
+| Hover and active | Active track | Raised control | Primary ink | Primary ink |
+| Disabled | Control well | Window | Active track | Disabled text |
+| Read-only | Control well | Control well | Caption | Secondary ink |
+| Invalid | Error outline | Error outline | Error | Error text under the control |
+| Busy | Control well | Control well | Caption | Information dot before the label |
+| Compact | Compact knob | Compact height | Same as normal | No error line |
+
+A bipolar value fills from zero. Other values fill from the minimum. `AppShell` draws the focus ring. A knob and a switch get a round ring.
 
 ## Native control rule
 
