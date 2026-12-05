@@ -1,0 +1,313 @@
+#include <doctest/doctest.h>
+
+#include "PerformanceParameters.h"
+#include "Preset.h"
+#include "PresetReload.h"
+#include "PresetStateAdapter.h"
+
+#include <juce_core/juce_core.h>
+#include <juce_data_structures/juce_data_structures.h>
+
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <string>
+
+namespace
+{
+using solstice::host::PluginStateBlob;
+using solstice::host::PresetReload;
+using solstice::host::PresetReloadAction;
+
+std::string readFile (const std::filesystem::path& path)
+{
+    std::ifstream stream (path, std::ios::binary);
+    return {std::istreambuf_iterator<char> (stream),
+            std::istreambuf_iterator<char>()};
+}
+
+PluginStateBlob playerState()
+{
+    juce::ValueTree player ("RoliStudioPlayer");
+    juce::ValueTree graph ("PluginGraph");
+    graph.appendChild (
+        juce::ValueTree ("MidiInspector")
+            .setProperty ("graphNodeId", 1, nullptr),
+        nullptr);
+    graph.appendChild (
+        juce::ValueTree ("Equator")
+            .setProperty ("graphNodeId", 5, nullptr)
+            .setProperty ("presetUid", "old", nullptr),
+        nullptr);
+    player.appendChild (graph, nullptr);
+
+    juce::MemoryOutputStream chunk;
+    player.writeToStream (chunk);
+    chunk.writeString ("tail");
+
+    juce::MemoryOutputStream component;
+    component.write ("VstW", 4);
+    component.writeIntBigEndian (8);
+    component.writeIntBigEndian (1);
+    component.writeIntBigEndian (0);
+    component.write ("CcnK", 4);
+    component.writeIntBigEndian (
+        static_cast<int> (0xB0 - 0x18 + chunk.getDataSize()));
+    component.write ("FBCh", 4);
+    component.writeIntBigEndian (2);
+    component.write ("RSMe", 4);
+    component.writeIntBigEndian (1);
+    component.writeIntBigEndian (0);
+    component.writeRepeatedByte (0, 128);
+    component.writeIntBigEndian (
+        static_cast<int> (chunk.getDataSize()));
+    component.write (chunk.getData(), chunk.getDataSize());
+
+    const auto xml =
+        ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\n"
+         "<VST3PluginState><IComponent>"
+         + component.getMemoryBlock().toBase64Encoding()
+         + "</IComponent></VST3PluginState>")
+            .toStdString();
+    juce::MemoryOutputStream blob;
+    blob.writeInt (0x21324356);
+    blob.writeInt (static_cast<int> (xml.size()));
+    blob.write (xml.data(), xml.size());
+    blob.writeByte (0);
+
+    const auto* data = static_cast<const std::byte*> (blob.getData());
+    return {{data, data + blob.getDataSize()}, {}};
+}
+
+std::shared_ptr<const solstice::preset::PresetDocument> preset (
+    const std::string& uuid)
+{
+    const auto bytes = readFile (
+        std::filesystem::path (SOLSTICE_SOURCE_DIR)
+        / "test-data"
+        / "equator2-2.0.11"
+        / "init-mpe.equatorpreset");
+    const auto parsed = solstice::preset::parse (bytes);
+    REQUIRE(parsed.valid());
+    const auto plan =
+        solstice::preset::planRootUuid (*parsed.document, uuid);
+    REQUIRE(plan.valid());
+    const auto edited =
+        solstice::preset::apply (*parsed.document, plan.plan);
+    REQUIRE(edited.valid());
+    return edited.document;
+}
+
+PluginStateBlob stateWith (
+    const solstice::preset::PresetDocument& document,
+    const PluginStateBlob& current)
+{
+    const auto state =
+        solstice::host::PresetStateAdapter::build (document, current);
+    REQUIRE(state.ok());
+    return state;
+}
+
+void advanceUnsettled (PresetReload& reload,
+                       const PluginStateBlob& readback)
+{
+    for (int poll = 0;
+         poll < solstice::host::presetReloadMaximumPolls - 1;
+         ++poll)
+        CHECK(reload.onReadback (readback).kind
+              == PresetReloadAction::Kind::Poll);
+}
+} // namespace
+
+TEST_CASE("preset reload completes on the first matching readback")
+{
+    const auto document = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    const auto current = playerState();
+    PresetReload reload;
+    const auto set = reload.start (
+        7, *document, current, 0);
+    REQUIRE(set.kind == PresetReloadAction::Kind::SetState);
+    CHECK(set.revision == 7);
+
+    const auto done = reload.onReadback (set.state);
+    CHECK(done.kind == PresetReloadAction::Kind::Done);
+    CHECK(done.revision == 7);
+    CHECK(done.state.bytes == set.state.bytes);
+}
+
+TEST_CASE("preset reload waits after an empty readback uuid")
+{
+    const auto document = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    PresetReload reload;
+    const auto set = reload.start (
+        4, *document, playerState(), 0);
+    REQUIRE(set.kind == PresetReloadAction::Kind::SetState);
+
+    CHECK(reload.onReadback (playerState()).kind
+          == PresetReloadAction::Kind::Poll);
+    CHECK(reload.onReadback (set.state).kind
+          == PresetReloadAction::Kind::Done);
+}
+
+TEST_CASE("preset reload resets the settle sequence after a restore")
+{
+    const auto document = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    const auto restore = preset (
+        "848d262d8ecb4782b64c0cf785589367");
+    const auto current = playerState();
+    PresetReload reload;
+    const auto set = reload.start (
+        3, *document, current, 24);
+    REQUIRE(set.kind == PresetReloadAction::Kind::SetState);
+
+    for (int poll = 0; poll < 24; ++poll)
+        CHECK(reload.onReadback (set.state).kind
+              == PresetReloadAction::Kind::Poll);
+    CHECK(reload.onReadback (stateWith (*restore, set.state)).kind
+          == PresetReloadAction::Kind::Poll);
+    for (int poll = 0; poll < 24; ++poll)
+        CHECK(reload.onReadback (set.state).kind
+              == PresetReloadAction::Kind::Poll);
+    CHECK(reload.onReadback (set.state).kind
+          == PresetReloadAction::Kind::Done);
+}
+
+TEST_CASE("preset reload sets state again after an unsettled attempt")
+{
+    const auto document = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    const auto current = playerState();
+    const auto restore = stateWith (
+        *preset ("848d262d8ecb4782b64c0cf785589367"),
+        current);
+    PresetReload reload;
+    REQUIRE(reload.start (9, *document, current, 0).kind
+            == PresetReloadAction::Kind::SetState);
+
+    advanceUnsettled (reload, restore);
+    const auto retry = reload.onReadback (restore);
+    CHECK(retry.kind == PresetReloadAction::Kind::SetState);
+    CHECK(retry.revision == 9);
+    CHECK(solstice::host::PresetStateAdapter::readLoadedPreset (
+              retry.state)
+              .uuid
+          == document->uuid().value);
+}
+
+TEST_CASE("preset reload fails after three attempts")
+{
+    const auto document = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    const auto current = playerState();
+    const auto restore = stateWith (
+        *preset ("848d262d8ecb4782b64c0cf785589367"),
+        current);
+    PresetReload reload;
+    REQUIRE(reload.start (2, *document, current, 0).kind
+            == PresetReloadAction::Kind::SetState);
+
+    for (int attempt = 1;
+         attempt < solstice::host::presetReloadMaximumAttempts;
+         ++attempt)
+    {
+        advanceUnsettled (reload, restore);
+        CHECK(reload.onReadback (restore).kind
+              == PresetReloadAction::Kind::SetState);
+    }
+    advanceUnsettled (reload, restore);
+    const auto failed = reload.onReadback (restore);
+    CHECK(failed.kind == PresetReloadAction::Kind::Failed);
+    CHECK(failed.error
+          == "The plugin did not keep the preset state.");
+}
+
+TEST_CASE("preset reload reports an unreadable readback")
+{
+    const auto document = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    PresetReload reload;
+    REQUIRE(reload.start (1, *document, playerState(), 0).kind
+            == PresetReloadAction::Kind::SetState);
+
+    const PluginStateBlob bad {{std::byte {0}}, {}};
+    const auto failed = reload.onReadback (bad);
+    CHECK(failed.kind == PresetReloadAction::Kind::Failed);
+    CHECK(failed.error == "Current plugin state is too short.");
+}
+
+TEST_CASE("preset reload reports a build failure at start")
+{
+    const auto document = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    PresetReload reload;
+    const auto failed = reload.start (6, *document, {}, 0);
+    CHECK(failed.kind == PresetReloadAction::Kind::Failed);
+    CHECK(failed.revision == 6);
+    CHECK(failed.error == "Current plugin state is too short.");
+}
+
+TEST_CASE("preset state read reports no preset and bad bytes")
+{
+    const auto noPreset =
+        solstice::host::PresetStateAdapter::readLoadedPreset (
+            playerState());
+    CHECK(noPreset.uuid.empty());
+    CHECK(noPreset.error.empty());
+
+    const auto emptyPreset =
+        solstice::host::PresetStateAdapter::build (
+            "<EQUATOR_PRESET uuid=\"\"></EQUATOR_PRESET>",
+            playerState());
+    REQUIRE(emptyPreset.ok());
+    const auto readEmpty =
+        solstice::host::PresetStateAdapter::readLoadedPreset (
+            emptyPreset);
+    CHECK(readEmpty.uuid.empty());
+    CHECK(readEmpty.error.empty());
+
+    const PluginStateBlob bad {{std::byte {0}}, {}};
+    const auto readBad =
+        solstice::host::PresetStateAdapter::readLoadedPreset (bad);
+    CHECK(readBad.uuid.empty());
+    CHECK_FALSE(readBad.error.empty());
+}
+
+TEST_CASE("performance parameter discovery finds six slots")
+{
+    solstice::host::ParameterResult parameters;
+    parameters.parameters = {
+        {4, 44, "Volume", 0.2F},
+        {3, 33, "Synth Macro 4", 0.3F},
+        {0, 10, "Synth Macro 1", 0.1F},
+        {5, 55, "Synth Macro 5", 0.5F},
+        {1, 11, "Synth Macro 2", 0.2F},
+        {2, 12, "Synth Macro 3", 0.4F}};
+
+    const auto result =
+        solstice::host::findPerformanceParameters (parameters);
+    REQUIRE(result.ok());
+    CHECK(result.macro1.index == 0);
+    CHECK(result.macro1.id == 10);
+    CHECK(result.macro2.id == 11);
+    CHECK(result.macro3.id == 12);
+    CHECK(result.x.index == 3);
+    CHECK(result.x.id == 33);
+    CHECK(result.y.id == 55);
+    CHECK(result.level.index == 4);
+    CHECK(result.level.id == 44);
+}
+
+TEST_CASE("performance parameter discovery reports the missing name")
+{
+    solstice::host::ParameterResult parameters;
+    const auto result =
+        solstice::host::findPerformanceParameters (parameters);
+    CHECK_FALSE(result.ok());
+    CHECK(result.error
+          == "VST3 parameter is missing: Synth Macro 1.");
+}

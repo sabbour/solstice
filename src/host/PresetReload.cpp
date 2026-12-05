@@ -1,0 +1,143 @@
+#include "PresetReload.h"
+
+#include "Preset.h"
+
+#include <algorithm>
+#include <utility>
+
+#include <windows.h>
+
+namespace solstice::host
+{
+namespace
+{
+PresetReloadAction failedAction (const std::uint64_t revision,
+                                 std::string error)
+{
+    return {PresetReloadAction::Kind::Failed,
+            revision,
+            {},
+            std::move (error)};
+}
+
+} // namespace
+
+void pumpMessages (const int milliseconds)
+{
+    const auto end =
+        GetTickCount64() + static_cast<ULONGLONG> (std::max (0, milliseconds));
+    while (GetTickCount64() < end)
+    {
+        MSG message {};
+        while (PeekMessageW (&message, nullptr, 0, 0, PM_REMOVE) != 0)
+        {
+            TranslateMessage (&message);
+            DispatchMessageW (&message);
+        }
+        Sleep (5);
+    }
+}
+
+PresetReloadAction PresetReload::start (
+    const std::uint64_t revision,
+    const solstice::preset::PresetDocument& preset,
+    const PluginStateBlob& currentState,
+    const int settlePolls)
+{
+    revision_ = revision;
+    presetBytes_ = *preset.bytes();
+    expectedUuid_ = preset.uuid().value;
+    settlePolls_ = std::max (0, settlePolls);
+    sequentialMatches_ = 0;
+    attempt_ = 1;
+    polls_ = 0;
+    return buildState (currentState);
+}
+
+PresetReloadAction PresetReload::buildState (
+    const PluginStateBlob& currentState)
+{
+    const auto state =
+        PresetStateAdapter::build (presetBytes_, currentState);
+    if (! state.ok())
+        return failedAction (revision_, state.error);
+    return {PresetReloadAction::Kind::SetState,
+            revision_,
+            state,
+            {}};
+}
+
+PresetReloadAction PresetReload::onReadback (
+    const PluginStateBlob& readback)
+{
+    const auto loaded = PresetStateAdapter::readLoadedPreset (readback);
+    if (! loaded.error.empty())
+        return failedAction (revision_, loaded.error);
+
+    ++polls_;
+    if (loaded.uuid == expectedUuid_)
+    {
+        ++sequentialMatches_;
+        if (sequentialMatches_ >= settlePolls_ + 1)
+            return {PresetReloadAction::Kind::Done,
+                    revision_,
+                    readback,
+                    {}};
+    }
+    else
+    {
+        sequentialMatches_ = 0;
+    }
+
+    if (polls_ < presetReloadMaximumPolls)
+        return {PresetReloadAction::Kind::Poll,
+                revision_,
+                {},
+                {}};
+
+    if (attempt_ >= presetReloadMaximumAttempts)
+        return failedAction (
+            revision_, "The plugin did not keep the preset state.");
+
+    ++attempt_;
+    polls_ = 0;
+    sequentialMatches_ = 0;
+    return buildState (readback);
+}
+
+ReloadResult reloadBlocking (
+    HostSession& session,
+    const solstice::preset::PresetDocument& preset,
+    const int settlePolls)
+{
+    const auto currentState = session.getState();
+    if (! currentState.ok())
+        return {{}, currentState.error};
+
+    PresetReload reload;
+    auto action = reload.start (1, preset, currentState, settlePolls);
+    while (true)
+    {
+        switch (action.kind)
+        {
+        case PresetReloadAction::Kind::SetState:
+            if (const auto result = session.setState (action.state);
+                ! result.ok())
+                return {{}, result.error};
+            break;
+        case PresetReloadAction::Kind::Poll:
+            break;
+        case PresetReloadAction::Kind::Done:
+            return {action.state, {}};
+        case PresetReloadAction::Kind::Failed:
+            return {{}, action.error};
+        }
+
+        pumpMessages (presetReloadPollIntervalMilliseconds);
+        const auto readback = session.getState();
+        if (! readback.ok())
+            return {{}, readback.error};
+        action = reload.onReadback (readback);
+    }
+}
+} // namespace solstice::host

@@ -1,5 +1,6 @@
 #include "HostSession.h"
-#include "PresetStateAdapter.h"
+#include "Preset.h"
+#include "PresetReload.h"
 
 #include <juce_events/juce_events.h>
 
@@ -14,8 +15,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-#include <windows.h>
 
 namespace
 {
@@ -110,72 +109,26 @@ std::string readFile (const std::filesystem::path& path)
             std::istreambuf_iterator<char>()};
 }
 
-void pumpMessages (const int milliseconds)
-{
-    // The plugin builds its graph and applies state on the Windows message thread.
-    const auto end =
-        GetTickCount64() + static_cast<ULONGLONG> (milliseconds);
-    while (GetTickCount64() < end)
-    {
-        MSG message {};
-        while (PeekMessageW (&message, nullptr, 0, 0, PM_REMOVE) != 0)
-        {
-            TranslateMessage (&message);
-            DispatchMessageW (&message);
-        }
-        Sleep (5);
-    }
-}
-
-// The plugin applies state on the message thread. A startup restore can
-// replace state that arrives early. Apply the state again if the readback differs.
 bool loadPreset (solstice::host::HostSession& session,
-                 const std::string& preset)
+                 const std::string& preset,
+                 const int settlePolls)
 {
-    using solstice::host::PresetStateAdapter;
-    constexpr int attempts = 3;
-    constexpr int pollMilliseconds = 500;
-    constexpr int timeoutMilliseconds = 20000;
-    for (int attempt = 1; attempt <= attempts; ++attempt)
+    const auto parsed = solstice::preset::parse (preset);
+    if (! parsed.valid())
     {
-        const auto current = session.getState();
-        if (! current.ok())
-        {
-            std::cerr << current.error << '\n';
-            return false;
-        }
-        const auto state =
-            PresetStateAdapter::build (preset, current);
-        if (! state.ok())
-        {
-            std::cerr << state.error << '\n';
-            return false;
-        }
-        if (const auto result = session.setState (state); ! result.ok())
-        {
-            std::cerr << result.error << '\n';
-            return false;
-        }
-
-        // Readback waits for asynchronous plugin state, which a startup restore can replace.
-        const auto expected = PresetStateAdapter::loadedPresetUuid (state);
-        for (int waited = 0;
-             waited < timeoutMilliseconds;
-             waited += pollMilliseconds)
-        {
-            pumpMessages (pollMilliseconds);
-            if (PresetStateAdapter::loadedPresetUuid (session.getState())
-                == expected)
-            {
-                std::cout << "confirmed\t" << expected << "\tattempt "
-                          << attempt << '\t'
-                          << waited + pollMilliseconds << " ms\n";
-                return true;
-            }
-        }
+        std::cerr << "Could not parse the preset.\n";
+        return false;
     }
-    std::cerr << "The plugin did not keep the preset state.\n";
-    return false;
+
+    const auto result = solstice::host::reloadBlocking (
+        session, *parsed.document, settlePolls);
+    if (! result.ok())
+    {
+        std::cerr << result.error << '\n';
+        return false;
+    }
+    std::cout << "confirmed\t" << parsed.document->uuid().value << '\n';
+    return true;
 }
 
 double rms (const solstice::host::RenderResult& render)
@@ -280,6 +233,7 @@ int run (const Options& options)
                       << parameter.name << '\n';
     }
 
+    bool hasReloadedPreset = false;
     for (const auto& step : options.steps)
     {
         if (step.kind != Step::Kind::initial)
@@ -293,8 +247,12 @@ int run (const Options& options)
             }
             if (step.kind == Step::Kind::preset)
             {
-                if (! loadPreset (*loaded.session, input))
+                const auto settlePolls = hasReloadedPreset
+                    ? 0
+                    : solstice::host::presetReloadFirstLoadSettlePolls;
+                if (! loadPreset (*loaded.session, input, settlePolls))
                     return 1;
+                hasReloadedPreset = true;
             }
             else
             {
@@ -314,7 +272,7 @@ int run (const Options& options)
         }
 
         if (step.pumpMilliseconds > 0)
-            pumpMessages (step.pumpMilliseconds);
+            solstice::host::pumpMessages (step.pumpMilliseconds);
 
         if (! step.dumpStatePath.empty())
         {

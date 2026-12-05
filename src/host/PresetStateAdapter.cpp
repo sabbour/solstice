@@ -244,22 +244,48 @@ PluginStateBlob PresetStateAdapter::build (
     return build (*preset.bytes(), currentState);
 }
 
-std::string PresetStateAdapter::loadedPresetUuid (
+LoadedPreset PresetStateAdapter::readLoadedPreset (
     const PluginStateBlob& state)
 {
     DecodedState decoded;
-    // The readback UUID identifies the state that the asynchronous message-thread load applied.
-    if (! decode (state, decoded).empty())
-        return {};
+    LoadedPreset result;
+    if (auto error = decode (state, decoded); ! error.empty())
+    {
+        result.error = std::move (error);
+        return result;
+    }
 
     const auto graph = decoded.player.getChildWithName ("PluginGraph");
+    if (! decoded.player.hasType ("RoliStudioPlayer") || ! graph.isValid())
+    {
+        result.error = "Current plugin state has no plugin graph.";
+        return result;
+    }
+
     const auto node = graph.getChildWithName ("Equator2");
+    if (! node.isValid() || ! node.hasProperty ("stateData"))
+        return result;
+
+    const auto stateData = node.getProperty ("stateData").toString();
+    if (stateData.isEmpty())
+        return result;
+
     juce::MemoryBlock data;
-    if (! node.isValid()
-        || ! data.fromBase64Encoding (
-            node.getProperty ("stateData").toString())
-        || data.getSize() <= equator2StateHeader.size())
-        return {};
+    if (! data.fromBase64Encoding (stateData))
+    {
+        result.error = "Equator2 plugin state is not readable.";
+        return result;
+    }
+    if (data.getSize() <= equator2StateHeader.size()
+        || std::memcmp (
+               data.getData(),
+               equator2StateHeader.data(),
+               equator2StateHeader.size())
+            != 0)
+    {
+        result.error = "Equator2 plugin state has an unknown layout.";
+        return result;
+    }
 
     const auto* bytes = static_cast<const char*> (data.getData());
     const auto size = data.getSize();
@@ -268,13 +294,33 @@ std::string PresetStateAdapter::loadedPresetUuid (
     while (position < size && bytes[position] != 0)
         ++position;
     if (position >= size)
-        return {};
+    {
+        result.error = "Equator2 plugin state has no UUID terminator.";
+        return result;
+    }
 
     const auto core = juce::ValueTree::readFromData (
         bytes + position + 1, size - position - 1);
-    return core.getChildWithName ("EQUATOR_PRESET")
+    if (! core.isValid() || ! core.hasType ("Eq2CoreState"))
+    {
+        result.error = "Equator2 plugin state has an unreadable core state.";
+        return result;
+    }
+
+    const auto preset = core.getChildWithName ("EQUATOR_PRESET");
+    if (! preset.isValid())
+        return result;
+
+    result.uuid = preset
         .getProperty ("uuid")
         .toString()
         .toStdString();
+    return result;
+}
+
+std::string PresetStateAdapter::loadedPresetUuid (
+    const PluginStateBlob& state)
+{
+    return readLoadedPreset (state).uuid;
 }
 } // namespace solstice::host

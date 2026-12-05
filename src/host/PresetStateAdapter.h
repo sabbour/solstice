@@ -23,8 +23,18 @@ struct PluginStateBlob
 };
 
 /**
+ * One decoded preset identity. The result owns the UUID text.
+ * Any thread can copy it. Readback decode failures return an error.
+ */
+struct LoadedPreset
+{
+    std::string uuid;
+    std::string error;
+};
+
+/**
  * Stateless VST3 state conversion helpers. Calls borrow inputs and own returned bytes.
- * The message thread calls each function. Invalid bytes return an error blob or empty UUID.
+ * The message thread calls each function. Invalid bytes return an error.
  */
 class PresetStateAdapter
 {
@@ -42,7 +52,12 @@ public:
         const PluginStateBlob& currentState);
 
     // Message thread. The function borrows the state for the call.
-    // It returns the loaded uuid. It returns an empty string for unreadable state.
+    // It returns a copied UUID. Decode failures return an error.
+    [[nodiscard]] static LoadedPreset readLoadedPreset (
+        const PluginStateBlob& state);
+
+    // Message thread. The function borrows the state for the call.
+    // It returns a copied UUID. Decode failures return an empty UUID.
     [[nodiscard]] static std::string loadedPresetUuid (
         const PluginStateBlob& state);
 };
