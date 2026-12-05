@@ -204,6 +204,7 @@ Owner: Claude Opus 5.5 agent. Depends on Slice B.
 Owner: Claude Opus 5.5 agent. Depends on Slice B.
 
 - Add `RoutingGraph`, `XyPad`, and `PianoKeyboard` (`C-2` to `C8`).
+- The piano shows MIDI notes 0 to 120. The note names put `C3` at note 60, as ROLI does. Thus `C-2` is note 0 and `C8` is note 120.
 - Arrow keys move the routing cell, the X/Y point, or the selected key. `Space` toggles a cell or presses a key.
 - Add `PerformanceSection` to the gallery.
 - Tests: routing cell toggle, X/Y keyboard move, piano note range and key hit test, and the snapshots.
