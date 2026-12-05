@@ -70,6 +70,36 @@ TEST_CASE("The model helper maps a catalog spec")
     CHECK(makeControlModel(*sustain, 0.5).valueText.isEmpty());
 }
 
+TEST_CASE("A raw knob value with many decimals shows rounded and keeps the exact text")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto* level = findControl("Preset Level");
+    REQUIRE(level != nullptr);
+    REQUIRE(level->kind == ControlKind::Knob);
+    REQUIRE_FALSE(level->rangeKnown);
+
+    const auto model = makeControlModel(*level, level->fixtureValue);
+    CHECK(model.valueText == "0.662");
+    CHECK(model.exactText == "0.6615158319473267");
+
+    const auto* detune = findControl("Source 1 Wavetable Detune");
+    REQUIRE(detune != nullptr);
+    CHECK(makeControlModel(*detune, detune->fixtureValue).valueText == "0.1");
+
+    // A short raw text keeps its bytes, so "0.95" does not change.
+    const auto* sustain = findControl("Amp Envelope Sustain");
+    REQUIRE(sustain != nullptr);
+    CHECK(makeControlModel(*sustain, sustain->fixtureValue).valueText == "0.95");
+
+    auto knob = makeControl(*level, model, {});
+    auto* client = dynamic_cast<juce::SettableTooltipClient*>(knob.get());
+    REQUIRE(client != nullptr);
+    CHECK(client->getTooltip().contains("0.6615158319473267"));
+    auto* slider = dynamic_cast<juce::Slider*>(knob->getChildComponent(0));
+    REQUIRE(slider != nullptr);
+    CHECK(slider->getTextFromValue(slider->getValue()) == "0.6615158319473267");
+}
+
 TEST_CASE("A factory control sends events with the schema ID and keeps the ID on update")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

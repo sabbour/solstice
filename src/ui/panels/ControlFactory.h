@@ -10,10 +10,19 @@
 namespace solstice::ui
 {
 /**
+ * Maximum count of decimals that a Knob shows for a raw fixture value. A raw
+ * text with more decimals shows the rounded value without trailing zeros. The
+ * tooltip and the accessible value keep the exact raw text. Static data. Any
+ * thread can read it.
+ */
+inline constexpr int rawValueDecimals { 3 };
+
+/**
  * Makes the view model of a catalog control at a value. The model gets the
  * schema ID, the label, the rule range, and the fixture value as the default.
  * If the range is not known and a Knob shows the fixture value, the model
- * shows the raw fixture text. Phase 2 controls change only fixture view state,
+ * shows the raw fixture text, rounded to rawValueDecimals. The exact text is
+ * the raw fixture text. Phase 2 controls change only fixture view state,
  * so the model accepts input for each editability. Issue #6 applies the
  * editability. Any thread can call it. It cannot fail.
  */
