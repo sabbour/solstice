@@ -145,4 +145,6 @@ std::unique_ptr<GallerySection> makeSourceSection();
 std::unique_ptr<GallerySection> makeInstallSection();
 /** Makes the modulation composite section. */
 std::unique_ptr<GallerySection> makeModulationSection();
+/** Makes the shell section. It shows the top bar in each VST3 status state. */
+std::unique_ptr<GallerySection> makeShellSection();
 } // namespace solstice::gallery

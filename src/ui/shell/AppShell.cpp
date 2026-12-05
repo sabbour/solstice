@@ -7,10 +7,11 @@ namespace solstice::ui
 {
 namespace
 {
-// The top bar keeps this Tab order: the selected tab, the page, then the GLOBAL button.
+// The top bar keeps this Tab order: the selected tab, the page, the GLOBAL button, then Select VST3.
 constexpr int tabsFocusOrder { 1 };
 constexpr int pageFocusOrder { 2 };
 constexpr int globalFocusOrder { 3 };
+constexpr int selectPluginFocusOrder { 4 };
 
 juce::String tabId(EditorTab tab)
 {
@@ -54,6 +55,21 @@ juce::String editorTabName(EditorTab tab)
     }
 
     return {};
+}
+
+StatusTone hostStatusTone(HostState state) noexcept
+{
+    switch (state)
+    {
+        case HostState::Ready:
+            return StatusTone::Success;
+        case HostState::Error:
+            return StatusTone::Error;
+        case HostState::Loading:
+            break;
+    }
+
+    return StatusTone::Caption;
 }
 
 // Roving Tab stop: only the selected tab is in the Tab order. Left and Right in TabButton move between the tabs.
@@ -137,7 +153,18 @@ AppShell::AppShell()
     unsavedBadge_.setStatus("Unsaved", StatusTone::Warning);
     addChildComponent(unsavedBadge_);
 
+    addChildComponent(hostBadge_);
+    selectPlugin_.setExplicitFocusOrder(selectPluginFocusOrder);
+    selectPlugin_.setTooltip("Select the VST3 plugin bundle");
+    selectPlugin_.onClick = [this]
+    {
+        if (selectPluginCallback_)
+            selectPluginCallback_();
+    };
+    addChildComponent(selectPlugin_);
+
     updateTabs();
+    updateHostStatus();
     juce::Desktop::getInstance().addFocusChangeListener(this);
 }
 
@@ -187,6 +214,7 @@ void AppShell::setNavigationVisible(bool visible)
     tabs_.setVisible(visible);
     global_.setVisible(visible);
     unsavedBadge_.setVisible(visible && unsaved_);
+    updateHostStatus();
 
     // The opener is hidden now, so the modal closes without a focus return to the top bar.
     if (!visible)
@@ -216,6 +244,19 @@ void AppShell::setUnsaved(bool unsaved)
 {
     unsaved_ = unsaved;
     unsavedBadge_.setVisible(navigationVisible_ && unsaved_);
+}
+
+void AppShell::setHostStatus(HostStatusModel model)
+{
+    hostStatus_ = std::move(model);
+    updateHostStatus();
+    resized();
+    repaint();
+}
+
+void AppShell::setSelectPluginCallback(std::function<void()> callback)
+{
+    selectPluginCallback_ = std::move(callback);
 }
 
 TabButton& AppShell::tabButton(EditorTab tab) noexcept
@@ -268,7 +309,8 @@ void AppShell::paint(juce::Graphics& graphics)
     graphics.fillRect(topBar.withTop(topBar.getBottom() - static_cast<int>(tokens::size::hairline)));
 
     const auto text = topBar.reduced(tokens::space::lg, 0);
-    drawText(graphics, "SOLSTICE", text, tokens::type::wordmark);
+    if (wordmarkVisible_)
+        drawText(graphics, "SOLSTICE", text, tokens::type::wordmark);
 
     // The tabs name the page when they show. The page name is then not drawn a second time.
     if (!navigationVisible_)
@@ -314,24 +356,42 @@ void AppShell::resized()
     auto bar = getLocalBounds().removeFromTop(tokens::size::topBarHeight).reduced(tokens::space::lg, 0);
     const auto height = compact ? tokens::size::compactControlHeight : tokens::size::controlHeight;
     const auto controlTop = (tokens::size::topBarHeight - height) / 2;
-    bar.removeFromLeft(static_cast<int>(std::ceil(textWidth("SOLSTICE", tokens::type::wordmark)))
-                       + (compact ? tokens::space::lg : tokens::space::xl));
+    const auto padding = compact ? tokens::space::sm : tokens::space::lg;
+    const auto placeBadge = [&bar](StatusBadge& badge)
+    {
+        const auto width = badge.preferredWidth();
+        badge.setBounds(bar.removeFromRight(width).withSizeKeepingCentre(width, tokens::type::detail.lineHeight));
+    };
 
-    auto x = 0;
+    // The right side fills from the right edge: Select VST3, the VST3 badge, then the unsaved marker.
+    // The unsaved marker keeps its space while it is hidden, so an edit does not move the other items.
+    if (hostStatus_.state == HostState::Error)
+    {
+        const auto width = selectPlugin_.preferredWidth(padding);
+        selectPlugin_.setBounds(bar.removeFromRight(width).getX(), controlTop, width, height);
+        bar.removeFromRight(tokens::space::sm);
+    }
+    placeBadge(hostBadge_);
+    bar.removeFromRight(padding);
+    placeBadge(unsavedBadge_);
+    bar.removeFromRight(tokens::space::sm);
+
+    auto tabsWidth = 0;
     for (const auto tab : editorTabs)
     {
         auto& button = tabButton(tab);
-        button.setBounds(x, 0, button.preferredWidth(), height);
-        x += button.preferredWidth();
+        button.setBounds(tabsWidth, 0, button.preferredWidth(), height);
+        tabsWidth += button.preferredWidth();
     }
-    tabs_.setBounds(bar.getX(), controlTop, x, height);
+    const auto globalWidth = global_.preferredWidth(padding);
 
-    global_.setBounds(tabs_.getRight() + tokens::space::sm, controlTop,
-                      global_.preferredWidth(compact ? tokens::space::md : tokens::space::lg), height);
+    // If the navigation does not fit beside the wordmark, the shell hides the wordmark. The navigation then starts at the left margin.
+    const auto wordmarkWidth = static_cast<int>(std::ceil(textWidth("SOLSTICE", tokens::type::wordmark)))
+                             + (compact ? tokens::space::lg : tokens::space::xl);
+    wordmarkVisible_ = !navigationVisible_ || wordmarkWidth + tabsWidth + tokens::space::sm + globalWidth <= bar.getWidth();
 
-    const auto badgeWidth = StatusBadge::textOffset()
-                          + static_cast<int>(std::ceil(textWidth("Unsaved", tokens::type::detail)));
-    unsavedBadge_.setBounds(bar.removeFromRight(badgeWidth).withSizeKeepingCentre(badgeWidth, tokens::type::detail.lineHeight));
+    tabs_.setBounds(bar.getX() + (wordmarkVisible_ ? wordmarkWidth : 0), controlTop, tabsWidth, height);
+    global_.setBounds(tabs_.getRight() + tokens::space::sm, controlTop, globalWidth, height);
 }
 std::unique_ptr<juce::ComponentTraverser> AppShell::createKeyboardFocusTraverser()
 {
@@ -361,6 +421,14 @@ void AppShell::updateTabs()
         model.compact = compactBar_;
         tabButton(tab).setModel(model);
     }
+}
+
+void AppShell::updateHostStatus()
+{
+    hostBadge_.setStatus(hostStatus_.text, hostStatusTone(hostStatus_.state));
+    hostBadge_.setTooltip(hostStatus_.detail);
+    hostBadge_.setVisible(navigationVisible_);
+    selectPlugin_.setVisible(navigationVisible_ && hostStatus_.state == HostState::Error);
 }
 
 bool AppShell::isUnselectedTab(const juce::Component* component) const

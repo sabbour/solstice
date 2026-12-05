@@ -11,7 +11,7 @@ namespace solstice::ui
  * update, and paint it on the JUCE message thread. It cannot fail and writes
  * no disk state.
  */
-class StatusBadge : public juce::Component
+class StatusBadge : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     /** Construction cannot fail. */
@@ -19,6 +19,18 @@ public:
 
     /** Replaces the text and tone and repaints. The text is also the accessibility title. */
     void setStatus(juce::String text, StatusTone tone);
+    /** Returns the text. */
+    const juce::String& text() const noexcept { return text_; }
+    /** Returns the tone. */
+    StatusTone tone() const noexcept { return tone_; }
+    /**
+     * Sets the hover tooltip and the accessibility help text. A badge with a
+     * tooltip receives the mouse, so the tooltip window can find it. An empty
+     * text removes the tooltip. It cannot fail.
+     */
+    void setTooltip(const juce::String& tooltip) override;
+    /** Returns the width that fits the dot and the text. It cannot fail. */
+    int preferredWidth() const;
     /** Returns the text start from the left edge of the dot. */
     static int textOffset();
 

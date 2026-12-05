@@ -150,3 +150,118 @@ TEST_CASE("The navigation hides for onboarding and the GLOBAL button sends a req
     const auto all = shell.createKeyboardFocusTraverser()->getAllComponents(&shell);
     CHECK(all == std::vector<juce::Component*> { &fixture.page.first, &fixture.page.second });
 }
+
+TEST_CASE("The VST3 badge text and tone follow each host state")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+
+    CHECK(shell.hostBadge().isVisible());
+    CHECK(shell.hostBadge().text() == "VST3 Loading");
+    CHECK(shell.hostBadge().tone() == StatusTone::Caption);
+
+    shell.setHostStatus({ HostState::Ready, "VST3 Ready", "Equator2 is loaded." });
+    CHECK(shell.hostBadge().text() == "VST3 Ready");
+    CHECK(shell.hostBadge().getTitle() == "VST3 Ready");
+    CHECK(shell.hostBadge().tone() == StatusTone::Success);
+    CHECK(shell.hostBadge().getTooltip() == "Equator2 is loaded.");
+
+    shell.setHostStatus({ HostState::Error, "VST3 Error", "The VST3 bundle is not patched." });
+    CHECK(shell.hostBadge().text() == "VST3 Error");
+    CHECK(shell.hostBadge().tone() == StatusTone::Error);
+    CHECK(shell.hostBadge().getTooltip() == "The VST3 bundle is not patched.");
+
+    shell.setHostStatus({ HostState::Loading, "VST3 Loading", {} });
+    CHECK(shell.hostBadge().tone() == StatusTone::Caption);
+    CHECK(shell.hostBadge().getTooltip().isEmpty());
+}
+
+TEST_CASE("Select VST3 shows only for the Error state and sends one request for each press")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+    auto& button = shell.selectPluginButton();
+
+    auto requests = 0;
+    shell.setSelectPluginCallback([&requests] { ++requests; });
+    CHECK_FALSE(button.isVisible());
+
+    shell.setHostStatus({ HostState::Ready, "VST3 Ready", {} });
+    CHECK_FALSE(button.isVisible());
+
+    shell.setHostStatus({ HostState::Error, "VST3 Error", "No VST3 bundle." });
+    REQUIRE(button.isVisible());
+    CHECK(button.getButtonText() == "Select VST3");
+    click(button);
+    CHECK(requests == 1);
+    click(button);
+    CHECK(requests == 2);
+
+    // Select VST3 follows GLOBAL in the Tab order. Only the selected tab stays in the Tab order.
+    const auto traverser = shell.createKeyboardFocusTraverser();
+    CHECK(traverser->getNextComponent(&shell.globalButton()) == &button);
+    CHECK(traverser->getNextComponent(&button) == &shell.tabButton(EditorTab::Synth));
+    const auto all = traverser->getAllComponents(&shell);
+    CHECK(std::count(all.begin(), all.end(), &shell.tabButton(EditorTab::Routing)) == 0);
+
+    shell.setHostStatus({ HostState::Loading, "VST3 Loading", {} });
+    CHECK_FALSE(button.isVisible());
+    CHECK(requests == 2);
+}
+
+TEST_CASE("The VST3 status hides while the navigation hides")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+
+    shell.setHostStatus({ HostState::Error, "VST3 Error", {} });
+    shell.setNavigationVisible(false);
+    CHECK_FALSE(shell.hostBadge().isVisible());
+    CHECK_FALSE(shell.selectPluginButton().isVisible());
+
+    shell.setNavigationVisible(true);
+    CHECK(shell.hostBadge().isVisible());
+    CHECK(shell.selectPluginButton().isVisible());
+}
+
+TEST_CASE("The top bar items do not overlap at the normal and minimum widths")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+    shell.setUnsaved(true);
+
+    for (const auto width : { 1024, tokens::size::editorNarrowWidth - 1, tokens::size::editorMinWidth })
+    {
+        for (const auto state : { HostState::Loading, HostState::Ready, HostState::Error })
+        {
+            CAPTURE(width);
+            CAPTURE(static_cast<int>(state));
+            shell.setSize(width, 600);
+            shell.setHostStatus({ state, state == HostState::Loading ? "VST3 Loading" : state == HostState::Ready ? "VST3 Ready" : "VST3 Error", {} });
+
+            std::vector<juce::Component*> items { shell.tabButton(EditorTab::Synth).getParentComponent(),
+                                                  &shell.globalButton(), &shell.unsavedBadge(), &shell.hostBadge() };
+            if (state == HostState::Error)
+                items.push_back(&shell.selectPluginButton());
+
+            const auto topBar = shell.getLocalBounds().removeFromTop(tokens::size::topBarHeight);
+            for (std::size_t i = 0; i < items.size(); ++i)
+            {
+                CAPTURE(i);
+                CHECK(items[i]->isVisible());
+                CHECK(items[i]->getWidth() > 0);
+                CHECK(topBar.contains(items[i]->getBounds()));
+                for (auto j = i + 1; j < items.size(); ++j)
+                    CHECK_FALSE(items[i]->getBounds().intersects(items[j]->getBounds()));
+            }
+
+            // Each item keeps its full width, so no text is cut.
+            CHECK(shell.hostBadge().getWidth() == shell.hostBadge().preferredWidth());
+            CHECK(shell.unsavedBadge().getWidth() == shell.unsavedBadge().preferredWidth());
+        }
+    }
+}
