@@ -14,7 +14,7 @@ Solstice is designed to read, edit, and generate the exact Equator2 2.0.11 `.equ
 - [`AGENTS.md`](AGENTS.md) — source-of-truth guidance for coding agents
 - [`docs/specs/CONTROL_MATRIX.md`](docs/specs/CONTROL_MATRIX.md) — complete observed control inventory
 - [`PRODUCT.md`](PRODUCT.md) — product scope and constraints
-- [`docs/specs/SPEC.md`](docs/specs/SPEC.md) — UI, onboarding, VST3 hosting, Soundpack install, and release scope
+- [`docs/specs`](docs/specs/README.md) — feature specs: onboarding, editor UI, VST3 host, MPE piano, preset editing, and Soundpacks
 - [`docs/specs/PRESET_FORMAT.md`](docs/specs/PRESET_FORMAT.md) — exact-format parser, emitter, field ownership, and compatibility tests
 - [`docs/design`](docs/design) — implementation design for each phase issue
 - [`preset-schema/2.0.11.document.json`](preset-schema/2.0.11.document.json) — observed 2.0.11 field and document schema

@@ -1,0 +1,46 @@
+# MPE piano
+
+The Keytracking piano lets you play and see the five ROLI gestures as you audition a preset. You can play the piano with the pointer and see the same gesture feedback when you play an MPE MIDI instrument.
+
+## Background
+
+An Equator2 preset can respond to all five gestures on an MPE instrument such as a ROLI Seaboard. The Keytracking piano sends the same kinds of MIDI messages to the [hosted plugin](VST3_HOST.md).
+
+## Behavior
+
+### Play a note
+
+From the first touch to release, each gesture sends a different MIDI message:
+
+| Gesture | What the player does | MPE message |
+| --- | --- | --- |
+| Strike | Starts a note with a speed | Note-on velocity |
+| Press | Pushes into the key after the strike | Channel pressure on the note channel |
+| Glide | Moves the touch to the left or right | Pitch bend on the note channel |
+| Slide | Moves the touch up or down on the key | CC 74 on the note channel |
+| Lift | Releases the note with a speed | Note-off velocity |
+
+Each note uses its own MPE member channel. This gives you separate control of each note even when you play them together.
+
+### See gestures on the keys
+
+For each sounding note, the piano shows Strike, Press, Glide, Slide, and Lift in the [dimension hues](../../DESIGN.md#tokens). You see the same display for a note that you play on the piano or on an MPE MIDI instrument such as a Seaboard.
+
+## Acceptance
+
+The piano must give the same per-note feedback for both ways of playing:
+
+1. For two notes from the on-screen piano, each note has a separate MPE member channel. The five gestures send the messages in the table to the channel for that note.
+2. The display shows all five gestures in their dimension hues for notes from the on-screen piano and from MPE MIDI input.
+
+## Delivery
+
+Phase 4 connects the Keytracking piano to the plugin as an MPE instrument. The design for that phase defines how each pointer movement maps to a gesture. Phase 4 also updates the [Synth mock](../../.impeccable/mocks/README.md#synth) to show the gestures on the piano.
+
+| Phase | Issue | Design | What it adds |
+| --- | --- | --- | --- |
+| 4: Preset Control Wiring | [#6](https://github.com/sabbour/solstice/issues/6) | Not written | Pointer gestures, MPE messages, and per-note feedback |
+
+## Related documents
+
+[Editor interface](EDITOR_UI.md#shared-bottom-workspace) places the piano in the bottom workspace. [DESIGN.md](../../DESIGN.md) owns the visual system.

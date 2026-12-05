@@ -137,12 +137,17 @@ The non-production `solstice-component-gallery` target renders normal, hover, fo
 ## Documentation system
 
 - `README.md`: user entry point and build commands.
-- `docs/specs/`: what the product must do.
-  - `SPEC.md`: product and acceptance behavior.
+- `docs/specs/`: what the product must do. [`README.md`](specs/README.md) lists each spec and the phase that builds it. A new spec starts from [`TEMPLATE.md`](specs/TEMPLATE.md).
+  - `ONBOARDING.md`: first launch, binary patching, and folder setup.
+  - `EDITOR_UI.md`: the editor pages, the shell, and the visual system.
+  - `VST3_HOST.md`: hosting ROLI Studio Player and live audio.
+  - `MPE_PIANO.md`: the Keytracking piano as an MPE instrument.
+  - `PRESET_EDITING.md`: open, edit, and save Equator2 presets.
   - `PRESET_FORMAT.md`: exact format and compatibility method.
+  - `SOUNDPACKS.md`: the Soundpack workspace and install.
   - `SOUNDPACK_FORMAT.md`: Soundpack manifest and folder layout.
   - `CONTROL_MATRIX.md`: complete observed control inventory.
-- `docs/design/`: how each phase is built. One design per phase issue, written before the work starts.
+- `docs/design/`: how each phase is built. One design per phase issue, written before the work starts from [`TEMPLATE.md`](design/TEMPLATE.md).
 - `docs/ARCHITECTURE.md`: ownership, dependencies, contracts, threading, and long-lived decisions.
 - `docs/VERSIONING.md`: version source and release naming.
 - `CONTRIBUTING.md`: build, test, and change process.

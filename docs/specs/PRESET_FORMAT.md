@@ -2,22 +2,17 @@
 
 ## Goal
 
-Solstice must read, edit, and generate the exact `.equatorpreset` format accepted by Equator2 2.0.11 and ROLI Studio Player 1.4.1. Solstice does not define a private preset format and does not use a translation layer.
-
-The repository contains no Equator2 or Studio Player code and no proprietary data. The format description comes from user-created UI exports, controlled UI mutations, installed manifests, and black-box load and save results.
+Solstice writes `.equatorpreset` files for Equator2 2.0.11 and patched ROLI Studio Player 1.4.1. An imported file keeps its original layout. A new file needs the exact tags, values, and order that the hosts accept. This document defines the grammar and the host tests for both paths. [Preset editing](PRESET_EDITING.md) describes the user workflow and the clean-room boundary.
 
 ## Separation of Work
 
-1. **Observation:** Record a preset before and after one change made in Equator2. Store the action, original file, changed file, Equator2 version, preset type, and host result.
-2. **Specification:** Convert observed changes into `docs/specs/PRESET_FORMAT.md` and a machine-readable field schema. The specification contains no proprietary implementation details.
-3. **Implementation:** Build the parser and emitter from the written format description and exported fixtures. Do not copy proprietary code or data into the repository.
-4. **Acceptance:** Load generated and mutated files in Equator2, patched Studio Player EXE, and patched Studio Player VST3. Record save-back state and rendered audio behavior.
+The [clean-room boundary](PRESET_EDITING.md#clean-room-boundary) defines the sources for format observations. An observation record names the UI action, both exports, the Equator2 version, the preset type, and the host result. These records define the grammar and the schema that the parser and emitter use.
 
-The binary patch remains a separate subsystem and supplies only the verified patch script and supported hashes.
+The acceptance tests load generated files and edited files in Equator2, patched Studio Player EXE, and patched Studio Player VST3. They record save-back state and rendered audio. The separate binary patch subsystem supplies the patch script and the supported hashes.
 
 ## Observed Version 2.0.11 Document
 
-The file is a UTF-8 text document with this outer shape:
+The preset is a line-oriented UTF-8 text document. The root contains numeric `PARAM` records, nested modulation curves and connections, wavetable slots, effect slots, and opaque sections. These elements appear in this outer structure:
 
 ```text
 <EQUATOR_PRESET version="2.0.11" uuid="<32 hex>" tags="..." description="...">
@@ -31,66 +26,35 @@ The file is a UTF-8 text document with this outer shape:
 </EQUATOR_PRESET>
 ```
 
-The `init MPE` observation contains 458 `<PARAM>` records. Its values are all decimal numeric strings, but their display meanings differ. The document is not standard XML because Equator2 emits tags such as `<MacroDescription:0 .../>`. A standard XML parser or serializer must not be used for owned-file round trips.
+The `init MPE` fixture contains 458 `<PARAM>` records. Their values are all decimal strings, but their display meanings differ. The fixture also contains five `MacroDescription:N` records. A tag such as `<MacroDescription:0 .../>` makes the document invalid as standard XML. Solstice uses a tolerant lexer and preserves the original text instead of writing it through an XML serializer.
 
 ## Components
 
 ### `PresetDocument`
 
-An immutable source document stores:
+The parser returns an immutable `PresetDocument`. It holds the original UTF-8 bytes and the source version. It also holds typed values and spans for root metadata, module blocks, and unresolved or unknown text. A span gives the byte offsets of a part of the original document. Parser diagnostics use these offsets to locate errors.
 
-- original UTF-8 bytes;
-- root metadata and its source spans;
-- parsed typed values;
-- module blocks and source spans;
-- unresolved or unknown spans;
-- source version;
-- parser diagnostics.
-
-Open and validation never normalize line endings, whitespace, attribute order, spelling, or unknown blocks.
+The parser and validator keep the original line endings, whitespace, attribute order, tag spelling, and unknown blocks. Edits use the stored spans to locate the exact bytes that they replace.
 
 ### Tolerant Lexer
 
-The lexer works by byte offsets. It recognizes:
-
-- the `EQUATOR_PRESET` root start and end tags;
-- self-closing `PARAM` tags;
-- known block start/end tags;
-- nonstandard numeric-suffix tags;
-- quoted attribute values;
-- opaque text and blocks.
-
-The lexer must stop at an error span instead of reserializing the file through a DOM. Unknown input remains readable only when it is still structurally safe to preserve.
+The lexer reads the XML declaration, the `EQUATOR_PRESET` start and end tags, and the start and end tags of known blocks. It recognizes self-closing `PARAM` tags, nonstandard tags with numeric suffixes, and double-quoted attribute values. It keeps opaque text and blocks as byte spans. If it finds a structural error, it stops at the error span. It preserves unknown input that fits the document structure.
 
 ### Field State
 
-Every observed parameter has one state:
-
-- `editable`: the native type, range or enum, display transform, dependencies, writer, and host evidence are complete.
-- `read-only`: Solstice displays and preserves the value. V1 does not expose an editor control for this field.
-- `out-of-scope`: the field belongs to Sampler, Granular, or another deferred subsystem and remains byte-preserved.
-
-The `CONTROL_MATRIX.md` inventory includes observed fields for completeness, but UI generation uses only `editable` fields. Advanced views show `read-only` values without editing them. Out-of-scope fields do not generate controls.
+The schema classifies each observed parameter as `editable`, `read-only`, or `out-of-scope`. An `editable` field needs a native type, a range or enum, a display transform, dependencies, a writer, and host evidence. Solstice keeps `read-only` fields and `out-of-scope` fields as bytes. [Preset editing](PRESET_EDITING.md#edit-the-sound) describes what each classification shows in the editor. The generated [control matrix](CONTROL_MATRIX.md) lists the observed parameters across all three classifications.
 
 ### Versioned Document Schema
 
-`preset-schema/2.0.11.document.json` defines the full document contract before control fields are implemented. It records:
+[`preset-schema/2.0.11.document.json`](../../preset-schema/2.0.11.document.json) is separate from the parser code. It defines the document contract before Solstice implements the controls. At the text level, it records UTF-8 encoding, the BOM rule, the newline form, and the final newline. The `init MPE` fixture has no BOM, uses CRLF, and ends with a newline.
 
-- UTF-8 encoding, optional BOM decision, newline form, and final newline;
-- exact root tag spelling and attribute order;
-- every required and optional block;
-- block cardinality, nesting, and ordering;
-- child tag ordering and repeated-record order;
-- attribute names, quoting, ordering, lexical forms, and escaping;
-- numeric token forms, precision, signed zero, and exponent policy;
-- duplicate-ID and duplicate-tag behavior;
-- opaque sections and whether they must be preserved, copied, or generated.
+The root is `EQUATOR_PRESET`. Its attributes are `version`, `uuid`, `tags`, and `description`, in that order. The supported `version` is `2.0.11`. The schema gives the required and optional blocks, their counts, their nesting, and their order. It also defines the order of child tags and repeated records. For each opaque section, the schema states whether Solstice preserves, copies, or generates it.
 
-Until metadata escaping for `"`, `&`, `<`, carriage return, or newline is observed, Solstice rejects those characters instead of inventing an escaping rule.
+The lexical rules define attribute names, quoting, order, value forms, and escaping. For numeric tokens, the schema defines forms, precision, signed zero, and exponent policy. It also defines how the parser handles duplicate IDs and duplicate tags. Solstice rejects `"`, `&`, `<`, carriage return, and newline in metadata edits because the format observations give no escape rule for those characters.
 
 ### Field Schema
 
-Each supported field has one machine-readable entry:
+Each supported field has one machine-readable entry. The entry for `Filter 1 Cutoff` shows how a field links a raw value to a display transform and a writer:
 
 ```json
 {
@@ -106,22 +70,13 @@ Each supported field has one machine-readable entry:
 }
 ```
 
-The schema owns these facts for every V1 control:
+For each V1 control, the schema records the native parameter ID, raw type, raw default, and accepted range, enum, or boolean form. The display transform and unit relate that raw value to the control. The schema also identifies the source or destination module and the dependencies on other fields. The writer names the text spans that the edit can replace. Each entry records its classification, fixture coverage, and host evidence.
 
-- exact native parameter ID;
-- raw type and raw default;
-- accepted range, enum, or boolean form;
-- display transform and unit;
-- source or destination module;
-- dependencies on other fields;
-- writer strategy;
-- observed fixture coverage.
-
-Unknown schema fields are read-only raw data. A field without an observed default, range, or host round-trip test cannot appear as an editable V1 control.
+An editable V1 field requires an observed default, range or enum, and a host round-trip test. Solstice treats fields it does not recognize as read-only raw data.
 
 ### `EditPlan`
 
-A model edit produces an immutable patch plan:
+A model edit produces an immutable `EditPlan` for one source revision. Each edit in the plan names its field and describes a replacement:
 
 ```text
 EditPlan {
@@ -133,87 +88,56 @@ EditPlan {
 }
 ```
 
-Before application, Solstice checks that each expected original still matches. Plans cannot overlap. Solstice applies edits from the highest offset to the lowest. One control can own several spans, but every owned span must be declared in the schema.
+The schema declares each span that a control owns. Before Solstice applies a plan, it rejects a stale revision, a mismatch in `expectedOriginal`, or overlapping edits. It then applies the replacements from the highest byte offset to the lowest. This order keeps earlier offsets valid as the length of the document changes. Solstice parses and validates the whole result before it returns the next revision.
 
 ### Imported Preset Path
 
-1. Parse the original bytes.
-2. Validate version, UUID, supported fields, and required blocks.
-3. Load typed values into the UI model.
-4. Build an edit plan for control changes.
-5. Apply only the owned spans.
-6. Validate the complete text again.
-7. Save atomically.
+Solstice parses the original bytes and validates the version, UUID, supported fields, and required blocks. It loads the typed values into the UI model. Each control change creates an edit plan for the original bytes. After the replacements, Solstice validates the whole document again and saves it atomically.
 
-No-op Open and Save must be byte-identical. A single-field edit must change only that field's declared spans, except required metadata defined by Save, Save As, or New.
+Save and Save As both use this path for imported files. The [preservation rules](PRESET_EDITING.md#save-or-make-a-copy) define the result for a no-op save and for saves with edits.
 
 ### Canonical Baseline and New Preset Path
 
-A user-created blank export is the canonical evidence fixture. Record its SHA-256 and preserve it in the test corpus. It is not a factory Soundpack preset and contains no sample or wavetable payload.
+The canonical fixture is a user-created blank export. It contains no sample or wavetable payload. The test corpus keeps the fixture and its SHA-256. At build time, the schema compiler reads the fixture and the versioned document schema. It produces deterministic C++ or binary data for the complete Equator2 2.0.11 baseline. A separate provenance manifest records the fixture hash and the generated baseline hash.
 
-At build time, a schema-compiler reads the fixture and the versioned document schema, then emits deterministic C++/binary data for the complete Equator2 2.0.11 baseline. The runtime does not read the fixture and does not depend on an Equator2 installation or user Documents folder. A separate provenance manifest records the fixture hash and generated baseline hash.
+The baseline defines the required blocks, their exact spelling and order, and the opaque sections that the host requires. The field schema defines the supported values in those blocks. The canonical emitter builds the document from this typed data instead of embedding the fixture as a file. The runtime uses the generated data without access to the fixture, an Equator2 installation, or the user Documents folder.
 
-The baseline owns every required block, exact spelling, block order, and opaque section that the host requires. The field schema owns supported values within that baseline. New fields or new topologies cannot be generated until a structural observation fixture and matching host acceptance record exist.
-
-Canonical output is valid only after all supported hosts accept it and preserve the expected state through load and save-back.
+Each new field or topology requires a structural fixture and a matching host acceptance record. All supported hosts must accept canonical output and preserve the expected state through load and save-back.
 
 ## UUID Rules
 
-- New: generate one 32-character lowercase hexadecimal UUID and write it once in root metadata.
-- Open: preserve the existing UUID.
-- Normal Save: preserve the existing UUID.
-- Save As: generate one new UUID.
-- Soundpack Duplicate: generate a new pack ID and a new UUID for every copied preset, then update all manifest references.
-- Reject duplicate preset UUIDs in one Soundpack and across a selected batch.
+The root `uuid` attribute matches `^[0-9a-f]{32}$`. The writer puts a new or replacement UUID in this attribute once. [Preset editing](PRESET_EDITING.md#save-or-make-a-copy) defines the save actions that keep or replace the UUID.
+
+The same attribute links a preset to its [Soundpack manifest](SOUNDPACK_FORMAT.md). When a user duplicates a Soundpack, Solstice generates a new pack ID and a new UUID for every copied preset. It updates all manifest references to match. Solstice rejects duplicate preset UUIDs within a Soundpack or across a selected batch.
 
 ## Modulation and Curves
 
-`MODMATRIX` is parsed as structured data with raw preservation:
+The parser reads `MODMATRIX` as connections and curves. Each connection has `source` and `dest` strings, a `weight` value, and an ordered sequence of curve nodes. Each node has `x`, `y`, and `coef` values. The parser reads `coef` as optional. In the 2.0.11 fixture, each `MODMATRIX` node has `coef`. But the last node of each `CURVE_STATE` outside `MODMATRIX` omits it, for example in `GLIDE0` and `MM_INSTANCE1`. Solstice keeps unknown connection attributes and blocks as raw bytes.
 
-- connection source string;
-- destination string;
-- weight;
-- ordered curve nodes;
-- each node's `x`, `y`, and `coef` values;
-- unknown connection attributes and blocks.
-
-An edit owns only one connection, curve node, or scalar attribute span. Reordering is not part of V1.
+Each edit owns the span of one connection, one curve node, or one scalar attribute. In V1, modulation edits keep connections and curve nodes in their original order.
 
 ## Non-Parameter Sections
 
-The initial clean-room support matrix must record these sections before implementation:
+`MODMATRIX` is one of several sections that contain data outside `PARAM` records. The initial clean-room support matrix records these sections before implementation. This inventory groups them by purpose. The schema defines their exact order.
 
-- root attributes;
-- `MODMATRIX`;
-- `KEYTRACKING1` to `KEYTRACKING4`;
-- `MacroToAliasState`;
-- `MacroValues`;
-- `TouchDimensionsConfiguration`;
-- `STRIKE0` to `STRIKE3`;
-- `GLIDE0` to `GLIDE3`;
-- `SLIDE0` to `SLIDE3`;
-- `PRESS0` to `PRESS3`;
-- `LIFT0` to `LIFT3`;
-- `SAMPLER`;
-- `WAVETABlE`;
-- `EFFECT_CHAIN`;
-- `MM_INSTANCE1`;
-- `MM_INSTANCE2`;
-- `MULTI_MOD`.
+| Group | Sections |
+| --- | --- |
+| Root | Root attributes |
+| Modulation | `MODMATRIX` |
+| Keytracking | `KEYTRACKING1` to `KEYTRACKING4` |
+| Macros | `MacroToAliasState`, `MacroValues` |
+| Touch dimensions | `TouchDimensionsConfiguration`, `STRIKE0` to `STRIKE3`, `GLIDE0` to `GLIDE3`, `SLIDE0` to `SLIDE3`, `PRESS0` to `PRESS3`, `LIFT0` to `LIFT3` |
+| Sources | `SAMPLER`, `WAVETABlE` |
+| Effects | `EFFECT_CHAIN` |
+| Multi-mod | `MM_INSTANCE1`, `MM_INSTANCE2`, `MULTI_MOD` |
 
-Sections that are required but not semantically owned stay opaque and round-trip unchanged.
+If a host requires a section but Solstice does not own its fields, Solstice keeps the section opaque. An open and save preserves its bytes.
 
 ## Controlled Mutation Protocol
 
-For every schema field, collect an observation pair:
+One controlled change shows which bytes and behavior belong to one schema field. For each field, export or save the baseline preset. Change one Equator2 control by a known amount. Export the preset again. Record exactly which bytes and behavior change. Load the changed preset in each supported host.
 
-1. Export or save the baseline preset.
-2. Change one control by one known amount in Equator2.
-3. Export again.
-4. Record the only expected byte and behavior changes.
-5. Load the changed preset in each supported host.
-
-The evidence record stores:
+The evidence record for `Filter 1 Cutoff` links the UI action to the changed span and the hosts:
 
 ```json
 {
@@ -229,50 +153,59 @@ The evidence record stores:
 
 ## Validation Tests
 
-Phase 0 and Phase 4 require these tests:
+Phase 0 and Phase 4 require golden fixtures, single-field edits, deterministic randomized valid edits, and host loads. These tests compare each operation with its expected result:
 
-1. Parse and re-emit `init MPE` with zero output differences.
-2. Edit one `PARAM` and verify one expected replacement.
-3. Edit each V1 control family and load every result in all supported hosts.
-4. Generate a canonical New preset with no runtime input file and load it in all supported hosts.
-5. Preserve unsupported blocks through edits.
-6. Reject unsupported versions, duplicate owned IDs, invalid numbers, invalid UUIDs, broken required blocks, and overlapping edits.
-7. Run deterministic valid mutations across ranges and enum values.
-8. Load two deterministic generated fixtures through the same VST3 instance and verify distinct state and rendered output.
-9. Save As changes only the UUID and file name unless the user also changed preset metadata.
+| Operation | Expected result |
+| --- | --- |
+| Parse and re-emit `init MPE`. | The output matches every source byte. |
+| Edit one `PARAM`. | The result contains one replacement at the expected value span. |
+| Edit each V1 control family. | Every result loads in all supported hosts. |
+| Generate a canonical New preset with no runtime input file. | The preset loads in all supported hosts. |
+| Edit a preset with unsupported blocks. | The unsupported blocks keep their original bytes. |
+| Submit an unsupported version, duplicate owned IDs, invalid numbers, invalid UUIDs, broken required blocks, or overlapping edits. | Solstice rejects the invalid document or edit. |
+| Make deterministic valid edits across ranges and enum values. | Each edit produces the expected change. |
+| Load two deterministic generated fixtures in the same VST3 instance. | The state and rendered output differ as expected. |
+| Use Save As with no metadata edits. | The UUID and file name change. The other bytes stay the same. |
 
 ## Structural Fixtures
 
-Scalar mutation does not cover module activation or topology. The corpus must include UI-created fixtures for:
+Scalar edits establish how individual values change. Module activation and topology can change the structure of the document. For each transition, a fixture records whether Equator2 adds, removes, reorders, or changes the existing blocks and parameters. Solstice requires a matching fixture to support a structural transition.
 
-- source type changes among supported Wavetable and Noise paths;
-- filter route topology and enabled/disabled state;
-- effects insertion, removal, and chain order;
-- routing gain combinations;
-- modulation connection insertion, removal, and curve-node edits;
-- wavetable-slot and name changes;
-- MPE versus Standard root or metadata differences.
+The corpus must include presets created in the Equator2 UI for these transitions:
 
-Each transition records whether Equator2 inserts, removes, reorders, or only changes blocks and parameters. Structural transitions remain unsupported until we have a matching fixture.
+| Part of the preset | Transitions |
+| --- | --- |
+| Sources | Type changes among supported Wavetable and Noise paths |
+| Filters | Changes to the filter route topology and to enabled or disabled state |
+| Effects | Insertion, removal, and changes to chain order |
+| Routing | Gain combinations |
+| Modulation | Connection insertion and removal, and curve-node edits |
+| Wavetables | Slot and name changes |
+| Preset type | Differences in the root or metadata between MPE and Standard presets |
 
 ## Host-Proof Boundary
 
-A lexical or schema test is not enough for compatibility. The main proof is black-box host behavior in fresh processes:
+Lexical and schema tests tell us whether the document follows the format. For generated files, compatibility also means that the supported hosts accept the document and preserve the expected state. The proof uses black-box host behavior in fresh processes. Each host shows compatibility in a different way:
 
-- Equator2 loads the preset, exposes every supported state value, saves it, and preserves an exhaustive inventory of owned values and required opaque sections.
-- Patched Studio Player EXE lists, loads, and plays the preset.
-- Patched Studio Player VST3 accepts the derived host state, reports expected state after readback, and produces expected audio for fixed MIDI.
-- Every host save-back compares all owned values and hashes every required opaque section. A host must not silently normalize or remove state.
+| Host | Expected behavior |
+| --- | --- |
+| Equator2 | Loads the preset, exposes every supported state value, and saves the file with all owned values and required opaque sections intact. |
+| Patched Studio Player EXE | Lists, loads, and plays the preset. |
+| Patched Studio Player VST3 | Accepts the derived host state, returns the expected readback, and produces the expected audio for fixed MIDI. |
 
-These checks define Equator2 compatibility for generated files. For render comparison, record sample rate, block size, MIDI stream, random-seed controls, and expected output bands.
+For every host save-back, compare all owned values. Hash every required opaque section. The results must show that the host preserves the state without silent normalization or removal.
+
+For render comparisons, record the sample rate, block size, MIDI stream, random-seed controls, and expected output bands.
 
 ## VST3 state contract
 
-The observations use JUCE 8.0.10, `ROLI Studio Player.vst3`, 48,000 Hz,
-and a block size of 512 samples. The x86_64 VST3 exposes 2,152 parameters.
+The host loads a preset into the synth node of the current plugin graph. A component bank holds that graph, and JUCE wraps the bank in its public plugin state.
 
-The public host state from `getStateInformation` is a JUCE XML binary
-blob:
+The observations use JUCE 8.0.10, `ROLI Studio Player.vst3`, 48,000 Hz, and a block size of 512 samples. The x86_64 VST3 exposes 2,152 parameters.
+
+### Public host state
+
+`getStateInformation` returns the public host state as a JUCE XML binary blob. The header and XML have this layout:
 
 | Part | Observed value |
 | --- | --- |
@@ -282,13 +215,11 @@ blob:
 | XML root | `VST3PluginState` |
 | XML child | `IComponent` |
 
-The XML `IComponent` text uses JUCE base64 encoding. It starts with the
-decimal byte count and `.`, followed by six-bit characters from
-`.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+`.
-Each character holds six bits, least significant bit first. The XML has
-no `IEditController` child.
+The XML has no `IEditController` child. The `IComponent` text uses JUCE base64 encoding. It starts with the decimal byte count and `.`. The remaining characters come from `.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+`. Each character holds six bits, least significant bit first.
 
-The decoded component state is a VST2-style bank:
+### Component bank
+
+The decoded component state is a VST2-style bank. The wrapper and bank headers lead to the chunk at `0xB0`:
 
 | Offset | Size | Field |
 | ---: | ---: | --- |
@@ -305,9 +236,7 @@ The decoded component state is a VST2-style bank:
 | `0xAC` | 4 | Big-endian chunk size |
 | `0xB0` | chunk size | Chunk |
 
-The chunk starts with a JUCE binary `ValueTree` of type
-`RoliStudioPlayer`. Other bytes follow the tree and must stay unchanged.
-The tree has this shape:
+The chunk starts with a JUCE binary `ValueTree` of type `RoliStudioPlayer`. When the host changes the tree, it keeps all bytes after the tree unchanged. The tree has this structure:
 
 ```text
 RoliStudioPlayer version="1.2.0"
@@ -318,27 +247,17 @@ RoliStudioPlayer version="1.2.0"
   GUIState
 ```
 
-Each `PluginGraph` node has an integer `graphNodeId` and a `stateData`
-string. `stateData` is the JUCE base64 text of that node's own state.
-A node can also have a `presetUid` string for a library preset.
+Each `PluginGraph` node has an integer `graphNodeId` and a `stateData` string. `stateData` is the JUCE base64 text of the state for that node. A node can also have a `presetUid` string for a library preset.
 
-The plugin builds the graph on the message thread after it loads. If
-the host does not dispatch messages, `getStateInformation` returns a
-5,388-byte state, and the graph nodes have no properties. After about one
-second of message dispatch, the nodes have `graphNodeId` and `stateData`.
-Later, often three to four seconds after load, the plugin can restore a
-startup preset. This restore replaces a state that the host set before it.
-In some runs the restore does not occur.
+The plugin builds the graph on the message thread after it loads. If the host does not dispatch messages, `getStateInformation` returns a 5,388-byte state, and the graph nodes have no properties. After about one second of message dispatch, the nodes have `graphNodeId` and `stateData`.
+
+The plugin can restore a startup preset later. This restore often occurs three to four seconds after load. It replaces a state that the host set before the restore. Some runs have no startup restore.
 
 ### Equator2 node
 
-The `Equator` node runs the older Equator 1 engine. It stores parameter
-IDs such as `Amp EnvelopeSustain`. It does not play Equator2 2.x
-presets. It keeps their parameters as unknown entries, and the note
-renders silent.
+The `Equator` node runs the older Equator 1 engine. It stores parameter IDs such as `Amp EnvelopeSustain`. If the host puts an Equator2 2.x preset into that node, the engine keeps the parameters as unknown entries. The note renders silent.
 
-The `Equator2` node plays 2.x presets. Its decoded `stateData` has this
-structure:
+The `Equator2` node plays 2.x presets. Its decoded `stateData` has this structure:
 
 | Part | Content |
 | --- | --- |
@@ -346,32 +265,21 @@ structure:
 | Next | Preset uuid as UTF-8, then one null byte |
 | Next | JUCE binary `ValueTree` of type `Eq2CoreState` |
 
-`Eq2CoreState` has the boolean property `modified` and the children
-`EQUATOR_PRESET`, `MPEConfiguration`, `GUIState`, and `MasterClock`.
-`EQUATOR_PRESET` is the preset document converted with
-`ValueTree::fromXml`. All attribute values stay strings.
+`Eq2CoreState` has the boolean property `modified` and the children `EQUATOR_PRESET`, `MPEConfiguration`, `GUIState`, and `MasterClock`. `ValueTree::fromXml` converts the preset document into the `EQUATOR_PRESET` child. All attribute values stay strings.
 
-To load a preset, the host takes the current state and replaces the
-`Equator` or `Equator2` graph node with an `Equator2` node. The new node
-keeps `graphNodeId`, drops `presetUid`, and has `stateData` with only the
-`EQUATOR_PRESET` child in `Eq2CoreState`. The plugin adds the other
-children itself. The host then updates both big-endian size fields and
-encodes the component again. `host/PresetStateAdapter` implements this
-contract.
+### State replacement and readback
 
-The plugin applies state on the message thread. The host must dispatch
-messages and read the state back until the `EQUATOR_PRESET` `uuid` in the
-`Equator2` node matches the preset. If the startup restore replaced the
-state, the host sets it again. A readback taken too early can show an
-empty `EQUATOR_PRESET`. A readback can show a new `graphNodeId`, an empty
-uuid before `Eq2CoreState`, and engine version `2.0.16` in
-`EQUATOR_PRESET`.
+`host/PresetStateAdapter` builds the new state from the current state. It replaces the `Equator` or `Equator2` graph node with an `Equator2` node. The new node keeps `graphNodeId` and omits `presetUid`. In its `stateData`, `Eq2CoreState` has one child, `EQUATOR_PRESET`. The adapter updates both big-endian size fields and encodes the component again. When the plugin applies the state, it adds the other children.
 
-The plugin ignores MIDI in the first block that it processes after
-`prepareToPlay` or a state change. The host processes one silent block
-before the first note.
+The plugin applies state on the message thread. The host must dispatch messages and read state back until the `EQUATOR_PRESET` `uuid` in the `Equator2` node matches the preset. If the startup restore replaces the state, the host sets it again. An early readback can show an empty `EQUATOR_PRESET`. A readback can also show a new `graphNodeId`, an empty UUID before `Eq2CoreState`, and engine version `2.0.16` in `EQUATOR_PRESET`.
 
-The relevant public parameter IDs and names are:
+The plugin ignores MIDI in the first block that it processes after `prepareToPlay` or a state change. Thus the host processes one silent block before the first note.
+
+If the host calls `setStateInformation` with raw `.equatorpreset` bytes in `IComponent`, `IEditController`, or both, the load has no effect. The readback stays byte-identical.
+
+### Public parameters
+
+The public parameters have these IDs and names:
 
 | ID | Name |
 | ---: | --- |
@@ -384,16 +292,11 @@ The relevant public parameter IDs and names are:
 
 The host does not expose parameters with the names X or Y.
 
-A direct `setStateInformation` load of raw `.equatorpreset` bytes in
-`IComponent`, `IEditController`, or both has no effect. The readback
-stays byte-identical.
+### Same-instance render
 
-The proof loads the fixture as preset A. It loads a copy with `Preset
-Level` set to 0.2 as preset B. It then loads preset A again in the same
-plugin instance. Each readback holds the uuid and `Preset Level` of the
-loaded preset. The render uses middle C at velocity 100 on MIDI channel 1.
-The note lasts one second. The render lasts two seconds at 48,000 Hz with
-512-sample blocks:
+The test loads the fixture as preset A. It loads a copy with `Preset Level` set to 0.2 as preset B. Then it loads preset A again in the same plugin instance. After each load, the readback has the UUID and `Preset Level` of that preset.
+
+Each render uses middle C at velocity 100 on MIDI channel 1. The note lasts one second. The render lasts two seconds at 48,000 Hz with 512-sample blocks. The RMS values show the level change and the return to preset A:
 
 | Preset | RMS |
 | --- | ---: |
