@@ -87,4 +87,10 @@ ui::OnboardingViewModel makeOnboardingViewModel(const setup::SetupReport& report
     result.errorText = report.ok ? std::string() : report.message;
     return result;
 }
+
+bool canEnterEditor(const ui::OnboardingViewModel& viewModel)
+{
+    // The Continue gate of the onboarding page is the one rule for the editor, so startup and Continue agree.
+    return ui::deriveControls(viewModel).continueEnabled;
+}
 } // namespace solstice::app

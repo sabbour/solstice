@@ -265,6 +265,14 @@ Owner: Claude Opus 5.5 agent. Depends on Slices F, G, H, and I.
 - Add a Changeset.
 - Tests: tab navigation by mouse and keyboard, the modal focus return, the unsaved marker after a commit, page snapshots at normal and narrow widths, and full catalog coverage.
 
+Slice J notes:
+
+- A `SourceCard` has 42 controls. At a third of a 1024 px page, each card is more than 1500 px high. Thus the `SYNTH` page puts the analyzer and the wavetable slots of the selected source in the top row, and the six source cards in two columns under them. Sources 1 to 3 are at the left and 4 to 6 at the right.
+- The `INSTALL` composites need about half of a 1024 px page. The page puts them in a 2 x 2 grid: the library and the details on top, the presets and the install target below.
+- The `ROUTING` page shows only `RoutingMatrix`. The shared bottom workspace stays on `SYNTH`, because each control has one page.
+- `GLOBAL` is a button after the tabs, not a tab. It opens the modal over the current page.
+- The page snapshots are in `GallerySnapshotTests.cpp`, not in a gallery section. The narrow snapshot uses the minimum editor width.
+
 ## Dependencies
 
 ```text
