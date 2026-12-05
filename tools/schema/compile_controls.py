@@ -9,6 +9,7 @@ from pathlib import Path
 
 TOGGLE_SUFFIXES = ("Enabled", "Mute", "Solo", "Bypass")
 # Keep specific suffixes such as "Repeat Type" and "Quantise Resolution" before short rules such as "Type".
+# These stepper ranges contain fixture values. They are not known ranges until #6 adds evidence.
 STEP_RULES = (
     ("Repeat Type", 0.0, 7.0),
     ("Wave Shape", 0.0, 15.0),
@@ -26,7 +27,6 @@ STEP_RULES = (
     ("FM Modulator 1", 0.0, 7.0),
     ("FM Modulator 2", 0.0, 7.0),
 )
-# These stepper ranges contain fixture values. They are not known ranges until #6 adds evidence.
 ADVANCED_TOKENS = (
     "Attack Slope",
     "Decay Slope",
