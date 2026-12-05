@@ -2,7 +2,8 @@
 
 #include "components/CurveGraph.h"
 #include "components/SectionTile.h"
-#include "panels/GeneratedControls.h"
+#include "panels/SchemaControls.h"
+#include "panels/SourceParts.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -25,7 +26,6 @@ struct SourceCardModel
     std::vector<GraphPoint> preview;
     bool selected { false };
     bool enabled { true };
-    bool compact { false };
     bool advancedOpen { false };
 };
 
@@ -36,16 +36,17 @@ using SourceCardCallback = std::function<void(const SourceCardAction&)>;
 
 /**
  * Card for one "Source N" catalog section. It makes one value control for
- * each visible spec of the section through ControlFactory. The header row
+ * each visible spec of the section through SchemaControlGrid. The header row
  * holds the type and the switches of the source. The body holds a static
- * waveform preview and the knob groups. The advanced area holds the Advanced
- * specs. It opens with the advanced button. A Hidden spec has no control.
+ * waveform preview and one captioned grid for each label group: Main,
+ * Wavetable, Filter, and Sends. The AdvancedArea holds the Advanced specs. A
+ * Hidden spec has no control.
  *
  * Each control sends a ControlEvent with its schema ID. The advanced button
  * sends an AdvancedEvent. A click on the card background sends a SelectEvent.
- * The ID of each event from the card is the section name. A disabled model
- * sends no event. The card does not store a committed value. The owner sends
- * a new model.
+ * The ID of each AdvancedEvent and SelectEvent is the section name. A
+ * disabled model sends no event. The card does not store a committed value.
+ * The owner sends a new model.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. The callback can send a new model. The callback must not delete the
@@ -69,31 +70,33 @@ public:
     /** Sets the one callback for all actions. An empty callback drops each action. */
     void setActionCallback(SourceCardCallback callback);
     /** Returns the generated control with a schema ID, or nullptr. */
-    juce::Component* control(const juce::String& schemaId) const { return controls_.find(schemaId); }
+    juce::Component* control(const juce::String& schemaId) const;
+    /** Returns the advanced area. */
+    AdvancedArea& advanced() noexcept { return *advanced_; }
     /** Returns the card height for a width and the current model. */
-    int heightForWidth(int width);
+    int heightForWidth(int width) const;
 
-    /** JUCE calls this method on the message thread for painting. It cannot fail. */
-    void paint(juce::Graphics&) override;
     /** JUCE calls this method on the message thread for layout. It cannot fail. */
     void resized() override;
+    /** Draws the group captions. JUCE calls it on the message thread. It cannot fail. */
+    void paint(juce::Graphics&) override;
     /** Sends a SelectEvent for a click on the background. JUCE calls it on the message thread. */
     void mouseDown(const juce::MouseEvent&) override;
 
 private:
     class Preview;
 
-    int layout(juce::Rectangle<int> content, bool apply);
+    int layout(juce::Rectangle<int> content, bool apply) const;
     void send(SourceCardAction action);
 
     juce::String section_;
     SourceCardModel model_;
     SourceCardCallback callback_;
-    GeneratedControls controls_;
+    std::unique_ptr<SchemaControlGrid> header_;
     std::unique_ptr<Preview> preview_;
-    std::vector<FlowGroup> header_;
-    std::vector<FlowGroup> body_;
-    std::vector<FlowGroup> advanced_;
+    std::vector<std::unique_ptr<SchemaControlGrid>> grids_;
+    std::unique_ptr<AdvancedArea> advanced_;
+    mutable std::vector<FlowItem> body_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SourceCard)
 };

@@ -70,6 +70,8 @@ void PianoKeytracking::setModel(PianoKeytrackingModel model)
     keyboard.enabled = keyboard.enabled && model_.enabled;
     keyboard.readOnly = keyboard.readOnly || model_.readOnly;
     keyboard_.setModel(std::move(keyboard));
+    setSelected(model_.selected);
+    setModified(model_.modified);
 
     resized();
     repaint();
@@ -149,8 +151,7 @@ void PianoKeytracking::paint(juce::Graphics& graphics)
     for (std::size_t index = 0; index < names_.size() && index < model_.curves.size(); ++index)
         drawText(graphics, model_.curves[index].name, names_[index], tokens::type::controlLabel,
                  colour(model_.enabled ? tokens::colour::secondaryInk : tokens::colour::disabledInk));
-
-    paintTileState(graphics, *this, model_.selected, model_.modified);
+
 }
 
 void PianoKeytracking::resized()

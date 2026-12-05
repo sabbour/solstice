@@ -39,6 +39,15 @@ std::vector<juce::Component*> controlsOf(juce::Component& component)
     return result;
 }
 
+// Returns true if the control and each parent up to the root are visible.
+bool shows(const juce::Component& control, const juce::Component& root)
+{
+    for (auto* item = &control; item != nullptr && item != &root; item = item->getParentComponent())
+        if (!item->isVisible())
+            return false;
+    return true;
+}
+
 // Checks that the composite has one control for each visible spec of the section, with the schema ID as its ID.
 // Primary controls show. Advanced controls show only in an open advanced area.
 void checkCoverage(juce::Component& composite, const std::string& section, bool advancedOpen)
@@ -66,7 +75,7 @@ void checkCoverage(juce::Component& composite, const std::string& section, bool 
         REQUIRE(ids.count(id) == 1);
         const auto found = std::find_if(controls.begin(), controls.end(),
                                         [&id](juce::Component* control) { return control->getComponentID() == id; });
-        CHECK((*found)->isVisible() == (spec->placement == ControlPlacement::Primary || advancedOpen));
+        CHECK(shows(**found, composite) == (spec->placement == ControlPlacement::Primary || advancedOpen));
     }
 
     CHECK(static_cast<int>(controls.size()) == visibleSpecs);
@@ -142,10 +151,10 @@ TEST_CASE("A source card forwards control events with the schema ID and sends it
     card.setModel(next);
     REQUIRE(controlModel(*level) != nullptr);
     CHECK(controlModel(*level)->value == event->value);
+    CHECK(card.isModified());
+    CHECK_FALSE(card.isSelected());
 
-    auto* advanced = dynamic_cast<juce::Button*>(card.findChildWithID("advanced"));
-    REQUIRE(advanced != nullptr);
-    advanced->onClick();
+    card.advanced().disclosure().onClick();
     REQUIRE(actions.size() == 2);
     const auto* open = std::get_if<AdvancedEvent>(&actions[1]);
     REQUIRE(open != nullptr);
@@ -205,6 +214,7 @@ TEST_CASE("The macro pad shows descriptions and forwards control and X/Y events"
     model.pad.id = "Macros XY";
     pad.setModel(model);
     pad.setSize(600, pad.heightForWidth(600));
+    CHECK(pad.shownDescriptions() == juce::StringArray { "Macro 1: Filter Motion" });
 
     auto* macro = pad.control("Macro 1");
     REQUIRE(macro != nullptr);

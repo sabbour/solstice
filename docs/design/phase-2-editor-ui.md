@@ -215,7 +215,8 @@ Owner: Claude Opus 5.5 agent. Depends on Slices C and E.
 
 - Add `SourceCard`, `FilterCard`, `MacroPad`, `WavetableSlots`, and `PianoKeytracking`.
 - Each composite generates its value controls from `controlsInSection` through `ControlFactory`. A composite does not list parameter IDs by hand.
-- `GeneratedControls` in `src/ui/panels` makes the controls of a section. Label prefix rules put the specs into captioned groups. A Primary `Toggle` or `Stepper` without a rule goes into the header row. Advanced specs go into an area that the advanced button opens. `layoutFlow` places the groups and wraps them at a narrow width. Slices G and H can use the same helper.
+- The composites build their controls with `SchemaControlGrid` and `AdvancedArea` from `SchemaControls`. Label prefix rules make one captioned grid for each group, with short labels from a `ControlLabel` function. A Primary `Toggle` or `Stepper` without a rule goes into the header grid. `SourceParts` holds the slice events, the caption flow, and the waveform preview.
+- `SectionTile::setSelected` and `SectionTile::setModified` draw the selection outline and the modified marker for each composite tile.
 - Add `SourceSection` to the gallery.
 - Tests: each composite makes one control for each visible spec in its sections, each control ID equals its schema ID, no `Hidden` spec appears, and the snapshots.
 

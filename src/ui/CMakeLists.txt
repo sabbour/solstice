@@ -89,7 +89,6 @@ add_library(solstice_ui STATIC
     panels/ControlFactory.cpp
     panels/EffectChain.cpp
     panels/FilterCard.cpp
-    panels/GeneratedControls.cpp
     panels/GlobalSettings.cpp
     panels/MacroPad.cpp
     panels/OnboardingControls.cpp
@@ -97,6 +96,7 @@ add_library(solstice_ui STATIC
     panels/PianoKeytracking.cpp
     panels/RoutingMatrix.cpp
     panels/SchemaControls.cpp
+    panels/SourceParts.cpp
     panels/SourceCard.cpp
     panels/WavetableSlots.cpp
     "${ui_control_catalog_source}"

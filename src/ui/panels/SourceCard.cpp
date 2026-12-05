@@ -6,29 +6,24 @@ namespace solstice::ui
 {
 namespace
 {
-const juce::String mainCaption { "Main" };
-
 // Label prefixes sort the source specs into groups. The group caption replaces the prefix in the shown label.
-std::vector<ControlGroupRule> sourceRules()
+const std::vector<LabelGroupRule>& sourceRules()
 {
-    return { { "Wavetable", "Wavetable " },
-             { "Filter", "Filter " },
-             { "Sends", "to ", " Mixer Gain" },
-             { "FM", "FM " },
-             { "Ring mod", "Ring Mod " } };
+    static const std::vector<LabelGroupRule> rules { { "Wavetable", "Wavetable " },
+                                                     { "Filter", "Filter " },
+                                                     { "Sends", "to ", " Mixer Gain" } };
+    return rules;
 }
 
-// The preview has the height of a knob cell, so it lines up with the knobs in its row.
-int previewHeight(bool compact)
+// The preview has the height of a knob with its value and label, so it lines up with the knobs next to it.
+constexpr int previewHeight()
 {
-    return compact ? tokens::size::compactKnobDiameter + tokens::space::xs + tokens::type::controlValue.lineHeight
-                         + tokens::type::caption.lineHeight
-                   : tokens::size::knobDiameter + tokens::space::xs + tokens::type::controlValue.lineHeight
-                         + tokens::type::controlLabel.lineHeight;
+    return tokens::size::knobDiameter + tokens::space::xs + tokens::type::controlValue.lineHeight
+         + tokens::type::controlLabel.lineHeight;
 }
 } // namespace
 
-// The preview is a flow cell, so it wraps with the knobs at a narrow width. It is fixture art and takes no input.
+// The preview is fixture art. It takes no input, so a click on it selects the card.
 class SourceCard::Preview final : public juce::Component
 {
 public:
@@ -49,26 +44,35 @@ private:
 SourceCard::SourceCard(int source)
     : SectionTile("Source " + juce::String(source)),
       section_("Source " + juce::String(source)),
-      controls_(*this,
-                { section_ },
-                sourceRules(),
-                mainCaption,
-                [this](const ControlEvent& event) { send(event); },
-                [this](bool open) { send(AdvancedEvent { section_, open }); }),
       preview_(std::make_unique<Preview>(*this))
 {
     setComponentID(section_);
+    const auto split = splitSpecs(visibleControls(section_.toStdString()), sourceRules(), "Main");
+    const auto forward = [this](const ControlEvent& event) { send(event); };
+    const auto label = ruleLabel(sourceRules());
+
+    header_ = std::make_unique<SchemaControlGrid>(split.header, forward, label);
+    addAndMakeVisible(*header_);
     addAndMakeVisible(*preview_);
+    body_.push_back({ "Preview", preview_.get(), [] { return tokens::size::graphHeight; }, [](int) { return previewHeight(); } });
 
-    header_ = { FlowGroup { {}, controls_.header() } };
-    body_ = controls_.groups(ControlPlacement::Primary);
-    advanced_ = controls_.groups(ControlPlacement::Advanced);
+    for (const auto& group : split.groups)
+    {
+        grids_.push_back(std::make_unique<SchemaControlGrid>(group.specs, forward, label));
+        auto* grid = grids_.back().get();
+        addAndMakeVisible(*grid);
+        body_.push_back({ group.caption, grid, [grid] { return grid->preferredWidth(); },
+                          [grid](int width) { return grid->heightForWidth(width); } });
+    }
 
-    // The preview opens the Main group. A section without Main knobs gets a Main group for the preview only.
-    if (body_.empty() || body_.front().caption != mainCaption)
-        body_.insert(body_.begin(), FlowGroup { mainCaption, {} });
-    body_.front().controls.insert(body_.front().controls.begin(), preview_.get());
-
+    // Advanced controls keep their full labels. The area has no group captions to name a prefix.
+    advanced_ = std::make_unique<AdvancedArea>(split.advanced, forward,
+                                               [this](bool open)
+                                               {
+                                                   resized();
+                                                   send(AdvancedEvent { section_, open });
+                                               });
+    addAndMakeVisible(*advanced_);
     setModel({});
 }
 
@@ -77,8 +81,24 @@ SourceCard::~SourceCard() = default;
 void SourceCard::setModel(SourceCardModel model)
 {
     model_ = std::move(model);
-    controls_.setState(model_.values, model_.enabled, model_.compact, model_.advancedOpen);
-    preview_->setSize(tokens::size::graphHeight, previewHeight(model_.compact));
+    auto modified = false;
+
+    for (auto* grid : { header_.get(), &advanced_->grid() })
+    {
+        grid->setValues(model_.values, model_.enabled);
+        modified = modified || grid->isModified();
+    }
+
+    for (const auto& grid : grids_)
+    {
+        grid->setValues(model_.values, model_.enabled);
+        modified = modified || grid->isModified();
+    }
+
+    advanced_->disclosure().setEnabled(model_.enabled);
+    advanced_->setOpen(model_.advancedOpen);
+    setSelected(model_.selected);
+    setModified(modified);
     resized();
     repaint();
 }
@@ -88,34 +108,27 @@ void SourceCard::setActionCallback(SourceCardCallback callback)
     callback_ = std::move(callback);
 }
 
-int SourceCard::heightForWidth(int width)
+juce::Component* SourceCard::control(const juce::String& schemaId) const
+{
+    if (auto* found = header_->control(schemaId))
+        return found;
+
+    for (const auto& grid : grids_)
+        if (auto* found = grid->control(schemaId))
+            return found;
+
+    return advanced_->grid().control(schemaId);
+}
+
+int SourceCard::heightForWidth(int width) const
 {
     const auto content = juce::Rectangle<int>(0, 0, width, 0).reduced(tokens::space::tilePaddingX, 0);
     return heightForContent(layout(content, false));
 }
 
-int SourceCard::layout(juce::Rectangle<int> content, bool apply)
+int SourceCard::layout(juce::Rectangle<int> content, bool apply) const
 {
-    auto y = content.getY();
-    const auto headerHeight = layoutFlow(header_, content.withY(y), apply);
-    y += headerHeight > 0 ? headerHeight + tokens::space::md : 0;
-    y += layoutFlow(body_, content.withY(y), apply);
-
-    if (auto* button = controls_.advancedButton())
-    {
-        y += tokens::space::md;
-        if (apply)
-            button->setBounds(content.getX(), y, button->preferredWidth(tokens::space::md), button->preferredHeight());
-        y += button->preferredHeight();
-    }
-
-    if (controls_.advancedOpen())
-    {
-        y += tokens::space::md;
-        y += layoutFlow(advanced_, content.withY(y), apply);
-    }
-
-    return y - content.getY();
+    return layoutComposite(*header_, body_, *advanced_, content, apply);
 }
 
 void SourceCard::send(SourceCardAction action)
@@ -124,21 +137,15 @@ void SourceCard::send(SourceCardAction action)
         callback_(action);
 }
 
-void SourceCard::paint(juce::Graphics& graphics)
-{
-    SectionTile::paint(graphics);
-    paintFlow(graphics, header_, model_.enabled);
-    paintFlow(graphics, body_, model_.enabled);
-
-    if (controls_.advancedOpen())
-        paintFlow(graphics, advanced_, model_.enabled);
-
-    paintTileState(graphics, *this, model_.selected, controls_.modified(model_.values));
-}
-
 void SourceCard::resized()
 {
     layout(contentBounds(), true);
+}
+
+void SourceCard::paint(juce::Graphics& graphics)
+{
+    SectionTile::paint(graphics);
+    paintFlow(graphics, body_, model_.enabled);
 }
 
 void SourceCard::mouseDown(const juce::MouseEvent& event)

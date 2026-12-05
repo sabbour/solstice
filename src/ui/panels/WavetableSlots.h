@@ -2,7 +2,7 @@
 
 #include "components/CurveGraph.h"
 #include "components/SectionTile.h"
-#include "panels/GeneratedControls.h"
+#include "panels/SourceParts.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -91,8 +91,6 @@ public:
     /** Returns the tile height for a width and the current model. */
     int heightForWidth(int width) const;
 
-    /** JUCE calls this method on the message thread for painting. It cannot fail. */
-    void paint(juce::Graphics&) override;
     /** JUCE calls this method on the message thread for layout. It cannot fail. */
     void resized() override;
 
