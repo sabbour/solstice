@@ -16,6 +16,7 @@ struct RoutingCell
     double amount { 0.0 }; // 0 to 1
     bool active { false };
     MpeDimension dimension { MpeDimension::None }; // the hue of a named MPE dimension, or None for secondary ink
+    bool available { true }; // false if the grid has no route here. The cell shows an empty outline and takes no edit.
 };
 
 /**
@@ -83,6 +84,7 @@ using RoutingEventCallback = std::function<void(const RoutingEvent&)>;
  *   A drag makes the cell active. Escape during the drag sends Cancel.
  * - The arrow keys move the selected cell. Space or Return toggles it.
  * - The + and - keys change the amount by 0.05, send Commit, and make the cell active.
+ * - A cell that is not available can get the selection. It sends no event.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. A disabled or read-only model sends no event. It does not store the
