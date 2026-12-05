@@ -75,6 +75,12 @@ public:
      * model has value text, it returns that text. Otherwise it formats the value.
      */
     juce::String valueText(double shownValue, int maximumDecimals) const;
+    /**
+     * Returns the text for the accessible value. If no gesture is active and
+     * the model has exact text, it returns that text. Otherwise it returns
+     * valueText.
+     */
+    juce::String exactValueText(double shownValue, int maximumDecimals) const;
 
 private:
     void send(ControlGesture gesture, double value);

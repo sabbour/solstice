@@ -18,6 +18,7 @@ struct ControlModel
     double maximum { 1.0 };
     double defaultValue { 0.0 };
     juce::String valueText; // text for the value. Empty text gives a formatted value.
+    juce::String exactText; // full value text for the tooltip and the accessible value. Empty text uses the shown text.
     juce::String unit;
     bool enabled { true };
     bool readOnly { false };

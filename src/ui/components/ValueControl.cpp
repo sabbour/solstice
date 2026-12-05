@@ -163,6 +163,14 @@ juce::String ValueControl::valueText(double shownValue, int maximumDecimals) con
     return formatValue(shownValue, maximumDecimals);
 }
 
+juce::String ValueControl::exactValueText(double shownValue, int maximumDecimals) const
+{
+    if (!gesture_ && model_.exactText.isNotEmpty())
+        return model_.exactText;
+
+    return valueText(shownValue, maximumDecimals);
+}
+
 void ValueControl::send(ControlGesture gesture, double value)
 {
     if (callback_)
@@ -249,7 +257,8 @@ void applyModel(juce::Component& primitive,
     // It ignores the mouse instead.
     focusTarget.setInterceptsMouseClicks(control.acceptsInput(), control.acceptsInput());
     setControlFlags(focusTarget, model.readOnly, model.invalid, model.busy, model.compact);
-    setTooltipTree(primitive, tooltipText(model, valueText));
+    // A rounded value shows in the control. The tooltip keeps the exact text.
+    setTooltipTree(primitive, tooltipText(model, model.exactText.isNotEmpty() ? model.exactText : valueText));
     primitive.repaint();
 }
 
@@ -318,7 +327,7 @@ SliderBinding::SliderBinding(juce::Slider& slider, ValueControl& control, juce::
     slider_.addKeyListener(this);
     slider_.textFromValueFunction = [this](double value)
     {
-        auto text = control_.valueText(value, 3);
+        auto text = control_.exactValueText(value, 3);
         if (control_.model().unit.isNotEmpty())
             text << " " << control_.model().unit;
         return text;

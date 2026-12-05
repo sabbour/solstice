@@ -49,7 +49,14 @@ ControlModel makeControlModel(const ControlSpec& spec, double value)
     // A Knob without a known range shows the raw fixture bytes. A Stepper shows the integer and a Toggle shows On or Off.
     // A changed value has no raw text, so the primitive formats it.
     if (!spec.rangeKnown && spec.kind == ControlKind::Knob && value == spec.fixtureValue)
-        model.valueText = text(spec.fixtureText);
+    {
+        const auto raw = text(spec.fixtureText);
+        model.exactText = raw;
+        // A float32 fixture can have 16 decimals. The full text makes a wide column, so the control shows a rounded value.
+        const auto point = raw.indexOfChar('.');
+        const auto decimals = point < 0 ? 0 : raw.length() - point - 1;
+        model.valueText = decimals > rawValueDecimals ? formatValue(spec.fixtureValue, rawValueDecimals) : raw;
+    }
 
     return model;
 }
