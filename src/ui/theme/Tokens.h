@@ -25,6 +25,8 @@ inline constexpr std::uint32_t hairline { 0xff222226 };
 inline constexpr std::uint32_t primaryInk { 0xfff2f2ef };
 inline constexpr std::uint32_t secondaryInk { 0xffb8b8b4 };
 inline constexpr std::uint32_t caption { 0xff8c8c88 };
+/** Chrome at 80% opacity. It covers the window behind a modal panel. */
+inline constexpr std::uint32_t scrim { 0xcc0e0e10 };
 
 inline constexpr std::uint32_t strike { 0xfff0302f };
 inline constexpr std::uint32_t glide { 0xffff9a1f };
@@ -140,6 +142,15 @@ inline constexpr int instanceTabWidth { 96 };
 inline constexpr int splitPanelMinWidth { 640 };
 /** Width of a curve preview in a modulation connection row. */
 inline constexpr int curveThumbnailWidth { 48 };
+
+/** Minimum width of an editor page. A narrower window scrolls the page horizontally. */
+inline constexpr int editorMinWidth { 600 };
+/** Narrow breakpoint. An editor page narrower than this puts its tiles in one column, and the top bar uses compact tabs. */
+inline constexpr int editorNarrowWidth { 960 };
+/** Minimum height of the analyzer display well on the SYNTH page. */
+inline constexpr int analyzerHeight { 224 };
+/** Maximum width of a modal panel, for example GLOBAL. */
+inline constexpr int modalMaxWidth { 720 };
 } // namespace size
 } // namespace solstice::ui::tokens
 
