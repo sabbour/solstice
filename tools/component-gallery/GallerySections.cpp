@@ -11,6 +11,7 @@ const std::vector<SectionEntry>& gallerySections()
         { "performance", &makePerformanceSection },
         { "workflow", &makeWorkflowSection },
         { "routing", &makeRoutingSection },
+        { "source", &makeSourceSection },
     };
     return sections;
 }
