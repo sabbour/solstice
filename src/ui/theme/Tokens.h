@@ -117,6 +117,11 @@ inline constexpr int checkboxSize { 16 };
 inline constexpr int verticalSliderLength { 96 };
 inline constexpr int compactVerticalSliderLength { 64 };
 inline constexpr int tooltipMaxWidth { 240 };
+
+inline constexpr int graphHeight { 112 };
+inline constexpr float graphTraceWidth { 2.0f };
+inline constexpr float graphNodeDiameter { 8.0f };
+inline constexpr float graphNodeHitRadius { 12.0f };
 } // namespace size
 } // namespace solstice::ui::tokens
 
