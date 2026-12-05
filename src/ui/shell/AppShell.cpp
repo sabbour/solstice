@@ -58,6 +58,7 @@ void AppShell::paint(juce::Graphics& graphics)
 
 void AppShell::paintOverChildren(juce::Graphics& graphics)
 {
+    // The shell draws one focus ring so every nested control uses the same token.
     auto* focused = juce::Component::getCurrentlyFocusedComponent();
 
     if (focused == nullptr || !isParentOf(focused) || !focused->isShowing())
@@ -74,6 +75,7 @@ void AppShell::paintOverChildren(juce::Graphics& graphics)
 
 void AppShell::resized()
 {
+    // Pages receive space below the top bar and never draw window chrome.
     if (page_ != nullptr)
         page_->setBounds(pageBounds());
 }

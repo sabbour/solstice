@@ -45,6 +45,7 @@ PathResult newTempPath(const std::filesystem::path& target)
 
     std::wstringstream stream;
     stream << std::hex << guid.Data1 << L'-' << guid.Data2 << L'-' << guid.Data3;
+    // A sibling path keeps the final rename on one Windows volume.
     const std::filesystem::path temp =
         target.parent_path() / (L".solstice-" + stream.str() + L".tmp");
     return { { true, 0, {} }, temp };
@@ -206,6 +207,7 @@ ReparseResult hasReparsePoint(const std::filesystem::path& path)
 
     std::filesystem::path prefix;
     bool first = true;
+    // Windows can reparse any component before the final file, not only the leaf.
     for (const auto& part : absolute) {
         if (first) {
             prefix = part;
@@ -234,7 +236,7 @@ PathResult writeTempFile(const std::filesystem::path& target,
     if (!pathResult.status.ok)
         return pathResult;
 
-    // CREATE_NEW prevents overwrite. No-share writes keep incomplete data private.
+    // CREATE_NEW prevents overwrite. A zero share mode keeps incomplete data private.
     const HANDLE file = CreateFileW(pathResult.path.c_str(), GENERIC_WRITE, kNoCreateShare,
                                     nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)
@@ -273,6 +275,7 @@ PathResult copyFileToTemp(const std::filesystem::path& source,
     if (input == INVALID_HANDLE_VALUE)
         return { resultFromError(GetLastError()), {} };
 
+    // The copy loop uses DWORD lengths, so this path rejects larger source files.
     LARGE_INTEGER size {};
     if (!GetFileSizeEx(input, &size) || size.QuadPart > static_cast<LONGLONG>(std::numeric_limits<DWORD>::max())) {
         const DWORD error = GetLastError();

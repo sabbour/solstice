@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 
+# The grammar stays byte-exact because line endings and parameter spacing are format data.
 PARAMETER = re.compile(rb'  <PARAM id="([^"]*)" value="([^"]*)"/>\r\n')
 ROOT = re.compile(
     rb'<EQUATOR_PRESET version="([^"]*)" uuid="([^"]*)" tags="([^"]*)"\r\n'
@@ -54,6 +55,7 @@ def compile_baseline(schema_path, fixture_path, output_path, manifest_path):
         raise SystemExit("fixture root close or final newline does not match the observation")
     body = fixture[root_match.end() : -len(close)]
 
+    # Fixture order must match the schema order. The generator never sorts parameters.
     parameters = [(match.group(1), match.group(2)) for match in PARAMETER.finditer(body)]
     fields = [(entry["id"].encode(), entry["rawDefault"].encode()) for entry in schema["fields"]]
     if parameters != fields:
@@ -65,6 +67,7 @@ def compile_baseline(schema_path, fixture_path, output_path, manifest_path):
         if not re.search(rb"(?m)^  <" + re.escape(name) + rb"(?:\s|/?>)", body):
             raise SystemExit(f"fixture is missing structural section {section}")
 
+    # Preserve every byte between owned PARAM records as opaque baseline text.
     parts = []
     cursor = 0
     for index, match in enumerate(PARAMETER.finditer(body)):

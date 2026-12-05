@@ -22,6 +22,10 @@ struct PluginStateBlob
     [[nodiscard]] bool ok() const { return error.empty() && ! bytes.empty(); }
 };
 
+/**
+ * Stateless VST3 state conversion helpers. Calls borrow inputs and own returned bytes.
+ * The message thread calls each function. Invalid bytes return an error blob or empty UUID.
+ */
 class PresetStateAdapter
 {
 public:

@@ -8,6 +8,7 @@ namespace
 {
 constexpr int headerHeight()
 {
+    // The title and content share one tile padding rule.
     return tokens::space::tilePaddingY + tokens::type::sectionTitle.lineHeight + tokens::space::md;
 }
 } // namespace

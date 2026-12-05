@@ -9,7 +9,7 @@
 
 namespace solstice::ui
 {
-/** State of one ROLI Studio Player file. */
+/** Value state for one ROLI Studio Player file. It has no resources and any thread can copy it. */
 enum class TargetState
 {
     Missing,
@@ -19,7 +19,7 @@ enum class TargetState
     Busy
 };
 
-/** State of the original file backup. */
+/** Value state for one original backup. It has no resources and any thread can copy it. */
 enum class BackupState
 {
     None,
@@ -27,7 +27,7 @@ enum class BackupState
     Mismatch
 };
 
-/** State of one required folder. */
+/** Value state for one required folder. It has no resources and any thread can copy it. */
 enum class FolderState
 {
     Ready,
@@ -35,7 +35,7 @@ enum class FolderState
     Invalid
 };
 
-/** Kind of user action that the onboarding page sends to the app. */
+/** Value state for one onboarding action. It has no resources and any thread can copy it. */
 enum class OnboardingAction
 {
     PatchPair,
@@ -57,7 +57,11 @@ struct OnboardingActionEvent
     std::size_t folderIndex { 0 };
 };
 
-/** Data for one target row. label is the file name. path is the folder that contains the file. */
+/**
+ * Data for one target row. The app owns the strings and copies them to the page.
+ * Any thread can copy this value. It performs no I/O and cannot fail.
+ * label is the file name. path is the folder that contains the file.
+ */
 struct OnboardingTargetViewModel
 {
     std::string label;
@@ -68,7 +72,10 @@ struct OnboardingTargetViewModel
     BackupState backupState { BackupState::None };
 };
 
-/** Data for one folder row. */
+/**
+ * Data for one folder row. The app owns the strings and copies them to the page.
+ * Any thread can copy this value. It performs no I/O and cannot fail.
+ */
 struct OnboardingFolderViewModel
 {
     std::string label;
@@ -92,7 +99,10 @@ struct OnboardingViewModel
     std::string errorText;
 };
 
-/** Visible and enabled state of each onboarding control. deriveControls makes each value. */
+/**
+ * Visible and enabled state of each onboarding control. The caller owns this value.
+ * Any thread can copy it. It performs no I/O and cannot fail.
+ */
 struct OnboardingControls
 {
     bool patchEnabled { false };
@@ -106,7 +116,10 @@ struct OnboardingControls
     std::string continueHint;
 };
 
-/** UTF-8 status text and tone for one row. */
+/**
+ * UTF-8 status text and tone for one row. The caller owns this value.
+ * Any thread can copy it. It performs no I/O and cannot fail.
+ */
 struct StatusPresentation
 {
     std::string label;

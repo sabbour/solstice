@@ -22,6 +22,7 @@ void MessageBanner::setMessage(juce::String text, StatusTone tone)
 
 void MessageBanner::setTrailing(juce::Component* trailing, int width)
 {
+    // The SafePointer drops a stale control without changing banner ownership.
     if (trailing_ != nullptr && trailing_.getComponent() != trailing)
         removeChildComponent(trailing_.getComponent());
 
@@ -61,6 +62,7 @@ void MessageBanner::resized()
     if (trailing_ == nullptr)
         return;
 
+    // Keep the trailing control on the banner centre line.
     trailing_->setBounds(getLocalBounds()
                              .reduced(tokens::space::sm, 0)
                              .removeFromRight(trailingWidth_)

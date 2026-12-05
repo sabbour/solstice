@@ -42,6 +42,7 @@ double ProgressBar::getValue() const
 
 void ProgressBar::paint(juce::Graphics& graphics)
 {
+    // The token gap gives the value a compact track inside a full-height control.
     const auto track = getLocalBounds().toFloat().withSizeKeepingCentre(
         static_cast<float>(getWidth()), static_cast<float>(tokens::space::xs));
     const auto radius = track.getHeight() * 0.5f;

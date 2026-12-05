@@ -41,6 +41,7 @@ std::unique_ptr<juce::AccessibilityHandler> PageHeader::createAccessibilityHandl
 
 juce::Rectangle<int> pageBodyBounds(juce::Rectangle<int> page)
 {
+    // The shell centres one bounded page column instead of stretching wide windows.
     const auto width = juce::jlimit(0, tokens::size::pageMaxWidth, page.getWidth() - tokens::space::pageMinMargin * 2);
     const auto body = page.withTrimmedTop(tokens::space::pagePaddingTop);
     return body.withSizeKeepingCentre(width, body.getHeight());
@@ -48,6 +49,7 @@ juce::Rectangle<int> pageBodyBounds(juce::Rectangle<int> page)
 
 PageColumns splitColumns(juce::Rectangle<int> area)
 {
+    // The right column receives any odd-pixel remainder after the fixed gutter.
     const auto columnWidth = (area.getWidth() - tokens::space::gutter) / 2;
     return { area.withWidth(columnWidth),
              area.withTrimmedLeft(columnWidth + tokens::space::gutter) };

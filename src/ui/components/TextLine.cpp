@@ -8,6 +8,7 @@ TextLine::TextLine(const tokens::TypeRole& role, juce::Justification justificati
     : role_(role),
       justification_(justification)
 {
+    // Static text must not intercept input from a surrounding row or tile.
     setInterceptsMouseClicks(false, false);
 }
 
