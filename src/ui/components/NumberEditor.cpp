@@ -18,9 +18,11 @@ bool parseNumber(juce::String text, const juce::String& unit, double& value)
 {
     text = text.trim();
 
+    // A typed unit is accepted, so "140 BPM" and "140" give the same value.
     if (unit.isNotEmpty() && text.endsWithIgnoreCase(unit))
         text = text.dropLastCharacters(unit.length()).trim();
 
+    // getDoubleValue reads "12abc" as 12. The character check rejects such text first.
     if (text.isEmpty() || !text.containsOnly("0123456789.-+eE") || !text.containsAnyOf("0123456789"))
         return false;
 
@@ -126,6 +128,7 @@ void NumberEditor::beginEdit()
     if (!control_.acceptsInput() || isEditing())
         return;
 
+    // The edit is a gesture, so Escape can send Cancel with the start value.
     control_.beginGesture(model().value);
     field_->showEditor();
 }
@@ -139,11 +142,13 @@ void NumberEditor::finishEdit(const juce::String& text)
 {
     double value {};
 
+    // Text that is not a number cancels the edit. The field then shows the model value again.
     if (parseNumber(text, model().unit, value))
         control_.commit(control_.clamp(value));
     else
         control_.cancelGesture();
 
+    // endGesture sends nothing after a Commit or a Cancel, or if the model now refuses input.
     control_.endGesture(model().value);
     field_->hideEditor(true);
     sync();
@@ -203,6 +208,7 @@ void NumberEditor::resized()
                              ? 0
                              : juce::roundToInt(std::ceil(textWidth(model().unit, tokens::type::caption))) + tokens::space::sm;
     field_->setBounds(fieldBounds());
+    // The right border keeps the typed text clear of the unit and the arrows.
     field_->setBorderSize({ 0, tokens::space::md, 0, arrowWidth() + unitWidth });
 }
 
@@ -214,6 +220,7 @@ void NumberEditor::mouseUp(const juce::MouseEvent& event)
     const auto position = event.getEventRelativeTo(this).getPosition();
     const auto arrows = arrowBounds();
 
+    // The arrow column steps the value. A click on the rest of the field opens the editor.
     if (!arrows.contains(position))
     {
         beginEdit();
@@ -234,6 +241,7 @@ void NumberEditor::mouseWheelMove(const juce::MouseEvent& event, const juce::Mou
 
 bool NumberEditor::keyPressed(const juce::KeyPress& key)
 {
+    // While the editor is open, the text editor gets every key.
     if (isEditing())
         return false;
 
@@ -245,6 +253,7 @@ bool NumberEditor::keyPressed(const juce::KeyPress& key)
 
     const auto step = coarseStep(model());
 
+    // The first click opens the editor, so a double-click does not reset. Delete is the reset.
     if (!control_.handleKey(key, step, step / 10.0))
         return false;
 

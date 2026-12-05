@@ -6,6 +6,7 @@ namespace
 {
 int trackHeight(const ControlModel& model)
 {
+    // A compact track is the thumb height plus a small margin.
     return model.compact ? static_cast<int>(tokens::size::thumbDiameter) + tokens::space::xs
                          : tokens::size::compactControlHeight;
 }
@@ -46,6 +47,7 @@ void HorizontalSlider::paint(juce::Graphics& graphics)
     const auto valueWidth = juce::roundToInt(std::ceil(textWidth(value, tokens::type::controlValue)
                                                        + textWidth(current.unit, tokens::type::caption)))
                           + tokens::space::xs;
+    // The label gets the space that the value text does not use.
     drawControlLabel(graphics, current, header.withTrimmedRight(valueWidth + tokens::space::sm),
                      tokens::type::controlLabel, palette.labelInk, juce::Justification::centredLeft);
     drawValueText(graphics, value, current.unit, header, palette.ink, juce::Justification::centredRight);
@@ -55,6 +57,7 @@ void HorizontalSlider::paint(juce::Graphics& graphics)
 
 void HorizontalSlider::resized()
 {
+    // The gap under the label row keeps the focus ring off the label text.
     slider_.setBounds(getLocalBounds()
                           .withTrimmedTop(tokens::type::controlLabel.lineHeight + tokens::space::xs)
                           .withHeight(trackHeight(model())));

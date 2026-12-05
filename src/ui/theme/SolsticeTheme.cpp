@@ -134,6 +134,8 @@ const tokens::TypeRole& buttonRole(const juce::Button& button)
 
 ControlState controlState(const juce::Component& component)
 {
+    // The gallery sets the visualState property on a cell. Each control in the cell then draws
+    // that state without a real mouse, so a static snapshot can show hover.
     juce::String forced;
     for (auto* item = &component; item != nullptr && forced.isEmpty(); item = item->getParentComponent())
         forced = item->getProperties()[property::visualState].toString();
@@ -164,6 +166,8 @@ ControlPalette controlPalette(const ControlState& state)
 {
     using namespace tokens::colour;
 
+    // The order sets the priority: disabled first, then read-only or busy, then hover.
+    // Invalid changes only the outline and the fill, so it shows on top of each other state.
     if (!state.enabled)
         return { colour(controlWell), colour(window),     colour(hairline),    colour(hairline),
                  colour(activeTrack), colour(caption),    colour(disabledInk), colour(disabledInk) };
@@ -211,6 +215,7 @@ void drawValueText(juce::Graphics& graphics,
     const auto gap = static_cast<float>(tokens::space::xs);
     const auto valueWidth = textWidth(value, tokens::type::controlValue);
     const auto unitWidth = textWidth(unit, tokens::type::caption);
+    // The value and the unit use two type roles. The pair is measured as one line, then aligned.
     const auto total = juce::jmin(static_cast<float>(area.getWidth()), valueWidth + gap + unitWidth);
     auto line = area.toFloat();
 
@@ -229,6 +234,8 @@ void drawValueText(juce::Graphics& graphics,
 void drawFocusRing(juce::Graphics& graphics, juce::Rectangle<float> area, bool round)
 {
     const auto ring = area.expanded(tokens::size::focusRingOffset + tokens::size::focusRingWidth * 0.5f);
+    // A round ring uses half of the short side as the radius.
+    // Around a square dial it is a circle. Around a switch it is a pill.
     const auto radius = round ? juce::jmin(ring.getWidth(), ring.getHeight()) * 0.5f
                               : tokens::size::controlRadius + tokens::size::focusRingOffset;
     graphics.setColour(colour(tokens::colour::focus));
@@ -259,6 +266,7 @@ SolsticeLookAndFeel::SolsticeLookAndFeel()
     setColour(juce::PopupMenu::highlightedTextColourId, colour(tokens::colour::primaryInk));
 
     setColour(juce::Label::textColourId, colour(tokens::colour::primaryInk));
+    // Label backgrounds are clear. The primitive draws the field under the label.
     setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     setColour(juce::Label::outlineColourId, juce::Colours::transparentBlack);
     setColour(juce::Label::backgroundWhenEditingColourId, colour(tokens::colour::controlWell));
@@ -269,6 +277,7 @@ SolsticeLookAndFeel::SolsticeLookAndFeel()
     setColour(juce::TextEditor::highlightColourId, colour(tokens::colour::selected));
     setColour(juce::TextEditor::highlightedTextColourId, colour(tokens::colour::primaryInk));
     setColour(juce::TextEditor::outlineColourId, colour(tokens::colour::hairline));
+    // The editor outline stays the same with focus. AppShell draws the focus ring.
     setColour(juce::TextEditor::focusedOutlineColourId, colour(tokens::colour::hairline));
     setColour(juce::CaretComponent::caretColourId, colour(tokens::colour::primaryInk));
 
@@ -343,6 +352,7 @@ juce::TextLayout layoutTooltip(const juce::String& text, juce::Colour ink)
     attributed.setJustification(juce::Justification::topLeft);
     attributed.append(text, font(tokens::type::detail), ink);
     juce::TextLayout layout;
+    // Balanced lines stop a two-line tooltip from putting one short word on the second line.
     layout.createLayoutWithBalancedLineLengths(
         attributed, static_cast<float>(tokens::size::tooltipMaxWidth - tokens::space::sm * 2));
     return layout;
@@ -365,6 +375,7 @@ void SolsticeLookAndFeel::drawRotarySlider(juce::Graphics& graphics,
                                              static_cast<float>(width), static_cast<float>(height))
                           .withSizeKeepingCentre(diameter, diameter);
     const auto centre = area.getCentre();
+    // The arc is on the outer edge. The body sits inside it with a small gap.
     const auto arcRadius = (diameter - tokens::size::trackWidth) * 0.5f;
 
     juce::Path track;
@@ -372,6 +383,7 @@ void SolsticeLookAndFeel::drawRotarySlider(juce::Graphics& graphics,
     graphics.setColour(palette.track);
     graphics.strokePath(track, trackStroke());
 
+    // A bipolar range fills from zero, so a centre value shows no fill.
     const auto origin = isBipolar(slider) ? static_cast<float>(slider.valueToProportionOfLength(0.0)) : 0.0f;
     const auto originAngle = startAngle + origin * (endAngle - startAngle);
     const auto valueAngle = startAngle + position * (endAngle - startAngle);
@@ -417,6 +429,7 @@ void SolsticeLookAndFeel::drawLinearSlider(juce::Graphics& graphics,
     const auto palette = controlPalette(controlState(slider));
     const auto horizontal = slider.isHorizontal();
     const auto area = juce::Rectangle<int>(x, y, width, height).toFloat();
+    // JUCE gives a track that is inset by the thumb radius, so the thumb stays inside the bounds.
     const auto start = horizontal ? juce::Point<float>(area.getX(), area.getCentreY())
                                   : juce::Point<float>(area.getCentreX(), area.getBottom());
     const auto end = horizontal ? juce::Point<float>(area.getRight(), area.getCentreY())
@@ -461,6 +474,7 @@ void SolsticeLookAndFeel::drawToggleButton(juce::Graphics& graphics, juce::Toggl
     const auto palette = controlPalette(state);
     const auto on = button.getToggleState();
     const auto bounds = button.getLocalBounds().toFloat();
+    // A switch and a checkbox show hover with a lighter outline, not with a new fill.
     const auto outline = state.invalid ? palette.outline
                          : state.hover ? colour(tokens::colour::caption)
                                        : colour(tokens::colour::hairline);
@@ -478,6 +492,7 @@ void SolsticeLookAndFeel::drawToggleButton(juce::Graphics& graphics, juce::Toggl
 
         if (on)
         {
+            // The tick points are fractions of the box, so the mark scales with the token size.
             const auto mark = box.reduced(static_cast<float>(tokens::space::xs) * 0.75f);
             juce::Path tick;
             tick.startNewSubPath(mark.getX(), mark.getCentreY());
@@ -524,6 +539,7 @@ void SolsticeLookAndFeel::drawComboBox(juce::Graphics& graphics,
     graphics.setColour(palette.outline);
     graphics.drawRoundedRectangle(area, tokens::size::controlRadius, tokens::size::hairline);
 
+    // A read-only list cannot open, so it gets no arrow.
     if (state.readOnly)
         return;
 
@@ -546,6 +562,7 @@ juce::Font SolsticeLookAndFeel::getComboBoxFont(juce::ComboBox&)
 
 void SolsticeLookAndFeel::positionComboBoxText(juce::ComboBox& box, juce::Label& label)
 {
+    // The right trim keeps the text clear of the arrow.
     label.setBounds(box.getLocalBounds()
                         .withTrimmedLeft(tokens::space::md)
                         .withTrimmedRight(tokens::space::xl + tokens::space::sm));
@@ -587,6 +604,7 @@ juce::Rectangle<int> SolsticeLookAndFeel::getTooltipBounds(const juce::String& t
     const auto width = static_cast<int>(std::ceil(layout.getWidth())) + tokens::space::sm * 2;
     const auto height = static_cast<int>(std::ceil(layout.getHeight())) + tokens::space::xs * 2;
     const auto offset = tokens::space::md;
+    // The bubble goes to the side of the mouse that has more room.
     const auto left = screenPosition.x > parentArea.getCentreX() ? screenPosition.x - width - offset
                                                                  : screenPosition.x + offset;
     const auto top = screenPosition.y > parentArea.getCentreY() ? screenPosition.y - height - offset

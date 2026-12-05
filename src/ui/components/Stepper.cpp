@@ -26,10 +26,12 @@ class Stepper::Row final : public juce::Component
 public:
     explicit Row(Stepper& owner) : owner_(owner)
     {
+        // The row takes focus, so the focus ring wraps both buttons and the value.
         setWantsKeyboardFocus(true);
 
         for (auto* button : { &decrease_, &increase_ })
         {
+            // The buttons do not take focus. The arrow keys on the row step the value.
             button->setWantsKeyboardFocus(false);
             button->getProperties().set("solstice.variant", "secondary");
             addAndMakeVisible(*button);
@@ -45,6 +47,7 @@ public:
         const auto accepts = owner_.control_.acceptsInput();
         decrease_.setTitle("Decrease " + model.label);
         increase_.setTitle("Increase " + model.label);
+        // A button is disabled at its end of the range, so the user sees the limit.
         decrease_.setEnabled(accepts && model.value > model.minimum);
         increase_.setEnabled(accepts && model.value < model.maximum);
         repaint();
@@ -71,6 +74,7 @@ public:
 
     void paintOverChildren(juce::Graphics& graphics) override
     {
+        // The signs are lines, so their stroke width comes from the tokens and not from a font glyph.
         for (auto* button : { &decrease_, &increase_ })
             drawSign(graphics, button->getBounds().toFloat(), button == &increase_,
                      colour(button->isEnabled() ? tokens::colour::primaryInk : tokens::colour::disabledInk));
@@ -78,6 +82,7 @@ public:
 
     void mouseDoubleClick(const juce::MouseEvent& event) override
     {
+        // Only the value well resets. A double-click on a button steps two times.
         if (wellBounds().contains(event.getPosition()))
         {
             owner_.control_.reset();

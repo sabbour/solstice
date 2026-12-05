@@ -4,9 +4,11 @@ namespace solstice::ui
 {
 Toggle::Toggle(Style style) : style_(style)
 {
+    // The owner sets the button state through the next model.
     button_.setClickingTogglesState(false);
     button_.setWantsKeyboardFocus(true);
     button_.getProperties().set(property::style, style_ == Style::Checkbox ? "checkbox" : "switch");
+    // A switch gets a round focus ring. A checkbox keeps the square ring.
     button_.getProperties().set(property::focusRound, style_ == Style::Switch);
     button_.onClick = [this] { toggle(); };
     addAndMakeVisible(button_);
@@ -27,6 +29,7 @@ void Toggle::setEventCallback(ControlEventCallback callback)
 
 bool Toggle::isOn() const
 {
+    // A value at or above the middle of the range is on. Fixture values that are not exactly 0 or 1 still work.
     return model().value >= (model().minimum + model().maximum) * 0.5;
 }
 
@@ -50,6 +53,7 @@ juce::String Toggle::valueText() const
 
 void Toggle::toggle()
 {
+    // The toggle commits the other end of the range, so it works for any range with two values.
     control_.commit(isOn() ? model().minimum : model().maximum);
     sync();
 }
@@ -79,6 +83,7 @@ void Toggle::resized()
 
 void Toggle::mouseUp(const juce::MouseEvent& event)
 {
+    // A click on the label also toggles, the same as a native checkbox.
     if (event.eventComponent == this && event.mouseWasClicked() && getLocalBounds().contains(event.getPosition()))
         toggle();
 }
@@ -93,6 +98,7 @@ bool Toggle::keyPressed(const juce::KeyPress& key)
         return true;
     }
 
+    // A double-click would toggle twice, so a toggle has no double-click reset. Delete is the only reset.
     if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
     {
         control_.reset();

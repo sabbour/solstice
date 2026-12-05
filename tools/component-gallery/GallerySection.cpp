@@ -10,15 +10,19 @@ namespace tokens = ui::tokens;
 
 constexpr int minimumCellWidth()
 {
+    // 96 px fits a slider, a combo box, and a stepper. At 1024 px this gives eight columns, one for each state.
     return tokens::space::xxl * 3;
 }
 
 int columnCount(int contentWidth, int cells)
 {
     const auto fit = (contentWidth + tokens::space::gutter) / (minimumCellWidth() + tokens::space::gutter);
+    // A tile never makes more columns than it has cells.
     return juce::jlimit(1, juce::jmax(1, cells), fit);
 }
 
+// A static render has no keyboard focus.
+// The tile draws the ring around the control that would take focus first.
 juce::Component* firstFocusable(juce::Component& component)
 {
     if (component.getWantsKeyboardFocus())
@@ -67,6 +71,7 @@ StateCell::StateCell(CellState state, std::unique_ptr<juce::Component> control, 
 {
     focus_ = state == CellState::Focus;
 
+    // The look and feel reads this property from each ancestor. The control draws hover without a mouse.
     if (state == CellState::Hover)
         getProperties().set(ui::property::visualState, "hover");
 }
@@ -151,6 +156,7 @@ void StateTile::resized()
     }
 }
 
+// The tile draws the ring, not the cell. The ring extends past the control, and the cell bounds would clip it.
 void StateTile::paintOverChildren(juce::Graphics& graphics)
 {
     for (const auto& cell : cells_)
@@ -170,6 +176,7 @@ void TileSection::addTile(std::unique_ptr<StateTile> tile)
     tiles_.push_back(std::move(tile));
 }
 
+// This sum must match resized. The snapshot test sets the shell height from it.
 int TileSection::heightForWidth(int width)
 {
     const auto tileWidth = width - tokens::space::pageMinMargin * 2;

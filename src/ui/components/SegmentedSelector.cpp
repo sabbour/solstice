@@ -4,6 +4,8 @@ namespace solstice::ui
 {
 namespace
 {
+// Without labels, each integer in the range gets a segment.
+// The limit stops a wrong range from making hundreds of segments.
 constexpr int maximumGeneratedOptions { 32 };
 
 int stripHeight(const ControlModel& model)
@@ -17,6 +19,7 @@ class SegmentedSelector::Strip final : public juce::Component
 public:
     explicit Strip(SegmentedSelector& owner) : owner_(owner)
     {
+        // The strip takes focus, so the focus ring wraps the segments and not the label.
         setWantsKeyboardFocus(true);
     }
 
@@ -50,12 +53,14 @@ public:
                                               tokens::size::controlRadius,
                                               tokens::size::hairline);
             }
+            // Hover shows only on a control that accepts input.
             else if (index == hovered_ && owner_.control_.acceptsInput())
             {
                 graphics.setColour(colour(tokens::colour::raisedControl));
                 graphics.fillRoundedRectangle(inner, tokens::size::controlRadius);
             }
 
+            // No separator touches the selected segment, so its outline stays clear.
             if (index > 0 && index != selected && index - 1 != selected)
             {
                 graphics.setColour(colour(tokens::colour::hairline));
@@ -74,6 +79,7 @@ public:
 
     void mouseDown(const juce::MouseEvent& event) override
     {
+        // The first click already selects a segment, so a double-click does not reset. Delete is the reset.
         owner_.select(indexAt(event.position.x));
     }
 
@@ -159,6 +165,7 @@ juce::String SegmentedSelector::optionText(int index) const
 
 void SegmentedSelector::select(int index)
 {
+    // A click on the selected segment sends nothing.
     if (index != selectedIndex())
         control_.commit(model().minimum + index);
 
@@ -197,6 +204,7 @@ void SegmentedSelector::resized()
 
 bool SegmentedSelector::keyPressed(const juce::KeyPress& key)
 {
+    // A discrete control steps by one option. Shift gives the same step.
     if (!control_.handleKey(key, 1.0, 1.0))
         return false;
 

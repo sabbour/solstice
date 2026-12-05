@@ -4,6 +4,8 @@ namespace solstice::ui
 {
 namespace
 {
+// Without labels, each integer in the range gets an item.
+// The limit stops a wrong range from making a very long list.
 constexpr int maximumGeneratedOptions { 64 };
 
 int boxHeight(const ControlModel& model)
@@ -17,6 +19,7 @@ ComboBox::ComboBox()
     box_.setWantsKeyboardFocus(true);
     box_.onChange = [this]
     {
+        // The list sends this callback. If the owner sends no new model, sync shows the old selection again.
         const auto index = box_.getSelectedItemIndex();
 
         if (index >= 0 && index != selectedIndex())
@@ -30,6 +33,7 @@ ComboBox::ComboBox()
 
 void ComboBox::setModel(ControlModel model)
 {
+    // The items depend only on the range and the labels. A value change keeps the items.
     const auto countChanged = juce::roundToInt(model.maximum - model.minimum) != juce::roundToInt(this->model().maximum - this->model().minimum)
                            || model.minimum != this->model().minimum;
     control_.setModel(std::move(model));
@@ -107,6 +111,8 @@ bool ComboBox::keyPressed(const juce::KeyPress& key)
 {
     const auto code = key.getKeyCode();
 
+    // Return and Space open the list. A control that refuses input uses the key, so the list stays closed.
+    // A double-click also opens the list, so Delete is the only reset.
     if (code == juce::KeyPress::returnKey || code == juce::KeyPress::spaceKey)
         return !control_.acceptsInput();
 

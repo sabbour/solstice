@@ -21,6 +21,7 @@ public:
         }
 
         viewport_.setViewedComponent(&content_, false);
+        // The sections fit their width, so only the vertical scroll bar shows.
         viewport_.setScrollBarsShown(true, false);
         addAndMakeVisible(viewport_);
     }
@@ -28,6 +29,7 @@ public:
     void resized() override
     {
         viewport_.setBounds(getLocalBounds());
+        // The sections use the visible width, so the scroll bar does not cover them.
         const auto width = viewport_.getMaximumVisibleWidth();
         auto top = 0;
 
@@ -57,6 +59,7 @@ public:
     {
         setUsingNativeTitleBar(true);
         shell_.setPage(&page_, "COMPONENT GALLERY");
+        // The window keeps its size. Make it narrow to check the narrow layout.
         setContentNonOwned(&shell_, false);
         setResizable(true, false);
         setResizeLimits(480, 480, 1920, 1600);
@@ -70,6 +73,7 @@ public:
 private:
     ui::AppShell shell_;
     GalleryPage page_;
+    // The tooltip window is a child of the shell, so it uses the Solstice look and feel.
     juce::TooltipWindow tooltips_ { &shell_ };
 };
 } // namespace

@@ -19,6 +19,7 @@ namespace
 {
 using ui::ControlModel;
 
+// The state order is the order in the design: normal first, compact last.
 constexpr std::array allStates {
     CellState::Normal,   CellState::Hover,   CellState::Focus, CellState::Disabled,
     CellState::ReadOnly, CellState::Invalid, CellState::Busy,  CellState::Compact,
@@ -42,6 +43,7 @@ ControlModel model(juce::String id, juce::String label, double value, double min
 
 ControlModel withState(ControlModel result, CellState state)
 {
+    // Each cell gets its own ID, so a test or a screen reader can find one state.
     result.id << "." << cellStateName(state).toLowerCase();
     result.enabled = state != CellState::Disabled;
     result.readOnly = state == CellState::ReadOnly;
@@ -87,6 +89,7 @@ std::unique_ptr<StateTile> makeTile(juce::String title, const ControlModel& base
     return tile;
 }
 
+// A tooltip bubble keeps its own size. The holder stops the cell from stretching it.
 class TooltipHolder final : public juce::Component
 {
 public:
