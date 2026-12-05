@@ -8,8 +8,15 @@
 #include <string>
 #include <vector>
 
+namespace juce
+{
+class AudioProcessor;
+}
+
 namespace solstice::host
 {
+class LiveAudio;
+
 struct HostResult
 {
     // Host operations report errors here. They do not throw.
@@ -94,9 +101,17 @@ public:
     // Call on a dedicated offline thread. This function returns owned interleaved audio or an error with no audio.
     [[nodiscard]] RenderResult renderFixedMidi();
 
+    // Any thread. This function returns true while LiveAudio owns live processing.
+    // It does not report an independent failure.
+    [[nodiscard]] bool isLive() const noexcept;
+
 private:
+    friend class LiveAudio;
+
     class Impl;
     explicit HostSession (std::unique_ptr<Impl>);
+    juce::AudioProcessor* audioProcessor() const noexcept;
+    void setLive (bool live) noexcept;
     std::unique_ptr<Impl> impl;
 };
 } // namespace solstice::host

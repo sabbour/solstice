@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <algorithm>
+#include <atomic>
 #include <limits>
 #include <utility>
 
@@ -17,6 +18,7 @@ public:
     }
 
     std::unique_ptr<juce::AudioPluginInstance> instance;
+    std::atomic<bool> live {false};
 };
 
 namespace
@@ -164,14 +166,18 @@ HostResult HostSession::setState (const PluginStateBlob& state)
 
     try
     {
-        // Suspend processing so no audio block observes a partially replaced plugin state.
         impl->instance->suspendProcessing (true);
-        impl->instance->setStateInformation (
-            state.bytes.data(),
-            static_cast<int> (std::min<std::size_t> (
-                state.bytes.size(),
-                static_cast<std::size_t> (
-                    std::numeric_limits<int>::max()))));
+        {
+            // The lock waits for a live audio block to finish before state changes.
+            const juce::ScopedLock callbackLock (
+                impl->instance->getCallbackLock());
+            impl->instance->setStateInformation (
+                state.bytes.data(),
+                static_cast<int> (std::min<std::size_t> (
+                    state.bytes.size(),
+                    static_cast<std::size_t> (
+                        std::numeric_limits<int>::max()))));
+        }
         impl->instance->suspendProcessing (false);
         return {};
     }
@@ -191,6 +197,13 @@ HostResult HostSession::setState (const PluginStateBlob& state)
 
 RenderResult HostSession::renderFixedMidi()
 {
+    if (isLive())
+        return {{"Render needs an offline host. Close live audio first."},
+                0,
+                0,
+                0,
+                {}};
+
     if (impl == nullptr || impl->instance == nullptr)
         return {{"Host session is not loaded."}, 0, 0, 0, {}};
 
@@ -252,5 +265,21 @@ RenderResult HostSession::renderFixedMidi()
     {
         return {{exceptionMessage ("VST3 render")}, 0, 0, 0, {}};
     }
+}
+
+bool HostSession::isLive() const noexcept
+{
+    return impl != nullptr && impl->live.load();
+}
+
+juce::AudioProcessor* HostSession::audioProcessor() const noexcept
+{
+    return impl != nullptr ? impl->instance.get() : nullptr;
+}
+
+void HostSession::setLive (const bool live) noexcept
+{
+    if (impl != nullptr)
+        impl->live.store (live);
 }
 } // namespace solstice::host
