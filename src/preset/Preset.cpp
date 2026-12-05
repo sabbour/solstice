@@ -186,6 +186,7 @@ bool scanTag(const std::string& bytes, std::size_t start, Tag& tag, std::size_t&
     const std::size_t size = bytes.size();
     std::size_t end = start + 1;
     bool quoted = false;
+    // The first unquoted > ends the tag. Attribute values can contain the > byte.
     while (end < size)
     {
         const char character = bytes[end++];
@@ -226,6 +227,7 @@ bool scanTag(const std::string& bytes, std::size_t start, Tag& tag, std::size_t&
     if (tag.closing)
         return true;
 
+    // Find / only after the name and attributes. A slash inside a value has no syntax role.
     std::size_t last = end - 2;
     while (last > cursor && (bytes[last] == ' ' || bytes[last] == '\t' || bytes[last] == '\r' || bytes[last] == '\n'))
         --last;
@@ -290,6 +292,7 @@ bool validNumber(std::string_view token)
     if (cursor == token.size())
         return false;
     bool digit = false;
+    // Consume digits before the optional decimal point. The observed format requires digits in the integer part.
     while (cursor < token.size() && token[cursor] >= '0' && token[cursor] <= '9')
     {
         digit = true;
@@ -298,6 +301,7 @@ bool validNumber(std::string_view token)
     if (cursor < token.size() && token[cursor] == '.')
     {
         ++cursor;
+        // A decimal point always has one or more observed fractional digits.
         bool fraction = false;
         while (cursor < token.size() && token[cursor] >= '0' && token[cursor] <= '9')
         {
@@ -312,6 +316,7 @@ bool validNumber(std::string_view token)
 
 bool validUuid(const std::string& value)
 {
+    // UUIDs use 32 lowercase bytes. Braces, hyphens, and uppercase letters change the host key.
     if (value.size() != 32)
         return false;
     return std::all_of(value.begin(), value.end(), [](char character) {
@@ -336,6 +341,7 @@ bool insideModMatrix(const std::vector<StackEntry>& stack)
 std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint64_t revision)
 {
     auto data = std::make_shared<PresetDocument::Data>();
+    // One shared immutable byte string owns every source span returned by the parser.
     data->bytes = std::make_shared<const std::string>(std::move(bytes));
     data->revision = revision;
     std::vector<StackEntry> stack;
@@ -373,6 +379,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             }
             StackEntry entry = stack.back();
             stack.pop_back();
+            // Pair-tag block spans end only after a matching close tag arrives.
             if (entry.topLevelIndex)
                 data->blocks[*entry.topLevelIndex].span.end = tag.end;
             if (tag.name == "EQUATOR_PRESET")
@@ -384,6 +391,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
         std::optional<std::size_t> topLevelIndex;
         if (isTopLevel)
         {
+            // Self-closing and paired top-level tags both count as required block presence.
             topLevelIndex = data->blocks.size();
             data->blocks.push_back({tag.name, {tag.start, tag.end}});
             if (!tag.selfClosing)
@@ -422,6 +430,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             else
             {
                 data->parameters.push_back({id->value, *value});
+                // The parser keeps a duplicate record for diagnostics and still rejects the document.
                 validateAttributeNumber(*data, *value, id->value);
                 if (!parameterIds.insert(id->value).second)
                     addDiagnostic(*data, "duplicate-param", "A PARAM id occurs more than once.", id->valueSpan.start);
@@ -450,6 +459,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             });
             if (connection != stack.rend())
             {
+                // The nearest open CONNECTION owns ordered curve NODE records.
                 const AttributeValue* x = findAttribute(tag, "x");
                 const AttributeValue* y = findAttribute(tag, "y");
                 const AttributeValue* coef = findAttribute(tag, "coef");
@@ -526,6 +536,7 @@ PlanResult planAttribute(const PresetDocument& document, const AttributeValue& v
         value.valueSpan.start, value.valueSpan.end - value.valueSpan.start);
     if (original != value.value)
         return {{}, {diagnostic("span-mismatch", "The parsed span no longer matches the document.", value.valueSpan.start)}};
+    // The plan retains exact source bytes so apply detects a changed source before mutation.
     return {{
         document.revision(),
         {{value.valueSpan.start, value.valueSpan.end, std::move(replacement), std::move(fieldId), std::move(original)}},
@@ -651,6 +662,7 @@ PlanResult planReplacement(const PresetDocument& document, const AttributeValue&
 
 ApplyResult apply(const PresetDocument& document, EditPlan plan)
 {
+    // Revision binding rejects a plan produced for another snapshot of the same bytes.
     if (document.revision() != plan.sourceRevision)
         return {{}, {diagnostic("stale-revision", "The edit plan belongs to another document revision.", plan.sourceRevision)}};
 
@@ -718,9 +730,11 @@ std::string emitCanonical(const Baseline& source, const std::string& uuid)
         if (part.parameterIndex >= source.parameters.size())
             throw std::invalid_argument("baseline parameter index is out of range");
         const BaselineParameter& parameter = source.parameters[part.parameterIndex];
+        // Parameter parts keep schema order, exact IDs, and exact default numeric tokens.
         output += source.layout.elementIndent + "<PARAM id=\"" + parameter.id
             + "\" value=\"" + parameter.defaultToken + "\"/>" + source.layout.newline;
     }
+    // The final newline belongs to the observed document and the generated bytes.
     output += "</EQUATOR_PRESET>" + source.layout.newline;
     return output;
 }

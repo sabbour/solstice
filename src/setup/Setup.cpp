@@ -120,6 +120,7 @@ BackupState inspectBackup(const path& backup, std::string_view originalHash)
 {
     if (!fileExists(backup))
         return BackupState::None;
+    // A reparse point can redirect recovery outside the target directory, so reject it before hashing.
     const auto reparse = win::hasReparsePoint(backup);
     if (!reparse.status.ok || reparse.present)
         return BackupState::Mismatch;
@@ -147,6 +148,7 @@ TargetReport inspectTarget(const path& target, const TargetSpec& spec)
         report.state = TargetState::Unsupported;
         return report;
     }
+    // A supported hash has value only after the whole path passes the reparse-point check.
     const auto reparse = win::hasReparsePoint(target);
     if (!reparse.status.ok || reparse.present) {
         report.state = TargetState::Unsupported;
@@ -158,6 +160,7 @@ TargetReport inspectTarget(const path& target, const TargetSpec& spec)
         return report;
     }
     report.sha256 = hash.sha256;
+    // Only the exact original and patched hashes enter the patch transaction.
     if (report.sha256 == spec.originalHash)
         report.state = TargetState::Original;
     else if (report.sha256 == spec.patchedHash)
@@ -165,6 +168,7 @@ TargetReport inspectTarget(const path& target, const TargetSpec& spec)
     else
         report.state = TargetState::Unsupported;
 
+    // A file can hash while another process still prevents replacement.
     if (report.state != TargetState::Unsupported && isBusy(target))
         report.state = TargetState::Busy;
     return report;
@@ -278,6 +282,7 @@ bool parseJournal(const SetupPaths& paths, std::string& phase)
         values["exe"] != utf8Path(paths.targets[0]) ||
         values["vst3"] != utf8Path(paths.targets[1]))
         return false;
+    // Recovery accepts only phases written by this pair path and this journal version.
     phase = values["phase"];
     return phase == "prepared" || phase == "exe-patched" || phase == "both-patched";
 }
@@ -286,6 +291,7 @@ SetupResult ensureBackup(const path& target, const TargetSpec& spec)
 {
     const path backup = backupPath(target);
     const BackupState existing = inspectBackup(backup, spec.originalHash);
+    // A verified backup remains untouched. A mismatch never becomes a patch input.
     if (existing == BackupState::ValidOriginal)
         return makeResult(SetupError::None, {});
     if (existing == BackupState::Mismatch)
@@ -295,6 +301,7 @@ SetupResult ensureBackup(const path& target, const TargetSpec& spec)
     if (!temp.status.ok)
         return makeResult(SetupError::Io, "Solstice did not copy a backup.");
     const auto tempHash = win::sha256File(temp.path);
+    // Verify the flushed sibling copy before it can become the recovery backup.
     if (!tempHash.status.ok || tempHash.sha256 != spec.originalHash) {
         removeTemp(temp.path);
         return makeResult(SetupError::BackupMismatch, "The backup copy does not match the original file.");
@@ -322,9 +329,11 @@ SetupResult patchTarget(const path& target, const TargetSpec& spec)
 
     for (std::size_t index = 0; index < spec.patchCount; ++index) {
         const auto& patch = spec.patches[index];
+        // Equal lengths keep the PE layout and every later RVA stable.
         if (patch.beforeLength != patch.afterLength)
             return makeResult(SetupError::PatchMismatch, "The patch lengths do not match.");
         const auto offset = fileOffset(patched, patch.rva, patch.beforeLength);
+        // Check the original bytes before the in-memory image receives any replacement.
         if (!offset.ok ||
             !std::equal(patch.before.begin(), patch.before.begin() + patch.beforeLength,
                         patched.begin() + static_cast<std::ptrdiff_t>(offset.offset))) {
@@ -338,6 +347,7 @@ SetupResult patchTarget(const path& target, const TargetSpec& spec)
     if (!temp.status.ok)
         return makeResult(SetupError::Io, "Solstice did not stage the patched file.");
     const auto tempHash = win::sha256File(temp.path);
+    // The expected patched hash proves that the full staged image matches the table.
     if (!tempHash.status.ok || tempHash.sha256 != spec.patchedHash) {
         removeTemp(temp.path);
         return makeResult(SetupError::PatchMismatch, "The patched file hash does not match the patch table.");
@@ -368,6 +378,7 @@ SetupResult restoreTarget(const path& target, const TargetSpec& spec)
                               "Solstice did not read the target for rollback.");
         if (current.sha256 == spec.originalHash)
             return makeResult(SetupError::None, {});
+        // Recovery replaces only a recognized patched image. Every other hash stays untouched.
         if (current.sha256 != spec.patchedHash)
             return makeResult(SetupError::Unsupported,
                               "The target changed during setup. No file was replaced.");
@@ -377,6 +388,7 @@ SetupResult restoreTarget(const path& target, const TargetSpec& spec)
     if (!temp.status.ok)
         return makeResult(SetupError::Io, "Solstice did not stage the original file.");
     const auto tempHash = win::sha256File(temp.path);
+    // Hash the staged backup before replacement because rollback must be byte-exact.
     if (!tempHash.status.ok || tempHash.sha256 != spec.originalHash) {
         removeTemp(temp.path);
         return makeResult(SetupError::BackupMismatch, "The staged backup does not match the original file.");
@@ -395,12 +407,14 @@ SetupResult restoreTarget(const path& target, const TargetSpec& spec)
 
 SetupResult restorePair(const SetupPaths& paths, const CompatibilityTable& table)
 {
+    // Restore in target order. A later error leaves the first target at its safe original state.
     for (std::size_t index = 0; index < 2; ++index) {
         auto restored = restoreTarget(paths.targets[index], table[index]);
         if (!restored.ok)
             return restored;
     }
     for (std::size_t index = 0; index < 2; ++index) {
+        // Remove no journal until both live targets match their original hashes.
         const auto hash = win::sha256File(paths.targets[index]);
         if (!hash.status.ok || hash.sha256 != table[index].originalHash)
             return makeResult(SetupError::RollbackFailed, "Solstice did not restore the original pair.");
@@ -427,13 +441,16 @@ PeOffsetResult fileOffset(const std::vector<std::byte>& bytes,
                           std::size_t length)
 {
     try {
+        // e_lfanew is usable only after the DOS header and its four-byte field exist.
         if (bytes.size() < 64 || uint16(bytes, 0) != 0x5A4D || !inBounds(bytes, 0x3C, 4))
             return peError(PeError::InvalidImage, "The file is not a valid PE image.");
         const std::size_t pe = uint32(bytes, 0x3C);
+        // The PE signature and fixed optional-header fields must fit before table offsets are read.
         if (!inBounds(bytes, pe, 24) || uint32(bytes, pe) != 0x00004550)
             return peError(PeError::InvalidImage, "The file is not a valid PE image.");
         const std::size_t sectionCount = uint16(bytes, pe + 6);
         const std::size_t optionalSize = uint16(bytes, pe + 20);
+        // Bound the multiplication and addition before indexing the section table.
         const std::size_t sectionTable = pe + 24 + optionalSize;
         if (sectionCount > (std::numeric_limits<std::size_t>::max() - sectionTable) / 40 ||
             !inBounds(bytes, sectionTable, sectionCount * 40))
@@ -445,15 +462,17 @@ PeOffsetResult fileOffset(const std::vector<std::byte>& bytes,
             const std::uint64_t virtualAddress = uint32(bytes, section + 12);
             const std::uint64_t rawSize = uint32(bytes, section + 16);
             const std::uint64_t rawAddress = uint32(bytes, section + 20);
-            // Virtual padding is not file-backed. A patch must fit inside raw bytes.
+            // The mapped section can include virtual padding.
             const std::uint64_t mappedSize = std::max(virtualSize, rawSize);
             if (static_cast<std::uint64_t>(rva) >= virtualAddress &&
                 static_cast<std::uint64_t>(rva) - virtualAddress < mappedSize) {
                 const std::uint64_t relative = static_cast<std::uint64_t>(rva) - virtualAddress;
+                // Virtual bytes have no file offset. The full patch must fit in raw bytes.
                 if (relative > rawSize || static_cast<std::uint64_t>(length) > rawSize - relative)
                     return peError(PeError::RvaHasNoFileBytes,
                                    "The RVA has no file-backed bytes.");
                 const std::uint64_t offset = rawAddress + relative;
+                // Reject host-size overflow and file-tail truncation before returning a span.
                 if (offset > std::numeric_limits<std::size_t>::max() ||
                     !inBounds(bytes, static_cast<std::size_t>(offset), length))
                     return peError(PeError::RvaOutsideFile, "The RVA is outside the file.");
@@ -555,6 +574,7 @@ SetupResult applyPair(const SetupPaths& paths,
 {
     bool journalWritten = false;
     try {
+        // The elevated helper owns the protected directory before it creates recovery state.
         if (!createSecureJournalDirectory(paths.journalDirectory, options.secureJournalDirectory))
             return makeResult(SetupError::Io, "Solstice did not create the setup directory.");
         auto lock = acquireLock(paths.journalDirectory);
@@ -583,6 +603,7 @@ SetupResult applyPair(const SetupPaths& paths,
             return makeResult(SetupError::None, {});
 
         for (std::size_t index = 0; index < 2; ++index) {
+            // Patched inputs reuse their original backups. Original inputs create one new backup.
             if (report.targets[index].state == TargetState::Original) {
                 const auto backup = ensureBackup(paths.targets[index], table[index]);
                 if (!backup.ok)
@@ -604,6 +625,7 @@ SetupResult applyPair(const SetupPaths& paths,
             return makeResult(SetupError::FaultInjected, "The patch stopped.");
 
         const auto failWithRollback = [&](const SetupResult& failure) -> SetupResult {
+            // Return both targets to originals before this operation reports its failure.
             const auto rollback = restorePair(paths, table);
             if (!rollback.ok)
                 return makeResult(SetupError::RollbackFailed,
@@ -625,9 +647,11 @@ SetupResult applyPair(const SetupPaths& paths,
                 writeJournal(paths, index == 0 ? "exe-patched" : "both-patched");
             if (!journalUpdate.ok)
                 return failWithRollback(journalUpdate);
+            // A crash at this boundary leaves a journal for recovery during the next launch.
             if (fault(faultHook, index == 0 ? Step::ExePatched : Step::Vst3Patched))
                 return makeResult(SetupError::FaultInjected, "The patch stopped.");
         }
+        // Delete the journal only after both target replacements and hashes completed.
         return deleteJournal(paths);
     } catch (...) {
         // A process can resume through the journal after an uncaught failure.
@@ -643,6 +667,7 @@ SetupResult applyPair(const SetupPaths& paths,
 SetupResult recoverPair(const SetupPaths& paths, const CompatibilityTable& table)
 {
     try {
+        // No journal means no interrupted pair transaction needs repair.
         if (!fileExists(paths.journal))
             return makeResult(SetupError::None, {});
         auto lock = acquireLock(paths.journalDirectory);
@@ -655,6 +680,7 @@ SetupResult recoverPair(const SetupPaths& paths, const CompatibilityTable& table
 
         bool bothPatched = true;
         for (std::size_t index = 0; index < 2; ++index) {
+            // Inspect each target again. Recovery never trusts the saved journal phase alone.
             const auto target = inspectTarget(paths.targets[index], table[index]);
             if (target.state == TargetState::Busy)
                 return makeResult(SetupError::Busy, "ROLI Studio Player is in use. Close it and retry.");
@@ -662,6 +688,7 @@ SetupResult recoverPair(const SetupPaths& paths, const CompatibilityTable& table
                 return makeResult(SetupError::Unsupported, "A target changed during setup. No file was replaced.");
             bothPatched = bothPatched && target.state == TargetState::Patched;
         }
+        // A completed pair finishes by removing the now-redundant journal.
         if (bothPatched)
             return deleteJournal(paths);
 

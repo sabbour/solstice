@@ -68,11 +68,13 @@ public:
         setBusy("Inspecting ROLI Studio Player.");
 
         // Disk work stays in the job. State updates return to the JUCE message thread.
+        // A one-job pool serializes startup and follow-up setup operations.
         threadPool_.addJob([this, safe, storedPresets, storedSoundpacks]
         {
             auto resolved = service_.resolvePaths();
             if (resolved.ok)
             {
+                // Saved folder choices replace Known Folder defaults before inspection.
                 if (storedPresets)
                     resolved.paths.userPresets = *storedPresets;
                 if (storedSoundpacks)
@@ -149,7 +151,7 @@ private:
         if (!operationError.empty())
             viewModel_.errorText = operationError;
 
-        // A completed first launch enters the editor without a second navigation event.
+        // Startup enters SYNTH only when both targets are patched and both folders are ready.
         if (startup && ui::deriveControls(viewModel_).continueEnabled)
             shell_.setPage(&editorPlaceholder_, "SYNTH");
         else
@@ -162,6 +164,7 @@ private:
         const auto safe = juce::Component::SafePointer<MainWindow>(this);
         const auto paths = paths_;
         setBusy(progress);
+        // Reinspect on the same background worker, then publish the report to the message thread.
         threadPool_.addJob([this, safe, paths]
         {
             const auto report = service_.inspect(paths);
@@ -181,6 +184,7 @@ private:
         setBusy(progress);
         threadPool_.addJob([this, safe, paths, operation]
         {
+            // Inspect after the helper exits so the page shows the new disk state, not the request.
             const auto helper = service_.runHelper(operation);
             const auto report = service_.inspect(paths);
             juce::MessageManager::callAsync(
@@ -268,6 +272,7 @@ private:
                 createFolders();
                 break;
             case ui::OnboardingAction::Continue:
+                // The control gate prevents SYNTH while either binary or folder is incomplete.
                 if (ui::deriveControls(viewModel_).continueEnabled)
                     shell_.setPage(&editorPlaceholder_, "SYNTH");
                 break;

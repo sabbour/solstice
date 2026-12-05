@@ -16,6 +16,7 @@ namespace solstice::host
 namespace
 {
 // This layout comes from black-box VST3 state observations.
+// Constants below are byte offsets, not values exposed by the preset document.
 constexpr std::uint32_t hostMagic = 0x21324356U;
 constexpr std::size_t bankSizeOffset = 0x14;
 constexpr std::size_t bankSizeBase = 0x18;
@@ -77,6 +78,7 @@ std::string decode (const PluginStateBlob& currentState,
                     DecodedState& decoded)
 {
     const auto& state = currentState.bytes;
+    // Eight wrapper bytes precede at least one XML byte and the final null byte.
     if (state.size() < 9)
         return "Current plugin state is too short.";
 
@@ -99,6 +101,7 @@ std::string decode (const PluginStateBlob& currentState,
     decoded.componentStart = start + openTag.length();
 
     auto& component = decoded.component;
+    // JUCE's base64 text carries one VST2-style component bank inside the XML.
     if (! component.fromBase64Encoding (decoded.hostXml.substring (
             decoded.componentStart, decoded.componentEnd))
         || ! hasTag (component, 0, "VstW")
@@ -124,11 +127,13 @@ std::string decode (const PluginStateBlob& currentState,
 
 juce::MemoryBlock equator2State (const juce::ValueTree& preset)
 {
+    // The Equator2 node accepts the preset as the only Eq2CoreState child in its state blob.
     juce::ValueTree core ("Eq2CoreState");
     core.setProperty ("modified", false, nullptr);
     core.appendChild (preset, nullptr);
 
     juce::MemoryOutputStream stream;
+    // This four-byte marker and UUID precede the JUCE binary tree.
     stream.write (equator2StateHeader.data(), equator2StateHeader.size());
     stream.writeString (preset.getProperty ("uuid").toString());
     core.writeToStream (stream);
@@ -179,11 +184,13 @@ PluginStateBlob PresetStateAdapter::build (
     node.removeProperty ("presetUid", nullptr);
     node.setProperty (
         "stateData", equator2State (preset).toBase64Encoding(), nullptr);
+    // Keep the node position so the plugin graph order and other nodes stay unchanged.
     graph.removeChild (synthIndex, nullptr);
     graph.addChild (node, synthIndex, nullptr);
 
     juce::MemoryOutputStream chunk;
     player.writeToStream (chunk);
+    // Append the opaque bytes after the ValueTree because the plugin owns that tail.
     chunk.write (
         static_cast<const char*> (decoded.component.getData())
             + chunkOffset + decoded.treeSize,
@@ -215,6 +222,7 @@ PluginStateBlob PresetStateAdapter::build (
         return fail ("Plugin state XML is too large.");
 
     PluginStateBlob result;
+    // The public state wrapper stores both length fields in little-endian byte order.
     result.bytes.resize (8 + newXml.size() + 1);
     auto* output = result.bytes.data();
     const auto xmlSize = static_cast<std::uint32_t> (newXml.size());
@@ -240,6 +248,7 @@ std::string PresetStateAdapter::loadedPresetUuid (
     const PluginStateBlob& state)
 {
     DecodedState decoded;
+    // The readback UUID identifies the state that the asynchronous message-thread load applied.
     if (! decode (state, decoded).empty())
         return {};
 

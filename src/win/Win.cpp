@@ -125,14 +125,14 @@ WinResult deleteIfPresent(const std::filesystem::path& path)
 
 bool WinResult::busy() const
 {
-    // Windows normally denies a running PE image and reports sharing errors for open files.
-    // A user interface can show both cases as a transient busy state.
+    // A loaded PE can return access denied. Open handles can return sharing or lock violations.
     return error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION ||
            (error == ERROR_ACCESS_DENIED);
 }
 
 PathResult knownFolder(KnownFolder folder)
 {
+    // Known Folders follow OneDrive redirection and system language changes.
     PWSTR raw = nullptr;
     const HRESULT hr = SHGetKnownFolderPath(knownFolderId(folder), KF_FLAG_DEFAULT, nullptr, &raw);
     if (FAILED(hr))
@@ -145,6 +145,7 @@ PathResult knownFolder(KnownFolder folder)
 
 HashResult sha256File(const std::filesystem::path& path)
 {
+    // Broad read sharing lets inspection coexist with normal readers and writers.
     const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
                                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                     nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -157,6 +158,7 @@ HashResult sha256File(const std::filesystem::path& path)
     DWORD hashSize = 0;
     DWORD hashSizeLength = 0;
     NTSTATUS status = BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0);
+    // BCrypt supports native SHA-256 without user-space buffering of the full file.
     if (status >= 0)
         status = BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0);
     if (status >= 0)
@@ -168,6 +170,7 @@ HashResult sha256File(const std::filesystem::path& path)
     DWORD readError = 0;
     while (status >= 0) {
         if (!ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr)) {
+            // Preserve ReadFile errors separately from BCrypt status before cleanup.
             readError = GetLastError();
             break;
         }
@@ -189,6 +192,7 @@ HashResult sha256File(const std::filesystem::path& path)
     if (status < 0)
         return { failedMessage(static_cast<DWORD>(status), "The system did not hash the file."), {} };
     static constexpr char hex[] = "0123456789ABCDEF";
+    // The compatibility table stores SHA-256 as uppercase hexadecimal text.
     std::string value;
     value.reserve(hashSize * 2);
     for (DWORD index = 0; index < hashSize; ++index) {
@@ -223,6 +227,7 @@ ReparseResult hasReparsePoint(const std::filesystem::path& path)
                 return { { true, 0, {} }, false };
             return { resultFromError(code), false };
         }
+        // Reject the first reparse component because later checks cannot prove the real target.
         if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
             return { { true, 0, {} }, true };
     }
@@ -245,6 +250,7 @@ PathResult writeTempFile(const std::filesystem::path& target,
     DWORD total = 0;
     WinResult status { true, 0, {} };
     while (total < bytes.size()) {
+        // One loop handles short writes and never advances beyond the caller's byte vector.
         DWORD written = 0;
         const DWORD length = static_cast<DWORD>(std::min<std::size_t>(
             bytes.size() - total, std::numeric_limits<DWORD>::max()));
@@ -254,6 +260,7 @@ PathResult writeTempFile(const std::filesystem::path& target,
         }
         total += written;
     }
+    // Flush before close so publish sees the complete file-backed bytes.
     if (status.ok && !FlushFileBuffers(file))
         status = resultFromError(GetLastError());
     if (!CloseHandle(file) && status.ok)
@@ -292,6 +299,7 @@ WinResult replaceFile(const std::filesystem::path& temp, const std::filesystem::
 {
     // One name change is atomic. WRITE_THROUGH asks Windows to flush metadata,
     // while each caller flushes file bytes before this operation.
+    // REPLACE_EXISTING preserves the target name during the staged replacement.
     if (MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         return { true, 0, {} };
     return resultFromError(GetLastError());
@@ -299,6 +307,7 @@ WinResult replaceFile(const std::filesystem::path& temp, const std::filesystem::
 
 WinResult publishNewFile(const std::filesystem::path& temp, const std::filesystem::path& target)
 {
+    // No replace flag makes this move fail if another process created the backup first.
     if (MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH))
         return { true, 0, {} };
     return resultFromError(GetLastError());
@@ -310,6 +319,7 @@ WinResult writeFileDurable(const std::filesystem::path& target,
     auto temp = writeTempFile(target, bytes);
     if (!temp.status.ok)
         return temp.status;
+    // A replacement failure leaves the old target and removes this operation's staged file.
     const auto status = replaceFile(temp.path, target);
     if (!status.ok)
         deleteIfPresent(temp.path);
@@ -322,6 +332,7 @@ WinResult copyFileDurable(const std::filesystem::path& source,
     auto temp = copyFileToTemp(source, target);
     if (!temp.status.ok)
         return temp.status;
+    // Byte flush finishes before name publication, so later reads see the complete staged file.
     const auto status = replaceFile(temp.path, target);
     if (!status.ok)
         deleteIfPresent(temp.path);
