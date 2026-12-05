@@ -93,7 +93,7 @@ A preset reload can also occur while audio plays. `HostSession::setState` alread
 
 ## Finding the macro and level parameters
 
-Phase 4 will move the macros and the level through live VST3 parameters. This phase finds those parameters and does not change them yet.
+Phase 4 will move the macros and the level through live VST3 parameters. This phase finds those parameters. Phase 4 changes their values.
 
 `host::findPerformanceParameters(const ParameterResult&)` looks up each parameter by its exact name and keeps its ID and index:
 
@@ -190,6 +190,6 @@ Tests:
 ## Not in this phase
 
 - Control wiring, live macro changes, and preset reload on control release. Phase 4 (#6) adds them.
-- The on-screen piano and the analyzer.
+- The on-screen piano and the analyzer. Phase 4 connects the piano as an MPE instrument ([MPE piano](../specs/SPEC.md#mpe-piano)).
 - An audio or MIDI device selector. The app uses the default output device and all MIDI inputs.
 - Automated load tests in Equator2 and the Studio Player EXE. These stay manual acceptance steps.

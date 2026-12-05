@@ -32,6 +32,22 @@ Solstice is a GPL-licensed JUCE 8 Windows desktop application for editing Equato
 - All other synth controls push updated `.equatorpreset` state on control release.
 - Users play notes via MIDI input or the Keytracking piano strip.
 
+### MPE piano
+
+The Keytracking piano is an MPE instrument, like a ROLI Seaboard. A preset in Equator2 reacts to the five ROLI gestures, so the piano must let the user play and see all five:
+
+| Gesture | What the player does | MPE message |
+| --- | --- | --- |
+| Strike | Starts a note with a speed | Note-on velocity |
+| Press | Pushes into the key after the strike | Channel pressure on the note channel |
+| Glide | Moves the touch to the left or right | Pitch bend on the note channel |
+| Slide | Moves the touch up or down on the key | CC 74 on the note channel |
+| Lift | Releases the note with a speed | Note-off velocity |
+
+The piano sends each note on its own MPE member channel, so a gesture changes only its own note. The user plays the gestures with the pointer. The Phase 4 design defines how each pointer movement maps to a gesture.
+
+The piano also shows the gestures. Each sounding note shows its strike, press, glide, slide, and lift in the dimension hues from `DESIGN.md`. The display follows the notes from the on-screen piano and the notes from MPE MIDI input. Thus a user who plays a Seaboard sees the same gestures on the screen.
+
 ## 6. Clean-Room Preset Implementation
 
 - **Boundary:** Implement the preset subsystem from Equator2 UI exports, user-created presets, installed Soundpack manifests, and black-box load/save behavior. Do not copy proprietary code or data into the repository. The existing binary patch remains a separate subsystem.
@@ -122,6 +138,7 @@ Solstice is a GPL-licensed JUCE 8 Windows desktop application for editing Equato
 - Any edit changes only declared owned spans plus required metadata.
 - New assigns one 32-hex UUID. Normal Save retains it. Save As generates a new UUID.
 - A saved preset can be reopened with no semantic field loss.
+- Connect the Keytracking piano to the plugin as an MPE instrument. It sends and shows the five gestures as [MPE piano](#mpe-piano) describes. Update the Synth mock to show the gesture display.
 
 ### Phase 5: Soundpack Creation and Installation
 
