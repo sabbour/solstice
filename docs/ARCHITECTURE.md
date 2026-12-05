@@ -102,10 +102,12 @@ Primitive controls live in `src/ui/components`:
 
 - `Knob`, `HorizontalSlider`, `VerticalSlider`
 - `Toggle`, `Checkbox`, `SegmentedSelector`, `ComboBox`
-- `NumberEditor`, `Stepper`, `TextField`, `TagInput`, `FileSelector`
+- `NumberEditor`, `Stepper`, `TextField`, `SearchField`, `TagInput`, `FileSelector`, `PathField`
 - `IconButton`, `ActionButton`, `StatusBadge`, `Tooltip`
 - `ValidationMessage`, `SectionTile`, `ListRow`, `TabButton`, `ProgressBar`
 - `CurveGraph`, `EnvelopeGraph`, `LfoGraph`, `RoutingGraph`
+
+`IconButton` and `ValidationMessage` draw fixed SVG icons from `assets/icons`. Each icon is a 24 px square in black. The theme replaces black with a token color. `FileSelector` and `PathField` send `BrowseRequested`. The owner opens the dialog.
 
 Domain composites live in `src/ui/panels`: `SourceCard`, `FilterCard`, `EnvelopeEditor`, `LfoEditor`, `ModulationEditor`, `RoutingMatrix`, `EffectChain`, `WavetableSlots`, `MacroPad`, `GlobalSettings`, `PianoKeytracking`, `PresetList`, `SoundpackLibrary`, and `InstallTarget`.
 

@@ -485,7 +485,11 @@ void SolsticeLookAndFeel::drawToggleButton(juce::Graphics& graphics, juce::Toggl
                                                       static_cast<float>(tokens::size::checkboxSize));
         graphics.setColour(on ? palette.thumb : palette.field);
         graphics.fillRoundedRectangle(box, tokens::size::controlRadius);
-        graphics.setColour(on && !state.invalid ? palette.thumb : outline);
+        // An empty box needs a visible edge on a dark well. The hairline is too faint, so it uses the caption ink.
+        const auto emptyOutline = state.invalid || !state.enabled ? outline
+                                  : state.hover                   ? colour(tokens::colour::secondaryInk)
+                                                                  : colour(tokens::colour::caption);
+        graphics.setColour(on && !state.invalid ? palette.thumb : emptyOutline);
         graphics.drawRoundedRectangle(box.reduced(tokens::size::hairline * 0.5f),
                                       tokens::size::controlRadius,
                                       tokens::size::hairline);

@@ -27,6 +27,27 @@ juce_add_binary_data(solstice_ui_fonts
         ${solstice_font_dir}/RedHatDisplay-Bold.ttf
 )
 
+set(solstice_icon_dir ${PROJECT_SOURCE_DIR}/assets/icons)
+juce_add_binary_data(solstice_ui_icons
+    NAMESPACE SolsticeIcons
+    HEADER_NAME SolsticeIcons.h
+    SOURCES
+        ${solstice_icon_dir}/add.svg
+        ${solstice_icon_dir}/check.svg
+        ${solstice_icon_dir}/chevron.svg
+        ${solstice_icon_dir}/clear.svg
+        ${solstice_icon_dir}/close.svg
+        ${solstice_icon_dir}/duplicate.svg
+        ${solstice_icon_dir}/error.svg
+        ${solstice_icon_dir}/folder.svg
+        ${solstice_icon_dir}/import.svg
+        ${solstice_icon_dir}/info.svg
+        ${solstice_icon_dir}/menu.svg
+        ${solstice_icon_dir}/remove.svg
+        ${solstice_icon_dir}/search.svg
+        ${solstice_icon_dir}/warning.svg
+)
+
 add_library(solstice_ui STATIC
     Ui.cpp
     theme/SolsticeTheme.cpp
@@ -36,12 +57,18 @@ add_library(solstice_ui STATIC
     components/ComboBox.cpp
     components/CurveGraph.cpp
     components/EnvelopeGraph.cpp
+    components/FieldFrame.cpp
+    components/FileSelector.cpp
     components/HorizontalSlider.cpp
+    components/IconButton.cpp
+    components/Icons.cpp
     components/Knob.cpp
     components/LfoGraph.cpp
+    components/ListRow.cpp
     components/MessageBanner.cpp
     components/NumberEditor.cpp
     components/PageLayout.cpp
+    components/PathField.cpp
     components/PianoKeyboard.cpp
     components/ProgressBar.cpp
     components/RoutingGraph.cpp
@@ -49,9 +76,13 @@ add_library(solstice_ui STATIC
     components/SegmentedSelector.cpp
     components/StatusBadge.cpp
     components/Stepper.cpp
+    components/TabButton.cpp
+    components/TagInput.cpp
+    components/TextField.cpp
     components/TextLine.cpp
     components/Toggle.cpp
     components/Tooltip.cpp
+    components/ValidationMessage.cpp
     components/ValueControl.cpp
     components/VerticalSlider.cpp
     components/XyPad.cpp
@@ -62,6 +93,6 @@ add_library(solstice_ui STATIC
 )
 target_include_directories(solstice_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(solstice_ui
-    PRIVATE solstice_juce_headers solstice_ui_fonts
+    PRIVATE solstice_juce_headers solstice_ui_fonts solstice_ui_icons
     INTERFACE solstice_juce
 )
