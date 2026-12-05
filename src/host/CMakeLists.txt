@@ -1,5 +1,6 @@
 add_library(solstice_host STATIC
     HostSession.cpp
+    LiveAudio.cpp
     PerformanceParameters.cpp
     PresetReload.cpp
     PresetStateAdapter.cpp)
