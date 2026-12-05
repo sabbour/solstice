@@ -94,8 +94,11 @@ HostResult LiveAudio::open (HostSession& session)
 void LiveAudio::close()
 {
     for (const auto& identifier : impl->midiInputs)
+    {
         impl->deviceManager.removeMidiInputDeviceCallback (
             identifier, &impl->player);
+        impl->deviceManager.setMidiInputDeviceEnabled (identifier, false);
+    }
     impl->midiInputs.clear();
 
     impl->deviceManager.removeAudioCallback (&impl->player);

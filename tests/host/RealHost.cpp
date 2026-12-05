@@ -166,16 +166,7 @@ TEST_CASE("real host reloads a preset while live audio is open")
 
     solstice::host::LiveAudio liveAudio;
     const auto opened = liveAudio.open (*loaded.session);
-    if (! opened.ok())
-    {
-        CHECK(opened.error == "No audio output device is available.");
-        CHECK_FALSE(loaded.session->isLive());
-        const auto offline = loaded.session->renderFixedMidi();
-        REQUIRE(offline.ok());
-        std::cout << "Live audio device: unavailable; offline RMS="
-                  << std::setprecision (9) << rms (offline) << '\n';
-        return;
-    }
+    REQUIRE_MESSAGE(opened.ok(), opened.error);
 
     CHECK(loaded.session->isLive());
     const auto liveRender = loaded.session->renderFixedMidi();
@@ -218,13 +209,7 @@ TEST_CASE("real host closes live audio before an offline render")
 
     solstice::host::LiveAudio liveAudio;
     const auto opened = liveAudio.open (*loaded.session);
-    if (! opened.ok())
-    {
-        CHECK(opened.error == "No audio output device is available.");
-        CHECK_FALSE(loaded.session->isLive());
-        std::cout << "Live audio device: unavailable" << '\n';
-        return;
-    }
+    REQUIRE_MESSAGE(opened.ok(), opened.error);
 
     solstice::host::pumpMessages (1000);
     liveAudio.close();
