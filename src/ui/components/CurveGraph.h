@@ -1,6 +1,7 @@
 #pragma once
 
 #include "components/ControlModel.h"
+#include "theme/Tokens.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -65,6 +66,7 @@ struct CurveModel
     std::vector<CurveNode> nodes;
     std::vector<AxisLabel> xLabels; // labels under the graph
     std::vector<AxisLabel> yLabels; // labels at the left of the graph
+    MpeDimension dimension { MpeDimension::None }; // a named dimension draws the trace and nodes of an enabled graph in its hue
     bool enabled { true };
     bool readOnly { false };
 };
