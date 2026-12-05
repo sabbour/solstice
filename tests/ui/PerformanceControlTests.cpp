@@ -214,6 +214,30 @@ TEST_CASE("A routing drag commits and cancels from the start state when the owne
     CHECK(events[3].amount == doctest::Approx(0.5));
 }
 
+TEST_CASE("A routing cell without a route takes the selection and sends no event")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    RoutingGraph graph;
+    std::vector<RoutingEvent> events;
+    auto model = routingModel();
+    model.cells[2].available = false;
+    graph.setModel(model);
+    graph.setEventCallback([&events](const RoutingEvent& event) { events.push_back(event); });
+    graph.setSize(graph.preferredWidth(), graph.preferredHeight());
+
+    const auto centre = graph.cellBounds({ 1, 0 }).getCentre();
+    click(graph, centre);
+    graph.mouseDown(mouseEvent(graph, centre, centre));
+    graph.mouseDrag(mouseEvent(graph, centre.translated(0.0f, -24.0f), centre, true));
+    graph.mouseUp(mouseEvent(graph, centre.translated(0.0f, -24.0f), centre, true));
+    CHECK(graph.selectedCell() == RoutingIndex { 1, 0 });
+    CHECK(graph.announcement() == "LFO 1 to Osc 1, no route");
+
+    CHECK(graph.keyPressed(key(juce::KeyPress::spaceKey)));
+    CHECK(graph.keyPressed(key('=', {}, '+')));
+    CHECK(events.empty());
+}
+
 TEST_CASE("XY arrow keys move the point and commit")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

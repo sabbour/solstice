@@ -180,8 +180,10 @@ RoutingCell RoutingGraph::shownCell(RoutingIndex index) const
 juce::String RoutingGraph::cellText(RoutingIndex index) const
 {
     const auto cell = shownCell(index);
-    return model_.sources[index.source] + " to " + model_.destinations[index.destination] + ", "
-         + (cell.active ? juce::String(cell.amount, 2) : juce::String("off"));
+    const auto state = !cell.available ? juce::String("no route")
+                     : cell.active     ? juce::String(cell.amount, 2)
+                                       : juce::String("off");
+    return model_.sources[index.source] + " to " + model_.destinations[index.destination] + ", " + state;
 }
 
 int RoutingGraph::preferredWidth() const
@@ -241,6 +243,24 @@ void RoutingGraph::paint(juce::Graphics& graphics)
             const RoutingIndex index { source, destination };
             const auto cell = shownCell(index);
             const auto square = cellBounds(index);
+
+            if (!cell.available)
+            {
+                // A cell without a route is only an outline, so it does not look like a route that is off.
+                graphics.setColour(colour(enabled ? tokens::colour::activeTrack : tokens::colour::hairline));
+                graphics.drawRoundedRectangle(square.reduced(tokens::size::hairline * 0.5f), tokens::size::controlRadius,
+                                              tokens::size::hairline);
+
+                if (index == selected_)
+                {
+                    graphics.setColour(enabled ? colour(tokens::colour::primaryInk) : disabledInk);
+                    graphics.drawRoundedRectangle(square.expanded(tokens::size::hairline), tokens::size::controlRadius,
+                                                  tokens::size::hairline);
+                }
+
+                continue;
+            }
+
             const auto hovered = index == hovered_ && acceptsInput();
             // A disabled grid drops the hues, so the color does not suggest an active route.
             const auto hue = enabled ? colour(dimensionColour(cell.dimension)) : disabledInk;
@@ -314,7 +334,7 @@ void RoutingGraph::mouseDown(const juce::MouseEvent& event)
 
     setSelectedCell(index);
 
-    if (!acceptsInput())
+    if (!acceptsInput() || !model_.cell(index.source, index.destination).available)
         return;
 
     clearPress();
@@ -413,9 +433,15 @@ bool RoutingGraph::keyPressed(const juce::KeyPress& key)
         || code == juce::KeyPress::downKey)
         return true;
 
+    const auto editKey = code == juce::KeyPress::spaceKey || code == juce::KeyPress::returnKey || isPlus(key) || isMinus(key);
+
     // A drag owns the pressed cell. Keys that edit a cell wait until the drag ends.
     if (pressed_.isValid())
-        return code == juce::KeyPress::spaceKey || code == juce::KeyPress::returnKey || isPlus(key) || isMinus(key);
+        return editKey;
+
+    // A cell without a route uses the edit keys, so they do not reach the parent. It sends nothing.
+    if (editKey && !model_.cell(selected_.source, selected_.destination).available)
+        return true;
 
     if (code == juce::KeyPress::spaceKey || code == juce::KeyPress::returnKey)
     {
