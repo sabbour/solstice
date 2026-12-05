@@ -23,5 +23,6 @@ Read `docs/ARCHITECTURE.md`, `docs/specs/SPEC.md`, `docs/specs/PRESET_FORMAT.md`
 - Never commit ROLI binaries, factory samples, or proprietary extracted assets.
 - Document each public header: ownership and lifetime, the thread that can call each function, and the failure contract. In source files, add comments only for behavior that is not obvious from the code.
 - Write code comments, commit messages, docs, issue text, pull request text, and UI strings in Simple Technical English. Remove all fine print. See `Writing` in `CONTRIBUTING.md`.
+- Write designs and specs for a human reader. Explain what the work delivers, the problem, and the reason for each decision in connected paragraphs. Do not stitch rule-compliant sentences into a list.
 
 Validate the smallest relevant build and test target. For design changes, update the matching `.impeccable/mocks` image and design spec.

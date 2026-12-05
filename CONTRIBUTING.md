@@ -88,6 +88,8 @@ Write code comments, commit messages, docs, issue text, pull request text, and U
 
 Remove all fine print. Do not write hedges, exclusions that nobody asked about, "only if" gates, or notes about what you checked. Say what the thing is and what to do.
 
+Write designs and specs for a person who reads them from start to end. Start with what the work gives the user. Then explain each problem, the facts behind it, and why the design solves it that way. Connect the sentences into paragraphs that follow one line of thought. The rules above make each sentence clear. They do not replace the explanation. A list of correct sentences without that explanation is not a design.
+
 Before you commit text or post it on GitHub, scan it with the dehedge scanner and fix each hit:
 
 ```powershell
