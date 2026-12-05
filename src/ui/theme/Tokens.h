@@ -128,6 +128,9 @@ inline constexpr int xyPad { 128 };
 inline constexpr int compactXyPad { 88 };
 inline constexpr int pianoKeyHeight { 64 };
 inline constexpr int compactPianoKeyHeight { 40 };
+
+inline constexpr int icon { 16 };
+inline constexpr int compactIcon { 12 };
 } // namespace size
 } // namespace solstice::ui::tokens
 
