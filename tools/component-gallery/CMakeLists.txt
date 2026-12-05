@@ -3,6 +3,7 @@ add_library(solstice_gallery_sections STATIC
     GallerySection.cpp
     GallerySections.cpp
     GraphSection.cpp
+    InstallSection.cpp
     PerformanceSection.cpp
     RoutingSection.cpp
     SourceSection.cpp
