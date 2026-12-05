@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cmath>
+#include <optional>
 
 namespace solstice::ui
 {
@@ -317,6 +318,10 @@ void CurveGraph::paint(juce::Graphics& graphics)
     const auto well = wellBounds(*this, shown);
     const auto plot = plotBounds();
     const auto frame = well.reduced(tokens::size::hairline * 0.5f);
+    // A 5D curve keeps its dimension hue while it is enabled. A disabled curve uses the state colors.
+    const auto hue = shown.dimension != MpeDimension::None && state.enabled
+                         ? std::optional<juce::Colour>(colour(dimensionColour(shown.dimension)))
+                         : std::nullopt;
 
     graphics.setColour(colour(tokens::colour::display));
     graphics.fillRoundedRectangle(frame, tokens::size::insetRadius);
@@ -365,7 +370,7 @@ void CurveGraph::paint(juce::Graphics& graphics)
         if (!line.empty())
         {
             const auto active = drag_.node >= 0 && state.enabled;
-            graphics.setColour(active ? colour(tokens::colour::primaryInk) : palette.fill);
+            graphics.setColour(hue.value_or(active ? colour(tokens::colour::primaryInk) : palette.fill));
             graphics.strokePath(path,
                                 juce::PathStrokeType(tokens::size::graphTraceWidth,
                                                      juce::PathStrokeType::curved,
@@ -382,7 +387,7 @@ void CurveGraph::paint(juce::Graphics& graphics)
 
         if (acceptsInput())
         {
-            graphics.setColour(palette.thumb);
+            graphics.setColour(hue.value_or(palette.thumb));
             graphics.fillEllipse(dot);
             graphics.setColour(colour(tokens::colour::display));
             graphics.drawEllipse(dot, tokens::size::hairline);
@@ -392,7 +397,7 @@ void CurveGraph::paint(juce::Graphics& graphics)
             // A node that cannot move is hollow.
             graphics.setColour(colour(tokens::colour::display));
             graphics.fillEllipse(dot);
-            graphics.setColour(palette.fill);
+            graphics.setColour(hue.value_or(palette.fill));
             graphics.drawEllipse(dot.reduced(tokens::size::hairline * 0.5f), tokens::size::hairline);
         }
     }
