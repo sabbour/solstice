@@ -1,7 +1,15 @@
 #include <doctest/doctest.h>
 
 #include "GallerySection.h"
+#include "panels/EffectsPage.h"
+#include "panels/GlobalPanel.h"
+#include "panels/InstallPage.h"
+#include "panels/RoutingPage.h"
+#include "panels/SynthPage.h"
 #include "shell/AppShell.h"
+
+#include <tuple>
+#include <vector>
 
 namespace
 {
@@ -85,6 +93,51 @@ int compare(const juce::Image& actual, const juce::Image& expected, juce::Image&
 
     return count;
 }
+// Renders the shell and compares it with its golden PNG. In update mode it writes the golden PNG.
+void checkSnapshot(juce::Component& shell, const juce::String& name, bool update)
+{
+    CAPTURE(name);
+    const auto actual = render(shell, 1.0f);
+    // The 1.5x preview has the scale of the mocks. It is for visual review. The test does not compare it.
+    REQUIRE(writePng(render(shell, 1.5f), outputDirectory().getChildFile(name + "@1.5x.png")));
+    const auto golden = snapshotDirectory().getChildFile(name + ".png");
+
+    // In update mode the test writes the golden image and does not compare.
+    if (update)
+    {
+        REQUIRE(writePng(actual, golden));
+        return;
+    }
+
+    REQUIRE_MESSAGE(golden.existsAsFile(), "Run with SOLSTICE_UPDATE_SNAPSHOTS=1 to write " << golden.getFullPathName());
+    const auto expected = juce::ImageFileFormat::loadFrom(golden);
+    REQUIRE(expected.isValid());
+
+    const auto actualFile = outputDirectory().getChildFile(name + "-actual.png");
+    const auto differenceFile = outputDirectory().getChildFile(name + "-difference.png");
+    // Old failure images must not stay next to a pass.
+    actualFile.deleteFile();
+    differenceFile.deleteFile();
+
+    // A size change is a layout change. A count of different pixels has no meaning then.
+    if (expected.getBounds() != actual.getBounds())
+    {
+        REQUIRE(writePng(actual, actualFile));
+        FAIL("Snapshot size changed. Actual image: " << actualFile.getFullPathName());
+    }
+
+    juce::Image difference;
+    const auto count = compare(actual, expected, difference);
+
+    if (count > allowedDifferentPixels)
+    {
+        REQUIRE(writePng(actual, actualFile));
+        REQUIRE(writePng(difference, differenceFile));
+    }
+
+    CHECK_MESSAGE(count <= allowedDifferentPixels,
+                  count << " pixels differ. Difference image: " << differenceFile.getFullPathName());
+}
 } // namespace
 
 TEST_CASE("Gallery sections match the committed snapshots at normal and narrow widths")
@@ -96,54 +149,60 @@ TEST_CASE("Gallery sections match the committed snapshots at normal and narrow w
     {
         for (const auto width : { normalWidth, narrowWidth })
         {
-            const auto name = juce::String(entry.name) + "-" + juce::String(width);
-            CAPTURE(name);
-
             ui::AppShell shell;
             auto section = entry.create();
             shell.setPage(section.get(), "COMPONENT GALLERY");
             shell.setSize(width, ui::tokens::size::topBarHeight + section->heightForWidth(width));
-
-            const auto actual = render(shell, 1.0f);
-            // The 1.5x preview has the scale of the mocks. It is for visual review. The test does not compare it.
-            REQUIRE(writePng(render(shell, 1.5f), outputDirectory().getChildFile(name + "@1.5x.png")));
-            const auto golden = snapshotDirectory().getChildFile(name + ".png");
-
-            // In update mode the test writes the golden image and does not compare.
-            if (update)
-            {
-                REQUIRE(writePng(actual, golden));
-                continue;
-            }
-
-            REQUIRE_MESSAGE(golden.existsAsFile(), "Run with SOLSTICE_UPDATE_SNAPSHOTS=1 to write " << golden.getFullPathName());
-            const auto expected = juce::ImageFileFormat::loadFrom(golden);
-            REQUIRE(expected.isValid());
-
-            const auto actualFile = outputDirectory().getChildFile(name + "-actual.png");
-            const auto differenceFile = outputDirectory().getChildFile(name + "-difference.png");
-            // Old failure images must not stay next to a pass.
-            actualFile.deleteFile();
-            differenceFile.deleteFile();
-
-            // A size change is a layout change. A count of different pixels has no meaning then.
-            if (expected.getBounds() != actual.getBounds())
-            {
-                REQUIRE(writePng(actual, actualFile));
-                FAIL("Snapshot size changed. Actual image: " << actualFile.getFullPathName());
-            }
-
-            juce::Image difference;
-            const auto count = compare(actual, expected, difference);
-
-            if (count > allowedDifferentPixels)
-            {
-                REQUIRE(writePng(actual, actualFile));
-                REQUIRE(writePng(difference, differenceFile));
-            }
-
-            CHECK_MESSAGE(count <= allowedDifferentPixels,
-                          count << " pixels differ. Difference image: " << differenceFile.getFullPathName());
+            checkSnapshot(shell, juce::String(entry.name) + "-" + juce::String(width), update);
         }
+    }
+}
+
+TEST_CASE("Editor pages match the committed snapshots at normal and narrow widths")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+    const auto workspace = ui::soundpackWorkspaceFixture();
+
+    // The narrow snapshot uses the minimum editor width, the narrowest page that the window shows.
+    for (const auto width : { normalWidth, ui::tokens::size::editorMinWidth })
+    {
+        ui::SynthPage synth;
+        ui::RoutingPage routing;
+        ui::EffectsPage effects;
+        ui::InstallPage install;
+        install.setModel(ui::makeInstallPageModel(workspace));
+
+        const std::vector<std::tuple<const char*, ui::EditorTab, ui::EditorPage*>> pages {
+            { "page-synth", ui::EditorTab::Synth, &synth },
+            { "page-routing", ui::EditorTab::Routing, &routing },
+            { "page-effects", ui::EditorTab::Effects, &effects },
+            { "page-install", ui::EditorTab::Install, &install },
+        };
+
+        for (const auto& [name, tab, page] : pages)
+        {
+            ui::AppShell shell;
+            shell.setNavigationVisible(true);
+            shell.setSelectedTab(tab);
+            shell.setPage(page, ui::editorTabName(tab));
+            // The page gets its natural height, so the snapshot shows all content with no scroll bar.
+            shell.setSize(width, ui::tokens::size::topBarHeight + page->naturalHeight(width));
+            checkSnapshot(shell, juce::String(name) + "-" + juce::String(width), update);
+            shell.setPage(nullptr, {});
+        }
+
+        // GLOBAL is a modal panel over the EFFECTS page, as in the mock. The panel sets the height.
+        ui::AppShell shell;
+        ui::GlobalPanel global;
+        shell.setNavigationVisible(true);
+        shell.setSelectedTab(ui::EditorTab::Effects);
+        shell.setUnsaved(true);
+        shell.setPage(&effects, "EFFECTS");
+        shell.setSize(width, global.naturalHeight(width));
+        shell.showModal(&global, &shell.globalButton());
+        checkSnapshot(shell, "page-global-" + juce::String(width), update);
+        shell.closeModal();
+        shell.setPage(nullptr, {});
     }
 }
