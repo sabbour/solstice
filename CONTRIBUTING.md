@@ -104,4 +104,6 @@ Keep plans and reviews direct. Use the smallest process that proves real behavio
 
 Run the smallest check that covers the change. Add focused tests for logic, state transitions, path handling, parser boundaries, and recovery. A UI change updates the component gallery snapshot and the relevant surface mock when the composition changes.
 
+`solstice_tests_ui_gallery` compares each gallery section with the PNG files in `tests/ui/snapshots/`. If a UI change is correct, set `SOLSTICE_UPDATE_SNAPSHOTS=1`, run the test, and commit the new PNG files. If the test fails, open the actual and difference images in `build/<preset>/tests/ui/snapshots/`. Run the gallery app from the `solstice-component-gallery` target.
+
 Before a pull request, run the local build, CTest targets, SVG/asset validation, and the dehedge scan for user-facing text. Never commit ROLI binaries, factory assets, samples, or extracted presets.
