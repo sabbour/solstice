@@ -143,4 +143,6 @@ std::unique_ptr<GallerySection> makeRoutingSection();
 std::unique_ptr<GallerySection> makeSourceSection();
 /** Makes the Soundpack composite section. */
 std::unique_ptr<GallerySection> makeInstallSection();
+/** Makes the modulation composite section. */
+std::unique_ptr<GallerySection> makeModulationSection();
 } // namespace solstice::gallery
