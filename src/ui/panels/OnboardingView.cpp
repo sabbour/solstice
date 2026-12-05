@@ -37,6 +37,7 @@ public:
 
     static int preferredHeight()
     {
+        // The row reserves one line for label, path, and status.
         return tokens::space::rowPaddingY + tokens::type::itemTitle.lineHeight + tokens::type::detail.lineHeight
             + tokens::space::xs + tokens::type::detail.lineHeight + tokens::space::sm;
     }
@@ -151,6 +152,7 @@ public:
         title.removeFromLeft(StatusBadge::textOffset());
         drawText(graphics, label_, title, tokens::type::itemTitle);
 
+        // Invalid folder text follows the label because the button already uses the row's right side.
         if (status_.isNotEmpty())
         {
             const auto titleWidth = static_cast<int>(std::ceil(textWidth(label_, tokens::type::itemTitle)));
@@ -208,6 +210,7 @@ OnboardingView::OnboardingView()
 
     folderTile_.addChildComponent(createFoldersButton_);
 
+    // The backup note stays outside the actionable target rows.
     backupNote_.setText("A backup of each file is saved next to it before patching.");
     progressBar_.setTitle("Setup progress");
     patchButton_.setDescription("Patch ROLI Studio Player.exe and ROLI Studio Player.vst3. Windows asks for "
@@ -260,6 +263,7 @@ void OnboardingView::resized()
         body.removeFromTop(tokens::space::md);
     }
 
+    // Progress replaces the recovery action while the one setup job runs.
     if (viewModel_.busy)
         banner_.setTrailing(&progressBar_, banner_.getWidth() / 3);
     else if (viewModel_.pendingRecovery)
@@ -293,6 +297,7 @@ void OnboardingView::resized()
     }
 
     body.removeFromTop(tokens::space::xl);
+    // Continue aligns to the folder column because folders are the final setup step.
     const auto continueWidth = continueButton_.preferredWidth(tokens::space::xxl);
     continueButton_.setBounds(body.removeFromTop(tokens::size::controlHeight)
                                   .withLeft(columns.right.getRight() - continueWidth)
@@ -314,6 +319,7 @@ void OnboardingView::updateControls()
     continueButton_.setEnabled(controls_.continueEnabled);
     continueHint_.setText(utf8(controls_.continueHint));
 
+    // Folder choice stays available unless a setup job owns the model.
     for (auto& row : folderRows_)
         row->changeButton().setEnabled(controls_.changeFolderEnabled);
 

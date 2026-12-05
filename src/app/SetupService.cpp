@@ -35,6 +35,7 @@ private:
     HRESULT result_;
 };
 
+// Exit codes cross the process boundary. Unknown protocol values become the app's I/O error.
 setup::SetupError setupError(setup::HelperExitCode code)
 {
     using Exit = setup::HelperExitCode;
@@ -116,12 +117,14 @@ HelperRunResult SetupService::runHelper(setup::HelperOperation operation) const
         return failed(setup::SetupError::Io, "Windows did not prepare the setup helper.");
 
     const auto arguments = setup::helperArgument(operation);
+    // The helper accepts one operation flag and resolves fixed targets under elevation.
     const auto directory = helperPath_.parent_path().wstring();
     SHELLEXECUTEINFOW information {};
     information.cbSize = sizeof(information);
     // Keep the process handle open so the UI job waits for the real exit code.
     information.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
     information.lpVerb = L"runas";
+    // The runas verb requests Administrator approval without granting the editor elevation.
     information.lpFile = helperPath_.c_str();
     information.lpParameters = arguments.c_str();
     information.lpDirectory = directory.c_str();
@@ -130,6 +133,7 @@ HelperRunResult SetupService::runHelper(setup::HelperOperation operation) const
     if (!ShellExecuteExW(&information))
     {
         const auto error = GetLastError();
+        // A canceled ShellExecuteExW call did not start the helper or change a target.
         if (error == ERROR_CANCELLED)
             return { false, true, error, setup::SetupError::None,
                      "Administrator approval was canceled. No setup file changed." };
@@ -149,6 +153,7 @@ HelperRunResult SetupService::runHelper(setup::HelperOperation operation) const
         return failed(setup::SetupError::Io, "Solstice did not read the setup result.");
 
     const auto error = setupError(static_cast<setup::HelperExitCode>(exitCode));
+    // Stable helper exit codes carry the setup failure across the process boundary.
     if (error == setup::SetupError::None)
         return { true, false, 0, setup::SetupError::None, {} };
 

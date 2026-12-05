@@ -58,6 +58,7 @@ HostSession::LoadResult HostSession::load (
                                  + pluginPath.string()};
 
         juce::String error;
+        // The package exposes one instrument description for the supported VST3 path.
         auto instance = format.createInstanceFromDescription (
             *descriptions[0], sampleRate, blockSize, error);
         if (instance == nullptr)
@@ -66,6 +67,7 @@ HostSession::LoadResult HostSession::load (
         if (instance->getTotalNumOutputChannels() < 1)
             return {nullptr, "VST3 plugin has no output channel."};
 
+        // Prepare before state and offline processing. Later calls use these fixed format values.
         instance->prepareToPlay (sampleRate, blockSize);
         return {std::unique_ptr<HostSession> (
                     new HostSession (std::make_unique<Impl> (std::move (instance)))),
@@ -131,7 +133,7 @@ PluginStateBlob HostSession::getState() const
             return errorBlob ("VST3 plugin returned an empty state.");
 
         // getStateInformation returns a JUCE XML wrapper.
-        // HostSession copies the bytes. The plugin can then release its memory.
+        // Copy the bytes before JUCE can release or reuse the memory.
         PluginStateBlob result;
         const auto* data = static_cast<const std::byte*> (memory.getData());
         result.bytes.assign (data, data + memory.getSize());
@@ -157,8 +159,7 @@ HostResult HostSession::setState (const PluginStateBlob& state)
 
     try
     {
-        // State replacement must complete while the plugin processing callback
-        // is suspended, and processing resumes before every return.
+        // Suspend processing so no audio block observes a partially replaced plugin state.
         impl->instance->suspendProcessing (true);
         impl->instance->setStateInformation (
             state.bytes.data(),
@@ -171,11 +172,13 @@ HostResult HostSession::setState (const PluginStateBlob& state)
     }
     catch (const std::exception& exception)
     {
+        // Every exception path resumes processing before it returns the state error.
         impl->instance->suspendProcessing (false);
         return {std::string ("VST3 state load failed: ") + exception.what()};
     }
     catch (...)
     {
+        // Resume here for unknown plugin exceptions as well as standard exceptions.
         impl->instance->suspendProcessing (false);
         return {exceptionMessage ("VST3 state load")};
     }
@@ -189,6 +192,7 @@ RenderResult HostSession::renderFixedMidi()
     try
     {
         constexpr std::size_t frames = 48000U * 2U;
+        // Render all plugin channels in interleaved sample order for host tests and WAV output.
         const auto channels = static_cast<std::size_t> (
             std::max (1, impl->instance->getTotalNumOutputChannels()));
         juce::AudioBuffer<float> buffer (
@@ -215,6 +219,7 @@ RenderResult HostSession::renderFixedMidi()
             if (position <= 0 && position + blockFrames > 0)
                 midi.addEvent (juce::MidiMessage::noteOn (1, 60, 100.0F), 0);
             constexpr std::size_t noteOff = 48000U;
+            // Add note-off at sample 48000, then render the remaining release tail.
             if (position < noteOff && position + blockFrames > noteOff)
                 midi.addEvent (juce::MidiMessage::noteOff (1, 60),
                                static_cast<int> (noteOff - position));

@@ -23,6 +23,7 @@ std::string withVersion(const OnboardingTargetViewModel& target, std::string sta
 
 StatusPresentation presentTarget(const OnboardingTargetViewModel& target)
 {
+    // A backup mismatch is an error even when the executable hash is otherwise supported.
     const auto mismatch = target.backupState == BackupState::Mismatch;
     const std::string mismatchText { "backup does not match" };
 
@@ -69,6 +70,7 @@ OnboardingControls deriveControls(const OnboardingViewModel& viewModel)
     const auto& vst3 = viewModel.vst3Target;
     const auto blocked = [](TargetState state)
     {
+        // Missing, unknown, and live files cannot enter the patch transaction.
         return state == TargetState::Missing || state == TargetState::Unsupported || state == TargetState::Busy;
     };
     const auto folderIs = [&viewModel](FolderState state)
@@ -87,6 +89,7 @@ OnboardingControls deriveControls(const OnboardingViewModel& viewModel)
     const auto idle = !viewModel.busy;
 
     // A pending recovery owns incomplete pair state and blocks a new patch.
+    // Patch applies only while one recognized original target still exists.
     result.patchEnabled = idle && !viewModel.pendingRecovery && !blockedTarget && !backupMismatch && originalTarget;
     result.recoverShown = viewModel.pendingRecovery;
     result.recoverEnabled = viewModel.pendingRecovery && idle;
@@ -105,6 +108,7 @@ OnboardingControls deriveControls(const OnboardingViewModel& viewModel)
     else if (result.createFoldersEnabled)
         result.primaryAction = OnboardingAction::CreateFolders;
 
+    // Continue has no hint when all navigation prerequisites hold.
     if (result.continueEnabled)
         result.continueHint.clear();
     else if (viewModel.pendingRecovery)
