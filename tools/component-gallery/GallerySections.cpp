@@ -8,6 +8,7 @@ const std::vector<SectionEntry>& gallerySections()
     static const std::vector<SectionEntry> sections {
         { "values", &makeValueSection },
         { "graphs", &makeGraphSection },
+        { "performance", &makePerformanceSection },
     };
     return sections;
 }

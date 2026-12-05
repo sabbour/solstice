@@ -126,4 +126,6 @@ private:
 std::unique_ptr<GallerySection> makeValueSection();
 /** Makes the curve graph section. */
 std::unique_ptr<GallerySection> makeGraphSection();
+/** Makes the routing and performance section. */
+std::unique_ptr<GallerySection> makePerformanceSection();
 } // namespace solstice::gallery
