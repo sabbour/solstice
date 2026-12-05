@@ -137,4 +137,6 @@ std::unique_ptr<GallerySection> makeGraphSection();
 std::unique_ptr<GallerySection> makePerformanceSection();
 /** Makes the workflow control section. */
 std::unique_ptr<GallerySection> makeWorkflowSection();
+/** Makes the routing, effects, and global composite section. */
+std::unique_ptr<GallerySection> makeRoutingSection();
 } // namespace solstice::gallery

@@ -10,6 +10,7 @@ const std::vector<SectionEntry>& gallerySections()
         { "graphs", &makeGraphSection },
         { "performance", &makePerformanceSection },
         { "workflow", &makeWorkflowSection },
+        { "routing", &makeRoutingSection },
     };
     return sections;
 }
