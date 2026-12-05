@@ -28,7 +28,7 @@ std::string readFile (const std::filesystem::path& path)
             std::istreambuf_iterator<char>()};
 }
 
-PluginStateBlob playerState()
+PluginStateBlob playerState (const int synthGraphNodeId = 5)
 {
     juce::ValueTree player ("RoliStudioPlayer");
     juce::ValueTree graph ("PluginGraph");
@@ -38,7 +38,7 @@ PluginStateBlob playerState()
         nullptr);
     graph.appendChild (
         juce::ValueTree ("Equator")
-            .setProperty ("graphNodeId", 5, nullptr)
+            .setProperty ("graphNodeId", synthGraphNodeId, nullptr)
             .setProperty ("presetUid", "old", nullptr),
         nullptr);
     player.appendChild (graph, nullptr);
@@ -184,7 +184,7 @@ TEST_CASE("preset reload sets state again after an unsettled attempt")
     const auto current = playerState();
     const auto restore = stateWith (
         *preset ("848d262d8ecb4782b64c0cf785589367"),
-        current);
+        playerState (17));
     PresetReload reload;
     REQUIRE(reload.start (9, *document, current, 0).kind
             == PresetReloadAction::Kind::SetState);
@@ -193,6 +193,10 @@ TEST_CASE("preset reload sets state again after an unsettled attempt")
     const auto retry = reload.onReadback (restore);
     CHECK(retry.kind == PresetReloadAction::Kind::SetState);
     CHECK(retry.revision == 9);
+    CHECK(retry.state.bytes
+          == solstice::host::PresetStateAdapter::build (
+                 *document, restore)
+                 .bytes);
     CHECK(solstice::host::PresetStateAdapter::readLoadedPreset (
               retry.state)
               .uuid
@@ -206,7 +210,7 @@ TEST_CASE("preset reload fails after three attempts")
     const auto current = playerState();
     const auto restore = stateWith (
         *preset ("848d262d8ecb4782b64c0cf785589367"),
-        current);
+        playerState (17));
     PresetReload reload;
     REQUIRE(reload.start (2, *document, current, 0).kind
             == PresetReloadAction::Kind::SetState);
@@ -216,8 +220,16 @@ TEST_CASE("preset reload fails after three attempts")
          ++attempt)
     {
         advanceUnsettled (reload, restore);
-        CHECK(reload.onReadback (restore).kind
-              == PresetReloadAction::Kind::SetState);
+        const auto retry = reload.onReadback (restore);
+        CHECK(retry.kind == PresetReloadAction::Kind::SetState);
+        CHECK(retry.state.bytes
+              == solstice::host::PresetStateAdapter::build (
+                     *document, restore)
+                     .bytes);
+        CHECK(solstice::host::PresetStateAdapter::readLoadedPreset (
+                  retry.state)
+                  .uuid
+              == document->uuid().value);
     }
     advanceUnsettled (reload, restore);
     const auto failed = reload.onReadback (restore);
