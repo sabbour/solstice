@@ -163,6 +163,7 @@ TEST_CASE("Editor pages match the committed snapshots at normal and narrow width
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     const auto update = updateSnapshots();
     const auto workspace = ui::soundpackWorkspaceFixture();
+    const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
 
     // The narrow snapshot uses the minimum editor width, the narrowest page that the window shows.
     for (const auto width : { normalWidth, ui::tokens::size::editorMinWidth })
@@ -184,6 +185,8 @@ TEST_CASE("Editor pages match the committed snapshots at normal and narrow width
         {
             ui::AppShell shell;
             shell.setNavigationVisible(true);
+            // The mocks show the Ready state.
+            shell.setHostStatus(readyStatus);
             shell.setSelectedTab(tab);
             shell.setPage(page, ui::editorTabName(tab));
             // The page gets its natural height, so the snapshot shows all content with no scroll bar.
@@ -196,6 +199,7 @@ TEST_CASE("Editor pages match the committed snapshots at normal and narrow width
         ui::AppShell shell;
         ui::GlobalPanel global;
         shell.setNavigationVisible(true);
+        shell.setHostStatus(readyStatus);
         shell.setSelectedTab(ui::EditorTab::Effects);
         shell.setUnsaved(true);
         shell.setPage(&effects, "EFFECTS");

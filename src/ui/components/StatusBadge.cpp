@@ -2,6 +2,8 @@
 
 #include "theme/SolsticeTheme.h"
 
+#include <cmath>
+
 namespace solstice::ui
 {
 StatusBadge::StatusBadge()
@@ -15,6 +17,19 @@ void StatusBadge::setStatus(juce::String text, StatusTone tone)
     tone_ = tone;
     setTitle(text_);
     repaint();
+}
+
+void StatusBadge::setTooltip(const juce::String& tooltip)
+{
+    juce::SettableTooltipClient::setTooltip(tooltip);
+    setHelpText(tooltip);
+    // The tooltip window finds the component under the mouse, and that search skips a component without mouse clicks.
+    setInterceptsMouseClicks(tooltip.isNotEmpty(), false);
+}
+
+int StatusBadge::preferredWidth() const
+{
+    return textOffset() + static_cast<int>(std::ceil(textWidth(text_, tokens::type::detail)));
 }
 
 int StatusBadge::textOffset()
