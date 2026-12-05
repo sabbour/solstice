@@ -87,10 +87,14 @@ add_library(solstice_ui STATIC
     components/VerticalSlider.cpp
     components/XyPad.cpp
     panels/ControlFactory.cpp
+    panels/EditorPage.cpp
     panels/EffectChain.cpp
+    panels/EffectsPage.cpp
     panels/EnvelopeEditor.cpp
     panels/FilterCard.cpp
+    panels/GlobalPanel.cpp
     panels/GlobalSettings.cpp
+    panels/InstallPage.cpp
     panels/InstallTarget.cpp
     panels/InstanceEditor.cpp
     panels/LfoEditor.cpp
@@ -103,11 +107,13 @@ add_library(solstice_ui STATIC
     panels/PianoKeytracking.cpp
     panels/PresetList.cpp
     panels/RoutingMatrix.cpp
+    panels/RoutingPage.cpp
     panels/SchemaControls.cpp
     panels/SoundpackLibrary.cpp
     panels/SoundpackModel.cpp
     panels/SourceParts.cpp
     panels/SourceCard.cpp
+    panels/SynthPage.cpp
     panels/WavetableSlots.cpp
     "${ui_control_catalog_source}"
 )
