@@ -316,7 +316,7 @@ bool validNumber(std::string_view token)
 
 bool validUuid(const std::string& value)
 {
-    // UUIDs use 32 lowercase bytes. Braces, hyphens, and uppercase letters change the host key.
+    // The format requires 32 lowercase hexadecimal characters. It has no braces or hyphens.
     if (value.size() != 32)
         return false;
     return std::all_of(value.begin(), value.end(), [](char character) {
