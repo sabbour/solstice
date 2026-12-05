@@ -166,7 +166,10 @@ std::unique_ptr<StateCell> lfoCell(GraphState state)
     model.id = "graphs.lfo." + stateId(state);
     model.label = "LFO 1";
     // Each cell shows another base shape. The selected cell shows a custom cycle.
-    model.shape = state == GraphState::Dragging ? 0 : state == GraphState::Disabled ? 3 : state == GraphState::Empty ? 9 : 1;
+    model.shape = state == GraphState::Dragging   ? ui::LfoShape::Sine
+                : state == GraphState::Disabled ? ui::LfoShape::RampDown
+                : state == GraphState::Empty    ? ui::LfoShape::None
+                                                : ui::LfoShape::Triangle;
     if (state == GraphState::Selected)
         model.points = { { 0.0, 0.5 }, { 0.2, 0.95 }, { 0.5, 0.3 }, { 0.8, 0.7 }, { 1.0, 0.5 } };
     model.enabled = state != GraphState::Disabled;
