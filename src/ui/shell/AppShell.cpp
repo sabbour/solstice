@@ -350,6 +350,7 @@ void AppShell::resized()
     {
         compactBar_ = compact;
         global_.setCompact(compact);
+        selectPlugin_.setCompact(compact);
         updateTabs();
     }
 

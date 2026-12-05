@@ -262,6 +262,11 @@ TEST_CASE("The top bar items do not overlap at the normal and minimum widths")
             // Each item keeps its full width, so no text is cut.
             CHECK(shell.hostBadge().getWidth() == shell.hostBadge().preferredWidth());
             CHECK(shell.unsavedBadge().getWidth() == shell.unsavedBadge().preferredWidth());
+            // Select VST3 uses the same label role as GLOBAL.
+            CHECK(shell.selectPluginButton().getProperties()["solstice.compact"]
+                  == shell.globalButton().getProperties()["solstice.compact"]);
+            if (state == HostState::Error)
+                CHECK(shell.selectPluginButton().getHeight() == shell.globalButton().getHeight());
         }
     }
 }
