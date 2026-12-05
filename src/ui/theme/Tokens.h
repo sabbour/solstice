@@ -131,6 +131,8 @@ inline constexpr int compactPianoKeyHeight { 40 };
 
 inline constexpr int icon { 16 };
 inline constexpr int compactIcon { 12 };
+/** Minimum width of an effect slot. A generated stepper adds one control height to it. */
+inline constexpr int controlColumn { 96 };
 } // namespace size
 } // namespace solstice::ui::tokens
 
