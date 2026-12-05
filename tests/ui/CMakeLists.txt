@@ -1,1 +1,1 @@
-solstice_add_test(ui SOURCES OnboardingTests.cpp)
+solstice_add_test(ui SOURCES ControlCatalogTests.cpp OnboardingTests.cpp)

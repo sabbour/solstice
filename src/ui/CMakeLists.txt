@@ -1,3 +1,21 @@
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+
+set(ui_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(ui_control_catalog_source "${ui_generated_dir}/ControlCatalog.cpp")
+
+add_custom_command(
+    OUTPUT "${ui_control_catalog_source}"
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/schema/compile_controls.py"
+        --schema "${PROJECT_SOURCE_DIR}/preset-schema/2.0.11.document.json"
+        --matrix "${PROJECT_SOURCE_DIR}/docs/specs/CONTROL_MATRIX.md"
+        --output "${ui_control_catalog_source}"
+    DEPENDS
+        "${PROJECT_SOURCE_DIR}/tools/schema/compile_controls.py"
+        "${PROJECT_SOURCE_DIR}/preset-schema/2.0.11.document.json"
+        "${PROJECT_SOURCE_DIR}/docs/specs/CONTROL_MATRIX.md"
+    VERBATIM
+)
+
 set(solstice_font_dir ${PROJECT_SOURCE_DIR}/assets/fonts/RedHatDisplay)
 juce_add_binary_data(solstice_ui_fonts
     NAMESPACE SolsticeFonts
@@ -22,6 +40,7 @@ add_library(solstice_ui STATIC
     components/TextLine.cpp
     panels/OnboardingControls.cpp
     panels/OnboardingView.cpp
+    "${ui_control_catalog_source}"
 )
 target_include_directories(solstice_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(solstice_ui
