@@ -1,0 +1,114 @@
+#pragma once
+
+#include "components/CurveGraph.h"
+#include "components/PianoKeyboard.h"
+#include "components/SectionTile.h"
+#include "panels/GeneratedControls.h"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <functional>
+#include <memory>
+#include <variant>
+#include <vector>
+
+namespace solstice::ui
+{
+/**
+ * One keytracking curve. X goes from note 0 (C-2) to note 120 (C8). Y is the
+ * curve output from 0 to 1. The ID is the ID of the graph and of its node
+ * events. Plain data. Any thread can make or copy it. It cannot fail.
+ */
+struct KeytrackingCurve
+{
+    juce::String id;
+    juce::String name;
+    std::vector<GraphPoint> points;
+};
+
+/**
+ * View model for PianoKeytracking. The curves are fixture data. The preset
+ * format keeps them in a structural block that issue #6 reads. The owner
+ * makes a copy for each update and sends it with setModel. Plain data. Any
+ * thread can make or copy it. It cannot fail.
+ */
+struct PianoKeytrackingModel
+{
+    std::vector<KeytrackingCurve> curves;
+    PianoKeyboardModel keyboard;
+    bool selected { false };
+    bool enabled { true };
+    bool readOnly { false };
+    bool modified { false };
+};
+
+/** One user action from PianoKeytracking. */
+using PianoKeytrackingAction = std::variant<NodeEvent, NoteEvent, SelectEvent>;
+/** Receives each action from PianoKeytracking. */
+using PianoKeytrackingCallback = std::function<void(const PianoKeytrackingAction&)>;
+
+/**
+ * Returns the graph model of a keytracking curve. Each point becomes a node
+ * that can move only between its neighbours, so the curve keeps its note
+ * order. The X labels name C-2, C3, and C8. Any thread can call it.
+ * Allocation can throw an exception.
+ */
+CurveModel keytrackingCurveModel(const KeytrackingCurve& curve);
+
+/**
+ * Tile with the keytracking curves and the C-2 to C8 piano. The curves sit in
+ * a grid above the piano. Four curves use one row in a wide tile and two rows
+ * in a narrow tile. The piano fills the tile width.
+ *
+ * Each graph sends a NodeEvent with its curve ID. The piano sends a NoteEvent
+ * with its keyboard ID. A click on the tile background sends a SelectEvent
+ * with the ID "Keytracking". A disabled or read-only model disables input on
+ * each graph and the piano. A disabled model sends no event except the NoteOff
+ * of a note that was down. The tile does not store a committed point. The
+ * owner sends a new model.
+ *
+ * Its parent owns it. Construct, update, and use it on the JUCE message
+ * thread. The callback can send a new model. The callback must not delete the
+ * tile. A new count of curves makes new graphs and drops the node selection.
+ * Thus a NodeEvent callback must not change the count of curves. It cannot
+ * fail and writes no disk state.
+ */
+class PianoKeytracking final : public SectionTile
+{
+public:
+    /** Construction cannot fail. */
+    PianoKeytracking();
+
+    /** Shows a model. */
+    void setModel(PianoKeytrackingModel model);
+    /** Returns the last model. The reference is valid until the next setModel. */
+    const PianoKeytrackingModel& model() const noexcept { return model_; }
+    /** Sets the one callback for all actions. An empty callback drops each action. */
+    void setActionCallback(PianoKeytrackingCallback callback);
+    /** Returns the graph of a curve, or nullptr for an index outside the curves. */
+    CurveGraph* graph(int curve) const;
+    /** Returns the piano. */
+    PianoKeyboard& keyboard() noexcept { return keyboard_; }
+    /** Returns the tile height for a width and the current model. */
+    int heightForWidth(int width);
+
+    /** JUCE calls this method on the message thread for painting. It cannot fail. */
+    void paint(juce::Graphics&) override;
+    /** JUCE calls this method on the message thread for layout. It cannot fail. */
+    void resized() override;
+    /** Sends a SelectEvent for a click on the background. JUCE calls it on the message thread. */
+    void mouseDown(const juce::MouseEvent&) override;
+
+private:
+    int layout(juce::Rectangle<int> content, bool apply);
+    void send(PianoKeytrackingAction action);
+
+    PianoKeytrackingModel model_;
+    PianoKeytrackingCallback callback_;
+    std::vector<std::unique_ptr<CurveGraph>> graphs_;
+    std::vector<juce::Rectangle<int>> names_;
+    PianoKeyboard keyboard_;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PianoKeytracking)
+};
+} // namespace solstice::ui
