@@ -111,6 +111,7 @@ namespace
 {
 
 constexpr std::array<const char*, 34> requiredBlocks = {
+    // Exact case is part of the 2.0.11 document contract.
     "MODMATRIX",
     "KEYTRACKING1",
     "KEYTRACKING2",
@@ -541,6 +542,7 @@ PlanResult planNumber(const PresetDocument& document, const AttributeValue& valu
 
 bool validMetadata(const std::string& value)
 {
+    // Equator2 metadata escaping is unknown, so the planner accepts only observed text.
     return value.find_first_of("\"&<\r\n") == std::string::npos;
 }
 
@@ -698,6 +700,7 @@ std::string emitCanonical(const Baseline& source, const std::string& uuid)
 
     std::string output = source.layout.xmlDeclaration;
     output += source.layout.newline;
+    // Blank lines and the wrapped description are format bytes, not presentation.
     for (int line = 0; line < source.layout.blankLinesAfterDeclaration; ++line)
         output += source.layout.newline;
     output += "<EQUATOR_PRESET version=\"" + source.version + "\" uuid=\"" + uuid
@@ -706,6 +709,7 @@ std::string emitCanonical(const Baseline& source, const std::string& uuid)
         + "\">" + source.layout.newline;
     for (const BaselinePart& part : source.parts)
     {
+        // Opaque segments preserve the exact order and text of all unsupported sections.
         if (part.kind == BaselinePartKind::Opaque)
         {
             output += part.opaqueText;

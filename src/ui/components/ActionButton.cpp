@@ -35,6 +35,7 @@ int ActionButton::preferredHeight() const
 
 int ActionButton::preferredWidth(int horizontalPadding) const
 {
+    // Round up because JUCE places controls on integer-pixel bounds.
     return static_cast<int>(std::ceil(textWidth(getButtonText(), buttonRole(*this)))) + horizontalPadding * 2;
 }
 } // namespace solstice::ui

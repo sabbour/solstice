@@ -94,6 +94,7 @@ ParameterResult HostSession::listParameters() const
         for (int index = 0; index < parameters.size(); ++index)
         {
             const auto* parameter = parameters[index];
+            // Hosted parameters expose the VST3 ID. JUCE-only parameters do not.
             const auto* hostedParameter =
                 dynamic_cast<const juce::HostedAudioProcessorParameter*> (
                     parameter);
@@ -210,7 +211,7 @@ RenderResult HostSession::renderFixedMidi()
             buffer.clear();
             juce::MidiBuffer midi;
 
-            // MIDI positions are offsets within each 512-sample process block.
+            // JUCE needs event offsets relative to each 512-sample process block.
             if (position <= 0 && position + blockFrames > 0)
                 midi.addEvent (juce::MidiMessage::noteOn (1, 60, 100.0F), 0);
             constexpr std::size_t noteOff = 48000U;

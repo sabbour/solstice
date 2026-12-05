@@ -21,6 +21,7 @@ if (-not $vs) {
 }
 
 $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+# ARM64 Windows uses the cross compiler script that produces x64 VST3 host tools.
 if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
     $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvarsarm64_amd64.bat'
 }
@@ -42,6 +43,7 @@ function Invoke-SolsticeCommand([string] $Action) {
         'build' { '--build --preset' }
         'test' { '--preset' }
     }
+    # Configure, build, and test run in one cmd process so the VC environment persists.
     $shellCommand = "set `"PATH=$vsInstaller;$cmakeBin;$ninja;%PATH%`" && call `"$vcvars`" >nul && `"$tool`" $verb `"$Preset`""
     Push-Location $root
     try {

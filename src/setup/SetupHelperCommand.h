@@ -8,7 +8,10 @@
 
 namespace solstice::setup
 {
-/** Selects the one operation that the elevated helper performs. */
+/**
+ * Selects the one operation that the elevated helper performs. The value has no resources.
+ * Any thread can copy it. It cannot fail.
+ */
 enum class HelperOperation
 {
     ApplyPair,
@@ -16,7 +19,8 @@ enum class HelperOperation
 };
 
 /**
- * Defines stable helper exit codes. Success is 0. Invalid arguments are 2.
+ * Defines stable helper exit codes. The value has no resources. Any thread can copy it.
+ * It cannot fail. Success is 0. Invalid arguments are 2.
  * Internal errors are 1. Setup failures are 10 through 21 in SetupError order.
  * The app maps each code to SetupError without a result file.
  */

@@ -32,6 +32,7 @@ PluginStateBlob fail (std::string error)
 std::uint32_t readBigEndian (const juce::MemoryBlock& block,
                              const std::size_t offset)
 {
+    // The VST2 bank fields use big-endian bytes inside the JUCE XML wrapper.
     const auto* data =
         static_cast<const std::uint8_t*> (block.getData()) + offset;
     return (static_cast<std::uint32_t> (data[0]) << 24U)
@@ -83,6 +84,7 @@ std::string decode (const PluginStateBlob& currentState,
         juce::ByteOrder::littleEndianInt (state.data());
     const auto xmlSize =
         juce::ByteOrder::littleEndianInt (state.data() + 4);
+    // Eight bytes contain the host wrapper magic and XML length.
     if (magic != hostMagic || xmlSize > state.size() - 8)
         return "Current plugin state is not a ROLI Studio Player state.";
 
@@ -114,6 +116,7 @@ std::string decode (const PluginStateBlob& currentState,
         decoded.chunkSize,
         false);
     decoded.player = juce::ValueTree::readFromStream (chunkStream);
+    // Bytes after the tree belong to the chunk and must return byte-for-byte.
     decoded.treeSize =
         static_cast<std::size_t> (chunkStream.getPosition());
     return {};
@@ -172,6 +175,7 @@ PluginStateBlob PresetStateAdapter::build (
     const auto oldNode = graph.getChild (synthIndex);
     juce::ValueTree node ("Equator2");
     node.copyPropertiesFrom (oldNode, nullptr);
+    // Keep the graph node identity but remove a library preset identifier.
     node.removeProperty ("presetUid", nullptr);
     node.setProperty (
         "stateData", equator2State (preset).toBase64Encoding(), nullptr);
@@ -251,6 +255,7 @@ std::string PresetStateAdapter::loadedPresetUuid (
     const auto* bytes = static_cast<const char*> (data.getData());
     const auto size = data.getSize();
     auto position = equator2StateHeader.size();
+    // The UUID is a null-terminated string before the binary ValueTree.
     while (position < size && bytes[position] != 0)
         ++position;
     if (position >= size)

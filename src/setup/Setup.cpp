@@ -90,6 +90,7 @@ bool fileExists(const path& file)
 
 bool isBusy(const path& file)
 {
+    // A share-none read distinguishes a file held open from a readable hash.
     FileHandle handle {
         CreateFileW(file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
                     FILE_ATTRIBUTE_NORMAL, nullptr)
@@ -240,6 +241,7 @@ std::string journalText(const SetupPaths& paths, std::string_view phase)
 
 SetupResult writeJournal(const SetupPaths& paths, std::string_view phase)
 {
+    // Publish each phase atomically so a restart reads the last completed step.
     auto temp = win::writeTempFile(paths.journal, bytes(journalText(paths, phase)));
     if (!temp.status.ok)
         return makeResult(SetupError::Io, "Solstice did not write the setup journal.");
@@ -443,6 +445,7 @@ PeOffsetResult fileOffset(const std::vector<std::byte>& bytes,
             const std::uint64_t virtualAddress = uint32(bytes, section + 12);
             const std::uint64_t rawSize = uint32(bytes, section + 16);
             const std::uint64_t rawAddress = uint32(bytes, section + 20);
+            // Virtual padding is not file-backed. A patch must fit inside raw bytes.
             const std::uint64_t mappedSize = std::max(virtualSize, rawSize);
             if (static_cast<std::uint64_t>(rva) >= virtualAddress &&
                 static_cast<std::uint64_t>(rva) - virtualAddress < mappedSize) {
@@ -529,6 +532,7 @@ SetupReport ensureFolders(const SetupPaths& paths, const CompatibilityTable& tab
         for (const path* folder : { &paths.userPresets, &paths.soundpacks }) {
             auto state = inspectFolder(*folder);
             if (state.state == FolderState::Missing) {
+                // Existing invalid folders remain unchanged and report their actual state.
                 std::error_code error;
                 std::filesystem::create_directories(*folder, error);
                 if (error)
@@ -564,6 +568,7 @@ SetupResult applyPair(const SetupPaths& paths,
             return makeResult(SetupError::Io, report.message);
         bool allPatched = true;
         for (const auto& target : report.targets) {
+            // Refuse every uncertain or live target before the helper writes one byte.
             if (target.state == TargetState::Busy)
                 return makeResult(SetupError::Busy, "ROLI Studio Player is in use. Close it and retry.");
             if (target.state == TargetState::Missing)
@@ -615,6 +620,7 @@ SetupResult applyPair(const SetupPaths& paths,
                 if (!patched.ok)
                     return failWithRollback(patched);
             }
+            // Advance the journal only after the current target verifies as patched.
             const auto journalUpdate =
                 writeJournal(paths, index == 0 ? "exe-patched" : "both-patched");
             if (!journalUpdate.ok)
@@ -659,7 +665,7 @@ SetupResult recoverPair(const SetupPaths& paths, const CompatibilityTable& table
         if (bothPatched)
             return deleteJournal(paths);
 
-        // A partial pair always returns to both originals before journal removal.
+        // A partial pair always returns both files to originals before journal removal.
         const auto restored = restorePair(paths, table);
         if (!restored.ok)
             return restored;

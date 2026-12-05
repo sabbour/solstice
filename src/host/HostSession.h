@@ -19,6 +19,10 @@ struct HostResult
     [[nodiscard]] bool ok() const { return error.empty(); }
 };
 
+/**
+ * One copied parameter value. The result owns the name. Any thread can copy it.
+ * It holds no process resource and cannot report an independent failure.
+ */
 struct ParameterInfo
 {
     std::size_t index = 0;
@@ -27,11 +31,19 @@ struct ParameterInfo
     float value = 0.0F;
 };
 
+/**
+ * Parameter data returned by HostSession. The result owns the vector.
+ * The message thread receives it. HostResult reports collection failure.
+ */
 struct ParameterResult : HostResult
 {
     std::vector<ParameterInfo> parameters;
 };
 
+/**
+ * Offline render data. The result owns interleaved samples. A dedicated render
+ * thread receives it. HostResult reports an unloaded host or render failure.
+ */
 struct RenderResult : HostResult
 {
     std::uint32_t sampleRate = 0;

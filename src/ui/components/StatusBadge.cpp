@@ -19,6 +19,7 @@ void StatusBadge::setStatus(juce::String text, StatusTone tone)
 
 int StatusBadge::textOffset()
 {
+    // The text starts after the dot diameter and the standard small gap.
     return static_cast<int>(tokens::size::statusDot) + tokens::space::sm;
 }
 

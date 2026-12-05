@@ -63,6 +63,7 @@ std::string shortHash(std::string hash)
 ui::OnboardingTargetViewModel target(const setup::TargetReport& report,
                                      std::string label)
 {
+    // The row shows the containing folder. The label separately names the file.
     return { std::move(label),
              pathText(report.path.parent_path()),
              "1.4.1",
@@ -77,6 +78,7 @@ ui::OnboardingViewModel makeOnboardingViewModel(const setup::SetupReport& report
     ui::OnboardingViewModel result;
     result.exeTarget = target(report.targets[0], "ROLI Studio Player.exe");
     result.vst3Target = target(report.targets[1], "ROLI Studio Player.vst3");
+    // The page places Soundpacks first, while setup reports the user preset folder first.
     result.folders = {{
         { "Soundpacks", pathText(report.folders[1].path), folderState(report.folders[1].state) },
         { "Equator2 presets", pathText(report.folders[0].path), folderState(report.folders[0].state) }

@@ -18,6 +18,7 @@ int exitValue(solstice::setup::HelperExitCode code)
 
 int CALLBACK wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
 {
+    // The helper takes operations only. It resolves every protected path again.
     int argc = 0;
     auto** arguments = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (arguments == nullptr)

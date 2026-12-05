@@ -23,6 +23,7 @@ juce::Typeface::Ptr loadFace(const char* data, int size)
 
 const EmbeddedFaces& embeddedFaces()
 {
+    // Static process storage keeps the embedded faces alive for every JUCE font.
     static const auto faces = [] {
         EmbeddedFaces loaded {
             loadFace(SolsticeFonts::RedHatDisplayRegular_ttf, SolsticeFonts::RedHatDisplayRegular_ttfSize),
@@ -67,7 +68,7 @@ juce::Colour colour(std::uint32_t argb)
 juce::Font font(const tokens::TypeRole& role)
 {
     const auto face = faceFor(role.weight);
-    // FontOptions reads the face name. A null face must use the default options.
+    // FontOptions needs a valid face. A failed load falls back to JUCE fonts.
     const auto options = face != nullptr ? juce::FontOptions { face } : juce::FontOptions {};
     juce::Font result { options.withPointHeight(role.size) };
     // JUCE tracking is a fraction of the font height. The token is a fraction of the em size.
@@ -102,6 +103,7 @@ void drawText(juce::Graphics& graphics,
 
 void drawTileFrame(juce::Graphics& graphics, juce::Rectangle<float> area)
 {
+    // Half a hairline keeps the stroke inside the component bounds.
     const auto frame = area.reduced(tokens::size::hairline * 0.5f);
     graphics.setColour(colour(tokens::colour::window));
     graphics.fillRoundedRectangle(frame, tokens::size::tileRadius);
@@ -132,6 +134,7 @@ const tokens::TypeRole& buttonRole(const juce::Button& button)
 
 SolsticeLookAndFeel::SolsticeLookAndFeel()
 {
+    // Text buttons use the look and feel as the one source of state colours.
     setColour(juce::ResizableWindow::backgroundColourId, colour(tokens::colour::window));
     setColour(juce::TextButton::buttonColourId, colour(tokens::colour::raisedControl));
     setColour(juce::TextButton::buttonOnColourId, colour(tokens::colour::activeTrack));

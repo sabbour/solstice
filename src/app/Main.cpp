@@ -67,6 +67,7 @@ public:
         const auto storedSoundpacks = storedFolder("setup.soundpacks");
         setBusy("Inspecting ROLI Studio Player.");
 
+        // Disk work stays in the job. State updates return to the JUCE message thread.
         threadPool_.addJob([this, safe, storedPresets, storedSoundpacks]
         {
             auto resolved = service_.resolvePaths();
@@ -85,6 +86,7 @@ public:
                     if (safe == nullptr)
                         return;
 
+                    // SafePointer prevents a completed job from updating a closed window.
                     if (!resolved.ok)
                     {
                         safe->viewModel_ = {};
@@ -147,6 +149,7 @@ private:
         if (!operationError.empty())
             viewModel_.errorText = operationError;
 
+        // A completed first launch enters the editor without a second navigation event.
         if (startup && ui::deriveControls(viewModel_).continueEnabled)
             shell_.setPage(&editorPlaceholder_, "SYNTH");
         else
@@ -230,6 +233,7 @@ private:
                     return;
 
                 auto& paths = safe->paths_;
+                // The setup view and path report use display order, not report index order.
                 if (index == 0)
                 {
                     paths.soundpacks = std::filesystem::path(result.getFullPathName().toWideCharPointer());

@@ -57,6 +57,7 @@ bool takeValue (const std::vector<std::string>& arguments,
 
 bool parseOptions (const std::vector<std::string>& arguments, Options& options)
 {
+    // Dump, render, and pump options apply to the most recent load step.
     for (std::size_t index = 0; index < arguments.size(); ++index)
     {
         if (arguments[index] == "--plugin"
@@ -111,6 +112,7 @@ std::string readFile (const std::filesystem::path& path)
 
 void pumpMessages (const int milliseconds)
 {
+    // The plugin builds its graph and applies state on the Windows message thread.
     const auto end =
         GetTickCount64() + static_cast<ULONGLONG> (milliseconds);
     while (GetTickCount64() < end)
@@ -155,6 +157,7 @@ bool loadPreset (solstice::host::HostSession& session,
             return false;
         }
 
+        // Readback waits for asynchronous plugin state, which a startup restore can replace.
         const auto expected = PresetStateAdapter::loadedPresetUuid (state);
         for (int waited = 0;
              waited < timeoutMilliseconds;
@@ -226,6 +229,7 @@ bool writeWaveFile (const std::filesystem::path& path,
     if (! stream)
         return false;
     const auto channels = static_cast<std::uint16_t> (render.channels);
+    // The probe writes little-endian 16-bit PCM in interleaved channel order.
     const auto byteRate = render.sampleRate * channels * 2U;
     const auto dataSize =
         static_cast<std::uint32_t> (render.frames * channels * 2U);
@@ -360,6 +364,7 @@ int main (const int argc, const char* const argv[])
 
     Options options;
     if (! parseOptions (arguments, options))
+        // Exit 2 is reserved for command-line errors.
         return 2;
 
     juce::ScopedJuceInitialiser_GUI initializer;

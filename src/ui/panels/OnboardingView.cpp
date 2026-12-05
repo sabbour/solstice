@@ -249,6 +249,7 @@ void OnboardingView::setActionCallback(std::function<void(const OnboardingAction
 
 void OnboardingView::resized()
 {
+    // The two setup tiles share equal columns, while the header spans the page.
     auto body = pageBodyBounds(getLocalBounds());
     header_.setBounds(body.removeFromTop(PageHeader::preferredHeight()));
     body.removeFromTop(tokens::space::xxl);
@@ -266,6 +267,7 @@ void OnboardingView::resized()
     else
         banner_.setTrailing(nullptr, 0);
 
+    // Tile height comes from rows, notes, and controls rather than a fixed total.
     const auto rowGap = tokens::space::gutter;
     const auto patchContentHeight = TargetRow::preferredHeight() * 2 + rowGap + tokens::space::lg
         + tokens::type::detail.lineHeight + tokens::space::md + tokens::size::controlHeight;
@@ -315,6 +317,7 @@ void OnboardingView::updateControls()
     for (auto& row : folderRows_)
         row->changeButton().setEnabled(controls_.changeFolderEnabled);
 
+    // Busy progress wins first. An error then takes priority over recovery guidance.
     const auto hasError = !viewModel_.errorText.empty();
     banner_.setVisible(viewModel_.busy || viewModel_.pendingRecovery || hasError);
 

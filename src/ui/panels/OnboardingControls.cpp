@@ -86,6 +86,7 @@ OnboardingControls deriveControls(const OnboardingViewModel& viewModel)
     const auto foldersReady = !folderIs(FolderState::Missing) && !folderIs(FolderState::Invalid);
     const auto idle = !viewModel.busy;
 
+    // A pending recovery owns incomplete pair state and blocks a new patch.
     result.patchEnabled = idle && !viewModel.pendingRecovery && !blockedTarget && !backupMismatch && originalTarget;
     result.recoverShown = viewModel.pendingRecovery;
     result.recoverEnabled = viewModel.pendingRecovery && idle;
@@ -94,6 +95,7 @@ OnboardingControls deriveControls(const OnboardingViewModel& viewModel)
     result.createFoldersEnabled = idle && result.createFoldersShown && !folderIs(FolderState::Invalid);
     result.continueEnabled = targetsPatched && foldersReady && !viewModel.pendingRecovery && idle;
 
+    // Primary action priority follows recovery, editor entry, patching, then folder creation.
     if (result.recoverEnabled)
         result.primaryAction = OnboardingAction::RecoverPair;
     else if (result.continueEnabled)

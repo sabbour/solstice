@@ -110,6 +110,7 @@ setup::SetupReport SetupService::ensureFolders(const setup::SetupPaths& paths) c
 
 HelperRunResult SetupService::runHelper(setup::HelperOperation operation) const
 {
+    // ShellExecuteExW must use one COM apartment because it starts the elevated helper.
     ComScope com;
     if (!com.ok())
         return failed(setup::SetupError::Io, "Windows did not prepare the setup helper.");
@@ -118,6 +119,7 @@ HelperRunResult SetupService::runHelper(setup::HelperOperation operation) const
     const auto directory = helperPath_.parent_path().wstring();
     SHELLEXECUTEINFOW information {};
     information.cbSize = sizeof(information);
+    // Keep the process handle open so the UI job waits for the real exit code.
     information.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
     information.lpVerb = L"runas";
     information.lpFile = helperPath_.c_str();
