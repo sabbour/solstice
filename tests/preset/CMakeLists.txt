@@ -10,3 +10,9 @@ add_test(
     COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tools/schema/test_compile_schema.py"
 )
+
+add_test(
+    NAME field_values_agreement
+    COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tools/schema/test_field_values.py"
+)
