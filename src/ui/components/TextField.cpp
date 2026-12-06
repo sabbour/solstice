@@ -10,10 +10,22 @@ int clearButtonSize(bool compact)
 {
     return fieldWellHeight(compact) - tokens::space::xs * 2;
 }
+
+int wellHeight(TextField::Style style, bool compact)
+{
+    return style == TextField::Style::Multiline ? tokens::size::controlHeight * 2 : fieldWellHeight(compact);
+}
 } // namespace
 
 TextField::TextField(Style style) : style_(style)
 {
+    if (style_ == Style::Multiline)
+    {
+        editor_.setMultiLine(true, true);
+        editor_.setReturnKeyStartsNewLine(true);
+        editor_.setJustification(juce::Justification::topLeft);
+    }
+
     editor_.edited = [this] { edited(); };
     // Return and Escape are used only when they end an edit. Otherwise a parent, for example a dialog, gets the key.
     editor_.returnKey = [this]
@@ -69,12 +81,12 @@ void TextField::setEventCallback(TextEventCallback callback)
 
 int TextField::preferredHeight() const
 {
-    return fieldLabelHeight(model_.labelVisible) + fieldWellHeight(model_.compact) + fieldFooterHeight(model_.compact);
+    return fieldLabelHeight(model_.labelVisible) + wellHeight(style_, model_.compact) + fieldFooterHeight(model_.compact);
 }
 
 juce::Rectangle<int> TextField::wellBounds() const
 {
-    return getLocalBounds().withTrimmedTop(fieldLabelHeight(model_.labelVisible)).withHeight(fieldWellHeight(model_.compact));
+    return getLocalBounds().withTrimmedTop(fieldLabelHeight(model_.labelVisible)).withHeight(wellHeight(style_, model_.compact));
 }
 
 juce::String TextField::text() const
@@ -223,9 +235,13 @@ void TextField::resized()
     const auto left = tokens::space::md + (style_ == Style::Search ? iconSize(model_.compact) + tokens::space::sm : 0);
     const auto right = clearSize + tokens::space::xs * 2;
 
+    // A multiline editor starts its text at the top of the well, with a small inset.
+    const auto vertical = style_ == Style::Multiline ? tokens::space::sm : 0;
+
     editor_.setBounds(well);
-    editor_.setBorder({ 0, left, 0, right });
-    clearButton_.setBounds(well.withTrimmedRight(tokens::space::xs)
+    editor_.setBorder({ vertical, left, vertical, right });
+    clearButton_.setBounds(well.withHeight(fieldWellHeight(model_.compact))
+                               .withTrimmedRight(tokens::space::xs)
                                .removeFromRight(clearSize)
                                .withSizeKeepingCentre(clearSize, clearSize));
 }

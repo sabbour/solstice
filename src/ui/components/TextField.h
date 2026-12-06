@@ -9,14 +9,17 @@
 namespace solstice::ui
 {
 /**
- * Single-line text control. It shows the label, a native text editor in a
- * well, a clear button, and a line for the detail or the error text.
+ * Text control. It shows the label, a native text editor in a well, a clear
+ * button, and a line for the detail or the error text.
  *
  * An edit starts with the text that the field shows. Return or focus loss
  * sends one Commit if the text changed. Escape restores the start text and
  * sends Cancel if the text changed. The clear button empties the text and
  * sends Commit. The Search style adds a search icon and sends Preview after
- * each change. For the Search style, a Preview also counts as a change.
+ * each change. For the Search style, a Preview also counts as a change. The
+ * Multiline style has a well of two control heights. In it, Return adds a
+ * line break, and Ctrl+Return or focus loss sends Commit with the line
+ * breaks.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. A disabled, read-only, or busy model sends no event. During an
@@ -31,7 +34,8 @@ public:
     enum class Style
     {
         Text,
-        Search
+        Search,
+        Multiline
     };
 
     /** Construction cannot fail. */
@@ -47,6 +51,8 @@ public:
     void setEventCallback(TextEventCallback callback);
     /** Returns the height for the current model. */
     int preferredHeight() const;
+    /** Returns the style that the constructor set. */
+    Style style() const noexcept { return style_; }
     /** Returns the well area in local coordinates. */
     juce::Rectangle<int> wellBounds() const;
 

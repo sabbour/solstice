@@ -109,7 +109,10 @@ bool FieldEditor::keyPressed(const juce::KeyPress& key)
         return true;
 
     // The JUCE editor posts Return and Escape as messages. The field must act on them before focus moves.
-    if (key.isKeyCode(juce::KeyPress::returnKey))
+    // A multiline editor inserts a line break for a plain Return. Only Ctrl+Return goes to the hook.
+    const auto lineBreak = isMultiLine() && getReturnKeyStartsNewLine() && !key.getModifiers().isCommandDown();
+
+    if (key.isKeyCode(juce::KeyPress::returnKey) && !lineBreak)
         return returnKey ? returnKey() : false;
 
     if (key.isKeyCode(juce::KeyPress::escapeKey))
