@@ -149,6 +149,7 @@ enable_testing()
 
 add_subdirectory(src/preset)
 add_subdirectory(src/win)
+add_subdirectory(src/soundpacks)
 add_subdirectory(src/setup)
 add_subdirectory(src/host)
 add_subdirectory(src/ui)
