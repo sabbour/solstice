@@ -93,6 +93,17 @@ struct BatchPlanResult {
     [[nodiscard]] bool valid() const;
 };
 
+/// The identity of one installed pack directory for a confirmation row.
+/// The caller owns the copied text. An empty version means the manifest has
+/// no version. A read failure sets readable false and keeps the message.
+struct InstalledPackSummary {
+    bool exists = false;
+    bool readable = false;
+    std::string manifestId;
+    std::string version;
+    std::string message;
+};
+
 /// Writes exact Soundpack manifest bytes.
 /// The call allocates and must not run on the audio thread. Invalid metadata
 /// returns a field error. No disk I/O occurs.
@@ -126,5 +137,10 @@ std::vector<PackResult> validateInstallSnapshot(
     const InstallSnapshot& snapshot,
     const std::filesystem::path& installRoot,
     const std::filesystem::path& holdingRoot);
+
+/// Reads the pack ID and version of one installed pack directory.
+/// A background thread must call. A missing directory returns exists false.
+/// An unsafe, unreadable, or malformed manifest returns readable false.
+InstalledPackSummary inspectInstalledPack(const std::filesystem::path& directory);
 
 } // namespace solstice::soundpacks

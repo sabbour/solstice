@@ -177,6 +177,10 @@ public:
     /// Pins one exact revision and all copied preset and cover assets.
     WorkspaceResult<PinnedDraft> pin(const WorkspaceId& workspaceId,
                                      std::uint64_t expectedRevision);
+    /// Stores the result of an install job in the draft record.
+    /// The draft and saved revisions stay the same, so the result keeps the
+    /// revision that it installed. A deleted draft returns NotFound.
+    WorkspaceResult<PackDraft> recordInstallResult(const PackResult& result);
 
     /// Returns the absolute path for one known relative draft asset.
     /// Invalid paths and unknown assets return an empty path.

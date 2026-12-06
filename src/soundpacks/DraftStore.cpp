@@ -873,6 +873,8 @@ WorkspaceResult<PackDraft> DraftStore::create(std::string name)
     draft.name = std::move(name);
     draft.manifestId = newId();
     draft.version = "1.0.0";
+    // INSTALL shows "Back up existing pack and replace" first. The batch confirmation still asks for each replacement.
+    draft.collisionPolicy = CollisionPolicy::Replace;
     return impl_->publish(draft);
 }
 
@@ -926,6 +928,7 @@ WorkspaceResult<PackDraft> DraftStore::importPack(const path& source)
         draft.version = prepared.value->version;
         draft.author = prepared.value->author;
         draft.description = prepared.value->description;
+        draft.collisionPolicy = CollisionPolicy::Replace;
         for (const auto& sourcePreset : prepared.value->presets) {
             const auto relative = path("presets") / (newId() + ".equatorpreset");
             const auto target = directory / relative;
@@ -1181,6 +1184,15 @@ WorkspaceResult<PinnedDraft> DraftStore::pin(const WorkspaceId& workspaceId,
         result.pins.push_back(detail::pinAsset(
             lifetime->packDirectory / pathFromUtf8(result.draft.cover->relativePath), lifetime));
     return { WorkspaceError::None, {}, std::move(result) };
+}
+
+WorkspaceResult<PackDraft> DraftStore::recordInstallResult(const PackResult& result)
+{
+    auto loaded = impl_->load(result.workspaceId);
+    if (!loaded.ok())
+        return loaded;
+    loaded.value.lastInstallResult = result;
+    return impl_->publish(loaded.value);
 }
 
 path DraftStore::assetPath(const WorkspaceId& workspaceId, const path& relativePath) const
