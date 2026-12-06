@@ -315,6 +315,22 @@ void InstallTarget::setModel(InstallTargetModel model)
 
     tree_->setNodes(model_.preview);
 
+    while (badges_.size() < model_.patchBadges.size())
+    {
+        auto badge = std::make_unique<StatusBadge>();
+        addChildComponent(*badge);
+        badges_.push_back(std::move(badge));
+    }
+
+    for (std::size_t index = 0; index < badges_.size(); ++index)
+    {
+        const auto shown = index < model_.patchBadges.size();
+        badges_[index]->setVisible(shown);
+
+        if (shown)
+            badges_[index]->setStatus(model_.patchBadges[index].text, model_.patchBadges[index].tone);
+    }
+
     const auto count = model_.selectedPackIds.size();
     install_.setButtonText(count > 0 ? "Install Selected (" + juce::String(count) + ")" : juce::String("Install Selected"));
     install_.setComponentID(model_.id + ".install");
@@ -364,13 +380,23 @@ int InstallTarget::progressHeight() const
     return groupTitleHeight + rows * progressRowHeight + (rows - 1) * tokens::space::sm + tokens::space::lg;
 }
 
+int InstallTarget::badgeHeight() const
+{
+    if (model_.patchBadges.empty())
+        return 0;
+
+    const auto rows = static_cast<int>(model_.patchBadges.size());
+    return tokens::space::lg + groupTitleHeight + rows * tokens::type::detail.lineHeight + (rows - 1) * tokens::space::xs;
+}
+
 int InstallTarget::preferredHeight() const
 {
     return heightForContent(destination_.preferredHeight() + tokens::space::sm + policy_.preferredHeight()
                             + tokens::space::sm + groupTitleHeight + validationHeight()
                             + tokens::space::lg + groupTitleHeight + treeHeight(model_.preview.size())
                             + tokens::space::lg + progressHeight()
-                            + tokens::size::controlHeight + tokens::space::xs + tokens::type::detail.lineHeight);
+                            + tokens::size::controlHeight + tokens::space::xs + tokens::type::detail.lineHeight
+                            + badgeHeight());
 }
 
 void InstallTarget::paint(juce::Graphics& graphics)
@@ -388,6 +414,10 @@ void InstallTarget::paint(juce::Graphics& graphics)
 
     if (!model_.progress.empty())
         drawText(graphics, "PROGRESS", progressTitle_.withHeight(tokens::type::sectionTitle.lineHeight),
+                 tokens::type::sectionTitle);
+
+    if (!model_.patchBadges.empty())
+        drawText(graphics, "ROLI STUDIO PLAYER", badgeTitle_.withHeight(tokens::type::sectionTitle.lineHeight),
                  tokens::type::sectionTitle);
 
     // An enabled button gets a secondary-ink note. A disabled button gets the caption ink, as its next step.
@@ -438,5 +468,19 @@ void InstallTarget::resized()
     install_.setBounds(content.removeFromTop(tokens::size::controlHeight));
     content.removeFromTop(tokens::space::xs);
     reasonText_ = content.removeFromTop(tokens::type::detail.lineHeight);
+
+    if (!model_.patchBadges.empty())
+    {
+        content.removeFromTop(tokens::space::lg);
+        badgeTitle_ = content.removeFromTop(groupTitleHeight);
+
+        for (std::size_t index = 0; index < model_.patchBadges.size(); ++index)
+        {
+            if (index > 0)
+                content.removeFromTop(tokens::space::xs);
+
+            badges_[index]->setBounds(content.removeFromTop(tokens::type::detail.lineHeight));
+        }
+    }
 }
 } // namespace solstice::ui

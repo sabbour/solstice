@@ -32,8 +32,9 @@ struct FixturePack
 };
 
 /**
- * In-memory Soundpack workspace of the INSTALL page. Issue #7 replaces it
- * with the persistent workspace. Plain data. Any thread can make or copy it.
+ * In-memory Soundpack workspace of the INSTALL page. The tests and the
+ * component gallery use it. The app builds the page model from the persistent
+ * workspace. Plain data. Any thread can make or copy it.
  * Allocation can throw an exception.
  */
 struct SoundpackWorkspace
@@ -43,6 +44,7 @@ struct SoundpackWorkspace
     juce::String presetSearch;
     juce::String destination; // resolved Soundpacks root. The user cannot change it.
     CollisionPolicy policy { CollisionPolicy::BackUpAndReplace };
+    std::vector<PatchBadge> patchBadges; // read-only ROLI Studio Player patch state
 };
 
 /**

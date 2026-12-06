@@ -266,7 +266,7 @@ The **PACK DETAILS** and **INSTALL** groups use these controls:
 | INSTALL | `On Collision` | Selector | Changes the collision policy for the active pack. |
 | INSTALL | `Install Selected` | Button | Starts validation for the checked packs. |
 
-The page shows a package preview for the active pack and validation across the checked packs. [Soundpack installation](SOUNDPACKS.md) defines how Solstice installs and restores packs.
+The page shows a package preview for the active pack and validation across the checked packs. Under **ROLI STUDIO PLAYER**, it shows the patch state of the Studio Player EXE and VST3 as read-only badges. Onboarding owns the patch. [Soundpack installation](SOUNDPACKS.md) defines how Solstice installs and restores packs.
 
 **Crop** opens the **Crop Cover Art** modal over `INSTALL`. The image well shows the full source image and a square crop frame. Drag inside the square to move it. The part outside the square is dim, and the two previews show the square at the pack details size and the library row size. The modal uses these controls in Tab order:
 
