@@ -53,6 +53,39 @@ Run `./tools/dev.ps1 all -Preset x64-debug` to perform all three steps. Use `x64
 
 CTest skips tests labeled `realhost` unless `SOLSTICE_REAL_HOST=1`. A real-host test executable must return 77 to report this skip.
 
+### Local host acceptance
+
+Run host acceptance from a clean tracked checkout before you submit a host change:
+
+```powershell
+./tools/host-acceptance.ps1 -Preset x64-debug
+```
+
+The script builds the preset and runs the two `realhost` CTest entries. It inspects the supported ROLI binaries and original backups first.
+
+The script waits for an active `solstice-vst3-probe` process and memory use above 85 percent to clear. It then runs one CTest process.
+
+After the tests pass, record the Equator2 result and the patched Studio Player result. The script asks for each result.
+
+The report stays in `build/<preset>/host-acceptance/report.json`. The directory also contains the CTest log, JUnit file, and scalar host evidence.
+
+The report status is `pass` only when every prerequisite, test, and desktop app check passes. A missing prerequisite, skipped test, or missing desktop app result gives `incomplete`.
+
+The real-host tests write scalar evidence only when `SOLSTICE_HOST_EVIDENCE_OUTPUT` names a file. The acceptance script sets this variable to the report directory.
+
+The script also examines the tracked working tree before and after the run. A tracked change fails acceptance.
+
+Use these parameters when no prompt is available:
+
+```powershell
+./tools/host-acceptance.ps1 -Preset x64-debug `
+    -Equator2Result pass `
+    -StudioPlayerResult pass `
+    -NonInteractive
+```
+
+Use `-NonInteractive` without a desktop app result to produce an incomplete report.
+
 Add one test executable with `solstice_add_test(<module> SOURCES <files> [LABELS <labels>])` in `tests/<module>/CMakeLists.txt`.
 
 Do not commit `build/`, CMake cache, Visual Studio files, local binaries, or ROLI payloads.
