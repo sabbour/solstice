@@ -84,7 +84,7 @@ Three phases and one follow-up establish the format, build the page, and connect
 | 0 | #2 | [Preset core](../design/phase-0-preset-core.md) | Establishes the preset format and byte-preserving editor used by the Soundpack workspace. |
 | 2 | #4 | [Editor UI](../design/phase-2-editor-ui.md) | Adds the `INSTALL` page with fixture data. **Import** and **Duplicate** use in-memory fixture copies. |
 | 5 | #7 | [Multi-Soundpack workspace](../design/phase-5-soundpacks.md) | Adds persistent pack storage, validation, and installation with recovery for each pack. |
-| 5 | #7 | [Default covers](../design/default-covers.md) | Gives each new pack a random default cover. |
+| 5 | [#97](https://github.com/sabbour/solstice/issues/97) | [Default covers](../design/default-covers.md) | Gives each new pack a random default cover. |
 
 ## Related documents
 
