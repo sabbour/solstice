@@ -16,6 +16,7 @@ const std::vector<SectionEntry>& gallerySections()
         { "modulation", &makeModulationSection },
         { "shell", &makeShellSection },
         { "editing", &makeEditingSection },
+        { "install-cover-crop", &makeCoverCropSection },
     };
     return sections;
 }
