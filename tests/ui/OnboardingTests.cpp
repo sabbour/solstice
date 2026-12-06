@@ -7,6 +7,7 @@
 
 #include <array>
 #include <optional>
+#include <vector>
 
 namespace
 {
@@ -28,7 +29,7 @@ OnboardingViewModel readyViewModel()
           "e5f6a7b8",
           BackupState::ValidOriginal },
         { { { "Soundpacks", "C:\\Users\\Public\\Documents\\ROLI\\Soundpacks", FolderState::Ready },
-            { "Equator2 presets", "C:\\Users\\you\\Documents\\ROLI\\Equator2\\Presets", FolderState::Ready } } },
+            { "Equator2 presets", "C:\\Users\\you\\Documents\\ROLI\\Equator2\\Presets", FolderState::Ready, true } } },
         false,
         false,
         0.0,
@@ -220,6 +221,43 @@ TEST_CASE("Onboarding page emits typed actions")
     CHECK(emitted->folderIndex == 1);
 }
 
+TEST_CASE("Onboarding offers Change for presets and Create for a missing Soundpacks root")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    OnboardingView view;
+    std::vector<OnboardingActionEvent> emitted;
+    view.setActionCallback([&emitted](const OnboardingActionEvent& event) { emitted.push_back(event); });
+    auto viewModel = originalViewModel();
+    viewModel.folders[0].state = FolderState::Missing;
+    view.setViewModel(viewModel);
+
+    // The Soundpacks row shows the resolved root as read-only text and emits no Change.
+    auto& soundpacksChange = buttonWithId(view, "changeFolder0");
+    CHECK_FALSE(soundpacksChange.isVisible());
+    CHECK_FALSE(soundpacksChange.isEnabled());
+    soundpacksChange.onClick();
+    CHECK(emitted.empty());
+
+    auto& presetsChange = buttonWithId(view, "changeFolder1");
+    CHECK(presetsChange.isVisible());
+    REQUIRE(presetsChange.isEnabled());
+    presetsChange.onClick();
+    REQUIRE(emitted.size() == 1);
+    CHECK(emitted[0].action == OnboardingAction::ChangeFolder);
+    CHECK(emitted[0].folderIndex == 1);
+
+    auto& create = buttonWithId(view, "Create Folders");
+    CHECK(create.isVisible());
+    REQUIRE(create.isEnabled());
+    create.onClick();
+    REQUIRE(emitted.size() == 2);
+    CHECK(emitted[1].action == OnboardingAction::CreateFolders);
+
+    // A ready root hides Create, and the Soundpacks row still has no Change.
+    view.setViewModel(originalViewModel());
+    CHECK_FALSE(create.isVisible());
+    CHECK_FALSE(soundpacksChange.isVisible());
+}
 TEST_CASE("Theme fonts use the embedded Red Hat Display face for each type role")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

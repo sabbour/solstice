@@ -15,7 +15,7 @@ Use the [screen inventory](SCREENS.md) to find the spec, implementation slice, s
 - **Regions:** wordmark top bar, EXE status, VST3 status, Check Again, preset folders, Soundpack folder, patch action, continue action, status bar, Help toggle
 - **States:** missing, original, patched, unsupported, busy, failed, ready, patch disabled, continue disabled
 
-Onboarding uses the AppShell chrome without the editor tabs. The top bar shows only the wordmark and `Setup`. The EXE is `original` and ready to patch. The VST3 is `busy` because another app uses it, so its row shows `Check Again` and the note that tells you to close that app. `Patch EXE + VST3 (Admin)` stays disabled while a target is busy. The preset folder is ready and offers `Change`. The Soundpacks folder is missing. It shows a read-only path and offers `Create`. `Continue to Synth Editor` stays disabled, and its caption names what remains. The status bar repeats the readiness and holds the `Help` toggle.
+Onboarding uses the AppShell chrome without the editor tabs. The top bar shows only the wordmark and `Setup`. The EXE is `original` and ready to patch. The VST3 is `busy` because another app uses it, so its row shows `Check Again` and the note that tells you to close that app. `Patch EXE + VST3 (Admin)` stays disabled while a target is busy. The preset folder is ready and offers `Change`. The Soundpacks folder is missing. It shows a read-only path and offers `Create`. The Soundpacks row has no `Change`, because Solstice resolves the Public Documents root. `Continue to Synth Editor` stays disabled, and its caption names what remains. The status bar repeats the readiness and holds the `Help` toggle.
 
 <a id="synth"></a>
 ## Synth workspace

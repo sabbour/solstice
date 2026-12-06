@@ -4,6 +4,7 @@
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
 #include "panels/InstallPage.h"
+#include "panels/OnboardingView.h"
 #include "panels/RoutingPage.h"
 #include "panels/SynthPage.h"
 #include "shell/AppShell.h"
@@ -138,7 +139,43 @@ void checkSnapshot(juce::Component& shell, const juce::String& name, bool update
     CHECK_MESSAGE(count <= allowedDifferentPixels,
                   count << " pixels differ. Difference image: " << differenceFile.getFullPathName());
 }
+
+// The onboarding fixture of mock 00. The Soundpacks row comes first, as in the app.
+ui::OnboardingViewModel onboardingFixture(bool busy)
+{
+    ui::OnboardingViewModel model;
+    model.exeTarget = { "ROLI Studio Player.exe", "C:\\Program Files\\ROLI\\ROLI Studio Player\\", "1.4.1",
+                        ui::TargetState::Original, "a1b2c3d4", ui::BackupState::None };
+    model.vst3Target = { "ROLI Studio Player.vst3", "C:\\Program Files\\Common Files\\VST3\\", "1.4.1",
+                         busy ? ui::TargetState::Busy : ui::TargetState::Original, "e5f6a7b8", ui::BackupState::None };
+    model.folders = { { { "Soundpacks", "C:\\Users\\Public\\Documents\\ROLI\\Soundpacks", ui::FolderState::Missing, false },
+                        { "Equator2 presets", "C:\\Users\\you\\Documents\\ROLI\\Equator2\\Presets", ui::FolderState::Ready,
+                          true } } };
+    return model;
+}
 } // namespace
+
+TEST_CASE("Onboarding pages match the committed snapshots at normal and narrow widths")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+
+    for (const auto width : { normalWidth, narrowWidth })
+    {
+        for (const auto busy : { false, true })
+        {
+            ui::AppShell shell;
+            ui::OnboardingView view;
+            view.setViewModel(onboardingFixture(busy));
+            shell.setPage(&view, ui::OnboardingView::pageName);
+            // The mock window is 1536 x 1024 at 1.5x. The page keeps that height at both widths.
+            shell.setSize(width, 683);
+            const auto name = juce::String(busy ? "page-onboarding-busy-" : "page-onboarding-") + juce::String(width);
+            checkSnapshot(shell, name, update);
+            shell.setPage(nullptr, {});
+        }
+    }
+}
 
 TEST_CASE("Gallery sections match the committed snapshots at normal and narrow widths")
 {
