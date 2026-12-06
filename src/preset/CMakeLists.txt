@@ -10,12 +10,16 @@ add_custom_target(solstice_verify_schema ALL
         --check
         --schema "${PROJECT_SOURCE_DIR}/preset-schema/2.0.11.document.json"
         --matrix "${PROJECT_SOURCE_DIR}/docs/specs/CONTROL_MATRIX.md"
+        --field-values "${PROJECT_SOURCE_DIR}/preset-schema/2.0.11.field-values.json"
         --evidence "${PROJECT_SOURCE_DIR}/test-data/equator2-2.0.11/evidence"
         --repo "${PROJECT_SOURCE_DIR}"
     DEPENDS
         "${PROJECT_SOURCE_DIR}/tools/schema/compile_schema.py"
         "${PROJECT_SOURCE_DIR}/preset-schema/2.0.11.document.json"
+        "${PROJECT_SOURCE_DIR}/preset-schema/2.0.11.field-values.json"
+        "${PROJECT_SOURCE_DIR}/preset-schema/2.0.11.field-contexts.json"
         "${PROJECT_SOURCE_DIR}/docs/specs/CONTROL_MATRIX.md"
+        "${PROJECT_SOURCE_DIR}/test-data/equator2-2.0.11/evidence/host-vst3.json"
         ${preset_evidence_records}
         ${preset_evidence_exports}
     VERBATIM

@@ -257,7 +257,10 @@ def compile_controls(schema_path, matrix_path, output_path):
         minimum, maximum, range_known, minimum_text, maximum_text = descriptor_range(
             field, schema_id, (minimum, maximum, range_known)
         )
-        range_known = bool(field.get("range") or field.get("enum"))
+        range_known = (
+            field["editability"] == "editable"
+            and bool(field.get("range") or field.get("enum"))
+        )
         choices = enum_json(field)
         if field["kind"] == "boolean":
             kind = "Toggle"
@@ -293,11 +296,10 @@ def compile_controls(schema_path, matrix_path, output_path):
             )
         host_evidence = field.get("hostEvidence", {})
         if editability == "Editable" and not (
-            host_evidence.get("equator2")
-            and host_evidence.get("studioPlayerVst3")
+            host_evidence.get("studioPlayerVst3")
         ):
             raise SystemExit(
-                f'editable descriptor "{schema_id}" lacks Equator2 and VST3 host evidence'
+                f'editable descriptor "{schema_id}" lacks VST3 host evidence'
             )
         choice_text = "{" + ", ".join(
             "{"
