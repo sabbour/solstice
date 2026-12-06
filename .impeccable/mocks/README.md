@@ -19,32 +19,41 @@ The entries below are the text contract used by issues, tests, implementation, a
 
 ![Synth workspace](01-synth.png)
 
-- **Goal:** Edit sources, filters, modulation, envelopes, LFOs, macros, and keytracking.
-- **Issue:** #4
-- **Regions:** sources 1-6, analyzer, filters, macros, 5D curves, mod matrix, envelopes, LFOs, keytracking piano
-- **States:** default, focus, dragging, disabled, invalid, unsaved, playing
+- **Goal:** Edit the six sources, the expanded source, both filters, and the shared lower workspace in the Equator2 layout.
+- **Issue:** #66
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md)
+- **Regions:** top bar, sources 1-3, expanded source, sources 4-6 mirrored, FILTER 1, FILTER 2, MACROS, MOD PANELS, MOD MATRIX, 5D curves, MATH 1-4, RANDOM, AMP ENV, ENV 2-5, LFO 1-5, MULTI-MOD 1-2, info panel, KEYTRACKING piano
+- **States:** default, expanded source, powered off, hover value, edited, playing
 
-The keytracking piano shows the [MPE gestures](../../docs/specs/MPE_PIANO.md) of each note that sounds. Two keys show Press as a cyan fill from the bottom, Strike as a red bar at the top, Glide as an orange line with a tick, and Slide as a green diamond. A third key shows Lift as a violet up arrow after its release.
+The top bar follows the order in the editor spec, from the wordmark to the menu icon. `INSTALL` and the VST3 status sit apart at the right. The preset name shows `*` because the preset has an edit, so `SAVE` shows. Source 1 is expanded in the center. Sources 2 to 6 are off and dim. The `FILTER 1` `Cut` knob shows its value `1.0 kHz` in place of its label during hover.
+
+The lower workspace is the same on `SYNTH`, `ROUTING`, and `EFFECTS`. The keytracking piano shows the [MPE gestures](../../docs/specs/MPE_PIANO.md) of each note that sounds. Two keys show Press as a cyan fill from the bottom, Strike as a red bar at the top, Glide as an orange line with a tick, and Slide as a green diamond. A third key shows Lift as a violet up arrow after its release.
 
 <a id="routing"></a>
 ## Routing workspace
 
 ![Routing workspace](02-routing.png)
 
-- **Goal:** Route sources through filters, FX chains, ring modulation, and output buses.
-- **Issue:** #4
-- **Regions:** source sends, filter topology, ring mod, FX1, FX2, dry, outputs
-- **States:** default, selected-route, muted, solo, invalid-route
+- **Goal:** Send each source, the ring mod signal, and both filters to FX 1, FX 2, and Dry, and pick the filter configuration.
+- **Issue:** #66
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#routing)
+- **Regions:** top bar, source sends 1-3, source sends 4-6, FILTER CONFIGURATION, RING MOD, FILTER 1 sends, OUTPUTS (VCAS), FILTER 2 sends, shared lower workspace
+- **States:** default, selected configuration, powered off, hover value, modulated send, filter off
+
+Each source row has `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, and `Dry`. Filter sends have a bright arc, and FX and dry sends have a grey arc. The `FILTER 1` `FX 1` knob has a dashed ring because a modulation source drives it. `FILTER 2` is off and dim.
 
 <a id="effects-global"></a>
 ## Effects and global settings
 
 ![Effects and global settings](03-effects-global.png)
 
-- **Goal:** Edit 12 effect slots and global preset settings.
-- **Issue:** #4
-- **Regions:** FX inputs, effect slots, effect inspector, global settings popover
-- **States:** empty-slot, loaded-slot, bypassed, modified, modal-open
+- **Goal:** Edit the effect chain and the 12 effect slots, and open `GLOBAL PRESET SETTINGS` as a modal.
+- **Issue:** #66
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#effects)
+- **Regions:** top bar, chain header, lane inputs, effect slots 1-12, selected slot, Bitcrusher controls, shared lower workspace, GLOBAL PRESET SETTINGS modal
+- **States:** empty slot, loaded slot, selected slot, modal open, portamento dimmed in Poly
+
+Slot 1 holds `Bitcrusher`, and the panel at the right shows its six knobs in three staggered rows. The modal opens under the top bar with a scrim over the page. `VOICE MODE` is `Poly`, so the voice count shows `16 Voices` and the portamento row is dim.
 
 <a id="soundpacks"></a>
 ## Soundpack library and install
@@ -93,22 +102,48 @@ The keytracking piano shows two sounding notes with the Strike, Press, Glide, an
 
 ![Preset library](08-preset-library.png)
 
-- **Goal:** Find and play Equator2 factory presets and My presets, then keep one or return to the preset from before.
-- **Issue:** #57
-- **Spec:** [PRESET_LIBRARY.md](../../docs/specs/PRESET_LIBRARY.md)
-- **Regions:** preset selector, search field, source filter, My presets group, Equator2 Factory group, preset rows with type and version tags, keyboard hint footer
-- **States:** browse, playing, play-only, read-only editor, unsaved prompt, Save As, replace confirmation
+- **Goal:** Find, audition, and load presets in the Equator2 browser layout, and protect edits with Save As and the unsaved dialog.
+- **Issue:** #66, after #57
+- **Specs:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#preset-browser), [PRESET_LIBRARY.md](../../docs/specs/PRESET_LIBRARY.md)
+- **Regions:** top bar, library and Soundpacks, FILTERS, preset list, PRESET INFO, piano, read-only banner, CHANGES WILL BE UNSAVED dialog, SAVE AS panel
+- **States:** browse, selected row, favorite, play-only, read-only editor, unsaved dialog, Save As, Update
 
-The library is a search-first panel under the preset selector. The synth page dims behind it. Up and Down play each highlighted preset. Enter keeps it, and Escape returns to the preset from before.
+The browser replaces the top panel and the lower workspace. The top bar stays, and the three editor tabs show as unselected. The four columns are the Soundpacks, `FILTERS`, the preset list, and `PRESET INFO`. A `C-2` to `C8` piano spans the bottom. The `MPE` chip is on, so the count shows `1`. User presets show the person icon after the type icon. Soundpack tiles use abstract Solstice art.
 
 ![Read-only editor for a play-only preset](08-preset-library-read-only.png)
 
-A factory preset or a preset with a version other than 2.0.11 plays with read-only controls. A banner under the top bar names the source, the collection, and the version. **Save as** is not available for a version other than 2.0.11.
+A factory preset or a preset with a version other than 2.0.11 plays with read-only controls. A banner under the top bar names the source, the collection, and the version. `SAVE` does not show, and `SAVE AS` is not available for a version other than 2.0.11. The piano still plays.
 
-![Unsaved changes prompt](08-preset-library-unsaved.png)
+![Unsaved changes dialog](08-preset-library-unsaved.png)
 
-If the current preset has unsaved changes, Solstice asks before it loads another preset. The prompt offers **Cancel**, **Discard**, and **Save**.
+If the current preset has edits, Solstice asks before it loads another preset. The dialog title is `CHANGES WILL BE UNSAVED`. It offers `CANCEL`, `OK`, and the `IGNORE WARNINGS` switch. `CANCEL` has the focus.
 
-![Save As with replace confirmation](08-preset-library-save-as.png)
+![Save As with an existing name](08-preset-library-save-as.png)
 
-**Save As** asks for a name and a type, shows the target path in My presets, and asks before it replaces a file with the same name.
+`SAVE AS` puts the tag groups on the left and the name, description, and actions on the right. The name matches a preset in My presets, so the action is `Update` and a note tells you that it replaces the file. The target path shows under the description.
+
+<a id="modulation-popup"></a>
+## Modulation pop-up
+
+![Modulation pop-up](09-modulation-popup.png)
+
+- **Goal:** Add, change, and delete the modulation connections of one knob.
+- **Issue:** #66
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#right-click-modulation-pop-up)
+- **Regions:** opener knob, SOURCE, DESTINATION, AMOUNT, DELETE, add row, close
+- **States:** focus on opener, bipolar amount, empty add row, modal open
+
+A right-click on the `FILTER 1` `Cut` knob opens the pop-up. Each connection has a source selector, the destination, an amount slider that fills from zero, and `DELETE`. The last row adds a connection. The opener keeps its focus ring, so focus can return to it when the pop-up closes.
+
+<a id="help"></a>
+## Context help
+
+![Context help](10-help.png)
+
+- **Goal:** Explain the focused control with a tooltip and the Help strip without covering a control.
+- **Issue:** #66, for #63
+- **Specs:** [HELP.md](../../docs/specs/HELP.md), [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md)
+- **Regions:** focused control, tooltip, Help strip, status bar, Help toggle
+- **States:** keyboard focus, tooltip shown, strip open
+
+The `MATH 1` `Source 1` knob has keyboard focus. Its tooltip sits in the clear space under the operation selector and gives the value, the range, and the effect at each end. The Help strip sits above the status bar in its own space. It names the topic, explains it, gives a way to hear the change, and lists related controls. The `Help` toggle in the status bar is on.
