@@ -83,3 +83,28 @@ The entries below are the text contract used by issues, tests, implementation, a
 - **Issue:** #4
 - **Regions:** navigation, preset picker, hash status, patch progress, pack list, preset list, file path, cover crop, package tree, validation, confirmation, install progress
 - **States:** normal, focus, selected, disabled, busy, empty, invalid
+
+<a id="preset-library"></a>
+## Preset library
+
+![Preset library](08-preset-library.png)
+
+- **Goal:** Find and play Equator2 factory presets and My presets, then keep one or return to the preset from before.
+- **Issue:** #57
+- **Spec:** [PRESET_LIBRARY.md](../../docs/specs/PRESET_LIBRARY.md)
+- **Regions:** preset selector, search field, source filter, My presets group, Equator2 Factory group, preset rows with type and version tags, keyboard hint footer
+- **States:** browse, playing, play-only, read-only editor, unsaved prompt, Save As, replace confirmation
+
+The library is a search-first panel under the preset selector. The synth page dims behind it. Up and Down play each highlighted preset. Enter keeps it, and Escape returns to the preset from before.
+
+![Read-only editor for a play-only preset](08-preset-library-read-only.png)
+
+A factory preset or a preset with a version other than 2.0.11 plays with read-only controls. A banner under the top bar names the source, the collection, and the version. **Save as** is not available for a version other than 2.0.11.
+
+![Unsaved changes prompt](08-preset-library-unsaved.png)
+
+If the current preset has unsaved changes, Solstice asks before it loads another preset. The prompt offers **Cancel**, **Discard**, and **Save**.
+
+![Save As with replace confirmation](08-preset-library-save-as.png)
+
+**Save As** asks for a name and a type, shows the target path in My presets, and asks before it replaces a file with the same name.

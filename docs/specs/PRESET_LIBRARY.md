@@ -35,6 +35,8 @@ Solstice reads the two folders in a background job when the editor opens. The li
 
 When you select a row, Solstice loads that preset into the hosted plugin and shows its values in the editor. The status in the top bar shows `VST3 Loading` until the plugin plays the new preset. Then it shows `VST3 Ready`. You can then play the preset from your MIDI input or the [Keytracking piano](MPE_PIANO.md).
 
+You can also audition presets from the keyboard while you play. Up and Down move the highlight, and Solstice plays each highlighted preset. Enter keeps the highlighted preset and closes the library. Escape closes the library and loads the preset that was current when you opened it. The footer of the library shows these keys.
+
 If the current preset has unsaved changes, Solstice asks before it loads another preset. You can save, discard the changes, or cancel. If you cancel, or if the save fails, the current preset and its changes stay.
 
 ### Edit and save
@@ -76,6 +78,7 @@ The library must meet these results with the Factory Library and a My presets fo
 9. Change a control. Then select another preset, use **New**, and use **Open**, and choose **Cancel** each time. The first preset and its change stay after each action.
 10. Change a control, select another preset, and choose to save. Make the save fail, for example with a read-only file. Solstice keeps the first preset and its change.
 11. Choose another preset folder in onboarding. The **My presets** group lists the presets in that folder.
+12. Open the library and press Down three times. The plugin readback holds the uuid of each highlighted preset in turn. Press Escape. The readback holds the uuid of the preset from before the library opened.
 
 ## Delivery
 
@@ -90,4 +93,4 @@ The library needs the hosted plugin from Phase 3 and the preset editing and **Sa
 - [Preset editing](PRESET_EDITING.md): the version rule, **Save**, **Save As**, and UUIDs.
 - [VST3 auditioning](VST3_HOST.md): how the plugin loads a preset and reports the status.
 - [Onboarding](ONBOARDING.md): how Solstice finds the My presets folder.
-- [Synth mock](../../.impeccable/mocks/README.md#synth): the preset name in the top bar.
+- [Preset library mock](../../.impeccable/mocks/README.md#preset-library): the library panel, the read-only editor, the unsaved-changes prompt, and **Save As**.

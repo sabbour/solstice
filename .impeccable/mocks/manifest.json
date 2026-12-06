@@ -325,6 +325,51 @@
         "Save",
         "VST3 Ready"
       ]
+    },
+    {
+      "id": "preset-library",
+      "title": "Preset library",
+      "file": "08-preset-library.png",
+      "stateFiles": [
+        "08-preset-library-read-only.png",
+        "08-preset-library-unsaved.png",
+        "08-preset-library-save-as.png"
+      ],
+      "issue": 57,
+      "mode": "operate",
+      "goal": "Find and play Equator2 factory presets and My presets, then keep one or return to the preset from before.",
+      "regions": [
+        "preset selector",
+        "search field",
+        "source filter",
+        "My presets group",
+        "Equator2 Factory group",
+        "preset rows",
+        "type and version tags",
+        "keyboard hint footer"
+      ],
+      "states": [
+        "browse",
+        "playing",
+        "play-only",
+        "read-only editor",
+        "unsaved prompt",
+        "Save As",
+        "replace confirmation"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "INSTALL",
+        "preset selector",
+        "New",
+        "Open",
+        "Save",
+        "VST3 Ready"
+      ]
     }
   ]
 }
