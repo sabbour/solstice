@@ -40,35 +40,39 @@ The preset list shows files from **My presets** and the copies already in the ac
 
 The first selection copies the saved file. **Add From File** uses the same path with a native file chooser. The worker validates the source bytes with the tolerant preset parser and reads the UUID from the root. It keeps the file bytes and a private asset name. The row keeps its display name, preset type, and stable entry ID. Clear and Select All still apply to visible rows. A cleared row retains its copy, so the next selection cannot silently pick up newer source bytes.
 
-A source folder named `MPE` or `Standard` supplies the initial type. Other paths start as `MPE`. The type selector changes the output path without editing the file. The app reports an unreadable or unsupported file at its row. It leaves other rows and previous copies intact. The package validator checks UUIDs again from the actual copied bytes.
+The preset's root `tags` value supplies the initial type. Studio Player marks a preset as MPE or Standard from the last tag, `5D` or `2D`, and ignores the folder. If the tags have neither value, the row starts as `MPE` and the copy receives `5D`. The type selector uses the existing `tags` edit planner to change that tag in the workspace copy. The planner then writes the file to the folder of that type. The rest of the preset bytes stay the same. The app reports an unreadable or unsupported file at its row. It leaves other rows and previous copies intact. The package validator checks UUIDs again from the actual copied bytes.
 
 [Mock 41](../../.impeccable/mocks/41-install-cover-crop.png) gives the user a square crop with corner handles, a zoom slider, and two live previews. The worker checks image dimensions before decode and reports unsupported or oversized input. The modal uses a bounded square in decoded source pixel coordinates. The crop stays fixed when the modal size changes. The crop moves with the arrow keys, and `+` and `−` change the zoom. Reset selects the largest centered square so a rectangular image keeps its aspect ratio.
 
-The modal keeps a local candidate crop. **Apply Crop** sends the crop with the workspace ID and source asset revision. The app drops a result for a source that changed while the modal was open. Cancel, Close, and Escape leave the draft crop intact and return focus to the opener. The worker uses the same crop for the two previews and the installed art. The installed size comes from the format, not the preview size.
+The modal keeps a local candidate crop. **Apply Crop** sends the crop with the workspace ID and source asset revision. The app drops a result for a source that changed while the modal was open. Cancel, Close, and Escape leave the draft crop intact and return focus to the opener. The worker uses the same crop for the two previews and the installed art. The format sets the installed files: a 1024 × 1024 JPEG main image and a 100 × 100 JPEG thumbnail. The preview size has no effect on them.
 
 ## Use one package plan for preview and validation
 
 The [format spec](../specs/SOUNDPACK_FORMAT.md) defines the pack tree and the manifest. The package planner produces a path list, manifest bytes, and asset digests for one draft revision. The preview reads this path list. Staging writes the same plan rather than rebuilding it from UI text. This keeps the preview and the installed files in agreement.
 
-The planner uses the pack name for the target folder and `.manifest` file name. It rejects a pack name that is not a safe Windows path component. Each preset file name starts with a safe form of its display name. When names conflict within one type folder, the planner adds a stable UUID suffix. It validates the final paths under Windows name comparison rules. The display names in the manifest stay unchanged.
+The planner uses the pack name for the target folder, the `.manifest` file name, the `name` attribute, and the cover file names. Studio Player reads the cover by the `name` attribute and ignores the cover paths in the manifest, so these names must agree. The planner rejects a pack name that is not a safe Windows path component. Each preset file name starts with a safe form of its display name. When names conflict within one type folder, the planner adds a stable UUID suffix. It validates the final paths under Windows name comparison rules. The display names in the manifest stay unchanged.
 
-The writer uses the format profile for `<SoundPack>` and its `<Preset>` entries. It emits escaped UTF-8 attributes and writes `engine="Equator2"` for each selected preset. It joins relative path components with `/` and uses the UUID read from the preset bytes. Stable entry order makes the output repeatable. The manifest is XML. The `.equatorpreset` files stay in their own format.
+The writer uses the format profile for `<SoundPack>` and its `<Preset>` entries. It emits escaped UTF-8 attributes and writes `engine="Equator2"` for each selected preset. It joins relative path components with `/` and uses the UUID read from the preset bytes. Stable entry order makes the output repeatable. The manifest is XML. The `.equatorpreset` files stay in their own format. Studio Player lists every preset file in a pack's preset folders, also a file that has no manifest entry. Thus the staged tree holds only the files in the plan.
 
 Import reads the manifest as data and rejects external XML references. For each supported entry, it resolves the relative path under the imported pack and requires a regular preset file in the expected type folder. It rejects traversals, reparse points, unsupported engines, and manifest UUIDs that differ from the files. It never copies arbitrary files from a source tree.
 
-### Format gaps
+### Format facts
 
-The current format spec names `roliSoundpacksVersion` but gives no value. The manual manifest example omits it. The repository also lacks confirmed forms for IDs and versions, exact writer bytes, and the rules for cover names, sizes, and thumbnails. The mocks define the crop interaction but cannot supply installed file dimensions. Slice A records these facts from local Studio Player 1.4.1 discovery tests before Slice C fixes the output format.
+Slice A ran discovery tests on the patched Studio Player 1.4.1 with synthetic packs. The [format spec](../specs/SOUNDPACK_FORMAT.md) records the exact manifest bytes, the accepted ID and version forms, the cover rules, and the result of each test. Four facts change the plan that the earlier text of this design gave.
 
-This branch updates the [format spec](../specs/SOUNDPACK_FORMAT.md) to name those gaps and define what Solstice owns. It updates the [behavior spec](../specs/SOUNDPACKS.md) for drafts, copies, collisions, and recovery. It also aligns the [onboarding folder rule](../specs/ONBOARDING.md#startup-and-folder-readiness) with the approved root. The phase leaves vendor binaries and assets on the test machine. The evidence and test fixtures contain synthetic data.
+First, Studio Player shows no error for a bad pack. It leaves the card or the preset out of its list. A missing `name` or `publicId`, malformed XML, an uppercase UUID, an unknown engine, or a duplicate UUID only removes an item from the list. Thus the package validator is the only place where the user learns about these errors.
+
+Second, the host reads the cover from `CoverArt/<name>.jpg` and ignores the paths in `<CoverArt>`. It shows no art for PNG files. The planner names the cover files after the pack name and writes JPEG files. Third, the host takes the preset type from the `5D` or `2D` root tag, not from the folder. The type selector therefore edits the tag. Fourth, the host lists every preset file in a pack's preset folders. A stray file in a stage becomes a visible preset.
+
+The root test confirms the approved root. Studio Player listed a synthetic pack in `%PUBLIC%\Documents\ROLI\Soundpacks\`. After a move to the user Documents folder or to the holding folder, the pack was absent from the list. This branch also updates the [behavior spec](../specs/SOUNDPACKS.md) for the preset type rule and the [preset format](../specs/PRESET_FORMAT.md#structural-fixtures) for the type tag. The evidence and test fixtures contain synthetic data. Vendor binaries and assets stay on the test machine.
 
 ## Validate the batch before asking for approval
 
 The active row selects the pack to edit. The checked library rows select the batch. A worker plans all checked drafts together and returns problems by workspace ID and preset entry ID. The app shows those problems through the existing validation controls. A failed batch leaves every pack selected so the user can fix the problem and run validation again.
 
-The validator rejects an empty pack, unreadable presets, invalid preset syntax or UUIDs, and missing or invalid cover output. It rejects duplicate UUIDs within one pack or across checked packs. It rejects collisions between pack IDs, names, targets, or manifest paths in the batch. A matching pack ID in an installed manifest at another target is a conflict. A safe existing pack at the requested target becomes a replacement or a skip. An unrecognized directory, inaccessible target, or pending recovery gives an error rather than replacement consent.
+The validator rejects an empty pack, unreadable presets, invalid preset syntax or UUIDs, and missing or invalid cover output. It rejects duplicate UUIDs within one pack or across checked packs. It also rejects a UUID that an installed manifest at another target lists, because Studio Player then hides one of the two presets. It rejects collisions between pack IDs, names, targets, or manifest paths in the batch. A matching pack ID in an installed manifest at another target is a conflict. A safe existing pack at the requested target becomes a replacement or a skip. An unrecognized directory, inaccessible target, or pending recovery gives an error rather than replacement consent.
 
-The [Studio Player 1.4.1 install instructions](../../README.md#soundpacks) place Soundpacks under Public Documents. The current folder chooser writes `setup.soundpacks` for Solstice readiness. It sends no path to Studio Player. An editable path suggests that Studio Player will discover packs where Solstice writes them. Phase 5 supports the documented root and tests discovery there against an alternate location in Slice A.
+The [Studio Player 1.4.1 install instructions](../../README.md#soundpacks) place Soundpacks under Public Documents. The current folder chooser writes `setup.soundpacks` for Solstice readiness. It sends no path to Studio Player. An editable path suggests that Studio Player will discover packs where Solstice writes them. Phase 5 supports the documented root. The Slice A root test showed that Studio Player lists packs from that root and ignores the same pack in the user Documents folder.
 
 Solstice resolves `ROLI\Soundpacks` under the Windows Public Documents Known Folder. Onboarding and `INSTALL` show the same read-only path. Onboarding still offers **Create** if the root is missing. Solstice ignores the old `setup.soundpacks` setting and leaves files at that location intact.
 
@@ -80,7 +84,7 @@ On approval, the app matches the modal results to the preview revisions and clos
 
 A stage on another volume requires a file-by-file copy to publish a pack. The installer creates its stage beside the Soundpacks root on the same volume. The controlled holding folder is `ROLI\.solstice-soundpacks\`, a sibling of `ROLI\Soundpacks\`. It holds the install lock and separate directories for stages, journals, and backups. The backup name includes the pack name, timestamp, and transaction ID. The transaction ID prevents two backups in the same second from colliding.
 
-This location keeps stages and backups outside the host discovery tree. Mock 42 shows a backup under `Soundpacks`. The confirmation uses the actual sibling path in that field, with the same layout and approval control. The real-machine check starts Studio Player with an old pack in the holding folder and confirms that the host lists the installed pack once.
+This location keeps stages and backups outside the host discovery tree. In Slice A, Studio Player did not list a pack in `ROLI\.solstice-soundpacks\backups\`. Mock 42 shows a backup under `Soundpacks`. The confirmation uses the actual sibling path in that field, with the same layout and approval control. The real-machine check starts Studio Player with an old pack in the holding folder and confirms that the host lists the installed pack once.
 
 The worker holds one Windows lock for the holding folder during installation or recovery. This serializes Solstice instances that use the same root. `win` adds same-volume moves that reject overwrite and bind changes to verified directories. It keeps the checked parent directories open during each move to prevent path substitution. The installer rejects absolute manifest paths, parent traversal, alternate streams, reserved names, case aliases, and reparse points. It derives recovery paths from validated relative names and the approved root.
 
@@ -139,6 +143,8 @@ Tests: Start a fresh Studio Player 1.4.1 process for MPE-only, Standard-only, an
 
 For the root test, start Studio Player with a synthetic pack in the documented location. Move that pack to an alternate folder outside the documented root. Restart Studio Player and compare its pack list. Record what the host discovers in each location.
 
+`tools/soundpacks/make_test_packs.py` writes and removes the synthetic packs. The [synthetic test packs](../specs/SOUNDPACK_FORMAT.md#synthetic-test-packs) table gives the result of each variant.
+
 ### Slice B: Workspace and preset copies
 
 Branch `soundpacks/phase-5-workspace`. Owner: C++ engineer. Dependencies: none. Add the draft store, copy intake, revision writes, and duplicate UUID edit.
@@ -151,7 +157,7 @@ Tests: Reopen independent drafts after a rename and restart. Edit or delete a so
 
 Branch `soundpacks/phase-5-package-plan`. Owner: C++ engineer. Dependencies: A and B. Add the format writer, prepared import, cover output, and batch validation. Build the frozen plans with the types from B.
 
-Tests: Compare synthetic manifest bytes and cover outputs with the format profile. Check name collisions, case aliases, escaped attributes, missing assets, and unsafe or unreadable import paths. Check that a UUID conflict across packs identifies both rows. Change an input digest or target after preview. The old snapshot must fail validation.
+Tests: Compare synthetic manifest bytes and cover outputs with the format profile. Check name collisions, case aliases, escaped attributes, missing assets, and unsafe or unreadable import paths. Check that a UUID conflict across packs identifies both rows. Check that a UUID from an installed pack at another target fails validation. Change an input digest or target after preview. The old snapshot must fail validation.
 
 ### Slice D: Install and recovery
 

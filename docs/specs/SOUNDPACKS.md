@@ -4,7 +4,7 @@ The `INSTALL` page lets you collect Equator2 presets and cover art into Soundpac
 
 ## Background
 
-ROLI Studio Player 1.4.1 finds presets through the manifest in an installed Soundpack. The [Soundpack format](SOUNDPACK_FORMAT.md) defines the folder layout and connects each manifest entry to a preset file. Solstice keeps drafts in a separate workspace, so your draft edits stay there until you install the pack.
+ROLI Studio Player 1.4.1 reads each installed Soundpack folder when it starts. The manifest gives the pack card, the cover art, and the preset names. The [Soundpack format](SOUNDPACK_FORMAT.md) defines the folder layout and connects each manifest entry to a preset file. Studio Player shows no error for a pack or a preset that it cannot use. It leaves that item out of its list. Solstice keeps drafts in a separate workspace, so your draft edits stay there until you install the pack.
 
 The `INSTALL` page also shows read-only ROLI Studio Player patch badges. Changes to the Studio Player binaries belong to [onboarding](ONBOARDING.md).
 
@@ -24,7 +24,7 @@ Solstice stores pack definitions as JSON in the current user's local application
 
 The preset list lets you search for presets that Solstice owns, which are the presets in the **My presets** group of the [preset library](PRESET_LIBRARY.md), and select them with checkboxes. For a preset outside that list, you can choose **Add From File**. Each row shows the preset type, MPE or Standard. You can select the type for that pack.
 
-When you select a preset for the first time, Solstice copies the saved file into the workspace folder for that pack. **Add From File** copies and selects the file in one action. In this phase, Soundpacks accept Equator2 2.0.11 files. A preset from an `MPE` or `Standard` folder starts with that type. A preset with no source type starts as `MPE`. Changing the type changes the output folder and keeps the preset bytes intact.
+When you select a preset for the first time, Solstice copies the saved file into the workspace folder for that pack. **Add From File** copies and selects the file in one action. In this phase, Soundpacks accept Equator2 2.0.11 files. Each row takes its type from the last root tag of the preset: `5D` for MPE and `2D` for Standard. Studio Player uses this tag, not the folder, to mark the type. A preset with neither tag starts as MPE, and its copy receives the `5D` tag. If you change the type, Solstice changes that tag in the workspace copy and writes the file to the folder of the new type. The other preset bytes stay the same.
 
 When you clear a preset checkbox, Solstice removes the preset from the package preview and keeps the workspace copy. Selecting the preset again uses that copy. The pack stays intact when the source changes. Solstice uses the planned file path and the UUID from each selected copy to make its `<Preset>` entry.
 
@@ -56,7 +56,7 @@ Soundpack installation and recovery run with your normal Windows access. If Wind
 
 Before staging, Solstice requires at least one selected preset and valid cover art. The preset copies must be readable and follow the [preset format](PRESET_FORMAT.md). Solstice validates the manifest, relative paths, and cover art against the [Soundpack format](SOUNDPACK_FORMAT.md).
 
-Solstice also validates the selected packs together to prevent collisions during installation. Preset UUIDs must be unique within each pack and across the batch. The selected packs must have distinct pack IDs, names, target directories, and manifest paths. An installed pack with the same ID at a different destination is a conflict, not a replacement.
+Solstice also validates the selected packs together to prevent collisions during installation. Preset UUIDs must be unique within each pack, across the batch, and against installed packs at other targets. If two installed presets share a UUID, Studio Player hides one of them. The selected packs must have distinct pack IDs, names, target directories, and manifest paths. An installed pack with the same ID at a different destination is a conflict, not a replacement.
 
 Solstice resolves each target under the [approved Public Documents Soundpacks root](SOUNDPACK_FORMAT.md#pack-layout). It rejects path traversal, junctions, reparse points, and symlink-like paths. Install writes stay within the approved root and the dedicated holding folder beside it.
 

@@ -183,7 +183,7 @@ The corpus must include presets created in the Equator2 UI for these transitions
 | Routing | Gain combinations |
 | Modulation | Connection insertion and removal, and curve-node edits |
 | Wavetables | Slot and name changes |
-| Preset type | Differences in the root or metadata between MPE and Standard presets |
+| Preset type | The last root tag, `5D` for MPE and `2D` for Standard, and other differences between the two types. Studio Player marks the type from this tag. See [Soundpack format](SOUNDPACK_FORMAT.md#preset-type). |
 
 ## Host-Proof Boundary
 
