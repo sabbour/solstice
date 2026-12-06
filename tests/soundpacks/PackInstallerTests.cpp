@@ -77,10 +77,10 @@ std::string digest(const std::filesystem::path& root, std::string_view text)
 }
 
 FrozenFile generatedFile(const std::filesystem::path& root,
-                         std::string relative, std::string content)
+                         std::filesystem::path relative, std::string content)
 {
     return {
-        std::move(relative),
+        relative.generic_u8string(),
         digest(root, content),
         bytes(content),
         {}
@@ -94,7 +94,7 @@ SoundpackInstallPaths paths(const TestDirectory& test)
 
 FrozenPackPlan newPlan(const SoundpackInstallPaths& install,
                        const TestDirectory& test, std::string workspace,
-                       std::string target, std::string content)
+                       std::filesystem::path target, std::string content)
 {
     FrozenPackPlan plan;
     plan.workspaceId = std::move(workspace);
@@ -143,6 +143,27 @@ std::map<std::filesystem::path, std::string> tree(const std::filesystem::path& r
             files[std::filesystem::relative(entry.path(), root)] = read(entry.path());
     }
     return files;
+}
+
+std::vector<std::filesystem::path> journals(const SoundpackInstallPaths& paths)
+{
+    std::vector<std::filesystem::path> found;
+    const auto directory = paths.holdingRoot / "journals";
+    if (!std::filesystem::exists(directory))
+        return found;
+    for (const auto& entry : std::filesystem::directory_iterator(directory))
+        if (entry.path().extension() == ".journal")
+            found.push_back(entry.path());
+    return found;
+}
+
+std::map<std::filesystem::path, std::string> expectedNewTree(std::string content)
+{
+    return {
+        { "Pack.manifest", "manifest-" + content },
+        { std::filesystem::path("Equator2") / "Presets" / "MPE" / "Lead.equatorpreset",
+          std::move(content) }
+    };
 }
 
 std::vector<PackResult> install(const SoundpackInstallPaths& paths, InstallSnapshot snapshot,
@@ -196,7 +217,7 @@ TEST_CASE("Soundpack install publishes a complete frozen tree")
     CHECK(read(install.installRoot / "New Pack" / "Pack.manifest") == "manifest-new-preset");
     CHECK(read(install.installRoot / "New Pack" / "Equator2" / "Presets" / "MPE"
                / "Lead.equatorpreset") == "new-preset");
-    CHECK(!std::filesystem::exists(install.holdingRoot / "journals" / "unused"));
+    CHECK(journals(install).empty());
 }
 
 TEST_CASE("Soundpack replacement recovers before and after every destructive move")
@@ -226,11 +247,102 @@ TEST_CASE("Soundpack replacement recovers before and after every destructive mov
         REQUIRE(recovered.size() == 1);
         if (fault == InstallFault::AfterPublishMove) {
             CHECK(recovered[0].status == PackStatus::Installed);
-            CHECK(tree(install.installRoot / "Old Pack") != original);
+            CHECK(tree(install.installRoot / "Old Pack") ==
+                  expectedNewTree("new-preset"));
+            CHECK(tree(install.holdingRoot / "backups" / "Old Pack backup") == original);
         } else {
             CHECK(recovered[0].status == PackStatus::RolledBack);
             CHECK(tree(install.installRoot / "Old Pack") == original);
         }
+        CHECK(journals(install).empty());
+        CHECK(recoverSoundpacks(install).empty());
+    }
+}
+
+TEST_CASE("New Soundpack publication recovers before and after its move")
+{
+    for (const auto fault : {
+             InstallFault::BeforePublishMove,
+             InstallFault::AfterPublishMove
+         }) {
+        TestDirectory test;
+        const auto install = paths(test);
+        auto plan = newPlan(install, test, "publish-new", "New Pack", "new-data");
+        const auto stopped = installSoundpacks(
+            install, InstallSnapshot { { plan }, {}, {} },
+            [fault](InstallFault current) { return current == fault; });
+        REQUIRE(stopped.size() == 1);
+        CHECK(stopped.front().status == PackStatus::StageError);
+
+        const auto recovered = recoverSoundpacks(install);
+        REQUIRE(recovered.size() == 1);
+        if (fault == InstallFault::BeforePublishMove) {
+            CHECK(recovered.front().status == PackStatus::StageError);
+            CHECK(!std::filesystem::exists(install.installRoot / "New Pack"));
+        } else {
+            CHECK(recovered.front().status == PackStatus::Installed);
+            CHECK(tree(install.installRoot / "New Pack") ==
+                  expectedNewTree("new-data"));
+        }
+        CHECK(journals(install).empty());
+    }
+}
+
+TEST_CASE("Soundpack cleanup resumes after a partial tombstone delete")
+{
+    enum class State { BackupIntent, RestoreIntent, NewPublishIntent };
+    for (const auto state : { State::BackupIntent, State::RestoreIntent,
+                              State::NewPublishIntent }) {
+        TestDirectory test;
+        const auto install = paths(test);
+        InstallSnapshot snapshot;
+        if (state == State::NewPublishIntent) {
+            auto plan = newPlan(install, test, "cleanup-new", "New Pack", "new-data");
+            snapshot.plans.push_back(std::move(plan));
+            installSoundpacks(install, snapshot,
+                [](InstallFault fault) { return fault == InstallFault::BeforePublishMove; });
+        } else {
+            oldPack(install);
+            auto plan = replacementPlan(
+                install, test, "cleanup-old", "new-preset", "Old Pack cleanup");
+            snapshot.plans.push_back(std::move(plan));
+            approve(snapshot, snapshot.plans.front());
+            installSoundpacks(install, snapshot,
+                [state](InstallFault fault) {
+                    return state == State::BackupIntent
+                        ? fault == InstallFault::BeforeBackupMove
+                        : fault == InstallFault::AfterBackupMove;
+                });
+        }
+
+        const auto interrupted = recoverSoundpacks(install,
+            [](InstallFault fault) {
+                return fault == InstallFault::AfterStageCleanupMove;
+            });
+        REQUIRE(interrupted.size() == 1);
+        CHECK(interrupted.front().status == PackStatus::RecoveryRequired);
+        REQUIRE(journals(install).size() == 1);
+
+        std::filesystem::path tombstone;
+        for (const auto& entry :
+             std::filesystem::directory_iterator(install.holdingRoot / "stages"))
+            if (entry.path().extension() == ".cleanup")
+                tombstone = entry.path();
+        REQUIRE(!tombstone.empty());
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(tombstone)) {
+            if (entry.is_regular_file()) {
+                std::filesystem::remove(entry.path());
+                break;
+            }
+        }
+
+        const auto recovered = recoverSoundpacks(install);
+        REQUIRE(recovered.size() == 1);
+        CHECK(recovered.front().status ==
+              (state == State::NewPublishIntent
+                   ? PackStatus::StageError
+                   : PackStatus::RolledBack));
+        CHECK(journals(install).empty());
         CHECK(recoverSoundpacks(install).empty());
     }
 }
@@ -284,6 +396,17 @@ TEST_CASE("Soundpack validation rejects aliases changes and backup collisions")
     REQUIRE(caseAliasResult.size() == 1);
     CHECK(caseAliasResult.front().status == PackStatus::InvalidInput);
 
+    auto unicodeAlias = newPlan(
+        install, test, "unicode-alias", "Unicode Pack", "unicode-data");
+    unicodeAlias.files.push_back(generatedFile(
+        test.path, L"Presets/\u00C9t\u00E9.equatorpreset", "first"));
+    unicodeAlias.files.push_back(generatedFile(
+        test.path, L"Presets/\u00E9t\u00E9.equatorpreset", "second"));
+    auto unicodeResult = installSoundpacks(
+        install, InstallSnapshot { { unicodeAlias }, {}, {} });
+    REQUIRE(unicodeResult.size() == 1);
+    CHECK(unicodeResult.front().status == PackStatus::InvalidInput);
+
     oldPack(install);
     auto changed = replacementPlan(
         install, test, "changed", "new-preset", "Changed backup");
@@ -327,6 +450,19 @@ TEST_CASE("Soundpack install leaves setup data alone and continues other packs")
     CHECK(read(setupJournal) == "setup-state");
     CHECK(read(install.installRoot / "Good Pack" / "Equator2" / "Presets" / "MPE"
                / "Lead.equatorpreset") == "good");
+}
+
+TEST_CASE("Soundpack batch targets use Windows case rules")
+{
+    TestDirectory test;
+    const auto install = paths(test);
+    auto first = newPlan(install, test, "first", L"\u00C9t\u00E9 Pack", "first");
+    auto second = newPlan(install, test, "second", L"\u00E9t\u00E9 pack", "second");
+    auto results = installSoundpacks(
+        install, InstallSnapshot { { std::move(first), std::move(second) }, {}, {} });
+    REQUIRE(results.size() == 2);
+    CHECK(results[0].status == PackStatus::Installed);
+    CHECK(results[1].status == PackStatus::InvalidInput);
 }
 
 TEST_CASE("Soundpack busy target keeps the old pack")
