@@ -1,4 +1,4 @@
-solstice_add_test(host SOURCES Smoke.cpp PresetReloadTests.cpp)
+solstice_add_test(host SOURCES Smoke.cpp PresetReloadTests.cpp HostMidiTests.cpp)
 target_link_libraries(solstice_tests_host PRIVATE solstice_preset)
 target_compile_definitions(solstice_tests_host PRIVATE
     SOLSTICE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")

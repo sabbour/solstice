@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HostSession.h"
+#include "HostMidi.h"
 
 #include <memory>
 
@@ -34,6 +35,22 @@ public:
     // It leaves the borrowed session prepared for fixed offline rendering.
     // It does not return an error.
     void close();
+
+    // Message thread. Sends one local command to the live MIDI collector.
+    // A closed session and busy channel return accepted false.
+    [[nodiscard]] HostMidiCommandResult sendLocalMidi (
+        const HostMidiCommand& command);
+
+    // MIDI callback thread. Forwards and records synthetic physical input.
+    // This function does not reject messages.
+    void receiveExternalMidi (std::string_view sourceId,
+                              const juce::MidiMessage& message);
+
+    // Any thread. Returns one independent feedback copy.
+    [[nodiscard]] HostMidiFeedbackSnapshot feedback() const;
+
+    // Any thread. Returns the configured per-note bend range.
+    [[nodiscard]] int pitchBendRange() const noexcept;
 
 private:
     class Impl;

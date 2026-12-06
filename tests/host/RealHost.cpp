@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "HostSession.h"
+#include "HostMidi.h"
 #include "LiveAudio.h"
 #include "PerformanceParameters.h"
 #include "Preset.h"
@@ -10,12 +11,14 @@
 #include <juce_events/juce_events.h>
 
 #include <cmath>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -49,6 +52,83 @@ std::string parameterValue (
         if (parameter.id == id)
             return parameter.value.value;
     return {};
+}
+
+std::vector<solstice::host::MidiRenderEvent> mpeRenderEvents (
+    const bool bendSecondNote)
+{
+    std::vector<solstice::host::MidiRenderEvent> events;
+    const auto append = [&events] (const juce::MidiBuffer& buffer,
+                                   const std::size_t offset)
+    {
+        std::size_t index = 0;
+        for (const auto event : buffer)
+            events.push_back (
+                {offset + index++, event.getMessage()});
+    };
+
+    solstice::host::HostMidiRouter router;
+    append (router.configurationMessages(), 512);
+    append (
+        router.send ({
+                         solstice::host::HostMidiCommand::Kind::NoteStart,
+                         1,
+                         60,
+                         100})
+            .messages,
+        1024);
+    append (
+        router.send ({
+                         solstice::host::HostMidiCommand::Kind::NoteStart,
+                         2,
+                         64,
+                         100})
+            .messages,
+        1024);
+    if (bendSecondNote)
+        append (
+            router.send ({
+                             solstice::host::HostMidiCommand::Kind::PitchBend,
+                             2,
+                             64,
+                             12000})
+                .messages,
+            24000);
+    append (
+        router.send ({
+                         solstice::host::HostMidiCommand::Kind::NoteEnd,
+                         1,
+                         60,
+                         64})
+            .messages,
+        60000);
+    append (
+        router.send ({
+                         solstice::host::HostMidiCommand::Kind::NoteEnd,
+                         2,
+                         64,
+                         64})
+            .messages,
+        60000);
+    return events;
+}
+
+double differenceRms (
+    const solstice::host::RenderResult& first,
+    const solstice::host::RenderResult& second)
+{
+    double sum = 0.0;
+    for (std::size_t index = 0;
+         index < first.interleavedSamples.size();
+         ++index)
+    {
+        const auto difference =
+            static_cast<double> (first.interleavedSamples[index])
+            - second.interleavedSamples[index];
+        sum += difference * difference;
+    }
+    return std::sqrt (
+        sum / static_cast<double> (first.interleavedSamples.size()));
 }
 } // namespace
 
@@ -155,13 +235,7 @@ TEST_CASE("real host reloads A B A in one instance")
     const auto levelEdit = solstice::preset::apply (
         *presetA.document, levelPlan.plan);
     REQUIRE(levelEdit.valid());
-    const auto uuidPlan = solstice::preset::planRootUuid (
-        *levelEdit.document,
-        "848d262d8ecb4782b64c0cf785589367");
-    REQUIRE(uuidPlan.valid());
-    const auto presetB = solstice::preset::apply (
-        *levelEdit.document, uuidPlan.plan);
-    REQUIRE(presetB.valid());
+    const auto presetB = levelEdit;
 
     const auto loadedA = solstice::host::reloadBlocking (
         *loaded.session,
@@ -177,11 +251,18 @@ TEST_CASE("real host reloads A B A in one instance")
     CHECK(rmsA > 0.000001);
 
     const auto loadedB = solstice::host::reloadBlocking (
-        *loaded.session, *presetB.document, 0);
+        *loaded.session,
+        *presetB.document,
+        0,
+        {{"PARAM.Preset Level.value", "0.2"}});
     REQUIRE_MESSAGE(loadedB.ok(), loadedB.error);
     CHECK(solstice::host::PresetStateAdapter::loadedPresetUuid (
               loadedB.state)
-          == presetB.document->uuid().value);
+          == presetA.document->uuid().value);
+    const auto readB =
+        solstice::host::PresetStateAdapter::readLoadedPreset (
+            loadedB.state);
+    CHECK(readB.values.at ("PARAM.Preset Level.value") == "0.2");
     const auto renderB = loaded.session->renderFixedMidi();
     REQUIRE(renderB.ok());
     const auto rmsB = rms (renderB);
@@ -189,7 +270,11 @@ TEST_CASE("real host reloads A B A in one instance")
     CHECK(rmsB < rmsA);
 
     const auto loadedAAgain = solstice::host::reloadBlocking (
-        *loaded.session, *presetA.document, 0);
+        *loaded.session,
+        *presetA.document,
+        0,
+        {{ "PARAM.Preset Level.value",
+           parameterValue (*presetA.document, "Preset Level")}});
     REQUIRE_MESSAGE(loadedAAgain.ok(), loadedAAgain.error);
     CHECK(solstice::host::PresetStateAdapter::loadedPresetUuid (
               loadedAAgain.state)
@@ -202,6 +287,36 @@ TEST_CASE("real host reloads A B A in one instance")
 
     std::cout << "RMS A=" << std::setprecision (9) << rmsA
               << " B=" << rmsB << " A2=" << rmsAAgain << '\n';
+}
+
+TEST_CASE("real host bends only one member channel")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+
+    const auto preset = solstice::preset::parse (readFile (
+        std::filesystem::path (SOLSTICE_SOURCE_DIR)
+        / "test-data"
+        / "equator2-2.0.11"
+        / "init-mpe.equatorpreset"));
+    REQUIRE(preset.valid());
+    const auto reload = solstice::host::reloadBlocking (
+        *loaded.session,
+        *preset.document,
+        solstice::host::presetReloadFirstLoadSettlePolls);
+    REQUIRE_MESSAGE(reload.ok(), reload.error);
+
+    const auto plain =
+        loaded.session->renderMidi (mpeRenderEvents (false));
+    REQUIRE_MESSAGE(plain.ok(), plain.error);
+    const auto bent =
+        loaded.session->renderMidi (mpeRenderEvents (true));
+    REQUIRE_MESSAGE(bent.ok(), bent.error);
+    const auto delta = differenceRms (plain, bent);
+    CHECK(delta > 0.000001);
+    std::cout << "MPE bend difference RMS=" << std::setprecision (9)
+              << delta << '\n';
 }
 
 TEST_CASE("real host finds performance parameters")
@@ -221,6 +336,39 @@ TEST_CASE("real host finds performance parameters")
     CHECK(performance.x.id == 659925060);
     CHECK(performance.y.id == 659925061);
     CHECK(performance.level.id == 1335647034);
+}
+
+TEST_CASE("real host moves five live performance parameters")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+
+    const auto parameters =
+        loaded.session->listParameters();
+    REQUIRE(parameters.ok());
+    const auto performance =
+        solstice::host::findPerformanceParameters (parameters);
+    REQUIRE_MESSAGE(performance.ok(), performance.error);
+    const std::array<const solstice::host::PerformanceParameter*, 5> slots {
+        &performance.macro1,
+        &performance.macro2,
+        &performance.macro3,
+        &performance.x,
+        &performance.y};
+    const std::array<float, 5> values {0.11F, 0.24F, 0.37F, 0.63F, 0.89F};
+
+    for (std::size_t index = 0; index < slots.size(); ++index)
+    {
+        CHECK(loaded.session->setParameterValue (
+                  *slots[index], values[index])
+                  .ok());
+        const auto read =
+            loaded.session->readParameterValue (*slots[index]);
+        CHECK_MESSAGE(read.ok(), read.error);
+        CHECK(read.value
+              == doctest::Approx (values[index]).epsilon (0.001));
+    }
 }
 
 TEST_CASE("real host reloads a preset while live audio is open")

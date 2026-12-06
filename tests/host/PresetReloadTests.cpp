@@ -138,6 +138,35 @@ TEST_CASE("preset reload completes on the first matching readback")
     CHECK(done.state.bytes == set.state.bytes);
 }
 
+TEST_CASE("preset reload matches same-uuid edit values")
+{
+    const auto oldDocument = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    const auto plan = solstice::preset::planParamValue (
+        *oldDocument, "Preset Level", "0.2");
+    REQUIRE(plan.valid());
+    const auto applied =
+        solstice::preset::apply (*oldDocument, plan.plan);
+    REQUIRE(applied.valid());
+
+    PresetReload reload;
+    const auto set = reload.start (
+        8,
+        *applied.document,
+        playerState(),
+        0,
+        {{"PARAM.Preset Level.value", "0.2"}});
+    REQUIRE(set.kind == PresetReloadAction::Kind::SetState);
+
+    const auto oldReadback =
+        stateWith (*oldDocument, playerState());
+    CHECK(reload.onReadback (oldReadback).kind
+          == PresetReloadAction::Kind::Poll);
+    const auto done = reload.onReadback (set.state);
+    CHECK(done.kind == PresetReloadAction::Kind::Done);
+    CHECK(done.state.bytes == set.state.bytes);
+}
+
 TEST_CASE("preset reload waits after an empty readback uuid")
 {
     const auto document = preset (
