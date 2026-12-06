@@ -102,7 +102,9 @@ The type selector shows `WAVETABLE`, `SAMPLER`, `NOISE`, or `GRANULAR` in its cl
 
 Sampler and granular sources keep their type and content visible. The [V1 source boundary](../../PRODUCT.md#capabilities-and-constraints) still applies to edits and external audio assets.
 
-For a Wavetable or Noise source, the type selector can switch between those two types. The source row and the center panel use the new type together. The selected source stays selected. For Wavetable, choose a built-in wavetable in the content browser or step with `<` and `>`. The choice updates the content name and waveform together. The one-click choice keeps the content browser open. A reference for missing content shows its stored name or a missing-content message.
+For a Wavetable or Noise source, the type selector can switch between those two types. The source row and the center panel use the new type together. The selected source stays selected.
+
+The content browser lists wavetables from the base library and installed Soundpacks. Choose a wavetable in the browser or step with `<` and `>`. The choice updates the content name and waveform together. The one-click choice keeps the content browser open. A reference for missing content shows its stored name or a missing-content message.
 
 #### Expanded wavetable source
 

@@ -229,10 +229,10 @@ The corpus must include presets created in the Equator2 UI for these transitions
 | --- | --- |
 | Sources | Wavetable to Noise and back, with retained type-specific settings and references |
 | Filters | Changes to the filter route topology and to enabled or disabled state |
-| Effects | Empty to each effect type, loaded to another type, and loaded to Empty. Move loaded slots within and between lanes. Include a powered-off slot and a slot with a modulation route. |
+| Effects | Empty to each effect type that Equator2 2.5.1 offers, loaded to another type, and loaded to Empty. Capture controlled exports for moves within and between lanes. Include empty and occupied destinations, a powered-off effect, and a route to an effect setting. Record the order of the slot, `PARAM`, and route records. |
 | Routing | Gain combinations |
 | Modulation | Add one connection to an empty or populated matrix. Remove a connection from among other routes and remove the last connection. Record the default amount and curve and the insertion position. |
-| Wavetables | Select a second built-in wavetable on one source and compare the `id` and `name` changes. Include a slot without `name`. |
+| Wavetables | On one source, select a different wavetable from the base library and then one from an installed Soundpack. Compare the `id` and `name` changes. Include a slot without `name`. |
 | Keytracking | Add, move, and remove an interior point. Record the boundaries, the point order, and the stored values that correspond to notes on the piano. |
 | Preset type | The last root tag, `5D` for MPE and `2D` for Standard, and other differences between the two types. Studio Player marks the type from this tag. See [Soundpack format](SOUNDPACK_FORMAT.md#preset-type). |
 
@@ -246,7 +246,7 @@ Lexical and schema tests tell us whether the document follows the format. For ge
 | Patched Studio Player EXE | Lists, loads, and plays the preset. |
 | Patched Studio Player VST3 | Accepts the derived host state, returns the expected readback, and produces the expected audio for fixed MIDI. |
 
-For every host save-back, compare all owned values. Hash every required opaque section. The results must show that the host preserves the state without silent normalization or removal.
+For every host save-back, compare all owned values and the hashes of all required opaque sections. The values and hashes must match. For every structural fixture that Solstice writes, load it in Equator2 and save it back. Compare the order of the owned records before and after the save. The order must also match.
 
 For structural edits, the patched VST3 proof checks the ordered structure as well as scalar values. It matches the new UUID before it compares owned nodes, attribute values, and the absence of removed entries. A render comparison uses a context that makes the changed structure audible and compares its result with the repeat-load noise of the baseline.
 
