@@ -40,7 +40,8 @@ void write(const std::filesystem::path& file, const std::string& bytes)
 }
 
 struct TestDirectory {
-    std::filesystem::path path = std::filesystem::current_path() / "soundpack-tests"
+    std::filesystem::path path = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "build"
+        / "soundpack-tests"
         / solstice::preset::newPresetUuid();
 
     TestDirectory() { std::filesystem::create_directories(path); }
