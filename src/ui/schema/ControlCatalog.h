@@ -36,7 +36,49 @@ enum class Editability
 };
 
 /**
- * A catalog entry points to static text. Any thread can copy or read it. Copy operations do not fail.
+ * The enum owns no state. Any thread can read its values. Value conversion does not fail.
+ */
+enum class DisplayFormula
+{
+    None,
+    Raw,
+    Choice,
+    Linear,
+    ClampedLinear,
+    Cubic,
+    Exponential,
+    Square,
+    GainDb
+};
+
+/**
+ * The transform points to a generated formula and owned parameter values.
+ * Any thread can read it. Conversion functions reject values outside finite inverse domains.
+ */
+struct DisplayTransform
+{
+    DisplayFormula formula = DisplayFormula::None;
+    double scale = 1.0;
+    double offset = 0.0;
+    double base = 0.0;
+    double minimum = 0.0;
+    double maximum = 0.0;
+    double gainMultiplier = 1.0;
+};
+
+/**
+ * One enum value. The catalog owns the static label and raw token.
+ * Any thread can read both values.
+ */
+struct EnumChoice
+{
+    std::string_view raw;
+    std::string_view label;
+};
+
+/**
+ * A catalog entry points to static text and owns small generated value vectors.
+ * Any thread can copy or read it. Copy operations can throw an allocation exception.
  */
 struct ControlSpec
 {
@@ -52,10 +94,22 @@ struct ControlSpec
     ControlPlacement placement;
     /** Schema editability. */
     Editability editability;
-    /** Rule range. */
+    /** Confirmed or display range. */
     double minimum, maximum;
-    /** False until #6 adds range evidence. */
+    /** True when export evidence confirms the range or enum. */
     bool rangeKnown;
+    /** Confirmed step, or zero for a continuous range. */
+    double step;
+    /** Confirmed raw range tokens, or empty strings for an enum or unconfirmed range. */
+    std::string_view minimumText, maximumText;
+    /** Confirmed enum values in index order. */
+    std::vector<EnumChoice> choices;
+    /** Confirmed display unit. */
+    std::string_view unit;
+    /** Generated display and inverse formula. */
+    DisplayTransform displayTransform;
+    /** Confirming export paths. */
+    std::vector<std::string_view> evidence;
     /** Parsed rawDefault value. */
     double fixtureValue;
     /** RawDefault bytes. */

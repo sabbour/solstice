@@ -1,0 +1,58 @@
+#pragma once
+
+#include "schema/ControlCatalog.h"
+
+#include "Preset.h"
+
+#include <optional>
+#include <string>
+
+namespace solstice::ui
+{
+/**
+ * Returns the display value for raw. The spec owns the static formula. Any
+ * thread can call it. Invalid raw values produce a non-finite result when the
+ * formula cannot represent them.
+ */
+double rawToDisplay(const ControlSpec& spec, double raw);
+
+/**
+ * Returns raw for a display value. The spec owns the static formula. Any
+ * thread can call it. It returns no value for a value outside the inverse
+ * domain.
+ */
+std::optional<double> displayToRaw(const ControlSpec& spec, double display);
+
+/**
+ * Formats one raw token as an Equator2 decimal. The returned string owns its
+ * bytes. Any thread can call it. Allocation can throw an exception.
+ */
+std::string formatRawToken(const ControlSpec& spec, double raw);
+
+/**
+ * Formats a raw value with the confirmed display rules. The returned string
+ * owns its bytes. Any thread can call it. Allocation can throw an exception.
+ */
+std::string formatDisplayValue(const ControlSpec& spec, double raw);
+
+/**
+ * Plans one scalar edit from a raw value. The function uses planParamValue.
+ * It returns a diagnostic for a read-only field, missing evidence, an invalid
+ * enum, a step mismatch, or an out-of-range value. It reads the document on
+ * the caller thread and does not retain it.
+ */
+solstice::preset::PlanResult planControlRawValue(
+    const solstice::preset::PresetDocument& document,
+    const ControlSpec& spec,
+    double raw);
+
+/**
+ * Plans one scalar edit from a display value. It converts display to raw and
+ * then applies the contract of planControlRawValue. It reads the document on
+ * the caller thread and does not retain it.
+ */
+solstice::preset::PlanResult planControlDisplayValue(
+    const solstice::preset::PresetDocument& document,
+    const ControlSpec& spec,
+    double display);
+} // namespace solstice::ui
