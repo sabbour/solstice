@@ -30,6 +30,18 @@ The schema classifies every preset format 2.0.11 field. The classification deter
 
 Each control maps to one native field or a small group of fields that the schema names. During a drag, Solstice updates the view model without repeated full-state reloads. When you commit a change with the pointer or keyboard, Solstice serializes the change and reloads the preset in the plugin. [VST3 auditioning](VST3_HOST.md) describes the live path for macros.
 
+### Change the preset structure
+
+On `EFFECTS`, you can choose a type for any of the 12 slots, edit its settings, or select `Empty` to remove the effect. A new type starts with its own defaults. You can move an effect to a different position in either lane. Its settings and power state move with it. Routes to its retained settings move with it too. If a type change removes a routed setting, Solstice shows the affected routes before you apply the change.
+
+In the destination pop-up or `MOD MATRIX`, you can add a route between a supported source and destination or remove an existing route. The new route starts with the native default amount and curve. The matrix, pop-up, and destination ring show the same change. Adding the same source and destination again selects the existing route.
+
+On `SYNTH`, you can change a Wavetable source to Noise or a Noise source to Wavetable. The switch keeps common controls and routing. It preserves existing settings for the inactive type, so you can switch back. The wavetable browser selects built-in content for that source. A missing reference stays in the preset until you choose a replacement. Imported Sampler and Granular sources keep their type, content, and settings.
+
+In `KEYTRACKING`, you can add, move, or remove interior points in each of the four curves. The curve uses the same note axis as the piano. The end points keep their pitch positions and can change amount. A point stays between its neighbors during a move. The piano plays notes and leaves the curve intact.
+
+Each completed structural change is one undo step, including a move or a type change that affects routes. A canceled or unchanged gesture leaves the preset, the unsaved marker, and the audition unchanged. If Solstice cannot preserve data it does not own, it leaves the preset unchanged and explains why the edit is unavailable.
+
 ### Save or make a copy
 
 If you open and save a preset without changes, the output is byte-identical to the input. This keeps the original whitespace, tag spelling, and order. When you make an edit, Solstice changes only the spans for the edited fields and the metadata that the save operation requires. You can reopen the saved preset without loss of field values.
@@ -40,7 +52,7 @@ If you open and save a preset without changes, the output is byte-identical to t
 
 Solstice writes the exact preset format 2.0.11. It uses no private preset format or translation layer. Equator2 2.5.1 and patched Studio Player 1.4.1 must accept every field, tag, value, block, and sequence that Solstice writes.
 
-Solstice can change supported parameters, modulation connections, and the root metadata `uuid`, `tags`, and `description`. It preserves unknown tags and opaque sections byte for byte without assigning meaning to their contents. An edit does not rewrite the rest of the file. The [edit plan](PRESET_FORMAT.md#editplan) defines which bytes belong to each change.
+Solstice can change supported parameters, the [structural blocks](PRESET_FORMAT.md#structural-blocks), and the root metadata `uuid`, `tags`, and `description`. It preserves unknown tags and opaque sections byte for byte without assigning meaning to their contents. An edit does not rewrite the rest of the file. The [edit plan](PRESET_FORMAT.md#editplan) defines which bytes belong to each change.
 
 ### Clean-room boundary
 
@@ -56,6 +68,8 @@ The acceptance cases cover file preservation, preset identity, and sound in the 
 2. Change one supported value and save. The output differs only in the declared value span.
 3. Use **New**, **Save**, and **Save As**. The first and last actions each give the preset one new UUID in the required form. **Save** keeps the UUID.
 4. Create a preset from the `init MPE.equatorpreset` baseline. Change Wavetable, Filter, Envelope, Modulation, and FX parameters. The saved preset reopens with the same field values. It loads and plays the expected sound in `Equator2.exe` and patched `ROLI Studio Player.exe`. [VST3 acceptance](VST3_HOST.md#acceptance) covers the same preset in patched `ROLI Studio Player.vst3`.
+5. Load and move an effect to the other lane. Undo restores the exact previous bytes. Redo restores the moved effect, its settings, and its routes. Select `Empty` and save. The effect stays absent after reopen.
+6. Add and remove a route, switch a source type and choose a wavetable, then add, move, and remove a Keytracking point. Save and reopen. The stored changes and the audition agree.
 
 The [format tests](PRESET_FORMAT.md#validation-tests) use golden fixtures, single-field changes, and randomized valid edits. The [host tests](PRESET_FORMAT.md#host-proof-boundary) cover load, sound, and save-back.
 
@@ -67,6 +81,7 @@ Phase 0 establishes the file contract. Phase 4 uses it to connect the editor con
 | --- | --- | --- | --- |
 | 0: Exact-Format and Host Feasibility | [#2](https://github.com/sabbour/solstice/issues/2) | [Exact preset core](../design/phase-0-preset-core.md) | Parses `init MPE` without XML normalization. Defines the schema and the edit boundary for owned fields. Records two deterministic preset fixtures. Generates the canonical preset format 2.0.11 baseline from documented constants and schema data. |
 | 4: Preset Control Wiring | [#6](https://github.com/sabbour/solstice/issues/6) | Not written | Maps controls to preset fields and applies the changes to the hosted sound. |
+| Effects and structural editing | [#108](https://github.com/sabbour/solstice/issues/108) | [Structural editing](../design/structural-editing.md) | Edits effects, routes, source types, wavetable references, and Keytracking points. |
 
 ## Related documents
 

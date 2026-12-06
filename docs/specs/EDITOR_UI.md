@@ -102,6 +102,8 @@ The type selector shows `WAVETABLE`, `SAMPLER`, `NOISE`, or `GRANULAR` in its cl
 
 Sampler and granular sources keep their type and content visible. The [V1 source boundary](../../PRODUCT.md#capabilities-and-constraints) still applies to edits and external audio assets.
 
+For a Wavetable or Noise source, the type selector can switch between those two types. The source row and the center panel use the new type together. The selected source stays selected. For Wavetable, choose a built-in wavetable in the content browser or step with `<` and `>`. The choice updates the content name and waveform together. The one-click choice keeps the content browser open. A reference for missing content shows its stored name or a missing-content message.
+
 #### Expanded wavetable source
 
 The center panel shows controls for one source at a time. The rows in the table start at the top of the wavetable panel:
@@ -157,11 +159,15 @@ The top panel puts chain settings along the top, lane inputs on the left, slots 
 | --- | --- | --- |
 | Chain header | `EFFECTS BYPASS`, `CONFIGURATION`, `Load...`, save icon | Toggle bypass for all effects. Select the chain routing. Click `Load...` or the icon to load or save a chain preset. |
 | Lane inputs | `FX 1`, `FX 2`, `DRY` | Three gain knobs. Use the [routing value format](FIELD_VALUES.md#routing). |
-| Slots | `1` to `6` in the `FX 1` row, `7` to `12` in the `FX 2` and dry row | Click a slot to select it. Each slot shows its effect name or `EMPTY` and a chevron. Its small power toggle enables or bypasses that slot. |
-| Selected slot | Power, effect type, `Load...`, save icon, effect controls | The power toggle controls the selected slot. The type selector starts with `Empty` and `Bitcrusher`. The load selector and save icon act on one effect preset. |
+| Slots | `1` to `6` in the `FX 1` row, `7` to `12` in the `FX 2` and dry row | Select a slot to show its effect in the inspector. Each slot shows its effect name or `EMPTY` and a chevron. Its small power toggle enables or bypasses that slot. |
+| Selected slot | Power, effect type, `Load...`, save icon, effect controls | The power toggle controls the selected slot. Choose a type to load its settings or `Empty` to remove the effect. The load selector and save icon act on one effect preset. |
 | `Bitcrusher` controls | `Drive`, `Reduce`, `Crush`, `Tone`, `Level`, `Dry / Wet` | Knobs for saturation, sample-rate reduction, bit depth, low-pass tone, output level, and blend. |
 
 The Bitcrusher knobs form three staggered rows on the right. Other types show their own controls in the same slot panel. [Field values](FIELD_VALUES.md#effects) gives the effect type order. The [routing table](FIELD_VALUES.md#routing) gives the chain choices, including the two feedback modes.
+
+Drag a loaded slot to another position in either lane. The drop highlight shows the destination. A drop on an empty slot moves the effect. A drop on a loaded slot swaps the two effects. The slot menu offers the same move by keyboard. The selected effect and its keyboard focus follow the move. The selected slot stays in place when you change its type. If that change removes routed settings, the inspector names the affected routes and offers **Apply** and **Cancel**.
+
+The lane grid and the inspector keep their fixed positions on the [#66 canvas](https://github.com/sabbour/solstice/pull/102). A type choice replaces the inspector controls, not the surrounding panels. The editor keeps the same arrangement at full scale and at the 75% floor. The type menu, route pop-up, and curve gestures use the same canvas coordinates as their controls.
 
 ### Lower workspace
 
@@ -177,7 +183,7 @@ One lower workspace stays under `SYNTH`, `ROUTING`, and `EFFECTS`. It keeps the 
 | Modulation tabs | `MOD PANELS`, `MOD MATRIX` | Click to switch the center area between expression curves and connections. |
 | `MOD PANELS` header | `MPE`, `STANDARD`, gear icon, expand icon | Switch the source set for the five expression curves. Open note settings with the gear. Open a larger view with the expand icon. |
 | Expression curves | `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, `LIFT` | Each curve has a source dot, load icon, save icon, a selector with four squares, and a graph. Click a square to choose a curve. Drag a point to edit it. |
-| `MOD MATRIX` | Source, destination, amount, and curve for each connection | Select a source or destination and adjust its amount. The matrix and the destination pop-up show the same connections. |
+| `MOD MATRIX` | Source, destination, amount, curve, and `DELETE` for each connection. `ADD NEW CONNECTION` after the rows. | Choose both ends of a new route. Remove an existing route with `DELETE`. The matrix and the destination pop-up show the same connections. |
 | Math and Random tabs | `MATH 1`, `MATH 2`, `MATH 3`, `MATH 4`, `RANDOM` | Click a tab to show its controls. The dot identifies a modulation source. |
 | Math controls | Operation selector, `Source 1`, `Source 2`, `Scale Factor` | Choose the operation, such as `Add`. Turn the three knobs to set the two inputs and the output scale. |
 | Random controls | `RANDOM 1`, `RANDOM 2`, `RANDOM 3`, `RANDOM 4`, `FLIP FLOP` | Each source has a source dot and a polarity selector. The choices are `Bipolar` and `Unipolar`. |
@@ -221,9 +227,11 @@ The left footer tells you which voice and slide modes are active. The right foot
 | Section | Controls in order | Types and actions |
 | --- | --- | --- |
 | Info panel | `VOICE MODE`, `PRESET SLIDE MODE` | Read-only mode values. When you point to a control, the panel shows its help instead. |
-| `KEYTRACKING` | Source dot, four instance squares, mode selector, curve and piano | Select the source or the curve instance. Choose a mode, such as `Add`. Drag the curve over the `C-2` to `C8` note span. Play the keys with the pointer or press Space on a focused key. |
+| `KEYTRACKING` | Source dot, four instance squares, mode selector, curve and piano | Select the source or the curve instance. Choose a mode, such as `Add`. Edit the curve over the `C-2` to `C8` note span. Play the keys with the pointer or press Space on a focused key. |
 
 The [MPE piano](MPE_PIANO.md) defines note input and feedback. Its notes and gesture marks stay available in a read-only preset. A curve edit is separate from a piano gesture.
+
+The curve and piano share the note axis but have separate hit areas. Double-click the curve to add a point. Drag a point to move it. With keyboard focus in the graph, `Insert` adds a point and the arrow keys move the selected point. `Delete` removes the selected interior point. The graph shows focus, pitch, and amount for the selected point. Escape cancels a drag. The piano sends notes without editing the curve.
 
 ### GLOBAL PRESET SETTINGS
 
@@ -285,7 +293,7 @@ If the current preset has edits, the dialog opens before a browser load, `<` or 
 
 ### Right-click modulation pop-up
 
-Right-click a modulation target knob to open a modal at the center of the window. A close `X` sits at the top right. The header names the source, destination, and amount columns. Each existing connection to the target gets one row. An empty row at the end lets you add a connection. The rows read from left to right:
+Right-click a modulation target knob or use its keyboard context action to open the pop-up. A close `X` sits at the top right. The header names the source, destination, and amount columns. Each existing connection to the target gets one row. `ADD NEW CONNECTION` opens the source selector in the empty row. The rows read from left to right:
 
 | Column or action | Type | Action |
 | --- | --- | --- |
@@ -294,7 +302,7 @@ Right-click a modulation target knob to open a modal at the center of the window
 | Amount | Knob or slider | Drag to set the modulation depth. |
 | `DELETE` | Button | Remove the connection. |
 
-Click `X` or press Escape to close the modal and return focus to the knob. Changes appear in `MOD MATRIX` and on the destination ring.
+Click `X` or press Escape to close the pop-up and return focus to the knob. After removal, focus moves to the next row or to `ADD NEW CONNECTION` if no row follows. The pop-up, `MOD MATRIX`, and destination ring update from the same committed route list.
 
 ### INSTALL
 
@@ -610,6 +618,8 @@ These rows apply under `SYNTH`, `ROUTING`, and `EFFECTS`. A normal fixture uses 
 | Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `DESTINATION` | Selector |
 | Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `AMOUNT` | Bipolar slider |
 | Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `CURVE` | Curve selector |
+| Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `DELETE` | Button |
+| Lower workspace | Matrix | Modulation/Add connection | Center | — | `ADD NEW CONNECTION` | Button |
 | Lower workspace | Normal | Math and Random/Tabs | Right | — | `MATH 1` | Source tab |
 | Lower workspace | Normal | Math and Random/Tabs | Right | — | `MATH 2` | Source tab |
 | Lower workspace | Normal | Math and Random/Tabs | Right | — | `MATH 3` | Source tab |
@@ -738,7 +748,8 @@ The voice count occurs in `Poly`. The Time and `TIME SYNC` controls stay in the 
 | Modulation pop-up | All | Connections | Center | Each connection | Destination | Read-only value |
 | Modulation pop-up | All | Connections | Center | Each connection | Amount | Bipolar slider |
 | Modulation pop-up | All | Connections | Center | Each connection | `DELETE` | Button |
-| Modulation pop-up | All | Add connection | Center | — | Modulation source | Selector |
+| Modulation pop-up | All | Add connection | Center | — | `ADD NEW CONNECTION` | Button |
+| Modulation pop-up | Add connection open | Add connection | Center | — | Modulation source | Selector |
 
 ### Preset browser and Save As
 
@@ -983,8 +994,10 @@ Solstice uses native JUCE controls for hit testing, focus, and accessibility. SV
 3. Expand a wavetable source, adjust one of its sends on `ROUTING`, and return to `SYNTH`. The source remains selected, and both pages use the same source state.
 4. Open a knob's modulation pop-up, add a connection, adjust its amount, then delete it. The matrix and destination ring show each change.
 5. Click a browser result once to load it. If the current preset has edits, the dialog offers `Save`, `Discard`, and `Cancel`. Check that `Cancel` and a failed save keep the current edits. Check that `Save` writes the edits before the load and that `Discard` loads without a write. Save a copy and check that its name has no `*`.
-6. At normal and narrow widths, reach the controls with the keyboard and see visible focus. Narrow groups reflow or scroll without overlap. Closing a modal returns focus to its opener.
+6. At full scale and at the 75% floor, reach the controls with the keyboard and see visible focus. The editor canvas does not reflow or scroll. Closing a modal returns focus to its opener.
 7. The component gallery and its tests cover normal, hover, focus, disabled, read-only, invalid, compact, and loading states.
+8. Choose an effect type, change a setting, and move the effect with the pointer and keyboard. The selected effect and focus follow the move at both scales.
+9. Switch a source type and choose a wavetable. The source row and center panel agree. Add, move, and remove a Keytracking point using the pointer and keyboard. Playing the piano leaves the curve unchanged.
 
 ## Delivery
 
@@ -995,6 +1008,7 @@ Phase 2 supplies native controls, fixture pages, and the gallery. Phase 4 connec
 | Phase 2 [#4](https://github.com/sabbour/solstice/issues/4) | [Reusable JUCE UI](../design/phase-2-editor-ui.md) | Native controls, fixture views, and gallery |
 | Phase 4 [#6](https://github.com/sabbour/solstice/issues/6) | [Preset control wiring](../design/phase-4-preset-wiring.md) | Value states, document actions, and live performance |
 | [#66](https://github.com/sabbour/solstice/issues/66) | [Equator2 layout replica](../design/equator2-replica.md) | Replica layout, controls, and editor gestures |
+| [#108](https://github.com/sabbour/solstice/issues/108) | [Structural editing](../design/structural-editing.md) | Effect settings and slot moves, route edits, source choices, and Keytracking points |
 | [#48](https://github.com/sabbour/solstice/issues/48) | [Lower workspace](#lower-workspace) | Equator2 shows the workspace on `ROUTING`. Solstice uses the same workspace there and on `SYNTH` and `EFFECTS`. |
 | [#57](https://github.com/sabbour/solstice/issues/57) | [Preset library](PRESET_LIBRARY.md) | Folder scan, audition, read-only presets, and saves into My presets |
 
