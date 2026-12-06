@@ -305,8 +305,6 @@ juce::var resultJson (const solstice::host::FieldProofResult& result)
     auto* object = new juce::DynamicObject();
     object->setProperty ("field", juce::String (result.field));
     object->setProperty ("template", juce::String (result.templateId));
-    object->setProperty ("step", result.step);
-    object->setProperty ("readbackScale", result.readbackScale);
     juce::Array<juce::var> values;
     for (const auto& value : result.values)
     {

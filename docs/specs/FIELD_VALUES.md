@@ -39,7 +39,7 @@ The next table covers fields specific to the source types and source modulation 
 | `Source N Wavetable Detune`, N = 1 to 2 | Float `0..1` | — | 0.1 | Percent |
 | `Source N Wavetable Pulse Width`, N = 1 to 2 | Float `0..1` | — | 0.25 | Percent |
 | `Source N Wavetable Symmetry`, N = 1 to 2 | Float `-1..1` | — | 0 | Percent |
-| `Source N Wavetable Unison`, N = 1 to 2 | Float `0..2.25` | 0.25 | 0 | `round(4 × v + 1)` as an integer, from 1 to 10 voices |
+| `Source N Wavetable Unison`, N = 1 to 2 | Float `0..1` | — | 0 | `round(9 × v + 1)` as an integer, from 1 to 10 voices |
 | `Source N Wavetable Morph`, N = 1 to 2 | Toggle `0..1` | 1 | 1 | Off, On |
 | `Source N FM Modulator M`, N and M = 1 to 2 | Enum `0..6` | 1 | 0 | None, Source 1, Source 2, Source 3, Source 4, Source 5, Source 6 |
 | `Source N FM Source Amount M`, N and M = 1 to 2 | Float `0..1` | — | 0 | Percent |
@@ -57,7 +57,7 @@ The next table covers fields specific to the source types and source modulation 
 | `Source 6 Noise Width` | Float `0..1` | — | 0.5 | Percent |
 | `Source 6 Noise Density` | Float `0..1` | — | 1 | Percent |
 
-Studio Player VST3 scales Wavetable Unison writes by 4/9 in readback. It clamps the stored value to 1. The voice step is 0.25 in preset data and 1/9 in readback.
+Studio Player 1.4.1 VST3 divides a loaded Wavetable Unison token by 2.25. It reads `1.0` as `0.444` and `0.5` as `0.222`. Solstice keeps the field read-only.
 
 In `init MPE`, Source 1 is On. Source 3 uses Granular, Sources 4 and 5 use Sampler, and Source 6 uses Noise. Source 6 uses White noise instead of Pink. Source 1 stores `0.6624744534492493` for Wavetable Position instead of `0`. The levels for Sources 1 to 6 differ from the default. In order, they round to `0.659695`, `0.662713`, `0.658345`, `0.659588`, `0.657564`, and `0.467931`.
 

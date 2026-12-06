@@ -4,7 +4,6 @@
 import argparse
 import hashlib
 import json
-import math
 import re
 from pathlib import Path
 
@@ -174,11 +173,6 @@ def display_transform(field_id, field):
             "formula": "linear",
             "parameters": {"offset": 1.0, "scale": 9.0},
         }, ""
-    if "voices = round(v*4 + 1)" in display:
-        return {
-            "formula": "linear",
-            "parameters": {"offset": 1.0, "scale": 4.0},
-        }, ""
     if display in ("integer text, no suffix", "signed integer with \"+\" for positive values and suffix \" Oct\"",
                    "integer + \" Voices\""):
         return {"formula": "raw", "parameters": {}}, (
@@ -224,25 +218,10 @@ def proof_matches_facts(field_proof, field_value):
         return written_values(field_proof, "choice ") == choices
     if field_value["rawMin"] is None or field_value["rawMax"] is None:
         return False
-    matches = (
+    return (
         written_values(field_proof, "minimum") == {float(field_value["rawMin"])}
         and written_values(field_proof, "maximum") == {float(field_value["rawMax"])}
     )
-    if "step" in field_proof:
-        matches = matches and math.isclose(
-            float(field_proof["step"]),
-            float(field_value["step"] or 0.0),
-            rel_tol=1e-9,
-            abs_tol=1e-12,
-        )
-    if "readbackScale" in field_proof:
-        matches = matches and math.isclose(
-            float(field_proof["readbackScale"]),
-            float(field_value.get("readbackScale") or 1.0),
-            rel_tol=1e-9,
-            abs_tol=1e-12,
-        )
-    return matches
 
 
 def vst3_proven(field_id, field_value, proof):
