@@ -1,0 +1,113 @@
+# Tooltips and context help
+
+Solstice explains each control where you use it. A tooltip tells you what a control changes and what its current value means. The Help strip gives you more detail, so you can learn how controls work together without leaving the sound you are shaping.
+
+## Background
+
+The Solstice editor matches Equator2's screens, sections, control order, labels, value text, units, and interactions. It uses the [Solstice design system](../../DESIGN.md) for its appearance. The [editor interface spec](EDITOR_UI.md) owns the exact layout and labels. The [field values](FIELD_VALUES.md) give the value formats, units, ranges, and choice labels. Help adds the explanation you need when the control label alone does not tell you what you will hear.
+
+## Behavior
+
+### Get a quick answer
+
+Rest the pointer on a control for 700 ms to show its tooltip. When you reach the control with the keyboard, the tooltip shows after the same delay. The delay keeps bubbles out of the way as you move across a row of controls.
+
+For a sound control, the tooltip gives its effect on the sound, its current value, and its range in display units. It uses the same value text as the editor, including the documented precision and suffix. If the format omits a known unit, the explanation names the unit separately. The tooltip explains what you get at each end of the range.
+
+A switch explains both states. A selector gives the current choice and the available choices. For a long list of choices, the tooltip gives the count and the Help strip gives the full list. For an action such as **Open**, the tooltip explains what happens when you use it.
+
+For example, at a cutoff of `1.0 kHz`, the tooltip shows a range of `20 Hz` to `15.0 kHz`. For a low-pass filter, the low end cuts more high frequencies and the high end lets more of them through. For a high-pass filter, a higher cutoff cuts more low frequencies. The text follows the selected filter type.
+
+Solstice places one tooltip beside its control. The tooltip stays inside the window and clear of every interactive control on the active page or dialog, including its bars. If there is no clear space, Solstice leaves the tooltip hidden and keeps the text in the Help strip. This keeps nearby controls visible in dense rows.
+
+The tooltip hides when you press the pointer button, leave the target, lose focus on a keyboard target, or press Escape. During a drag it stays hidden, even when the pointer crosses another control. On release or cancel, a new delay starts for the current target.
+
+### Learn how the control fits
+
+The **Help** toggle sits in the status bar at the bottom of the window. Select **Help** or press F1 to open it, and use the same action to close it. The strip starts closed on the first launch. Solstice remembers your choice across pages, dialogs, and launches.
+
+The strip takes its own space, so it never covers the control it explains. In a Solstice dialog, you can move between the dialog controls and the Help strip without leaving the dialog.
+
+The open strip follows the pointer or keyboard focus. If both point to different controls, the most recent pointer move onto a control or keyboard focus change selects the topic. If the pointer leaves a control, the strip returns to the focused control, or to page help if there is none. When you move into the strip or use **Help**, the topic stays in place so you can read it. While you drag, the strip keeps the topic for the control you started on.
+
+Control help explains what you change, which related controls matter, and a practical way to hear the change. For example, cutoff help explains how the filter type changes the effect of the same cutoff value. It suggests holding a note and moving the cutoff control with the filter on. When no control has the pointer or focus, the strip explains the active page or dialog and the main tasks there. For example, Routing help shows how to send a source to a filter, an effect bus, or the dry path.
+
+### Understand why an action is unavailable
+
+Help identifies the reason a control is read-only or disabled and gives the next action when one exists. These states need different explanations because making a copy does not solve every problem:
+
+| State | What help tells you |
+| --- | --- |
+| Factory preset, version 2.0.11 | The original stays read-only. Use **Save As** to open an editable copy. |
+| Preset in another version | The preset is play-only. Open a 2.0.11 preset to edit. |
+| Field that Solstice does not edit yet | Solstice keeps the stored setting. You can still edit the supported fields in an editable preset. |
+| Disabled control | The text names the condition that blocks it. For example, wait for `VST3 Ready` to use a live macro during loading. |
+| Invalid entry | The text explains the error and what value the control accepts, when that range or choice is known. |
+
+If a factory preset has another version, help gives the play-only reason and does not offer **Save As**. If a field stays read-only in an editable copy, help gives the field reason too. The help text remains available even when the control cannot accept an edit.
+
+### Play live controls
+
+The macro knobs and X/Y pad show their live values. Their help explains that these controls change the sound you hear through the modulation connections in the preset. Moving them leaves the saved preset and the unsaved marker unchanged.
+
+The Keytracking piano explains each MPE gesture and how to produce it on screen. The gestures differ in when you use them and what they send:
+
+| Gesture | On-screen action and effect |
+| --- | --- |
+| Strike | Press a key to start a note. Initial touch pressure sets the strike strength on a touch device. A mouse uses a fixed strength. |
+| Press | Increase pressure while you hold the key. With a mouse, pressure increases while you hold it. |
+| Glide | Move left or right while you hold the key to bend the pitch of that note. |
+| Slide | Move up or down along the key to change Slide for that note. |
+| Lift | Release the key to end the note. The pointer speed just before release sets the lift strength. |
+
+The piano Help topic also explains the **Space** keyboard action and its fixed values in plain language. It tells you that the preset determines which sound changes the gestures produce. The [MPE piano spec](MPE_PIANO.md) owns the gestures and their messages.
+
+### Find your way through a workflow
+
+Onboarding help explains each step from the first checks to **Continue to Synth Editor**. If Continue is disabled, help names what remains, such as a missing preset folder. The VST3 badge explains whether the audition engine is loading, ready, or in error. In the error state, it gives the current error and points to **Select VST3**. These answers tell you whether you can hear the preset while you work.
+
+Preset library help explains **Equator2 Factory** and **My presets**, search, and keyboard audition. It tells you that Enter keeps your choice and Escape returns to the preset you had when you opened the library. **Save As** help explains where the copy goes and when Solstice asks before it replaces a file. The unsaved marker explains that the current preset has changes that **Save** has not written.
+
+### Read help with the keyboard or a screen reader
+
+Help is available through the keyboard without a pointer. Screen readers read each control's explanation and state, including the reason for an unavailable action. They skip the visual tooltip so they do not repeat the control description.
+
+The open strip is a named region that you can reach and read with the keyboard. A screen reader announces its topic when you open the strip or move focus into it. Changes to the topic while you move between controls do not trigger another strip announcement. Labels and state text carry the meaning, so color is never the only cue.
+
+## Rules
+
+Help uses the exact Equator2 labels and terms from the [editor interface spec](EDITOR_UI.md) and [Field values](FIELD_VALUES.md). This applies to topic titles, related controls, and choice labels. Help uses the visible Solstice label for actions specific to Solstice. This lets you find a control by the same name in the editor and in its help.
+
+Parameter help takes numeric facts and choice labels from the same schema that supplies the editor. That schema uses the facts documented in [Field values](FIELD_VALUES.md). One description file holds the short explanations for each control family and field. It does not define a second set of labels or numeric facts.
+
+For an [open fact](FIELD_VALUES.md#open-facts), help shows the parts that are known. If the schema supplies a stored value but no display conversion, help labels it as a stored value. It omits unconfirmed units, display ranges, and endpoint meanings. Help uses the 2.0.11 range and display formula for 2.0.11 presets.
+
+Reading help does not edit a preset, start an audio reload, or run the action it describes.
+
+## Acceptance
+
+These results cover the same help from a pointer, the keyboard, and a screen reader:
+
+1. Open every page and app dialog, including the advanced controls. Each visible control has meaningful help. With no control targeted, the strip names the current page or dialog and explains its main tasks.
+2. Where the tooltip has room, hover over the cutoff control, then reach it with Tab. In both cases the tooltip appears after 700 ms. It shows the editor value and unit, the range, and the effect at each end. Change from low-pass to high-pass. The explanation changes to match.
+3. Start a drag while a tooltip is visible. The tooltip hides, the strip keeps the same topic, and the gesture completes normally. The tooltip stays hidden until a new delay ends.
+4. Use **Help** and F1 at normal and narrow window sizes. With a dialog open, Tab and Shift+Tab reach the strip and the dialog controls without reaching the page behind them. Close the dialog. Focus returns to the control that opened it.
+5. Compare a 2.0.11 factory preset with a factory preset in another version. Then compare a read-only field with a disabled live macro. Each gives its own reason and the actions that apply.
+6. Compare a known value and an advanced value with an unknown display conversion. The first matches the editor. The second shows a labeled stored value without a display unit or range.
+7. Read help for the five piano gestures, the library, **Save As**, the unsaved marker, the VST3 badge, and onboarding. A screen reader conveys the same meanings. Showing the help leaves the preset, its unsaved state, and the audition unchanged.
+8. Compare a topic title and a related control name with the captured Equator2 labels. Then compare a choice label with Field values. Each label matches exactly. Compare a frequency value and a value without a suffix. Each value uses the documented format.
+9. Target a control in a dense row at a narrow width. The tooltip covers no interactive control. If no clear position fits, the tooltip stays hidden and the strip shows the topic.
+10. Open help and relaunch Solstice. The strip opens with the app. Close help and relaunch again. The strip stays closed.
+11. With a screen reader and the strip open, focus a control and wait for the tooltip. The control description is read without a second announcement from the tooltip or strip. Move focus into the strip. The screen reader reads the strip topic.
+
+## Delivery
+
+Issue #63 adds this help after Phase 4 connects the editor controls to preset data and editability. A separate task captures Equator2's screens and records the exact layout and labels in the editor interface spec.
+
+| Phase | Issue | Design | What it adds |
+| --- | --- | --- | --- |
+| Context help | [#63](https://github.com/sabbour/solstice/issues/63) | [Help and tooltips](../design/help-and-tooltips.md) | Tooltips, control and page help, and accessible explanations of current states |
+
+## Related documents
+
+[Editor interface](EDITOR_UI.md) describes the controls and workspaces. [Preset editing](PRESET_EDITING.md) and the [preset library](PRESET_LIBRARY.md) define what you can edit and save. [Onboarding](ONBOARDING.md) and [VST3 auditioning](VST3_HOST.md) own their status and recovery actions.

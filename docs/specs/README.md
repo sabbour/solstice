@@ -8,6 +8,8 @@ Solstice is a GPL-licensed Windows desktop application built with JUCE 8. You ca
 
 [Editor interface](EDITOR_UI.md) describes the workspaces and the native controls that you use to shape a preset. It shows where to find each group of controls as you move between views.
 
+[Tooltips and context help](HELP.md) explain what each control changes, why some actions are unavailable, and what you can do on the current page.
+
 [VST3 auditioning](VST3_HOST.md) describes how Solstice loads the patched plugin, plays a preset, and updates the sound as you edit.
 
 [MPE piano](MPE_PIANO.md) describes how you play the five ROLI gestures on the Keytracking piano. It also describes how the piano shows the gestures from your MIDI instrument.
@@ -41,6 +43,7 @@ The phase issues track delivery. Each feature specification contains its accepta
 | 4: Preset Control Wiring | [#6](https://github.com/sabbour/solstice/issues/6) | Not written | [Preset control wiring](PRESET_EDITING.md#delivery) and [MPE piano](MPE_PIANO.md#delivery) |
 | 5: Soundpack Creation and Installation | [#7](https://github.com/sabbour/solstice/issues/7) | Not written | [Multi-pack workspace and safe installation](SOUNDPACKS.md#delivery) |
 | Preset library | [#57](https://github.com/sabbour/solstice/issues/57) | Not written | [Equator2 factory and My presets library, play-only older versions](PRESET_LIBRARY.md#delivery) |
+| Context help | [#63](https://github.com/sabbour/solstice/issues/63) | [Help and tooltips](../design/help-and-tooltips.md) | [Tooltips and context help for controls and pages](HELP.md#delivery) |
 | CI and acceptance | [#8](https://github.com/sabbour/solstice/issues/8) | Not written | Build and test automation, host acceptance, contributor documentation, application versioning, and release checks |
 
 ## Where decisions live
