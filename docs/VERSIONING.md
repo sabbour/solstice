@@ -6,6 +6,8 @@ The first stable release of Solstice is `0.1.0`.
 
 Changesets updates `package.json`. CMake generates one version header for all native apps. The header and ZIP name use the full package version. CMake `project(VERSION ...)` and the Windows executable resources use its numeric `major.minor.patch` part. The [Phase 6 design](design/phase-6-ci-release.md#give-native-builds-one-version-source) adds this connection.
 
+The About Solstice window shows the full version and the seven-character Git commit of the build. The [editor spec](specs/EDITOR_UI.md#top-bar) gives the strings.
+
 ## Validation
 
 - `version:plan` lists pending Changesets.

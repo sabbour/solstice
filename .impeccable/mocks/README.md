@@ -260,13 +260,15 @@ The chain header stays on one row. The lane inputs `FX 1`, `FX 2`, and `DRY` sit
 
 ![Version and credits](20-about.png)
 
-- **Goal:** Show the version, the license, the credits, and the third-party licenses from the Solstice wordmark.
+- **Goal:** Show the build, the licenses, and the feedback link under the Solstice banner, from the Solstice wordmark.
 - **Issue:** #66
 - **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#top-bar)
-- **Regions:** wordmark opener, ABOUT SOLSTICE modal, version, LICENSE, CREDITS, THIRD-PARTY LICENSES, Manual, Close
-- **States:** focus on opener, modal open
+- **Regions:** banner, Close, version, build, credits, Licenses, feedback, GitHub Issues, trademark note
+- **States:** modal open
 
-The wordmark opens this modal in place of the ROLI logo action. The panel gives the version and links to the [MIT license](../../LICENSE) for Solstice code. `CREDITS` names JUCE 8, the VST3 SDK, and Red Hat Display. Use the [third-party notices](../../THIRD_PARTY_NOTICES.md) for dependency and binary license terms. `Open Third-Party Licenses` shows the full license texts. `Manual` opens the manual. Focus returns to the wordmark when the modal closes.
+The wordmark opens `About Solstice` over the `SYNTH` page. The scrim covers the full window. The panel is 504 px wide with 12 px padding, on the window color with a hairline border. The [banner](../../assets/about/README.md) fills the top at 480 by 127 px. It shows the `SOLSTICE` letters over a low sun, light bands, and sun paths. `Close` is a compact icon button in the top-right corner of the banner.
+
+The text under the banner is centered. `Version 0.1.0-alpha.4` uses the item title style. `Build 54fb69e` uses the caption style. The credits line and the feedback line use the detail style. Their links `Licenses` and `GitHub Issues` use primary ink, medium weight, and an underline. A hairline separates the trademark note, which uses the caption style on two lines. [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#top-bar) gives the exact strings and link targets.
 
 <a id="app-menu"></a>
 ## App menu

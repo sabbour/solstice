@@ -60,6 +60,8 @@ The Solstice mark is a half sun on the horizon. A short open path above the sun 
 
 The top bar draws `SOLSTICE` as live text with the wordmark type role. It keeps 0.5 em tracking because small capitals need more space between letters than the large lockup.
 
+`assets/about/solstice-about-banner.svg` is the banner of the About Solstice window. It tells the solstice story at banner size: a low Glide sun on a long primary-ink horizon, light bands and sun paths around the sun, and the solstice dot at the top of the highest path. The `SOLSTICE` letters are the wordmark outlines. The banner uses only the token colors and draws in JUCE as a `Drawable`.
+
 ## Semantic colors
 
 | State | Color |

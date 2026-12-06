@@ -16,7 +16,7 @@ Equator2 2.0.11 defines the screens, section order, control order, labels, value
 
 | Label or icon | Type | Action |
 | --- | --- | --- |
-| Solstice wordmark | Button | Open version and credits. This takes the place of the ROLI logo. |
+| Solstice wordmark | Button | Open `About Solstice`. This takes the place of the ROLI logo. |
 | `SYNTH`, `ROUTING`, `EFFECTS` | Icon tabs | Click to change the top panel. The active tab has a selected state. |
 | `GLOBAL` | Button | Open `GLOBAL PRESET SETTINGS` over the current view. |
 | `<`, `>` | Buttons | Load the previous or next preset in the filtered list or active playlist. Ask before leaving an edited preset. |
@@ -36,12 +36,26 @@ The top bar opens four related surfaces. Their control groups are in this order:
 
 | Surface | Controls in order | Types and actions |
 | --- | --- | --- |
-| `ABOUT SOLSTICE` | Version, `LICENSE`, `CREDITS`, `THIRD-PARTY LICENSES`, `Manual`, `Close` | The version and credits are text. Use the license links to read the Solstice license and third-party notices. `Manual` opens the manual. `Close` returns focus to the wordmark. |
+| `About Solstice` | Banner, `Close`, version, build, credits and `Licenses`, feedback and `GitHub Issues`, trademark note | The banner shows the wordmark. The text lines are read-only. The two links open in the browser. `Close` and Esc close the window and return focus to the wordmark. |
 | App menu | `Open…`, `Audio and MIDI Settings…`, `Animation`, `Manual`, `Support` | The first two items open a file chooser and the settings modal. `Animation` toggles interface motion. `Manual` and `Support` open in the browser. |
 | Audio and MIDI settings | `AUDIO OUTPUT`: driver, device, sample rate, buffer size, `Play Test Tone`, meter. `MIDI INPUTS`: checkbox and `MPE` or `Standard` badge for each input. Then `Reset to Defaults` and `Done`. | Select the output settings and play a tone to see its level. Use the checkboxes to enable inputs. A dot shows incoming notes. `Done` closes the modal. |
 | New preset | `Blank preset`, `TEMPLATES`, unsaved note, `Cancel`, `Create` | `Blank preset` is selected first and uses `init MPE`. A template row shows its type. `Create` asks before it replaces unsaved edits. `Cancel` keeps the current preset. |
 
 The app menu opens under its icon without a scrim. The settings and New preset modals stay over the active page.
+
+`About Solstice` is a modal panel over the active page. It tells the user which build runs, which licenses apply, and where to send feedback. Its accessible name is `About Solstice`. The banner at the top is [`assets/about/solstice-about-banner.svg`](../../assets/about/README.md). It carries the `SOLSTICE` wordmark, so the panel has no separate title. `Close` is an icon button in the top-right corner of the banner. Under the banner, the panel shows these lines in this order, centered:
+
+| Line | Text | Link |
+| --- | --- | --- |
+| Version | `Version <version>` | — |
+| Build | `Build <commit>` | — |
+| Credits | `Created with JUCE. Solstice is MIT licensed. Licenses` | `Licenses` opens `https://github.com/sabbour/solstice/blob/<commit>/THIRD_PARTY_NOTICES.md`. |
+| Feedback | `Send feedback or report a problem in GitHub Issues.` | `GitHub Issues` opens `https://github.com/sabbour/solstice/issues`. |
+| Trademarks | `ROLI, Equator2, and Studio Player are trademarks of their owners. Solstice is not affiliated with ROLI.` | — |
+
+`<version>` is the full version from `SolsticeVersion.h`, for example `0.1.0-alpha.4`. `<commit>` is the seven-character Git commit of the build, for example `54fb69e`. The notices link uses the same commit, so it shows the notices that apply to this build. If the build has no Git commit, the panel hides the build line and the notices link uses `main`. The [mock](../../.impeccable/mocks/README.md#about) shows the text styles.
+
+Solstice edits files for ROLI apps, but it is not a ROLI product. The trademark line tells the user this.
 
 ### Gestures and feedback
 
@@ -356,12 +370,15 @@ At normal width the shell reads in table order. At 600 px, row 1 contains the wo
 | Shell | Host ready | Install and host | Right | — | `VST3 Ready` | Status badge |
 | Shell | Host error | Install and host | Right | — | `VST3 Error` | Status badge |
 | Shell | Host error | Host recovery | Right | — | `Select VST3` | Button |
-| About | All | Credits | Center | — | Version | Read-only text |
-| About | All | Credits | Center | — | `LICENSE` | Link |
-| About | All | Credits | Center | — | `CREDITS` | Read-only text |
-| About | All | Credits | Center | — | `Open Third-Party Licenses` | Link |
-| About | All | Actions | Center | — | `Manual` | Button |
-| About | All | Actions | Center | — | `Close` | Button |
+| About | All | Banner | Center | — | Solstice banner | Image |
+| About | All | Banner | Right | — | `Close` | Icon button |
+| About | All | Version | Center | — | Version | Read-only text |
+| About | All | Version | Center | — | Build | Read-only text |
+| About | All | Credits | Center | — | Credits | Read-only text |
+| About | All | Credits | Center | — | `Licenses` | Link |
+| About | All | Feedback | Center | — | Feedback | Read-only text |
+| About | All | Feedback | Center | — | `GitHub Issues` | Link |
+| About | All | Trademarks | Center | — | Trademark note | Read-only text |
 | App menu | All | Commands | Right | — | `Open…` | Menu item |
 | App menu | All | Commands | Right | — | `Audio and MIDI Settings…` | Menu item |
 | App menu | All | Commands | Right | — | `Animation` | Toggle |
