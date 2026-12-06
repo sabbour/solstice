@@ -56,6 +56,8 @@ private:
     std::unique_ptr<Row> row_;
     std::unique_ptr<KeyForwarder> keys_;
 
+    HoverRepaint hover_ { *this };
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Stepper)
 };
 } // namespace solstice::ui

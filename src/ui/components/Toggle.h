@@ -63,6 +63,8 @@ private:
     juce::ToggleButton button_;
     KeyForwarder keys_ { button_, *this };
 
+    HoverRepaint hover_ { *this };
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Toggle)
 };
 

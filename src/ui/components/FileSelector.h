@@ -55,6 +55,8 @@ private:
     BrowseCallback callback_;
     std::unique_ptr<Well> well_;
 
+    HoverRepaint hover_ { *this };
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FileSelector)
 };
 } // namespace solstice::ui
