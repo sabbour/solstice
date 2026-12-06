@@ -64,6 +64,54 @@ juce::MouseEvent timedEvent(juce::Component& component, juce::Point<float> posit
              dragged };
 }
 
+juce::MouseEvent sourceEvent(juce::Component& component, const juce::MouseInputSource& source,
+                             juce::Point<float> position, juce::int64 time, float pressure, bool down)
+{
+    const auto when = juce::Time(time);
+    return { source,
+             position,
+             down ? juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier) : juce::ModifierKeys(),
+             pressure,
+             juce::MouseInputSource::defaultOrientation,
+             juce::MouseInputSource::defaultRotation,
+             juce::MouseInputSource::defaultTiltX,
+             juce::MouseInputSource::defaultTiltY,
+             &component,
+             &component,
+             when,
+             position,
+             when,
+             1,
+             false };
+}
+
+// JUCE makes a touch source for each touch index at its first event. A hit test on a desktop window
+// depends on the other windows on the screen, so the tests send the piano events directly.
+std::vector<juce::MouseInputSource> touchSources(int count)
+{
+    juce::Component window;
+    window.setSize(10, 10);
+    window.addToDesktop(0);
+    if (auto* peer = window.getPeer())
+        for (int index = 0; index < count; ++index)
+            peer->handleMouseEvent(juce::MouseInputSource::InputSourceType::touch, {}, {},
+                                   juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                   juce::Time::currentTimeMillis(), {}, index);
+    window.removeFromDesktop();
+
+    std::vector<juce::MouseInputSource> touches(static_cast<std::size_t>(count),
+                                                juce::Desktop::getInstance().getMainMouseSource());
+    auto found = 0;
+    for (const auto& source : juce::Desktop::getInstance().getMouseSources())
+        if (source.isTouch() && source.getIndex() < count)
+        {
+            touches[static_cast<std::size_t>(source.getIndex())] = source;
+            ++found;
+        }
+
+    return found == count ? touches : std::vector<juce::MouseInputSource> {};
+}
+
 int countPhase(const std::vector<PianoGestureAction>& actions, PianoGesturePhase phase)
 {
     return static_cast<int>(std::count_if(actions.begin(), actions.end(),
@@ -394,6 +442,8 @@ TEST_CASE("A mouse gesture keeps its key, bends across keys, and uses the mouse 
     keyboard.setSize(710, keyboard.preferredHeight());
 
     constexpr juce::int64 start { 1000000 };
+    auto clock = 0.0;
+    keyboard.setRampClock([&clock] { return clock; });
     const auto e3 = keyboard.keyBounds(64).getCentre();
     const auto g3 = keyboard.keyBounds(67).getCentre();
     keyboard.mouseDown(timedEvent(keyboard, e3, e3, start, false));
@@ -401,7 +451,7 @@ TEST_CASE("A mouse gesture keeps its key, bends across keys, and uses the mouse 
     REQUIRE(actions.size() == 1);
     CHECK(actions[0].phase == PianoGesturePhase::Start);
     CHECK(actions[0].id == "piano");
-    CHECK(actions[0].pointer == juce::Desktop::getInstance().getMainMouseSource().getIndex());
+    CHECK(actions[0].pointer == pianoPointerId(juce::Desktop::getInstance().getMainMouseSource()));
     CHECK(actions[0].note == 64);
     CHECK(actions[0].strike == 100);
     CHECK(actions[0].press == 0);
@@ -409,6 +459,7 @@ TEST_CASE("A mouse gesture keeps its key, bends across keys, and uses the mouse 
     CHECK(actions[0].slide == 64);
 
     // Two white keys to the right after 100 ms: the note bends two semitones, and Press is 40% of its ramp.
+    clock = 100.0;
     keyboard.mouseDrag(timedEvent(keyboard, g3, e3, start + 100, true));
     REQUIRE(actions.size() == 2);
     CHECK(actions[1].phase == PianoGesturePhase::Update);
@@ -418,6 +469,7 @@ TEST_CASE("A mouse gesture keeps its key, bends across keys, and uses the mouse 
     CHECK(actions[1].slide == 64);
 
     // Above the keys and far to the right, each value clamps and the note stays.
+    clock = 300.0;
     keyboard.mouseDrag(timedEvent(keyboard, { 700.0f, -50.0f }, e3, start + 300, true));
     CHECK(actions.back().note == 64);
     CHECK(actions.back().glide == doctest::Approx(12.0));
@@ -492,27 +544,8 @@ TEST_CASE("Two pointers play two notes at the same time")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     const auto time = juce::Time::currentTimeMillis();
-
-    // JUCE makes a touch source for each touch index at its first event. A hit test on a desktop window
-    // depends on the other windows on the screen, so the test sends the piano events directly.
-    {
-        juce::Component window;
-        window.setSize(10, 10);
-        window.addToDesktop(0);
-        auto* peer = window.getPeer();
-        REQUIRE(peer != nullptr);
-        for (int index = 0; index < 2; ++index)
-            peer->handleMouseEvent(juce::MouseInputSource::InputSourceType::touch, {}, {},
-                                   juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
-                                   time, {}, index);
-        window.removeFromDesktop();
-    }
-
-    std::vector<juce::MouseInputSource> touches;
-    for (const auto& source : juce::Desktop::getInstance().getMouseSources())
-        if (source.isTouch())
-            touches.push_back(source);
-    REQUIRE(touches.size() >= 2);
+    const auto touches = touchSources(2);
+    REQUIRE(touches.size() == 2);
 
     PianoKeyboard keyboard;
     std::vector<PianoGestureAction> actions;
@@ -521,24 +554,7 @@ TEST_CASE("Two pointers play two notes at the same time")
 
     const auto touchEvent = [&keyboard](const juce::MouseInputSource& source, juce::Point<float> position,
                                         juce::int64 at, float pressure, bool down)
-    {
-        const auto when = juce::Time(at);
-        return juce::MouseEvent { source,
-                                  position,
-                                  down ? juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier) : juce::ModifierKeys(),
-                                  pressure,
-                                  juce::MouseInputSource::defaultOrientation,
-                                  juce::MouseInputSource::defaultRotation,
-                                  juce::MouseInputSource::defaultTiltX,
-                                  juce::MouseInputSource::defaultTiltY,
-                                  &keyboard,
-                                  &keyboard,
-                                  when,
-                                  position,
-                                  when,
-                                  1,
-                                  false };
-    };
+    { return sourceEvent(keyboard, source, position, at, pressure, down); };
 
     const auto e3 = keyboard.keyBounds(64).getCentre();
     const auto g3 = keyboard.keyBounds(67).getCentre();
@@ -646,4 +662,103 @@ TEST_CASE("Two notes on one pitch from two inputs show two sets of marks")
     CHECK_FALSE(keyboard.feedbackBounds(0).isEmpty());
     CHECK(keyboard.feedbackBounds(1).isEmpty());
     CHECK(keyboard.feedbackBounds(2).isEmpty());
+}
+
+TEST_CASE("The mouse and the first finger play separate gestures")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto touches = touchSources(1);
+    REQUIRE(touches.size() == 1);
+    const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+    // JUCE gives index 0 to both sources.
+    REQUIRE(mouse.getIndex() == touches[0].getIndex());
+    CHECK(pianoPointerId(mouse) != pianoPointerId(touches[0]));
+
+    PianoKeyboard keyboard;
+    std::vector<PianoGestureAction> actions;
+    keyboard.setGestureCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    keyboard.setSize(710, keyboard.preferredHeight());
+
+    const auto pressure = juce::MouseInputSource::defaultPressure;
+    const auto time = juce::Time::currentTimeMillis();
+    const auto e3 = keyboard.keyBounds(64).getCentre();
+    const auto g3 = keyboard.keyBounds(67).getCentre();
+    keyboard.mouseDown(sourceEvent(keyboard, mouse, e3, time, pressure, true));
+    keyboard.mouseDown(sourceEvent(keyboard, touches[0], g3, time + 10, pressure, true));
+
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[0].phase == PianoGesturePhase::Start);
+    CHECK(actions[0].note == 64);
+    CHECK(actions[1].phase == PianoGesturePhase::Start);
+    CHECK(actions[1].note == 67);
+    CHECK(actions[0].pointer != actions[1].pointer);
+    CHECK(keyboard.gestureCount() == 2);
+
+    // The finger ends only its own gesture.
+    keyboard.mouseUp(sourceEvent(keyboard, touches[0], g3, time + 20, pressure, false));
+    REQUIRE(actions.size() == 3);
+    CHECK(actions[2].phase == PianoGesturePhase::End);
+    CHECK(actions[2].note == 67);
+    CHECK(keyboard.isNoteDown(64));
+    CHECK_FALSE(keyboard.isNoteDown(67));
+
+    keyboard.mouseUp(sourceEvent(keyboard, mouse, e3, time + 30, pressure, false));
+    REQUIRE(actions.size() == 4);
+    CHECK(actions[3].phase == PianoGesturePhase::End);
+    CHECK(actions[3].note == 64);
+    CHECK(keyboard.gestureCount() == 0);
+}
+
+TEST_CASE("Press without pressure input rises on one clock to 127 and never goes down")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PianoKeyboard keyboard;
+    std::vector<PianoGestureAction> actions;
+    keyboard.setGestureCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    keyboard.setSize(710, keyboard.preferredHeight());
+
+    auto clock = 5000.0;
+    keyboard.setRampClock([&clock] { return clock; });
+
+    // The event times come from a different clock far in the past. The ramp must not read them.
+    constexpr juce::int64 eventTime { 10 };
+    const auto e3 = keyboard.keyBounds(64).getCentre();
+    keyboard.mouseDown(timedEvent(keyboard, e3, e3, eventTime, false));
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].press == 0);
+
+    auto drift = 0.0f;
+    const auto drag = [&]
+    {
+        drift += 0.5f;
+        keyboard.mouseDrag(timedEvent(keyboard, e3.translated(drift, 0.0f), e3, eventTime, true));
+    };
+
+    clock += 50.0;
+    keyboard.advancePressRamp();
+    CHECK(actions.back().press == 25);
+    clock += 50.0;
+    drag();
+    CHECK(actions.back().press == 51);
+    // A clock step back does not lower Press.
+    clock -= 30.0;
+    drag();
+    CHECK(actions.back().press == 51);
+    clock += 130.0;
+    keyboard.advancePressRamp();
+    CHECK(actions.back().press == 102);
+    clock += 100.0;
+    drag();
+    CHECK(actions.back().press == 127);
+    keyboard.advancePressRamp();
+    clock += 500.0;
+    drag();
+    CHECK(actions.back().press == 127);
+
+    auto last = 0;
+    for (const auto& action : actions)
+    {
+        CHECK(action.press >= last);
+        last = action.press;
+    }
 }
