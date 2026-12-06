@@ -1,0 +1,61 @@
+name: Native CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Restore dependency sources
+        id: dependency-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/x64-debug/_deps/juce-src
+            build/x64-debug/_deps/doctest-src
+          key: windows-2022-x64-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Configure with cached dependency sources
+        if: steps.dependency-cache.outputs.cache-hit == 'true'
+        shell: pwsh
+        run: |
+          ./tools/dev.ps1 configure -Preset x64-debug -ConfigureArgs @(
+            "-DFETCHCONTENT_SOURCE_DIR_JUCE=${{ github.workspace }}\build\x64-debug\_deps\juce-src",
+            "-DFETCHCONTENT_SOURCE_DIR_DOCTEST=${{ github.workspace }}\build\x64-debug\_deps\doctest-src"
+          )
+
+      - name: Configure and fetch dependency sources
+        if: steps.dependency-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./tools/dev.ps1 configure -Preset x64-debug
+
+      - name: Build
+        shell: pwsh
+        run: ./tools/dev.ps1 build -Preset x64-debug
+
+      - name: Test
+        shell: pwsh
+        run: |
+          Remove-Item Env:SOLSTICE_REAL_HOST -ErrorAction SilentlyContinue
+          ./tools/dev.ps1 test -Preset x64-debug
+
+      - name: Upload gallery snapshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gallery-snapshots
+          path: |
+            build/x64-debug/tests/ui/snapshots/*-actual.png
+            build/x64-debug/tests/ui/snapshots/*-difference.png
+          if-no-files-found: ignore
