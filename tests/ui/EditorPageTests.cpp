@@ -248,6 +248,76 @@ TEST_CASE("A source selection on the SYNTH page shows the slot list of that sour
     CHECK(edits == 0);
 }
 
+namespace
+{
+// Records each repaint request that reaches the parent of a page. JUCE sends a child repaint to its parent.
+struct RepaintRecorder final : juce::CachedComponentImage
+{
+    std::vector<juce::Rectangle<int>> areas;
+
+    void paint(juce::Graphics&) override {}
+    bool invalidateAll() override
+    {
+        areas.push_back({ 0, 0, 1 << 20, 1 << 20 });
+        return false;
+    }
+    bool invalidate(const juce::Rectangle<int>& area) override
+    {
+        areas.push_back(area);
+        return false;
+    }
+    void releaseResources() override {}
+};
+} // namespace
+
+TEST_CASE("A live feedback tick without a change requests no repaint on the SYNTH page")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    juce::Component parent;
+    SynthPage page;
+    auto* recorder = new RepaintRecorder();
+    parent.setCachedComponentImage(recorder);
+    const auto height = page.naturalHeight(1024);
+    parent.setBounds(0, 0, 1024, height);
+    parent.addAndMakeVisible(page);
+    page.setBounds(parent.getLocalBounds());
+    parent.setVisible(true);
+
+    LiveMacros live;
+    live.values = { 0.1, 0.2, 0.3, 0.4, 0.5 };
+    PianoNoteFeedback note;
+    note.strike = 90;
+    page.setLiveMacros(live);
+    page.setPianoFeedback({ note });
+    recorder->areas.clear();
+
+    // The app sends the same values on each tick while nothing plays.
+    page.setLiveMacros(live);
+    page.setPianoFeedback({ note });
+    CHECK(recorder->areas.empty());
+
+    // A changed live macro repaints only the macro pad. It does not rebuild the rest of the page.
+    live.values[0] = 0.7;
+    page.setLiveMacros(live);
+    CHECK(page.macros().liveKnob(0).model().value == doctest::Approx(0.7));
+    REQUIRE_FALSE(recorder->areas.empty());
+    const auto pad = parent.getLocalArea(&page.macros(), page.macros().getLocalBounds());
+    for (const auto& area : recorder->areas)
+        CHECK(pad.contains(area));
+
+    // A changed piano note repaints only the piano.
+    recorder->areas.clear();
+    note.press = 64;
+    page.setPianoFeedback({ note });
+    REQUIRE_FALSE(recorder->areas.empty());
+    auto& piano = page.keytracking().keyboard();
+    const auto keys = parent.getLocalArea(&piano, piano.getLocalBounds());
+    for (const auto& area : recorder->areas)
+        CHECK(keys.contains(area));
+
+    parent.setCachedComponentImage(nullptr);
+}
+
 TEST_CASE("Pages lay out in one column below the narrow breakpoint and scroll when they are taller than the window")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

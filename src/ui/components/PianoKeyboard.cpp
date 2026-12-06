@@ -165,6 +165,9 @@ void PianoKeyboard::releaseGestures()
 
 void PianoKeyboard::setFeedback(std::vector<PianoNoteFeedback> feedback)
 {
+    if (feedback == feedback_)
+        return;
+
     feedback_ = std::move(feedback);
     repaint();
 }

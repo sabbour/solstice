@@ -275,6 +275,17 @@ void MacroPad::setModel(MacroPadModel model)
     repaint();
 }
 
+void MacroPad::setLive(const LiveMacros& live)
+{
+    // A local gesture can show a value that the host did not take. The host value then replaces it.
+    if (live == model_.live && shown_ == live.values)
+        return;
+
+    model_.live = live;
+    shown_ = live.values;
+    showLive();
+}
+
 void MacroPad::showLive()
 {
     const auto available = model_.enabled && model_.live.available;

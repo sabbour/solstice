@@ -54,6 +54,18 @@ struct LiveMacros
     bool available { true };
 };
 
+/** Returns true when the values and the availability are equal. It cannot fail. */
+inline bool operator==(const LiveMacros& a, const LiveMacros& b) noexcept
+{
+    return a.values == b.values && a.available == b.available;
+}
+
+/** Returns true when the values or the availability are different. It cannot fail. */
+inline bool operator!=(const LiveMacros& a, const LiveMacros& b) noexcept
+{
+    return !(a == b);
+}
+
 /**
  * One live macro gesture. The macro is 0 to 4, as liveMacroId gives. The
  * value is 0 to 1. Preview comes during a drag. Commit comes on release or
@@ -132,6 +144,13 @@ public:
 
     /** Shows a model. Each document control gets its value from the model, or the fixture value. */
     void setModel(MacroPadModel model);
+    /**
+     * Shows new live macro values. It updates only the five live knobs and the
+     * pad, and keeps the document controls and the layout. If the values and
+     * the shown knob values are equal to the new values, it does nothing and
+     * requests no repaint.
+     */
+    void setLive(const LiveMacros& live);
     /** Returns the last model. The reference is valid until the next setModel. */
     const MacroPadModel& model() const noexcept { return model_; }
     /** Sets the one callback for all actions. An empty callback drops each action. */

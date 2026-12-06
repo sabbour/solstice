@@ -169,6 +169,7 @@ private:
     {
         // Onboarding hides the tabs and GLOBAL, so no editor page shows before the setup is ready.
         shell_.setNavigationVisible(false);
+        stopTimer();
         shell_.setPage(&onboarding_, ui::OnboardingView::pageName);
     }
 
@@ -217,7 +218,7 @@ private:
                 const auto result = presetWiring_.macro(action);
                 if (! result.ok())
                     showMessage(result.error);
-                updateLiveModels();
+                synthPage_.setLiveMacros(hostService_.liveMacros());
             });
         synthPage_.setPianoCallback(
             [this](const ui::PianoGestureAction& action)
@@ -331,13 +332,6 @@ private:
         updateDocumentModel();
     }
 
-    void updateLiveModels()
-    {
-        synthPage_.setModel(
-            { editorState_.values, editorState_.synth, true,
-              hostService_.liveMacros() });
-    }
-
     void updateDocumentModel()
     {
         const auto pathName = session_.path()
@@ -376,7 +370,11 @@ private:
         if (! document.ok())
             showMessage(document.error);
         hostService_.start(paths_.targets[1]);
-        startTimerHz(30);
+        // Only SYNTH shows live feedback. Other pages need no feedback tick.
+        if (tab == ui::EditorTab::Synth)
+            startTimerHz(30);
+        else
+            stopTimer();
     }
 
     void completeInspection(const setup::SetupReport& report,
@@ -513,12 +511,13 @@ private:
     {
         if (! shell_.isNavigationVisible())
             return;
+        // Each setter returns at once when the value did not change, so an idle tick does no UI work.
         synthPage_.setPianoFeedback(
             pianoFeedback_.map(
                 hostService_.feedback(),
                 host::HostMidiRouter::pitchBendRange()));
         if (shell_.hostStatus().state == ui::HostState::Ready)
-            updateLiveModels();
+            synthPage_.setLiveMacros(hostService_.liveMacros());
     }
 
     void showMessage(const std::string& message)
