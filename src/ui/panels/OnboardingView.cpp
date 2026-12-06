@@ -117,6 +117,8 @@ public:
         status_ = viewModel.state == FolderState::Ready ? juce::String() : utf8(presentation.label);
         setTitle(label_);
         setDescription(path_ + separator + utf8(presentation.label));
+        canChange_ = viewModel.canChange;
+        changeButton_.setVisible(canChange_);
         changeButton_.setTitle("Change " + label_ + " folder");
         changeButton_.setDescription("Select a different " + label_ + " folder.");
         repaint();
@@ -125,6 +127,11 @@ public:
     ActionButton& changeButton()
     {
         return changeButton_;
+    }
+
+    bool canChange() const noexcept
+    {
+        return canChange_;
     }
 
     void resized() override
@@ -142,7 +149,8 @@ public:
         auto text = getLocalBounds()
                         .withTrimmedTop(tokens::space::rowPaddingY)
                         .withTrimmedLeft(tokens::space::rowPaddingX)
-                        .withRight(changeButton_.getX() - tokens::space::md);
+                        .withRight(canChange_ ? changeButton_.getX() - tokens::space::md
+                                              : getWidth() - tokens::space::rowPaddingX);
         auto title = text.removeFromTop(tokens::type::itemTitle.lineHeight);
         drawStatusDot(graphics,
                       { static_cast<float>(title.getX()) + tokens::size::statusDot * 0.5f,
@@ -172,6 +180,7 @@ private:
     juce::String path_;
     juce::String status_;
     StatusTone tone_ { StatusTone::Caption };
+    bool canChange_ { false };
     ActionButton changeButton_;
 };
 
@@ -204,8 +213,12 @@ OnboardingView::OnboardingView()
     for (std::size_t index = 0; index < folderRows_.size(); ++index)
     {
         folderTile_.addAndMakeVisible(*folderRows_[index]);
+        // A row without Change hides its button. The guard also stops a call from a test or an accessibility client.
         folderRows_[index]->changeButton().onClick = [this, index]
-        { emit({ OnboardingAction::ChangeFolder, index }); };
+        {
+            if (folderRows_[index]->canChange())
+                emit({ OnboardingAction::ChangeFolder, index });
+        };
     }
 
     folderTile_.addChildComponent(createFoldersButton_);
@@ -321,7 +334,7 @@ void OnboardingView::updateControls()
 
     // Folder choice stays available unless a setup job owns the model.
     for (auto& row : folderRows_)
-        row->changeButton().setEnabled(controls_.changeFolderEnabled);
+        row->changeButton().setEnabled(controls_.changeFolderEnabled && row->canChange());
 
     // Busy progress wins first. An error then takes priority over recovery guidance.
     const auto hasError = !viewModel_.errorText.empty();

@@ -79,9 +79,10 @@ ui::OnboardingViewModel makeOnboardingViewModel(const setup::SetupReport& report
     result.exeTarget = target(report.targets[0], "ROLI Studio Player.exe");
     result.vst3Target = target(report.targets[1], "ROLI Studio Player.vst3");
     // The page places Soundpacks first, while setup reports the user preset folder first.
+    // Only the preset folder offers Change. Solstice resolves the Soundpacks root.
     result.folders = {{
-        { "Soundpacks", pathText(report.folders[1].path), folderState(report.folders[1].state) },
-        { "Equator2 presets", pathText(report.folders[0].path), folderState(report.folders[0].state) }
+        { "Soundpacks", pathText(report.folders[1].path), folderState(report.folders[1].state), false },
+        { "Equator2 presets", pathText(report.folders[0].path), folderState(report.folders[0].state), true }
     }};
     result.pendingRecovery = report.pendingJournal;
     result.errorText = report.ok ? std::string() : report.message;

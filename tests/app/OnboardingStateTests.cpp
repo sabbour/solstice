@@ -60,8 +60,11 @@ TEST_CASE("setup report maps to onboarding rows")
     CHECK(result.folders[0].path
           == "C:\\Users\\Public\\Documents\\ROLI\\Soundpacks");
     CHECK(result.folders[0].state == ui::FolderState::Missing);
+    // Solstice resolves the Soundpacks root, so only the preset folder offers Change.
+    CHECK_FALSE(result.folders[0].canChange);
     CHECK(result.folders[1].label == "Equator2 presets");
     CHECK(result.folders[1].state == ui::FolderState::Ready);
+    CHECK(result.folders[1].canChange);
     CHECK(result.pendingRecovery);
 }
 

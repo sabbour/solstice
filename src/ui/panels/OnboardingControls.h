@@ -48,8 +48,8 @@ enum class OnboardingAction
 /**
  * One user action from the onboarding page. The page makes the value and
  * passes it to the app callback on the message thread. folderIndex is the
- * index into OnboardingViewModel::folders for ChangeFolder. It is 0 for the
- * other actions.
+ * index into OnboardingViewModel::folders for ChangeFolder. Only a row with
+ * canChange sends ChangeFolder. folderIndex is 0 for the other actions.
  */
 struct OnboardingActionEvent
 {
@@ -75,12 +75,15 @@ struct OnboardingTargetViewModel
 /**
  * Data for one folder row. The app owns the strings and copies them to the page.
  * Any thread can copy this value. It performs no I/O and cannot fail.
+ * canChange shows the Change button. The Soundpacks row keeps it false,
+ * because Solstice resolves the Soundpacks root and shows it as read-only text.
  */
 struct OnboardingFolderViewModel
 {
     std::string label;
     std::string path;
     FolderState state { FolderState::Missing };
+    bool canChange { false };
 };
 
 /**
