@@ -82,12 +82,12 @@ Write code comments, commit messages, docs, issue text, pull request text, and U
 - Use active voice and simple tenses.
 - Use only the modal verbs `can`, `will`, and `must`.
 - Do not use semicolons or contractions.
-- Do not use "we", "our", or "us". Make Solstice, the user, or the thing itself the subject.
+- Avoid first-person plural. Make Solstice, the user, or the thing itself the subject.
 - Put a condition before its instruction: "If the build fails, read the log."
 - Use one word for one thing in the full text.
 - Do not change code, identifiers, paths, or quoted errors.
 
-Remove all fine print. Do not write hedges, exclusions that nobody asked about, "only if" gates, or notes about what you checked. Say what the thing is and what to do.
+Remove fine print and unnecessary exclusions. Say what the thing is and what to do.
 
 Write designs and specs for a person who reads them from start to end. Start with what the work gives the user. Then explain each problem, the facts behind it, and why the design solves it that way. Connect the sentences into paragraphs that follow one line of thought. The rules above make each sentence clear. They do not replace the explanation. A list of correct sentences without that explanation is not a design.
 
@@ -110,3 +110,11 @@ Run the smallest check that covers the change. Add focused tests for logic, stat
 `solstice_tests_ui_gallery` compares each gallery section with the PNG files in `tests/ui/snapshots/`. If a UI change is correct, set `SOLSTICE_UPDATE_SNAPSHOTS=1`, run the test, and commit the new PNG files. If the test fails, open the actual and difference images in `build/<preset>/tests/ui/snapshots/`. Run the gallery app from the `solstice-component-gallery` target.
 
 Before a pull request, run the local build, CTest targets, SVG/asset validation, and the dehedge scan for user-facing text. Never commit ROLI binaries, factory assets, samples, or extracted presets.
+
+### Mock fidelity
+
+1. **Layout contract.** Generate a test from the control tables in [EDITOR_UI.md](docs/specs/EDITOR_UI.md). Include the panel tables that list controls in [PRISM.md](docs/specs/PRISM.md) and [HELP.md](docs/specs/HELP.md). The test compares each live page's component tree with the expected labels, letter case, order, and control types. A missing, extra, or misordered control fails the build.
+2. **Gallery snapshots.** Capture each screen and state at 1024 and 600 logical pixels. List both snapshot names in [SCREENS.md](.impeccable/mocks/SCREENS.md). The gallery test fails on pixel drift beyond its tolerance.
+3. **Pull request comparison.** For each changed screen, show the gallery snapshot next to its mock in the UI pull request. Link both with full-commit-SHA blob URLs. Compare the two images region by region in one review pass. Fix each difference or record it in [SCREENS.md](.impeccable/mocks/SCREENS.md) with the reason.
+4. **Tokens.** Use colors and sizes from [Tokens.h](src/ui/theme/Tokens.h). A mock color that differs from the token does not count as a difference.
+5. **Verified status.** After the contract test, both snapshots, and the mock comparison pass, mark the screen **Verified** in [SCREENS.md](.impeccable/mocks/SCREENS.md).
