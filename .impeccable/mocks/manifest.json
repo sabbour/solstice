@@ -434,7 +434,7 @@
         "PRESET INFO",
         "piano",
         "read-only banner",
-        "CHANGES WILL BE UNSAVED dialog",
+        "unsaved dialog",
         "SAVE AS panel"
       ],
       "states": [
@@ -575,15 +575,14 @@
       "regions": [
         "title",
         "warning text",
-        "CANCEL",
-        "OK",
-        "IGNORE WARNINGS",
+        "Save",
+        "Discard",
+        "Cancel",
         "close"
       ],
       "states": [
         "dialog open",
-        "cancel focused",
-        "warnings on"
+        "cancel focused"
       ],
       "sharedHeader": [
         "SOLSTICE",
