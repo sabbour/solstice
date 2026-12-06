@@ -1,10 +1,15 @@
+#include "FieldProof.h"
 #include "HostSession.h"
 #include "Preset.h"
 #include "PresetReload.h"
 
 #include <juce_events/juce_events.h>
 
+#include <windows.h>
+#include <psapi.h>
+
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -12,6 +17,8 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,6 +49,12 @@ struct Options
     std::filesystem::path pluginPath = defaultPlugin;
     std::vector<Step> steps {Step {}};
     bool dumpParameters = false;
+    bool proveFields = false;
+    std::string fieldsGlob = "*";
+    std::filesystem::path fieldValuesPath = "preset-schema/2.0.11.field-values.json";
+    std::filesystem::path fieldContextsPath = "preset-schema/2.0.11.field-contexts.json";
+    std::filesystem::path baselinePath = "test-data/equator2-2.0.11/init-mpe.equatorpreset";
+    std::filesystem::path outPath = "test-data/equator2-2.0.11/evidence/host-vst3.json";
 };
 
 bool takeValue (const std::vector<std::string>& arguments,
@@ -67,6 +80,28 @@ bool parseOptions (const std::vector<std::string>& arguments, Options& options)
             options.dumpParameters = true;
             continue;
         }
+        if (arguments[index] == "--prove-fields")
+        {
+            options.proveFields = true;
+            continue;
+        }
+        if (arguments[index] == "--fields" && index + 1 < arguments.size())
+        {
+            options.fieldsGlob = arguments[++index];
+            continue;
+        }
+        if (arguments[index] == "--field-values"
+            && takeValue (arguments, index, options.fieldValuesPath))
+            continue;
+        if (arguments[index] == "--field-contexts"
+            && takeValue (arguments, index, options.fieldContextsPath))
+            continue;
+        if (arguments[index] == "--baseline"
+            && takeValue (arguments, index, options.baselinePath))
+            continue;
+        if (arguments[index] == "--out"
+            && takeValue (arguments, index, options.outPath))
+            continue;
         if (arguments[index] == "--dump-state"
             && takeValue (
                 arguments, index, options.steps.back().dumpStatePath))
@@ -210,8 +245,251 @@ bool writeWaveFile (const std::filesystem::path& path,
     return stream.good();
 }
 
+bool globMatches (const std::string& value, const std::string& glob)
+{
+    std::size_t valueIndex = 0;
+    std::size_t globIndex = 0;
+    auto star = std::string::npos;
+    std::size_t retry = 0;
+    while (valueIndex < value.size())
+    {
+        if (globIndex < glob.size()
+            && (glob[globIndex] == '?' || glob[globIndex] == value[valueIndex]))
+        {
+            ++globIndex;
+            ++valueIndex;
+        }
+        else if (globIndex < glob.size() && glob[globIndex] == '*')
+        {
+            star = globIndex++;
+            retry = valueIndex;
+        }
+        else if (star != std::string::npos)
+        {
+            globIndex = star + 1;
+            valueIndex = ++retry;
+        }
+        else
+            return false;
+    }
+    while (globIndex < glob.size() && glob[globIndex] == '*')
+        ++globIndex;
+    return globIndex == glob.size();
+}
+
+struct Memory
+{
+    std::size_t workingSet = 0;
+    std::size_t peakWorkingSet = 0;
+};
+
+Memory processMemory()
+{
+    PROCESS_MEMORY_COUNTERS counters {};
+    counters.cb = sizeof (counters);
+    if (GetProcessMemoryInfo (GetCurrentProcess(), &counters, sizeof (counters)) == 0)
+        return {};
+    return {counters.WorkingSetSize, counters.PeakWorkingSetSize};
+}
+
+juce::var stringArray (const std::vector<std::string>& values)
+{
+    juce::Array<juce::var> array;
+    for (const auto& value : values)
+        array.add (juce::String (value));
+    return array;
+}
+
+juce::var resultJson (const solstice::host::FieldProofResult& result)
+{
+    auto* object = new juce::DynamicObject();
+    object->setProperty ("field", juce::String (result.field));
+    object->setProperty ("template", juce::String (result.templateId));
+    juce::Array<juce::var> values;
+    for (const auto& value : result.values)
+    {
+        auto* entry = new juce::DynamicObject();
+        entry->setProperty ("check", juce::String (value.check));
+        entry->setProperty ("written", juce::String (value.written));
+        entry->setProperty ("read", juce::String (value.read));
+        entry->setProperty ("batched", value.batched);
+        values.add (entry);
+    }
+    object->setProperty ("values", values);
+    object->setProperty ("clamp", juce::String (result.clamp));
+    object->setProperty ("clampWritten", juce::String (result.clampWritten));
+    object->setProperty ("clampRead", juce::String (result.clampRead));
+    object->setProperty ("renderProof", juce::String (result.renderProof));
+    object->setProperty ("renderSource", juce::String (result.renderSource));
+    if (result.renderProof == "direct")
+    {
+        object->setProperty ("renderVariant", result.renderVariant);
+        object->setProperty ("renderDifferenceRms", result.renderDifferenceRms);
+        object->setProperty ("renderNoiseRms", result.renderNoiseRms);
+        object->setProperty ("context", stringArray (result.context));
+    }
+    auto* checks = new juce::DynamicObject();
+    checks->setProperty ("readback", result.readbackPass);
+    checks->setProperty ("clamp", result.clampPass);
+    checks->setProperty ("render", result.renderPass);
+    object->setProperty ("checks", checks);
+    object->setProperty ("pass", result.pass);
+    object->setProperty ("failures", stringArray (result.failures));
+    return object;
+}
+
+juce::String firstRenderFailure (const juce::var& field)
+{
+    if (const auto* failures = field["failures"].getArray())
+        for (const auto& failure : *failures)
+            if (failure.toString().startsWith ("render: "))
+                return failure.toString().fromFirstOccurrenceOf ("render: ", false, false);
+    return {};
+}
+
+bool writeProof (const std::filesystem::path& path,
+                 const std::vector<solstice::host::FieldProofResult>& results,
+                 const double elapsedSeconds)
+{
+    std::map<juce::String, juce::var> fields;
+    if (std::filesystem::exists (path))
+    {
+        const auto existing = juce::JSON::parse (juce::String::fromUTF8 (readFile (path).c_str()));
+        if (const auto* array = existing["fields"].getArray())
+            for (const auto& field : *array)
+                fields[field["field"].toString()] = field;
+    }
+    for (const auto& result : results)
+        fields[juce::String (result.field)] = resultJson (result);
+
+    int passed = 0;
+    int readbackFailed = 0;
+    int clampFailed = 0;
+    int renderFailed = 0;
+    int renderDirect = 0;
+    int renderInherited = 0;
+    std::map<juce::String, juce::var> templates;
+    juce::Array<juce::var> fieldArray;
+    for (const auto& [id, field] : fields)
+    {
+        passed += static_cast<bool> (field["pass"]) ? 1 : 0;
+        readbackFailed += static_cast<bool> (field["checks"]["readback"]) ? 0 : 1;
+        clampFailed += static_cast<bool> (field["checks"]["clamp"]) ? 0 : 1;
+        const auto rendered = static_cast<bool> (field["checks"]["render"]);
+        renderFailed += rendered ? 0 : 1;
+        renderDirect += rendered && field["renderProof"] == "direct" ? 1 : 0;
+        renderInherited += rendered && field["renderProof"] == "inherited" ? 1 : 0;
+        fieldArray.add (field);
+
+        const auto templateId = field["template"].toString();
+        if (field["renderProof"] == "direct" || templates.count (templateId) == 0)
+        {
+            auto* entry = new juce::DynamicObject();
+            entry->setProperty ("template", templateId);
+            entry->setProperty ("direct", field["renderProof"] == "direct" ? field["field"] : juce::var());
+            entry->setProperty ("render", field["renderProof"] == "direct" && rendered);
+            if (field["renderProof"] == "direct")
+            {
+                entry->setProperty ("differenceRms", field["renderDifferenceRms"]);
+                entry->setProperty ("noiseRms", field["renderNoiseRms"]);
+            }
+            if (! (field["renderProof"] == "direct" && rendered))
+                entry->setProperty ("reason", firstRenderFailure (field));
+            templates[templateId] = entry;
+        }
+    }
+
+    auto* summary = new juce::DynamicObject();
+    summary->setProperty ("fields", static_cast<int> (fields.size()));
+    summary->setProperty ("passed", passed);
+    summary->setProperty ("failed", static_cast<int> (fields.size()) - passed);
+    summary->setProperty ("readbackFailed", readbackFailed);
+    summary->setProperty ("clampFailed", clampFailed);
+    summary->setProperty ("renderFailed", renderFailed);
+    summary->setProperty ("renderDirect", renderDirect);
+    summary->setProperty ("renderInherited", renderInherited);
+
+    juce::Array<juce::var> templateArray;
+    for (const auto& entry : templates)
+        templateArray.add (entry.second);
+
+    auto* root = new juce::DynamicObject();
+    root->setProperty ("plugin", "ROLI Studio Player.vst3");
+    root->setProperty ("elapsedSeconds", std::round (elapsedSeconds));
+    root->setProperty ("peakWorkingSetMegabytes",
+                       static_cast<int> (processMemory().peakWorkingSet / (1024U * 1024U)));
+    root->setProperty ("summary", summary);
+    root->setProperty ("templates", templateArray);
+    root->setProperty ("fields", fieldArray);
+    std::ofstream output (path, std::ios::binary | std::ios::trunc);
+    output << juce::JSON::toString (juce::var (root)).toStdString() << '\n';
+    return output.good();
+}
+
+int runProof (const Options& options)
+{
+    const auto facts = solstice::host::readFieldProofFacts (options.fieldValuesPath);
+    if (! facts.ok())
+    {
+        std::cerr << facts.error << '\n';
+        return 1;
+    }
+    const auto contexts = solstice::host::readFieldProofContexts (options.fieldContextsPath);
+    if (! contexts.ok())
+    {
+        std::cerr << contexts.error << '\n';
+        return 1;
+    }
+    std::vector<solstice::host::FieldProofFact> selected;
+    for (const auto& fact : facts.facts)
+        if (globMatches (fact.id, options.fieldsGlob))
+            selected.push_back (fact);
+    if (selected.empty())
+    {
+        std::cerr << "No field matches " << options.fieldsGlob << ".\n";
+        return 2;
+    }
+    const auto baseline = solstice::preset::parse (readFile (options.baselinePath));
+    if (! baseline.valid())
+    {
+        std::cerr << "Could not parse the baseline preset.\n";
+        return 1;
+    }
+    const auto loaded = solstice::host::HostSession::load (options.pluginPath);
+    if (! loaded.ok())
+    {
+        std::cerr << loaded.error << '\n';
+        return 1;
+    }
+
+    const auto start = std::chrono::steady_clock::now();
+    const auto seconds = [&start] {
+        return std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count();
+    };
+    const auto log = [&seconds] (const std::string& line) {
+        const auto memory = processMemory();
+        std::cout << std::fixed << std::setprecision (1) << seconds() << " s\t"
+                  << memory.workingSet / (1024U * 1024U) << " MB\t" << line << std::endl;
+    };
+    const auto results = solstice::host::proveFieldFacts (
+        *loaded.session, *baseline.document, selected, contexts.contexts, log);
+    const auto elapsed = seconds();
+    if (! writeProof (options.outPath, results, elapsed))
+    {
+        std::cerr << "Could not write proof: " << options.outPath.string() << '\n';
+        return 1;
+    }
+    const auto passed = std::count_if (results.begin(), results.end(), [] (const auto& result) { return result.pass; });
+    std::cout << "proved\t" << results.size() << "\tpassed\t" << passed << "\telapsedSeconds\t"
+              << std::setprecision (0) << elapsed << "\tpeakWorkingSetMegabytes\t"
+              << processMemory().peakWorkingSet / (1024U * 1024U) << '\n';
+    return 0;
+}
+
 int run (const Options& options)
 {
+    if (options.proveFields)
+        return runProof (options);
     const auto loaded = solstice::host::HostSession::load (options.pluginPath);
     if (! loaded.ok())
     {

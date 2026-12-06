@@ -1,4 +1,5 @@
 add_library(solstice_host STATIC
+    FieldProof.cpp
     HostSession.cpp
     HostMidi.cpp
     LiveAudio.cpp

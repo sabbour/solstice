@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "HostSession.h"
+#include "FieldProof.h"
 #include "HostMidi.h"
 #include "LiveAudio.h"
 #include "PerformanceParameters.h"
@@ -185,6 +186,57 @@ std::string jsonString (const std::string& value)
     return output.str() + "\"";
 }
 } // namespace
+
+TEST_CASE("real host proves a scalar field sample")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load(pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+    const auto root = std::filesystem::path(SOLSTICE_SOURCE_DIR);
+    const auto facts = solstice::host::readFieldProofFacts(
+        root / "preset-schema/2.0.11.field-values.json");
+    REQUIRE_MESSAGE(facts.ok(), facts.error);
+    const auto contexts = solstice::host::readFieldProofContexts(
+        root / "preset-schema/2.0.11.field-contexts.json");
+    REQUIRE_MESSAGE(contexts.ok(), contexts.error);
+    constexpr std::array<const char*, 12> fieldIds {
+        "Source 1 Level",
+        "Source 1 Pan",
+        "Source 1 Coarse",
+        "Source 1 Fine",
+        "Source 1 Wavetable Position",
+        "Filter 1 Enabled",
+        "Filter 1 Cutoff",
+        "Filter 1 Type",
+        "Amp Envelope Attack",
+        "Amp Envelope Sustain",
+        "Amp Envelope Release",
+        "Preset Level",
+    };
+    std::vector<solstice::host::FieldProofFact> selected;
+    for (const auto id : fieldIds)
+    {
+        const auto found = std::find_if(
+            facts.facts.begin(),
+            facts.facts.end(),
+            [id](const auto& fact) { return fact.id == id; });
+        REQUIRE(found != facts.facts.end());
+        selected.push_back(*found);
+    }
+    const auto preset = solstice::preset::parse(readFile(
+        root / "test-data/equator2-2.0.11/init-mpe.equatorpreset"));
+    REQUIRE(preset.valid());
+    const auto results = solstice::host::proveFieldFacts(
+        *loaded.session, *preset.document, selected, contexts.contexts);
+    REQUIRE(results.size() == fieldIds.size());
+    for (const auto& result : results)
+    {
+        CAPTURE(result.field);
+        CHECK(result.readbackPass);
+        CHECK(result.clampPass);
+        CHECK(result.renderPass);
+    }
+}
 
 TEST_CASE("real host records scalar export readback evidence")
 {
