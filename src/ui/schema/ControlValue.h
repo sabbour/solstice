@@ -30,6 +30,15 @@ std::optional<double> displayToRaw(const ControlSpec& spec, double display);
 std::string formatRawToken(const ControlSpec& spec, double raw);
 
 /**
+ * Returns one raw step from raw. The spec owns the static step.
+ * Any thread can call it. The function returns no value without a positive step.
+ */
+std::optional<double> stepControlRawValue(
+    const ControlSpec& spec,
+    double raw,
+    int direction);
+
+/**
  * Formats a raw value with the confirmed display rules. The returned string
  * owns its bytes. Any thread can call it. Allocation can throw an exception.
  */

@@ -70,6 +70,13 @@ std::string number(double value, int precision)
     return output.str();
 }
 
+std::string timeText(double seconds)
+{
+    return seconds > 0.0 && seconds < 0.05
+        ? number(std::round(seconds * 1000.0), 0) + " ms"
+        : number(seconds, 2) + " s";
+}
+
 bool matches(double left, double right)
 {
     return std::abs(left - right)
@@ -232,6 +239,21 @@ std::string formatRawToken(const ControlSpec& spec, double raw)
     return token;
 }
 
+std::optional<double> stepControlRawValue(
+    const ControlSpec& spec,
+    const double raw,
+    const int direction)
+{
+    if (!spec.choices.empty() || spec.step <= 0.0 || direction == 0)
+        return std::nullopt;
+    const double next = std::clamp(
+        raw + std::copysign(spec.step, static_cast<double>(direction)),
+        spec.minimum,
+        spec.maximum);
+    return matches(next, raw) ? std::optional<double>(raw)
+                             : std::optional<double>(next);
+}
+
 std::string formatDisplayValue(const ControlSpec& spec, double raw)
 {
     if (const auto* choice = findChoice(spec, raw))
@@ -252,11 +274,11 @@ std::string formatDisplayValue(const ControlSpec& spec, double raw)
             : number(display / 1000.0, 1) + " kHz";
     }
     if (formula == DisplayFormula::Square && spec.unit == "s")
-    {
-        return display > 0.0 && display < 0.05
-            ? number(std::round(display * 1000.0), 0) + " ms"
-            : number(display, 2) + " s";
-    }
+        return timeText(display);
+    if ((formula == DisplayFormula::Linear
+         || formula == DisplayFormula::Cubic)
+        && spec.unit == "s")
+        return timeText(display);
     if (formula == DisplayFormula::Linear && spec.unit == "Hz")
     {
         int precision = 2;
@@ -266,10 +288,29 @@ std::string formatDisplayValue(const ControlSpec& spec, double raw)
     }
     if (formula == DisplayFormula::Linear && spec.unit == "%")
         return std::to_string(static_cast<long long>(std::round(display))) + "%";
+    if (formula == DisplayFormula::Linear && spec.unit == "steps")
+        return std::to_string(
+            static_cast<long long>(std::round(display))) + " steps";
+    if (formula == DisplayFormula::Linear
+        && spec.schemaId.size() >= 16
+        && spec.schemaId.substr(
+               spec.schemaId.size() - 16) == "Wavetable Unison")
+        return std::to_string(
+            static_cast<long long>(std::round(display)));
     if (formula == DisplayFormula::ClampedLinear)
         return std::to_string(static_cast<long long>(std::round(display)));
     if (formula == DisplayFormula::Cubic)
         return number(display, 1);
+    if (formula == DisplayFormula::Raw && spec.unit == "Voices")
+        return std::to_string(static_cast<long long>(std::round(display)))
+            + " Voices";
+    if (formula == DisplayFormula::Raw && spec.unit == "Oct")
+        return (display > 0.0 ? "+" : "")
+            + std::to_string(static_cast<long long>(std::round(display)))
+            + " Oct";
+    if (formula == DisplayFormula::Raw
+        && (spec.schemaId == "Transpose" || spec.schemaId == "Fine Tune"))
+        return std::to_string(static_cast<long long>(std::round(display)));
     return formatRawToken(spec, display);
 }
 
