@@ -82,12 +82,12 @@ Write code comments, commit messages, docs, issue text, pull request text, and U
 - Use active voice and simple tenses.
 - Use only the modal verbs `can`, `will`, and `must`.
 - Do not use semicolons or contractions.
-- Avoid first-person plural. Make Solstice, the user, or the thing itself the subject.
+- Do not use "we", "our", or "us". Make Solstice, the user, or the thing itself the subject.
 - Put a condition before its instruction: "If the build fails, read the log."
 - Use one word for one thing in the full text.
 - Do not change code, identifiers, paths, or quoted errors.
 
-Remove fine print and unnecessary exclusions. Say what the thing is and what to do.
+Remove all fine print. Do not write hedges, exclusions that nobody asked about, "only if" gates, or notes about what you checked. Say what the thing is and what to do.
 
 Write designs and specs for a person who reads them from start to end. Start with what the work gives the user. Then explain each problem, the facts behind it, and why the design solves it that way. Connect the sentences into paragraphs that follow one line of thought. The rules above make each sentence clear. They do not replace the explanation. A list of correct sentences without that explanation is not a design.
 

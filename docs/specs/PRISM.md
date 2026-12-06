@@ -12,7 +12,7 @@ PRISM plays the detected notes through the [hosted plugin](VST3_HOST.md) and com
 
 ### Open the panel and choose audio
 
-The **PRISM** entry in the top bar opens and closes the panel. The entry shows a badge with the number of running PRISM jobs. The panel takes about 390 logical pixels on the right, so the current editor page narrows. Below the narrow breakpoint, the panel becomes a bottom sheet. The editor stays on the current page and uses its existing controls.
+The **PRISM** entry in the top bar opens and closes the panel. The entry shows a badge with the number of running PRISM jobs. The panel is 390 logical pixels wide on the right, so the current editor page narrows. Below the narrow breakpoint, the panel becomes a bottom sheet. The editor stays on the current page and uses its existing controls.
 
 The top of the panel accepts an audio file drop or a YouTube search. Only the search text goes to YouTube when you search. Search results show the title, channel, and duration. If YouTube requires sign-in, **Sign in to YouTube** opens the cookie file import. The source library shows a short list of recent sources.
 
@@ -36,7 +36,7 @@ The search first tries several starting combinations. Then it improves the best 
 
 The bottom of the panel shows the overall match score from 0 to 100. A higher score means a closer match to the full reference audio. Once the match reaches 90, PRISM favors fewer and smaller changes as long as the score stays in that range.
 
-While PRISM plays candidates during the search, Solstice pauses live preview so it does not play over the candidate. The panel explains the pause. Live preview resumes when candidate playback stops.
+While you play a candidate in A/B or audition, Solstice pauses live preview so it does not play over the candidate. The panel explains the pause. Live preview resumes when candidate playback stops.
 
 In A/B, **Reference** and **Solstice** switch sounds at the same playback position and level. **Loop** repeats the active clip. **Root** plays the candidate at the first detected note in that clip. **+3rd**, **+5th**, and **+Oct** play 4, 7, and 12 semitones above it.
 

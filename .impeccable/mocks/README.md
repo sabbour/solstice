@@ -355,7 +355,7 @@ You scrub the source waveform and drag across it to mark clips of the same sound
 - **Regions:** preset selector with *, PRISM markers on changed controls, focus ring on the selected change, tooltip with reason, stage row and progress, Match score with start score, A/B Reference and Solstice, Loop, audition Root, +3rd, +5th, +Oct, CHANGES list (label, old to new, reason, clear or estimate), Stop, Save As (disabled), Discard
 - **States:** matching, live preview paused, change selected, searching remaining blocks
 
-During matching, the real controls move to each new best candidate, and the preset name shows `*`. Each control that PRISM changes has a small cyan PRISM marker. When you select a line in **CHANGES**, Solstice moves to that control and shows the focus ring. The tooltip of the control gives the reason, for example "Cut 1.0 kHz → 3.2 kHz. Highs fall away above 2-3 kHz in the reference." Each line in **CHANGES** shows the Equator2 label, the old and new values, a short reason, and the word **clear** or **estimate**. The match score rises from the score of the start preset. Live preview pauses while PRISM plays candidates. **Stop** keeps the best result.
+During matching, the real controls move to each new best candidate, and the preset name shows `*`. Each control that PRISM changes has a small cyan PRISM marker. When you select a line in **CHANGES**, Solstice moves to that control and shows the focus ring. The tooltip of the control gives the reason, for example "Cut 1.0 kHz → 3.2 kHz: highs fall away above 2–3 kHz in the reference." Each line in **CHANGES** shows the Equator2 label, the old and new values, a short reason, and the word **clear** or **estimate**. The match score rises from the score of the start preset. Live preview pauses while you play a candidate in A/B or audition. **Stop** keeps the best result.
 
 <a id="prism-done"></a>
 ## PRISM panel: match done
@@ -386,9 +386,9 @@ The states sheet shows six states:
 - The narrow bottom sheet, with the score, A/B, the changes, **Save As**, and **Discard**.
 - A pinned control. When you change a control during matching, PRISM keeps your value: "You set this. PRISM keeps it."
 - A failed download, with **Retry**, **Sign in to YouTube**, and **Open file**.
-- Cancelled separation. The clips stay marked, and **Start again** runs the separation again.
+- Cancelled separation. The clips stay marked, and **Retry** runs the separation again.
 - A part with no editable field, and a part with insufficient evidence, for example when the clips end before the reverb tail.
-- A recent source used again for another instrument. The earlier clips show as dim outlines. The new clips use the cached stems, so PRISM does not download or separate the audio again.
+- A recent source used again for another instrument. The earlier clips show as dim outlines. PRISM uses its local copy of the audio, so it does not download the audio again. Clips with cached stems skip separation and show **Cached stems**. New clips still need separation.
 
 <a id="prism-no-notes"></a>
 ## PRISM panel: no detected notes
