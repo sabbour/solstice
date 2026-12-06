@@ -222,9 +222,10 @@ TEST_CASE("control conversion formats all editable formula families")
 
     const auto* unison = findControl("Source 1 Wavetable Unison");
     REQUIRE(unison != nullptr);
+    CHECK(unison->kind == ControlKind::Stepper);
     CHECK(formatDisplayValue(*unison, 0.0) == "1");
-    CHECK(formatDisplayValue(*unison, 0.5) == "6");
-    CHECK(formatDisplayValue(*unison, 1.0) == "10");
+    CHECK(formatDisplayValue(*unison, 0.5) == "3");
+    CHECK(formatDisplayValue(*unison, 2.25) == "10");
 
     const auto* octave = findControl("Octave Shift");
     REQUIRE(octave != nullptr);

@@ -1,16 +1,16 @@
 {
   "plugin": "ROLI Studio Player.vst3",
-  "elapsedSeconds": 188.0,
-  "peakWorkingSetMegabytes": 1653,
+  "elapsedSeconds": 92.0,
+  "peakWorkingSetMegabytes": 1644,
   "summary": {
     "fields": 452,
-    "passed": 420,
-    "failed": 32,
-    "readbackFailed": 2,
-    "clampFailed": 2,
-    "renderFailed": 32,
-    "renderDirect": 120,
-    "renderInherited": 300
+    "passed": 422,
+    "failed": 30,
+    "readbackFailed": 0,
+    "clampFailed": 0,
+    "renderFailed": 30,
+    "renderDirect": 121,
+    "renderInherited": 301
   },
   "templates": [
     {
@@ -972,9 +972,10 @@
     },
     {
       "template": "Source N Wavetable Unison",
-      "direct": null,
-      "render": false,
-      "reason": "the direct field Source 1 Wavetable Unison failed its value checks."
+      "direct": "Source 1 Wavetable Unison",
+      "render": true,
+      "differenceRms": 0.142843870734899,
+      "noiseRms": 9.048518824815036e-9
     },
     {
       "template": "Source N to Dry Mixer Gain",
@@ -12568,6 +12569,8 @@
     {
       "field": "Source 1 Wavetable Unison",
       "template": "Source N Wavetable Unison",
+      "step": 0.25,
+      "readbackScale": 0.444444444444444,
       "values": [
         {
           "check": "minimum",
@@ -12577,34 +12580,33 @@
         },
         {
           "check": "maximum",
-          "written": "1.0",
-          "read": "0.4444444477558136",
-          "batched": false
+          "written": "2.25",
+          "read": "1.0",
+          "batched": true
         },
         {
           "check": "interior",
-          "written": "0.5",
-          "read": "0.2222222238779068",
-          "batched": false
+          "written": "1.25",
+          "read": "0.5555555820465088",
+          "batched": true
         }
       ],
-      "clamp": "unexpected",
-      "clampWritten": "1.1000000000000001",
-      "clampRead": "0.4888888895511627",
-      "renderProof": "",
-      "renderSource": "",
+      "clamp": "clamped",
+      "clampWritten": "2.5",
+      "clampRead": "1.0",
+      "renderProof": "direct",
+      "renderSource": "Source 1 Wavetable Unison",
+      "renderVariant": 0,
+      "renderDifferenceRms": 0.142843870734899,
+      "renderNoiseRms": 9.048518824815036e-9,
+      "context": [],
       "checks": {
-        "readback": false,
-        "clamp": false,
-        "render": false
+        "readback": true,
+        "clamp": true,
+        "render": true
       },
-      "pass": false,
-      "failures": [
-        "readback maximum: wrote 1.0, read 0.4444444477558136.",
-        "readback interior: wrote 0.5, read 0.2222222238779068.",
-        "clamp: wrote 1.1000000000000001, read 0.4888888895511627.",
-        "render: the direct field Source 1 Wavetable Unison failed its value checks."
-      ]
+      "pass": true,
+      "failures": []
     },
     {
       "field": "Source 1 to Dry Mixer Gain",
@@ -14199,6 +14201,8 @@
     {
       "field": "Source 2 Wavetable Unison",
       "template": "Source N Wavetable Unison",
+      "step": 0.25,
+      "readbackScale": 0.444444444444444,
       "values": [
         {
           "check": "minimum",
@@ -14208,34 +14212,29 @@
         },
         {
           "check": "maximum",
-          "written": "1.0",
-          "read": "0.4444444477558136",
-          "batched": false
+          "written": "2.25",
+          "read": "1.0",
+          "batched": true
         },
         {
           "check": "interior",
-          "written": "0.5",
-          "read": "0.2222222238779068",
-          "batched": false
+          "written": "1.25",
+          "read": "0.5555555820465088",
+          "batched": true
         }
       ],
-      "clamp": "unexpected",
-      "clampWritten": "1.1000000000000001",
-      "clampRead": "0.4888888895511627",
-      "renderProof": "",
-      "renderSource": "",
+      "clamp": "clamped",
+      "clampWritten": "2.5",
+      "clampRead": "1.0",
+      "renderProof": "inherited",
+      "renderSource": "Source 1 Wavetable Unison",
       "checks": {
-        "readback": false,
-        "clamp": false,
-        "render": false
+        "readback": true,
+        "clamp": true,
+        "render": true
       },
-      "pass": false,
-      "failures": [
-        "readback maximum: wrote 1.0, read 0.4444444477558136.",
-        "readback interior: wrote 0.5, read 0.2222222238779068.",
-        "clamp: wrote 1.1000000000000001, read 0.4888888895511627.",
-        "render: the direct field Source 1 Wavetable Unison failed its value checks."
-      ]
+      "pass": true,
+      "failures": []
     },
     {
       "field": "Source 2 to Dry Mixer Gain",
