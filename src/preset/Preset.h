@@ -164,6 +164,22 @@ struct ApplyResult
     bool valid() const;
 };
 
+/// The preset type that Studio Player reads from the last root tag.
+/// The value owns no state and cannot fail.
+enum class PresetType
+{
+    Mpe,
+    Standard
+};
+
+/// Returns the type in the last root tag when it is 5D or 2D.
+/// The caller owns the returned value. This read is thread-safe. No file I/O occurs.
+std::optional<PresetType> rootPresetType(const PresetDocument& document);
+/// Plans one root-tag type edit. Existing 5D or 2D bytes are the only replaced
+/// span. A missing type appends one tag. The planner owns the plan and returns
+/// format errors in diagnostics.
+PlanResult planRootPresetType(const PresetDocument& document, PresetType type);
+
 /// Plans one PARAM value replacement with field ID PARAM.<id>.value.
 /// The planner validates the observed decimal token and returns format errors as diagnostics.
 PlanResult planParamValue(const PresetDocument& document, const std::string& id, std::string replacement);

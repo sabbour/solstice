@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <iomanip>
 #include <random>
 #include <set>
@@ -647,6 +648,47 @@ PlanResult planRootUuid(const PresetDocument& document, std::string replacement)
 PlanResult planRootTags(const PresetDocument& document, std::string replacement)
 {
     return planMetadata(document, document.tags(), std::move(replacement), "EQUATOR_PRESET.tags");
+}
+
+std::optional<PresetType> rootPresetType(const PresetDocument& document)
+{
+    const auto& tags = document.tags().value;
+    const auto comma = tags.rfind(',');
+    std::string_view last(tags.data() + (comma == std::string::npos ? 0 : comma + 1),
+                          tags.size() - (comma == std::string::npos ? 0 : comma + 1));
+    while (!last.empty() && std::isspace(static_cast<unsigned char>(last.front())))
+        last.remove_prefix(1);
+    while (!last.empty() && std::isspace(static_cast<unsigned char>(last.back())))
+        last.remove_suffix(1);
+    if (last == "5D")
+        return PresetType::Mpe;
+    if (last == "2D")
+        return PresetType::Standard;
+    return std::nullopt;
+}
+
+PlanResult planRootPresetType(const PresetDocument& document, PresetType type)
+{
+    const auto& tags = document.tags();
+    const auto comma = tags.value.rfind(',');
+    const std::size_t start = comma == std::string::npos ? 0 : comma + 1;
+    std::size_t first = start;
+    std::size_t end = tags.value.size();
+    while (first < end && std::isspace(static_cast<unsigned char>(tags.value[first])))
+        ++first;
+    while (end > first && std::isspace(static_cast<unsigned char>(tags.value[end - 1])))
+        --end;
+    const std::string_view last(tags.value.data() + first, end - first);
+    const std::string replacement = type == PresetType::Mpe ? "5D" : "2D";
+    if (last == "5D" || last == "2D")
+    {
+        AttributeValue typeTag { std::string(last),
+            {tags.valueSpan.start + first, tags.valueSpan.start + end} };
+        return planAttribute(document, typeTag, replacement, "EQUATOR_PRESET.tags.type");
+    }
+    AttributeValue append { {}, {tags.valueSpan.end, tags.valueSpan.end} };
+    const std::string addition = (tags.value.empty() ? "" : ",") + replacement;
+    return planAttribute(document, append, addition, "EQUATOR_PRESET.tags.type");
 }
 
 PlanResult planRootDescription(const PresetDocument& document, std::string replacement)

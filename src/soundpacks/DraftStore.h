@@ -164,6 +164,9 @@ public:
     /// Copies one cover source into private draft storage.
     WorkspaceResult<PackDraft> copyCover(const WorkspaceId& workspaceId,
                                         const std::filesystem::path& source);
+    /// Prepares and atomically publishes one supported Soundpack import.
+    /// Invalid source data leaves the workspace and source unchanged.
+    WorkspaceResult<PackDraft> importPack(const std::filesystem::path& source);
     /// Publishes one edited draft when its draft revision matches disk.
     WorkspaceResult<PackDraft> update(PackDraft draft);
     /// Marks the current revision saved when the expected revision is current.
