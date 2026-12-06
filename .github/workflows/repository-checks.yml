@@ -48,6 +48,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
+      - name: Test prose range selection
+        run: python tools/repo/test_check_changed_prose.py
       - name: Scan changed prose
         shell: bash
         env:
