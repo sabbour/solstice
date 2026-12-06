@@ -1,5 +1,6 @@
 add_library(solstice_app STATIC
     CoverImage.cpp
+    DefaultCovers.cpp
     EditorViewState.cpp
     HostService.cpp
     OnboardingState.cpp
@@ -16,6 +17,27 @@ target_link_libraries(solstice_app
         solstice_soundpacks
         solstice_ui
         solstice_win)
+
+# The default Soundpack covers stay private to app. DefaultCovers.h is their only interface.
+set(solstice_cover_dir ${PROJECT_SOURCE_DIR}/assets/soundpack-covers)
+juce_add_binary_data(solstice_app_covers
+    NAMESPACE SolsticeCovers
+    HEADER_NAME SolsticeCovers.h
+    SOURCES
+        ${solstice_cover_dir}/bauhaus-balance.jpg
+        ${solstice_cover_dir}/brutalist-balconies.jpg
+        ${solstice_cover_dir}/cyanotype-ferns.jpg
+        ${solstice_cover_dir}/glitch-sphere.jpg
+        ${solstice_cover_dir}/memphis-confetti.jpg
+        ${solstice_cover_dir}/midcentury-boomerang.jpg
+        ${solstice_cover_dir}/psychedelic-sun.jpg
+        ${solstice_cover_dir}/riso-bloom.jpg
+        ${solstice_cover_dir}/swiss-grid.jpg
+        ${solstice_cover_dir}/vaporwave-sunset.jpg
+        ${solstice_cover_dir}/watercolor-nebula.jpg
+        ${solstice_cover_dir}/woodblock-moon-sea.jpg
+)
+target_link_libraries(solstice_app PRIVATE solstice_app_covers)
 
 juce_add_gui_app(Solstice PRODUCT_NAME "Solstice")
 target_sources(Solstice PRIVATE Main.cpp)

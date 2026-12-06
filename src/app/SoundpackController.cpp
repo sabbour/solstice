@@ -1,6 +1,7 @@
 #include "SoundpackController.h"
 
 #include "CoverImage.h"
+#include "DefaultCovers.h"
 
 #include "Preset.h"
 
@@ -213,7 +214,8 @@ SoundpackController::SoundpackController(SoundpackOptions options, SoundpackCall
       callbacks_(std::move(callbacks)),
       alive_(std::make_shared<bool>(true)),
       worker_(std::make_shared<WorkerState>()),
-      previews_(std::make_shared<PreviewStore>())
+      previews_(std::make_shared<PreviewStore>()),
+      coverRandom_(options_.coverSeed ? *options_.coverSeed : std::random_device {}())
 {
     worker_->openStore = options_.openStore;
 }
@@ -627,14 +629,19 @@ void SoundpackController::handleLibrary(const ui::LibraryEvent& event)
                 checked_.erase(id);
             return;
         case ui::LibraryAction::New:
+        {
+            const auto& covers = defaultCovers();
+            const auto& cover = covers[std::uniform_int_distribution<std::size_t>(0, covers.size() - 1)(coverRandom_)];
             workspaceJob(
-                [name = utf8(uniqueName("Untitled Pack"))](WorkerState& state)
+                [name = utf8(uniqueName("Untitled Pack")), cover](WorkerState& state)
                 {
                     auto* store = state.open();
-                    return store == nullptr ? state.unavailable() : state.remember(store->create(name));
+                    return store == nullptr ? state.unavailable()
+                                            : state.remember(store->createWithCover(name, cover.fileName, cover.bytes()));
                 },
                 [this](sp::WorkspaceResult<sp::PackDraft> result) { applyDraftResult(result, true); });
             return;
+        }
         case ui::LibraryAction::Duplicate:
         {
             const auto* source = findDraft(id);

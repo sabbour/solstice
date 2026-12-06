@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <set>
 #include <string>
 #include <thread>
@@ -113,7 +114,8 @@ struct SoundpackCallbacks
  * Construction values for the controller. The controller copies them.
  * openStore opens the draft workspace on the workspace worker. An empty
  * function opens the default workspace below Local App Data. installFault and
- * jobHook are test hooks. The install worker calls them.
+ * jobHook are test hooks. The install worker calls them. coverSeed fixes the
+ * random default cover choice for tests. An empty value uses a random seed.
  */
 struct SoundpackOptions
 {
@@ -121,6 +123,7 @@ struct SoundpackOptions
     MessageDispatch dispatch;
     soundpacks::InstallFaultHook installFault;
     InstallJobHook jobHook;
+    std::optional<std::uint32_t> coverSeed;
 };
 
 /**
@@ -275,6 +278,7 @@ private:
     std::shared_ptr<bool> alive_;
     std::shared_ptr<WorkerState> worker_;
     std::shared_ptr<PreviewStore> previews_;
+    std::mt19937 coverRandom_; // message thread only
 
     bool started_ { false };
     soundpacks::SoundpackInstallPaths paths_;
