@@ -126,9 +126,21 @@ HostService::HostService(
     juce::ApplicationProperties& settings,
     HashStep hashStep,
     LoadStep loadStep)
+    : HostService(settings,
+                  {std::move(hashStep), std::move(loadStep), {}, {}, {}, {}})
+{
+}
+
+HostService::HostService(
+    juce::ApplicationProperties& settings,
+    TestHooks hooks)
     : settings_(settings),
-      hashStep_(std::move(hashStep)),
-      loadStep_(std::move(loadStep)),
+      hashStep_(std::move(hooks.hash)),
+      loadStep_(std::move(hooks.load)),
+      parameterListStep_(std::move(hooks.parameterList)),
+      stateStep_(std::move(hooks.state)),
+      setStateStep_(std::move(hooks.setState)),
+      openAudioStep_(std::move(hooks.openAudio)),
       reload_(std::make_unique<host::PresetReload>()),
       liveAudio_(std::make_unique<host::LiveAudio>())
 {
@@ -196,6 +208,24 @@ void HostService::setStatusCallback(
     statusCallback_ = std::move(callback);
 }
 
+const std::optional<host::PerformanceParameters>&
+HostService::performanceParameters() const noexcept
+{
+    return performanceParameters_;
+}
+
+void HostService::timerStepForTesting(const std::uint64_t revision)
+{
+    stepTimer(revision);
+}
+
+void HostService::reloadActionForTesting(
+    const std::uint64_t revision,
+    const host::PresetReloadAction& action)
+{
+    runReloadAction(revision, loadingBundle_, saveSelection_, action);
+}
+
 void HostService::beginLoad(
     const std::filesystem::path& selectedBundle,
     const bool saveSelection)
@@ -204,6 +234,7 @@ void HostService::beginLoad(
     timerRevision_ = revision;
     loadingBundle_ = selectedBundle;
     saveSelection_ = saveSelection;
+    performanceParameters_.reset();
     showStatus(ui::HostState::Loading, "VST3 Loading");
     stopAndClose();
 
@@ -255,7 +286,11 @@ void HostService::publishHashResult(
     try
     {
         if (loadStep_)
+        {
             loadStep_(revision, bundle, saveSelection);
+            testSessionLoaded_ = true;
+            finishPluginLoad(revision, bundle, saveSelection);
+        }
         else
             loadPlugin(revision, bundle, saveSelection);
     }
@@ -284,8 +319,33 @@ void HostService::loadPlugin(
         return;
     }
     session_ = std::move(loaded.session);
+    finishPluginLoad(revision, bundle, saveSelection);
+}
 
-    const auto currentState = session_->getState();
+void HostService::finishPluginLoad(
+    const std::uint64_t revision,
+    const std::filesystem::path& bundle,
+    const bool saveSelection)
+{
+    if (! revisions_.accepts(revision) || ! hasSession())
+        return;
+
+    const auto parameters = listParameters();
+    if (! parameters.ok())
+    {
+        showError(parameters.error);
+        return;
+    }
+
+    const auto performance = host::findPerformanceParameters(parameters);
+    if (! performance.ok())
+    {
+        showError(performance.error);
+        return;
+    }
+    performanceParameters_ = performance;
+
+    const auto currentState = readState();
     if (! currentState.ok())
     {
         showError(currentState.error);
@@ -318,14 +378,14 @@ void HostService::runReloadAction(
 {
     if (! revisions_.accepts(revision)
         || action.revision != revision
-        || session_ == nullptr)
+        || ! hasSession())
         return;
 
     switch (action.kind)
     {
     case host::PresetReloadAction::Kind::SetState:
     {
-        const auto result = session_->setState(action.state);
+        const auto result = writeState(action.state);
         if (! result.ok())
         {
             showError(result.error);
@@ -342,7 +402,7 @@ void HostService::runReloadAction(
     case host::PresetReloadAction::Kind::Done:
     {
         stopTimer();
-        const auto opened = liveAudio_->open(*session_);
+        const auto opened = openAudio();
         if (! opened.ok())
         {
             showError(opened.error);
@@ -368,13 +428,17 @@ void HostService::runReloadAction(
 
 void HostService::timerCallback()
 {
-    const auto revision = timerRevision_;
-    if (! revisions_.accepts(revision) || session_ == nullptr)
+    stepTimer(timerRevision_);
+}
+
+void HostService::stepTimer(const std::uint64_t revision)
+{
+    if (! revisions_.accepts(revision) || ! hasSession())
         return;
 
     try
     {
-        const auto readback = session_->getState();
+        const auto readback = readState();
         if (! readback.ok())
         {
             showError(readback.error);
@@ -400,6 +464,51 @@ void HostService::stopAndClose()
     stopTimer();
     liveAudio_->close();
     session_.reset();
+    testSessionLoaded_ = false;
+}
+
+host::ParameterResult HostService::listParameters()
+{
+    if (loadStep_ && parameterListStep_)
+        return parameterListStep_();
+    if (session_ != nullptr)
+        return session_->listParameters();
+    return {{"Host session is not loaded."}, {}};
+}
+
+host::PluginStateBlob HostService::readState()
+{
+    if (loadStep_ && stateStep_)
+        return stateStep_();
+    if (session_ != nullptr)
+        return session_->getState();
+    return {{}, "Host session is not loaded."};
+}
+
+host::HostResult HostService::writeState(
+    const host::PluginStateBlob& state)
+{
+    if (loadStep_)
+        return setStateStep_ ? setStateStep_(state)
+                             : host::HostResult {"Host session is not loaded."};
+    if (session_ != nullptr)
+        return session_->setState(state);
+    return {"Host session is not loaded."};
+}
+
+host::HostResult HostService::openAudio()
+{
+    if (loadStep_)
+        return openAudioStep_ ? openAudioStep_()
+                              : host::HostResult {"Host session is not loaded."};
+    if (session_ != nullptr)
+        return liveAudio_->open(*session_);
+    return {"Host session is not loaded."};
+}
+
+bool HostService::hasSession() const noexcept
+{
+    return session_ != nullptr || testSessionLoaded_;
 }
 
 void HostService::showError(std::string detail)

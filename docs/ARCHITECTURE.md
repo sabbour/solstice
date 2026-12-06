@@ -123,8 +123,9 @@ The non-production `solstice-component-gallery` target renders normal, hover, fo
 
 ## Runtime threading
 
-- Main/message thread: UI, host state, file-dialog results, and the preset reload timer. `HostService` checks each reload revision.
-- Background jobs: hashing, preset parsing, package validation, staging, and VST3 scan. `HostService` hashes the VST3 binary in its one-job pool.
+- Main/message thread: UI, host state, plugin scan and load, file-dialog results, and the preset reload timer. JUCE creates VST3 instances on this thread.
+- `HostService` checks each reload revision on the message thread.
+- Background jobs: hashing, preset parsing, package validation, and staging. `HostService` hashes the VST3 binary in its one-job pool.
 - Audio thread: the JUCE player calls plugin processing and MIDI only. Solstice does not allocate, parse, hash, or touch UI from this callback.
 - Use revision-tagged asynchronous results. Ignore stale results after navigation or document replacement.
 
