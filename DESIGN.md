@@ -48,7 +48,17 @@ Use one family across every mock and screen: **Red Hat Display**. Solstice embed
 | Button | 11.5 px | 500 | token-specific | Action button labels |
 | Compact button | 10 px | 500 | token-specific | Button labels inside rows and banners |
 
-Use uppercase only for the wordmark, section titles, compact navigation labels, and fixed technical badges. Track the wordmark at 0.5 em and section titles at 0.22 em. Do not track other text. Do not add a second display face.
+Use uppercase only for the wordmark, section titles, compact navigation labels, and fixed technical badges. Track the top bar wordmark at 0.5 em and section titles at 0.22 em. Do not track other text. Do not add a second display face.
+
+## Brand
+
+The Solstice mark is a half sun on the horizon. A short open path above the sun carries a dot at its highest point. The dot is the solstice, the day when the sun reaches its highest point. The path stops well above the horizon, so the mark does not close into a dome. The sun and the dot use Glide `#ff9a1f`. The path and the horizon use primary ink `#f2f2ef` on a dark surface and window `#131315` on a light surface. The mark must not look like ROLI or Equator branding.
+
+`assets/solstice-app-icon.svg` is the source of the app icon. It puts the mark on a window `#131315` tile with 224 px corners on a 1024 px grid. The build renders this SVG into `solstice.ico` at 16, 24, 32, 48, 64, and 256 px with `tools/app-icon` and links the icon into `Solstice.exe`. Windows shows it in Explorer, the title bar, and the taskbar. Edit the SVG, not the generated icon. At 16 px, the dot, the sun, and the horizon stay separate shapes, and the path becomes a faint halo.
+
+`assets/solstice-wordmark.svg` is the lockup for the README and the release pages. It puts the mark to the left of `SOLSTICE` in Red Hat Display Bold with 0.2 em tracking, and the horizon sits on the text baseline. The letters are outlines, so the file needs no installed font.
+
+The top bar draws `SOLSTICE` as live text with the wordmark type role. It keeps 0.5 em tracking because small capitals need more space between letters than the large lockup.
 
 ## Semantic colors
 
