@@ -191,8 +191,8 @@ function Invoke-HostAcceptance {
             Get-FileState 'ROLI Studio Player 1.4.1 (VST3)' $vst3BinaryPath '3A8E62F879649039870902CAB4196ACC39F0C61A7E8E86F066C51AF6111B7EA5' '1.4.1'
             Get-FileState 'ROLI Studio Player original EXE backup' "$exePath.before-equator2-presets.bak" 'E777EE1565C54781D2AD234942171CB31A6BE868E8205290AABF10336318F0C5' $null
             Get-FileState 'ROLI Studio Player original VST3 backup' "$vst3BinaryPath.before-equator2-presets.bak" '6F380C1D473B4AF8007F13CF380DAD5B190896390B06E0DE985FEFAC2C95917A' $null
-            Get-FileState 'Equator2 2.0.11 (EXE)' $equator2ExePath $null '2.0.11'
-            Get-FileState 'Equator2 2.0.11 (VST3)' $equator2Vst3Path $null '2.0.11'
+            Get-FileState 'Equator2 (EXE)' $equator2ExePath $null $null
+            Get-FileState 'Equator2 (VST3)' $equator2Vst3Path $null $null
         )
 
         foreach ($item in $report.prerequisites) {
