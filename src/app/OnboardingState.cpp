@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 
 namespace solstice::app
 {
@@ -93,5 +94,38 @@ bool canEnterEditor(const ui::OnboardingViewModel& viewModel)
 {
     // The Continue gate of the onboarding page is the one rule for the editor, so startup and Continue agree.
     return ui::deriveControls(viewModel).continueEnabled;
+}
+
+std::vector<ui::PatchBadge> makePatchBadges(const ui::OnboardingViewModel& viewModel)
+{
+    const auto badge = [](const char* label, const ui::OnboardingTargetViewModel& target)
+    {
+        const auto [state, tone] = [&target]() -> std::pair<const char*, ui::StatusTone>
+        {
+            switch (target.state)
+            {
+                case ui::TargetState::Patched: return { "patched", ui::StatusTone::Success };
+                case ui::TargetState::Original: return { "not patched", ui::StatusTone::Warning };
+                case ui::TargetState::Busy: return { "busy", ui::StatusTone::Warning };
+                case ui::TargetState::Missing: return { "missing", ui::StatusTone::Error };
+                case ui::TargetState::Unsupported: return { "unsupported", ui::StatusTone::Error };
+            }
+            return { "unsupported", ui::StatusTone::Error };
+        }();
+        return ui::PatchBadge { juce::String(label) + " " + juce::String(target.version) + " " + state, tone };
+    };
+    return { badge("Studio Player EXE", viewModel.exeTarget), badge("VST3", viewModel.vst3Target) };
+}
+
+std::string soundpackRootError(const ui::OnboardingViewModel& viewModel)
+{
+    // The page shows the Soundpacks root first.
+    switch (viewModel.folders[0].state)
+    {
+        case ui::FolderState::Ready: return {};
+        case ui::FolderState::Missing: return "The Soundpacks folder does not exist. Start Solstice again to create it.";
+        case ui::FolderState::Invalid: return "Solstice cannot use the Soundpacks folder.";
+    }
+    return "Solstice cannot use the Soundpacks folder.";
 }
 } // namespace solstice::app

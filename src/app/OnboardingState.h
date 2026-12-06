@@ -2,6 +2,10 @@
 
 #include "Setup.h"
 #include "panels/OnboardingControls.h"
+#include "panels/SoundpackModel.h"
+
+#include <string>
+#include <vector>
 
 namespace solstice::app
 {
@@ -18,4 +22,18 @@ ui::OnboardingViewModel makeOnboardingViewModel(const setup::SetupReport& report
  * Any thread can call this pure function. It cannot fail.
  */
 bool canEnterEditor(const ui::OnboardingViewModel& viewModel);
+
+/**
+ * Returns the read-only INSTALL patch badges for the EXE and the VST3, for
+ * example "Studio Player EXE 1.4.1 patched". Any thread can call this pure
+ * function. Allocation exceptions propagate.
+ */
+std::vector<ui::PatchBadge> makePatchBadges(const ui::OnboardingViewModel& viewModel);
+
+/**
+ * Returns the INSTALL Target error for the Soundpacks root row. A ready root
+ * gives empty text. Any thread can call this pure function. Allocation
+ * exceptions propagate.
+ */
+std::string soundpackRootError(const ui::OnboardingViewModel& viewModel);
 } // namespace solstice::app

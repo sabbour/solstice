@@ -1,0 +1,778 @@
+#include "SoundpackController.h"
+
+#include "Preset.h"
+#include "Win.h"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstring>
+#include <deque>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <mutex>
+#include <thread>
+
+namespace
+{
+namespace app = solstice::app;
+namespace sp = solstice::soundpacks;
+namespace ui = solstice::ui;
+using std::filesystem::path;
+
+std::string readText(const path& file)
+{
+    std::ifstream input(file, std::ios::binary);
+    REQUIRE(input.good());
+    return { std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
+}
+
+void writeText(const path& file, const std::string& bytes)
+{
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream output(file, std::ios::binary | std::ios::trunc);
+    output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    REQUIRE(output.good());
+}
+
+// A copy of the init MPE fixture with a new root UUID and the requested type tag.
+std::string presetBytes(const std::string& uuid, solstice::preset::PresetType type)
+{
+    auto parsed = solstice::preset::parse(readText(path(SOLSTICE_SOURCE_DIR) / "test-data" / "equator2-2.0.11"
+                                                   / "init-mpe.equatorpreset"));
+    REQUIRE(parsed.valid());
+    auto document = parsed.document;
+    const auto typed = solstice::preset::planRootPresetType(*document, type);
+    if (typed.valid())
+    {
+        auto applied = solstice::preset::apply(*document, typed.plan);
+        REQUIRE(applied.valid());
+        document = applied.document;
+    }
+    const auto renamed = solstice::preset::planRootUuid(*document, uuid);
+    REQUIRE(renamed.valid());
+    const auto applied = solstice::preset::apply(*document, renamed.plan);
+    REQUIRE(applied.valid());
+    return *applied.document->bytes();
+}
+
+void put(std::string& bytes, std::uint32_t value, int size)
+{
+    for (int index = 0; index < size; ++index)
+        bytes.push_back(static_cast<char>((value >> (index * 8)) & 0xff));
+}
+
+std::string bmp(int width, int height)
+{
+    const int row = ((width * 3 + 3) / 4) * 4;
+    std::string bytes = "BM";
+    put(bytes, 54 + static_cast<std::uint32_t>(row * height), 4);
+    put(bytes, 0, 4);
+    put(bytes, 54, 4);
+    put(bytes, 40, 4);
+    put(bytes, static_cast<std::uint32_t>(width), 4);
+    put(bytes, static_cast<std::uint32_t>(height), 4);
+    put(bytes, 1, 2);
+    put(bytes, 24, 2);
+    put(bytes, 0, 4);
+    put(bytes, static_cast<std::uint32_t>(row * height), 4);
+    put(bytes, 2835, 4);
+    put(bytes, 2835, 4);
+    put(bytes, 0, 4);
+    put(bytes, 0, 4);
+    for (int y = 0; y < height; ++y)
+    {
+        for (int x = 0; x < width; ++x)
+        {
+            bytes.push_back(static_cast<char>(40 + 20 * x));
+            bytes.push_back(static_cast<char>(80 + 10 * y));
+            bytes.push_back(static_cast<char>(120 + 15 * (x + y)));
+        }
+        bytes.append(static_cast<std::size_t>(row - width * 3), '\0');
+    }
+    return bytes;
+}
+
+std::map<std::string, std::string> tree(const path& directory)
+{
+    std::map<std::string, std::string> files;
+    if (!std::filesystem::exists(directory))
+        return files;
+    for (const auto& item : std::filesystem::recursive_directory_iterator(directory))
+        if (item.is_regular_file())
+            files[std::filesystem::relative(item.path(), directory).generic_u8string()] = readText(item.path());
+    return files;
+}
+
+std::vector<std::string> names(const path& directory)
+{
+    std::vector<std::string> result;
+    if (std::filesystem::exists(directory))
+        for (const auto& item : std::filesystem::directory_iterator(directory))
+            result.push_back(item.path().filename().u8string());
+    std::sort(result.begin(), result.end());
+    return result;
+}
+
+bool sameDigest(std::string left, std::string right)
+{
+    const auto lower = [](std::string& value)
+    {
+        std::transform(value.begin(), value.end(), value.begin(),
+                       [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+    };
+    lower(left);
+    lower(right);
+    return left == right;
+}
+
+// Results wait in this queue until the test thread runs them, as the JUCE message queue does.
+struct ResultQueue
+{
+    std::mutex mutex;
+    std::deque<std::function<void()>> items;
+
+    void push(std::function<void()> item)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        items.push_back(std::move(item));
+    }
+
+    bool runFirst()
+    {
+        std::function<void()> item;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (items.empty())
+                return false;
+            item = std::move(items.front());
+            items.pop_front();
+        }
+        item();
+        return true;
+    }
+
+    bool runLast()
+    {
+        std::function<void()> item;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (items.empty())
+                return false;
+            item = std::move(items.back());
+            items.pop_back();
+        }
+        item();
+        return true;
+    }
+
+    std::size_t size()
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return items.size();
+    }
+};
+
+// A gate that an install job hook waits on until the test opens it.
+struct Gate
+{
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool reached { false };
+    bool open { false };
+
+    void wait()
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        reached = true;
+        changed.notify_all();
+        changed.wait(lock, [this] { return open; });
+    }
+
+    bool wasReached()
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return reached;
+    }
+
+    void release()
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        open = true;
+        changed.notify_all();
+    }
+};
+
+struct Harness
+{
+    // A short folder keeps the staged paths below the Windows MAX_PATH limit.
+    path directory = path(SOLSTICE_SOURCE_DIR) / "build" / "t" / solstice::preset::newPresetUuid().substr(0, 8);
+    path workspace = directory / "workspace";
+    path root = directory / "Public" / "ROLI" / "Soundpacks";
+    path presets = directory / "My Presets";
+    std::shared_ptr<ResultQueue> queue = std::make_shared<ResultQueue>();
+    std::vector<app::SoundpackModal> modals;
+    std::vector<app::ChooserRequest> choosers;
+    std::vector<std::string> messages;
+    std::optional<sp::InstallFault> stopAt;
+    app::InstallJobHook jobHook;
+    std::unique_ptr<app::SoundpackController> controller;
+
+    Harness()
+    {
+        std::filesystem::create_directories(root);
+        std::filesystem::create_directories(presets);
+    }
+
+    ~Harness()
+    {
+        controller.reset();
+        std::error_code ignored;
+        std::filesystem::remove_all(directory, ignored);
+    }
+
+    void open()
+    {
+        app::SoundpackOptions options;
+        options.openStore = [workspace = workspace] { return sp::DraftStore::open(workspace); };
+        options.dispatch = [queue = queue](std::function<void()> result) { queue->push(std::move(result)); };
+        options.installFault = [this](sp::InstallFault point) { return stopAt && *stopAt == point; };
+        options.jobHook = [this](app::InstallJobPoint point, const sp::InstallSnapshot& snapshot)
+        {
+            if (jobHook)
+                jobHook(point, snapshot);
+        };
+        app::SoundpackCallbacks callbacks;
+        callbacks.changed = [] {};
+        callbacks.choose = [this](const app::ChooserRequest& request) { choosers.push_back(request); };
+        callbacks.modal = [this](app::SoundpackModal modal) { modals.push_back(modal); };
+        callbacks.message = [this](const std::string& text) { messages.push_back(text); };
+        controller = std::make_unique<app::SoundpackController>(options, callbacks);
+        controller->start(sp::installPaths(root), presets);
+        settle();
+    }
+
+    void restart()
+    {
+        controller.reset();
+        while (queue->runFirst())
+        {
+        }
+        open();
+    }
+
+    template <typename Predicate>
+    void pumpUntil(Predicate predicate)
+    {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (!predicate())
+        {
+            if (!queue->runFirst())
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            REQUIRE(std::chrono::steady_clock::now() < end);
+        }
+    }
+
+    // Waits without running results, so the test can choose their order.
+    template <typename Predicate>
+    void waitUntil(Predicate predicate)
+    {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (!predicate())
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            REQUIRE(std::chrono::steady_clock::now() < end);
+        }
+    }
+
+    void settle()
+    {
+        pumpUntil([this] { return controller->idle() && queue->size() == 0; });
+    }
+
+    ui::InstallPageModel model() const { return controller->pageModel(); }
+
+    juce::String active() const { return model().library.activePackId; }
+
+    sp::PackDraft draft(const juce::String& id) const
+    {
+        const auto entries = controller->drafts();
+        const auto found = std::find_if(entries.begin(), entries.end(), [&id](const sp::DraftLoadEntry& entry)
+        {
+            return entry.workspaceId == id.toStdString() && entry.draft;
+        });
+        REQUIRE(found != entries.end());
+        return *found->draft;
+    }
+
+    bool hasDraft(const juce::String& id) const
+    {
+        const auto entries = controller->drafts();
+        return std::any_of(entries.begin(), entries.end(), [&id](const sp::DraftLoadEntry& entry)
+        {
+            return entry.workspaceId == id.toStdString();
+        });
+    }
+
+    void act(const ui::InstallPageAction& action)
+    {
+        controller->handle(action);
+        settle();
+    }
+
+    path writePreset(const std::string& name, solstice::preset::PresetType type = solstice::preset::PresetType::Mpe)
+    {
+        const auto file = presets / std::filesystem::u8path(name + ".equatorpreset");
+        writeText(file, presetBytes(solstice::preset::newPresetUuid(), type));
+        return file;
+    }
+
+    path writeImage(const std::string& name, int width = 8, int height = 5)
+    {
+        const auto file = directory / "images" / std::filesystem::u8path(name + ".bmp");
+        writeText(file, bmp(width, height));
+        return file;
+    }
+
+    // Makes a pack that passes validation: a name, a pack ID, one preset, and a cover.
+    juce::String readyPack(const std::string& name, const std::string& manifestId)
+    {
+        act(ui::LibraryEvent { ui::LibraryAction::New, {}, false });
+        const auto id = active();
+        act(ui::PackDetailsEvent { ui::PackDetailsAction::Rename, id, juce::String(name), 0 });
+        act(ui::PackDetailsEvent { ui::PackDetailsAction::SetManifestId, id, juce::String(manifestId), 0 });
+        controller->presetFilesChosen({ app::ChooserKind::PresetFiles, id.toStdString() },
+                                      { writePreset(name + " Lead") });
+        controller->imageChosen({ app::ChooserKind::CoverImage, id.toStdString() }, writeImage(name));
+        settle();
+        return id;
+    }
+
+    void check(const juce::String& id, bool checked = true)
+    {
+        act(ui::LibraryEvent { ui::LibraryAction::Check, id, checked });
+    }
+
+    void installSelected()
+    {
+        const auto ids = model().target.selectedPackIds;
+        act(ui::InstallTargetEvent { ui::InstallAction::InstallSelected, ui::CollisionPolicy::BackUpAndReplace, ids });
+    }
+
+    void confirm()
+    {
+        const auto& confirmation = controller->confirmationModel();
+        REQUIRE(confirmation.has_value());
+        juce::StringArray approved;
+        for (const auto& pack : confirmation->packs)
+            if (pack.action == ui::PlannedAction::Replace)
+                approved.add(pack.packId);
+        controller->handle(ui::ConfirmationEvent { ui::ConfirmationAction::Install, confirmation->previewId, {}, false,
+                                                   approved });
+    }
+
+    ui::PackProgressItem progress(const juce::String& id) const
+    {
+        const auto current = model();
+        const auto found = std::find_if(current.target.progress.begin(), current.target.progress.end(),
+                                        [&id](const ui::PackProgressItem& item) { return item.packId == id; });
+        REQUIRE(found != current.target.progress.end());
+        return *found;
+    }
+};
+
+std::vector<ui::PresetItem> fileRows(const ui::InstallPageModel& model)
+{
+    std::vector<ui::PresetItem> rows;
+    for (const auto& item : model.presets.presets)
+        if (item.id.startsWith("file:"))
+            rows.push_back(item);
+    return rows;
+}
+} // namespace
+
+TEST_CASE("selection from My presets copies the saved file once and keeps the copy")
+{
+    Harness harness;
+    const auto lead = harness.writePreset("Lead");
+    harness.writePreset("Pad", solstice::preset::PresetType::Standard);
+    harness.open();
+    harness.act(ui::LibraryEvent { ui::LibraryAction::New, {}, false });
+    const auto id = harness.active();
+
+    auto rows = fileRows(harness.model());
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].name == "Lead");
+    CHECK(rows[0].type == ui::PresetType::Mpe);
+    CHECK(rows[1].type == ui::PresetType::Standard);
+    CHECK_FALSE(rows[0].checked);
+
+    harness.act(ui::PresetListEvent { ui::PresetAction::Check, id, { rows[0].id }, true, {}, {} });
+    const auto copied = harness.draft(id);
+    REQUIRE(copied.presets.size() == 1);
+    CHECK(copied.presets[0].selected);
+    CHECK(copied.presets[0].uuid == rows[0].uuid.toStdString());
+    const auto entryId = juce::String(copied.presets[0].entryId);
+    // The copy replaces the My presets row, so the file shows once.
+    CHECK(fileRows(harness.model()).size() == 1);
+
+    // A later change to the source does not reach the copy.
+    writeText(lead, presetBytes(solstice::preset::newPresetUuid(), solstice::preset::PresetType::Mpe));
+    harness.controller->refreshPresets();
+    harness.settle();
+    harness.act(ui::PresetListEvent { ui::PresetAction::Check, id, { entryId }, false, {}, {} });
+    harness.act(ui::PresetListEvent { ui::PresetAction::Check, id, { entryId }, true, {}, {} });
+    const auto reselected = harness.draft(id);
+    REQUIRE(reselected.presets.size() == 1);
+    CHECK(reselected.presets[0].entryId == copied.presets[0].entryId);
+    CHECK(reselected.presets[0].digest == copied.presets[0].digest);
+    CHECK(reselected.presets[0].selected);
+}
+
+TEST_CASE("an older My presets scan does not replace a newer scan")
+{
+    Harness harness;
+    harness.writePreset("First");
+    harness.open();
+    harness.act(ui::LibraryEvent { ui::LibraryAction::New, {}, false });
+
+    harness.controller->refreshPresets();
+    harness.waitUntil([&harness] { return harness.queue->size() == 1; });
+    harness.writePreset("Second");
+    harness.controller->refreshPresets();
+    harness.waitUntil([&harness] { return harness.queue->size() == 2; });
+
+    // The newer scan result arrives first. The older one must not hide Second.
+    harness.queue->runLast();
+    harness.queue->runFirst();
+    harness.settle();
+    const auto rows = fileRows(harness.model());
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[1].name == "Second");
+}
+
+TEST_CASE("a chooser result goes to the pack that opened the chooser")
+{
+    Harness harness;
+    harness.open();
+    harness.act(ui::LibraryEvent { ui::LibraryAction::New, {}, false });
+    const auto first = harness.active();
+    harness.act(ui::LibraryEvent { ui::LibraryAction::New, {}, false });
+    const auto second = harness.active();
+
+    harness.act(ui::LibraryEvent { ui::LibraryAction::Select, first, false });
+    harness.act(ui::PresetListEvent { ui::PresetAction::AddFromFile, first, {}, false, {}, {} });
+    REQUIRE(harness.choosers.size() == 1);
+    CHECK(harness.choosers[0].packId == first.toStdString());
+
+    harness.act(ui::LibraryEvent { ui::LibraryAction::Select, second, false });
+    harness.controller->presetFilesChosen(harness.choosers[0], { harness.writePreset("Chosen") });
+    harness.settle();
+    CHECK(harness.draft(first).presets.size() == 1);
+    CHECK(harness.draft(second).presets.empty());
+    CHECK(harness.active() == second);
+
+    // A chooser that ends after its pack is gone changes no pack.
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::SelectImage, second, {}, 0 });
+    REQUIRE(harness.choosers.size() == 2);
+    harness.act(ui::LibraryEvent { ui::LibraryAction::Delete, second, false });
+    harness.controller->imageChosen(harness.choosers[1], harness.writeImage("Late"));
+    harness.settle();
+    CHECK_FALSE(harness.hasDraft(second));
+    CHECK_FALSE(harness.messages.empty());
+    CHECK_FALSE(harness.draft(first).cover.has_value());
+}
+
+TEST_CASE("a draft opens again after a restart")
+{
+    Harness harness;
+    harness.open();
+    const auto id = harness.readyPack("Solstice Test Reopen", "com.solstice.test.reopen");
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::SetAuthor, id, "Synthetic Author", 0 });
+    const auto before = harness.draft(id);
+
+    harness.restart();
+    const auto after = harness.draft(id);
+    CHECK(after.name == "Solstice Test Reopen");
+    CHECK(after.author == "Synthetic Author");
+    CHECK(after.draftRevision == before.draftRevision);
+    REQUIRE(after.presets.size() == 1);
+    CHECK(after.presets[0].digest == before.presets[0].digest);
+    REQUIRE(after.cover.has_value());
+    CHECK(after.cover->digest == before.cover->digest);
+}
+
+TEST_CASE("a canceled crop keeps the draft crop and Apply saves a new crop")
+{
+    Harness harness;
+    harness.open();
+    const auto id = harness.readyPack("Solstice Test Crop", "com.solstice.test.crop");
+    const auto before = harness.draft(id);
+
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::Crop, id, {}, before.draftRevision });
+    REQUIRE(harness.controller->cropModel().has_value());
+    CHECK(harness.modals.back() == app::SoundpackModal::Crop);
+    const auto crop = *harness.controller->cropModel();
+    CHECK(crop.sourceWidth == 8);
+    CHECK(crop.sourceHeight == 5);
+    CHECK(crop.crop == ui::CropSquare { 1, 0, 5 });
+
+    harness.controller->handle(ui::CoverCropEvent { ui::CoverCropAction::Cancel, crop.packId, crop.sourceRevision, crop.crop });
+    harness.settle();
+    CHECK(harness.modals.back() == app::SoundpackModal::None);
+    CHECK_FALSE(harness.controller->cropModel().has_value());
+    CHECK(harness.draft(id).draftRevision == before.draftRevision);
+    CHECK_FALSE(harness.draft(id).cover->crop.has_value());
+
+    // A result for an older source image is dropped.
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::Crop, id, {}, before.draftRevision });
+    harness.controller->handle(ui::CoverCropEvent { ui::CoverCropAction::Apply, crop.packId, "old", { 0, 0, 4 } });
+    harness.settle();
+    CHECK_FALSE(harness.draft(id).cover->crop.has_value());
+
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::Crop, id, {}, before.draftRevision });
+    harness.controller->handle(ui::CoverCropEvent { ui::CoverCropAction::Apply, crop.packId, crop.sourceRevision, { 2, 1, 4 } });
+    harness.settle();
+    REQUIRE(harness.draft(id).cover->crop.has_value());
+    CHECK(harness.draft(id).cover->crop->x == 2);
+    CHECK(harness.draft(id).cover->crop->size == 4);
+}
+
+TEST_CASE("a canceled confirmation installs nothing")
+{
+    Harness harness;
+    harness.open();
+    const auto id = harness.readyPack("Solstice Test Cancel", "com.solstice.test.cancel");
+    harness.check(id);
+    harness.installSelected();
+    REQUIRE(harness.controller->confirmationModel().has_value());
+    CHECK(harness.modals.back() == app::SoundpackModal::Confirmation);
+    CHECK(harness.controller->confirmationModel()->packs[0].action == ui::PlannedAction::New);
+
+    const auto previewId = harness.controller->confirmationModel()->previewId;
+    harness.controller->handle(ui::ConfirmationEvent { ui::ConfirmationAction::Cancel, previewId, {}, false, {} });
+    harness.settle();
+    CHECK(harness.modals.back() == app::SoundpackModal::None);
+    CHECK_FALSE(harness.controller->confirmationModel().has_value());
+    CHECK(names(harness.root).empty());
+}
+
+TEST_CASE("a change after the preview needs a new confirmation")
+{
+    Harness harness;
+    harness.open();
+    const auto id = harness.readyPack("Solstice Test Changed", "com.solstice.test.changed");
+    harness.check(id);
+    harness.installSelected();
+    const auto first = *harness.controller->confirmationModel();
+
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::Rename, id, "Solstice Test Renamed", 0 });
+    harness.controller->handle(ui::ConfirmationEvent { ui::ConfirmationAction::Install, first.previewId, {}, false, {} });
+    harness.settle();
+    CHECK(names(harness.root).empty());
+    REQUIRE(harness.controller->confirmationModel().has_value());
+    const auto second = *harness.controller->confirmationModel();
+    CHECK(second.previewId != first.previewId);
+    CHECK(second.packs[0].name == "Solstice Test Renamed");
+    CHECK(second.packs[0].revision == harness.draft(id).draftRevision);
+
+    harness.confirm();
+    harness.settle();
+    CHECK(names(harness.root) == std::vector<std::string> { "Solstice Test Renamed" });
+}
+
+TEST_CASE("an invalid batch writes no installed files")
+{
+    Harness harness;
+    harness.open();
+    const auto valid = harness.readyPack("Solstice Test Valid", "com.solstice.test.valid");
+    const auto invalid = harness.readyPack("Solstice Test Invalid", "not a pack id");
+    harness.check(valid);
+    harness.check(invalid);
+    harness.installSelected();
+
+    CHECK_FALSE(harness.controller->confirmationModel().has_value());
+    CHECK(names(harness.root).empty());
+    const auto model = harness.model();
+    const auto hasError = std::any_of(model.target.validation.begin(), model.target.validation.end(),
+                                      [](const ui::ValidationModel& row) { return row.tone == ui::StatusTone::Error; });
+    CHECK(hasError);
+    CHECK_FALSE(ui::installReadiness(model.target).enabled);
+    const auto row = std::find_if(model.library.packs.begin(), model.library.packs.end(),
+                                  [&invalid](const ui::PackItem& item) { return item.id == invalid; });
+    REQUIRE(row != model.library.packs.end());
+    CHECK(row->status == ui::PackStatus::Invalid);
+    harness.act(ui::LibraryEvent { ui::LibraryAction::Select, invalid, false });
+    CHECK(harness.model().details.manifestIdError.isNotEmpty());
+}
+
+TEST_CASE("a draft edit after confirmation leaves the running job intact")
+{
+    Harness harness;
+    harness.open();
+    const auto id = harness.readyPack("Solstice Test Running", "com.solstice.test.running");
+    harness.check(id);
+    harness.installSelected();
+
+    Gate gate;
+    harness.jobHook = [&gate](app::InstallJobPoint point, const sp::InstallSnapshot&)
+    {
+        if (point == app::InstallJobPoint::SnapshotReady)
+            gate.wait();
+    };
+    harness.confirm();
+    harness.pumpUntil([&gate] { return gate.wasReached(); });
+
+    // The workspace worker saves the edit while the install worker holds the frozen plan.
+    harness.controller->handle(ui::PackDetailsEvent { ui::PackDetailsAction::Rename, id, "Solstice Test Edited", 0 });
+    harness.pumpUntil([&harness, &id] { return harness.draft(id).name == "Solstice Test Edited"; });
+    CHECK(harness.controller->installing());
+
+    gate.release();
+    harness.settle();
+    CHECK(names(harness.root) == std::vector<std::string> { "Solstice Test Running" });
+    CHECK(harness.progress(id).state == ui::PackInstallState::Installed);
+    CHECK(harness.draft(id).name == "Solstice Test Edited");
+    // The installed result belongs to the older revision, so the edited draft is not shown as installed.
+    CHECK(harness.model().library.packs[0].status != ui::PackStatus::Installed);
+}
+
+TEST_CASE("each pack reports its own result after a partial success")
+{
+    Harness harness;
+    harness.open();
+    const auto first = harness.readyPack("Solstice Test First", "com.solstice.test.first");
+    const auto second = harness.readyPack("Solstice Test Second", "com.solstice.test.second");
+    harness.check(first);
+    harness.check(second);
+    harness.installSelected();
+
+    // A folder appears at the second target after the preview.
+    harness.jobHook = [&harness](app::InstallJobPoint point, const sp::InstallSnapshot&)
+    {
+        if (point == app::InstallJobPoint::SnapshotReady)
+            std::filesystem::create_directories(harness.root / "Solstice Test Second");
+    };
+    harness.confirm();
+    harness.settle();
+
+    CHECK(harness.progress(first).state == ui::PackInstallState::Installed);
+    CHECK(harness.progress(second).state == ui::PackInstallState::PreviewChanged);
+    CHECK(harness.progress(second).detail.isNotEmpty());
+    CHECK(std::filesystem::exists(harness.root / "Solstice Test First" / "Solstice Test First.manifest"));
+    CHECK(names(harness.root / "Solstice Test Second").empty());
+    CHECK(harness.draft(first).lastInstallResult->status == sp::PackStatus::Installed);
+}
+
+TEST_CASE("startup recovery restores an interrupted replacement without the setup helper")
+{
+    Harness harness;
+    harness.open();
+    const auto id = harness.readyPack("Solstice Test Recover", "com.solstice.test.recover");
+    harness.check(id);
+    harness.installSelected();
+    harness.confirm();
+    harness.settle();
+    const auto original = tree(harness.root / "Solstice Test Recover");
+    REQUIRE_FALSE(original.empty());
+
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::SetAuthor, id, "Second Author", 0 });
+    harness.installSelected();
+    REQUIRE(harness.controller->confirmationModel().has_value());
+    const auto& planned = harness.controller->confirmationModel()->packs[0];
+    CHECK(planned.action == ui::PlannedAction::Replace);
+    CHECK(planned.installedVersion == "1.0.0");
+    CHECK(planned.backupPath.contains(".solstice-soundpacks"));
+
+    // The job stops between the backup move and the publish move.
+    harness.stopAt = sp::InstallFault::AfterBackupMove;
+    harness.confirm();
+    harness.settle();
+    CHECK_FALSE(std::filesystem::exists(harness.root / "Solstice Test Recover"));
+    CHECK_FALSE(names(harness.directory / "Public" / "ROLI" / ".solstice-soundpacks" / "journals").empty());
+
+    harness.stopAt.reset();
+    harness.restart();
+    CHECK(harness.progress(id).state == ui::PackInstallState::RolledBack);
+    CHECK(tree(harness.root / "Solstice Test Recover") == original);
+    CHECK(names(harness.directory / "Public" / "ROLI" / ".solstice-soundpacks" / "journals").empty());
+    // Recovery used only the Soundpack roots. No setup journal folder exists.
+    CHECK(names(harness.directory) == std::vector<std::string> { "My Presets", "Public", "images", "workspace" });
+}
+
+TEST_CASE("an old alternate Soundpacks root receives no writes")
+{
+    Harness harness;
+    const auto alternate = harness.directory / "Documents" / "ROLI" / "Soundpacks";
+    writeText(alternate / "keep.txt", "old root");
+    harness.open();
+    const auto id = harness.readyPack("Solstice Test Root", "com.solstice.test.root");
+    harness.check(id);
+    harness.installSelected();
+    harness.confirm();
+    harness.settle();
+    CHECK(names(harness.root) == std::vector<std::string> { "Solstice Test Root" });
+    CHECK(names(alternate) == std::vector<std::string> { "keep.txt" });
+    CHECK_FALSE(std::filesystem::exists(harness.directory / "Documents" / "ROLI" / ".solstice-soundpacks"));
+}
+
+TEST_CASE("a paused install keeps the pinned assets of a deleted draft until it releases them")
+{
+    Harness harness;
+    harness.open();
+    const auto id = harness.readyPack("Solstice Test Pinned", "com.solstice.test.pinned");
+    harness.check(id);
+    harness.installSelected();
+    const auto packFolder = harness.workspace / "packs" / std::filesystem::u8path(id.toStdString());
+    REQUIRE(std::filesystem::exists(packFolder / "pack.json"));
+
+    Gate gate;
+    std::atomic<bool> pinsReadable { false };
+    std::atomic<bool> digestsMatch { false };
+    harness.jobHook = [&](app::InstallJobPoint point, const sp::InstallSnapshot& snapshot)
+    {
+        if (point == app::InstallJobPoint::SnapshotReady)
+        {
+            gate.wait();
+            return;
+        }
+        auto readable = !snapshot.pins.empty();
+        for (const auto& pin : snapshot.pins)
+            readable = readable && pin.valid() && std::filesystem::is_regular_file(pin.path());
+        pinsReadable = readable;
+        auto match = !snapshot.plans.empty();
+        for (const auto& plan : snapshot.plans)
+            for (const auto& file : plan.files)
+            {
+                const auto hash = solstice::win::sha256File(harness.root / plan.relativeTargetPath
+                                                            / std::filesystem::u8path(file.relativePath));
+                match = match && hash.status.ok && sameDigest(hash.sha256, file.digest);
+            }
+        digestsMatch = match;
+    };
+    harness.confirm();
+    harness.pumpUntil([&gate] { return gate.wasReached(); });
+
+    harness.controller->handle(ui::LibraryEvent { ui::LibraryAction::Delete, id, false });
+    harness.pumpUntil([&harness, &id] { return !harness.hasDraft(id); });
+    const auto rows = harness.model().library.packs;
+    CHECK(std::none_of(rows.begin(), rows.end(), [&id](const ui::PackItem& item) { return item.id == id; }));
+    // The deleted draft keeps its assets while the job holds the pins.
+    CHECK(std::filesystem::exists(packFolder / "deleted.json"));
+    CHECK_FALSE(names(packFolder / "presets").empty());
+
+    gate.release();
+    harness.settle();
+    CHECK(pinsReadable);
+    CHECK(digestsMatch);
+    CHECK(harness.progress(id).state == ui::PackInstallState::Installed);
+    CHECK(harness.progress(id).name == "Solstice Test Pinned");
+    CHECK_FALSE(std::filesystem::exists(packFolder));
+
+    harness.restart();
+    CHECK_FALSE(harness.hasDraft(id));
+}

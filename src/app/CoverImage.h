@@ -1,0 +1,41 @@
+#pragma once
+
+#include "DraftStore.h"
+
+#include <juce_graphics/juce_graphics.h>
+
+#include <filesystem>
+#include <optional>
+#include <string>
+
+namespace solstice::app
+{
+/**
+ * A display copy of one cover source. The caller owns the value. image is a
+ * software image, so any thread can make, copy, or destroy it. A failure has
+ * ok false, a message, and a null image.
+ */
+struct CoverImageResult
+{
+    bool ok { false };
+    std::string message;
+    int sourceWidth { 0 };  // decoded source pixels
+    int sourceHeight { 0 }; // decoded source pixels
+    juce::Image image;
+};
+
+/**
+ * Reads the size of one image file, then decodes it into a display copy. The
+ * longest edge of the copy is at most maxEdge pixels. With a crop, the copy
+ * shows only that square of the source. With no crop and square true, the
+ * copy shows the largest centred square, as the installed cover does. The
+ * function reads the size before it decodes the pixels and rejects a source
+ * with an edge above 10000 pixels. A background thread must call it. An
+ * unreadable or unsupported file, an oversized source, or a crop outside the
+ * source returns a failure. The source file does not change.
+ */
+CoverImageResult decodeCoverImage(const std::filesystem::path& file,
+                                  int maxEdge,
+                                  std::optional<soundpacks::CoverCrop> crop,
+                                  bool square);
+} // namespace solstice::app

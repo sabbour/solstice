@@ -1,12 +1,16 @@
 #include "EditorViewState.h"
 #include "HostService.h"
 #include "OnboardingState.h"
+#include "PackInstaller.h"
 #include "SetupService.h"
+#include "SoundpackController.h"
 #include "PresetWiring.h"
 #include "SolsticeVersion.h"
 
+#include "panels/CoverCropPanel.h"
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
+#include "panels/InstallConfirmation.h"
 #include "panels/InstallPage.h"
 #include "panels/OnboardingView.h"
 #include "panels/RoutingPage.h"
@@ -15,8 +19,10 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <chrono>
 #include <filesystem>
 #include <optional>
+#include <thread>
 #include <utility>
 
 namespace
@@ -25,6 +31,7 @@ namespace app = solstice::app;
 namespace host = solstice::host;
 namespace preset = solstice::preset;
 namespace setup = solstice::setup;
+namespace soundpacks = solstice::soundpacks;
 namespace ui = solstice::ui;
 
 std::filesystem::path executableSibling(const juce::String& fileName)
@@ -35,6 +42,35 @@ std::filesystem::path executableSibling(const juce::String& fileName)
             .getFullPathName()
             .toWideCharPointer());
 }
+
+#if SOLSTICE_TEST_HOOKS
+// Test builds only. SOLSTICE_SOUNDPACK_STOP_AT=AfterBackupMove holds the install worker at that
+// point, so a tester can end the process there and check restart recovery.
+soundpacks::InstallFaultHook installStopHook()
+{
+    const auto value = juce::SystemStats::getEnvironmentVariable("SOLSTICE_SOUNDPACK_STOP_AT", {});
+    const std::pair<const char*, soundpacks::InstallFault> points[] {
+        { "BeforeBackupMove", soundpacks::InstallFault::BeforeBackupMove },
+        { "AfterBackupMove", soundpacks::InstallFault::AfterBackupMove },
+        { "BeforePublishMove", soundpacks::InstallFault::BeforePublishMove },
+        { "AfterPublishMove", soundpacks::InstallFault::AfterPublishMove }
+    };
+    for (const auto& [name, point] : points)
+        if (value == name)
+            return [stop = point](soundpacks::InstallFault reached)
+            {
+                while (reached == stop)
+                    std::this_thread::sleep_for(std::chrono::hours(1));
+                return false;
+            };
+    return {};
+}
+#else
+soundpacks::InstallFaultHook installStopHook()
+{
+    return {};
+}
+#endif
 
 class MainWindow final : public juce::DocumentWindow, private juce::Timer
 {
@@ -60,21 +96,19 @@ public:
     {
         const auto safe = juce::Component::SafePointer<MainWindow>(this);
         const auto storedPresets = storedFolder("setup.userPresets");
-        const auto storedSoundpacks = storedFolder("setup.soundpacks");
         setBusy("Inspecting ROLI Studio Player.");
 
         // Disk work stays in the job. State updates return to the JUCE message thread.
         // A one-job pool serializes startup and follow-up setup operations.
-        threadPool_.addJob([this, safe, storedPresets, storedSoundpacks]
+        threadPool_.addJob([this, safe, storedPresets]
         {
             auto resolved = service_.resolvePaths();
             if (resolved.ok)
             {
-                // Saved folder choices replace Known Folder defaults before inspection.
+                // A saved preset folder replaces the Known Folder default before inspection.
+                // Solstice always resolves the Soundpacks root and ignores the old setup.soundpacks value.
                 if (storedPresets)
                     resolved.paths.userPresets = *storedPresets;
-                if (storedSoundpacks)
-                    resolved.paths.soundpacks = *storedSoundpacks;
             }
 
             const auto report = resolved.ok ? service_.inspect(resolved.paths) : setup::SetupReport {};
@@ -95,6 +129,9 @@ public:
                     }
 
                     safe->paths_ = resolved.paths;
+                    // Soundpack recovery runs with normal access and never waits for the setup helper.
+                    safe->soundpacks_.start(soundpacks::installPaths(resolved.paths.soundpacks),
+                                            resolved.paths.userPresets);
                     safe->completeInspection(report, true, {});
                 });
         });
@@ -199,15 +236,99 @@ private:
                 static_cast<void>(
                     hostService_.pianoGesture(action));
             });
-        // An ignored action also gets a new model. A blank rename then shows the stored name again.
         installPage_.setActionCallback([this](const ui::InstallPageAction& action)
-        {
-            app::applyInstallAction(editorState_, action);
-            installPage_.setModel(ui::makeInstallPageModel(editorState_.workspace));
-        });
+                                       { soundpacks_.handle(action); });
+        cropPanel_.setEventCallback([this](const ui::CoverCropEvent& event)
+                                    { soundpacks_.handle(event); });
+        confirmPanel_.setEventCallback([this](const ui::ConfirmationEvent& event)
+                                       { soundpacks_.handle(event); });
 
         updateEditorPages();
-        installPage_.setModel(ui::makeInstallPageModel(editorState_.workspace));
+        updateInstallPage();
+    }
+
+    void updateInstallPage()
+    {
+        installPage_.setModel(soundpacks_.pageModel());
+    }
+
+    void showSoundpackModal(app::SoundpackModal modal)
+    {
+        switch (modal)
+        {
+            case app::SoundpackModal::Crop:
+                if (const auto& model = soundpacks_.cropModel())
+                {
+                    cropPanel_.setModel(*model);
+                    shell_.showModal(&cropPanel_, nullptr);
+                }
+                return;
+            case app::SoundpackModal::Confirmation:
+                if (const auto& model = soundpacks_.confirmationModel())
+                {
+                    confirmPanel_.setModel(*model);
+                    // An approval keeps the open modal and its opener.
+                    if (shell_.modal() != &confirmPanel_)
+                        shell_.showModal(&confirmPanel_, nullptr);
+                }
+                return;
+            case app::SoundpackModal::None:
+                if (shell_.modal() == &cropPanel_ || shell_.modal() == &confirmPanel_)
+                    shell_.closeModal();
+                return;
+        }
+    }
+
+    // The chooser result goes to the pack that opened the chooser, also after the user selects another pack.
+    void chooseSoundpackFiles(const app::ChooserRequest& request)
+    {
+        const auto safe = juce::Component::SafePointer<MainWindow>(this);
+        switch (request.kind)
+        {
+            case app::ChooserKind::PresetFiles:
+                soundpackChooser_ = std::make_unique<juce::FileChooser>(
+                    "Add presets", juce::File(juce::String(paths_.userPresets.wstring().c_str())),
+                    "*.equatorpreset", true);
+                soundpackChooser_->launchAsync(
+                    juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                        | juce::FileBrowserComponent::canSelectMultipleItems,
+                    [safe, request](const juce::FileChooser& chooser)
+                    {
+                        if (safe == nullptr)
+                            return;
+                        std::vector<std::filesystem::path> files;
+                        for (const auto& file : chooser.getResults())
+                            files.emplace_back(file.getFullPathName().toWideCharPointer());
+                        safe->soundpacks_.presetFilesChosen(request, files);
+                    });
+                return;
+            case app::ChooserKind::CoverImage:
+                soundpackChooser_ = std::make_unique<juce::FileChooser>(
+                    "Select cover image", juce::File(), "*.jpg;*.jpeg;*.png;*.bmp", true);
+                soundpackChooser_->launchAsync(
+                    juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                    [safe, request](const juce::FileChooser& chooser)
+                    {
+                        const auto file = chooser.getResult();
+                        if (safe != nullptr && file != juce::File())
+                            safe->soundpacks_.imageChosen(
+                                request, std::filesystem::path(file.getFullPathName().toWideCharPointer()));
+                    });
+                return;
+            case app::ChooserKind::ImportFolder:
+                soundpackChooser_ = std::make_unique<juce::FileChooser>(
+                    "Import Soundpack", juce::File(), "*", true);
+                soundpackChooser_->launchAsync(
+                    juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                    [safe](const juce::FileChooser& chooser)
+                    {
+                        const auto folder = chooser.getResult();
+                        if (safe != nullptr && folder != juce::File())
+                            safe->soundpacks_.importChosen(
+                                std::filesystem::path(folder.getFullPathName().toWideCharPointer()));
+                    });
+                return;
+        }
     }
 
     void updateEditorPages()
@@ -258,6 +379,9 @@ private:
         shell_.setSelectedTab(tab);
         shell_.setNavigationVisible(true);
         shell_.setPage(editorPage(tab), ui::editorTabName(tab));
+        // INSTALL lists the My presets files, so a preset that the editor saved shows there.
+        if (tab == ui::EditorTab::Install)
+            soundpacks_.refreshPresets();
         const auto document = hostService_.setDocument(
             session_.document());
         if (! document.ok())
@@ -273,6 +397,9 @@ private:
         viewModel_ = app::makeOnboardingViewModel(report);
         if (!operationError.empty())
             viewModel_.errorText = operationError;
+        // INSTALL shows the same Soundpacks root state and the read-only patch state as onboarding.
+        soundpacks_.setTargetError(app::soundpackRootError(viewModel_));
+        soundpacks_.setPatchBadges(app::makePatchBadges(viewModel_));
 
         // Startup enters SYNTH only when both targets are patched and both folders are ready.
         if (startup && app::canEnterEditor(viewModel_))
@@ -339,9 +466,10 @@ private:
         });
     }
 
+    // Only the preset row offers Change. Solstice resolves the Soundpacks root and saves no path for it.
     void changeFolder(std::size_t index)
     {
-        if (index >= viewModel_.folders.size())
+        if (index >= viewModel_.folders.size() || !viewModel_.folders[index].canChange)
             return;
 
         const auto safe = juce::Component::SafePointer<MainWindow>(this);
@@ -350,7 +478,7 @@ private:
             "Select setup folder", start, "*", true);
         folderChooser_->launchAsync(
             juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
-            [safe, index](const juce::FileChooser& chooser)
+            [safe](const juce::FileChooser& chooser)
             {
                 if (safe == nullptr)
                     return;
@@ -359,21 +487,11 @@ private:
                 if (result == juce::File())
                     return;
 
-                auto& paths = safe->paths_;
-                // The setup view and path report use display order, not report index order.
-                if (index == 0)
-                {
-                    paths.soundpacks = std::filesystem::path(result.getFullPathName().toWideCharPointer());
-                    safe->settings_.getUserSettings()->setValue("setup.soundpacks",
-                                                                result.getFullPathName());
-                }
-                else
-                {
-                    paths.userPresets = std::filesystem::path(result.getFullPathName().toWideCharPointer());
-                    safe->settings_.getUserSettings()->setValue("setup.userPresets",
-                                                                result.getFullPathName());
-                }
+                safe->paths_.userPresets = std::filesystem::path(result.getFullPathName().toWideCharPointer());
+                safe->settings_.getUserSettings()->setValue("setup.userPresets",
+                                                            result.getFullPathName());
                 safe->settings_.getUserSettings()->saveIfNeeded();
+                safe->soundpacks_.setUserPresets(safe->paths_.userPresets);
                 safe->inspectAgain("Inspecting setup folders.");
             });
     }
@@ -593,6 +711,8 @@ private:
     ui::EffectsPage effectsPage_;
     ui::InstallPage installPage_;
     ui::GlobalPanel globalPanel_;
+    ui::CoverCropPanel cropPanel_;
+    ui::InstallConfirmation confirmPanel_;
     ui::OnboardingViewModel viewModel_;
     setup::SetupPaths paths_;
     std::unique_ptr<juce::FileChooser> folderChooser_;
@@ -619,6 +739,18 @@ private:
         }
     };
     app::PianoFeedbackMapper pianoFeedback_;
+    std::unique_ptr<juce::FileChooser> soundpackChooser_;
+    // The last member, so its workers stop before the pages and panels that its results update go away.
+    app::SoundpackController soundpacks_ {
+        { {},
+          [](std::function<void()> result) { juce::MessageManager::callAsync(std::move(result)); },
+          installStopHook(),
+          {} },
+        { [this] { updateInstallPage(); },
+          [this](const app::ChooserRequest& request) { chooseSoundpackFiles(request); },
+          [this](app::SoundpackModal modal) { showSoundpackModal(modal); },
+          [this](const std::string& message) { showMessage(message); } }
+    };
 };
 } // namespace
 
