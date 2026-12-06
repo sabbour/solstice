@@ -1,5 +1,8 @@
 #include "HostService.h"
 
+#include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_core/juce_core.h>
+#include <juce_data_structures/juce_data_structures.h>
 #include <doctest/doctest.h>
 
 #include <atomic>
@@ -8,6 +11,7 @@
 #include <fstream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <windows.h>
@@ -78,6 +82,65 @@ void pumpMessages(const int milliseconds = 100)
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+}
+
+solstice::host::PluginStateBlob playerState()
+{
+    juce::ValueTree player("RoliStudioPlayer");
+    juce::ValueTree graph("PluginGraph");
+    graph.appendChild(
+        juce::ValueTree("Equator")
+            .setProperty("graphNodeId", 5, nullptr),
+        nullptr);
+    player.appendChild(graph, nullptr);
+
+    juce::MemoryOutputStream chunk;
+    player.writeToStream(chunk);
+    chunk.writeString("tail");
+
+    juce::MemoryOutputStream component;
+    component.write("VstW", 4);
+    component.writeIntBigEndian(8);
+    component.writeIntBigEndian(1);
+    component.writeIntBigEndian(0);
+    component.write("CcnK", 4);
+    component.writeIntBigEndian(
+        static_cast<int>(0xB0 - 0x18 + chunk.getDataSize()));
+    component.write("FBCh", 4);
+    component.writeIntBigEndian(2);
+    component.write("RSMe", 4);
+    component.writeIntBigEndian(1);
+    component.writeIntBigEndian(0);
+    component.writeRepeatedByte(0, 128);
+    component.writeIntBigEndian(static_cast<int>(chunk.getDataSize()));
+    component.write(chunk.getData(), chunk.getDataSize());
+
+    const auto xml =
+        ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\n"
+         "<VST3PluginState><IComponent>"
+         + component.getMemoryBlock().toBase64Encoding()
+         + "</IComponent></VST3PluginState>")
+            .toStdString();
+    juce::MemoryOutputStream blob;
+    blob.writeInt(0x21324356);
+    blob.writeInt(static_cast<int>(xml.size()));
+    blob.write(xml.data(), xml.size());
+    blob.writeByte(0);
+
+    const auto* data = static_cast<const std::byte*>(blob.getData());
+    return {{data, data + blob.getDataSize()}, {}};
+}
+
+solstice::host::ParameterResult performanceParameterList()
+{
+    return {{}, {
+        {0, 659925057, "Synth Macro 1", 0.0F},
+        {1, 659925058, "Synth Macro 2", 0.0F},
+        {2, 659925059, "Synth Macro 3", 0.0F},
+        {3, 659925060, "Synth Macro 4", 0.0F},
+        {4, 659925061, "Synth Macro 5", 0.0F},
+        {5, 1335647034, "Volume", 0.0F},
+    }};
 }
 } // namespace
 
@@ -207,4 +270,177 @@ TEST_CASE("a stale hash result changes no service state")
     pumpMessages();
     REQUIRE(statuses.size() == 3);
     CHECK(statuses[2].state == solstice::ui::HostState::Error);
+}
+
+TEST_CASE("host service keeps discovered performance parameters")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    std::vector<solstice::ui::HostStatusModel> statuses;
+    int listCount = 0;
+    int setStateCount = 0;
+    int openAudioCount = 0;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&) { return std::string(); };
+    hooks.load = [](std::uint64_t, const std::filesystem::path&, bool) {};
+    hooks.parameterList = [&listCount]
+    {
+        ++listCount;
+        return performanceParameterList();
+    };
+    hooks.state = [] { return playerState(); };
+    hooks.setState = [&setStateCount](const solstice::host::PluginStateBlob&)
+    {
+        ++setStateCount;
+        return solstice::host::HostResult {};
+    };
+    hooks.openAudio = [&openAudioCount]
+    {
+        ++openAudioCount;
+        return solstice::host::HostResult {};
+    };
+
+    app::HostService service(testSettings.get(), std::move(hooks));
+    service.setStatusCallback(
+        [&statuses](const solstice::ui::HostStatusModel& status)
+        { statuses.push_back(status); });
+
+    service.loadBundle("C:\\Current.vst3", true);
+    pumpMessages();
+
+    REQUIRE(statuses.size() == 1);
+    CHECK(statuses[0].state == solstice::ui::HostState::Loading);
+    CHECK(listCount == 1);
+    CHECK(setStateCount == 1);
+    CHECK(openAudioCount == 0);
+    REQUIRE(service.performanceParameters().has_value());
+    CHECK(service.performanceParameters()->macro1.id == 659925057);
+    CHECK(service.performanceParameters()->level.id == 1335647034);
+}
+
+TEST_CASE("host service stops when parameter discovery fails")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto* properties = testSettings.get().getUserSettings();
+    properties->setValue("host.pluginPath",
+                         juce::String(L"C:\\Old Plugin.vst3"));
+    std::vector<solstice::ui::HostStatusModel> statuses;
+    int stateCount = 0;
+    int setStateCount = 0;
+    int openAudioCount = 0;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&) { return std::string(); };
+    hooks.load = [](std::uint64_t, const std::filesystem::path&, bool) {};
+    hooks.parameterList = []
+    {
+        auto result = performanceParameterList();
+        result.parameters.pop_back();
+        return result;
+    };
+    hooks.state = [&stateCount]
+    {
+        ++stateCount;
+        return playerState();
+    };
+    hooks.setState = [&setStateCount](const solstice::host::PluginStateBlob&)
+    {
+        ++setStateCount;
+        return solstice::host::HostResult {};
+    };
+    hooks.openAudio = [&openAudioCount]
+    {
+        ++openAudioCount;
+        return solstice::host::HostResult {};
+    };
+
+    app::HostService service(testSettings.get(), std::move(hooks));
+    service.setStatusCallback(
+        [&statuses](const solstice::ui::HostStatusModel& status)
+        { statuses.push_back(status); });
+
+    service.loadBundle("C:\\New Plugin.vst3", true);
+    pumpMessages();
+
+    REQUIRE(statuses.size() == 2);
+    CHECK(statuses[1].state == solstice::ui::HostState::Error);
+    CHECK(statuses[1].detail
+          == juce::String("VST3 parameter is missing: Volume."));
+    CHECK_FALSE(service.performanceParameters().has_value());
+    CHECK(stateCount == 0);
+    CHECK(setStateCount == 0);
+    CHECK(openAudioCount == 0);
+    CHECK(properties->getValue("host.pluginPath")
+          == juce::String(L"C:\\Old Plugin.vst3"));
+}
+
+TEST_CASE("revision one timer and reload actions have no effect")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto* properties = testSettings.get().getUserSettings();
+    properties->setValue("host.pluginPath",
+                         juce::String(L"C:\\Old Plugin.vst3"));
+    std::vector<solstice::ui::HostStatusModel> statuses;
+    int loadCount = 0;
+    int stateCount = 0;
+    int setStateCount = 0;
+    int openAudioCount = 0;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&) { return std::string(); };
+    hooks.load = [&loadCount](
+                     std::uint64_t,
+                     const std::filesystem::path&,
+                     bool)
+    { ++loadCount; };
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&stateCount]
+    {
+        ++stateCount;
+        return playerState();
+    };
+    hooks.setState = [&setStateCount](const solstice::host::PluginStateBlob&)
+    {
+        ++setStateCount;
+        return solstice::host::HostResult {};
+    };
+    hooks.openAudio = [&openAudioCount]
+    {
+        ++openAudioCount;
+        return solstice::host::HostResult {};
+    };
+
+    app::HostService service(testSettings.get(), std::move(hooks));
+    service.setStatusCallback(
+        [&statuses](const solstice::ui::HostStatusModel& status)
+        { statuses.push_back(status); });
+
+    service.loadBundle("C:\\First.vst3", true);
+    pumpMessages();
+    REQUIRE(loadCount == 1);
+    REQUIRE(setStateCount == 1);
+
+    service.loadBundle("C:\\Second.vst3", true);
+    pumpMessages();
+    REQUIRE(loadCount == 2);
+    REQUIRE(setStateCount == 2);
+    REQUIRE(stateCount == 2);
+    REQUIRE(statuses.size() == 2);
+
+    service.timerStepForTesting(1);
+    solstice::host::PresetReloadAction staleDone;
+    staleDone.kind = solstice::host::PresetReloadAction::Kind::Done;
+    staleDone.revision = 1;
+    service.reloadActionForTesting(1, staleDone);
+
+    CHECK(statuses.size() == 2);
+    CHECK(loadCount == 2);
+    CHECK(stateCount == 2);
+    CHECK(setStateCount == 2);
+    CHECK(openAudioCount == 0);
+    CHECK(properties->getValue("host.pluginPath")
+          == juce::String(L"C:\\Old Plugin.vst3"));
 }
