@@ -389,3 +389,289 @@ The states sheet shows six states:
 - Cancelled separation. The clips stay marked, and **Start again** runs the separation again.
 - A part with no editable field, and a part with insufficient evidence, for example when the clips end before the reverb tail.
 - A recent source used again for another instrument. The earlier clips show as dim outlines. The new clips use the cached stems, so PRISM does not download or separate the audio again.
+
+<a id="prism-no-notes"></a>
+## PRISM panel: no detected notes
+
+![PRISM panel: no detected notes](35-prism-no-notes.png)
+
+- **Goal:** Tell the user that a clip has no detected notes and ask for a different clip or stem before matching starts.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#mark-clips-and-start-a-match)
+- **Regions:** SYNTH page narrowed, unchanged, source row with Change, source waveform with clips 1-3, stage row with Notes warning, stopped progress bar, Stem chip (auto) and other stems, Notes chips for each clip, clip 3 none, amber message with Change clip and Change stem, dimmed match area, CHANGES empty, Stop, Save As, Discard
+- **States:** separation done, no notes in a clip, match not started
+
+Separation is done, but note detection found no notes in clip 3. The **Notes** stage shows an amber warning, and the clip 3 chip reads **none**. An amber message asks you to mark a different part of the song or select a different stem. **Change clip** and **Change stem** go to those controls. Matching starts when each clip has notes, so the match area stays dim and **CHANGES** is empty. The editor stays usable.
+
+<a id="prism-job-tray"></a>
+## Shell job tray with running and finished jobs
+
+![Shell job tray with running and finished jobs](36-prism-job-tray.png)
+
+- **Goal:** Show running and finished PRISM jobs in the shell tray after the PRISM panel closes. Each running job has progress and Cancel. A failed or cancelled job has Retry.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#keep-working-during-a-job)
+- **Regions:** top bar PRISM entry with running-job badge 2, full-width SYNTH page, usable, JOBS tray header with running count and close, RUNNING rows Match and Separate with progress, time left, and Cancel, FINISHED rows Notes and Download with Done, failed Download with Retry, cancelled Separate with Retry, Clear finished, footer note
+- **States:** panel closed, two jobs running, jobs done, job failed, job cancelled
+
+The PRISM panel is closed, and the **SYNTH** page uses the full width. The **PRISM** entry in the top bar shows a badge with the number of running jobs. The **JOBS** tray opens from the badge. **RUNNING** shows a match and a separation, each with its progress, time left, and **Cancel**. **FINISHED** keeps the outcome of each job: done notes and downloads, a failed download with **Retry**, and a cancelled separation with **Retry**. **Retry** runs the job again from its recorded inputs. **Clear finished** removes the finished rows.
+
+<a id="prism-job-interrupted"></a>
+## Shell job tray: interrupted job after restart
+
+![Shell job tray: interrupted job after restart](37-prism-interrupted.png)
+
+- **Goal:** After a restart, show a job that stopped when Solstice closed. The job does not resume. Start again reuses the completed parts.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#keep-working-during-a-job)
+- **Regions:** top bar PRISM entry without badge, full-width SYNTH page, usable, JOBS tray header with interrupted count, INTERRUPTED row Separate with stopped progress, reason text, saved stems note, Start again, FINISHED rows, footer note
+- **States:** after restart, no job running, job interrupted, completed parts cached
+
+Solstice closed during a separation job. After the restart, the tray shows the job as **Interrupted**. The job did not resume, so the **PRISM** entry has no badge. Clip 1 is done and clip 2 is not. **Start again** uses the saved stems for clip 1 and separates only clip 2. Jobs do not start again on their own.
+
+<a id="prism-discard-pins"></a>
+## PRISM: confirm before discarding pinned edits
+
+![PRISM: confirm before discarding pinned edits](38-prism-discard-pinned.png)
+
+- **Goal:** Before Discard removes a candidate with pinned edits, list the pinned controls and ask. Keep closes the message and the match continues.
+- **Issue:** #68
+- **Spec:** [PRISM.md](../../docs/specs/PRISM.md#play-and-refine-the-candidate)
+- **Regions:** scrim over the window, pinned markers on Filter 1 Cut and Amp Env R, CHANGES rows marked pinned, Discard in the panel with focus, modal title and text, pinned control list, Keep (default) and Discard, close
+- **States:** matching, pinned edits, confirmation open
+
+During a match, you set Filter 1 `Cut` and Amp Env `R`. Both controls show a pin, and **CHANGES** marks them **pinned**. When you select **Discard**, a message lists the pinned controls and asks first. **Keep** is the default and the cancel action. It closes the message, and the match and your edits stay. **Discard** stops the match and opens the preset from before PRISM started.
+
+<a id="onboarding-recovery"></a>
+## Onboarding: pending pair recovery
+
+![Onboarding: pending pair recovery](40-onboarding-recovery.png)
+
+- **Goal:** Show that the last patch stopped and let the user recover both targets as a pair before patching again.
+- **Issue:** #3
+- **Spec:** [ONBOARDING.md](../../docs/specs/ONBOARDING.md#patch-both-targets)
+- **Regions:** recovery banner, Recover EXE + VST3 (Admin), EXE status, VST3 status, disabled patch action, folders, disabled continue action, status bar, Help toggle
+- **States:** pending recovery, EXE patched, VST3 original, patch disabled, continue disabled, folders ready
+
+The pair journal shows that the last patch stopped between the two targets. An amber banner under the subtitle says "The last patch stopped before it completed." and holds **Recover EXE + VST3 (Admin)**. The EXE row shows `patched` and the VST3 row shows `original`, and both rows show `pending recovery`. **Patch EXE + VST3 (Admin)** stays disabled until the pair recovery completes. Both folders are ready, but **Continue to Synth Editor** stays disabled because the targets do not match. This banner recovers only the EXE and VST3 pair. Soundpack recovery uses its own per-pack journal on `INSTALL`.
+
+<a id="install-cover-crop"></a>
+## INSTALL: cover art crop
+
+![INSTALL: cover art crop](41-install-cover-crop.png)
+
+- **Goal:** Choose the square part of the cover image that the pack shows, with a live preview at both display sizes.
+- **Issue:** #7
+- **Spec:** [SOUNDPACKS.md](../../docs/specs/SOUNDPACKS.md#add-presets-and-cover-art)
+- **Regions:** scrim, modal panel, image well, crop square, corner handles, Zoom slider, source file, pack details preview, library row preview, Reset Crop, keyboard hint, Cancel, Apply Crop
+- **States:** crop handle focus, zoomed, outside crop dimmed
+
+**Crop** on the pack details tile opens the **Crop Cover Art** panel over `INSTALL`. The image well shows the source image and a square crop frame with four native corner handles. The part outside the square is dim. One handle has the focus ring. Arrow keys move the square, and `+` and `−` change the zoom. The **Zoom** slider shows `140 %`. Under it, the source file name and size show. The right column shows the crop at the 128 px pack details size and at the library row size. **Reset Crop** returns to the full image. **Apply Crop** keeps the crop, and **Cancel** closes the panel without a change.
+
+<a id="install-confirm"></a>
+## INSTALL: batch confirmation with replacement
+
+![INSTALL: batch confirmation with replacement](42-install-confirm.png)
+
+- **Goal:** Confirm the selected packs as one batch and approve the replacement of an installed pack and its backup.
+- **Issue:** #7
+- **Specs:** [SOUNDPACKS.md](../../docs/specs/SOUNDPACKS.md#preview-and-select-packs-for-installation), [SOUNDPACKS.md](../../docs/specs/SOUNDPACKS.md#install-or-replace-a-pack)
+- **Regions:** scrim, modal panel, target, new pack row, replacement row, backup path, replacement approval checkbox, batch validation, snapshot note, Cancel, Install 2 Packs
+- **States:** new pack, replaces installed pack, approval pending, install disabled, batch valid
+
+**Install Selected** opens one confirmation for the batch. The panel shows the Soundpacks target and one row for each selected pack. `Solstice Starter` is a new pack. `Night Keys` replaces an installed pack, so its row has an amber edge. The row tells the user that the installed version moves to a timestamped backup and that Solstice keeps the backup. It shows the backup path and the checkbox **Replace Night Keys and keep the backup**. The batch validation line confirms unique UUIDs and no pack ID collisions. A note tells the user that Solstice freezes the packs as they are now. **Install 2 Packs** stays disabled until the user approves the replacement.
+
+<a id="library-unreadable"></a>
+## Preset browser: unreadable file
+
+![Preset browser: unreadable file](43-library-unreadable.png)
+
+- **Goal:** Show a file that the scan cannot read, with its file name and error, as a row that the user cannot select.
+- **Issue:** #57
+- **Spec:** [PRESET_LIBRARY.md](../../docs/specs/PRESET_LIBRARY.md#find-a-preset)
+- **Regions:** preset list, unreadable row, error text, scan summary, Refresh
+- **States:** read error, row not selectable, selected preset, scan done
+
+The scan cannot read `Night Bloom.equatorpreset`. Its row shows an error icon in place of the type icon, the file name, and the error "Cannot read this file. The file is empty." The row has no heart and no hover or selected state, because the user cannot select it. The footer of the list shows `11 presets · 1 file not read` and **Refresh**.
+
+<a id="library-playlists"></a>
+## Preset browser: PLAYLISTS
+
+![Preset browser: PLAYLISTS](44-library-playlists.png)
+
+- **Goal:** Browse the playlists and the ordered presets of the active playlist.
+- **Issue:** #66
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#preset-browser)
+- **Regions:** PLAYLISTS tab, search row, playlist rows, expanded playlist, playlist presets, step caption, New Playlist
+- **States:** PLAYLISTS selected, playlist expanded, playlist collapsed, empty playlist, current preset highlighted
+
+`PLAYLISTS` is the selected tab. The list shows each playlist with its preset count. `Live Set` is selected and open, and it lists its six presets in order. The current preset, `init MPE`, has the highlight and its heart. `Film Pads`, `Bass Practice`, and the empty `Sketches` are closed. The footer says that `<` and `>` step through `Live Set` and holds **New Playlist**.
+
+<a id="library-edit-playlist"></a>
+## Preset browser: EDIT PLAYLIST
+
+![Preset browser: EDIT PLAYLIST](45-library-edit-playlist.png)
+
+- **Goal:** Rename a playlist, change its order, remove presets, and drop presets into it.
+- **Issue:** #66
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#preset-browser)
+- **Regions:** EDIT PLAYLIST tab, playlist name field, Delete, ordered rows, grip handles, remove buttons, insertion line, drop zone, Done
+- **States:** EDIT PLAYLIST selected, drag insertion, drop target, current preset highlighted
+
+`EDIT PLAYLIST` is the selected tab. The name field holds `Live Set`, and **Delete** removes the playlist. Each row has a grip handle, its position, the type icon, the name, and a remove button. A cyan insertion line between rows 4 and 5 shows where a dragged preset goes. The drop zone under the list says "Drag a preset here to add it". **Done** returns to `PLAYLISTS`.
+
+<a id="factory-readonly"></a>
+## Factory preset in 2.0.11
+
+![Factory preset in 2.0.11](46-factory-readonly.png)
+
+- **Goal:** Show why a 2.0.11 factory preset is read-only and offer Save As to open an editable copy.
+- **Issue:** #57
+- **Specs:** [PRESET_LIBRARY.md](../../docs/specs/PRESET_LIBRARY.md#edit-and-save), [HELP.md](../../docs/specs/HELP.md#understand-why-an-action-is-unavailable)
+- **Regions:** preset source banner, banner Save As, top bar SAVE AS, read-only controls, piano
+- **States:** factory read-only, Save As available, Save not shown
+
+`Crystal Science Pad` is a 2.0.11 preset in the Equator2 Factory Library. The banner shows its source and version with an information dot, then the reason: "Factory preset. The original stays read-only. Use Save As to open an editable copy in My presets." The banner and the top bar both offer **Save As**. **Save** does not show. The controls use the read-only state, and the piano stays playable. Compare with [the play-only preset](08-preset-library-read-only.png), where **Save As** is not available.
+
+<a id="help-page"></a>
+## Help strip: page topic
+
+![Help strip: page topic](47-help-page.png)
+
+- **Goal:** Explain the active page and its main tasks when no control has the pointer or focus.
+- **Issue:** #63
+- **Spec:** [HELP.md](../../docs/specs/HELP.md#learn-how-the-control-fits)
+- **Regions:** Help strip, page topic, Try it line, related pages, status bar, Help toggle
+- **States:** strip open, no control in focus, page help
+
+The Help strip is open, and no control has the pointer or focus, so no tooltip and no focus ring show. The strip shows the `SYNTH` page topic. It explains the source rows and the wavetable panel, then gives a way to hear a change: "Try it: hold a note on the Keytracking piano and turn Cut on FILTER 1." The right side names the related pages.
+
+<a id="global-mono"></a>
+## GLOBAL PRESET SETTINGS in mono
+
+![GLOBAL PRESET SETTINGS in mono](50-global-mono.png)
+
+- **Goal:** Set the glide time and its sync after you change the voice mode to `Mono Retrigger`.
+- **Issue:** #66
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#global-preset-settings)
+- **Regions:** top bar, dimmed EFFECTS page, GLOBAL PRESET SETTINGS, CLOCK, TEMPO, TAP, OCTAVE SWITCH, GLOBAL PRESET ADJUSTMENTS, VOICE MODE, FX MOD, PRESET SLIDE MODE, PORTAMENTO DURATION, TIME SYNC, info panel, KEYTRACKING piano
+- **States:** modal open, scrim, Mono Retrigger selected, voice count hidden, portamento available, TIME SYNC off
+
+This is the mono state of the [GLOBAL modal](#effects-global). `VOICE MODE` shows `Mono Retrigger`, so the voice count selector is gone from the third row. `PORTAMENTO DURATION` with its `Time` knob and the `TIME SYNC` switch use the normal state, not the dimmed state. The footer info panel shows `Mono Retrigger` for `VOICE MODE`. `Mono Legato` uses the same layout.
+
+<a id="macros-faders"></a>
+## MACROS in the fader layout
+
+![MACROS in the fader layout](51-macros-faders.png)
+
+- **Goal:** Play the five macros as vertical faders after you switch the `MACROS` layout.
+- **Issue:** #66
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#first-row)
+- **Regions:** top bar, sources 1-3, expanded source, sources 4-6 mirrored, FILTER 1, FILTER 2, MACROS reset, Macro 1, Macro 2, Macro 3, Macro X, X/Y pad, Macro Y, fader/dial switch, MOD PANELS, MATH 1-4, RANDOM, AMP ENV, ENV 2-5, LFO 1-5, MULTI-MOD 1-2, info panel, KEYTRACKING piano
+- **States:** fader layout, value above each fader, pad handle and Macro X and Macro Y in step
+
+The fader/dial switch is at the right of the `MACROS` panel. In the fader layout, `Macro 1`, `Macro 2`, `Macro 3`, and `Macro X` are vertical faders, then the X/Y pad, then `Macro Y`. Each fader shows its percent value above the track and its label below. `Macro X` and `Macro Y` show `50 %` because the pad handle is in the center. Click the switch again to go back to the dial layout in [the synth page](#synth).
+
+<a id="mod-panels-standard"></a>
+## MOD PANELS with STANDARD selected
+
+![MOD PANELS with STANDARD selected](52-mod-panels-standard.png)
+
+- **Goal:** Edit the five expression curves for a standard MIDI keyboard.
+- **Issue:** #66
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#first-row)
+- **Regions:** top bar, sources 1-3, expanded source, sources 4-6 mirrored, FILTER 1, FILTER 2, MACROS, MOD PANELS tab, MOD MATRIX tab, MPE, STANDARD, gear, expand, VELOCITY, PITCHBEND, MOD WHEEL, PRESSURE, NOTE OFF, MATH 1-4, RANDOM, AMP ENV, ENV 2-5, LFO 1-5, MULTI-MOD 1-2, info panel, KEYTRACKING piano
+- **States:** STANDARD selected, neutral curve color, modulation source dot, first curve square active
+
+`STANDARD` is selected in the `MOD PANELS` header. The five curves change to the standard MIDI sources: note-on velocity, global pitch bend, mod wheel (CC 1), poly pressure, and note-off velocity. The curve titles are `VELOCITY`, `PITCHBEND`, `MOD WHEEL`, `PRESSURE`, and `NOTE OFF`. These sources are not the five MPE dimensions, so the curves use primary ink and not the dimension hues. The Equator2 2.0.11 captures do not record the standard curve titles. Before the build, compare these titles with Equator2 and record them in `EDITOR_UI.md`.
+
+<a id="mod-panels-note-settings"></a>
+## MOD PANELS note settings
+
+![MOD PANELS note settings](53-mod-panels-note-settings.png)
+
+- **Goal:** Set the MIDI channels and pitch bend ranges that drive the expression curves.
+- **Issue:** #66
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#first-row)
+- **Regions:** top bar, sources 1-3, expanded source, sources 4-6 mirrored, FILTER 1, FILTER 2, MACROS, MOD PANELS, gear, NOTE CONFIGURATION, MPE, STANDARD, GLOBAL CHANNEL, NUMBER OF CHANNELS, PER NOTE PITCHBEND RANGE, GLOBAL PITCHBEND RANGE, close, MATH 1-4, RANDOM, AMP ENV, ENV 2-5, LFO 1-5, MULTI-MOD 1-2, info panel, KEYTRACKING piano
+- **States:** gear selected, popover open, MPE tab selected
+
+The gear in the `MOD PANELS` header is selected and opens the `NOTE CONFIGURATION` popover below it. The `MPE` tab shows `GLOBAL CHANNEL` at `1`, `NUMBER OF CHANNELS` at `15`, `PER NOTE PITCHBEND RANGE` at `48`, and `GLOBAL PITCHBEND RANGE` at `2`. The `STANDARD` tab shows the MIDI input channel and `GLOBAL PITCHBEND RANGE`. Click `X` or press Escape to close the popover and return focus to the gear. These settings control MIDI input, and the 2.0.11 schema has no field for them. `EDITOR_UI.md` must say where Solstice stores them before the build.
+
+<a id="mod-panels-expanded"></a>
+## Expanded MOD PANELS
+
+![Expanded MOD PANELS](54-mod-panels-expanded.png)
+
+- **Goal:** Edit an expression curve in a larger graph.
+- **Issue:** #66
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#first-row)
+- **Regions:** top bar, sources 1-3, expanded source, sources 4-6 mirrored, FILTER 1, FILTER 2, MOD PANELS tab, MOD MATRIX tab, MPE, STANDARD, gear, collapse, STRIKE, GLIDE, SLIDE, PRESS, LIFT, load, save, curve squares, info panel, KEYTRACKING piano
+- **States:** expanded view, PRESS selected as source, selected node with focus ring, curvature handle
+
+The expand icon changes the `MOD PANELS` area into one panel that covers both rows of the lower workspace. The five curves keep their order, hue, source dot, load and save icons, and four curve squares. Each graph is large enough to place nodes accurately. `PRESS` is the selected source. Its selected node shows the larger thumb and the focus ring, and the curvature handle is on the segment before it. The collapse icon at the right returns to the two-row workspace.
+
+<a id="random-tab"></a>
+## RANDOM tab
+
+![RANDOM tab](55-random-tab.png)
+
+- **Goal:** Choose the output polarity of the four random sources and the flip flop.
+- **Issue:** #66
+- **Specs:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#first-row), [FIELD_VALUES.md](../../docs/specs/FIELD_VALUES.md#macros-math-and-random)
+- **Regions:** top bar, sources 1-3, expanded source, sources 4-6 mirrored, FILTER 1, FILTER 2, MACROS, MOD PANELS, MATH 1-4 tabs, RANDOM tab, RANDOM 1, RANDOM 2, RANDOM 3, RANDOM 4, FLIP FLOP, AMP ENV, ENV 2-5, LFO 1-5, MULTI-MOD 1-2, info panel, KEYTRACKING piano
+- **States:** RANDOM selected, RANDOM 1 selected as source, Bipolar
+
+The `RANDOM` tab is selected in the Math and Random group. The panel shows five sources: `RANDOM 1` to `RANDOM 4` take a new random value for each note, and `FLIP FLOP` changes between low and high for each note. Each source has its source dot and a selector with `Bipolar` and `Unipolar`. All five show the default, `Bipolar`. `RANDOM 1` is the selected modulation source.
+
+<a id="envelope-expanded"></a>
+## Expanded envelopes
+
+![Expanded envelopes](56-envelope-expanded.png)
+
+- **Goal:** Compare and edit all five envelopes at once.
+- **Issue:** #66
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#second-row)
+- **Regions:** top bar, sources 1-3, expanded source, sources 4-6 mirrored, FILTER 1, FILTER 2, ENVELOPES 1-5, collapse, AMP ENV, ENV 2, ENV 3, ENV 4, ENV 5, mode selector, SYNC, envelope graph, A, D, S, R, Level, info panel, KEYTRACKING piano
+- **States:** expanded view, AMP ENV selected as source, ADS-R, SYNC off
+
+The expand icon of the envelope group changes the lower workspace into the `ENVELOPES 1-5` overview. Five columns show `AMP ENV` and `ENV 2` to `ENV 5` side by side. Each column has its source dot, the mode selector at `ADS-R`, `SYNC`, the envelope graph, and the `A`, `D`, `S`, `R`, and `Level` knobs. The collapse icon returns to the tabbed view with one envelope.
+
+<a id="lfo-expanded"></a>
+## Expanded LFOs and Multi-mod
+
+![Expanded LFOs and Multi-mod](57-lfo-expanded.png)
+
+- **Goal:** Compare all five LFOs at once, and edit a Multi-mod node graph in the same expanded panel.
+- **Issue:** #66
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#second-row)
+- **Regions:** top bar, FILTER 1, FILTER 2, LFOS 1-5 tab, MULTI-MOD 1 tab, MULTI-MOD 2 tab, collapse, LFO 1-5, wave selector, SYNC, TRIGGER, POLARITY, Fade, Freq, Level, Multi-mod mode, RELEASE, node graph, LOOP START, SUSTAIN, LOOP END, info panel, KEYTRACKING piano
+- **States:** LFO overview, LFO 1 selected as source, Multi-mod expanded, Loop, selected node with focus ring
+
+The sheet shows the two states of the expanded LFO and Multi-mod panel, one above the other. The expanded panel has the tabs `LFOS 1-5`, `MULTI-MOD 1`, and `MULTI-MOD 2`. In the upper state, `LFOS 1-5` is selected. Five columns show every LFO without its graph: the `Sine` wave selector, `SYNC`, `TRIGGER`, `UNI` and `BI` under `POLARITY`, and `Fade` at `0 ms`, `Freq` at `4.00 Hz`, and `Level` at `100 %`. In the lower state, `MULTI-MOD 1` is selected. The controls are at the left, and the node graph uses the rest of the panel width. The graph shows the `LOOP START`, `SUSTAIN`, and `LOOP END` markers, with the loop region shaded and one node selected. The collapse icon returns to the tabbed view.
+
+<a id="multi-mod-tab"></a>
+## MULTI-MOD tab
+
+![MULTI-MOD tab](58-multi-mod-tab.png)
+
+- **Goal:** Edit a Multi-mod source in the normal lower workspace.
+- **Issue:** #66
+- **Specs:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#second-row), [FIELD_VALUES.md](../../docs/specs/FIELD_VALUES.md#lfos-and-multi-mod)
+- **Regions:** top bar, sources 1-3, expanded source, sources 4-6 mirrored, FILTER 1, FILTER 2, MACROS, MOD PANELS, MATH 1-4, RANDOM, AMP ENV, ENV 2-5, LFO 1-5 tabs, MULTI-MOD 1 tab, MULTI-MOD 2 tab, expand, Multi-mod mode, SYNC, TRIGGER, RELEASE, POLARITY, Freq, Level, node graph, LOOP START, SUSTAIN, LOOP END, info panel, KEYTRACKING piano
+- **States:** MULTI-MOD 1 selected, Loop, TRIGGER on, UNI selected
+
+`MULTI-MOD 1` is selected in the LFO and Multi-mod group. The Multi-mod controls replace the LFO wave selector: the mode selector at `Loop`, which is the default, then `SYNC`, `TRIGGER`, `RELEASE`, and `UNI` and `BI` under `POLARITY`. The `Freq` and `Level` knobs are below. The node graph shows the `LOOP START`, `SUSTAIN`, and `LOOP END` markers. The mode menu lists `One-Shot`, `Sustain`, `Loop`, `Manual`, and `Node Step Seq`.
+
+<a id="analyzer"></a>
+## Waveform and spectrum analyzer
+
+![Waveform and spectrum analyzer](59-analyzer.png)
+
+- **Goal:** Watch the output waveform and spectrum in the main display while you shape the sound.
+- **Issue:** #66
+- **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#top-bar)
+- **Regions:** top bar, waveform toggle, sources 1-3, WAVEFORM, SPECTRUM, sources 4-6 mirrored, FILTER 1, FILTER 2, MACROS, MOD PANELS, MATH 1-4, RANDOM, AMP ENV, ENV 2-5, LFO 1-5, MULTI-MOD 1-2, info panel, KEYTRACKING piano
+- **States:** waveform toggle on, no source expanded, frequency and level axes
+
+The waveform toggle in the top bar is on, so the center of the `SYNTH` top panel shows the analyzer and not an expanded source. No source row has the accent. The `WAVEFORM` well shows the output trace. The `SPECTRUM` well shows the level from `20 Hz` to `20 kHz` and from `0 dB` to `-72 dB`. Click a source number badge to expand that source in the center again.
