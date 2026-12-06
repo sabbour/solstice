@@ -117,9 +117,27 @@ Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/
 - Instance tab: 96 px maximum width for one segment of an instance selector
 - Split panel: 640 px minimum content width for a graph beside its controls. A narrower composite puts the graph under the controls.
 - Curve thumbnail: 48 px wide, compact control height
-- Editor page: 600 px minimum width, 960 px narrow breakpoint. An editor page uses the full window width and has the gutter on each side. Below the breakpoint, the page puts its tiles in one column and the top bar uses compact buttons. The top bar buttons and tabs use 12 px padding at the normal width and 8 px compact button padding. If the top bar items and the wordmark do not fit in one row, the preset name and the file buttons move to a second top bar row. A window narrower than the minimum width scrolls the page horizontally.
 - Analyzer: 224 px minimum display well height
 - Modal panel: 720 px maximum width. The scrim covers the window behind it.
+
+### Editor canvas
+
+The [Equator2 replica](docs/design/equator2-replica.md#scale-one-fixed-editor-canvas) gives the editor one fixed canvas. The [geometry table](docs/specs/EDITOR_UI.md#equator2-geometry) owns the reference bounds. The shell scales the canvas, its single top bar row, and its overlays together. A smaller window keeps the same composition.
+
+The editor gets its own density tokens in `Tokens.h`. The form and workflow tokens stay the same. These editor values fill the reference bands without the padding of the generic forms:
+
+| Editor role | Current source token | Replica value |
+| --- | --- | --- |
+| Gap between large panels | `gutter`: 12 px | 4 px |
+| Gap between adjacent source rows | `gutter`: 12 px | 1 px |
+| Panel padding | `tilePaddingX` / `tilePaddingY`: 16 / 12 px | 6 / 4 px |
+| Control row padding | `rowPaddingX` / `rowPaddingY`: 14 / 12 px | 4 / 2 px |
+| Top bar | `topBarHeight`: 40 px | 30 px |
+| Button, selector, or stepper height | `controlHeight` / `compactControlHeight`: 32 / 24 px | 22 / 20 px |
+| Knob diameter | `knobDiameter` / `compactKnobDiameter`: 44 / 32 px | 36 / 28 px |
+| X/Y pad track | `xyPad`: 128 px | 75 px |
+
+The 30 px bar and 112 px source bands come from the captured geometry. The other values are Solstice targets for the panels, not dimensions of Equator2 controls. Keep the type ladder, focus ring, contrast, and accessible names at the 75% readable floor.
 
 ## Value control states
 
@@ -201,7 +219,7 @@ Motion remains short and functional. Use it for focus, press feedback, dialog en
 - The five MPE dimensions use names and labels, not color alone.
 - Dialog focus returns to the opening control.
 - Custom XY, graph, crop, and piano controls provide keyboard equivalents and announced state.
-- Status and error text remains readable at narrow widths.
+- Status and error text remains readable at the smallest editor scale.
 
 ## Impeccable references
 
@@ -211,4 +229,4 @@ The screen mocks define composition. The component sheets define control familie
 
 ## Component gallery
 
-A non-production `solstice-component-gallery` target renders production components with deterministic fixtures at normal and narrow widths. It covers native states, focus order, keyboard actions, and pixel snapshots. It links no VST3 host, patch helper, or installer service.
+A non-production `solstice-component-gallery` target renders production components with deterministic fixtures. Editor snapshots use the full canvas and a 75% scale. Workflow snapshots keep their width fixtures. The gallery covers native states, focus order, keyboard actions, and pixel snapshots. It links no VST3 host, patch helper, or installer service.
