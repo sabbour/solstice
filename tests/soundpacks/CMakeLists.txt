@@ -1,5 +1,6 @@
 solstice_add_test(soundpacks SOURCES
     DraftStoreTests.cpp
+    PackagePlanTests.cpp
     PackInstallerTests.cpp
 )
 target_compile_definitions(solstice_tests_soundpacks PRIVATE

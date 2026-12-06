@@ -1,4 +1,5 @@
 #include "DraftStore.h"
+#include "PackagePlan.h"
 #include "SoundpackTypesInternal.h"
 
 #include "Preset.h"
@@ -719,8 +720,9 @@ struct DraftStore::Impl {
             if (reparse.present)
                 return failed<PackDraft>(WorkspaceError::InvalidInput, "The source uses a reparse point.");
             const auto sizeLimit = cover ? 64 * 1024 * 1024 : 256 * 1024 * 1024;
-            const auto bytes = readBytes(source, sizeLimit);
+            auto bytes = readBytes(source, sizeLimit);
             std::string uuid;
+            PresetType presetType = PresetType::Mpe;
             if (!cover) {
                 const std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
                 const auto parsed = preset::parse(text);
@@ -729,6 +731,22 @@ struct DraftStore::Impl {
                     return failed<PackDraft>(WorkspaceError::InvalidInput, diagnostic.message);
                 }
                 uuid = parsed.document->uuid().value;
+                const auto type = preset::rootPresetType(*parsed.document);
+                if (type)
+                    presetType = *type == preset::PresetType::Mpe
+                        ? PresetType::Mpe : PresetType::Standard;
+                else {
+                    const auto plan = preset::planRootPresetType(
+                        *parsed.document, preset::PresetType::Mpe);
+                    if (!plan.valid())
+                        return failed<PackDraft>(WorkspaceError::InvalidInput,
+                                                 "The preset type could not be added.");
+                    const auto applied = preset::apply(*parsed.document, plan.plan);
+                    if (!applied.valid())
+                        return failed<PackDraft>(WorkspaceError::InvalidInput,
+                                                 "The preset type edit failed.");
+                    bytes = textBytes(*applied.document->bytes());
+                }
             }
 
             const path relative = path(cover ? "cover" : "presets")
@@ -758,14 +776,9 @@ struct DraftStore::Impl {
                 next.cover = CoverAsset { source.filename().generic_u8string(),
                     relative.generic_u8string(), hash.sha256, std::nullopt };
             } else {
-                PresetType type = PresetType::Mpe;
-                for (const auto& part : source) {
-                    const auto name = part.generic_u8string();
-                    if (name == "Standard") type = PresetType::Standard;
-                    else if (name == "MPE") type = PresetType::Mpe;
-                }
                 next.presets.push_back(PresetEntry { newId(), source.stem().generic_u8string(),
-                    relative.generic_u8string(), std::move(uuid), hash.sha256, type, true });
+                    relative.generic_u8string(), std::move(uuid), hash.sha256,
+                    presetType, true });
             }
             return publish(next);
         } catch (const std::exception& error) {
@@ -875,6 +888,86 @@ WorkspaceResult<PackDraft> DraftStore::copyCover(const WorkspaceId& workspaceId,
     return impl_->copyAsset(workspaceId, source, true);
 }
 
+WorkspaceResult<PackDraft> DraftStore::importPack(const path& source)
+{
+    const auto prepared = prepareImport(source);
+    if (!prepared.ok || !prepared.value)
+        return failed<PackDraft>(WorkspaceError::InvalidInput, prepared.message);
+    const WorkspaceId workspaceId = newId();
+    const path directory = impl_->packDirectory(workspaceId);
+    bool keep = false;
+    struct ImportCleanup {
+        const path& directory;
+        bool& keep;
+        ~ImportCleanup()
+        {
+            if (!keep) {
+                std::error_code ignored;
+                std::filesystem::remove_all(directory, ignored);
+            }
+        }
+    } cleanup { directory, keep };
+    try {
+        std::error_code filesystemError;
+        std::filesystem::create_directories(directory / "presets", filesystemError);
+        if (filesystemError)
+            return failed<PackDraft>(WorkspaceError::Io, filesystemError.message());
+        std::filesystem::create_directories(directory / "cover", filesystemError);
+        if (filesystemError) {
+            std::filesystem::remove_all(directory, filesystemError);
+            return failed<PackDraft>(WorkspaceError::Io, filesystemError.message());
+        }
+
+        PackDraft draft;
+        draft.workspaceId = workspaceId;
+        draft.draftRevision = 1;
+        draft.name = prepared.value->name;
+        draft.manifestId = prepared.value->manifestId;
+        draft.version = prepared.value->version;
+        draft.author = prepared.value->author;
+        draft.description = prepared.value->description;
+        for (const auto& sourcePreset : prepared.value->presets) {
+            const auto relative = path("presets") / (newId() + ".equatorpreset");
+            const auto target = directory / relative;
+            const auto temp = win::writeTempFile(target, sourcePreset.bytes);
+            if (!temp.status.ok)
+                return failed<PackDraft>(WorkspaceError::Io, temp.status.message);
+            const auto published = win::publishNewFile(temp.path, target);
+            if (!published.ok) {
+                win::removeCreatedTemp(temp.path);
+                return failed<PackDraft>(WorkspaceError::Io, published.message);
+            }
+            const auto hash = win::sha256File(target);
+            if (!hash.status.ok)
+                return failed<PackDraft>(WorkspaceError::Io, hash.status.message);
+            draft.presets.push_back({newId(), sourcePreset.displayName,
+                pathText(relative), sourcePreset.uuid, hash.sha256,
+                sourcePreset.type, true});
+        }
+        const auto relative = path("cover") / (newId() + ".jpg");
+        const auto target = directory / relative;
+        const auto temp = win::writeTempFile(target, prepared.value->coverMain);
+        if (!temp.status.ok)
+            return failed<PackDraft>(WorkspaceError::Io, temp.status.message);
+        const auto published = win::publishNewFile(temp.path, target);
+        if (!published.ok) {
+            win::removeCreatedTemp(temp.path);
+            return failed<PackDraft>(WorkspaceError::Io, published.message);
+        }
+        const auto hash = win::sha256File(target);
+        if (!hash.status.ok)
+            return failed<PackDraft>(WorkspaceError::Io, hash.status.message);
+        draft.cover = CoverAsset { prepared.value->name + ".jpg",
+            pathText(relative), hash.sha256, std::nullopt };
+        const auto result = impl_->publish(draft);
+        if (result.ok())
+            keep = true;
+        return result;
+    } catch (const std::exception& exception) {
+        return failed<PackDraft>(WorkspaceError::Io, exception.what());
+    }
+}
+
 WorkspaceResult<PackDraft> DraftStore::update(PackDraft draft)
 {
     auto current = impl_->load(draft.workspaceId);
@@ -884,9 +977,49 @@ WorkspaceResult<PackDraft> DraftStore::update(PackDraft draft)
         return failed<PackDraft>(WorkspaceError::StaleRevision, "The draft revision changed.");
     try {
         draft.savedRevision = current.value.savedRevision;
-        for (const auto& entry : draft.presets)
+        for (auto& entry : draft.presets) {
             if (!validId(entry.entryId) || !validId(entry.uuid))
                 return failed<PackDraft>(WorkspaceError::InvalidInput, "A preset entry is invalid.");
+            const auto old = std::find_if(current.value.presets.begin(),
+                current.value.presets.end(), [&](const auto& value) {
+                    return value.entryId == entry.entryId;
+                });
+            if (old != current.value.presets.end() && old->type != entry.type) {
+                const auto oldPath = impl_->packDirectory(draft.workspaceId)
+                    / pathFromUtf8(old->relativePath);
+                const auto bytes = readBytes(oldPath, 256 * 1024 * 1024);
+                const std::string original(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+                const auto parsed = preset::parse(original);
+                if (!parsed.valid())
+                    return failed<PackDraft>(WorkspaceError::InvalidInput,
+                                             "A copied preset is invalid.");
+                const auto plan = preset::planRootPresetType(*parsed.document,
+                    entry.type == PresetType::Mpe
+                        ? preset::PresetType::Mpe : preset::PresetType::Standard);
+                if (!plan.valid())
+                    return failed<PackDraft>(WorkspaceError::InvalidInput,
+                                             "The preset type edit is invalid.");
+                const auto applied = preset::apply(*parsed.document, plan.plan);
+                if (!applied.valid())
+                    return failed<PackDraft>(WorkspaceError::InvalidInput,
+                                             "The preset type edit failed.");
+                const path relative = path("presets") / (newId() + ".equatorpreset");
+                const path target = impl_->packDirectory(draft.workspaceId) / relative;
+                auto temp = win::writeTempFile(target, textBytes(*applied.document->bytes()));
+                if (!temp.status.ok)
+                    return failed<PackDraft>(WorkspaceError::Io, temp.status.message);
+                const auto published = win::publishNewFile(temp.path, target);
+                if (!published.ok) {
+                    win::removeCreatedTemp(temp.path);
+                    return failed<PackDraft>(WorkspaceError::Io, published.message);
+                }
+                const auto hash = win::sha256File(target);
+                if (!hash.status.ok)
+                    return failed<PackDraft>(WorkspaceError::Io, hash.status.message);
+                entry.relativePath = pathText(relative);
+                entry.digest = hash.sha256;
+            }
+        }
         const auto verified = impl_->verifyAssets(draft);
         if (!verified.ok())
             return verified;
