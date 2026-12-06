@@ -2,14 +2,16 @@ add_library(solstice_app STATIC
     EditorViewState.cpp
     HostService.cpp
     OnboardingState.cpp
-    SetupService.cpp)
+    SetupService.cpp
+    PresetSession.cpp)
 target_include_directories(solstice_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(solstice_app
     PUBLIC
         solstice_host
         solstice_preset
         solstice_setup
-        solstice_ui)
+        solstice_ui
+        solstice_win)
 
 juce_add_gui_app(Solstice PRODUCT_NAME "Solstice")
 target_sources(Solstice PRIVATE Main.cpp)
