@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cwctype>
 #include <exception>
 #include <utility>
@@ -51,6 +52,51 @@ juce::String firstDiagnostic(
     return diagnostics.empty()
                ? juce::String("The init MPE preset is invalid.")
                : juce::String(diagnostics.front().message);
+}
+
+void mergeFields(
+    std::vector<solstice::host::PresetReadbackField>& target,
+    const std::vector<solstice::host::PresetReadbackField>& fields)
+{
+    for (const auto& field : fields)
+    {
+        const auto found = std::find_if(
+            target.begin(), target.end(),
+            [&field](const auto& existing)
+            { return existing.id == field.id; });
+        if (found == target.end())
+            target.push_back(field);
+        else
+            *found = field;
+    }
+}
+
+std::array<const solstice::host::PerformanceParameter*,
+           solstice::ui::liveMacroCount>
+macroParameters(const solstice::host::PerformanceParameters& performance)
+{
+    return {&performance.macro1, &performance.macro2, &performance.macro3,
+            &performance.x, &performance.y};
+}
+
+std::uint64_t pianoVoice(const int pointer)
+{
+    return 0x80000000ULL
+        + static_cast<std::uint64_t>(
+            static_cast<std::uint32_t>(pointer));
+}
+
+int pitchBendValue(
+    const double semitones,
+    const int bendRange)
+{
+    const auto scaled = bendRange > 0
+        ? semitones / static_cast<double>(bendRange)
+        : 0.0;
+    return juce::jlimit(
+        0, 16383,
+        8192 + static_cast<int>(
+            std::lround(juce::jlimit(-1.0, 1.0, scaled) * 8191.0)));
 }
 } // namespace
 
@@ -141,6 +187,10 @@ HostService::HostService(
       stateStep_(std::move(hooks.state)),
       setStateStep_(std::move(hooks.setState)),
       openAudioStep_(std::move(hooks.openAudio)),
+      parameterValueStep_(std::move(hooks.setParameter)),
+      parameterReadStep_(std::move(hooks.readParameter)),
+      midiStep_(std::move(hooks.midi)),
+      feedbackStep_(std::move(hooks.feedback)),
       reload_(std::make_unique<host::PresetReload>()),
       liveAudio_(std::make_unique<host::LiveAudio>())
 {
@@ -208,10 +258,155 @@ void HostService::setStatusCallback(
     statusCallback_ = std::move(callback);
 }
 
+host::HostResult HostService::setDocument(
+    std::shared_ptr<const solstice::preset::PresetDocument> document)
+{
+    if (document == nullptr || ! document->valid())
+        return {"The preset document is invalid."};
+    document_ = std::move(document);
+    return {};
+}
+
+host::HostResult HostService::reloadDocument(
+    std::shared_ptr<const solstice::preset::PresetDocument> document,
+    std::vector<host::PresetReadbackField> expectedFields,
+    const bool preserveLiveValues)
+{
+    const auto result = setDocument(std::move(document));
+    if (! result.ok())
+        return result;
+    if (! hasSession())
+        return {};
+
+    if (reloadActive_)
+    {
+        if (pendingDocument_ == nullptr)
+            pendingExpectedFields_ = activeExpectedFields_;
+        pendingDocument_ = document_;
+        mergeFields(pendingExpectedFields_, expectedFields);
+        pendingPreservesLiveValues_ =
+            pendingPreservesLiveValues_ && preserveLiveValues;
+        return {};
+    }
+
+    startReload(document_, std::move(expectedFields),
+                preserveLiveValues, 0);
+    return {};
+}
+
+host::HostResult HostService::setMacroValue(
+    const int macro,
+    const double value)
+{
+    if (macro < 0 || macro >= ui::liveMacroCount
+        || ! std::isfinite(value)
+        || value < 0.0 || value > 1.0)
+        return {"The live macro value is invalid."};
+    if (! performanceParameters_.has_value() || ! hasSession())
+        return {"The host is not ready for live macros."};
+
+    const auto parameter =
+        macroParameters(*performanceParameters_)
+            [static_cast<std::size_t>(macro)];
+    const auto result = parameterValueStep_
+        ? parameterValueStep_(*parameter, static_cast<float>(value))
+        : session_ != nullptr
+            ? session_->setParameterValue(
+                *parameter, static_cast<float>(value))
+            : host::HostResult {"The host session is not loaded."};
+    if (result.ok())
+        liveMacroValues_[static_cast<std::size_t>(macro)] = value;
+    return result;
+}
+
+ui::LiveMacros HostService::liveMacros() const
+{
+    ui::LiveMacros result;
+    result.values = liveMacroValues_;
+    result.available =
+        performanceParameters_.has_value() && hasSession();
+    return result;
+}
+
+host::HostMidiCommandResult HostService::pianoGesture(
+    const ui::PianoGestureAction& action)
+{
+    host::HostMidiCommandResult result;
+    const auto send = [this, &result](
+                          const host::HostMidiCommand& command)
+    {
+        const auto next = midiStep_
+            ? midiStep_(command)
+            : liveAudio_->sendLocalMidi(command);
+        if (! next.accepted)
+            result = next;
+        return next.accepted;
+    };
+    const auto voiceId = pianoVoice(action.pointer);
+    if (action.note < 0 || action.note > 127)
+    {
+        result.error = "The piano note is invalid.";
+        return result;
+    }
+
+    if (action.phase == ui::PianoGesturePhase::Start)
+    {
+        if (! send({host::HostMidiCommand::Kind::NoteStart,
+                    voiceId, action.note, action.strike}))
+            return result;
+    }
+    else if (action.phase == ui::PianoGesturePhase::End)
+    {
+        if (! send({host::HostMidiCommand::Kind::NoteEnd,
+                    voiceId, action.note, action.lift}))
+            return result;
+        result.accepted = true;
+        return result;
+    }
+
+    if (action.press != 0
+        && ! send({host::HostMidiCommand::Kind::Pressure,
+                   voiceId, action.note, action.press}))
+        return result;
+    if (action.glide != 0.0
+        && ! send({host::HostMidiCommand::Kind::PitchBend,
+                   voiceId, action.note,
+                   pitchBendValue(
+                       action.glide,
+                       liveAudio_->pitchBendRange())}))
+        return result;
+    if (action.slide != 64
+        && ! send({host::HostMidiCommand::Kind::Slide,
+                   voiceId, action.note, action.slide}))
+        return result;
+    result.accepted = true;
+    return result;
+}
+
+host::HostMidiFeedbackSnapshot HostService::feedback() const
+{
+    return feedbackStep_
+        ? feedbackStep_()
+        : liveAudio_->feedback();
+}
+
+void HostService::receiveExternalMidi(
+    const std::string_view sourceId,
+    const juce::MidiMessage& message)
+{
+    liveAudio_->receiveExternalMidi(sourceId, message);
+}
+
 const std::optional<host::PerformanceParameters>&
 HostService::performanceParameters() const noexcept
 {
     return performanceParameters_;
+}
+
+std::uint64_t HostService::generation() const noexcept
+{
+    return revisions_.accepts(timerRevision_)
+        ? timerRevision_ : 0;
 }
 
 void HostService::timerStepForTesting(const std::uint64_t revision)
@@ -235,6 +430,11 @@ void HostService::beginLoad(
     loadingBundle_ = selectedBundle;
     saveSelection_ = saveSelection;
     performanceParameters_.reset();
+    reloadActive_ = false;
+    pendingDocument_.reset();
+    activeExpectedFields_.clear();
+    pendingExpectedFields_.clear();
+    liveMacroValues_.fill(0.0);
     showStatus(ui::HostState::Loading, "VST3 Loading");
     stopAndClose();
 
@@ -324,8 +524,8 @@ void HostService::loadPlugin(
 
 void HostService::finishPluginLoad(
     const std::uint64_t revision,
-    const std::filesystem::path& bundle,
-    const bool saveSelection)
+    const std::filesystem::path&,
+    const bool)
 {
     if (! revisions_.accepts(revision) || ! hasSession())
         return;
@@ -345,29 +545,28 @@ void HostService::finishPluginLoad(
     }
     performanceParameters_ = performance;
 
-    const auto currentState = readState();
-    if (! currentState.ok())
+    if (document_ == nullptr)
     {
-        showError(currentState.error);
+        const auto uuid = solstice::preset::newPresetUuid();
+        const auto parsed = solstice::preset::parse(
+            solstice::preset::emitCanonical(
+                solstice::preset::baseline(), uuid));
+        if (! parsed.valid())
+        {
+            showError(firstDiagnostic(parsed.diagnostics()).toStdString());
+            return;
+        }
+        document_ = parsed.document;
+    }
+    if (! document_->valid())
+    {
+        showError("The current preset document is invalid.");
         return;
     }
 
-    const auto uuid = solstice::preset::newPresetUuid();
-    const auto parsed = solstice::preset::parse(
-        solstice::preset::emitCanonical(
-            solstice::preset::baseline(), uuid));
-    if (! parsed.valid())
-    {
-        showError(firstDiagnostic(parsed.diagnostics()).toStdString());
-        return;
-    }
-
-    runReloadAction(
-        revision,
-        bundle,
-        saveSelection,
-        reload_->start(revision, *parsed.document, currentState,
-                       host::presetReloadFirstLoadSettlePolls));
+    startReload(
+        document_, {}, false,
+        host::presetReloadFirstLoadSettlePolls);
 }
 
 void HostService::runReloadAction(
@@ -402,11 +601,38 @@ void HostService::runReloadAction(
     case host::PresetReloadAction::Kind::Done:
     {
         stopTimer();
-        const auto opened = openAudio();
-        if (! opened.ok())
+        if (! activePreservesLiveValues_)
         {
-            showError(opened.error);
+            const auto read = readMacroValues();
+            if (! read.ok())
+            {
+                showError(read.error);
+                return;
+            }
+        }
+        else
+        {
+            const auto restored = writeMacroValues();
+            if (! restored.ok())
+            {
+                showError(restored.error);
+                return;
+            }
+        }
+
+        finishReload();
+        if (reloadActive_)
             return;
+
+        if (! audioOpen_)
+        {
+            const auto opened = openAudio();
+            if (! opened.ok())
+            {
+                showError(opened.error);
+                return;
+            }
+            audioOpen_ = true;
         }
 
         if (saveSelection)
@@ -465,6 +691,95 @@ void HostService::stopAndClose()
     liveAudio_->close();
     session_.reset();
     testSessionLoaded_ = false;
+    reloadActive_ = false;
+    pendingDocument_.reset();
+    activeExpectedFields_.clear();
+    pendingExpectedFields_.clear();
+    performanceParameters_.reset();
+    audioOpen_ = false;
+}
+
+void HostService::startReload(
+    std::shared_ptr<const solstice::preset::PresetDocument> document,
+    std::vector<host::PresetReadbackField> expectedFields,
+    const bool preserveLiveValues,
+    const int settlePolls)
+{
+    if (document == nullptr || ! hasSession())
+        return;
+
+    liveAudio_->releaseLocalNotes();
+    const auto currentState = readState();
+    if (! currentState.ok())
+    {
+        showError(currentState.error);
+        return;
+    }
+    reloadActive_ = true;
+    activePreservesLiveValues_ = preserveLiveValues;
+    activeExpectedFields_ = expectedFields;
+    const auto action = reload_->start(
+        timerRevision_, *document, currentState, settlePolls,
+        std::move(expectedFields));
+    runReloadAction(
+        timerRevision_, loadingBundle_, saveSelection_, action);
+}
+
+void HostService::finishReload()
+{
+    reloadActive_ = false;
+    activeExpectedFields_.clear();
+    if (pendingDocument_ == nullptr)
+        return;
+
+    auto document = std::move(pendingDocument_);
+    auto fields = std::move(pendingExpectedFields_);
+    pendingExpectedFields_.clear();
+    const auto preserve = pendingPreservesLiveValues_;
+    pendingPreservesLiveValues_ = true;
+    startReload(std::move(document), std::move(fields), preserve, 0);
+}
+
+host::HostResult HostService::writeMacroValues()
+{
+    if (! performanceParameters_.has_value())
+        return {"The host performance parameters are unavailable."};
+    const auto parameters = macroParameters(*performanceParameters_);
+    for (std::size_t index = 0; index < parameters.size(); ++index)
+    {
+        const auto value =
+            static_cast<float>(liveMacroValues_[index]);
+        const auto result = parameterValueStep_
+            ? parameterValueStep_(*parameters[index], value)
+            : session_ != nullptr
+                ? session_->setParameterValue(
+                    *parameters[index], value)
+                : host::HostResult {
+                    "The host session is not loaded." };
+        if (! result.ok())
+            return result;
+    }
+    return {};
+}
+
+host::HostResult HostService::readMacroValues()
+{
+    if (! performanceParameters_.has_value())
+        return {"The host performance parameters are unavailable."};
+    const auto parameters = macroParameters(*performanceParameters_);
+    for (std::size_t index = 0; index < parameters.size(); ++index)
+    {
+        const auto result = parameterReadStep_
+            ? parameterReadStep_(*parameters[index])
+            : session_ != nullptr
+                ? session_->readParameterValue(*parameters[index])
+                : host::ParameterValueResult {
+                    {"The host session is not loaded."}, 0.0F };
+        if (! result.ok())
+            return result;
+        liveMacroValues_[index] = result.value;
+    }
+    return {};
 }
 
 host::ParameterResult HostService::listParameters()

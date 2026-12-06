@@ -1,4 +1,5 @@
 #include "HostService.h"
+#include "PresetSession.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
@@ -19,6 +20,7 @@
 namespace
 {
 namespace app = solstice::app;
+namespace preset = solstice::preset;
 
 class TestDirectory final
 {
@@ -443,4 +445,221 @@ TEST_CASE("revision one timer and reload actions have no effect")
     CHECK(openAudioCount == 0);
     CHECK(properties->getValue("host.pluginPath")
           == juce::String(L"C:\\Old Plugin.vst3"));
+}
+
+TEST_CASE("active reload keeps one pending snapshot with all later edits")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    int setStateCount = 0;
+    int openAudioCount = 0;
+    std::vector<solstice::ui::HostStatusModel> statuses;
+
+    app::PresetSession session;
+    const auto firstValue = preset::planParamValue(
+        *session.document(), "Source 1 Level", "0.5000000000000000");
+    REQUIRE(session.applyEdit(session.revision(), firstValue).ok);
+    const auto first = session.document();
+    const auto secondValue = preset::planParamValue(
+        *session.document(), "Amp Envelope Attack", "0.5");
+    REQUIRE(session.applyEdit(session.revision(), secondValue).ok);
+    const auto second = session.document();
+    const auto thirdValue = preset::planParamValue(
+        *session.document(), "Amp Envelope Decay", "0.4");
+    REQUIRE(session.applyEdit(session.revision(), thirdValue).ok);
+    const auto third = session.document();
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&)
+    { return std::string(); };
+    hooks.load = [](std::uint64_t,
+                    const std::filesystem::path&, bool) {};
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState =
+        [&](const solstice::host::PluginStateBlob& state)
+        {
+            ++setStateCount;
+            currentState = state;
+            return solstice::host::HostResult {};
+        };
+    hooks.readParameter =
+        [](const solstice::host::PerformanceParameter&)
+        {
+            return solstice::host::ParameterValueResult {
+                {}, 0.25F
+            };
+        };
+    hooks.setParameter =
+        [](const solstice::host::PerformanceParameter&, float)
+        { return solstice::host::HostResult {}; };
+    hooks.openAudio = [&openAudioCount]
+    {
+        ++openAudioCount;
+        return solstice::host::HostResult {};
+    };
+
+    app::HostService service(testSettings.get(), std::move(hooks));
+    service.setStatusCallback(
+        [&statuses](const solstice::ui::HostStatusModel& status)
+        { statuses.push_back(status); });
+    REQUIRE(service.setDocument(first).ok());
+    service.loadBundle("C:\\Current.vst3", false);
+    pumpMessages();
+    REQUIRE(setStateCount == 1);
+
+    const auto generation = service.generation();
+    service.reloadActionForTesting(
+        generation,
+        { solstice::host::PresetReloadAction::Kind::Done,
+          generation, currentState, {} });
+    REQUIRE(openAudioCount == 1);
+    REQUIRE(statuses.back().state
+            == solstice::ui::HostState::Ready);
+
+    REQUIRE(service.reloadDocument(
+        first,
+        {{ "PARAM.Source 1 Level.value",
+           "0.5000000000000000" }},
+        true).ok());
+    CHECK(setStateCount == 2);
+    REQUIRE(service.reloadDocument(
+        second,
+        {{ "PARAM.Amp Envelope Attack.value", "0.5" }},
+        true).ok());
+    REQUIRE(service.reloadDocument(
+        third,
+        {{ "PARAM.Amp Envelope Decay.value", "0.4" }},
+        true).ok());
+    CHECK(setStateCount == 2);
+
+    service.reloadActionForTesting(
+        generation,
+        { solstice::host::PresetReloadAction::Kind::Done,
+          generation, currentState, {} });
+    CHECK(setStateCount == 3);
+    const auto loaded =
+        solstice::host::PresetStateAdapter::readLoadedPreset(
+            currentState);
+    REQUIRE(loaded.error.empty());
+    CHECK(loaded.values.at("PARAM.Source 1 Level.value")
+          == "0.5000000000000000");
+    CHECK(loaded.values.at("PARAM.Amp Envelope Attack.value")
+          == "0.5");
+    CHECK(loaded.values.at("PARAM.Amp Envelope Decay.value")
+          == "0.4");
+}
+
+TEST_CASE("failed reload leaves the edited document available to save")
+{
+    TestDirectory directory;
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    bool failReload = false;
+    std::vector<solstice::ui::HostStatusModel> statuses;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&)
+    { return std::string(); };
+    hooks.load = [](std::uint64_t,
+                    const std::filesystem::path&, bool) {};
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState =
+        [&](const solstice::host::PluginStateBlob& state)
+        {
+            if (failReload)
+                return solstice::host::HostResult {
+                    "Synthetic reload failure."
+                };
+            currentState = state;
+            return solstice::host::HostResult {};
+        };
+    hooks.readParameter =
+        [](const solstice::host::PerformanceParameter&)
+        { return solstice::host::ParameterValueResult {{}, 0.0F}; };
+    hooks.setParameter =
+        [](const solstice::host::PerformanceParameter&, float)
+        { return solstice::host::HostResult {}; };
+    hooks.openAudio = [] { return solstice::host::HostResult {}; };
+
+    app::HostService service(testSettings.get(), std::move(hooks));
+    service.setStatusCallback(
+        [&statuses](const solstice::ui::HostStatusModel& status)
+        { statuses.push_back(status); });
+    app::PresetSession session;
+    REQUIRE(service.setDocument(session.document()).ok());
+    service.loadBundle("C:\\Current.vst3", false);
+    pumpMessages();
+    const auto generation = service.generation();
+    service.reloadActionForTesting(
+        generation,
+        { solstice::host::PresetReloadAction::Kind::Done,
+          generation, currentState, {} });
+    REQUIRE(statuses.back().state
+            == solstice::ui::HostState::Ready);
+
+    const auto edited = preset::planParamValue(
+        *session.document(),
+        "Source 1 Level",
+        "0.5000000000000000");
+    REQUIRE(session.applyEdit(
+        session.revision(), edited).ok);
+    failReload = true;
+    REQUIRE(service.reloadDocument(
+        session.document(),
+        {{ "PARAM.Source 1 Level.value",
+           "0.5000000000000000" }},
+        true).ok());
+    REQUIRE(statuses.back().state
+            == solstice::ui::HostState::Error);
+
+    const auto saved = directory.path() / "failed-reload.equatorpreset";
+    CHECK(session.save(saved, false).ok);
+    CHECK_FALSE(std::filesystem::file_size(saved) == 0);
+}
+
+TEST_CASE("UI piano gestures map to one local MPE voice")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    std::vector<solstice::host::HostMidiCommand> commands;
+    app::HostService::TestHooks hooks;
+    hooks.midi =
+        [&commands](const solstice::host::HostMidiCommand& command)
+        {
+            commands.push_back(command);
+            return solstice::host::HostMidiCommandResult {
+                {}, true, {}
+            };
+        };
+    app::HostService service(testSettings.get(), std::move(hooks));
+
+    REQUIRE(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::Start,
+        0, 60, 100, 20, 12.0, 100, 64
+    }).accepted);
+    REQUIRE(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::End,
+        0, 60, 100, 20, 12.0, 100, 55
+    }).accepted);
+    REQUIRE(commands.size() == 5);
+    CHECK(commands[0].kind
+          == solstice::host::HostMidiCommand::Kind::NoteStart);
+    CHECK(commands[1].kind
+          == solstice::host::HostMidiCommand::Kind::Pressure);
+    CHECK(commands[2].kind
+          == solstice::host::HostMidiCommand::Kind::PitchBend);
+    CHECK(commands[3].kind
+          == solstice::host::HostMidiCommand::Kind::Slide);
+    CHECK(commands[4].kind
+          == solstice::host::HostMidiCommand::Kind::NoteEnd);
+    CHECK(commands[2].value
+          == 10240);
+    for (const auto& command : commands)
+        CHECK(command.voiceId == commands.front().voiceId);
 }

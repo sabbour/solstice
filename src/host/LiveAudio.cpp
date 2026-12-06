@@ -222,6 +222,39 @@ HostMidiFeedbackSnapshot LiveAudio::feedback() const
     return impl->router.feedback();
 }
 
+void LiveAudio::releaseLocalNotes()
+{
+    if (impl->session == nullptr)
+    {
+        static_cast<void>(impl->router.releaseLocalNotes());
+        return;
+    }
+    auto releases = impl->router.releaseLocalNotes();
+    if (releases.isEmpty())
+        return;
+
+    try
+    {
+        auto* processor = impl->session->audioProcessor();
+        if (processor == nullptr)
+            return;
+        juce::AudioBuffer<float> buffer (
+            std::max (
+                1,
+                std::max (
+                    processor->getTotalNumInputChannels(),
+                    processor->getTotalNumOutputChannels())),
+            HostSession::blockSize);
+        buffer.clear();
+        const juce::ScopedLock callbackLock (
+            processor->getCallbackLock());
+        processor->processBlock (buffer, releases);
+    }
+    catch (...)
+    {
+    }
+}
+
 int LiveAudio::pitchBendRange() const noexcept
 {
     return HostMidiRouter::pitchBendRange();

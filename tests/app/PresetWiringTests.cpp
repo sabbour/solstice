@@ -1,0 +1,324 @@
+#include "PresetWiring.h"
+
+#include "LiveAudio.h"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace
+{
+namespace app = solstice::app;
+namespace host = solstice::host;
+namespace preset = solstice::preset;
+namespace ui = solstice::ui;
+
+class TestDirectory final
+{
+public:
+    TestDirectory()
+        : path_(std::filesystem::current_path() / "preset-wiring-tests")
+    {
+        std::filesystem::remove_all(path_);
+        std::filesystem::create_directories(path_);
+    }
+
+    ~TestDirectory()
+    {
+        std::error_code error;
+        std::filesystem::remove_all(path_, error);
+    }
+
+    const std::filesystem::path& path() const noexcept
+    {
+        return path_;
+    }
+
+private:
+    std::filesystem::path path_;
+};
+
+std::string parameter(
+    const preset::PresetDocument& document,
+    const std::string& id)
+{
+    const auto found = std::find_if(
+        document.parameters().begin(),
+        document.parameters().end(),
+        [&id](const preset::ParameterRecord& field)
+        { return field.id == id; });
+    REQUIRE(found != document.parameters().end());
+    return found->value.value;
+}
+
+app::PresetWiringHost testHost(
+    int& reloads,
+    int& macroCalls,
+    std::uint64_t& generation,
+    std::vector<host::PresetReadbackField>& lastFields,
+    bool& preserveLive)
+{
+    return {
+        [&](
+            std::shared_ptr<const preset::PresetDocument>,
+            std::vector<host::PresetReadbackField> fields,
+            const bool preserve)
+        {
+            ++reloads;
+            lastFields = std::move(fields);
+            preserveLive = preserve;
+        },
+        [&](const int, const double value)
+        {
+            ++macroCalls;
+            return host::HostResult {
+                value >= 0.0 && value <= 1.0
+                    ? std::string {}
+                    : std::string {
+                        "The live macro value is invalid." }
+            };
+        },
+        [&] { return generation; }
+    };
+}
+
+} // namespace
+
+TEST_CASE("previews make one edit and one reload while an unchanged commit reloads nothing")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macros = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(
+            reloads, macros, generation, fields, preserve));
+    const auto before = *session.document()->bytes();
+
+    for (int index = 0; index < 20; ++index)
+        CHECK(wiring.control({
+            "Source 1 Level",
+            ui::ControlGesture::Preview,
+            0.5 + index * 0.001
+        }).changed == false);
+    CHECK(*session.document()->bytes() == before);
+    CHECK_FALSE(session.unsaved());
+    CHECK(reloads == 0);
+
+    REQUIRE(wiring.control({
+        "Source 1 Level",
+        ui::ControlGesture::Commit,
+        0.5
+    }).changed);
+    CHECK(reloads == 1);
+    CHECK(preserve);
+    REQUIRE(fields.size() == 1);
+    CHECK(fields.front().id
+          == "PARAM.Source 1 Level.value");
+    CHECK(session.unsaved());
+
+    CHECK_FALSE(wiring.control({
+        "Source 1 Level",
+        ui::ControlGesture::Commit,
+        0.5
+    }).changed);
+    CHECK(reloads == 1);
+}
+
+TEST_CASE("live macro values do not edit bytes and a late Open release is dropped")
+{
+    TestDirectory directory;
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macros = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(
+            reloads, macros, generation, fields, preserve));
+    const auto bytes = *session.document()->bytes();
+
+    REQUIRE(wiring.macro({
+        0, ui::ControlGesture::Preview, 0.75
+    }).ok());
+    CHECK(macros == 1);
+    CHECK(*session.document()->bytes() == bytes);
+    CHECK_FALSE(session.unsaved());
+
+    const auto file = directory.path() / "opened.equatorpreset";
+    std::ofstream output(file, std::ios::binary);
+    output.write(bytes.data(), bytes.size());
+    output.close();
+    REQUIRE(session.open(file).ok);
+    wiring.documentReplaced();
+
+    CHECK_FALSE(wiring.macro({
+        0, ui::ControlGesture::Commit, 0.25
+    }).ok());
+    CHECK(macros == 1);
+    CHECK(reloads == 1);
+    CHECK_FALSE(preserve);
+    CHECK(*session.document()->bytes() == bytes);
+}
+
+TEST_CASE("Save As keeps a live macro gesture on the copied preset")
+{
+    TestDirectory directory;
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macros = 0;
+    std::uint64_t generation = 4;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(
+            reloads, macros, generation, fields, preserve));
+
+    REQUIRE(wiring.macro({
+        3, ui::ControlGesture::Preview, 0.4
+    }).ok());
+    REQUIRE(session.saveAs(
+        directory.path() / "copy.equatorpreset", false).ok);
+    wiring.documentReplaced(true);
+    REQUIRE(wiring.macro({
+        3, ui::ControlGesture::Commit, 0.8
+    }).ok());
+
+    CHECK(macros == 2);
+    CHECK(reloads == 1);
+    CHECK(preserve);
+}
+
+TEST_CASE("an acceptance preset reopens with five edits and untouched bytes")
+{
+    TestDirectory directory;
+    app::PresetSession session;
+    const auto original = *session.document()->bytes();
+    std::vector<preset::ByteSpan> spans;
+    std::vector<std::string> expected;
+
+    const auto edit = [&](const std::string& id, std::string value)
+    {
+        const auto plan = preset::planParamValue(
+            *session.document(), id, value);
+        REQUIRE(plan.valid());
+        REQUIRE(plan.plan.edits.size() == 1);
+        REQUIRE(plan.plan.edits.front().expectedOriginal.size()
+                == plan.plan.edits.front().replacement.size());
+        spans.push_back({
+            plan.plan.edits.front().start,
+            plan.plan.edits.front().end
+        });
+        expected.push_back(std::move(value));
+        REQUIRE(session.applyEdit(
+                    session.revision(), plan.plan)
+                    .ok);
+    };
+
+    edit("Source 1 Wavetable Position", "0.5000000000000000");
+    edit("Filter 1 Cutoff", "0.400000000000000");
+    edit("Amp Envelope Attack", "0.5");
+    edit("Source 1 to FX 1 Mixer Gain", "0.5");
+
+    const auto modulation = preset::planModMatrixWeight(
+        *session.document(), 0, "0.5000000000000000");
+    REQUIRE(modulation.valid());
+    REQUIRE(modulation.plan.edits.size() == 1);
+    REQUIRE(modulation.plan.edits.front().expectedOriginal.size()
+            == modulation.plan.edits.front().replacement.size());
+    spans.push_back({
+        modulation.plan.edits.front().start,
+        modulation.plan.edits.front().end
+    });
+    REQUIRE(session.applyEdit(
+                session.revision(), modulation.plan)
+                .ok);
+
+    const auto file = directory.path() / "acceptance.equatorpreset";
+    REQUIRE(session.save(file, false).ok);
+
+    app::PresetSession reopened;
+    REQUIRE(reopened.open(file).ok);
+    CHECK(parameter(
+              *reopened.document(),
+              "Source 1 Wavetable Position")
+          == expected[0]);
+    CHECK(parameter(
+              *reopened.document(), "Filter 1 Cutoff")
+          == expected[1]);
+    CHECK(parameter(
+              *reopened.document(), "Amp Envelope Attack")
+          == expected[2]);
+    CHECK(parameter(
+              *reopened.document(),
+              "Source 1 to FX 1 Mixer Gain")
+          == expected[3]);
+    CHECK(reopened.document()->connections().front()
+              .weight.value
+          == "0.5000000000000000");
+
+    auto originalMasked = original;
+    auto savedMasked = *reopened.document()->bytes();
+    REQUIRE(originalMasked.size() == savedMasked.size());
+    for (const auto& span : spans)
+    {
+        std::fill(
+            originalMasked.begin() + span.start,
+            originalMasked.begin() + span.end, '*');
+        std::fill(
+            savedMasked.begin() + span.start,
+            savedMasked.begin() + span.end, '*');
+    }
+    CHECK(savedMasked == originalMasked);
+}
+
+TEST_CASE("LiveAudio lower-zone input maps all five gestures to the piano")
+{
+    host::LiveAudio live;
+    live.receiveExternalMidi(
+        "keyboard",
+        juce::MidiMessage::noteOn(
+            2, 60, 100.0F / 127.0F));
+    live.receiveExternalMidi(
+        "keyboard",
+        juce::MidiMessage::channelPressureChange(2, 90));
+    live.receiveExternalMidi(
+        "keyboard",
+        juce::MidiMessage::pitchWheel(2, 12288));
+    live.receiveExternalMidi(
+        "keyboard",
+        juce::MidiMessage::controllerEvent(2, 74, 110));
+    live.receiveExternalMidi(
+        "keyboard",
+        juce::MidiMessage::noteOff(
+            2, 60, 55.0F / 127.0F));
+
+    app::PianoFeedbackMapper mapper;
+    const auto notes = mapper.map(
+        live.feedback(),
+        host::HostMidiRouter::pitchBendRange());
+    REQUIRE(notes.size() == 1);
+    CHECK(notes[0].input == ui::PianoInput::External);
+    CHECK(notes[0].note == 60);
+    CHECK(notes[0].voice == 2);
+    CHECK(notes[0].strike == 100);
+    CHECK(notes[0].press == 90);
+    CHECK(notes[0].glide == doctest::Approx(24.0).epsilon(0.001));
+    CHECK(notes[0].slide == 110);
+    CHECK(notes[0].released);
+    CHECK(notes[0].lift == 55);
+}

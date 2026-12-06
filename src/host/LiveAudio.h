@@ -49,6 +49,10 @@ public:
     // Message thread. Returns one independent feedback copy.
     [[nodiscard]] HostMidiFeedbackSnapshot feedback() const;
 
+    // Message thread. Sends note-off for every local note and releases each voice.
+    // A closed connection performs no work. Delivery errors are not reported.
+    void releaseLocalNotes();
+
     // Any thread. Returns the configured per-note bend range.
     [[nodiscard]] int pitchBendRange() const noexcept;
 
