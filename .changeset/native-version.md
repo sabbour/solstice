@@ -2,4 +2,4 @@
 "solstice": patch
 ---
 
-Show the package version in Solstice and the Component Gallery, with matching Windows executable version resources.
+Solstice and the Component Gallery get their version from `package.json`. The Windows file properties show the `major.minor.patch` part of that version.
