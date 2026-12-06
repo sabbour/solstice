@@ -3,32 +3,34 @@
 ## JUCE 8.0.10
 
 Solstice uses JUCE 8.0.10 under the GNU Affero General Public License version 3. JUCE is also available under a commercial license.
-
-- License: https://www.gnu.org/licenses/agpl-3.0.html
-- JUCE license terms: https://github.com/juce-framework/JUCE/blob/8.0.10/LICENSE.md
+The release ZIP contains the full AGPLv3 text and the JUCE license notice in the `licenses` folder.
 
 ## VST3 SDK
 
 JUCE 8.0.10 bundles the VST3 SDK under `modules/juce_audio_processors/format_types/VST3_SDK`.
-The VST3 SDK files that reference its `LICENSE.txt` use the Steinberg VST3 License or the GNU General Public License version 3.
-Solstice uses the GPLv3 option.
+Solstice uses the GPLv3 option for the VST3 SDK.
+The release ZIP contains the VST3 SDK license notice and the full GPLv3 text in the `licenses` folder.
 
-- Verified license text: https://github.com/juce-framework/JUCE/blob/8.0.10/modules/juce_audio_processors/format_types/VST3_SDK/LICENSE.txt
+## JUCE image and text libraries
+
+The Solstice binary includes JUCE's bundled jpeglib, libpng, zlib, HarfBuzz, and SheenBidi code.
+The release ZIP contains each library's license text in the `licenses` folder.
+
+This software is based in part on the work of the Independent JPEG Group.
 
 ## doctest 2.4.11
 
-Solstice uses doctest for tests. doctest uses the MIT License.
-
-- License: https://github.com/doctest/doctest/blob/v2.4.11/LICENSE.txt
+Solstice uses doctest 2.4.11 for tests. Doctest uses the MIT License.
+The source archive contains the pinned doctest source and its license.
 
 ## Red Hat Display
 
-The files under `assets/fonts/RedHatDisplay` use the SIL Open Font License version 1.1. Copyright 2021 The Red Hat Project Authors.
-
-- License: [`assets/fonts/RedHatDisplay/OFL.txt`](assets/fonts/RedHatDisplay/OFL.txt)
-- Font project: https://github.com/RedHatOfficial/RedHatFont
+The files under `assets/fonts/RedHatDisplay` use the SIL Open Font License version 1.1.
+Copyright 2021 The Red Hat Project Authors.
+The release ZIP contains the full OFL text in the `licenses` folder.
 
 ## Binary releases
 
-A Solstice binary includes JUCE under the AGPLv3. A person who redistributes the binary must meet the AGPLv3 terms, including the complete corresponding source requirement.
-Each Solstice release offers the complete corresponding source of that build through the tagged source in this repository and its pinned dependency versions.
+A Solstice binary includes JUCE under the AGPLv3.
+A person who redistributes the binary must meet the AGPLv3 terms, including the complete corresponding source requirement.
+Each Solstice release includes the complete corresponding source of that build.

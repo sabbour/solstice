@@ -31,6 +31,8 @@ For later releases, run `npm run version:apply` from the last release version.
 
 ## Release build
 
+Install Python 3 and put it on `PATH`.
+
 Install the locked Node tools before the release build:
 
 ```powershell

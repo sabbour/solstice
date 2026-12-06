@@ -125,6 +125,8 @@ target_compile_definitions(solstice_juce_headers
         JUCE_MODULE_AVAILABLE_juce_gui_extra=1
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
+        JUCE_USE_FLAC=0
+        JUCE_USE_OGGVORBIS=0
         JUCE_PLUGINHOST_VST3=1
 )
 target_compile_options(solstice_juce_headers INTERFACE /bigobj)
