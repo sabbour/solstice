@@ -930,3 +930,69 @@ TEST_CASE("The confirmation takes the focus at the approval, keeps Tab in the ca
     CHECK(juce::Component::getCurrentlyFocusedComponent() == &opener);
     shell.removeFromDesktop();
 }
+
+TEST_CASE("A pack switch commits an open field edit with the old workspace ID and shows the new pack")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PackDetails details;
+    Recorder<PackDetailsEvent> recorder;
+    details.setEventCallback(recorder.callback());
+    details.setModel(detailsModel());
+
+    // A click on a library row takes no focus, so the Author editor keeps its edit during the switch.
+    auto& author = require<TextField>(details, "details.author");
+    auto& editor = editorOf(author);
+    type(editor, " Lab");
+
+    auto night = detailsModel();
+    night.packId = "night";
+    night.draftRevision = 4;
+    night.name = "Night Keys";
+    night.author = "Night Studio";
+    details.setModel(night);
+
+    CHECK(author.text() == "Night Studio");
+    REQUIRE(recorder.events.size() == 1);
+    CHECK(recorder.events[0].action == PackDetailsAction::SetAuthor);
+    CHECK(recorder.events[0].packId == "starter");
+    CHECK(recorder.events[0].revision == 7);
+    CHECK(recorder.events[0].text == "Solstice Lab");
+
+    // Focus loss after the switch sends nothing, so no edit of Starter goes to Night Keys.
+    editor.focusLost(juce::Component::focusChangedDirectly);
+    CHECK(recorder.events.size() == 1);
+}
+
+TEST_CASE("Save Pack commits an open field edit first and names the revision that the owner sends back")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PackDetails details;
+    std::vector<PackDetailsEvent> events;
+    // The owner works like the app: it applies the edit and sends a model with the next revision at once.
+    details.setEventCallback([&details, &events](const PackDetailsEvent& event)
+    {
+        events.push_back(event);
+
+        if (event.action != PackDetailsAction::SetAuthor)
+            return;
+
+        auto next = details.model();
+        next.author = event.text;
+        ++next.draftRevision;
+        next.canSave = true;
+        details.setModel(next);
+    });
+    details.setModel(detailsModel());
+
+    type(editorOf(require<TextField>(details, "details.author")), " Lab");
+    // A mouse click on Save Pack takes no focus, so the field still holds the edit.
+    require<juce::Button>(details, "details.save").onClick();
+
+    REQUIRE(events.size() == 2);
+    CHECK(events[0].action == PackDetailsAction::SetAuthor);
+    CHECK(events[0].text == "Solstice Lab");
+    CHECK(events[0].revision == 7);
+    CHECK(events[1].action == PackDetailsAction::SavePack);
+    CHECK(events[1].packId == "starter");
+    CHECK(events[1].revision == 8);
+}

@@ -20,8 +20,11 @@ namespace solstice::ui
  *
  * A committed field edit sends one event with the workspace ID, the
  * committed text, and the draft revision. The Description text keeps its line
- * breaks. Tab moves through the fields in display order, then to Select
- * Image, Crop, and Save Pack.
+ * breaks. A model for another pack first commits each open field edit with
+ * the old workspace ID. Save Pack first commits each open field edit, then
+ * sends the draft revision of the model that the owner sent back. Tab moves
+ * through the fields in display order, then to Select Image, Crop, and Save
+ * Pack.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. A disabled model or a model with no pack sends no event. It does
@@ -49,7 +52,10 @@ public:
     void requestSelectImage();
     /** Sends Crop if the model accepts input and has cover art. */
     void requestCrop();
-    /** Sends SavePack with the draft revision if the model accepts input and canSave is set. */
+    /**
+     * Commits each open field edit, then sends SavePack with the draft
+     * revision if the model accepts input and canSave is set.
+     */
     void savePack();
 
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
@@ -62,6 +68,7 @@ private:
 
     bool acceptsInput() const noexcept;
     void send(PackDetailsAction action, const juce::String& text = {});
+    void commitDirtyFields();
     void bind(TextField& field, PackDetailsAction action);
     TextModel fieldModel(const char* suffix, const char* label, const juce::String& text, const juce::String& error) const;
     int fieldsHeight() const;
