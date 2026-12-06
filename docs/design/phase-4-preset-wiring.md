@@ -20,7 +20,7 @@ The 2.0.11 schema lists 458 `observed-decimal` fields. Every field is `read-only
 
 ## Give each editable field evidence
 
-A decimal token identifies a stored value but does not tell us what a player can enter. The plan starts with an isolated evidence step whose notes stay outside the repository. The implementation team works from the confirmation records and the Equator2 exports that support them.
+A decimal token identifies a stored value but does not tell us what a player can enter. [`FIELD_VALUES.md`](../specs/FIELD_VALUES.md) records the observed range, default, enum labels, unit, and display formula of each field, and it lists the facts that are still open. A field becomes editable after a controlled Equator2 export confirms its facts. The implementation team works from that spec, the confirmation records, and the exports that support them.
 
 ### Confirm the field facts in Equator2
 

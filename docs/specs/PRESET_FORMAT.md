@@ -54,6 +54,8 @@ The lexical rules define attribute names, quoting, order, value forms, and escap
 
 ### Field Schema
 
+The [field values spec](FIELD_VALUES.md) explains the meaning of each stored value.
+
 Each supported field has one machine-readable entry. The entry for `Filter 1 Cutoff` shows how a field links a raw value to a display transform and a writer:
 
 ```json

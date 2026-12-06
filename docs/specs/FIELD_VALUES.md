@@ -1,0 +1,238 @@
+# Equator2 2.0.11 Field Values
+
+This spec explains what each stored `PARAM` value means and how Equator2 shows it. It covers the 458 schema IDs and describes observed Equator2 2.0.11 parameter behavior. The facts guide the schema generator and editor controls in [Phase 4](../design/phase-4-preset-wiring.md).
+
+## Value model
+
+Each `PARAM` stores a decimal value in its own range. Many fields use `0..1` or `-1..1`. An enum stores an index, and an integer stores the number itself. A toggle uses the range `0..1`. A display transform converts the stored value to a label or to a number in units such as Hz. Slider skew changes where a value appears on the slider, not the stored value.
+
+In the tables, `a..b` includes both endpoints and `—` in the Step column means the value is continuous. Enum labels appear in order, starting at index zero. Off/On controls show Off below `0.5` and On from `0.5`.
+
+In the formulas, `v` is the stored value. The symbol `^` raises a number to a power. The function `round(x)` rounds to the nearest integer. The function `clamp(x, a, b)` limits `x` to `a..b`. The function `log10(x)` gives the base-10 logarithm. A Percent display shows `round(100 × v)` with a `%` suffix.
+
+The default column gives the Equator2 parameter default, not the value in the `init MPE` fixture. Each section calls out differences other than rounding. The [control matrix](CONTROL_MATRIX.md) gives the exact stored `init MPE` values.
+
+## Sources
+
+The source tables give the fields that control the sound of each source. The first table covers fields used by all six sources.
+
+| Field ID or pattern | Stored type and range | Step | Default | Display |
+| --- | --- | --- | --- | --- |
+| `Source N Type`, N = 1 to 6 | Enum `0..3` | 1 | 0 | Wavetable, Sampler, Noise, Granular |
+| `Source N Enabled`, `Source N Mute`, `Source N Solo`, N = 1 to 6 | Toggle `0..1` | 1 | 0 | Off, On |
+| `Source N Level`, N = 1 to 6 | Float `0..1` | — | 0.661516 (−6 dB) | Gain in dB |
+| `Source N Pan`, N = 1 to 6 | Float `-1..1` | — | 0 | Percent |
+| `Source N Coarse`, N = 1 to 6 | Float `-1..1` | 1/48 | 0 | `clamp(48 × v, -48, 48)` semitones as an integer with no suffix |
+| `Source N Fine`, N = 1 to 6 | Float `-1..1` | — | 0 | `99 × v^3` cents with one decimal and no suffix |
+| `Source N Pitch Keytracking Enabled`, N = 1 to 6 | Toggle `0..1` | — | 1 | Off, On |
+
+Source Level and the routing gains use the same gain curve. The curve gives linear gain `g = (10^(-0.6 × (1 - v)) - 10^(-0.6)) / (1 - 10^(-0.6))`, limited to `0..1`. Equator2 interpolates linearly between 128 samples of the curve. The display shows `20 × log10(g)` in dB with one decimal and a minimum of `-100 dB`. At zero gain, it shows `-INF dB`.
+
+The next table covers fields specific to the source types and source modulation paths in the schema.
+
+| Field ID or pattern | Stored type and range | Step | Default | Display |
+| --- | --- | --- | --- | --- |
+| `Source N Wavetable Position`, `Source N Wavetable Stereo Spread`, N = 1 to 2 | Float `0..1` | — | 0 | Percent |
+| `Source N Wavetable Detune`, N = 1 to 2 | Float `0..1` | — | 0.1 | Percent |
+| `Source N Wavetable Pulse Width`, N = 1 to 2 | Float `0..1` | — | 0.25 | Percent |
+| `Source N Wavetable Symmetry`, N = 1 to 2 | Float `-1..1` | — | 0 | Percent |
+| `Source N Wavetable Unison`, N = 1 to 2 | Float `0..1` | — | 0 | `round(9 × v + 1)` as an integer, from 1 to 10 voices |
+| `Source N Wavetable Morph`, N = 1 to 2 | Toggle `0..1` | 1 | 1 | Off, On |
+| `Source N FM Modulator M`, N and M = 1 to 2 | Enum `0..6` | 1 | 0 | None, Source 1, Source 2, Source 3, Source 4, Source 5, Source 6 |
+| `Source N FM Source Amount M`, N and M = 1 to 2 | Float `0..1` | — | 0 | Percent |
+| `Source N Ring Mod Source`, N = 1 to 2 | Enum `0..5` | 1 | 0 | Source 1, Source 2, Source 3, Source 4, Source 5, Source 6 |
+| `Source N Ring Mod Amount`, N = 1 to 2 | Float `0..1` | — | 0 | Percent |
+| `Source 3 Granular BPM Sync Enabled` | Toggle `0..1` | 1 | 0 | Off, On |
+| `Source 3 Granular Update Grain Pitch` | Toggle `0..1` | — | 0 | Off, On |
+| `Source 3 Granular Position`, `Source 3 Granular Grain Tilt` | Float `0..1` | — | 0 | Percent |
+| `Source 3 Granular Sampler Index`, `Source 3 Granular Grain Shape` | Float `0..1` | — | 0.5 | Percent |
+| `Source 3 Granular Start Position Random Depth` | Float `0..1` | — | 0.1 | Percent |
+| `Source 3 Granular Stereo Width` | Float `0..1` | — | 1 | Percent |
+| `Source N Sampler Start Offset`, N = 4 to 5 | Float `0..1` | — | 0 | Percent |
+| `Source N Sampler Normalisation Gain`, N = 4 to 5 | Enum `0..1` | 1 | 0 | `0dB`, `+12dB` |
+| `Source 6 Noise Type` | Enum `0..2` | 1 | 1 | White, Pink, Crackle |
+| `Source 6 Noise Width` | Float `0..1` | — | 0.5 | Percent |
+| `Source 6 Noise Density` | Float `0..1` | — | 1 | Percent |
+
+In `init MPE`, Source 1 is On. Source 3 uses Granular, Sources 4 and 5 use Sampler, and Source 6 uses Noise. Source 6 uses White noise instead of Pink. Source 1 stores `0.6624744534492493` for Wavetable Position instead of `0`. The levels for Sources 1 to 6 differ from the default. In order, they round to `0.659695`, `0.662713`, `0.658345`, `0.659588`, `0.657564`, and `0.467931`.
+
+## Filters and keytracking
+
+The two shared filters and the six source filters use the same ranges and display transforms. In the table, `<Filter>` stands for `Filter N` with N = 1 to 2 or `Source N Filter` with N = 1 to 6. Keytracking steps by one percentage point.
+
+| Field ID or pattern | Stored type and range | Step | Default | Display |
+| --- | --- | --- | --- | --- |
+| `<Filter> Type` | Enum `0..14` | 1 | 0 | LP12, LP24, BP, Notch, HP12, HP24, Comb, SV LP12, SV BP12, SV HP12, SV LP24, SV BP24, SV HP24, Saturation, Wavefolder |
+| `<Filter> Enabled`, `<Filter> Tone Enabled` | Toggle `0..1` | 1 | 0 | Off, On |
+| `<Filter> Cutoff` | Float `0..1` | — | 55/93 (about 1 kHz) | `20 × 750^v` Hz, from 20 Hz to 15 kHz |
+| `<Filter> Resonance` | Float `0..1` | — | 0.1 | Percent |
+| `<Filter> Drive`, `<Filter> Waveshaper Bias` | Float `0..1` | — | 0 | Percent |
+| `<Filter> Waveshaper Level` | Float `0..1` | — | 1 | Percent |
+| `<Filter> Keytracking` | Float `-1..1` | 0.01 | 0 | Percent |
+| `<Filter> Comb Feedback`, `<Filter> Comb Mix` | Float `-1..1` | — | 0 | Percent |
+| `<Filter> Tone HPF` | Float `0..1` | — | 0 | `10 × 1500^v` Hz, from 10 Hz to 15 kHz |
+| `<Filter> Tone LPF` | Float `0..1` | — | 1 | `10 × 1500^v` Hz, from 10 Hz to 15 kHz |
+| `<Filter> Tone Post Mode Enabled` | Enum `0..1` | 1 | 0 | `pre`, `post` |
+
+Cutoff, Tone HPF, and Tone LPF show integer Hz below 1 kHz and one decimal in kHz from 1 kHz. In `init MPE`, the cutoff differs from the default for all six source filters. In source order, the values round to `0.597337`, `0.599077`, `0.598899`, `0.592401`, `0.600781`, and `0.595143`.
+
+## Envelopes
+
+The envelope table gives the established values for shape, level, and time. Here, `<Envelope>` stands for `Amp Envelope` or `Envelope N` with N = 2 to 5.
+
+| Field ID or pattern | Stored type and range | Step | Default | Display |
+| --- | --- | --- | --- | --- |
+| `<Envelope> Repeat Type` | Enum `0..3` | 1 | 0 | ADS-R, ADR, ADADR, ADS-PR |
+| `<Envelope> Level`, `<Envelope> Sustain`, `<Envelope> Pluck Off Level` | Float `0..1` | — | 1 | Percent |
+| `<Envelope> Attack Slope`, `<Envelope> Decay Slope`, `<Envelope> Release Slope` | Float `-1..1` | — | 0 | Percent |
+| `<Envelope> Release` | Float `0..1` | — | 0 | `0.005 + 31.995 × v^2` s, from 5 ms to 32 s |
+| `<Envelope> Pluck Off Width` | Float `0..1` | — | 0.1 | `0.0001 + 1.9999 × v^2` s |
+| `<Envelope> BPM Sync Enabled` | Toggle `0..1` | 1 | 0 | Off, On |
+
+For the time displays in this spec, `t` is the result in seconds. Equator2 shows `round(1000 × t)` in ms for `0 < t < 0.05`. At zero or at `0.05 s` and higher, it shows seconds with two decimals. Attack, Decay, and Release have a slider skew of `0.4`.
+
+In `init MPE`, the Amp Envelope Level is `0.5517045259475708` instead of `1`. Sustain is `0.95` for all five envelopes. The Release values differ from `0` and round to `0.009059`, `0.009433`, `0.010388`, `0.009261`, and `0.006502` in envelope order. The Decay values are in [Open facts](#open-facts).
+
+## LFOs and Multi-mod
+
+LFO and Multi-mod use the same free-running frequency scale. If BPM Sync Enabled is Off for the same LFO or Multi-mod slot, the frequency display uses `40 × v` Hz. The frequency slider skew is `0.5` in both families.
+
+The LFO table gives the fields repeated across the five LFO slots in the schema.
+
+| Field ID or pattern | Stored type and range | Step | Default | Display |
+| --- | --- | --- | --- | --- |
+| `LFO N BPM Sync Enabled`, N = 1 to 5 | Toggle `0..1` | 1 | 0 | Off, On |
+| `LFO N Trigger`, N = 1 to 5 | Toggle `0..1` | 1 | 1 | Off, On |
+| `LFO N Frequency`, N = 1 to 5 | Float `0..1` | — | 0.5 | `40 × v` Hz in free-running mode |
+| `LFO N Fade`, N = 1 to 5 | Float `0..1` | — | 0 | `0.0001 + 4.9999 × v` s |
+| `LFO N Level`, N = 1 to 5 | Float `0..1` | — | 1 | Percent |
+| `LFO N Polarity`, N = 1 to 5 | Enum `0..1` | 1 | 0 | Unipolar, Bipolar |
+| `LFO N Wave Shape`, N = 1 to 5 | Enum `0..6` | 1 | 0 | Square, Rising Sawtooth, Falling Sawtooth, Sine, Triangle, Random, Random SH |
+
+The Multi-mod table gives the fields repeated across the two Multi-mod slots in the schema.
+
+| Field ID or pattern | Stored type and range | Step | Default | Display |
+| --- | --- | --- | --- | --- |
+| `Multi-mod N BPM Sync Enabled`, `Multi-mod N Release Enabled`, `Multi-mod N Trigger Enabled`, N = 1 to 2 | Toggle `0..1` | 1 | 0 | Off, On |
+| `Multi-mod N Frequency`, N = 1 to 2 | Float `0..1` | — | 0.5 | `40 × v` Hz in free-running mode |
+| `Multi-mod N Level`, N = 1 to 2 | Float `0..1` | — | 1 | Percent |
+| `Multi-mod N Loop Start Position`, N = 1 to 2 | Float `0..1` | — | 0 | Unitless position |
+| `Multi-mod N Sustain Position`, N = 1 to 2 | Float `0..1` | — | 0.5 | Unitless position |
+| `Multi-mod N Loop End Position`, N = 1 to 2 | Float `0..1` | — | 1 | Unitless position |
+| `Multi-mod N Mode`, N = 1 to 2 | Enum `0..4` | 1 | 2 | One-Shot, Sustain, Loop, Manual, Node Step Seq |
+| `Multi-mod N Polarity`, N = 1 to 2 | Enum `0..1` | 1 | 0 | Unipolar, Bipolar |
+
+The free-running frequency display uses two decimals from `0.01 Hz`, three from `0.001 Hz` to less than `0.01 Hz`, and four below `0.001 Hz`. In `init MPE`, all five LFOs use Sine instead of Square. Their frequency values differ from `0.5` and round to `0.100000`, `0.100000`, `0.099929`, `0.100134`, and `0.100155` in slot order.
+
+## Macros, Math, and Random
+
+This table gives the stored macro amounts and the controls for the Math, Flip Flop, and Randomise modulators.
+
+| Field ID or pattern | Stored type and range | Step | Default | Display |
+| --- | --- | --- | --- | --- |
+| `Macro N`, N = 1 to 5 | Float `0..1` | — | 0 | Percent |
+| `Math N Mode`, N = 1 to 4 | Enum `0..6` | 1 | 0 | Add, Multiply, Quantise, Max Threshold, Min Threshold, Lag, Rate Of Change |
+| `Math N Source M Amount`, N = 1 to 4, M = 1 to 2 | Float `0..1` | — | 0 | Percent |
+| `Math N Lag Amount`, N = 1 to 4 | Float `0..1` | — | 0.05 | Percent |
+| `Math N Quantise Resolution`, N = 1 to 4 | Float `0..1` | — | 0.25 | `253 × v + 2` as an integer with the suffix `steps` |
+| `Flip Flop 1`, `Randomise N`, N = 1 to 4 | Enum `0..1` | 1 | 0 | Bipolar, Unipolar |
+
+In `init MPE`, all four Math slots store `0` for Quantise Resolution instead of `0.25`. A stored value of `0` gives two steps.
+
+## Routing
+
+The routing fields select the signal path and set the gain of each send. All mixer gains use the [Source Level curve](#sources).
+
+| Field ID or pattern | Stored type and range | Step | Default | Display |
+| --- | --- | --- | --- | --- |
+| `Filter Routing Type` | Enum `0..3` | 1 | 0 | Serial, Parallel, Summed, Mixed |
+| `Effect Routing Type` | Enum `0..3` | 1 | 0 | Mixed, Parallel, Mixed with Feedback, Parallel with Feedback |
+| `Effect Routing Feedback` | Float `0..1` | — | 0 | Percent |
+| `Input N to Dry Mixer Gain`, N = 1 to 2 | Float `0..1` | — | 0 | Gain in dB |
+| `Input N to FX 1 Mixer Gain`, N = 1 to 2 | Float `0..1` | — | 1 | Gain in dB |
+| `Input N to FX 2 Mixer Gain`, N = 1 to 2 | Float `0..1` | — | 0 | Gain in dB |
+| `Output to Dry Mixer Gain`, `Output to FX N Mixer Gain`, N = 1 to 2 | Float `0..1` | — | 0 | Gain in dB |
+| `Ring Mod to Filter N Mixer Gain`, N = 1 to 2 | Float `0..1` | — | 1 | Gain in dB |
+| `Ring Mod to Dry Mixer Gain`, `Ring Mod to FX N Mixer Gain`, N = 1 to 2 | Float `0..1` | — | 0 | Gain in dB |
+| `Source N to Filter M Mixer Gain`, N = 1 to 6, M = 1 to 2 | Float `0..1` | — | 1 | Gain in dB |
+| `Source N to Dry Mixer Gain`, N = 1 to 6 | Float `0..1` | — | 0 | Gain in dB |
+| `Source N to FX M Mixer Gain`, N = 1 to 6, M = 1 to 2 | Float `0..1` | — | 0 | Gain in dB |
+
+## Effects
+
+The effect fields select a type for each of the 12 slots and control whether effects apply. The modulation mode selects which notes drive effect modulation.
+
+| Field ID or pattern | Stored type and range | Step | Default | Display |
+| --- | --- | --- | --- | --- |
+| `Effect N Enabled`, N = 1 to 12 | Toggle `0..1` | 1 | 0 | Off, On |
+| `Effect N Type`, N = 1 to 12 | Enum `0..16` | 1 | 0 | Empty, Bitcrusher, Simple Dist, EQ, Chorus, Simple Delay, Model Delay, Grain Delay, Room Reverb, Big Reverb, Filter, Compressor, Model Dist, Flanger, Phaser, Noise Gate, Utility Gain |
+| `Effects Bypass` | Toggle `0..1` | 1 | 0 | Off, On |
+| `Effect Modulation Mode` | Enum `0..3` | 1 | 0 | Most Recent Note, Lowest Note, Highest Note, Average |
+
+## Global
+
+The global fields control tuning, voice mode, glide, and the preset output level.
+
+| Field ID | Stored type and range | Step | Default | Display |
+| --- | --- | --- | --- | --- |
+| `Octave Shift` | Integer `-3..3` | 1 | 0 | Octaves with `+` for positive values and the suffix `Oct` |
+| `Transpose` | Integer `-11..11` | 1 | 0 | Semitones, no suffix |
+| `Fine Tune` | Integer `-99..99` | 1 | 0 | Cents, no suffix |
+| `Voice Mode` | Enum `0..2` | 1 | 0 | Poly, Mono Retrigger, Mono Legato |
+| `Portamento Duration` | Float `0..1` | — | 0 | `10 × v^3` s, from 0 s to 10 s |
+| `Portamento Sync` | Toggle `0..1` | 1 | 0 | Off, On |
+| `Preset Level` | Float `0..1` | — | 0.661516 (0 dB) | Source Level gain multiplied by `10^0.3` before conversion to dB |
+| `Modulation Legacy Mode` | Enum `0..1` | 1 | 1 | Off, On |
+| `Slide Absolute To Relative Mode Enabled` | Enum `0..1` | 1 | 1 | Absolute, Relative |
+
+In `init MPE`, Modulation Legacy Mode is Off instead of On.
+
+## Open facts
+
+The family tables cover 424 IDs. This table gives the known values and the open facts for the other 34 IDs. The `<Filter>` and `<Envelope>` patterns have the same meaning as in their family tables.
+
+| Field ID or pattern | Known values | Open fact |
+| --- | --- | --- |
+| `Source 3 Granular Rate` | Continuous `0..1`. `init MPE` stores `0.1515151560306549`. | Default, slider skew, unit, and display transform |
+| `Source 3 Granular Grain Size` | Continuous `0..1`. `init MPE` stores `0.4968553781509399`. | Default, slider skew, unit, and display transform |
+| `Source 3 Granular Pitch Random Depth` | Continuous `0..1`. Default `1/240`. | Slider skew, unit, and display transform |
+| `Source 3 Granular Note or Index` | Enum `0..1`, step 1. Default `0`. | Label for each index |
+| `Source 3 Granular Scan Rate`, `Source 3 Granular Grain Direction` | Continuous `0..1`. Default `0.5`. | Unit and display transform |
+| `<Filter> Comb Delay` | Continuous `0..1`. Default `0.5`. The display uses ms. | Transform to ms |
+| `<Envelope> Attack` | Continuous `0..1`. Default `0`. Slider skew `0.4`. | Transform to seconds |
+| `<Envelope> Decay` | Continuous `0..1`. Default `0`. Slider skew `0.4`. `init MPE` values differ from the default. | Transform to seconds |
+| `Math N Scale Factor`, N = 1 to 4 | Continuous `0..1`. Default `0.5`. The display uses percent. | Transform to percent |
+| `Voice Count` | Integer with minimum `2` and step `1`. A voice limit sets both the maximum and the default. `init MPE` stores `16`. The display adds `Voices`. | Voice limit in each context |
+| `Ring Mod Enabled` | Equator2 reads this as a legacy name. `init MPE` stores `0`. | Accepted values, default, and meaning |
+| `FMEnabled` | Equator2 reads this preset field outside its parameter list. `init MPE` stores `0`. | Accepted values, default, and meaning |
+| `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend Mapping Coef` | Equator2 reads these fields as MPE settings. `init MPE` stores `0`. | Accepted values, defaults, and meaning of the stored values |
+
+The `init MPE` Decay values round to `0.306428`, `0.306628`, `0.305968`, `0.306093`, and `0.306017` in envelope order. The family tables also leave two display details open. One is the frequency display for LFO and Multi-mod with BPM Sync Enabled On. The other is how the Quantise Resolution display converts a fractional step count to an integer.
+
+## Parameters outside the schema
+
+Equator2 defines more parameters than the `init MPE` schema contains. This table lists the additional groups and field patterns.
+
+| Family | Additional parameters |
+| --- | --- |
+| LFO, Math, and Multi-mod | LFO 6 to 10, Math 5 to 10, and Multi-mod 3 to 4 |
+| Sources | Type-specific fields on all six sources, for example `Source 6 Wavetable Position` and `Source 1 Granular Rate` |
+| Source voice and phase | `Source N Source Voice Mode` and `Source N Phase Reset` |
+| Shepard Tone | `Source N Shepard Tone` with suffixes `Enable`, `Centre Freq`, and `Interval` |
+| Source triggers | `Source N Source Trigger` with suffixes `Input`, `Enabled`, `Threshold`, `Direction`, `Hysteresis`, `Hold`, `Strum`, `Strum Smoothing`, and `Strum Scaler` |
+| Source parameter slots | `Source N Parameter P` with N = 1 to 6 and P = 1 to 16 |
+| Filters | `<Filter> Tone Mode` and `<Filter> Param EQ Freq N`, `<Filter> Param EQ Gain N`, `<Filter> Param EQ Q N`, and `<Filter> Param EQ Type N` |
+| Envelopes | `<Envelope> Channel Filter` |
+| Multi-mod | `Multi-mod N Position` and `Multi-mod N Channel Filter` |
+| Math | `Math N Roc Smoothing` |
+| Effects | `Effect N Parameter P` with N = 1 to 12 and P = 1 to 20 |
+| Gestures | `Gesture N Lag Up` and `Gesture N Lag Down` across 16 slots |
+
+## Related documents
+
+A field becomes editable in Solstice after a controlled export confirms its facts and its writer passes the host round trip. These documents define how a field moves from the preset inventory to the editor:
+
+- [Preset format: Field schema](PRESET_FORMAT.md#field-schema): The machine-readable field contract
+- [Control matrix](CONTROL_MATRIX.md): The native IDs and exact `init MPE` values
+- [Preset editing](PRESET_EDITING.md): The editing workflow and the rules that keep other preset bytes intact
+- [Phase 4: Give each editable field evidence](../design/phase-4-preset-wiring.md#give-each-editable-field-evidence): The controlled exports and host tests for an edit.

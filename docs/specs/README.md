@@ -26,6 +26,8 @@ Solstice is a GPL-licensed Windows desktop application built with JUCE 8. You ca
 
 [Control matrix](CONTROL_MATRIX.md) lists the observed fields in the 2.0.11 preset schema and groups them by control section.
 
+[Field values](FIELD_VALUES.md) explains what the 2.0.11 parameters store and how Equator2 shows them.
+
 ## Delivery
 
 The phase issues track delivery. Each feature specification contains its acceptance results.
