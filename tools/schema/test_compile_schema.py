@@ -37,6 +37,7 @@ def fact_for(path, digest):
                 }],
             }],
             "hosts": ["equator2"],
+            "displayValues": [{"unit": "dB", "text": "-6.0 dB"}],
         }],
     }
 
@@ -59,12 +60,48 @@ class CompileSchemaTests(unittest.TestCase):
         )
         (repo / "evidence" / "host-vst3.json").write_text(
             json.dumps({
-                "hostResults": [{
-                    "export": export_path,
+                "fields": [{
                     "field": "Source 1 Level",
-                    "value": "0.5",
                     "pass": True,
+                    "checks": {
+                        "readback": True,
+                        "clamp": True,
+                        "render": True,
+                    },
                 }],
+            }),
+            encoding="utf-8",
+        )
+        field_values_path = repo / "field-values.json"
+        field_values_path.write_text(
+            json.dumps({
+                "version": "2.0.11",
+                "fields": [
+                    {
+                        "id": "Source 1 Level",
+                        "type": "float",
+                        "rawMin": 0.0,
+                        "rawMax": 1.0,
+                        "default": 0.5,
+                        "step": 0.0,
+                        "enum": None,
+                        "unit": "dB",
+                        "display": "slider-to-gain curve",
+                        "dependsOn": [],
+                    },
+                    {
+                        "id": "Y",
+                        "type": None,
+                        "rawMin": None,
+                        "rawMax": None,
+                        "default": None,
+                        "step": None,
+                        "enum": None,
+                        "unit": None,
+                        "display": None,
+                        "dependsOn": [],
+                    },
+                ],
             }),
             encoding="utf-8",
         )
@@ -101,23 +138,23 @@ class CompileSchemaTests(unittest.TestCase):
         matrix_path = repo / "matrix.md"
         schema_path.write_text(json.dumps(schema), encoding="utf-8")
         matrix_path.write_text(matrix, encoding="utf-8")
-        return temporary, repo, schema_path, matrix_path, evidence
+        return temporary, repo, schema_path, matrix_path, field_values_path, evidence
 
     def test_bad_hash_fails(self):
-        temporary, repo, schema_path, matrix_path, evidence = self.make_fixture_set(
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set(
             bad_hash=True
         )
         with temporary:
             with self.assertRaisesRegex(SystemExit, "SHA-256 mismatch"):
                 compile_schema.generate(
-                    schema_path, matrix_path, evidence.parent, repo
+                    schema_path, matrix_path, field_values_path, evidence.parent, repo
                 )
 
     def test_field_without_evidence_stays_read_only(self):
-        temporary, repo, schema_path, matrix_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
         with temporary:
             schema_text, _ = compile_schema.generate(
-                schema_path, matrix_path, evidence.parent, repo
+                schema_path, matrix_path, field_values_path, evidence.parent, repo
             )
             schema = json.loads(schema_text)
             fields = {field["id"]: field for field in schema["fields"]}
@@ -126,10 +163,10 @@ class CompileSchemaTests(unittest.TestCase):
             self.assertIsNone(fields["Y"]["writer"])
 
     def test_compile_controls_rejects_editable_field_without_evidence(self):
-        temporary, repo, schema_path, matrix_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
         with temporary:
             schema_text, matrix_text = compile_schema.generate(
-                schema_path, matrix_path, evidence.parent, repo
+                schema_path, matrix_path, field_values_path, evidence.parent, repo
             )
             schema = json.loads(schema_text)
             schema["fields"][0]["evidence"] = []
@@ -141,10 +178,10 @@ class CompileSchemaTests(unittest.TestCase):
                 )
 
     def test_compile_controls_rejects_editable_field_without_host_evidence(self):
-        temporary, repo, schema_path, matrix_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
         with temporary:
             schema_text, matrix_text = compile_schema.generate(
-                schema_path, matrix_path, evidence.parent, repo
+                schema_path, matrix_path, field_values_path, evidence.parent, repo
             )
             schema = json.loads(schema_text)
             schema["fields"][0]["hostEvidence"]["studioPlayerVst3"] = False
@@ -153,6 +190,71 @@ class CompileSchemaTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "host evidence"):
                 compile_controls.compile_controls(
                     schema_path, matrix_path, repo / "ControlCatalog.cpp"
+                )
+
+    def test_missing_proof_keeps_field_read_only(self):
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        (evidence.parent / "host-vst3.json").unlink()
+        with temporary:
+            schema_text, _ = compile_schema.generate(
+                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            )
+            field = json.loads(schema_text)["fields"][0]
+            self.assertEqual(field["editability"], "read-only")
+            self.assertFalse(field["hostEvidence"]["studioPlayerVst3"])
+
+    def test_failed_proof_keeps_field_read_only(self):
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        (evidence.parent / "host-vst3.json").write_text(
+            json.dumps({
+                "fields": [{
+                    "field": "Source 1 Level",
+                    "pass": False,
+                    "checks": {
+                        "readback": True,
+                        "clamp": True,
+                        "render": False,
+                    },
+                }],
+            }),
+            encoding="utf-8",
+        )
+        with temporary:
+            schema_text, _ = compile_schema.generate(
+                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            )
+            field = json.loads(schema_text)["fields"][0]
+            self.assertEqual(field["editability"], "read-only")
+
+    def test_export_range_mismatch_fails(self):
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        values = json.loads(field_values_path.read_text(encoding="utf-8"))
+        values["fields"][0]["rawMin"] = 0.6
+        field_values_path.write_text(json.dumps(values), encoding="utf-8")
+        with temporary:
+            with self.assertRaisesRegex(SystemExit, "mismatch"):
+                compile_schema.generate(
+                    schema_path,
+                    matrix_path,
+                    field_values_path,
+                    evidence.parent,
+                    repo,
+                )
+
+    def test_export_display_mismatch_fails(self):
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        record_path = evidence / "confirmed.json"
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        record["facts"][0]["displayValues"][0]["unit"] = "Hz"
+        record_path.write_text(json.dumps(record), encoding="utf-8")
+        with temporary:
+            with self.assertRaisesRegex(SystemExit, "display unit mismatch"):
+                compile_schema.generate(
+                    schema_path,
+                    matrix_path,
+                    field_values_path,
+                    evidence.parent,
+                    repo,
                 )
 
 

@@ -2,7 +2,6 @@
 """Generate the 2.0.11 schema and control matrix from confirmed evidence."""
 
 import argparse
-import copy
 import hashlib
 import json
 import re
@@ -19,7 +18,7 @@ def file_hash(path):
 
 
 def load_evidence(repo, evidence_root, fields):
-    facts = {}
+    confirmed_fields = {}
     records = sorted(evidence_root.rglob("confirmed.json"))
     if not records:
         raise SystemExit(f"no confirmed.json files found under {evidence_root}")
@@ -57,130 +56,227 @@ def load_evidence(repo, evidence_root, fields):
                 raise SystemExit(
                     f"{record_path}: confirmed field {field_id!r} is absent from the schema"
                 )
-            if field_id in facts and fact["property"] != facts[field_id]["property"]:
+            fact_value = fields[field_id]
+            property_name = {
+                "range": "float",
+                "enum": "enum",
+                "boolean": "bool",
+            }.get(fact.get("property"))
+            if property_name and property_name != fact_value["type"]:
                 raise SystemExit(
-                    f"{record_path}: field {field_id!r} has conflicting facts"
+                    f"{record_path}: type mismatch for field {field_id!r}"
                 )
-            facts[field_id] = fact
-    return facts
+            if "rawMin" in fact and float(fact["rawMin"]) != fact_value["rawMin"]:
+                raise SystemExit(
+                    f"{record_path}: range mismatch for field {field_id!r}"
+                )
+            if "rawMax" in fact and float(fact["rawMax"]) != fact_value["rawMax"]:
+                raise SystemExit(
+                    f"{record_path}: range mismatch for field {field_id!r}"
+                )
+            for change in fact.get("changes", []):
+                for span in change["changedSpans"]:
+                    if span["span"] != f"PARAM.{field_id}.value":
+                        continue
+                    raw = float(span["after"]["raw"])
+                    if fact_value["rawMin"] is not None and (
+                        raw < fact_value["rawMin"]
+                        or raw > fact_value["rawMax"]
+                    ):
+                        raise SystemExit(
+                            f"{record_path}: export value is outside the facts "
+                            f"for field {field_id!r}"
+                        )
+            for display in fact.get("displayValues", []):
+                if display.get("unit") != fact_value.get("unit"):
+                    raise SystemExit(
+                        f"{record_path}: display unit mismatch for field "
+                        f"{field_id!r}"
+                    )
+                if "label" in display and display["label"] not in (
+                    fact_value.get("enum") or []
+                ):
+                    raise SystemExit(
+                        f"{record_path}: display label mismatch for field "
+                        f"{field_id!r}"
+                    )
+            confirmed_fields.setdefault(field_id, set()).update(
+                fixture["path"] for fixture in fact.get("fixtures", [])
+            )
+    return confirmed_fields
 
 
-def display_transform(field_id):
-    if field_id.endswith(" Enabled"):
+def display_transform(field_id, field):
+    display = field["display"]
+    if field["type"] in ("enum", "bool"):
         return {"formula": "choice", "parameters": {}}, ""
-    if field_id.startswith("Source ") and field_id.endswith(" Level"):
+    if display is None:
+        # A field without a known display formula shows its raw token.
+        return {"formula": "raw", "parameters": {}}, field.get("unit") or ""
+    if ("slider-to-gain curve" in display
+        or "same slider curve as Source Level" in display):
+        multiplier = 10.0 ** 0.3 if field_id == "Preset Level" else 1.0
         return {
             "formula": "gainDb",
-            "parameters": {"curveExponent": 0.6, "gainMultiplier": 1.0},
+            "parameters": {
+                "curveExponent": 0.6,
+                "gainMultiplier": multiplier,
+            },
         }, "dB"
-    if field_id.endswith(" Coarse"):
+    if "semitones = clamp" in display:
         return {
             "formula": "clampedLinear",
             "parameters": {"scale": 48.0, "minimum": -48.0, "maximum": 48.0},
-        }, "semitones"
-    if field_id.endswith(" Fine"):
-        return {"formula": "cubic", "parameters": {"scale": 99.0}}, "cents"
-    if field_id.endswith(" Pan"):
+        }, ""
+    if "cents = sign(v)" in display:
+        return {"formula": "cubic", "parameters": {"scale": 99.0}}, ""
+    if "round(v*100)" in display:
         return {"formula": "linear", "parameters": {"scale": 100.0}}, "%"
-    if field_id.endswith(" Cutoff"):
+    if display == "percent":
+        return {"formula": "linear", "parameters": {"scale": 100.0}}, "%"
+    if "Hz = 20 * 750^v" in display:
         return {
             "formula": "exponential",
             "parameters": {"scale": 20.0, "base": 750.0},
         }, "Hz"
-    if field_id.endswith(" Sustain"):
-        return {"formula": "linear", "parameters": {"scale": 100.0}}, "%"
-    if field_id.endswith(" Release"):
+    if "Hz = 10 * 1500^v" in display:
+        return {
+            "formula": "exponential",
+            "parameters": {"scale": 10.0, "base": 1500.0},
+        }, "Hz"
+    if "seconds = 0.005 + 31.995*v^2" in display:
         return {
             "formula": "square",
             "parameters": {"offset": 0.005, "scale": 31.995},
         }, "s"
-    if field_id.endswith(" Frequency"):
+    if "seconds = 0.0001 + 1.9999*v^2" in display:
+        return {
+            "formula": "square",
+            "parameters": {"offset": 0.0001, "scale": 1.9999},
+        }, "s"
+    if "seconds = 0.0001 + 4.9999*v" in display:
+        return {
+            "formula": "linear",
+            "parameters": {"offset": 0.0001, "scale": 4.9999},
+        }, "s"
+    if "seconds = 10*v^3" in display:
+        return {"formula": "cubic", "parameters": {"scale": 10.0}}, "s"
+    if "Hz = 40*v" in display:
         return {"formula": "linear", "parameters": {"scale": 40.0}}, "Hz"
-    if field_id.endswith(" Wave Shape") or field_id.endswith(" Type"):
-        return {"formula": "choice", "parameters": {}}, ""
-    if field_id.endswith(" Attack") or field_id.endswith(" Decay"):
-        return {"formula": "raw", "parameters": {}}, ""
-    raise SystemExit(f"no display transform is defined for confirmed field {field_id!r}")
-
-
-def field_dependencies(field_id):
-    if field_id == "LFO 1 Frequency":
-        return [{"fieldId": "LFO 1 BPM Sync Enabled", "raw": "0.0"}]
-    return []
-
-
-def step_for(field_id, fact):
-    if fact["property"] in ("enum", "boolean") or field_id.endswith(" Enabled"):
-        return 1.0
-    if field_id.endswith(" Coarse"):
-        return 1.0 / 48.0
-    return None
-
-
-def apply_fact(field, fact, vst3_paths):
-    equator2 = "equator2" in fact.get("hosts", [])
-    vst3 = bool(fact.get("changes"))
-    for change in fact.get("changes", []):
-        target = next(
-            span for span in change["changedSpans"]
-            if span["span"] == f"PARAM.{field['id']}.value"
+    if "steps = v*253 + 2" in display:
+        return {
+            "formula": "linear",
+            "parameters": {"offset": 2.0, "scale": 253.0},
+        }, "steps"
+    if "voices = round(v*9 + 1)" in display:
+        return {
+            "formula": "linear",
+            "parameters": {"offset": 1.0, "scale": 9.0},
+        }, ""
+    if display in ("integer text, no suffix", "signed integer with \"+\" for positive values and suffix \" Oct\"",
+                   "integer + \" Voices\""):
+        return {"formula": "raw", "parameters": {}}, (
+            "Oct" if field_id == "Octave Shift"
+            else "Voices" if field_id == "Voice Count"
+            else ""
         )
-        result = vst3_paths.get(change["export"])
-        vst3 = vst3 and result is not None
-        vst3 = vst3 and result.get("field") == field["id"]
-        vst3 = vst3 and result.get("value") == target["after"]["raw"]
-    editable = equator2 and vst3
+    return {"formula": "raw", "parameters": {}}, field.get("unit") or ""
+
+
+def field_dependencies(field):
+    return [
+        {"fieldId": dependency, "raw": "0.0"}
+        for dependency in field.get("dependsOn", [])
+    ]
+
+
+def apply_field(field, field_value, proof, confirmed_fields):
+    field_id = field["id"]
+    transform, unit = display_transform(field_id, field_value)
+    structural = (
+        "Sampler" in field_id
+        or "Granular" in field_id
+        or re.fullmatch(r"Source [1-6] Type", field_id)
+        or re.fullmatch(r"Effect [0-9]+ Type", field_id)
+        or field_id in ("Filter Routing Type", "Effect Routing Type")
+    )
+    field_proof = proof.get(field_id, {})
+    checks = field_proof.get("checks", {})
+    vst3 = (
+        field_proof.get("pass") is True
+        and checks.get("readback") is True
+        and checks.get("clamp") is True
+        and checks.get("render") is True
+    )
+    editable = (
+        field_value["type"] is not None
+        and ((field_value["rawMin"] is not None
+              and field_value["rawMax"] is not None)
+             or field_value["enum"] is not None)
+        and not structural
+        and vst3
+    )
     field["owned"] = editable
     field["writer"] = "replace-param-value" if editable else None
-    field["editability"] = (
-        "editable" if editable else "read-only"
+    field["editability"] = "editable" if editable else "read-only"
+    field["default"] = (
+        str(field_value["default"])
+        if field_value["default"] is not None
+        else None
     )
-    field["rawDefault"] = fact["default"]
-    field["evidence"] = list(
-        dict.fromkeys(fixture["path"] for fixture in fact["fixtures"])
+    field["evidence"] = (
+        ["test-data/equator2-2.0.11/evidence/host-vst3.json"]
+        if vst3
+        else []
     )
-    step = step_for(field["id"], fact)
-    if step is None:
+    if field_id in confirmed_fields:
+        field["evidence"].extend(sorted(confirmed_fields[field_id]))
+    step = field_value.get("step")
+    if not step:
         field.pop("step", None)
     else:
-        field["step"] = step
-    field["displayTransform"], field["unit"] = display_transform(field["id"])
+        field["step"] = float(step)
+    field["displayTransform"] = transform
+    if unit:
+        field["unit"] = unit
+    else:
+        field.pop("unit", None)
 
-    if fact["property"] == "range":
-        field["kind"] = "float"
-        field["range"] = {
-            "rawMin": float(fact["rawMin"]),
-            "rawMax": float(fact["rawMax"]),
-        }
-        field["rangeTokens"] = {
-            "rawMin": fact["rawMin"],
-            "rawMax": fact["rawMax"],
-        }
-        field["enum"] = None
-    elif fact["property"] == "enum":
-        field["kind"] = "enum"
-        field["range"] = None
-        field.pop("rangeTokens", None)
-        field["enum"] = copy.deepcopy(fact["enum"])
-    elif fact["property"] == "boolean":
-        field["kind"] = "boolean"
+    field["kind"] = {
+        "float": "float",
+        "int": "integer",
+        "enum": "enum",
+        "bool": "boolean",
+    }.get(field_value["type"], "observed-decimal")
+    if field_value["type"] == "enum" or field_value["type"] == "bool":
         field["range"] = None
         field.pop("rangeTokens", None)
         field["enum"] = [
-            {"raw": fact["observed"]["off"], "label": "Off"},
-            {"raw": fact["observed"]["on"], "label": "On"},
+            {"raw": str(float(index)), "label": label}
+            for index, label in enumerate(field_value["enum"] or [])
         ]
     else:
-        raise SystemExit(
-            f"field {field['id']!r} has unsupported property {fact['property']!r}"
-        )
+        field["enum"] = None
+        if (field_value["rawMin"] is not None
+            and field_value["rawMax"] is not None):
+            field["range"] = {
+                "rawMin": float(field_value["rawMin"]),
+                "rawMax": float(field_value["rawMax"]),
+            }
+            field["rangeTokens"] = {
+                "rawMin": str(float(field_value["rawMin"])),
+                "rawMax": str(float(field_value["rawMax"])),
+            }
+        else:
+            field["range"] = None
+            field.pop("rangeTokens", None)
 
     field["hostEvidence"] = {
-        "equator2": equator2,
+        "equator2": field_id in confirmed_fields,
         "studioPlayerExe": False,
         "studioPlayerVst3": vst3,
     }
-    field["dependencies"] = field_dependencies(field["id"])
+    field["dependencies"] = field_dependencies(field_value)
 
 
 def parse_sections(matrix_text):
@@ -256,45 +352,49 @@ def update_matrix(matrix_text, schema):
     return "\n".join(output)
 
 
-def generate(schema_path, matrix_path, evidence_root, repo):
+def generate(schema_path, matrix_path, field_values_path, evidence_root, repo):
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    matrix_text = matrix_path.read_text(encoding="utf-8")
     fields = {field["id"]: field for field in schema["fields"]}
     if len(fields) != len(schema["fields"]):
         raise SystemExit("schema contains a duplicate field ID")
 
-    facts = load_evidence(repo, evidence_root, fields)
+    values_record = json.loads(field_values_path.read_text(encoding="utf-8"))
+    field_values = {
+        value["id"]: value
+        for value in values_record.get("fields", [])
+    }
+    if len(field_values) != len(values_record.get("fields", [])):
+        raise SystemExit("field values contain a duplicate field ID")
+    if set(field_values) != set(fields):
+        raise SystemExit("field values and schema IDs differ")
+    fixture_values = {
+        field_id: raw
+        for _, rows in parse_sections(matrix_text)
+        for field_id, raw in rows
+    }
+    if set(fixture_values) != set(fields):
+        raise SystemExit("control matrix and schema IDs differ")
+    for field_id, raw in fixture_values.items():
+        fields[field_id]["rawDefault"] = raw
+
+    confirmed_fields = load_evidence(repo, evidence_root, field_values)
     host_path = evidence_root / "host-vst3.json"
-    vst3_paths = {}
+    proof = {}
     if host_path.is_file():
         host_record = json.loads(host_path.read_text(encoding="utf-8"))
-        for result in host_record.get("hostResults", []):
-            if result.get("pass") is not True:
-                continue
-            vst3_paths[result["export"]] = result
-    else:
-        host_record = {"hostResults": []}
-    baseline_evidence = schema["sourceEvidence"]["path"]
-    for field in schema["fields"]:
-        if field["id"] in facts:
-            apply_fact(field, facts[field["id"]], vst3_paths)
-            continue
-        field["kind"] = "observed-decimal"
-        field["range"] = None
-        field.pop("rangeTokens", None)
-        field["enum"] = None
-        field.pop("step", None)
-        field.pop("unit", None)
-        field["displayTransform"] = None
-        field["dependencies"] = []
-        field["editability"] = "read-only"
-        field["writer"] = None
-        field["owned"] = False
-        field["evidence"] = [baseline_evidence]
-        field["hostEvidence"] = {
-            "equator2": False,
-            "studioPlayerExe": False,
-            "studioPlayerVst3": False,
+        proof = {
+            result["field"]: result
+            for result in host_record.get("fields", [])
+            if result.get("field")
         }
+    for field in schema["fields"]:
+        apply_field(
+            field,
+            field_values[field["id"]],
+            proof,
+            confirmed_fields,
+        )
 
     editable = sum(field["editability"] == "editable" for field in schema["fields"])
     schema["implementationState"]["editableFields"] = editable
@@ -302,7 +402,7 @@ def generate(schema_path, matrix_path, evidence_root, repo):
     schema["implementationState"]["outOfScopeFields"] = 0
 
     schema_text = json.dumps(schema, indent=2, ensure_ascii=False) + "\n"
-    matrix_text = update_matrix(matrix_path.read_text(encoding="utf-8"), schema)
+    matrix_text = update_matrix(matrix_text, schema)
     return schema_text, matrix_text
 
 
@@ -310,6 +410,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--schema", type=Path, required=True)
     parser.add_argument("--matrix", type=Path, required=True)
+    parser.add_argument("--field-values", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--repo", type=Path)
     parser.add_argument("--check", action="store_true")
@@ -317,7 +418,11 @@ def main():
     repo = arguments.repo or arguments.schema.resolve().parents[1]
 
     schema_text, matrix_text = generate(
-        arguments.schema, arguments.matrix, arguments.evidence, repo
+        arguments.schema,
+        arguments.matrix,
+        arguments.field_values,
+        arguments.evidence,
+        repo,
     )
     if arguments.check:
         if arguments.schema.read_text(encoding="utf-8") != schema_text:
