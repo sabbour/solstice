@@ -1,7 +1,14 @@
 #include "OnboardingState.h"
 #include "PackInstaller.h"
+#include "SetupService.h"
+#include "Win.h"
 
 #include <doctest/doctest.h>
+#include <Windows.h>
+
+#include <filesystem>
+#include <fstream>
+#include <string>
 
 namespace
 {
@@ -118,4 +125,48 @@ TEST_CASE("startup paths keep the resolved Soundpacks root and use the saved pre
     CHECK(paths.soundpacks == resolved.soundpacks);
     CHECK(solstice::soundpacks::installPaths(paths.soundpacks).installRoot == resolved.soundpacks);
     CHECK(app::applyStoredFolders(resolved, juce::PropertySet {}).userPresets == resolved.userPresets);
+}
+TEST_CASE("patched targets that another handle holds open show patched and allow Continue")
+{
+    const auto root = std::filesystem::temp_directory_path()
+        / ("solstice-onboarding-in-use-" + std::to_string(GetCurrentProcessId()));
+    std::filesystem::remove_all(root);
+    setup::SetupPaths paths;
+    paths.targets = { root / "player.exe", root / "player.vst3" };
+    paths.userPresets = root / "presets";
+    paths.soundpacks = root / "soundpacks";
+    paths.journalDirectory = root / "journal";
+    paths.journal = paths.journalDirectory / "pair-journal";
+    std::filesystem::create_directories(paths.userPresets);
+    std::filesystem::create_directories(paths.soundpacks);
+    std::ofstream(paths.targets[0], std::ios::binary) << "patched exe";
+    std::ofstream(paths.targets[1], std::ios::binary) << "patched vst3";
+    const auto exeHash = solstice::win::sha256File(paths.targets[0]).sha256;
+    const auto vst3Hash = solstice::win::sha256File(paths.targets[1]).sha256;
+    REQUIRE_FALSE(exeHash.empty());
+    REQUIRE_FALSE(vst3Hash.empty());
+    setup::CompatibilityTable table {};
+    table[0] = { "EXE", "original exe", exeHash, {}, 0 };
+    table[1] = { "VST3", "original vst3", vst3Hash, {}, 0 };
+
+    // A host that loads the VST3 lets other processes read it but not write it.
+    HANDLE handle = CreateFileW(paths.targets[1].c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(handle != INVALID_HANDLE_VALUE);
+    const auto viewModel = app::makeOnboardingViewModel(setup::inspect(paths, table));
+    CloseHandle(handle);
+
+    CHECK(viewModel.exeTarget.state == ui::TargetState::Patched);
+    CHECK(viewModel.vst3Target.state == ui::TargetState::Patched);
+    CHECK(app::canEnterEditor(viewModel));
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("the in-use message names the processes that hold a target")
+{
+    CHECK(app::busyMessage({}) == "A ROLI Studio Player file is in use. Close the app that uses it and retry.");
+    CHECK(app::busyMessage({ "Ableton Live 12", "Ableton Live 12" })
+          == "Ableton Live 12 uses a ROLI Studio Player file. Close Ableton Live 12 and retry.");
+    CHECK(app::busyMessage({ "ROLI Studio Player", "REAPER" })
+          == "These apps use ROLI Studio Player files: ROLI Studio Player, REAPER. Close them and retry.");
 }

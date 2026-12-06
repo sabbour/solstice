@@ -206,7 +206,8 @@ TEST_CASE("Onboarding page emits typed actions")
     view.setActionCallback([&emitted](const OnboardingActionEvent& event) { emitted = event; });
     view.setViewModel(originalViewModel());
 
-    auto& patchButton = buttonWithId(view, "Patch EXE and VST3 (Administrator)");
+    auto& patchButton = buttonWithId(view, "Patch (administrator needed)");
+    CHECK(patchButton.getButtonText() == "Patch (administrator needed)");
     REQUIRE(patchButton.isEnabled());
     patchButton.onClick();
     REQUIRE(emitted.has_value());

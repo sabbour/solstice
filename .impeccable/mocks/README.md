@@ -15,7 +15,7 @@ Use the [screen inventory](SCREENS.md) to find the spec, implementation slice, s
 - **Regions:** wordmark top bar, EXE status, VST3 status, Check Again, preset folders, Soundpack folder, patch action, continue action, status bar, Help toggle
 - **States:** missing, original, patched, unsupported, busy, failed, ready, patch disabled, continue disabled
 
-Onboarding uses the AppShell chrome without the editor tabs. The top bar shows only the wordmark and `Setup`. The EXE is `original` and ready to patch. The VST3 is `busy` because another app uses it, so its row shows `Check Again` and the note that tells you to close that app. `Patch EXE + VST3 (Admin)` stays disabled while a target is busy. The preset folder is ready and offers `Change`. The Soundpacks folder is missing. It shows a read-only path and offers `Create`. The Soundpacks row has no `Change`, because Solstice resolves the Public Documents root. `Continue to Synth Editor` stays disabled, and its caption names what remains. The status bar repeats the readiness and holds the `Help` toggle.
+Onboarding uses the AppShell chrome without the editor tabs. The top bar shows only the wordmark and `Setup`. The EXE is `original` and ready to patch. The VST3 is `busy` because another app locks it and Solstice cannot read its hash, so its row shows `Check Again` and the note that tells you to close that app. `Patch (administrator needed)` stays disabled while a target is busy. The preset folder is ready and offers `Change`. The Soundpacks folder is missing. It shows a read-only path and offers `Create`. The Soundpacks row has no `Change`, because Solstice resolves the Public Documents root. `Continue to Synth Editor` stays disabled, and its caption names what remains. The status bar repeats the readiness and holds the `Help` toggle.
 
 <a id="synth"></a>
 ## Synth workspace
@@ -459,7 +459,7 @@ During a match, you set Filter 1 `Cut` and Amp Env `R`. Both controls show a pin
 - **Regions:** recovery banner, Recover EXE + VST3 (Admin), EXE status, VST3 status, disabled patch action, folders, disabled continue action, status bar, Help toggle
 - **States:** pending recovery, EXE patched, VST3 original, patch disabled, continue disabled, folders ready
 
-The pair journal shows that the last patch stopped between the two targets. An amber banner under the subtitle says "The last patch stopped before it completed." and holds **Recover EXE + VST3 (Admin)**. The EXE row shows `patched` and the VST3 row shows `original`, and both rows show `pending recovery`. **Patch EXE + VST3 (Admin)** stays disabled until the pair recovery completes. Both folders are ready, but **Continue to Synth Editor** stays disabled because the targets do not match. This banner recovers only the EXE and VST3 pair. Soundpack recovery uses its own per-pack journal on `INSTALL`.
+The pair journal shows that the last patch stopped between the two targets. An amber banner under the subtitle says "The last patch stopped before it completed." and holds **Recover EXE + VST3 (Admin)**. The EXE row shows `patched` and the VST3 row shows `original`, and both rows show `pending recovery`. **Patch (administrator needed)** stays disabled until the pair recovery completes. Both folders are ready, but **Continue to Synth Editor** stays disabled because the targets do not match. This banner recovers only the EXE and VST3 pair. Soundpack recovery uses its own per-pack journal on `INSTALL`.
 
 <a id="install-cover-crop"></a>
 ## INSTALL: cover art crop

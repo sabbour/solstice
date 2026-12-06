@@ -121,6 +121,12 @@ TEST_CASE("replaceFile classifies a running copied image as busy")
     REQUIRE(GetExitCodeProcess(process.hProcess, &exitCode));
     REQUIRE(exitCode == STILL_ACTIVE);
 
+    // Inspection must still read a running image, and Windows names the process that holds it.
+    CHECK(solstice::win::sha256File(running).status.ok);
+    const auto holders = solstice::win::processesUsing({ running });
+    // Another process, such as a virus scanner, can also hold the file.
+    CHECK_FALSE(holders.empty());
+
     const auto replacement = solstice::win::writeTempFile(running, bytes("new"));
     REQUIRE(replacement.status.ok);
     const auto result = solstice::win::replaceFile(replacement.path, running);

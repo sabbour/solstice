@@ -171,7 +171,7 @@ std::vector<unsigned int> parseHexBytes(const std::string& text)
 
 } // namespace
 
-TEST_CASE("setup detects missing unsupported and busy targets")
+TEST_CASE("setup detects missing unsupported and unreadable targets")
 {
     Fixture missing("missing");
     std::filesystem::remove(missing.paths.targets[1]);
@@ -185,6 +185,7 @@ TEST_CASE("setup detects missing unsupported and busy targets")
     report = setup::inspect(unsupported.paths, unsupported.table);
     CHECK(report.targets[0].state == setup::TargetState::Unsupported);
 
+    // A handle that denies all sharing blocks even the share-friendly hash read.
     Fixture busy("busy");
     HANDLE handle = CreateFileW(busy.paths.targets[0].c_str(), GENERIC_READ, 0, nullptr,
                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -192,6 +193,80 @@ TEST_CASE("setup detects missing unsupported and busy targets")
     report = setup::inspect(busy.paths, busy.table);
     CHECK(report.targets[0].state == setup::TargetState::Busy);
     CloseHandle(handle);
+}
+
+// A loaded VST3 or a running EXE lets other processes read the file but not write it.
+static HANDLE holdForReading(const std::filesystem::path& file)
+{
+    HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(handle != INVALID_HANDLE_VALUE);
+    return handle;
+}
+
+TEST_CASE("patched targets stay patched while another handle holds the VST3")
+{
+    Fixture fixture("patched-in-use");
+    REQUIRE(setup::applyPair(fixture.paths, fixture.table).ok);
+    HANDLE handle = holdForReading(fixture.paths.targets[1]);
+
+    const auto report = setup::inspect(fixture.paths, fixture.table);
+    CHECK(report.targets[0].state == setup::TargetState::Patched);
+    CHECK(report.targets[1].state == setup::TargetState::Patched);
+    // A patched pair needs no write, so the open handle does not matter.
+    CHECK(setup::applyPair(fixture.paths, fixture.table).ok);
+    CHECK(targetHashes(fixture.paths)[1] == fixture.hashes[3]);
+    CloseHandle(handle);
+}
+
+TEST_CASE("an original target that is in use reports busy only when the patch must write it")
+{
+    Fixture fixture("original-in-use");
+    HANDLE handle = holdForReading(fixture.paths.targets[1]);
+
+    const auto report = setup::inspect(fixture.paths, fixture.table);
+    CHECK(report.targets[0].state == setup::TargetState::Original);
+    CHECK(report.targets[1].state == setup::TargetState::Original);
+
+    const auto before = targetHashes(fixture.paths);
+    const auto refused = setup::applyPair(fixture.paths, fixture.table);
+    CHECK(refused.error == setup::SetupError::Busy);
+    CHECK(targetHashes(fixture.paths) == before);
+    CHECK_FALSE(std::filesystem::exists(setup::backupPath(fixture.paths.targets[0])));
+    CHECK_FALSE(std::filesystem::exists(fixture.paths.journal));
+    CloseHandle(handle);
+
+    REQUIRE(setup::applyPair(fixture.paths, fixture.table).ok);
+    CHECK(targetHashes(fixture.paths)[1] == fixture.hashes[3]);
+}
+
+TEST_CASE("recovery checks for an open handle only on a target that it must restore")
+{
+    Fixture fixture("recovery-in-use");
+    const auto stopped = setup::applyPair(
+        fixture.paths,
+        fixture.table,
+        {},
+        [](setup::Step step) { return step == setup::Step::ExePatched; });
+    REQUIRE_FALSE(stopped.ok);
+    REQUIRE(std::filesystem::exists(fixture.paths.journal));
+
+    // The patched EXE must be restored, so an open handle on it stops recovery before a write.
+    HANDLE exe = holdForReading(fixture.paths.targets[0]);
+    const auto refused = setup::recoverPair(fixture.paths, fixture.table);
+    CHECK(refused.error == setup::SetupError::Busy);
+    CHECK(targetHashes(fixture.paths)[0] == fixture.hashes[2]);
+    CHECK(std::filesystem::exists(fixture.paths.journal));
+    CloseHandle(exe);
+
+    // The VST3 is still original, so recovery does not write it and its open handle does not matter.
+    HANDLE vst3 = holdForReading(fixture.paths.targets[1]);
+    const auto recovered = setup::recoverPair(fixture.paths, fixture.table);
+    CHECK(recovered.ok);
+    CHECK(targetHashes(fixture.paths)[0] == fixture.hashes[0]);
+    CHECK(targetHashes(fixture.paths)[1] == fixture.hashes[1]);
+    CHECK_FALSE(std::filesystem::exists(fixture.paths.journal));
+    CloseHandle(vst3);
 }
 
 TEST_CASE("a mismatched backup is refused before either target changes")

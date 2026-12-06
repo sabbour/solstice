@@ -14,17 +14,19 @@ Solstice reads presets from `ROLI\Equator2\Presets` in your Documents folder. Wi
 
 At startup, Solstice checks the two target hashes without changing either file. It also checks the preset and Soundpack folders. If setup is incomplete on the first launch or either target needs the patch, Solstice opens **Onboarding**.
 
-Onboarding shows the actual path of each target next to its state: `missing`, `original`, `patched`, `unsupported`, or `busy`. It also shows the preset and Soundpack folders. If a folder is missing, Onboarding lets you create it. The preset row offers **Change**. Solstice saves that choice and uses it on later launches. The Soundpacks row shows the resolved [Public Documents Soundpacks root](SOUNDPACK_FORMAT.md#pack-layout) as read-only text.
+Onboarding shows the actual path of each target next to its state: `missing`, `original`, `patched`, `unsupported`, or `busy`. Solstice reads each target with access that other apps can share. Thus it gets the hash of each target while ROLI Studio Player runs or while a DAW has the VST3 loaded. A target is `busy` only when another app locks it against this read, because then Solstice cannot get its hash. Onboarding also shows the preset and Soundpack folders. If a folder is missing, Onboarding lets you create it. The preset row offers **Change**. Solstice saves that choice and uses it on later launches. The Soundpacks row shows the resolved [Public Documents Soundpacks root](SOUNDPACK_FORMAT.md#pack-layout) as read-only text.
 
 ### Patch both targets
 
-When you select **Patch EXE + VST3 (Admin)**, Windows asks for Administrator confirmation. The native C++ setup helper checks both target hashes and backup paths before it changes either binary. It checks the patch bytes and keeps a `.before-equator2-presets.bak` backup of each original.
+When you select **Patch (administrator needed)**, Windows asks for Administrator confirmation. The native C++ setup helper checks both target hashes and backup paths before it changes either binary. It checks the patch bytes and keeps a `.before-equator2-presets.bak` backup of each original.
+
+An app that has a target open prevents the replacement of that file. The helper checks for open files only when it must write, and it does this before the first write. A patch can restore either target if it fails, so it checks both. A recovery checks only the patched targets that it must restore. If an app has a file open, the helper changes no file, and Onboarding names that app if Windows reports it.
 
 The helper treats the two targets as one transaction. It records the operation in a pair journal and replaces each file atomically. If either patch fails, it restores both originals from backups with the expected original hashes. If the process stops during the patch, the helper uses the journal to recover the pair after restart.
 
 ### Enter the editor
 
-Before Solstice enables **Continue to Synth Editor**, it checks both binary hashes and backup states again. When both targets match the patched 1.4.1 hashes and both folders are ready, you can continue. On later launches, a ready installation opens directly to `SYNTH`.
+Before Solstice enables **Continue to Synth Editor**, it checks both binary hashes and backup states again. When both targets match the patched 1.4.1 hashes and both folders are ready, you can continue. This is also true when another app uses a target, because Solstice does not write a patched pair. On later launches, a ready installation opens directly to `SYNTH`.
 
 ## Rules
 
@@ -37,6 +39,7 @@ The startup route, recovery result, and fallback behavior must meet these result
 1. An unpatched installation opens **Onboarding** first. A patched installation with completed setup opens `SYNTH` directly.
 2. When the second target fails during patching, both targets again match the original hashes. After an interruption, restart recovers the journaled pair.
 3. `Patch-RoliStudioPlayer.ps1` rejects unknown hashes and refuses to overwrite mismatched backups.
+4. A patched pair opens `SYNTH` while ROLI Studio Player runs or a DAW has the VST3 loaded. An unpatched target that another app has open shows `original`. The in-use error shows only when you select **Patch (administrator needed)**.
 
 ## Delivery
 

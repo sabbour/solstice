@@ -424,7 +424,7 @@ private:
         threadPool_.addJob([this, safe, paths, operation]
         {
             // Inspect after the helper exits so the page shows the new disk state, not the request.
-            const auto helper = service_.runHelper(operation);
+            const auto helper = service_.runHelper(operation, paths);
             const auto report = service_.inspect(paths);
             juce::MessageManager::callAsync(
                 [safe, helper, report]

@@ -5,6 +5,7 @@
 #include <KnownFolders.h>
 #include <ShlObj.h>
 #include <Objbase.h>
+#include <RestartManager.h>
 
 #include <array>
 #include <algorithm>
@@ -205,6 +206,50 @@ HashResult sha256File(const std::filesystem::path& path)
     return { { true, 0, {} }, std::move(value) };
 }
 
+std::vector<std::string> processesUsing(const std::vector<std::filesystem::path>& files)
+{
+    DWORD session = 0;
+    std::array<WCHAR, CCH_RM_SESSION_KEY + 1> key {};
+    if (RmStartSession(&session, 0, key.data()) != ERROR_SUCCESS)
+        return {};
+
+    std::vector<LPCWSTR> names;
+    for (const auto& file : files)
+        names.push_back(file.c_str());
+
+    std::vector<std::string> result;
+    std::vector<RM_PROCESS_INFO> processes;
+    if (RmRegisterResources(session, static_cast<UINT>(names.size()), names.data(), 0, nullptr, 0, nullptr)
+        == ERROR_SUCCESS) {
+        UINT needed = 0;
+        UINT count = 0;
+        DWORD reasons = 0;
+        DWORD status = RmGetList(session, &needed, &count, nullptr, &reasons);
+        // The list can grow between the two calls, so retry a small number of times.
+        for (int attempt = 0; status == ERROR_MORE_DATA && attempt < 3; ++attempt) {
+            processes.resize(needed);
+            count = needed;
+            status = RmGetList(session, &needed, &count, processes.data(), &reasons);
+        }
+        if (status == ERROR_SUCCESS) {
+            for (UINT index = 0; index < count; ++index) {
+                const std::wstring_view wide(processes[index].strAppName);
+                if (wide.empty())
+                    continue;
+                const int size = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
+                                                     nullptr, 0, nullptr, nullptr);
+                if (size <= 0)
+                    continue;
+                std::string name(static_cast<std::size_t>(size), '\0');
+                WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
+                                    name.data(), size, nullptr, nullptr);
+                result.push_back(std::move(name));
+            }
+        }
+    }
+    RmEndSession(session);
+    return result;
+}
 ReparseResult hasReparsePoint(const std::filesystem::path& path)
 {
     std::error_code error;
