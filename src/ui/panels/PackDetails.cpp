@@ -110,6 +110,11 @@ TextModel PackDetails::fieldModel(const char* suffix, const char* label, const j
 
 void PackDetails::setModel(PackDetailsModel model)
 {
+    // A list row takes no focus, so a pack switch can leave a field in an edit. The edit belongs to the old
+    // pack. Commit it with the old workspace ID before the fields show the new pack.
+    if (model.packId != model_.packId)
+        commitDirtyFields();
+
     model_ = std::move(model);
     setComponentID(model_.id);
 
@@ -167,8 +172,20 @@ void PackDetails::requestCrop()
 
 void PackDetails::savePack()
 {
+    // Save Pack takes no focus from a mouse click, so a field can still hold an edit. The owner gets the edit
+    // first and can send a model with a new revision. Save Pack then names that revision.
+    commitDirtyFields();
+
     if (model_.canSave)
         send(PackDetailsAction::SavePack);
+}
+
+void PackDetails::commitDirtyFields()
+{
+    // The callback of a commit can send a new model. That model synchronizes each field that has no edit.
+    for (auto* field : { &name_, &manifestId_, &version_, &author_, &description_ })
+        if (field->isDirty())
+            field->commitEdit();
 }
 
 int PackDetails::fieldsHeight() const
