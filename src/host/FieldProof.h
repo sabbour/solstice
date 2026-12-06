@@ -19,6 +19,7 @@ class HostSession;
  * One field fact read from the preset format 2.0.11 field values file.
  * The fact owns all strings. Any thread can copy it.
  * A fact with choiceCount above zero is a choice field with raw values 0 to choiceCount - 1.
+ * readbackScale converts a written raw value to the host readback value.
  */
 struct FieldProofFact
 {
@@ -26,6 +27,7 @@ struct FieldProofFact
     double minimum = 0.0;
     double maximum = 0.0;
     double step = 0.0;
+    double readbackScale = 1.0;
     std::size_t choiceCount = 0;
 };
 
@@ -104,6 +106,8 @@ struct FieldProofResult
 {
     std::string field;
     std::string templateId;
+    double step = 0.0;
+    double readbackScale = 1.0;
     std::string renderProof;
     std::string renderSource;
     std::vector<FieldProofValue> values;

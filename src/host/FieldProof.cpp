@@ -67,6 +67,11 @@ bool sameRaw (const std::string& read, const double expected)
                <= rawTolerance * std::max ({1.0, std::abs (*actual), std::abs (expected)});
 }
 
+double hostReadback (const FieldProofFact& fact, const double written)
+{
+    return std::clamp (written, fact.minimum, fact.maximum) * fact.readbackScale;
+}
+
 std::string paramKey (const std::string& field)
 {
     return "PARAM." + field + ".value";
@@ -349,6 +354,9 @@ FieldProofFactsResult readFieldProofFacts (const std::filesystem::path& path)
             fact.minimum = static_cast<double> (value["rawMin"]);
             fact.maximum = static_cast<double> (value["rawMax"]);
             fact.step = value["step"].isVoid() ? 0.0 : static_cast<double> (value["step"]);
+            fact.readbackScale = value["readbackScale"].isVoid()
+                ? 1.0
+                : static_cast<double> (value["readbackScale"]);
             fact.choiceCount = choices == nullptr ? 0 : static_cast<std::size_t> (choices->size());
             if (fact.minimum > fact.maximum)
                 return {{}, "Field " + fact.id + " has a minimum above its maximum."};
@@ -431,6 +439,8 @@ std::vector<FieldProofResult> proveFieldFacts (
     {
         results[index].field = facts[index].id;
         results[index].templateId = fieldProofTemplate (facts[index].id);
+        results[index].step = facts[index].step;
+        results[index].readbackScale = facts[index].readbackScale;
         results[index].readbackPass = true;
         results[index].clampPass = true;
         indexOf[facts[index].id] = index;
@@ -509,19 +519,23 @@ std::vector<FieldProofResult> proveFieldFacts (
         const auto increment = fact.choiceCount > 0 ? 1.0
             : fact.step > 0.0                       ? fact.step
                                                     : 0.1 * (fact.maximum - fact.minimum);
-        clamp.push_back ({index, rawToken (fact.maximum + increment), fact.maximum});
+        clamp.push_back ({index, rawToken (fact.maximum + increment),
+                          hostReadback (fact, fact.maximum)});
         if (fact.choiceCount > 0)
         {
             choiceCount = std::max (choiceCount, fact.choiceCount);
             continue;
         }
-        minimum.push_back ({index, rawToken (fact.minimum), fact.minimum});
-        maximum.push_back ({index, rawToken (fact.maximum), fact.maximum});
+        minimum.push_back ({index, rawToken (fact.minimum),
+                           hostReadback (fact, fact.minimum)});
+        maximum.push_back ({index, rawToken (fact.maximum),
+                           hostReadback (fact, fact.maximum)});
         auto middle = fact.minimum + (fact.maximum - fact.minimum) * 0.5;
         if (fact.step > 0.0)
             middle = fact.minimum + std::round ((middle - fact.minimum) / fact.step) * fact.step;
         if (middle > fact.minimum && middle < fact.maximum)
-            interior.push_back ({index, rawToken (middle), middle});
+            interior.push_back ({index, rawToken (middle),
+                                 hostReadback (fact, middle)});
     }
     check ("minimum", minimum, false);
     check ("maximum", maximum, false);
@@ -624,11 +638,13 @@ std::vector<FieldProofResult> proveFieldFacts (
             auto highWrites = variant.writes;
             highWrites.push_back ({fact.id, high});
             const auto lowLoad = loader.load (lowWrites, variant.connections, label + " minimum");
-            const auto lowRender = sameRaw (readValue (lowLoad.preset, fact.id), fact.minimum)
+            const auto lowRender = sameRaw (readValue (lowLoad.preset, fact.id),
+                                             hostReadback (fact, fact.minimum))
                 ? renderLoaded (lowLoad, variant)
                 : RenderResult {};
             const auto highLoad = loader.load (highWrites, variant.connections, label + " maximum");
-            const auto highRender = sameRaw (readValue (highLoad.preset, fact.id), fact.maximum)
+            const auto highRender = sameRaw (readValue (highLoad.preset, fact.id),
+                                              hostReadback (fact, fact.maximum))
                 ? renderLoaded (highLoad, variant)
                 : RenderResult {};
             const auto difference = differenceRms (lowRender, highRender);

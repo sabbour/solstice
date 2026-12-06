@@ -273,6 +273,33 @@ class CompileSchemaTests(unittest.TestCase):
             "read-only",
         )
 
+    def test_proof_step_must_match_field_facts(self):
+        facts = {
+            "enum": None,
+            "rawMin": 0.0,
+            "rawMax": 1.0,
+            "step": 0.25,
+        }
+        proof = proof_record("Source 1 Level", step=0.25)
+        self.assertTrue(compile_schema.proof_matches_facts(proof, facts))
+        proof["step"] = 0.5
+        self.assertFalse(compile_schema.proof_matches_facts(proof, facts))
+
+    def test_proof_readback_scale_must_match_field_facts(self):
+        facts = {
+            "enum": None,
+            "rawMin": 0.0,
+            "rawMax": 2.25,
+            "step": 0.25,
+            "readbackScale": 4 / 9,
+        }
+        proof = proof_record(
+            "Source 1 Level", maximum="2.25", step=0.25, readbackScale=4 / 9
+        )
+        self.assertTrue(compile_schema.proof_matches_facts(proof, facts))
+        proof["readbackScale"] = 1.0
+        self.assertFalse(compile_schema.proof_matches_facts(proof, facts))
+
     def test_export_range_mismatch_fails(self):
         temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
         values = json.loads(field_values_path.read_text(encoding="utf-8"))
