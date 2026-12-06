@@ -37,8 +37,12 @@ public:
             addAndMakeVisible(*button);
         }
 
-        decrease_.onClick = [this] { owner_.stepBy(-1.0); };
-        increase_.onClick = [this] { owner_.stepBy(1.0); };
+        decrease_.onClick = [this] {
+            owner_.stepBy(-owner_.model().step);
+        };
+        increase_.onClick = [this] {
+            owner_.stepBy(owner_.model().step);
+        };
     }
 
     void sync()
@@ -92,7 +96,11 @@ public:
 
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
     {
-        return makeValueAccessibility(*this, owner_.control_, [this] { return owner_.valueText(); }, 1.0);
+        return makeValueAccessibility(
+            *this,
+            owner_.control_,
+            [this] { return owner_.valueText(); },
+            owner_.model().step);
     }
 
 private:
@@ -173,7 +181,7 @@ void Stepper::resized()
 
 bool Stepper::keyPressed(const juce::KeyPress& key)
 {
-    if (!control_.handleKey(key, 1.0, 1.0))
+    if (!control_.handleKey(key, model().step, model().step))
         return false;
 
     sync();

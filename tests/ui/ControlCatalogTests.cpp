@@ -104,9 +104,12 @@ TEST_CASE("Control catalog uses toggle suffixes")
 {
     for (const auto& spec : controlCatalog())
     {
-        if (endsWith(spec.schemaId, "Enabled")
-            || endsWith(spec.schemaId, "Mute")
-            || endsWith(spec.schemaId, "Solo"))
+        // Pre and post or absolute and relative choices are named modes, not on and off states.
+        const auto namedModes = spec.choices.size() == 2 && spec.choices.front().label != "Off";
+        if ((endsWith(spec.schemaId, "Enabled")
+             || endsWith(spec.schemaId, "Mute")
+             || endsWith(spec.schemaId, "Solo"))
+            && !namedModes)
             CHECK(spec.kind == ControlKind::Toggle);
     }
 }
@@ -189,6 +192,94 @@ TEST_CASE("control formatting keeps fixed decimal syntax")
     const auto levelPlan = planControlRawValue(*parsed.document, *level, *raw);
     REQUIRE(levelPlan.valid());
     CHECK(solstice::preset::apply(*parsed.document, levelPlan.plan).valid());
+}
+
+TEST_CASE("control conversion formats all editable formula families")
+{
+    const auto* tone = findControl("Filter 1 Tone HPF");
+    REQUIRE(tone != nullptr);
+    CHECK(formatDisplayValue(*tone, 0.0) == "10 Hz");
+    CHECK(formatDisplayValue(*tone, 0.5) == "387 Hz");
+    CHECK(formatDisplayValue(*tone, 1.0) == "15.0 kHz");
+
+    const auto* fade = findControl("LFO 1 Fade");
+    REQUIRE(fade != nullptr);
+    CHECK(formatDisplayValue(*fade, 0.0) == "0 ms");
+    CHECK(formatDisplayValue(*fade, 0.5) == "2.50 s");
+    CHECK(formatDisplayValue(*fade, 1.0) == "5.00 s");
+
+    const auto* glide = findControl("Portamento Duration");
+    REQUIRE(glide != nullptr);
+    CHECK(formatDisplayValue(*glide, 0.0) == "0.00 s");
+    CHECK(formatDisplayValue(*glide, 0.5) == "1.25 s");
+    CHECK(formatDisplayValue(*glide, 1.0) == "10.00 s");
+
+    const auto* quantise = findControl("Math 1 Quantise Resolution");
+    REQUIRE(quantise != nullptr);
+    CHECK(formatDisplayValue(*quantise, 0.0) == "2 steps");
+    CHECK(formatDisplayValue(*quantise, 0.5) == "129 steps");
+    CHECK(formatDisplayValue(*quantise, 1.0) == "255 steps");
+
+    const auto* unison = findControl("Source 1 Wavetable Unison");
+    REQUIRE(unison != nullptr);
+    CHECK(formatDisplayValue(*unison, 0.0) == "1");
+    CHECK(formatDisplayValue(*unison, 0.5) == "6");
+    CHECK(formatDisplayValue(*unison, 1.0) == "10");
+
+    const auto* octave = findControl("Octave Shift");
+    REQUIRE(octave != nullptr);
+    CHECK(formatDisplayValue(*octave, -3.0) == "-3 Oct");
+    CHECK(formatDisplayValue(*octave, 0.0) == "0 Oct");
+    CHECK(formatDisplayValue(*octave, 3.0) == "+3 Oct");
+
+    const auto* voices = findControl("Voice Count");
+    REQUIRE(voices != nullptr);
+    CHECK(formatDisplayValue(*voices, 2.0) == "2 Voices");
+
+    const auto* presetLevel = findControl("Preset Level");
+    REQUIRE(presetLevel != nullptr);
+    CHECK(formatDisplayValue(*presetLevel, 1.0) == "6.0 dB");
+}
+
+TEST_CASE("raw step controls expose every display step")
+{
+    const auto parsed = solstice::preset::parse(
+        readFile(std::filesystem::path(SOLSTICE_SOURCE_DIR)
+            / "test-data/equator2-2.0.11/init-mpe.equatorpreset"));
+    REQUIRE(parsed.valid());
+
+    const auto* coarse = findControl("Source 1 Coarse");
+    REQUIRE(coarse != nullptr);
+    CHECK(coarse->step == doctest::Approx(1.0 / 48.0));
+    for (const double semitones : {-48.0, -1.0, 0.0, 1.0, 48.0})
+    {
+        const double raw = semitones / 48.0;
+        CHECK(formatDisplayValue(*coarse, raw)
+              == std::to_string(static_cast<long long>(semitones)));
+        const auto token = formatRawToken(*coarse, raw);
+        const auto plan = solstice::preset::planParamValue(
+            *parsed.document, "Source 1 Coarse", token);
+        REQUIRE(plan.valid());
+        CHECK(plan.plan.edits.front().replacement == token);
+        CHECK(solstice::preset::apply(*parsed.document, plan.plan).valid());
+    }
+
+    for (const auto& spec : controlCatalog())
+    {
+        if (spec.editability != Editability::Editable
+            || !spec.choices.empty()
+            || spec.step <= 0.0)
+            continue;
+        CAPTURE(spec.schemaId);
+        const auto next = stepControlRawValue(spec, spec.minimum, 1);
+        REQUIRE(next);
+        CHECK(*next > spec.minimum);
+        CHECK(rawToDisplay(spec, *next)
+              == doctest::Approx(rawToDisplay(spec, spec.minimum) + 1.0));
+        const auto plan =
+            planControlRawValue(*parsed.document, spec, *next);
+        CHECK(plan.valid());
+    }
 }
 
 TEST_CASE("display conversion rejects non-finite inverse values")
