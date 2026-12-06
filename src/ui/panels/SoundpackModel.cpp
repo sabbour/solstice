@@ -7,11 +7,6 @@ namespace solstice::ui
 namespace
 {
 const juce::String separator { juce::CharPointer_UTF8(" \xC2\xB7 ") };
-
-juce::String presetFolder(PresetType type)
-{
-    return type == PresetType::Mpe ? "Equator2\\Presets\\MPE\\" : "Equator2\\Presets\\Standard\\";
-}
 } // namespace
 
 juce::String presetTypeName(PresetType type)
@@ -96,34 +91,6 @@ bool canChangeActivePack(const SoundpackLibraryModel& library)
 
     // The install job owns an installing pack. Duplicate and Delete must wait for its result.
     return active != library.packs.end() && active->status != PackStatus::Installing;
-}
-
-std::vector<PackageNode> packagePreview(const juce::String& packName,
-                                        const std::vector<PresetItem>& presets,
-                                        bool hasCoverArt)
-{
-    const auto name = packName.trim();
-
-    if (name.isEmpty())
-        return {};
-
-    // The order follows SOUNDPACK_FORMAT.md: the manifest, CoverArt, then the MPE and Standard folders.
-    std::vector<PackageNode> nodes { { name + "\\", 0, true }, { name + ".manifest", 1, false } };
-
-    if (hasCoverArt)
-        nodes.push_back({ "CoverArt\\", 1, true });
-
-    // Both preset folders always show, because the target layout always contains them.
-    for (const auto type : { PresetType::Mpe, PresetType::Standard })
-    {
-        nodes.push_back({ presetFolder(type), 1, true });
-
-        for (const auto& preset : presets)
-            if (preset.checked && preset.type == type)
-                nodes.push_back({ preset.name + ".equatorpreset", 2, false });
-    }
-
-    return nodes;
 }
 
 juce::String collisionPolicyText(CollisionPolicy policy)

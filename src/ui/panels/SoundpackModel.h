@@ -233,8 +233,9 @@ struct InstallTargetModel
     juce::String destination;      // resolved Soundpacks root. The user cannot edit it.
     juce::String destinationError; // text under the Target text. Empty means the root is available.
     CollisionPolicy policy { CollisionPolicy::BackUpAndReplace };
-    std::vector<ValidationModel> validation; // results for the selected packs
-    std::vector<PackageNode> preview;        // package of the active pack. Use packagePreview.
+    std::vector<ValidationModel> validation;        // results for the selected packs
+    std::vector<ValidationModel> previewValidation; // results from the active pack plan
+    std::vector<PackageNode> preview;               // planned files of the active pack
     juce::StringArray selectedPackIds;       // checked packs, in library order
     bool installing { false };
     std::vector<PackProgressItem> progress; // one row for each pack of the current or last job, in job order
@@ -357,15 +358,6 @@ juce::StringArray checkedPackIds(const SoundpackLibraryModel& library);
 
 /** Returns true if Duplicate and Delete accept the active pack. */
 bool canChangeActivePack(const SoundpackLibraryModel& library);
-
-/**
- * Returns the package tree of one pack: the pack folder, the manifest, the
- * cover art folder, and the MPE and Standard preset folders with their
- * checked presets. An empty pack name gives an empty tree.
- */
-std::vector<PackageNode> packagePreview(const juce::String& packName,
-                                        const std::vector<PresetItem>& presets,
-                                        bool hasCoverArt);
 
 /** Returns the visible option text of a collision policy. */
 juce::String collisionPolicyText(CollisionPolicy policy);

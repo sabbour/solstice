@@ -104,6 +104,69 @@ std::string lowerExtension(const path& file)
                    [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
     return extension;
 }
+
+std::vector<ui::PackageNode> packagePreviewNodes(const path& relativeTargetPath,
+                                                 const std::vector<std::string>& files)
+{
+    const auto root = relativeTargetPath.filename().u8string();
+    if (root.empty())
+        return {};
+
+    struct Directory
+    {
+        std::string path;
+        std::vector<std::string> files;
+    };
+    std::vector<std::string> rootFiles;
+    std::vector<Directory> directories;
+    for (const auto& file : files)
+    {
+        const auto slash = file.find_last_of('/');
+        if (slash == std::string::npos)
+        {
+            rootFiles.push_back(file);
+            continue;
+        }
+        const auto directory = file.substr(0, slash);
+        auto found = std::find_if(directories.begin(), directories.end(), [&directory](const Directory& value)
+        {
+            return value.path == directory;
+        });
+        if (found == directories.end())
+            found = directories.insert(found, { directory, {} });
+        found->files.push_back(file.substr(slash + 1));
+    }
+
+    const auto priority = [](const std::string& directory)
+    {
+        if (directory == "CoverArt")
+            return 0;
+        if (directory == "Equator2/Presets/MPE")
+            return 1;
+        if (directory == "Equator2/Presets/Standard")
+            return 2;
+        return 3;
+    };
+    std::stable_sort(directories.begin(), directories.end(), [&priority](const Directory& left, const Directory& right)
+    {
+        const auto leftPriority = priority(left.path);
+        const auto rightPriority = priority(right.path);
+        return leftPriority == rightPriority ? left.path < right.path : leftPriority < rightPriority;
+    });
+
+    std::vector<ui::PackageNode> nodes { { text(root) + "\\", 0, true } };
+    for (const auto& file : rootFiles)
+        nodes.push_back({ text(file), 1, false });
+    for (const auto& directory : directories)
+    {
+        auto shownDirectory = directory.path;
+        std::replace(shownDirectory.begin(), shownDirectory.end(), '/', '\\');
+        nodes.push_back({ text(shownDirectory) + "\\", 1, true });
+        for (const auto& file : directory.files)
+            nodes.push_back({ text(file), 2, false });
+    }
+    return nodes;
+}
 } // namespace
 
 SerialWorker::SerialWorker() : thread_([this] { run(); }) {}
@@ -311,6 +374,7 @@ void SoundpackController::start(const sp::SoundpackInstallPaths& paths, const pa
             for (const auto& entry : packs_)
                 if (entry.draft)
                     requestCover(*entry.draft);
+            requestActivePlan();
             notify();
         });
 
@@ -440,6 +504,8 @@ void SoundpackController::applyDraft(const sp::PackDraft& draft)
     else
         *found = { draft.workspaceId, draft, sp::WorkspaceError::None, {} };
     requestCover(draft);
+    if (draft.workspaceId == active_)
+        requestActivePlan();
 }
 
 void SoundpackController::applyDraftResult(const sp::WorkspaceResult<sp::PackDraft>& result, bool activate)
@@ -455,6 +521,7 @@ void SoundpackController::applyDraftResult(const sp::WorkspaceResult<sp::PackDra
     {
         active_ = result.value.workspaceId;
         search_.clear();
+        requestActivePlan();
     }
     notify();
 }
@@ -581,6 +648,85 @@ void SoundpackController::requestCover(const sp::PackDraft& draft)
         });
 }
 
+void SoundpackController::requestActivePlan()
+{
+    const auto* draft = findDraft(active_);
+    if (!started_ || draft == nullptr)
+    {
+        activePlan_.reset();
+        activePlanRequest_.reset();
+        return;
+    }
+
+    const auto request = std::make_pair(draft->workspaceId, draft->draftRevision);
+    if ((activePlanRequest_ && *activePlanRequest_ == request)
+        || (activePlan_ && activePlan_->workspaceId == request.first && activePlan_->revision == request.second))
+        return;
+    activePlanRequest_ = request;
+
+    workspaceJob(
+        [id = request.first, revision = request.second, paths = paths_](WorkerState& state)
+        {
+            ActivePlanResult result;
+            result.workspaceId = id;
+            result.revision = revision;
+            const auto problem = [&result](sp::PackStatus status, const std::string& field,
+                                           const std::string& message)
+            {
+                result.problem = sp::PackResult {
+                    result.workspaceId, result.revision, status, { { field, message, {}, {} } } };
+            };
+
+            auto* store = state.open();
+            if (store == nullptr)
+            {
+                problem(sp::PackStatus::InvalidInput, "workspace", state.error);
+                return result;
+            }
+            auto pinned = store->pin(id, revision);
+            if (!pinned.ok())
+            {
+                problem(sp::PackStatus::PreviewChanged, "pin", pinned.message);
+                return result;
+            }
+
+            const auto plan = sp::planPackageBatch(
+                { std::move(pinned.value) }, paths.installRoot, paths.holdingRoot);
+            if (!plan.results.empty())
+            {
+                result.problem = plan.results.front();
+                return result;
+            }
+            if (plan.snapshot.plans.size() != 1)
+            {
+                problem(sp::PackStatus::InvalidInput, "plan", "The package plan is unavailable.");
+                return result;
+            }
+
+            const auto& frozen = plan.snapshot.plans.front();
+            result.relativeTargetPath = frozen.relativeTargetPath;
+            result.files.reserve(frozen.files.size());
+            for (const auto& file : frozen.files)
+                result.files.push_back(file.relativePath);
+            return result;
+        },
+        [this](ActivePlanResult result) { applyActivePlan(std::move(result)); });
+}
+
+void SoundpackController::applyActivePlan(ActivePlanResult result)
+{
+    const auto request = std::make_pair(result.workspaceId, result.revision);
+    if (activePlanRequest_ && *activePlanRequest_ == request)
+        activePlanRequest_.reset();
+
+    const auto* draft = findDraft(result.workspaceId);
+    if (active_ != result.workspaceId || draft == nullptr || draft->draftRevision != result.revision)
+        return;
+
+    activePlan_ = std::move(result);
+    notify();
+}
+
 juce::String SoundpackController::uniqueName(const juce::String& base) const
 {
     const auto used = [this](const juce::String& name)
@@ -621,6 +767,7 @@ void SoundpackController::handleLibrary(const ui::LibraryEvent& event)
                 return;
             active_ = id;
             search_.clear();
+            requestActivePlan();
             return;
         case ui::LibraryAction::Check:
             if (event.checked)
@@ -698,6 +845,7 @@ void SoundpackController::handleLibrary(const ui::LibraryEvent& event)
                     }
                     checked_.erase(id);
                     covers_.erase(id);
+                    requestActivePlan();
                     notify();
                 });
             return;
@@ -967,6 +1115,22 @@ const sp::PackResult* SoundpackController::problemsFor(const sp::WorkspaceId& id
         if (problem.workspaceId == id)
             return &problem;
     return nullptr;
+}
+
+bool SoundpackController::activePlanCurrent() const
+{
+    if (!activePlan_)
+        return false;
+    const auto* draft = findDraft(activePlan_->workspaceId);
+    return active_ == activePlan_->workspaceId && draft != nullptr
+        && draft->draftRevision == activePlan_->revision;
+}
+
+const sp::PackResult* SoundpackController::activePlanProblem() const
+{
+    if (!activePlanCurrent() || !activePlan_->problem)
+        return nullptr;
+    return &*activePlan_->problem;
 }
 
 bool SoundpackController::previewCurrent() const
@@ -1391,7 +1555,10 @@ ui::InstallPageModel SoundpackController::pageModel() const
             model.details.coverArt = cover->second.image;
             model.details.coverArtDetail = cover->second.detail;
         }
-        if (const auto* problems = problemsFor(draft.workspaceId))
+        const auto* problems = problemsFor(draft.workspaceId);
+        if (problems == nullptr)
+            problems = activePlanProblem();
+        if (problems != nullptr)
             for (const auto& detail : problems->details)
             {
                 const auto field = text(detail.field);
@@ -1405,15 +1572,12 @@ ui::InstallPageModel SoundpackController::pageModel() const
 
         model.presets.packId = text(draft.workspaceId);
         std::set<std::string> uuids;
-        std::vector<ui::PresetItem> selected;
         for (const auto& entry : draft.presets)
         {
             uuids.insert(entry.uuid);
             ui::PresetItem item { text(entry.entryId), text(entry.displayName), text(entry.uuid),
                                   uiType(entry.type), entry.selected };
             model.presets.presets.push_back(item);
-            if (entry.selected)
-                selected.push_back(item);
         }
         // A My presets file with a copy in the pack shows once, as the copy.
         for (const auto& file : myPresets_)
@@ -1423,7 +1587,17 @@ ui::InstallPageModel SoundpackController::pageModel() const
 
         model.target.policy = draft.collisionPolicy == sp::CollisionPolicy::Skip ? ui::CollisionPolicy::Skip
                                                                                  : ui::CollisionPolicy::BackUpAndReplace;
-        model.target.preview = ui::packagePreview(text(draft.name), selected, draft.cover.has_value());
+        if (activePlanCurrent() && !activePlan_->problem)
+            model.target.preview = packagePreviewNodes(activePlan_->relativeTargetPath, activePlan_->files);
+    }
+
+    if (const auto* problem = activePlanProblem())
+    {
+        int index = 0;
+        for (const auto& detail : problem->details)
+            model.target.previewValidation.push_back(
+                { "install.validation.preview." + juce::String(index++), ui::StatusTone::Error,
+                  text(detail.message), pathText(detail.path), "Error" });
     }
 
     if (previewCurrent())

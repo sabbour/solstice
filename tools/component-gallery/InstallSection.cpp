@@ -306,14 +306,20 @@ std::unique_ptr<StateTile> targetTile()
 {
     auto tile = std::make_unique<StateTile>("Install target", compositeCellWidth);
 
-    auto presets = fixturePresets();
     ui::InstallTargetModel normal;
     normal.id = "install.target.normal";
     normal.destination = "C:\\Users\\Public\\Documents\\ROLI\\Soundpacks";
     normal.validation = { result("unique", ui::StatusTone::Success, "Unique UUIDs", "", "OK"),
                           result("paths", ui::StatusTone::Success, "Manifest paths", "", "OK"),
                           result("ids", ui::StatusTone::Success, "No pack ID collisions", "", "OK") };
-    normal.preview = ui::packagePreview("Solstice Starter", presets, true);
+    normal.preview = { { "Solstice Starter\\", 0, true }, { "Solstice Starter.manifest", 1, false },
+                       { "CoverArt\\", 1, true }, { "Solstice Starter.jpg", 2, false },
+                       { "Solstice Starter Thumbnail.jpg", 2, false },
+                       { "Equator2\\Presets\\MPE\\", 1, true },
+                       { "Airglass Pluck.equatorpreset", 2, false },
+                       { "Lumen Pad.equatorpreset", 2, false },
+                       { "Equator2\\Presets\\Standard\\", 1, true },
+                       { "Airglass Pluck.equatorpreset", 2, false } };
     normal.selectedPackIds = { "starter", "night" };
     tile->addCell(compositeCell("Normal", installTarget(), normal));
 

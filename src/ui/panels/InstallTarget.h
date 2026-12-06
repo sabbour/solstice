@@ -19,7 +19,7 @@ namespace solstice::ui
 /**
  * Install target of the selected packs. It shows the resolved Soundpacks
  * root as read-only text, the collision policy, the validation results, the
- * package preview tree, one progress row for each pack of the install job,
+ * active package plan and its errors, one progress row for each pack of the install job,
  * the Install Selected button with the reason text under it, and the
  * read-only ROLI Studio Player patch badges.
  * installReadiness gives the enabled state and the reason text. A row with a
@@ -76,6 +76,7 @@ private:
     int badgeHeight() const;
 
     InstallTargetModel model_;
+    std::vector<ValidationModel> shownValidation_;
     InstallReadiness readiness_;
     InstallTargetCallback callback_;
     TextField destination_;

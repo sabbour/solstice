@@ -20,6 +20,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace solstice::app
@@ -237,6 +238,14 @@ private:
         std::optional<soundpacks::PackDraft> draft;
         std::vector<std::string> errors;
     };
+    struct ActivePlanResult
+    {
+        soundpacks::WorkspaceId workspaceId;
+        std::uint64_t revision { 0 };
+        std::filesystem::path relativeTargetPath;
+        std::vector<std::string> files;
+        std::optional<soundpacks::PackResult> problem;
+    };
 
     template <typename Work, typename Done>
     void workspaceJob(Work work, Done done);
@@ -251,6 +260,8 @@ private:
                      std::vector<std::filesystem::path> files,
                      std::optional<soundpacks::PresetType> type);
     void requestCover(const soundpacks::PackDraft& draft);
+    void requestActivePlan();
+    void applyActivePlan(ActivePlanResult result);
     void scanPresets();
 
     void handleLibrary(const ui::LibraryEvent& event);
@@ -268,6 +279,8 @@ private:
 
     const soundpacks::PackDraft* findDraft(const soundpacks::WorkspaceId& id) const;
     const soundpacks::PackResult* problemsFor(const soundpacks::WorkspaceId& id) const;
+    const soundpacks::PackResult* activePlanProblem() const;
+    bool activePlanCurrent() const;
     bool previewCurrent() const;
     ui::PackStatus packStatus(const soundpacks::DraftLoadEntry& entry) const;
     juce::String packName(const soundpacks::WorkspaceId& id, const soundpacks::PackResult* result) const;
@@ -290,6 +303,8 @@ private:
     std::vector<MyPreset> myPresets_;
     std::uint64_t scanGeneration_ { 0 };
     std::map<soundpacks::WorkspaceId, CoverView> covers_;
+    std::optional<std::pair<soundpacks::WorkspaceId, std::uint64_t>> activePlanRequest_;
+    std::optional<ActivePlanResult> activePlan_;
     int previewSerial_ { 0 };
     std::optional<Preview> preview_;
     std::optional<ui::InstallConfirmationModel> confirmation_;

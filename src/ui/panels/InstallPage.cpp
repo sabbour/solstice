@@ -34,7 +34,8 @@ juce::Image fixtureCover()
     return image;
 }
 
-FixturePack pack(const char* id, const char* name, PackStatus status, std::vector<PresetItem> presets, const juce::Image& cover)
+FixturePack pack(const char* id, const char* name, PackStatus status, std::vector<PresetItem> presets,
+                 const juce::Image& cover, std::vector<PackageNode> preview)
 {
     FixturePack result;
     result.item = { id, name, 0, 0, status, false };
@@ -44,6 +45,7 @@ FixturePack pack(const char* id, const char* name, PackStatus status, std::vecto
     result.presets = std::move(presets);
     result.coverArt = cover;
     result.coverArtDetail = cover.isValid() ? "1024 x 1024 PNG" : juce::String();
+    result.preview = std::move(preview);
     return result;
 }
 
@@ -97,7 +99,12 @@ SoundpackWorkspace soundpackWorkspaceFixture()
         pack("glass", "Glass Motion", PackStatus::Installed,
              { { "glass.1", "Glass Bell", "0b4f2e9d1c7a6b3e8f5d2c9a4e1b7f6d", P::Mpe, true },
                { "glass.2", "Glass Bell", "5e8a1d4c7b2f9e6a3d0c8b5f2e9a6d1c", P::Standard, true } },
-             cover),
+             cover,
+             { { "Glass Motion\\", 0, true }, { "Glass Motion.manifest", 1, false },
+               { "CoverArt\\", 1, true }, { "Glass Motion.jpg", 2, false },
+               { "Glass Motion Thumbnail.jpg", 2, false }, { "Equator2\\Presets\\MPE\\", 1, true },
+               { "Glass Bell.equatorpreset", 2, false }, { "Equator2\\Presets\\Standard\\", 1, true },
+               { "Glass Bell.equatorpreset", 2, false } }),
         pack("starter", "Solstice Starter", PackStatus::Valid,
              { { "p1", "Airglass Pluck", "a3f6c9e4b2d7816f9c3e4d7a1e5c2b6f", P::Mpe, true },
                { "p2", "Airglass Pluck", "7d9c1e5b3a6f2c8d4e7b9c0f1a6d3e8c", P::Standard, true },
@@ -106,12 +113,23 @@ SoundpackWorkspace soundpackWorkspaceFixture()
                { "p5", "Night Organ", "9b3e6f4a2c8d5e1f7a0c6d2b8f9a4e7c", P::Mpe, false },
                { "p6", "Slow Comet", "d7a1c9e5f3b8d6a2c7e4f9b1c8d5e3a7", P::Mpe, false },
                { "p7", "Tidal Bass", "6e4d2b9c7f3a1e8d5c0b7a9f2c6d4e8b", P::Standard, false } },
-             cover),
+             cover,
+             { { "Solstice Starter\\", 0, true }, { "Solstice Starter.manifest", 1, false },
+               { "CoverArt\\", 1, true }, { "Solstice Starter.jpg", 2, false },
+               { "Solstice Starter Thumbnail.jpg", 2, false }, { "Equator2\\Presets\\MPE\\", 1, true },
+               { "Airglass Pluck.equatorpreset", 2, false }, { "Lumen Pad.equatorpreset", 2, false },
+               { "Equator2\\Presets\\Standard\\", 1, true },
+               { "Airglass Pluck.equatorpreset", 2, false } }),
         pack("night", "Night Keys", PackStatus::Valid,
              { { "night.1", "Night Keys", "2c7e9a4f1d6b8e3c5a0f7d2b9e4c6a1f", P::Mpe, true },
                { "night.2", "Night Keys", "8f1b6d3a9e2c7f4b0d5a8e1c6f3b9d2a", P::Standard, true } },
-             cover),
-        pack("untitled", "Untitled Pack", PackStatus::Draft, {}, {}),
+             cover,
+             { { "Night Keys\\", 0, true }, { "Night Keys.manifest", 1, false },
+               { "CoverArt\\", 1, true }, { "Night Keys.jpg", 2, false },
+               { "Night Keys Thumbnail.jpg", 2, false }, { "Equator2\\Presets\\MPE\\", 1, true },
+               { "Night Keys.equatorpreset", 2, false }, { "Equator2\\Presets\\Standard\\", 1, true },
+               { "Night Keys.equatorpreset", 2, false } }),
+        pack("untitled", "Untitled Pack", PackStatus::Draft, {}, {}, {}),
     };
     workspace.packs[1].item.checked = true;
     workspace.packs[1].description = "Ambient and cinematic sounds for\nexpressive performance.";
@@ -177,7 +195,7 @@ InstallPageModel makeInstallPageModel(const SoundpackWorkspace& workspace)
     model.target.selectedPackIds = checkedPackIds(model.library);
     model.target.patchBadges = workspace.patchBadges;
     if (active != nullptr)
-        model.target.preview = packagePreview(active->item.name, active->presets, active->coverArt.isValid());
+        model.target.preview = active->preview;
 
     return model;
 }
