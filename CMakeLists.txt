@@ -1,6 +1,60 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Solstice VERSION 0.1.0 LANGUAGES C CXX)
+set(SOLSTICE_PACKAGE_JSON "${CMAKE_CURRENT_SOURCE_DIR}/package.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SOLSTICE_PACKAGE_JSON}")
+file(READ "${SOLSTICE_PACKAGE_JSON}" SOLSTICE_PACKAGE_JSON_TEXT)
+string(JSON SOLSTICE_PACKAGE_VERSION ERROR_VARIABLE SOLSTICE_VERSION_ERROR
+    GET "${SOLSTICE_PACKAGE_JSON_TEXT}" version)
+if (SOLSTICE_VERSION_ERROR)
+    message(FATAL_ERROR "Cannot read version from package.json: ${SOLSTICE_VERSION_ERROR}")
+endif()
+
+set(SOLSTICE_SEMVER_REGEX
+    "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-([0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*))?(\\+([0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*))?$")
+if (NOT SOLSTICE_PACKAGE_VERSION MATCHES "${SOLSTICE_SEMVER_REGEX}")
+    message(FATAL_ERROR "Invalid package.json version: ${SOLSTICE_PACKAGE_VERSION}")
+endif()
+
+set(SOLSTICE_VERSION_MAJOR "${CMAKE_MATCH_1}")
+set(SOLSTICE_VERSION_MINOR "${CMAKE_MATCH_2}")
+set(SOLSTICE_VERSION_PATCH "${CMAKE_MATCH_3}")
+set(SOLSTICE_VERSION_PRERELEASE "${CMAKE_MATCH_5}")
+foreach (component IN ITEMS
+    "${SOLSTICE_VERSION_MAJOR}"
+    "${SOLSTICE_VERSION_MINOR}"
+    "${SOLSTICE_VERSION_PATCH}")
+    if (component GREATER 65535)
+        message(FATAL_ERROR "Package version component exceeds the Windows version limit: ${component}")
+    endif()
+endforeach()
+
+if (SOLSTICE_VERSION_PRERELEASE)
+    string(REPLACE "." ";" SOLSTICE_PRERELEASE_IDENTIFIERS
+        "${SOLSTICE_VERSION_PRERELEASE}")
+    foreach (identifier IN LISTS SOLSTICE_PRERELEASE_IDENTIFIERS)
+        if (identifier MATCHES "^[0-9]+$")
+            string(LENGTH "${identifier}" identifier_length)
+            string(SUBSTRING "${identifier}" 0 1 identifier_start)
+            if (identifier_length GREATER 1 AND identifier_start STREQUAL "0")
+                message(FATAL_ERROR
+                    "Invalid package.json prerelease identifier: ${identifier}")
+            endif()
+        endif()
+    endforeach()
+endif()
+
+set(SOLSTICE_NUMERIC_VERSION
+    "${SOLSTICE_VERSION_MAJOR}.${SOLSTICE_VERSION_MINOR}.${SOLSTICE_VERSION_PATCH}")
+project(Solstice VERSION "${SOLSTICE_NUMERIC_VERSION}" LANGUAGES C CXX)
+
+set(SOLSTICE_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SolsticeVersion.h.in"
+    "${SOLSTICE_GENERATED_INCLUDE_DIR}/SolsticeVersion.h"
+    @ONLY)
+add_library(solstice_version INTERFACE)
+target_include_directories(solstice_version
+    INTERFACE "${SOLSTICE_GENERATED_INCLUDE_DIR}")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

@@ -1,4 +1,5 @@
 #include "GallerySection.h"
+#include "SolsticeVersion.h"
 
 #include "shell/AppShell.h"
 
@@ -82,10 +83,28 @@ class GalleryApplication final : public juce::JUCEApplication
 {
 public:
     const juce::String getApplicationName() override { return "Solstice Component Gallery"; }
-    const juce::String getApplicationVersion() override { return "0.1.0"; }
+    const juce::String getApplicationVersion() override { return solstice::nativeVersion; }
 
-    void initialise(const juce::String&) override
+    void initialise(const juce::String& commandLine) override
     {
+        const auto arguments = juce::StringArray::fromTokens(commandLine, " \t", "\"");
+        const auto versionIndex = arguments.indexOf("--version-file");
+        if (versionIndex >= 0)
+        {
+            if (versionIndex + 1 >= arguments.size())
+            {
+                setApplicationReturnValue(1);
+                systemRequestedQuit();
+                return;
+            }
+
+            const auto result = juce::File(arguments[versionIndex + 1].unquoted())
+                .replaceWithText(solstice::nativeVersion);
+            setApplicationReturnValue(result ? 0 : 1);
+            systemRequestedQuit();
+            return;
+        }
+
         window_ = std::make_unique<GalleryWindow>();
         window_->centreWithSize(1024, 768);
         window_->setVisible(true);

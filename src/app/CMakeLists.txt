@@ -20,6 +20,7 @@ target_link_libraries(Solstice
     PRIVATE
         solstice_app
         solstice_juce
+        solstice_version
 )
 add_dependencies(Solstice solstice-setup-helper)
 add_custom_command(TARGET Solstice POST_BUILD
