@@ -487,6 +487,47 @@ TEST_CASE("a chooser result goes to the pack that opened the chooser")
     CHECK_FALSE(harness.draft(first).cover.has_value());
 }
 
+TEST_CASE("Save Pack saves the edits that wait on the workspace worker")
+{
+    Harness harness;
+    harness.open();
+    harness.act(ui::LibraryEvent { ui::LibraryAction::New, {}, false });
+    const auto id = harness.active();
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::SavePack, id, {}, harness.draft(id).draftRevision });
+    REQUIRE_FALSE(harness.model().details.canSave);
+
+    // PackDetails commits a dirty field and then sends Save Pack in one call, before the edit returns.
+    const auto oldRevision = harness.model().details.draftRevision;
+    harness.controller->handle(ui::PackDetailsEvent { ui::PackDetailsAction::Rename, id, "Solstice Test Saved", oldRevision });
+    CHECK(harness.model().details.canSave);
+    harness.controller->handle(ui::PackDetailsEvent { ui::PackDetailsAction::SavePack, id, {}, oldRevision });
+    harness.settle();
+
+    const auto saved = harness.draft(id);
+    CHECK(saved.name == "Solstice Test Saved");
+    CHECK(saved.savedRevision == saved.draftRevision);
+    CHECK_FALSE(harness.model().details.canSave);
+}
+
+TEST_CASE("an edit back to the stored value after a queued edit keeps the last value")
+{
+    Harness harness;
+    harness.open();
+    harness.act(ui::LibraryEvent { ui::LibraryAction::New, {}, false });
+    const auto id = harness.active();
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::Rename, id, "Bar", 0 });
+    const auto revision = harness.draft(id).draftRevision;
+
+    harness.controller->handle(ui::PackDetailsEvent { ui::PackDetailsAction::Rename, id, "Foo", 0 });
+    harness.controller->handle(ui::PackDetailsEvent { ui::PackDetailsAction::Rename, id, "Bar", 0 });
+    harness.settle();
+    CHECK(harness.draft(id).name == "Bar");
+
+    // A commit of the stored value adds no revision.
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::Rename, id, "Bar ", 0 });
+    CHECK(harness.draft(id).draftRevision == revision + 2);
+}
+
 TEST_CASE("a draft opens again after a restart")
 {
     Harness harness;

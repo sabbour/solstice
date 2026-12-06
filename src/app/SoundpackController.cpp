@@ -457,8 +457,9 @@ void SoundpackController::applyDraftResult(const sp::WorkspaceResult<sp::PackDra
     notify();
 }
 
-void SoundpackController::editDraft(const sp::WorkspaceId& id, std::function<void(sp::PackDraft&)> change)
+void SoundpackController::editDraft(const sp::WorkspaceId& id, std::function<bool(sp::PackDraft&)> change)
 {
+    ++pendingEdits_[id];
     workspaceJob(
         [id, change = std::move(change)](WorkerState& state)
         {
@@ -470,11 +471,18 @@ void SoundpackController::editDraft(const sp::WorkspaceId& id, std::function<voi
                 return sp::WorkspaceResult<sp::PackDraft> { sp::WorkspaceError::NotFound,
                                                             "The pack is no longer in the workspace.", {} };
             // The worker applies each edit to the newest revision, so quick edits do not fail as stale.
+            // An edit that stores the same value is not a new draft revision.
             auto draft = current->second;
-            change(draft);
+            if (!change(draft))
+                return sp::WorkspaceResult<sp::PackDraft> { sp::WorkspaceError::None, {}, current->second };
             return state.remember(store->update(std::move(draft)));
         },
-        [this](sp::WorkspaceResult<sp::PackDraft> result) { applyDraftResult(result, false); });
+        [this, id](sp::WorkspaceResult<sp::PackDraft> result)
+        {
+            if (--pendingEdits_[id] == 0)
+                pendingEdits_.erase(id);
+            applyDraftResult(result, false);
+        });
 }
 
 void SoundpackController::copyPresets(const sp::WorkspaceId& id,
@@ -701,48 +709,44 @@ void SoundpackController::handleDetails(const ui::PackDetailsEvent& event)
         return;
 
     auto value = event.text.trim();
-    std::function<void(sp::PackDraft&)> change;
-    std::string current;
+    std::function<bool(sp::PackDraft&)> change;
     switch (event.action)
     {
         case ui::PackDetailsAction::Rename:
             if (value.isEmpty())
                 return;
-            current = draft->name;
-            change = [value = utf8(value)](sp::PackDraft& next) { next.name = value; };
+            change = [value = utf8(value)](sp::PackDraft& next) { return std::exchange(next.name, value) != value; };
             break;
         case ui::PackDetailsAction::SetManifestId:
-            current = draft->manifestId;
-            change = [value = utf8(value)](sp::PackDraft& next) { next.manifestId = value; };
+            change = [value = utf8(value)](sp::PackDraft& next) { return std::exchange(next.manifestId, value) != value; };
             break;
         case ui::PackDetailsAction::SetVersion:
-            current = draft->version;
-            change = [value = utf8(value)](sp::PackDraft& next) { next.version = value; };
+            change = [value = utf8(value)](sp::PackDraft& next) { return std::exchange(next.version, value) != value; };
             break;
         case ui::PackDetailsAction::SetAuthor:
-            current = draft->author;
-            change = [value = utf8(value)](sp::PackDraft& next) { next.author = value; };
+            change = [value = utf8(value)](sp::PackDraft& next) { return std::exchange(next.author, value) != value; };
             break;
         case ui::PackDetailsAction::SetDescription:
             // The description keeps its line breaks and spaces.
             value = event.text;
-            current = draft->description;
-            change = [value = utf8(value)](sp::PackDraft& next) { next.description = value; };
+            change = [value = utf8(value)](sp::PackDraft& next) { return std::exchange(next.description, value) != value; };
             break;
         case ui::PackDetailsAction::SavePack:
             workspaceJob(
-                [id, revision = event.revision](WorkerState& state)
+                [id](WorkerState& state)
                 {
                     auto* store = state.open();
-                    return store == nullptr ? state.unavailable() : state.remember(store->save(id, revision));
+                    if (store == nullptr)
+                        return state.unavailable();
+                    const auto current = state.drafts.find(id);
+                    if (current == state.drafts.end())
+                        return sp::WorkspaceResult<sp::PackDraft> { sp::WorkspaceError::NotFound,
+                                                                    "The pack is no longer in the workspace.", {} };
+                    // The worker runs jobs in order. The newest revision holds each edit that the user
+                    // committed before Save Pack and no later edit.
+                    return state.remember(store->save(id, current->second.draftRevision));
                 },
-                [this](sp::WorkspaceResult<sp::PackDraft> result)
-                {
-                    // A Save Pack for an old revision must not mark a newer edit as saved.
-                    if (result.error == sp::WorkspaceError::StaleRevision)
-                        return notify();
-                    applyDraftResult(result, false);
-                });
+                [this](sp::WorkspaceResult<sp::PackDraft> result) { applyDraftResult(result, false); });
             return;
         case ui::PackDetailsAction::SelectImage:
             if (callbacks_.choose)
@@ -753,9 +757,6 @@ void SoundpackController::handleDetails(const ui::PackDetailsEvent& event)
             return;
     }
 
-    // An edit that stores the same value, for example a trailing space, is not a new draft revision.
-    if (text(current) == value)
-        return;
     editDraft(id, std::move(change));
 }
 
@@ -793,9 +794,11 @@ void SoundpackController::handlePresets(const ui::PresetListEvent& event)
         if (!entries.empty())
             editDraft(id, [entries, checked = event.checked](sp::PackDraft& draft)
             {
+                auto changed = false;
                 for (auto& entry : draft.presets)
                     if (entries.count(entry.entryId) != 0)
-                        entry.selected = checked;
+                        changed = std::exchange(entry.selected, checked) != checked || changed;
+                return changed;
             });
         // The first selection copies the saved file. A cleared row keeps its copy in the pack.
         if (event.checked && !files.empty())
@@ -807,9 +810,11 @@ void SoundpackController::handlePresets(const ui::PresetListEvent& event)
     if (!entries.empty())
         editDraft(id, [entries, type](sp::PackDraft& draft)
         {
+            auto changed = false;
             for (auto& entry : draft.presets)
                 if (entries.count(entry.entryId) != 0)
-                    entry.type = type;
+                    changed = std::exchange(entry.type, type) != type || changed;
+            return changed;
         });
     if (!files.empty())
         copyPresets(id, std::move(files), type);
@@ -823,7 +828,7 @@ void SoundpackController::handleTarget(const ui::InstallTargetEvent& event)
             return;
         const auto policy = event.policy == ui::CollisionPolicy::Skip ? sp::CollisionPolicy::Skip
                                                                       : sp::CollisionPolicy::Replace;
-        editDraft(active_, [policy](sp::PackDraft& draft) { draft.collisionPolicy = policy; });
+        editDraft(active_, [policy](sp::PackDraft& draft) { return std::exchange(draft.collisionPolicy, policy) != policy; });
         return;
     }
 
@@ -935,10 +940,14 @@ void SoundpackController::handle(const ui::CoverCropEvent& event)
         return notify();
     }
     const auto crop = sp::CoverCrop { event.crop.x, event.crop.y, event.crop.size };
-    editDraft(id, [crop](sp::PackDraft& next)
+    const auto source = utf8(event.sourceRevision);
+    editDraft(id, [crop, source](sp::PackDraft& next)
     {
-        if (next.cover)
-            next.cover->crop = crop;
+        // The worker checks the source again, because an image change can wait in the queue.
+        if (!next.cover || next.cover->digest != source)
+            return false;
+        next.cover->crop = crop;
+        return true;
     });
     notify();
 }
@@ -1357,7 +1366,7 @@ ui::InstallPageModel SoundpackController::pageModel() const
         model.details.version = text(draft.version);
         model.details.author = text(draft.author);
         model.details.description = text(draft.description);
-        model.details.canSave = draft.draftRevision != draft.savedRevision;
+        model.details.canSave = draft.draftRevision != draft.savedRevision || pendingEdits_.count(draft.workspaceId) != 0;
         if (const auto cover = covers_.find(draft.workspaceId); cover != covers_.end())
         {
             model.details.coverArt = cover->second.image;

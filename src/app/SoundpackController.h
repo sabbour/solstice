@@ -243,7 +243,7 @@ private:
 
     void applyDraft(const soundpacks::PackDraft& draft);
     void applyDraftResult(const soundpacks::WorkspaceResult<soundpacks::PackDraft>& result, bool activate);
-    void editDraft(const soundpacks::WorkspaceId& id, std::function<void(soundpacks::PackDraft&)> change);
+    void editDraft(const soundpacks::WorkspaceId& id, std::function<bool(soundpacks::PackDraft&)> change);
     void copyPresets(const soundpacks::WorkspaceId& id,
                      std::vector<std::filesystem::path> files,
                      std::optional<soundpacks::PresetType> type);
@@ -293,6 +293,7 @@ private:
     std::vector<ui::PackProgressItem> progress_;
     std::set<soundpacks::WorkspaceId> jobPacks_;
     std::map<soundpacks::WorkspaceId, soundpacks::PackResult> sessionResults_;
+    std::map<soundpacks::WorkspaceId, int> pendingEdits_; // edits that wait on the workspace worker
     bool installing_ { false };
     std::string targetError_;
     std::string workspaceError_;
