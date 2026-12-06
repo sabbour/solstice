@@ -53,6 +53,7 @@ RoutingGraph::RoutingGraph()
 void RoutingGraph::setModel(RoutingGraphModel model)
 {
     model_ = std::move(model);
+    measureHeaders();
     setComponentID(model_.id);
     setTitle(model_.label);
     setEnabled(model_.enabled);
@@ -115,23 +116,29 @@ int RoutingGraph::pitch() const noexcept
     return model_.compact ? tokens::size::compactRoutingCell : tokens::size::routingCell;
 }
 
-int RoutingGraph::rowHeaderWidth() const
+// Text measurement is slow, so setModel measures the headers once. Paint and hit tests read the cached widths.
+void RoutingGraph::measureHeaders()
 {
-    auto widest = 0.0f;
+    auto widestSource = 0.0f;
     for (const auto& source : model_.sources)
-        widest = juce::jmax(widest, textWidth(source, rowRole(model_.compact)));
+        widestSource = juce::jmax(widestSource, textWidth(source, rowRole(model_.compact)));
+    rowHeaderWidth_ = static_cast<int>(std::ceil(widestSource)) + tokens::space::sm;
 
-    return static_cast<int>(std::ceil(widest)) + tokens::space::sm;
+    // A column grows past the cell pitch when its header text is wider, so no header clips.
+    auto widestDestination = 0.0f;
+    for (const auto& destination : model_.destinations)
+        widestDestination = juce::jmax(widestDestination, textWidth(destination, tokens::type::caption));
+    columnWidth_ = juce::jmax(pitch(), static_cast<int>(std::ceil(widestDestination)) + tokens::space::sm);
 }
 
-int RoutingGraph::columnWidth() const
+int RoutingGraph::rowHeaderWidth() const noexcept
 {
-    // A column grows past the cell pitch when its header text is wider, so no header clips.
-    auto widest = 0.0f;
-    for (const auto& destination : model_.destinations)
-        widest = juce::jmax(widest, textWidth(destination, tokens::type::caption));
+    return rowHeaderWidth_;
+}
 
-    return juce::jmax(pitch(), static_cast<int>(std::ceil(widest)) + tokens::space::sm);
+int RoutingGraph::columnWidth() const noexcept
+{
+    return columnWidth_;
 }
 
 juce::Rectangle<int> RoutingGraph::slotBounds(RoutingIndex index) const
