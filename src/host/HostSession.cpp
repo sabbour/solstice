@@ -28,6 +28,11 @@ PluginStateBlob errorBlob (std::string error)
     return {{}, std::move (error)};
 }
 
+std::string pathText (const std::filesystem::path& path)
+{
+    return path.generic_u8string();
+}
+
 std::string exceptionMessage (const std::string& operation)
 {
     return operation + " failed in the VST3 host.";
@@ -48,16 +53,16 @@ HostSession::LoadResult HostSession::load (
 {
     try
     {
-        const juce::File file (pluginPath.string());
+        const juce::File file (juce::String (pluginPath.wstring().c_str()));
         if (! file.exists())
-            return {nullptr, "VST3 plugin was not found: " + pluginPath.string()};
+            return {nullptr, "VST3 plugin was not found: " + pathText (pluginPath)};
 
         juce::VST3PluginFormat format;
         juce::OwnedArray<juce::PluginDescription> descriptions;
         format.findAllTypesForFile (descriptions, file.getFullPathName());
         if (descriptions.isEmpty())
             return {nullptr, "No VST3 instrument was found in: "
-                                 + pluginPath.string()};
+                                 + pathText (pluginPath)};
         if (descriptions[0]->name != "ROLI Studio Player")
             return {nullptr,
                     "Unsupported VST3 plugin: "
