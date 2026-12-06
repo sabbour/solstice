@@ -26,13 +26,13 @@ The workspace lives at `%LOCALAPPDATA%\Solstice\Soundpacks\`. `win` resolves `FO
 
 The workspace writer holds a per-user lock. A second instance reports that the workspace is busy. The writer writes a new asset under a fresh name before it publishes the JSON that refers to it. It publishes the JSON with a durable replace. If a write fails, the previous JSON and its files stay valid. If the process stops between these writes, the extra file has no reference and cannot enter a package.
 
-The writer keeps assets that an active install uses until that job releases its revision. The last install result carries the installed revision, so it does not mark newer edits as installed.
+The install snapshot holds a pin on each selected revision. A pin keeps the copied asset paths readable until the job releases it. The last install result identifies the installed revision. Newer edits keep their own status.
 
 Each accepted edit saves a recoverable draft revision. **Save Pack** updates the saved revision for that pack. Validation, rather than the saved marker, determines if the draft can install. The app keeps an edit that fails to save on screen for retry. An unreadable or unsupported JSON record shows an error on its row. Solstice keeps the file rather than starting a blank pack in its place.
 
 New starts an empty draft. Duplicate copies the source draft and assets under a new workspace ID and gives it a new pack ID. It calls `preset::planRootUuid` and the existing edit API once for each copied preset. This changes the UUID span and preserves the rest of the preset. Import reads one supported Soundpack folder and copies the presets in its manifest and the supported art. Import keeps identities, so it can become an update to the same installed pack.
 
-Import and Duplicate publish the new library entry after all required copies succeed. An error leaves the source and the library intact. Delete removes the draft from the workspace by renaming its folder out of the live collection. It cleans up that folder after jobs release it. Delete never changes the installed target or its backup.
+Import and Duplicate publish the new library entry after all required copies succeed. An error leaves the source and the library intact. Delete renames `pack.json` to `deleted.json`, so the draft disappears from the library and stays absent after restart. The asset paths stay in place until the last pin releases them. Cleanup then removes the draft folder. Delete never changes the installed target or its backup.
 
 ## Copy presets and cover art
 
@@ -68,11 +68,13 @@ The active row selects the pack to edit. The checked library rows select the bat
 
 The validator rejects an empty pack, unreadable presets, invalid preset syntax or UUIDs, and missing or invalid cover output. It rejects duplicate UUIDs within one pack or across checked packs. It rejects collisions between pack IDs, names, targets, or manifest paths in the batch. A matching pack ID in an installed manifest at another target is a conflict. A safe existing pack at the requested target becomes a replacement or a skip. An unrecognized directory, inaccessible target, or pending recovery gives an error rather than replacement consent.
 
-The validator resolves the approved root from Windows Public Documents, not from user text. The target field shows that root, and the folder chooser accepts that root. A saved alternate location from older onboarding does not authorize an install. The app shows the approved root and leaves files at the old location intact.
+The [Studio Player 1.4.1 install instructions](../../README.md#soundpacks) place Soundpacks under Public Documents. The current folder chooser writes `setup.soundpacks` for Solstice readiness. It sends no path to Studio Player. An editable path suggests that Studio Player will discover packs where Solstice writes them. Phase 5 supports the documented root and tests discovery there against an alternate location in Slice A.
+
+Solstice resolves `ROLI\Soundpacks` under the Windows Public Documents Known Folder. Onboarding and `INSTALL` show the same read-only path. Onboarding still offers **Create** if the root is missing. Solstice ignores the old `setup.soundpacks` setting and leaves files at that location intact.
 
 [Mock 42](../../.impeccable/mocks/42-install-confirm.png) shows the root, each planned action, the validation summary, and the snapshot message. A replacement row shows the old pack identity, version, and exact backup path. Each replacement has a separate approval checkbox. The final button stays disabled while a replacement lacks approval. It also stays disabled for an all-skip batch. Cancel releases the preview.
 
-On approval, the app matches the modal results to the preview revisions and closes the modal. It freezes the plans, asset references and digests, policies, approved target identities, and backup paths in an `InstallSnapshot`. If a checked pack or its files changed before approval, the app requests a new preview. With the install lock held, the worker validates the frozen batch before it writes installed files. Later app edits cannot change the snapshot. Immediately before each pack moves, the transaction compares its target again to catch changes during an earlier pack's install.
+On approval, the app matches the modal results to the preview revisions and closes the modal. If a checked pack or its files changed before approval, the app requests a new preview. The job then owns the `InstallSnapshot` and its revision pins. The snapshot carries generated bytes or pinned asset references, so staging reads no live draft record. With the install lock held, the worker validates the frozen batch before it writes installed files. Before each pack moves, the transaction compares its target again to catch changes during an earlier pack's install.
 
 ## Publish a complete pack and keep the old pack
 
@@ -118,14 +120,16 @@ The progress model shows waiting, staging, installation, and backup or rollback 
 ## Build order
 
 ```text
-A format evidence ──┐
-B workspace ────────┴──> C package plan and validation ──┐
-D install and recovery ──────────────────────────────────┤
-E crop modal ─────────────────────────────────────────────┤──> G app wiring and acceptance
-F Install page and confirmation ──────────────────────────┘
+A format evidence ───────────────┐
+B workspace and types ──────┬────┴──> C package plan and validation ──┐
+                            └───────> D install and recovery ─────────┤
+E crop modal ─────────────────────────────────────────────────────────┤──> G app wiring and acceptance
+F Install page and confirmation ──────────────────────────────────────┘
 ```
 
-Slices A, B, D, E, and F start together. B owns the draft model but not the manifest format. C joins the draft model to the proven format. D takes a frozen file list and target plan, so it can use synthetic trees while C builds the package planner. E and F use independent UI fixtures. G maps these types in the app. Each slice has its own branch, worktree, and pull request.
+Slices A, B, E, and F start together. B publishes the shared types that C and D need. C produces frozen plans after A supplies the format. D consumes the same types and uses synthetic plans in its tests. The installer and package planner do not depend on each other. E and F use independent UI fixtures.
+
+G connects the completed slices in the app. Each slice has its own branch, worktree, and pull request.
 
 ### Slice A: Soundpack format evidence
 
@@ -133,21 +137,25 @@ Branch `docs/phase-5-pack-format`. Owner: format engineer. Dependencies: none. R
 
 Tests: Start a fresh Studio Player 1.4.1 process for MPE-only, Standard-only, and mixed layouts. Check preset names, UUIDs, and cover discovery. Vary manifest attributes, encoding, version forms, and cover outputs one at a time. Record the accepted output and the observed error cases without copying vendor files into the repository.
 
+For the root test, start Studio Player with a synthetic pack in the documented location. Move that pack to an alternate folder outside the documented root. Restart Studio Player and compare its pack list. Record what the host discovers in each location.
+
 ### Slice B: Workspace and preset copies
 
 Branch `soundpacks/phase-5-workspace`. Owner: C++ engineer. Dependencies: none. Add the draft store, copy intake, revision writes, and duplicate UUID edit.
+
+B owns the shared frozen file-plan and transaction types. A `FrozenFile` gives the relative path, digest, and either generated bytes or a pinned asset reference. A `FrozenPackPlan` gives the workspace ID, revision, file list, and collision policy. It also gives the relative target path, expected target identity or absence, and planned backup path. `InstallSnapshot` owns the plans, replacement approvals, and pins. `PackResult` carries the workspace ID, revision, status, and error details.
 
 Tests: Reopen independent drafts after a rename and restart. Edit or delete a source file after copying it and compare the pack bytes. Compare Duplicate output outside the UUID spans. Inject a failure between asset write and JSON publication. Reopen the old complete revision and keep an unrelated pack intact. Check that a second writer leaves the first instance's files intact.
 
 ### Slice C: Package plan, import, and validation
 
-Branch `soundpacks/phase-5-package-plan`. Owner: C++ engineer. Dependencies: A and B. Add the format writer, prepared import, cover output, batch validation, and snapshot data that D accepts.
+Branch `soundpacks/phase-5-package-plan`. Owner: C++ engineer. Dependencies: A and B. Add the format writer, prepared import, cover output, and batch validation. Build the frozen plans with the types from B.
 
 Tests: Compare synthetic manifest bytes and cover outputs with the format profile. Check name collisions, case aliases, escaped attributes, missing assets, and unsafe or unreadable import paths. Check that a UUID conflict across packs identifies both rows. Change an input digest or target after preview. The old snapshot must fail validation.
 
 ### Slice D: Install and recovery
 
-Branch `soundpacks/phase-5-install-recovery`. Owner: Windows and C++ engineer. Dependencies: none. Add durable moves, staging, backup, and restart recovery against synthetic file plans. This slice owns the transaction contract for file plans and the journal for each pack.
+Branch `soundpacks/phase-5-install-recovery`. Owner: Windows and C++ engineer. Dependencies: B. Add durable moves, staging, backup, and restart recovery. Use the frozen plans from B and own the journal for each pack.
 
 Tests: Inject an interruption before and after backup, publish, and restore moves. Restart twice where recovery itself stops. Compare the installed or restored tree byte for byte. Check busy destinations, access denial, path aliases, a changed target, and a backup name collision. Check that an unrelated pack can install after a failure and that no Soundpack operation touches a setup journal.
 
@@ -161,13 +169,34 @@ Tests: Check that the four handles, drag, arrows, zoom, and Reset keep the crop 
 
 Branch `ui/phase-5-install-page`. Owner: Claude Opus 5.5 agent. Dependencies: none. Keep the current page layout. Extend the existing composites and add the confirmation from mock 42. Build against typed UI fixtures.
 
-Tests: Check control labels, order, and types against the `INSTALL` spec and mocks. Check active-row and batch selection separately. Check that every replacement requires approval and that an all-skip batch cannot install. Check error and recovery rows and keyboard focus. Update `page-install` and add `page-install-progress` and `install-batch-confirm` gallery states at 1024 and 600 logical pixels. Compare each state with its mock and record differences in [SCREENS.md](../../.impeccable/mocks/SCREENS.md).
+Extend `PackDetailsModel` with `manifestId`, `version`, `author`, `description`, and field errors. Keep `packId` as the workspace ID. Add `draftRevision` and `canSave` to the model. Each edit sends a `PackDetailsEvent` with the workspace ID and the committed text. The **Save Pack** action sends the workspace ID and revision.
+
+The **PACK DETAILS** region of [mock 04](../../.impeccable/mocks/04-install-patch.png) gives these controls and actions:
+
+| Control | Action | Interaction test |
+| --- | --- | --- |
+| `Name` | `Rename` | A committed edit sends the new name with the active workspace ID. |
+| `Pack ID` | `SetManifestId` | A commit edits the manifest ID and preserves the workspace ID. A field error appears at `Pack ID`. |
+| `Version` | `SetVersion` | A commit sends the version text. A field error appears at `Version`. |
+| `Author` | `SetAuthor` | A commit sends the author text. The field shows the next active pack's author after a switch. |
+| `Description` | `SetDescription` | A multiline edit sends the description with its line breaks. |
+| `Save Pack` | `SavePack` | A press sends one action for the active revision. With no active draft or no unsaved changes, the button is disabled. |
+
+Replace the destination editor in `InstallTarget` with read-only text. Remove `SetDestination` and `BrowseDestination` from `InstallAction`. Add a per-row **Change** flag to `OnboardingFolderViewModel` and set it for the preset row. A missing Soundpacks root still offers **Create**. Update [mock 00](../../.impeccable/mocks/00-onboarding.png) in the folder region and mock 04 in the **INSTALL** region.
+
+Tests: Compare control labels, order, and types with the [INSTALL controls](../specs/EDITOR_UI.md#install). Check that `Target` shows the resolved path and offers no edit or browse action. Check that onboarding offers **Change** for presets and **Create** for the missing Soundpacks root. Check that the Soundpacks row emits no **Change** action.
+
+Check active-row and batch selection separately. Check that every replacement requires approval and that an all-skip batch cannot install. Check error and recovery rows and keyboard focus.
+
+Update `page-install` and capture `page-onboarding`, `page-onboarding-busy`, `page-install-progress`, and `install-batch-confirm` at 1024 and 600 logical pixels. Compare each state with its mock. Record differences in [SCREENS.md](../../.impeccable/mocks/SCREENS.md).
 
 ### Slice G: App wiring and acceptance
 
-Branch `app/phase-5-soundpacks`. Owner: app engineer. Dependencies: C, D, E, and F. Replace the production workspace fixture with real service calls. Keep the fixture in tests and the gallery. Wire the approved root, startup recovery, and patch badges. Add a Changeset.
+Branch `app/phase-5-soundpacks`. Owner: app engineer. Dependencies: C, D, E, and F. Replace the production workspace fixture with real service calls. Keep the fixture in tests and the gallery. Use the approved root for setup readiness, folder creation, install, and recovery. Remove the old Soundpacks path handling from the app. Wire the patch badges and add a Changeset.
 
 App tests cover selection from My presets, stale scan and chooser results, draft reopening, and a canceled crop. They also cover a canceled confirmation and a changed preview. A draft edit after confirmation must leave the running job intact. One invalid batch must write no installed files. Check per-pack results after a partial success and startup recovery without the patch helper. Check that an old alternate root receives no writes.
+
+Pause an install after it creates the snapshot and before it reads the first asset for staging. Delete the draft and check that its row disappears. Resume the job and finish staging. Compare the staged file digests with the frozen plan. Check that the pinned assets are still readable before the job releases the pin. After release, check that cleanup removes the assets and leaves the draft absent.
 
 Real-machine tests use normal Windows access and synthetic packs with unused IDs and paths. Install a mixed pack and start Studio Player 1.4.1 again. Check the cover, names, UUIDs, and playback. Replace that pack and check that the backup remains. Reproduce one interruption between backup and publication. Restart Solstice and compare the restored pack with the original.
 

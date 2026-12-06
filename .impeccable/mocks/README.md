@@ -15,7 +15,7 @@ Use the [screen inventory](SCREENS.md) to find the spec, implementation slice, s
 - **Regions:** wordmark top bar, EXE status, VST3 status, Check Again, preset folders, Soundpack folder, patch action, continue action, status bar, Help toggle
 - **States:** missing, original, patched, unsupported, busy, failed, ready, patch disabled, continue disabled
 
-Onboarding uses the AppShell chrome without the editor tabs. The top bar shows only the wordmark and `Setup`. The EXE is `original` and ready to patch. The VST3 is `busy` because another app uses it, so its row shows `Check Again` and the note that tells you to close that app. `Patch EXE + VST3 (Admin)` stays disabled while a target is busy. The preset folder is ready. The Soundpacks folder is missing and offers `Create` and `Change`. `Continue to Synth Editor` stays disabled, and its caption names what remains. The status bar repeats the readiness and holds the `Help` toggle.
+Onboarding uses the AppShell chrome without the editor tabs. The top bar shows only the wordmark and `Setup`. The EXE is `original` and ready to patch. The VST3 is `busy` because another app uses it, so its row shows `Check Again` and the note that tells you to close that app. `Patch EXE + VST3 (Admin)` stays disabled while a target is busy. The preset folder is ready and offers `Change`. The Soundpacks folder is missing. It shows a read-only path and offers `Create`. `Continue to Synth Editor` stays disabled, and its caption names what remains. The status bar repeats the readiness and holds the `Help` toggle.
 
 <a id="synth"></a>
 ## Synth workspace
@@ -66,7 +66,7 @@ Slot 1 holds `Bitcrusher`, and the panel at the right shows its six knobs in thr
 - **Goal:** Create multiple packs, select presets and cover art, then install selected packs.
 - **Issue:** #7
 - **Specs:** [SOUNDPACKS.md](../../docs/specs/SOUNDPACKS.md), [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#install)
-- **Regions:** top bar, pack library, New, Duplicate, Delete, Import, pack details, cover art, preset selector, preset type, package preview, install target, collision policy, validation, Install Selected, progress, patch badges
+- **Regions:** top bar, pack library, New, Duplicate, Delete, Import, pack details, Name, Pack ID, Version, Author, Description, cover art, Save Pack, preset selector, preset type, package preview, read-only install target, collision policy, validation, Install Selected, progress, patch badges
 - **States:** draft, valid, invalid, selected, installing, waiting, backed-up, installed, failed
 
 The page uses the same top bar as `SYNTH`. No editor tab is selected, and `INSTALL` has the selected state. The library shows one row for each pack state: installed with a backup, valid, draft, and invalid. Two packs have checks, so the action reads `Install Selected (2)`. Each preset row has its own `MPE` or `Standard` selector. The progress group shows the first pack at 60% and the second pack waiting, because Solstice installs each pack on its own. The status bar shows the read-only patch badges. Cover art is abstract Solstice art.
