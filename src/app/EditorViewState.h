@@ -57,8 +57,8 @@ EditResult applySynthAction(EditorViewState& state, const ui::SynthPageAction& a
 
 /**
  * Applies an INSTALL page action to the in-memory workspace. Import and
- * Duplicate add fixture copies. A metadata edit adds one draft revision, and
- * Save Pack marks the current revision as saved. Add From File, Select
+ * Duplicate add fixture copies. A metadata edit that changes the stored value
+ * adds one draft revision, and Save Pack marks the current revision as saved. Add From File, Select
  * Image, Crop, and Install Selected change nothing in the fixture. Call it on
  * the JUCE message thread. Allocation can throw an exception.
  */

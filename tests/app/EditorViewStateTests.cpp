@@ -1,5 +1,6 @@
 #include "EditorViewState.h"
 #include "OnboardingState.h"
+#include "components/TextField.h"
 
 #include <doctest/doctest.h>
 
@@ -150,6 +151,44 @@ TEST_CASE("Pack metadata edits add a draft revision and Save Pack marks the curr
                                   ui::PackDetailsEvent { ui::PackDetailsAction::SavePack, "starter", {}, starter.revision })
           == app::EditResult::Changed);
     CHECK_FALSE(ui::makeInstallPageModel(state.workspace).details.canSave);
+}
+TEST_CASE("A field edit that stores the same trimmed value leaves the saved draft saved")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    auto state = app::makeEditorViewState();
+    ui::InstallPage page;
+    // The page is wired as in the app: each action changes the workspace, then the page gets a new model.
+    page.setActionCallback([&state, &page](const ui::InstallPageAction& action)
+    {
+        app::applyInstallAction(state, action);
+        page.setModel(ui::makeInstallPageModel(state.workspace));
+    });
+    page.setModel(ui::makeInstallPageModel(state.workspace));
+    page.details().savePack();
+    REQUIRE_FALSE(page.details().model().canSave);
+    const auto revision = page.details().model().draftRevision;
+
+    ui::TextField* author = nullptr;
+    for (auto* child : page.details().getChildren())
+        if (child->getComponentID() == "install.details.author")
+            author = dynamic_cast<ui::TextField*>(child);
+    REQUIRE(author != nullptr);
+
+    ui::FieldEditor* editor = nullptr;
+    for (auto* child : author->getChildren())
+        if (auto* match = dynamic_cast<ui::FieldEditor*>(child))
+            editor = match;
+    REQUIRE(editor != nullptr);
+
+    editor->focusGained(juce::Component::focusChangedByTabKey);
+    editor->keyPressed(juce::KeyPress(' ', {}, ' '));
+    editor->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+
+    CHECK(app::applyInstallAction(state, ui::PackDetailsEvent { ui::PackDetailsAction::SetAuthor, "starter", "Solstice ", revision })
+          == app::EditResult::Ignored);
+    CHECK(page.details().model().draftRevision == revision);
+    CHECK_FALSE(page.details().model().canSave);
+    CHECK(author->text() == "Solstice");
 }
 TEST_CASE("The editor gate opens only when both targets are patched and both folders are ready")
 {
