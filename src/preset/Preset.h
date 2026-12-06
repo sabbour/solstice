@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-// Exact Equator2 2.0.11 byte-level preset module.
+// Exact preset format 2.0.11 byte-level preset module.
 // The module uses pure C++ and no XML DOM, JUCE, or Windows path types.
 // Parsing, planning, and emission allocate memory and must not run on the audio thread.
 
@@ -54,7 +54,7 @@ struct TopLevelBlock
     ByteSpan span;
 };
 
-/// One modulation curve node. coef is absent because the last 2.0.11 curve node omits it.
+/// One modulation curve node. coef is absent because the last preset format 2.0.11 curve node omits it.
 struct ModMatrixNode
 {
     AttributeValue x;
@@ -267,7 +267,7 @@ struct BaselineLayout
     std::string rootContinuationIndent;
 };
 
-/// A caller-owned byte-generation model for the canonical 2.0.11 document.
+/// A caller-owned byte-generation model for the canonical preset format 2.0.11 document.
 /// The model has value ownership. The caller must synchronize concurrent mutation and reads.
 struct Baseline
 {
@@ -282,7 +282,7 @@ struct Baseline
 /// Returns the generated baseline. Function-local static initialization is thread-safe.
 /// The returned object remains valid for process lifetime and must not change.
 const Baseline& baseline();
-/// Emits canonical 2.0.11 bytes. Invalid UUID or baseline parameter index throws std::invalid_argument.
+/// Emits canonical preset format 2.0.11 bytes. Invalid UUID or baseline parameter index throws std::invalid_argument.
 /// The function does not retain source, and the returned string owns its bytes. Allocation exceptions propagate.
 std::string emitCanonical(const Baseline& source, const std::string& uuid);
 

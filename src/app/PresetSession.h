@@ -66,7 +66,7 @@ public:
 
     /// Replaces the current document with an unsaved New document.
     PresetSessionResult newDocument();
-    /// Opens one valid 2.0.11 file. Parse errors leave the session unchanged.
+    /// Opens one valid preset format 2.0.11 file. Parse errors leave the session unchanged.
     PresetSessionResult open(const std::filesystem::path& file);
     /// Saves to the current path. A pathless draft returns need-path.
     PresetSessionResult save();

@@ -4,7 +4,7 @@ You can use the same layout and gestures in Solstice that you use to shape a sou
 
 ## Background
 
-Equator2 2.0.11 defines the screens, section order, control order, labels, value text, units, and interactions. [DESIGN.md](../../DESIGN.md) defines the Solstice palette, typography, icons, and control states. Solstice ships no ROLI art. The Equator2 captures stay local.
+Equator2 2.5.1 defines the screens, section order, control order, labels, value text, units, and interactions. [DESIGN.md](../../DESIGN.md) defines the Solstice palette, typography, icons, and control states. Solstice ships no ROLI art. The Equator2 captures stay local.
 
 [Field values](FIELD_VALUES.md) defines value text, units, ranges, and choice lists. The [control matrix](CONTROL_MATRIX.md) lists the stored fields. A control uses its Equator2 label, not the name of its stored field. This spec defines editor layout and gestures. [Preset editing](PRESET_EDITING.md) and the [preset library](PRESET_LIBRARY.md) define file ownership, format support, and save rules.
 

@@ -10,7 +10,7 @@ Solstice is one Windows JUCE 8 desktop application. It keeps the preset format, 
 src/
   app/         composition root, startup, navigation, sessions, background jobs
   ui/          views, theme, generated controls, component gallery
-  preset/      exact Equator2 2.0.11 parser, schema, edit plans, canonical emitter
+  preset/      exact preset format 2.0.11 parser, schema, edit plans, canonical emitter
   host/        ROLI Studio Player VST3 adapter, audio and MIDI, state reload
   setup/       EXE/VST3 readiness and transactional patch coordinator
   soundpacks/  multi-pack workspace, validation, manifests, install and recovery

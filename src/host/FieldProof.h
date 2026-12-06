@@ -16,7 +16,7 @@ namespace solstice::host
 class HostSession;
 
 /**
- * One field fact read from the 2.0.11 field values file.
+ * One field fact read from the preset format 2.0.11 field values file.
  * The fact owns all strings. Any thread can copy it.
  * A fact with choiceCount above zero is a choice field with raw values 0 to choiceCount - 1.
  */

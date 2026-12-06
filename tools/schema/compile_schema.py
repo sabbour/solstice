@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the 2.0.11 schema and control matrix from confirmed evidence."""
+"""Generate the preset format 2.0.11 schema and control matrix from confirmed evidence."""
 
 import argparse
 import hashlib

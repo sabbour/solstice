@@ -4,7 +4,7 @@ Issue: #4. Product behavior: [EDITOR_UI.md](../specs/EDITOR_UI.md) and [SOUNDPAC
 
 ## What this phase delivers
 
-After onboarding, the user can open `SYNTH`, `ROUTING`, `EFFECTS`, and `INSTALL`, or open `GLOBAL` over the current page. The editor shows native JUCE controls for the visible fields in the 2.0.11 schema. The user can change fixture values with the mouse or keyboard and see the unsaved marker. The component gallery shows the same controls in different states and at normal and narrow widths.
+After onboarding, the user can open `SYNTH`, `ROUTING`, `EFFECTS`, and `INSTALL`, or open `GLOBAL` over the current page. The editor shows native JUCE controls for the visible fields in the preset format 2.0.11 schema. The user can change fixture values with the mouse or keyboard and see the unsaved marker. The component gallery shows the same controls in different states and at normal and narrow widths.
 
 The app keeps edits and Soundpack actions in memory. Issue #5 adds sound, issue #6 connects controls to presets, and issue #7 connects the Soundpack workflow to files.
 

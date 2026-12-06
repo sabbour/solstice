@@ -2,7 +2,7 @@
 
 ## Goal
 
-Solstice writes `.equatorpreset` files for Equator2 2.0.11 and patched ROLI Studio Player 1.4.1. An imported file keeps its original layout. A new file needs the exact tags, values, and order that the hosts accept. This document defines the grammar and the host tests for both paths. [Preset editing](PRESET_EDITING.md) describes the user workflow and the clean-room boundary.
+Solstice writes preset format 2.0.11 `.equatorpreset` files for Equator2 2.5.1 and patched ROLI Studio Player 1.4.1. An imported file keeps its original layout. A new file needs the exact tags, values, and order that the hosts accept. This document defines the grammar and the host tests for both paths. [Preset editing](PRESET_EDITING.md) describes the user workflow and the clean-room boundary.
 
 ## Separation of Work
 
@@ -10,7 +10,7 @@ The [clean-room boundary](PRESET_EDITING.md#clean-room-boundary) defines the sou
 
 The acceptance tests load generated files and edited files in Equator2, patched Studio Player EXE, and patched Studio Player VST3. They record save-back state and rendered audio. The separate binary patch subsystem supplies the patch script and the supported hashes.
 
-## Observed Version 2.0.11 Document
+## Observed preset format 2.0.11 document
 
 The preset is a line-oriented UTF-8 text document. The root contains numeric `PARAM` records, nested modulation curves and connections, wavetable slots, effect slots, and opaque sections. These elements appear in this outer structure:
 
@@ -48,7 +48,7 @@ The schema classifies each observed parameter as `editable`, `read-only`, or `ou
 
 [`preset-schema/2.0.11.document.json`](../../preset-schema/2.0.11.document.json) is separate from the parser code. It defines the document contract before Solstice implements the controls. At the text level, it records UTF-8 encoding, the BOM rule, the newline form, and the final newline. The `init MPE` fixture has no BOM, uses CRLF, and ends with a newline.
 
-The root is `EQUATOR_PRESET`. Its attributes are `version`, `uuid`, `tags`, and `description`, in that order. The supported `version` is `2.0.11`. The schema gives the required and optional blocks, their counts, their nesting, and their order. It also defines the order of child tags and repeated records. For each opaque section, the schema states whether Solstice preserves, copies, or generates it.
+The root is `EQUATOR_PRESET`. Its attributes are `version`, `uuid`, `tags`, and `description`, in that order. The supported preset format is `2.0.11`. The schema gives the required and optional blocks, their counts, their nesting, and their order. It also defines the order of child tags and repeated records. For each opaque section, the schema states whether Solstice preserves, copies, or generates it.
 
 The lexical rules define attribute names, quoting, order, value forms, and escaping. For numeric tokens, the schema defines forms, precision, signed zero, and exponent policy. It also defines how the parser handles duplicate IDs and duplicate tags. Solstice rejects `"`, `&`, `<`, carriage return, and newline in metadata edits because the format observations give no escape rule for those characters.
 
@@ -100,7 +100,7 @@ Save and Save As both use this path for imported files. The [preservation rules]
 
 ### Canonical Baseline and New Preset Path
 
-The canonical fixture is a user-created blank export. It contains no sample or wavetable payload. The test corpus keeps the fixture and its SHA-256. At build time, the schema compiler reads the fixture and the versioned document schema. It produces deterministic C++ or binary data for the complete Equator2 2.0.11 baseline. A separate provenance manifest records the fixture hash and the generated baseline hash.
+The canonical fixture is a user-created blank export. It contains no sample or wavetable payload. The test corpus keeps the fixture and its SHA-256. At build time, the schema compiler reads the fixture and the versioned document schema. It produces deterministic C++ or binary data for the complete preset format 2.0.11 baseline. A separate provenance manifest records the fixture hash and the generated baseline hash.
 
 The baseline defines the required blocks, their exact spelling and order, and the opaque sections that the host requires. The field schema defines the supported values in those blocks. The canonical emitter builds the document from this typed data instead of embedding the fixture as a file. The runtime uses the generated data without access to the fixture, an Equator2 installation, or the user Documents folder.
 
@@ -114,7 +114,7 @@ The same attribute links a preset to its [Soundpack manifest](SOUNDPACK_FORMAT.m
 
 ## Modulation and Curves
 
-The parser reads `MODMATRIX` as connections and curves. Each connection has `source` and `dest` strings, a `weight` value, and an ordered sequence of curve nodes. Each node has `x`, `y`, and `coef` values. The parser reads `coef` as optional. In the 2.0.11 fixture, each `MODMATRIX` node has `coef`. But the last node of each `CURVE_STATE` outside `MODMATRIX` omits it, for example in `GLIDE0` and `MM_INSTANCE1`. Solstice keeps unknown connection attributes and blocks as raw bytes.
+The parser reads `MODMATRIX` as connections and curves. Each connection has `source` and `dest` strings, a `weight` value, and an ordered sequence of curve nodes. Each node has `x`, `y`, and `coef` values. The parser reads `coef` as optional. In the preset format 2.0.11 fixture, each `MODMATRIX` node has `coef`. But the last node of each `CURVE_STATE` outside `MODMATRIX` omits it, for example in `GLIDE0` and `MM_INSTANCE1`. Solstice keeps unknown connection attributes and blocks as raw bytes.
 
 Each edit owns the span of one connection, one curve node, or one scalar attribute. In V1, modulation edits keep connections and curve nodes in their original order.
 
