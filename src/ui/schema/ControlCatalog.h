@@ -77,6 +77,16 @@ struct EnumChoice
 };
 
 /**
+ * One display or edit dependency. The catalog owns the static field ID and raw token.
+ * Any thread can read both values.
+ */
+struct ControlDependency
+{
+    std::string_view fieldId;
+    std::string_view raw;
+};
+
+/**
  * A catalog entry points to static text and owns small generated value vectors.
  * Any thread can copy or read it. Copy operations can throw an allocation exception.
  */
@@ -108,6 +118,8 @@ struct ControlSpec
     std::string_view unit;
     /** Generated display and inverse formula. */
     DisplayTransform displayTransform;
+    /** Fields and raw values that make display and editing available. */
+    std::vector<ControlDependency> dependencies;
     /** Confirming export paths. */
     std::vector<std::string_view> evidence;
     /** Parsed rawDefault value. */

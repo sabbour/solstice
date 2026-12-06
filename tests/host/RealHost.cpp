@@ -17,6 +17,8 @@
 #include <iomanip>
 #include <iostream>
 #include <iterator>
+#include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -128,7 +130,150 @@ double differenceRms (
     return std::sqrt (
         sum / static_cast<double> (first.interleavedSamples.size()));
 }
+
+std::string changedField (const std::filesystem::path& path)
+{
+    const auto name = path.filename().string();
+    const auto parent = path.parent_path().filename().string();
+    if (parent == "mpe-init-filter-1")
+        return "Filter 1 Enabled";
+    if (parent == "mpe-filter-1-on")
+        return name.find ("cutoff") != std::string::npos
+            ? "Filter 1 Cutoff" : "Filter 1 Type";
+    if (parent == "mpe-init-lfo-1")
+        return name.find ("frequency") != std::string::npos
+            ? "LFO 1 Frequency" : "LFO 1 Wave Shape";
+    if (parent == "mpe-init-source-1")
+    {
+        static const std::map<std::string, std::string> names {
+            {"enabled", "Source 1 Enabled"},
+            {"level", "Source 1 Level"},
+            {"coarse", "Source 1 Coarse"},
+            {"fine", "Source 1 Fine"},
+            {"pan", "Source 1 Pan"},
+        };
+        for (const auto& entry : names)
+            if (name.find (entry.first) != std::string::npos)
+                return entry.second;
+    }
+    if (parent == "mpe-init-amp-env")
+    {
+        static const std::map<std::string, std::string> names {
+            {"attack", "Amp Envelope Attack"},
+            {"decay", "Amp Envelope Decay"},
+            {"sustain", "Amp Envelope Sustain"},
+            {"release", "Amp Envelope Release"},
+        };
+        for (const auto& entry : names)
+            if (name.find (entry.first) != std::string::npos)
+                return entry.second;
+    }
+    return {};
+}
+
+std::string jsonString (const std::string& value)
+{
+    std::ostringstream output;
+    output << '"';
+    for (const char character : value)
+    {
+        if (character == '"' || character == '\\')
+            output << '\\';
+        output << character;
+    }
+    return output.str() + "\"";
+}
 } // namespace
+
+TEST_CASE("real host records scalar export readback evidence")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+
+    const auto root =
+        std::filesystem::path (SOLSTICE_SOURCE_DIR)
+        / "test-data/equator2-2.0.11/evidence";
+    struct Result
+    {
+        std::string exportPath;
+        std::string batch;
+        std::string field;
+        std::string value;
+        bool pass;
+    };
+    std::vector<Result> results;
+    bool first = true;
+    for (const auto& entry :
+         std::filesystem::recursive_directory_iterator (root))
+    {
+        if (! entry.is_regular_file()
+            || entry.path().extension() != ".equatorpreset")
+            continue;
+        const auto name = entry.path().filename().string();
+        if (name == "00-baseline.equatorpreset"
+            || name == "01-repeat.equatorpreset")
+            continue;
+        const auto field = changedField (entry.path());
+        if (field.empty())
+            continue;
+
+        const auto parsed =
+            solstice::preset::parse (readFile (entry.path()));
+        REQUIRE(parsed.valid());
+        const auto value = parameterValue (*parsed.document, field);
+        REQUIRE_FALSE(value.empty());
+        const auto reload = solstice::host::reloadBlocking (
+            *loaded.session,
+            *parsed.document,
+            first
+                ? solstice::host::presetReloadFirstLoadSettlePolls
+                : 0,
+            {{"PARAM." + field + ".value", value}});
+        REQUIRE_MESSAGE(reload.ok(), reload.error);
+        first = false;
+        const auto readback =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                reload.state);
+        REQUIRE(readback.error.empty());
+        const auto actual = readback.values.at ("PARAM." + field + ".value");
+        CHECK(actual == value);
+        results.push_back ({
+            entry.path().lexically_relative (
+                std::filesystem::path (SOLSTICE_SOURCE_DIR))
+                .generic_string(),
+            entry.path().parent_path().filename().string(),
+            field,
+            value,
+            actual == value,
+        });
+    }
+    REQUIRE(results.size() == 61);
+    std::sort (results.begin(), results.end(),
+               [] (const Result& left, const Result& right)
+               {
+                   return left.exportPath < right.exportPath;
+               });
+
+    std::ofstream output (
+        root / "host-vst3.json",
+        std::ios::binary | std::ios::trunc);
+    REQUIRE(output.good());
+    output << "{\n  \"plugin\": \"ROLI Studio Player.vst3\",\n"
+           << "  \"hostResults\": [\n";
+    for (std::size_t index = 0; index < results.size(); ++index)
+    {
+        const auto& result = results[index];
+        output << "    {\n      \"batch\": " << jsonString (result.batch)
+               << ",\n      \"export\": " << jsonString (result.exportPath)
+               << ",\n      \"field\": " << jsonString (result.field)
+               << ",\n      \"value\": " << jsonString (result.value)
+               << ",\n      \"pass\": " << (result.pass ? "true" : "false")
+               << "\n    }" << (index + 1 == results.size() ? "\n" : ",\n");
+    }
+    output << "  ]\n}\n";
+    REQUIRE(output.good());
+}
 
 TEST_CASE("real host plays an edited init MPE preset")
 {

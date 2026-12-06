@@ -36,10 +36,20 @@ std::string formatRawToken(const ControlSpec& spec, double raw);
 std::string formatDisplayValue(const ControlSpec& spec, double raw);
 
 /**
+ * Formats a raw value with document-dependent display rules. It shows the raw
+ * token if a display dependency fails. The function reads the document and
+ * does not retain it. Allocation can throw an exception.
+ */
+std::string formatDisplayValue(
+    const solstice::preset::PresetDocument& document,
+    const ControlSpec& spec,
+    double raw);
+
+/**
  * Plans one scalar edit from a raw value. The function uses planParamValue.
  * It returns a diagnostic for a read-only field, missing evidence, an invalid
- * enum, a step mismatch, or an out-of-range value. It reads the document on
- * the caller thread and does not retain it.
+ * enum, a step mismatch, an unmet dependency, or an out-of-range value. It
+ * reads the document on the caller thread and does not retain it.
  */
 solstice::preset::PlanResult planControlRawValue(
     const solstice::preset::PresetDocument& document,

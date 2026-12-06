@@ -28,7 +28,14 @@ def fact_for(path, digest):
             "rawMin": "0.0",
             "rawMax": "1.0",
             "fixtures": [{"path": path, "sha256": digest}],
-            "changes": [],
+            "changes": [{
+                "export": path,
+                "changedSpans": [{
+                    "span": "PARAM.Source 1 Level.value",
+                    "before": {"raw": "0.0"},
+                    "after": {"raw": "0.5"},
+                }],
+            }],
             "hosts": ["equator2"],
         }],
     }
@@ -49,6 +56,17 @@ class CompileSchemaTests(unittest.TestCase):
             digest = "0" * 64
         (evidence / "confirmed.json").write_text(
             json.dumps(fact_for(export_path, digest)), encoding="utf-8"
+        )
+        (repo / "evidence" / "host-vst3.json").write_text(
+            json.dumps({
+                "hostResults": [{
+                    "export": export_path,
+                    "field": "Source 1 Level",
+                    "value": "0.5",
+                    "pass": True,
+                }],
+            }),
+            encoding="utf-8",
         )
         schema = {
             "sourceEvidence": {"path": export_path},
@@ -118,6 +136,21 @@ class CompileSchemaTests(unittest.TestCase):
             schema_path.write_text(json.dumps(schema), encoding="utf-8")
             matrix_path.write_text(matrix_text, encoding="utf-8")
             with self.assertRaisesRegex(SystemExit, "no confirming evidence"):
+                compile_controls.compile_controls(
+                    schema_path, matrix_path, repo / "ControlCatalog.cpp"
+                )
+
+    def test_compile_controls_rejects_editable_field_without_host_evidence(self):
+        temporary, repo, schema_path, matrix_path, evidence = self.make_fixture_set()
+        with temporary:
+            schema_text, matrix_text = compile_schema.generate(
+                schema_path, matrix_path, evidence.parent, repo
+            )
+            schema = json.loads(schema_text)
+            schema["fields"][0]["hostEvidence"]["studioPlayerVst3"] = False
+            schema_path.write_text(json.dumps(schema), encoding="utf-8")
+            matrix_path.write_text(matrix_text, encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "host evidence"):
                 compile_controls.compile_controls(
                     schema_path, matrix_path, repo / "ControlCatalog.cpp"
                 )
