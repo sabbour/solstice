@@ -69,10 +69,7 @@ CoverCropPanel::CoverCropPanel()
     close_.setEventCallback([this](const ItemEvent&) { cancel(); });
 
     editor_.setCropCallback([this](const CropSquare& crop) { setCandidate(crop); });
-    zoom_.setEventCallback([this](const ControlEvent& event)
-    {
-        setCandidate(zoomCrop(candidate_, juce::roundToInt(event.value), model_.sourceWidth, model_.sourceHeight));
-    });
+    zoom_.setEventCallback([this](const ControlEvent& event) { applyZoom(event); });
     reset_.onClick = [this] { resetCrop(); };
     cancel_.onClick = [this] { cancel(); };
     apply_.onClick = [this] { apply(); };
@@ -109,6 +106,7 @@ void CoverCropPanel::setModel(CoverCropModel model)
 {
     model_ = std::move(model);
     model_.crop = limitCrop(model_.crop, model_.sourceWidth, model_.sourceHeight);
+    zoomStart_.reset();
     setComponentID(model_.id);
     close_.setComponentID(model_.id + ".close");
     reset_.setComponentID(model_.id + ".reset");
@@ -153,6 +151,23 @@ void CoverCropPanel::setCandidate(CropSquare crop)
 
     packPreview_.setPreview(model_.image, model_.sourceWidth, model_.sourceHeight, candidate_);
     rowPreview_.setPreview(model_.image, model_.sourceWidth, model_.sourceHeight, candidate_);
+}
+
+void CoverCropPanel::applyZoom(const ControlEvent& event)
+{
+    // Each step of a slider drag zooms the crop from the start of the drag. The centre then cannot move during the drag.
+    if (event.gesture == ControlGesture::Preview && !zoomStart_.has_value())
+        zoomStart_ = candidate_;
+
+    const auto start = zoomStart_.value_or(candidate_);
+    if (event.gesture != ControlGesture::Preview)
+        zoomStart_.reset();
+
+    // Cancel restores the exact crop from the start of the drag.
+    if (event.gesture == ControlGesture::Cancel)
+        setCandidate(start);
+    else
+        setCandidate(zoomCrop(start, juce::roundToInt(event.value), model_.sourceWidth, model_.sourceHeight));
 }
 
 void CoverCropPanel::send(CoverCropAction action, const CropSquare& crop)
