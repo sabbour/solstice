@@ -1,5 +1,6 @@
 add_subdirectory(preset)
 add_subdirectory(win)
+add_subdirectory(soundpacks)
 add_subdirectory(setup)
 add_subdirectory(host)
 add_subdirectory(ui)

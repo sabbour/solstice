@@ -9,6 +9,9 @@
 #include <vector>
 
 namespace solstice::soundpacks {
+namespace detail {
+struct PinnedAssetFactory;
+}
 
 /// The workspace identity is opaque. The owner stores the string and must not
 /// derive display text or paths from it.
@@ -22,6 +25,8 @@ struct TargetIdentity {
 
 /// A read lease for one immutable workspace asset.
 /// Copies keep the asset folder readable until the last reference leaves scope.
+/// Release of the last copy can remove a deleted folder, so a Soundpack worker
+/// must own and release references on its background thread.
 /// The Soundpack worker can call path() on a background thread.
 /// Construction is internal to the workspace; failure is represented by an
 /// empty reference, which has an empty path.
@@ -43,11 +48,11 @@ private:
     std::shared_ptr<const State> state_;
     static const std::filesystem::path emptyPath_;
 
-    friend class DraftStore;
+    friend struct detail::PinnedAssetFactory;
 };
 
 /// One immutable file in a package plan. relativePath uses '/' separators.
-/// Either generatedBytes or pinnedAsset must exist, never both. The owner may
+/// Either generatedBytes or pinnedAsset must exist, never both. The owner can
 /// copy the value. A worker thread can read its data. Invalid content is rejected
 /// by the package validator and is not a construction failure.
 struct FrozenFile {
