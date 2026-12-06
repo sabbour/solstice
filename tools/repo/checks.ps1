@@ -20,6 +20,11 @@ try {
         throw "The asset check failed."
     }
 
+    python tools/repo/test_check_changed_prose.py
+    if ($LASTEXITCODE -ne 0) {
+        throw "The prose range tests failed."
+    }
+
     python tools/repo/check_changed_prose.py --base $Base --worktree
     if ($LASTEXITCODE -ne 0) {
         throw "The prose check failed."
