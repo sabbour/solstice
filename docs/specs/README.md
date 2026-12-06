@@ -38,12 +38,12 @@ The phase issues track delivery. Each feature specification contains its accepta
 
 | Phase | Issue | Design | What it delivers |
 | --- | --- | --- | --- |
-| 0: Exact-Format and Host Feasibility | [#2](https://github.com/sabbour/solstice/issues/2) | [Exact preset core](../design/phase-0-preset-core.md) | [Preset format evidence](PRESET_EDITING.md#delivery), [VST3 probe](VST3_HOST.md#phase-0-host-feasibility), and [Soundpack fixtures](SOUNDPACKS.md#delivery) |
+| 0: Exact-Format and Host Feasibility | [#2](https://github.com/sabbour/solstice/issues/2) | [Exact preset core](../design/phase-0-preset-core.md) | [Preset format evidence](PRESET_EDITING.md#delivery) and [VST3 probe](VST3_HOST.md#phase-0-host-feasibility) |
 | 1: First-Launch Onboarding | [#3](https://github.com/sabbour/solstice/issues/3) | [Onboarding and native patching](../design/phase-1-onboarding.md) | [Startup checks and patching](ONBOARDING.md#delivery) |
 | 2: Unwired Editor UI | [#4](https://github.com/sabbour/solstice/issues/4) | [Reusable JUCE controls and editor pages](../design/phase-2-editor-ui.md) | [Editor views, fixture controls, and component gallery](EDITOR_UI.md#delivery) |
 | 3: VST3 Host | [#5](https://github.com/sabbour/solstice/issues/5) | [VST3 host and audible preview](../design/phase-3-vst3-host.md) | [Plugin loading, state reload, audio output, and MIDI input](VST3_HOST.md#phase-3-vst3-host) |
 | 4: Preset Control Wiring | [#6](https://github.com/sabbour/solstice/issues/6) | Not written | [Preset control wiring](PRESET_EDITING.md#delivery) and [MPE piano](MPE_PIANO.md#delivery) |
-| 5: Soundpack Creation and Installation | [#7](https://github.com/sabbour/solstice/issues/7) | Not written | [Multi-pack workspace and safe installation](SOUNDPACKS.md#delivery) |
+| 5: Soundpack Creation and Installation | [#7](https://github.com/sabbour/solstice/issues/7) | [Multi-Soundpack workspace](../design/phase-5-soundpacks.md) | [Multi-pack workspace and safe installation](SOUNDPACKS.md#delivery) |
 | Preset library | [#57](https://github.com/sabbour/solstice/issues/57) | Not written | [Equator2 factory and My presets library, play-only older versions](PRESET_LIBRARY.md#delivery) |
 | Context help | [#63](https://github.com/sabbour/solstice/issues/63) | [Help and tooltips](../design/help-and-tooltips.md) | [Tooltips and context help for controls and pages](HELP.md#delivery) |
 | PRISM (1.2.0) | [#68](https://github.com/sabbour/solstice/issues/68) | [PRISM](../design/prism.md) | [Create and save an Equator2 preset from a song reference](PRISM.md#delivery) |

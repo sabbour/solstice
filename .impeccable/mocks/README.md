@@ -466,7 +466,7 @@ The pair journal shows that the last patch stopped between the two targets. An a
 - **Regions:** scrim, modal panel, image well, crop square, corner handles, Zoom slider, source file, pack details preview, library row preview, Reset Crop, keyboard hint, Cancel, Apply Crop
 - **States:** crop handle focus, zoomed, outside crop dimmed
 
-**Crop** on the pack details tile opens the **Crop Cover Art** panel over `INSTALL`. The image well shows the source image and a square crop frame with four native corner handles. The part outside the square is dim. One handle has the focus ring. Arrow keys move the square, and `+` and `−` change the zoom. The **Zoom** slider shows `140 %`. Under it, the source file name and size show. The right column shows the crop at the 128 px pack details size and at the library row size. **Reset Crop** returns to the full image. **Apply Crop** keeps the crop, and **Cancel** closes the panel without a change.
+**Crop** on the pack details tile opens the **Crop Cover Art** panel over `INSTALL`. The image well shows the source image and a square crop frame with four native corner handles. The part outside the square is dim. One handle has the focus ring. Arrow keys move the square, and `+` and `−` change the zoom. The **Zoom** slider shows `140 %`. Under it, the source file name and size show. The right column shows the crop at the 128 px pack details size and at the library row size. **Reset Crop** selects the largest centered square in the source. **Apply Crop** keeps the crop, and **Cancel** closes the panel without a change.
 
 <a id="install-confirm"></a>
 ## INSTALL: batch confirmation with replacement
@@ -480,6 +480,8 @@ The pair journal shows that the last patch stopped between the two targets. An a
 - **States:** new pack, replaces installed pack, approval pending, install disabled, batch valid
 
 **Install Selected** opens one confirmation for the batch. The panel shows the Soundpacks target and one row for each selected pack. `Solstice Starter` is a new pack. `Night Keys` replaces an installed pack, so its row has an amber edge. The row tells the user that the installed version moves to a timestamped backup and that Solstice keeps the backup. It shows the backup path and the checkbox **Replace Night Keys and keep the backup**. The batch validation line confirms unique UUIDs and no pack ID collisions. A note tells the user that Solstice freezes the packs as they are now. **Install 2 Packs** stays disabled until the user approves the replacement.
+
+The app shows the actual backup path under `ROLI\.solstice-soundpacks\` in the backup path field. The mock uses a shorter example path.
 
 <a id="library-unreadable"></a>
 ## Preset browser: unreadable file

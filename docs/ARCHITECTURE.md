@@ -96,6 +96,8 @@ PackDraft -> BatchPreview -> InstallSnapshot -> PackResult[]
 
 Each pack has a stable workspace ID independent of display name. Batch install freezes draft revisions and file digests, validates once after confirmation, stages complete packs, journals each rename, and recovers interrupted replacements on restart.
 
+`app` maps the Soundpack results to `ui` models and owns the file choosers. `soundpacks` owns workspace writes, package plans, and per-pack recovery. It uses `preset` to read or edit preset bytes and `win` for native file operations. The Soundpack worker uses normal Windows access and never calls the setup helper.
+
 ## Reusable UI component structure
 
 **App shell and tokens.** Every screen is a page inside `src/ui/shell/AppShell`. The shell draws the top bar, the focus ring, and later the status bar. A page does not draw window chrome. A form page such as onboarding uses `PageHeader` and `pageBodyBounds` from `src/ui/components/PageLayout.h` for its title and content column. Panels and components read colors, type roles, spacing, radii, and control sizes only from `src/ui/theme/Tokens.h`. They contain no raw colors and no fixed pixel values. `Tokens.h` and `DESIGN.md` hold the same values.
@@ -127,7 +129,7 @@ The non-production `solstice-component-gallery` target renders normal, hover, fo
 
 - Main/message thread: UI, host state, plugin scan and load, file-dialog results, current preset reads, parsing, edits, writes, and the preset reload timer. JUCE creates VST3 instances on this thread.
 - `HostService` checks each reload revision on the message thread.
-- Background jobs: hashing, package validation, staging, and the preset library folder scan from #57. `HostService` hashes the VST3 binary in its one-job pool.
+- Background jobs: hashing, the preset library folder scan, and Soundpack workspace I/O, validation, staging, install, and recovery. `HostService` hashes the VST3 binary in its one-job pool.
 - Audio thread: the JUCE player calls plugin processing and MIDI only. Solstice does not allocate, parse, hash, or touch UI from this callback.
 - Use revision-tagged asynchronous results. Ignore stale results after navigation or document replacement.
 
