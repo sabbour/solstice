@@ -114,10 +114,12 @@ The keytracking piano shows two sounding notes with the Strike, Press, Glide, an
 - **Goal:** Find, audition, and load presets in the Equator2 browser layout, and protect edits with Save As and the unsaved dialog.
 - **Issue:** #66, after #57
 - **Specs:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#preset-browser), [PRESET_LIBRARY.md](../../docs/specs/PRESET_LIBRARY.md)
-- **Regions:** top bar, library and Soundpacks, FILTERS, preset list, PRESET INFO, piano, read-only banner, CHANGES WILL BE UNSAVED dialog, SAVE AS panel
+- **Regions:** top bar, library and Soundpacks, FILTERS, preset list, PRESET INFO, piano, read-only banner, unsaved dialog, SAVE AS panel
 - **States:** browse, selected row, favorite, play-only, read-only editor, unsaved dialog, Save As, Update
 
-The browser replaces the top panel and the lower workspace. The top bar stays, and the three editor tabs show as unselected. The four columns are the Soundpacks, `FILTERS`, the preset list, and `PRESET INFO`. A `C-2` to `C8` piano spans the bottom. The `MPE` chip is on, so the count shows `1`. User presets show the person icon after the type icon. Soundpack tiles use abstract Solstice art.
+The browser replaces the top panel and the lower workspace. The top bar stays, and the three editor tabs show as unselected. The four columns are the Soundpacks, `FILTERS`, the preset list, and `PRESET INFO`. A `C-2` to `C8` piano spans the bottom. The `MPE` chip is on, so the count shows `1`. User presets show the person icon after the type icon.
+
+One click on a preset row loads it. If the current preset has edits, Solstice opens the unsaved dialog first. Soundpack tiles use abstract Solstice art.
 
 <a id="preset-library-read-only"></a>
 ![Read-only editor for a play-only preset](08-preset-library-read-only.png)
@@ -127,7 +129,9 @@ A factory preset or a preset with a version other than 2.0.11 plays with read-on
 <a id="preset-library-unsaved"></a>
 ![Unsaved changes dialog](08-preset-library-unsaved.png)
 
-If the current preset has edits, Solstice asks before it loads another preset. The dialog title is `CHANGES WILL BE UNSAVED`. It offers `CANCEL`, `OK`, and the `IGNORE WARNINGS` switch. `CANCEL` has the focus.
+The `Unsaved preset` dialog asks `Save the current preset before this action?` It offers `Save`, `Discard`, and `Cancel`. `Cancel` gets initial focus. If a save fails, the current preset and its edits stay open.
+
+The PNG still shows the discard-only warning. The [screen inventory](SCREENS.md) records the image update.
 
 <a id="preset-library-save-as"></a>
 ![Save As with an existing name](08-preset-library-save-as.png)
@@ -301,7 +305,7 @@ The modal opens over the current page with a scrim. `Play Test Tone` sends a sho
 - **Regions:** NEW opener, Blank preset, TEMPLATES, type column, Cancel, Create, unsaved note
 - **States:** focus on opener, blank selected, unsaved edits, modal open
 
-`NEW` opens this chooser. `Blank preset` starts from the `init MPE` baseline and is selected by default. Each template row shows its type. The current preset has edits, so the note at the bottom tells you that `Create` asks before it replaces them. That question uses the `CHANGES WILL BE UNSAVED` dialog. The template names are fixtures until a spec defines the template set.
+`NEW` opens this chooser. `Blank preset` starts from the `init MPE` baseline and is selected by default. Each template row shows its type. The current preset has edits, so the note at the bottom tells you that `Create` asks before it replaces them. `Create` opens the [unsaved dialog](#preset-library-unsaved). The template names are fixtures until a spec defines the template set.
 
 <a id="vst3-states"></a>
 ## VST3 status in the top bar

@@ -2,10 +2,6 @@
 
 Issue: [#66](https://github.com/sabbour/solstice/issues/66). Spec: [Editor interface](../specs/EDITOR_UI.md). Architecture: [Reusable UI component structure](../ARCHITECTURE.md#reusable-ui-component-structure). Visual contract: [Solstice design system](../../DESIGN.md) and [mock gallery](../../.impeccable/mocks/README.md#synth).
 
-## Decision needed
-
-Which preset navigation does Solstice use? Option A follows the editor spec: one click selects, and a double-click loads. If the preset has edits, the warning offers Discard or Cancel. Option B follows the library spec: one click loads. If the preset has edits, the warning offers Save, Discard, or Cancel.
-
 ## What this phase delivers
 
 You can find each sound control in the same place and operate it the same way as in Equator2 2.0.11. On `SYNTH`, you see six compact source rows and the controls for one source in the center. When you turn on the analyzer, it takes that same space. The lower workspace keeps your selected modulator and its controls in view as you move between `SYNTH`, `ROUTING`, and `EFFECTS`.
@@ -32,7 +28,7 @@ The main references are [SYNTH](../../.impeccable/mocks/01-synth.png), [ROUTING]
 | `GLOBAL PRESET SETTINGS` | 6 | `AppShell` already confines and restores focus for `GlobalPanel`. `GlobalSettings` groups fields by words in their names. The replica places the clock, tempo and tap, octave, preset adjustments, mode selectors and voice count, and portamento on the four reference rows. `Poly` and mono have different voice count and portamento states. |
 | Preset browser | 9 | `AppShell` has no browser action on the preset name. `Main.cpp` offers a file chooser, and `PresetList` serves `INSTALL`. The browser needs a separate page with pack tiles and search, filters, preset and playlist views, list actions, details, macros, and a piano. It distinguishes editable, factory read-only, play-only, and unreadable presets. |
 | `SAVE AS` | 5 | `Main.cpp` opens a path chooser. A shell panel replaces it with type and tags, name and description, a My presets target, and `Save As` or `Update`. The app keeps the draft on cancel or a write error and asks before it replaces a file. |
-| Unsaved dialog | 4 | `Main.cpp` uses an `AlertWindow` with Save, Discard, and Cancel. The reference mock shows `CHANGES WILL BE UNSAVED`, `X`, `CANCEL`, `OK`, and `IGNORE WARNINGS`. The dialog keeps a pending navigation action until the user chooses what to do. The decision at the top of this design determines the warning actions. |
+| Unsaved dialog | 4 | `Main.cpp` uses an `AlertWindow` with `Save`, `Discard`, and `Cancel`. The shell dialog keeps those actions and the pending navigation action. The [screen inventory](../../.impeccable/mocks/SCREENS.md) records the change needed in the mock. |
 | Modulation pop-up | 4 | `ModulationEditor` shows connections in the lower workspace. It has no destination pop-up. The new modal lists the source, destination, amount, and `DELETE`. Its empty row adds a connection. It returns focus to the target knob and shares the connections with the matrix and rings. |
 | Shared gestures | 4 | `ControlFactory` sends catalog choices to `Stepper`, and `Knob` uses the shared `ValueControl` path. The replica uses selectors in reference order, points the filter and wave menus at their own native views, and shows the knob value during hover or drag. It adds destination context actions and preserves the preview, commit, cancel, and reset rules. |
 
@@ -195,15 +191,15 @@ Tests: Check known and unknown choice text, option order, and arrow steps at the
 
 ### Slice K: Unsaved navigation
 
-Branch `ui/eq2-unsaved-dialog`. Owner: Claude Opus 5.5. This slice owns the prompt and a typed result for guarded navigation. It takes the warning actions from the decision at the top of this design. It keeps the existing `NEW` and `Open` protection until their flows adopt that result. File replacement keeps its separate confirmation.
+Branch `ui/eq2-unsaved-dialog`. Owner: Claude Opus 5.5. This slice owns the `Save`, `Discard`, and `Cancel` prompt and its typed result. The app applies that result to the pending action. `Save` waits for a successful write before navigation. Browser loads, the preset arrows, `NEW`, and `Open` share the prompt. File replacement keeps its separate confirmation.
 
-Tests: Close or cancel and check that the preset stays open. Check that an accepted action runs once. If the chosen warning offers Save, force a save error and check that the edits stay. View `preset-unsaved` beside `08-preset-library-unsaved.png`.
+Tests: Choose `Save` and check that navigation follows one successful write. Force a save error and check that the preset stays open with its edits. Choose `Discard` and check that navigation runs once without a write. Close or cancel and check that the preset stays open. View `preset-unsaved` beside the updated `08-preset-library-unsaved.png`.
 
 ### Slice L: Preset browser
 
-Branch `ui/eq2-preset-browser`. Owner: Claude Opus 5.5. This slice owns the page layout and interaction with filter chips, list rows, playlists, details, and the audition piano. It uses C to open the page and K to guard a load. #57 owns the scan, folder groups, version and edit policy, audition, and load or restore actions. The layout uses fixtures while #57 supplies the live model. The browser shows unavailable sources and engines without offering to load their files.
+Branch `ui/eq2-preset-browser`. Owner: Claude Opus 5.5. This slice owns the page layout and interaction with filter chips, list rows, playlists, details, and the audition piano. C opens the page. One click on a preset row requests a load, and K protects unsaved edits. #57 owns the scan, folder groups, version and edit policy, audition, and load or restore actions. The layout uses fixtures while #57 supplies the live model. The browser shows unavailable sources and engines without offering to load their files.
 
-Tests: Check the chosen pointer action, keyboard audition and restore, dirty cancellation, and unreadable or play-only states. View `page-preset-browser` beside 08, `page-preset-browser-read-error` beside 43, `page-preset-playlists` beside 44, and `page-preset-edit-playlist` beside 45. View `page-preset-read-only` beside `08-preset-library-read-only.png` and `page-preset-factory` beside 46 with #57.
+Tests: Check that one click loads a preset and that an edited preset prompts before the load. Check keyboard audition and restore, cancel with edits, and unreadable or play-only states. View `page-preset-browser` beside 08, `page-preset-browser-read-error` beside 43, `page-preset-playlists` beside 44, and `page-preset-edit-playlist` beside 45. View `page-preset-read-only` beside `08-preset-library-read-only.png` and `page-preset-factory` beside 46 with #57.
 
 ### Slice M: SAVE AS
 

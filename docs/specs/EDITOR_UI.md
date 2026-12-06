@@ -53,9 +53,9 @@ Controls accept the following gestures throughout the editor. Value text uses [F
 | Toggle, button, or tab | Click to change state, do the action, or show the page. | Press Space or Enter to activate. Use Left and Right to move between the top-bar tabs. |
 | Selector | Click to open the choices. Click a choice to select it. | Press Up or Down to step through the choices without opening the menu. Stop at the first and last choices. |
 | Graph or X/Y pad | Drag a point or handle to change its value. | Focus a point or handle and use the arrow keys to move it. |
-| Text field or scrollable list | Click a field to type. Turn the wheel to scroll a list. Double-click a preset row to load it. | Use Tab and Shift+Tab to move focus. Use the arrow keys to move through lists. |
+| Text field or scrollable list | Click a field to type. Turn the wheel to scroll a list. Click a preset row once to load it. | Use Tab and Shift+Tab to move focus. Use the arrow keys to move through lists. |
 
-Double-click on a preset row is a load action. Double-click on an editable Solstice knob resets the value. A focus ring shows the control that gets the next action. A powered-off module stays visible and dim. The controls of a powered-off source still accept edits that the preset supports.
+Double-click on an editable Solstice knob resets the value. A focus ring shows the control that gets the next action. A powered-off module stays visible and dim. The controls of a powered-off source still accept edits that the preset supports.
 
 The editor distinguishes a dimmed module from a disabled, read-only, or invalid control. If a field has a stored value and no display transform, Solstice identifies the value as stored. If a field is absent from the preset, the editor does not show a substitute value. [Tooltips and context help](HELP.md) explains the state and the control.
 
@@ -237,7 +237,9 @@ Click the preset name to replace the top panel and lower workspace with the brow
 
 `SAVE AS` uses the same type and tag labels. The [filter and tag contract](#filter-and-tag-chips) gives the order of the chips.
 
-If `AUTO DETECT` is on, the notes you play select the `MPE` or `Standard` filter. Selected chips have a selected state. The preset row shows the type icon, the user icon for a user preset, the name, and the favorite heart in that order. Click the row to select it. Double-click to load it. Click the heart to add or remove a favorite.
+If `AUTO DETECT` is on, the notes you play select the `MPE` or `Standard` filter. Selected chips have a selected state. The preset row shows the type icon, the user icon for a user preset, the name, and the favorite heart in that order.
+
+One click on a preset row loads it into the hosted plugin and shows its values in the editor. If the current preset has edits, the [unsaved dialog](#unsaved-dialog) opens before the load. The heart adds or removes a favorite without a load.
 
 The browser shows three Soundpack tiles per row at normal width. The details show dates in day, abbreviated month, and year order, for example `05 DEC 2026`. A `C-2` to `C8` piano spans the bottom. You can audition with the piano or an external MIDI controller.
 
@@ -256,16 +258,16 @@ Solstice shows the target in My presets and asks before it replaces a file. If t
 
 ### Unsaved dialog
 
-The dialog protects edits before a preset change. It opens when you try to load another preset from the browser or with `<` or `>`. The title is `CHANGES WILL BE UNSAVED`. It shows the text `Are you sure you want to proceed? All changes will be lost.` The reference controls read from top to bottom:
+If the current preset has edits, the dialog opens before a browser load, `<` or `>` navigation, `NEW`, or `Open`. The title is `Unsaved preset`. The message is `Save the current preset before this action?`. The close button sits at the top right. The action buttons read from left to right:
 
 | Label or icon | Type | Action |
 | --- | --- | --- |
-| `X` | Close button at the top right | Close the dialog and keep the current preset and its edits. Escape does the same. |
-| `CANCEL` | Left button | Keep the current preset and its edits. |
-| `OK` | Right button | Discard the current edits and continue the requested preset change. |
-| `IGNORE WARNINGS` | Toggle, off by default | Opt out of the warning for later preset navigation. `CANCEL` and `X` leave this setting unchanged. |
+| `X` | Close button at the top right | Does the same as `Cancel`. Escape also closes the dialog. |
+| `Save` | Button | Writes the edits and continues the requested action after the save succeeds. |
+| `Discard` | Button | Drops the edits and continues the requested action. |
+| `Cancel` | Button | Stops the requested action and keeps the current preset and its edits. |
 
-`IGNORE WARNINGS` applies to preset navigation. File replacement still requires confirmation. `NEW` and `Open` also protect the current edits. Cancel the dialog and use `SAVE` to keep edits before you switch. If a save fails, Solstice keeps the current preset and its edits.
+`Cancel` gets initial focus. If the save fails or the user cancels the save, Solstice keeps the current preset and its edits. File replacement uses a separate confirmation.
 
 ### Right-click modulation pop-up
 
@@ -743,7 +745,7 @@ The left library and the filter groups come before the results. The preset detai
 | Preset browser | Presets | Results/Tools | Center right | — | Sort presets | Icon button |
 | Preset browser | Presets | Results/Tools | Center right | — | Show favorites | Icon toggle |
 | Preset browser | Presets | Results/Tools | Center right | — | Random preset | Icon button |
-| Preset browser | Presets + Playlists | Results/Preset row | Center right | Each readable result | Preset name | Selectable row |
+| Preset browser | Presets + Playlists | Results/Preset row | Center right | Each readable result | Preset name | Load row |
 | Preset browser | Presets + Playlists | Results/Preset row | Center right | Each readable result | Favorite preset | Icon toggle |
 | Preset browser | Read error | Results/Preset row | Center right | Each unreadable result | File name and read error | Read-only row |
 | Preset browser | Read error | Results/Scan footer | Center right | — | Scan summary | Read-only text |
@@ -869,16 +871,17 @@ The browser places these groups in `FILTERS` at center left. `SAVE AS` puts the 
 | Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Warm` | Chip |
 | Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Wood` | Chip |
 
-### Unsaved warning reference
+### Unsaved warning
 
-These rows record the warning in the editor mock. The [design decision](../design/equator2-replica.md#decision-needed) selects the warning for the live contract.
+This dialog keeps the requested action pending until the user chooses how to handle the edits.
 
 | Page | State | Region | Side | Occurrence | Label | Type |
 | --- | --- | --- | --- | --- | --- | --- |
-| Unsaved dialog | Editor reference | Title | Right | — | `X` | Icon button |
-| Unsaved dialog | Editor reference | Actions | Left | — | `CANCEL` | Button |
-| Unsaved dialog | Editor reference | Actions | Right | — | `OK` | Button |
-| Unsaved dialog | Editor reference | Warning preference | Center | — | `IGNORE WARNINGS` | Toggle |
+| Unsaved dialog | All | Title | Right | — | `X` | Icon button |
+| Unsaved dialog | All | Message | Center | — | `Save the current preset before this action?` | Read-only text |
+| Unsaved dialog | All | Actions | Center | — | `Save` | Button |
+| Unsaved dialog | All | Actions | Center | — | `Discard` | Button |
+| Unsaved dialog | All | Actions | Center | — | `Cancel` | Button |
 
 ### Selector menus
 
@@ -962,7 +965,7 @@ Solstice uses native JUCE controls for hit testing, focus, and accessibility. SV
 2. Select a lower workspace tab and a modulation source on `SYNTH`. Switch to `ROUTING` and `EFFECTS`. The same tabs, source, and values stay selected.
 3. Expand a wavetable source, adjust one of its sends on `ROUTING`, and return to `SYNTH`. The source remains selected, and both pages use the same source state.
 4. Open a knob's modulation pop-up, add a connection, adjust its amount, then delete it. The matrix and destination ring show each change.
-5. Select a browser result with one click and load it with two. If the preset has edits, cancel first and check that those edits remain. Save a copy and check that its name has no `*`.
+5. Click a browser result once to load it. If the current preset has edits, the dialog offers `Save`, `Discard`, and `Cancel`. Check that `Cancel` and a failed save keep the current edits. Check that `Save` writes the edits before the load and that `Discard` loads without a write. Save a copy and check that its name has no `*`.
 6. At normal and narrow widths, reach the controls with the keyboard and see visible focus. Narrow groups reflow or scroll without overlap. Closing a modal returns focus to its opener.
 7. The component gallery and its tests cover normal, hover, focus, disabled, read-only, invalid, compact, and loading states.
 
