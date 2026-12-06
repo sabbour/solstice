@@ -20,7 +20,8 @@ namespace solstice::ui
  * Install target of the selected packs. It shows the resolved Soundpacks
  * root as read-only text, the collision policy, the validation results, the
  * package preview tree, one progress row for each pack of the install job,
- * and the Install Selected button with the reason text under it.
+ * the Install Selected button with the reason text under it, and the
+ * read-only ROLI Studio Player patch badges.
  * installReadiness gives the enabled state and the reason text. A row with a
  * result shows its detail, for example the path and the error that stopped a
  * recovery.
@@ -72,6 +73,7 @@ private:
     void send(InstallTargetEvent event);
     int validationHeight() const;
     int progressHeight() const;
+    int badgeHeight() const;
 
     InstallTargetModel model_;
     InstallReadiness readiness_;
@@ -81,11 +83,13 @@ private:
     std::vector<std::unique_ptr<ValidationMessage>> messages_;
     std::unique_ptr<PackageTree> tree_;
     std::vector<std::unique_ptr<ProgressRow>> rows_;
+    std::vector<std::unique_ptr<StatusBadge>> badges_;
     ActionButton install_ { "Install Selected", ActionButton::Variant::Primary };
     juce::Rectangle<int> validationTitle_;
     juce::Rectangle<int> treeTitle_;
     juce::Rectangle<int> progressTitle_;
     juce::Rectangle<int> reasonText_;
+    juce::Rectangle<int> badgeTitle_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(InstallTarget)
 };

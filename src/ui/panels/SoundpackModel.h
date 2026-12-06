@@ -219,6 +219,13 @@ struct PackProgressItem
     juce::String detail;     // operation, path, and reason of a result. Empty shows no detail line.
 };
 
+/** One read-only ROLI Studio Player patch badge. Onboarding owns the patch. INSTALL only shows the state. */
+struct PatchBadge
+{
+    juce::String text; // for example "Studio Player EXE 1.4.1 patched"
+    StatusTone tone { StatusTone::Caption };
+};
+
 /** View model for InstallTarget. */
 struct InstallTargetModel
 {
@@ -231,6 +238,7 @@ struct InstallTargetModel
     juce::StringArray selectedPackIds;       // checked packs, in library order
     bool installing { false };
     std::vector<PackProgressItem> progress; // one row for each pack of the current or last job, in job order
+    std::vector<PatchBadge> patchBadges;    // the EXE and VST3 patch state. Empty shows no badge group.
 };
 
 /** Kind of action in an InstallTargetEvent. */
