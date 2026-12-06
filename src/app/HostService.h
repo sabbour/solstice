@@ -25,7 +25,7 @@ namespace solstice::app
  * caller owns the returned path. It returns an empty path when no source exists.
  */
 [[nodiscard]] std::filesystem::path resolvePluginPath(
-    std::string_view settingValue,
+    const std::filesystem::path& settingValue,
     const std::filesystem::path& setupVst3Target);
 
 /**
@@ -66,15 +66,6 @@ private:
 };
 
 /**
- * Selects the path after one load. Any thread can call it. It keeps the old
- * setting unless the selected bundle is ready.
- */
-[[nodiscard]] std::string pluginPathSetting(
-    std::string_view currentSetting,
-    const std::filesystem::path& selectedBundle,
-    bool ready);
-
-/**
  * Owns one host session, reload machine, live audio connection, and hash
  * worker. The creator must keep the service and settings alive on the JUCE
  * message thread.
@@ -86,8 +77,22 @@ private:
 class HostService final : private juce::Timer
 {
 public:
+    /** Replaces the hash step. The worker calls it on its background thread. */
+    using HashStep = std::function<std::string(const std::filesystem::path&)>;
+    /** Replaces the plugin load step. The message thread calls it for one revision. */
+    using LoadStep = std::function<void(std::uint64_t,
+                                        const std::filesystem::path&,
+                                        bool)>;
+
     /** Borrows settings. Construction performs no I/O and cannot report a failure. */
     explicit HostService(juce::ApplicationProperties& settings);
+    /**
+     * Borrows settings and test steps. The message thread creates the service.
+     * A test can observe load requests without a plugin. Empty steps use production work.
+     */
+    HostService(juce::ApplicationProperties& settings,
+                HashStep hashStep,
+                LoadStep loadStep);
     /** Closes live audio and waits for hash work on the message thread. */
     ~HostService() override;
 
@@ -98,6 +103,11 @@ public:
     void start(const std::filesystem::path& setupVst3Target);
     /** Opens the VST3 selector. The message thread calls it. */
     void selectPlugin();
+    /**
+     * Loads one selected bundle. The message thread calls it. Errors go to the
+     * status callback. The setting changes only after the bundle is ready.
+     */
+    void loadBundle(const std::filesystem::path& bundle, bool saveSelection);
     /** Installs one status callback. The message thread calls it. */
     void setStatusCallback(std::function<void(const ui::HostStatusModel&)> callback);
 
@@ -121,6 +131,8 @@ private:
 
     juce::ApplicationProperties& settings_;
     juce::ThreadPool worker_ { 1 };
+    HashStep hashStep_;
+    LoadStep loadStep_;
     RevisionGuard revisions_;
     std::uint64_t timerRevision_ = 0;
     bool started_ = false;

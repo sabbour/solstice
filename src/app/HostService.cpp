@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cwctype>
 #include <exception>
 #include <utility>
 
@@ -14,22 +15,22 @@ namespace solstice::app
 {
 namespace
 {
-bool iequals(std::string_view left, std::string_view right)
+bool iequals(std::wstring_view left, std::wstring_view right)
 {
     return left.size() == right.size()
            && std::equal(left.begin(), left.end(), right.begin(),
-                         [](const char a, const char b)
+                         [](const wchar_t a, const wchar_t b)
                          {
-                             return std::tolower(static_cast<unsigned char>(a))
-                                    == std::tolower(static_cast<unsigned char>(b));
+                             return towlower(a) == towlower(b);
                          });
 }
 
-std::string settingText(juce::ApplicationProperties& settings)
+std::filesystem::path settingPath(juce::ApplicationProperties& settings)
 {
-    return settings.getUserSettings()
-        ->getValue("host.pluginPath")
-        .toStdString();
+    return std::filesystem::path(
+        settings.getUserSettings()
+            ->getValue("host.pluginPath")
+            .toWideCharPointer());
 }
 
 std::filesystem::path bundleFromTarget(
@@ -54,7 +55,7 @@ juce::String firstDiagnostic(
 } // namespace
 
 std::filesystem::path resolvePluginPath(
-    const std::string_view settingValue,
+    const std::filesystem::path& settingValue,
     const std::filesystem::path& setupVst3Target)
 {
     if (! settingValue.empty())
@@ -69,9 +70,9 @@ std::filesystem::path pluginBundleFromSelection(
         return {};
 
     const auto parent = selectedPath.parent_path();
-    if (iequals(selectedPath.extension().string(), ".vst3")
-        && iequals(parent.filename().string(), "x86_64-win")
-        && iequals(parent.parent_path().filename().string(), "Contents"))
+    if (iequals(selectedPath.extension().wstring(), L".vst3")
+        && iequals(parent.filename().wstring(), L"x86_64-win")
+        && iequals(parent.parent_path().filename().wstring(), L"Contents"))
         return parent.parent_path().parent_path().lexically_normal();
     return selectedPath.lexically_normal();
 }
@@ -79,7 +80,7 @@ std::filesystem::path pluginBundleFromSelection(
 std::filesystem::path bundleBinary(
     const std::filesystem::path& bundle)
 {
-    const auto executableName = bundle.stem().string() + ".vst3";
+    const auto executableName = bundle.stem().wstring() + L".vst3";
     return bundle / "Contents" / "x86_64-win" / executableName;
 }
 
@@ -92,7 +93,13 @@ std::string checkPatchedBundle(
 
     const auto& expected =
         solstice::setup::kCompatibilityTable[1].patchedHash;
-    if (! iequals(hash.sha256, expected))
+    if (! std::equal(hash.sha256.begin(), hash.sha256.end(),
+                     expected.begin(), expected.end(),
+                     [](const char a, const char b)
+                     {
+                         return std::toupper(static_cast<unsigned char>(a))
+                                == std::toupper(static_cast<unsigned char>(b));
+                     }))
         return "This VST3 is not the patched ROLI Studio Player.";
     return {};
 }
@@ -110,16 +117,18 @@ bool RevisionGuard::accepts(const std::uint64_t revision) const noexcept
     return revision != 0 && revision == current_;
 }
 
-std::string pluginPathSetting(
-    const std::string_view currentSetting,
-    const std::filesystem::path& selectedBundle,
-    const bool ready)
+HostService::HostService(juce::ApplicationProperties& settings)
+    : HostService(settings, {}, {})
 {
-    return ready ? selectedBundle.string() : std::string(currentSetting);
 }
 
-HostService::HostService(juce::ApplicationProperties& settings)
+HostService::HostService(
+    juce::ApplicationProperties& settings,
+    HashStep hashStep,
+    LoadStep loadStep)
     : settings_(settings),
+      hashStep_(std::move(hashStep)),
+      loadStep_(std::move(loadStep)),
       reload_(std::make_unique<host::PresetReload>()),
       liveAudio_(std::make_unique<host::LiveAudio>())
 {
@@ -141,13 +150,14 @@ void HostService::start(const std::filesystem::path& setupVst3Target)
 
     beginLoad(
         pluginBundleFromSelection(
-            resolvePluginPath(settingText(settings_), setupVst3Target)),
+            resolvePluginPath(settingPath(settings_), setupVst3Target)),
         false);
 }
 
 void HostService::selectPlugin()
 {
-    const auto start = juce::File(loadingBundle_.string());
+    const auto start = juce::File(
+        juce::String(loadingBundle_.wstring().c_str()));
     chooser_ = std::make_unique<juce::FileChooser>(
         "Select ROLI Studio Player VST3",
         start.exists() ? start : juce::File(),
@@ -157,7 +167,6 @@ void HostService::selectPlugin()
     const auto weakLifetime = std::weak_ptr<int>(lifetime_);
     chooser_->launchAsync(
         juce::FileBrowserComponent::openMode
-            | juce::FileBrowserComponent::canSelectFiles
             | juce::FileBrowserComponent::canSelectDirectories,
         [this, weakLifetime](const juce::FileChooser& chooser)
         {
@@ -167,11 +176,18 @@ void HostService::selectPlugin()
             const auto result = chooser.getResult();
             if (result == juce::File())
                 return;
-            beginLoad(
+            loadBundle(
                 pluginBundleFromSelection(std::filesystem::path(
                     result.getFullPathName().toWideCharPointer())),
                 true);
         });
+}
+
+void HostService::loadBundle(
+    const std::filesystem::path& bundle,
+    const bool saveSelection)
+{
+    beginLoad(bundle, saveSelection);
 }
 
 void HostService::setStatusCallback(
@@ -195,7 +211,21 @@ void HostService::beginLoad(
     worker_.addJob(
         [this, weakLifetime, revision, selectedBundle, saveSelection]
         {
-            auto error = checkPatchedBundle(selectedBundle);
+            std::string error;
+            try
+            {
+                error = hashStep_ ? hashStep_(selectedBundle)
+                                  : checkPatchedBundle(selectedBundle);
+            }
+            catch (const std::exception& exception)
+            {
+                error = std::string("VST3 hash check failed: ")
+                        + exception.what();
+            }
+            catch (...)
+            {
+                error = "VST3 hash check failed.";
+            }
             juce::MessageManager::callAsync(
                 [this, weakLifetime, revision, selectedBundle,
                  saveSelection, error = std::move(error)]() mutable
@@ -224,7 +254,10 @@ void HostService::publishHashResult(
     }
     try
     {
-        loadPlugin(revision, bundle, saveSelection);
+        if (loadStep_)
+            loadStep_(revision, bundle, saveSelection);
+        else
+            loadPlugin(revision, bundle, saveSelection);
     }
     catch (const std::exception& exception)
     {
@@ -319,14 +352,12 @@ void HostService::runReloadAction(
         if (saveSelection)
         {
             auto* file = settings_.getUserSettings();
-            const auto old = file->getValue("host.pluginPath").toStdString();
-            file->setValue(
-                "host.pluginPath",
-                juce::String(pluginPathSetting(old, bundle, true)));
+            file->setValue("host.pluginPath",
+                           juce::String(bundle.wstring().c_str()));
             file->saveIfNeeded();
         }
         showStatus(ui::HostState::Ready, "VST3 Ready",
-                   juce::String(bundle.string()));
+                   juce::String(bundle.wstring().c_str()));
         break;
     }
     case host::PresetReloadAction::Kind::Failed:
