@@ -56,7 +56,7 @@ def changed_paths(base, head):
         for path in paths
         if path.suffix.lower() == ".md"
         and path.as_posix() != GENERATED_PROSE
-        and (ROOT / path).is_file()
+        and (head is not None or (ROOT / path).is_file())
     )
 
 
@@ -124,8 +124,26 @@ def ignored_prose_lines(lines, path):
     return ignored
 
 
-def scan(path, lines_to_scan):
-    lines = (ROOT / path).read_text(encoding="utf-8", errors="surrogateescape").splitlines()
+def file_lines(path, head):
+    if head is None:
+        text = (ROOT / path).read_text(
+            encoding="utf-8", errors="surrogateescape"
+        )
+    else:
+        text = git("show", f"{head}:{path.as_posix()}").decode(
+            "utf-8", errors="surrogateescape"
+        )
+    return text.splitlines()
+
+
+def comparison_base(base, head):
+    if head is None:
+        return git("merge-base", base, "HEAD").decode("utf-8").strip()
+    return base
+
+
+def scan(path, lines_to_scan, head):
+    lines = file_lines(path, head)
     ignored = ignored_prose_lines(lines, path)
     selected = sorted(set(lines_to_scan) - ignored)
     text = "\n".join(
@@ -143,11 +161,12 @@ def main():
     mode.add_argument("--worktree", action="store_true")
     arguments = parser.parse_args()
     head = arguments.head if not arguments.worktree else None
+    base = comparison_base(arguments.base, head)
 
-    paths = changed_paths(arguments.base, head)
+    paths = changed_paths(base, head)
     hits = 0
     for path in paths:
-        hits += scan(path, added_lines(path, arguments.base, head))
+        hits += scan(path, added_lines(path, base, head), head)
     if paths:
         print(f"\n{hits} hit(s)." if hits else "Clean: no fine print found.")
     else:
