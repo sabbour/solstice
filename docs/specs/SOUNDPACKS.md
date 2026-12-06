@@ -34,9 +34,9 @@ The pack details tile shows a preview of the cover art. **Select Image** copies 
 
 Studio Player shows no art for a pack without a cover, so every pack starts with one. When you choose **New**, Solstice selects one of its default covers at random. It copies that cover into the workspace folder for the pack, as it does for an image that you select. Thus the pack keeps the same cover after a restart. A later Solstice version can change the set of default covers, and your existing packs keep their copies. **Duplicate** copies the cover of the source pack. **Import** copies the cover of the imported pack.
 
-The default covers are original art that Solstice includes. They contain no text, so they suit any pack name. **Select Image** replaces a default cover with your image. **Shuffle** replaces the current cover with a different default cover, selected at random. It also replaces an image that you selected. If you want that image again, select it again with **Select Image**. You can crop a default cover as you crop any other image.
+The default covers are original art that Solstice includes. They contain no text, so they suit any pack name. **Select Image** replaces a default cover with your image. You can crop a default cover as you crop any other image.
 
-A draft from an earlier Solstice version can have no cover, and its details show an empty cover preview. When you choose **Install Selected**, Solstice first gives a default cover to each selected pack that has no cover. Then it validates the batch. A missing cover thus never stops an installation.
+If Solstice cannot copy the default cover, **New** fails as one action. Solstice shows the error and adds no pack to the library.
 
 ### Preview and select packs for installation
 
@@ -84,7 +84,7 @@ Three phases and one follow-up establish the format, build the page, and connect
 | 0 | #2 | [Preset core](../design/phase-0-preset-core.md) | Establishes the preset format and byte-preserving editor used by the Soundpack workspace. |
 | 2 | #4 | [Editor UI](../design/phase-2-editor-ui.md) | Adds the `INSTALL` page with fixture data. **Import** and **Duplicate** use in-memory fixture copies. |
 | 5 | #7 | [Multi-Soundpack workspace](../design/phase-5-soundpacks.md) | Adds persistent pack storage, validation, and installation with recovery for each pack. |
-| 5 | #7 | [Default covers](../design/default-covers.md) | Gives each new pack a random default cover and adds **Shuffle**. |
+| 5 | #7 | [Default covers](../design/default-covers.md) | Gives each new pack a random default cover. |
 
 ## Related documents
 

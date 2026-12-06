@@ -128,3 +128,5 @@ Restart ROLI Studio Player after adding or changing preset files. Check the `.eq
 Solstice code uses the MIT License. Binary releases link JUCE under the AGPLv3. A person who redistributes a Solstice binary must follow the AGPLv3 terms and make the complete corresponding source available.
 
 ROLI binaries, soundpacks, presets, samples, wavetables, cover art, trademarks, and other third-party assets are not covered by this license and are not included unless their own license permits redistribution.
+
+The default Soundpack covers in [`assets/soundpack-covers/`](assets/soundpack-covers/README.md) are original Solstice art and use the MIT License. Their README records the provenance of each cover.
