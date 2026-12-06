@@ -1,23 +1,33 @@
 # Solstice Native Versioning
 
-The application package version starts at `0.1.0`.
+The first stable release of Solstice is `0.1.0`.
 
 ## Source of truth
 
-Changesets updates `package.json`. The app and ZIP name use the full package version. CMake and the Windows executable resource use its numeric `major.minor.patch` part. The [Phase 6 design](design/phase-6-ci-release.md#give-native-builds-one-version-source) adds this connection.
+Changesets updates `package.json`. CMake generates one version header for all native apps. The header and ZIP name use the full package version. CMake `project(VERSION ...)` and the Windows executable resources use its numeric `major.minor.patch` part. The [Phase 6 design](design/phase-6-ci-release.md#give-native-builds-one-version-source) adds this connection.
 
 ## Validation
 
 - `version:plan` lists pending Changesets.
 - `version:apply` updates `package.json` and `CHANGELOG.md`. CMake reads the updated package version at configure time.
 - The release commit includes the matching package version in `package-lock.json`.
-- The native CTest suite compares the executable resource with the numeric part of the package version.
+- CTest compares each native app version with the full package version and its executable resource with the numeric part.
 - Stable release tags use `v<major>.<minor>.<patch>` and match `package.json`.
 - Closing the `0.1.0` milestone requires one tag, one changelog section, and all milestone issues closed.
 
 ## First stable release
 
-The package and changelog start at `0.1.0`. For the first release, add the pending Changeset notes to that existing changelog section. Remove the entries that the commit includes. Apply later version changes with `npm run version:apply`.
+The pending minor Changesets create `0.1.0` from a bootstrap version of `0.0.0`. Prepare the first stable release as follows:
+
+1. Set the bootstrap version in `package.json` to `0.0.0`.
+2. Refresh `package-lock.json` against `registry.npmjs.org`.
+3. Remove the placeholder `0.1.0` section from `CHANGELOG.md`.
+4. Install the locked tools with `npm ci`.
+5. Run `npm run version:apply`. Changesets generates the `0.1.0` version and changelog section and consumes the pending entries.
+6. Refresh `package-lock.json` with the new package version.
+7. Tag the release commit `v0.1.0` on `main`.
+
+For later releases, run `npm run version:apply` from the last release version.
 
 ## Prerelease versions
 
