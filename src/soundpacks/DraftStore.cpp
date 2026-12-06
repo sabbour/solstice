@@ -429,6 +429,11 @@ std::string pathText(const path& value)
     return value.generic_u8string();
 }
 
+path pathFromUtf8(std::string_view text)
+{
+    return std::filesystem::u8path(text.data(), text.data() + text.size());
+}
+
 PackResult parseResult(const Json& value)
 {
     PackResult result;
@@ -442,7 +447,7 @@ PackResult parseResult(const Json& value)
         PackErrorDetail detail;
         detail.code = stringMember(item, "code");
         detail.message = stringMember(item, "message");
-        detail.path = path(stringMember(item, "path"));
+        detail.path = pathFromUtf8(stringMember(item, "path"));
         detail.field = stringMember(item, "field");
         result.details.push_back(std::move(detail));
     }
@@ -478,7 +483,8 @@ PackDraft parseDraft(const std::string& text, const WorkspaceId& expectedWorkspa
         entry.digest = stringMember(item, "digest");
         entry.type = parseType(item);
         entry.selected = boolMember(item, "selected");
-        if (!validId(entry.entryId) || !validId(entry.uuid) || !safeRelativePath(path(entry.relativePath)))
+        if (!validId(entry.entryId) || !validId(entry.uuid)
+            || !safeRelativePath(pathFromUtf8(entry.relativePath)))
             throw std::invalid_argument("A preset entry is invalid.");
         draft.presets.push_back(std::move(entry));
     }
@@ -488,7 +494,7 @@ PackDraft parseDraft(const std::string& text, const WorkspaceId& expectedWorkspa
         asset.displayName = stringMember(cover, "displayName");
         asset.relativePath = stringMember(cover, "relativePath");
         asset.digest = stringMember(cover, "digest");
-        if (!safeRelativePath(path(asset.relativePath)))
+        if (!safeRelativePath(pathFromUtf8(asset.relativePath)))
             throw std::invalid_argument("The cover path is invalid.");
         const auto& crop = member(cover, "crop");
         if (crop.type != Json::Type::Null) {
@@ -650,7 +656,7 @@ struct DraftStore::Impl {
     {
         try {
             for (const auto& entry : draft.presets) {
-                const path relative(entry.relativePath);
+                const path relative = pathFromUtf8(entry.relativePath);
                 if (!safeRelativePath(relative))
                     return failed<PackDraft>(WorkspaceError::InvalidInput, "A preset path is invalid.");
                 const path file = packDirectory(draft.workspaceId) / relative;
@@ -666,7 +672,7 @@ struct DraftStore::Impl {
                     return failed<PackDraft>(WorkspaceError::InvalidInput, "A preset copy is invalid.");
             }
             if (draft.cover) {
-                const path relative(draft.cover->relativePath);
+                const path relative = pathFromUtf8(draft.cover->relativePath);
                 if (!safeRelativePath(relative))
                     return failed<PackDraft>(WorkspaceError::InvalidInput, "The cover path is invalid.");
                 const auto hash = win::sha256File(packDirectory(draft.workspaceId) / relative);
@@ -884,7 +890,7 @@ WorkspaceResult<PackDraft> DraftStore::update(PackDraft draft)
         const auto verified = impl_->verifyAssets(draft);
         if (!verified.ok())
             return verified;
-        if (draft.cover && !safeRelativePath(path(draft.cover->relativePath)))
+        if (draft.cover && !safeRelativePath(pathFromUtf8(draft.cover->relativePath)))
             return failed<PackDraft>(WorkspaceError::InvalidInput, "The cover path is invalid.");
         ++draft.draftRevision;
         return impl_->publish(draft);
@@ -929,7 +935,8 @@ WorkspaceResult<PackDraft> DraftStore::duplicate(const WorkspaceId& source)
         copy.savedRevision = 0;
         copy.lastInstallResult.reset();
         for (auto& entry : copy.presets) {
-            const auto bytes = readBytes(impl_->packDirectory(source) / path(entry.relativePath), 256 * 1024 * 1024);
+            const auto bytes = readBytes(impl_->packDirectory(source)
+                / pathFromUtf8(entry.relativePath), 256 * 1024 * 1024);
             const std::string original(reinterpret_cast<const char*>(bytes.data()), bytes.size());
             const auto parsed = preset::parse(original);
             if (!parsed.valid())
@@ -944,7 +951,7 @@ WorkspaceResult<PackDraft> DraftStore::duplicate(const WorkspaceId& source)
             const auto& text = *applied.document->bytes();
             entry.relativePath = pathText(path("presets") / (newId() + ".equatorpreset"));
             entry.entryId = newId();
-            const path asset = directory / path(entry.relativePath);
+            const path asset = directory / pathFromUtf8(entry.relativePath);
             const auto temp = win::writeTempFile(asset, textBytes(text));
             if (!temp.status.ok)
                 return failed<PackDraft>(WorkspaceError::Io, temp.status.message);
@@ -961,8 +968,11 @@ WorkspaceResult<PackDraft> DraftStore::duplicate(const WorkspaceId& source)
             entry.digest = hash.sha256;
         }
         if (copy.cover) {
-            const auto bytes = readBytes(impl_->packDirectory(source) / path(copy.cover->relativePath), 64 * 1024 * 1024);
-            const auto relative = path("cover") / (newId() + path(copy.cover->relativePath).extension().generic_u8string());
+            const auto sourceRelativePath = pathFromUtf8(copy.cover->relativePath);
+            const auto bytes = readBytes(impl_->packDirectory(source) / sourceRelativePath,
+                                         64 * 1024 * 1024);
+            const auto relative = path("cover")
+                / (newId() + sourceRelativePath.extension().generic_u8string());
             const path asset = directory / relative;
             const auto temp = win::writeTempFile(asset, bytes);
             if (!temp.status.ok)
@@ -1032,9 +1042,11 @@ WorkspaceResult<PinnedDraft> DraftStore::pin(const WorkspaceId& workspaceId,
     PinnedDraft result;
     result.draft = std::move(loaded.value);
     for (const auto& entry : result.draft.presets)
-        result.pins.push_back(detail::pinAsset(lifetime->packDirectory / path(entry.relativePath), lifetime));
+        result.pins.push_back(detail::pinAsset(
+            lifetime->packDirectory / pathFromUtf8(entry.relativePath), lifetime));
     if (result.draft.cover)
-        result.pins.push_back(detail::pinAsset(lifetime->packDirectory / path(result.draft.cover->relativePath), lifetime));
+        result.pins.push_back(detail::pinAsset(
+            lifetime->packDirectory / pathFromUtf8(result.draft.cover->relativePath), lifetime));
     return { WorkspaceError::None, {}, std::move(result) };
 }
 

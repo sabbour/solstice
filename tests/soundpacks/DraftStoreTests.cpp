@@ -164,8 +164,43 @@ TEST_CASE("duplicate changes only each root UUID span")
     REQUIRE(parsed.valid());
     const auto span = parsed.document->uuid().valueSpan;
     CHECK(duplicated.substr(0, span.start) == original.substr(0, span.start));
+    CHECK(duplicated.substr(span.start, span.end - span.start)
+        == duplicate.value.presets[0].uuid);
     CHECK(duplicated.substr(span.end) == original.substr(span.end));
     CHECK(duplicated.size() == original.size());
+    const auto duplicatedDocument = solstice::preset::parse(duplicated);
+    REQUIRE(duplicatedDocument.valid());
+    CHECK(duplicatedDocument.document->uuid().value
+        == duplicate.value.presets[0].uuid);
+}
+
+TEST_CASE("install detail paths keep UTF-8 across restart")
+{
+    TestDirectory test;
+    {
+        auto opened = open(test.path / "workspace");
+        auto created = opened.store->create("Unicode path");
+        REQUIRE(created.ok());
+        auto edited = created.value;
+        const auto expectedPath = std::filesystem::u8path(
+            "C:/Users/M\xc3\xbcller/\xe6\x97\xa5\xe6\x9c\xac/backup");
+        edited.lastInstallResult = solstice::soundpacks::PackResult {
+            edited.workspaceId,
+            edited.draftRevision,
+            solstice::soundpacks::PackStatus::RolledBack,
+            {{ "rollback", "The old pack was restored.", expectedPath, "backup" }}
+        };
+        const auto updated = opened.store->update(edited);
+        REQUIRE(updated.ok());
+    }
+
+    auto reopened = open(test.path / "workspace");
+    const auto restored = onlyDraft(reopened.store->list());
+    REQUIRE(restored.lastInstallResult.has_value());
+    REQUIRE(restored.lastInstallResult->details.size() == 1);
+    CHECK(restored.lastInstallResult->details[0].path
+        == std::filesystem::u8path(
+            "C:/Users/M\xc3\xbcller/\xe6\x97\xa5\xe6\x9c\xac/backup"));
 }
 
 TEST_CASE("failed asset publication preserves the prior complete revision")
