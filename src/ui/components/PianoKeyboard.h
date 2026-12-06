@@ -115,6 +115,20 @@ struct PianoNoteFeedback
     int releaseAgeMs { 0 }; // time since release. The piano hides the note at pianoLiftDisplayMs.
 };
 
+/** Returns true when all fields are equal. It cannot fail. */
+inline bool operator==(const PianoNoteFeedback& a, const PianoNoteFeedback& b) noexcept
+{
+    return a.note == b.note && a.input == b.input && a.voice == b.voice && a.strike == b.strike
+        && a.press == b.press && a.glide == b.glide && a.slide == b.slide && a.released == b.released
+        && a.lift == b.lift && a.releaseAgeMs == b.releaseAgeMs;
+}
+
+/** Returns true when a field is different. It cannot fail. */
+inline bool operator!=(const PianoNoteFeedback& a, const PianoNoteFeedback& b) noexcept
+{
+    return !(a == b);
+}
+
 /**
  * Piano keyboard from C-2 to C8 with 71 white keys. The keys fill the
  * component width. A bar above the keys shows the keytracking range. White
@@ -189,7 +203,10 @@ public:
      */
     void advancePressRamp();
 
-    /** Shows the feedback notes. The list replaces the last list. A model update keeps it. */
+    /**
+     * Shows the feedback notes. The list replaces the last list. A model
+     * update keeps it. A list equal to the last list requests no repaint.
+     */
     void setFeedback(std::vector<PianoNoteFeedback> feedback);
     /** Returns the last feedback list. The reference is valid until the next setFeedback. */
     const std::vector<PianoNoteFeedback>& feedback() const noexcept { return feedback_; }

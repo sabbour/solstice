@@ -112,6 +112,13 @@ public:
     void setMacroCallback(MacroActionCallback callback);
     /** Shows the feedback notes on the keytracking piano. A model update keeps them. */
     void setPianoFeedback(std::vector<PianoNoteFeedback> feedback);
+    /**
+     * Shows new live macro values in the macro pad. It does not rebuild the
+     * other composites or the layout, so the app can call it on each feedback
+     * tick. Equal values do nothing and request no repaint. The next setModel
+     * replaces the values.
+     */
+    void setLiveMacros(const LiveMacros& live);
 
     /** Returns the index of the selected source: 0 is Source 1. */
     int selectedSource() const noexcept { return selectedSource_; }
@@ -119,6 +126,8 @@ public:
     SourceCard& source(int index) noexcept { return *sources_[static_cast<std::size_t>(index)]; }
     /** Returns the wavetable slot list. The page owns it. */
     WavetableSlots& wavetableSlots() noexcept { return slots_; }
+    /** Returns the macro pad. The page owns it. */
+    MacroPad& macros() noexcept { return macros_; }
     /** Returns the modulation editor. The page owns it. */
     ModulationEditor& modulation() noexcept { return modulation_; }
     /** Returns the keytracking strip. The page owns it. */

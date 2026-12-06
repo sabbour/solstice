@@ -235,6 +235,12 @@ void SynthPage::setPianoFeedback(std::vector<PianoNoteFeedback> feedback)
     keytracking_.setFeedback(std::move(feedback));
 }
 
+void SynthPage::setLiveMacros(const LiveMacros& live)
+{
+    model_.liveMacros = live;
+    macros_.setLive(live);
+}
+
 void SynthPage::parentHierarchyChanged()
 {
     EditorPage::parentHierarchyChanged();

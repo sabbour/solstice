@@ -133,6 +133,7 @@ The non-production `solstice-component-gallery` target renders normal, hover, fo
 
 - Main/message thread: UI, host state, plugin scan and load, file-dialog results, current preset reads, parsing, edits, writes, and the preset reload timer. JUCE creates VST3 instances on this thread.
 - `HostService` checks each reload revision on the message thread.
+- A 30 Hz feedback timer runs on the message thread only while SYNTH shows. Each tick sends the piano notes and the live macros to `SynthPage`. A tick with no change does no UI work: it rebuilds no model, does no layout, and requests no repaint. A full page model update takes about 200 milliseconds in a Release build under x64 emulation, so a timer must never send one.
 - Background jobs: hashing, the preset library folder scan, and Soundpack workspace I/O, validation, staging, install, and recovery. `HostService` hashes the VST3 binary in its one-job pool. `SoundpackController` uses one workspace worker and one install worker.
 - Audio thread: the JUCE player calls plugin processing and MIDI only. Solstice does not allocate, parse, hash, or touch UI from this callback.
 - Use revision-tagged asynchronous results. Ignore stale results after navigation or document replacement.
