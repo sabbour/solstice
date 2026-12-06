@@ -2,6 +2,10 @@
 
 Issue: [#66](https://github.com/sabbour/solstice/issues/66). Spec: [Editor interface](../specs/EDITOR_UI.md). Architecture: [Reusable UI component structure](../ARCHITECTURE.md#reusable-ui-component-structure). Visual contract: [Solstice design system](../../DESIGN.md) and [mock gallery](../../.impeccable/mocks/README.md#synth).
 
+## Decision needed
+
+Which preset navigation does Solstice use? Option A follows the editor spec: one click selects, and a double-click loads. If the preset has edits, the warning offers Discard or Cancel. Option B follows the library spec: one click loads. If the preset has edits, the warning offers Save, Discard, or Cancel.
+
 ## What this phase delivers
 
 You can find each sound control in the same place and operate it the same way as in Equator2 2.0.11. On `SYNTH`, you see six compact source rows and the controls for one source in the center. When you turn on the analyzer, it takes that same space. The lower workspace keeps your selected modulator and its controls in view as you move between `SYNTH`, `ROUTING`, and `EFFECTS`.
@@ -28,7 +32,7 @@ The main references are [SYNTH](../../.impeccable/mocks/01-synth.png), [ROUTING]
 | `GLOBAL PRESET SETTINGS` | 6 | `AppShell` already confines and restores focus for `GlobalPanel`. `GlobalSettings` groups fields by words in their names. The replica places the clock, tempo and tap, octave, preset adjustments, mode selectors and voice count, and portamento on the four reference rows. `Poly` and mono have different voice count and portamento states. |
 | Preset browser | 9 | `AppShell` has no browser action on the preset name. `Main.cpp` offers a file chooser, and `PresetList` serves `INSTALL`. The browser needs a separate page with pack tiles and search, filters, preset and playlist views, list actions, details, macros, and a piano. It distinguishes editable, factory read-only, play-only, and unreadable presets. |
 | `SAVE AS` | 5 | `Main.cpp` opens a path chooser. A shell panel replaces it with type and tags, name and description, a My presets target, and `Save As` or `Update`. The app keeps the draft on cancel or a write error and asks before it replaces a file. |
-| Unsaved dialog | 4 | `Main.cpp` uses an `AlertWindow` with Save, Discard, and Cancel. Browser and arrow navigation use `CHANGES WILL BE UNSAVED`, `X`, `CANCEL`, `OK`, and `IGNORE WARNINGS`. The dialog keeps a pending navigation action until the user chooses what to do. |
+| Unsaved dialog | 4 | `Main.cpp` uses an `AlertWindow` with Save, Discard, and Cancel. The reference mock shows `CHANGES WILL BE UNSAVED`, `X`, `CANCEL`, `OK`, and `IGNORE WARNINGS`. The dialog keeps a pending navigation action until the user chooses what to do. The decision at the top of this design determines the warning actions. |
 | Modulation pop-up | 4 | `ModulationEditor` shows connections in the lower workspace. It has no destination pop-up. The new modal lists the source, destination, amount, and `DELETE`. Its empty row adds a connection. It returns focus to the target knob and shares the connections with the matrix and rings. |
 | Shared gestures | 4 | `ControlFactory` sends catalog choices to `Stepper`, and `Knob` uses the shared `ValueControl` path. The replica uses selectors in reference order, points the filter and wave menus at their own native views, and shows the knob value during hover or drag. It adds destination context actions and preserves the preview, commit, cancel, and reset rules. |
 
@@ -38,13 +42,28 @@ The editor uses the full width below `AppShell`, not the 832 px form limit. The 
 
 At 1024 logical px, `SYNTH` and `ROUTING` share a `32:34:32` grid for their top band. With two outer gutters and two column gaps, 976 px remain before the scrollbar. The columns get about 319, 338, and 319 px. The last column takes the rounding remainder. Each stack places its three compact rows at their measured height. The top band uses the larger of the stack height and the center minimum. A tall center panel does not stretch individual source rows. Graph wells and content names take spare width after the controls take their minimums.
 
-`SYNTH` uses equal halves for the two filters. `ROUTING` uses the three top columns again for its send and output row. On `EFFECTS`, the chain header spans the top. The input rail, slot grid, and inspector use `1:5:2.5` weights. Below all three pages, Macros, modulation, and Math or Random use `32:36:30` weights. Envelopes and LFOs use equal halves, and the footer uses `22:78` for the readout and Keytracking. The curve and the piano share one note axis, including during horizontal scroll of that pair.
+`SYNTH` uses equal halves for the two filters. `ROUTING` uses the three top columns again for its send and output row. Below all three pages, Macros, modulation, and Math or Random use `32:36:30` weights. Envelopes and LFOs use equal halves, and the footer uses `22:78` for the readout and Keytracking. The curve and the piano share one note axis, including during horizontal scroll of that pair.
 
-Dense replica panels use the 24 px compact control, the 32 px compact knob, and token padding. A source row measures its header and sound strip separately. If the name does not fit, the selector shortens the visible name and keeps its full accessible name and help text. The normal graph well is 112 px, but a source preview, filter strip, or curve thumbnail uses a smaller named token. The analyzer uses `analyzerHeight` (224 px) as its center minimum, not as a page-wide row. The effect rail, slot cards, and inspector measure separately. The existing 96 px generic effect control column and 640 px generic graph split do not set the minimums for replica tiles. The grid slice gives replica-only minimums and ratios names in `Tokens.h` and records them in `DESIGN.md`. The existing tokens stay in use on other surfaces.
+On `EFFECTS`, the chain header spans the top. At 1024 px, the input rail takes 88 px (`2 × controlHeight + 2 × space::md`). The slot grid takes 636 px (`6 × controlColumn + 5 × gutter`) with no extra horizontal inset. The inspector takes the remainder, 252 px before the scrollbar. If the scrollbar reduces the width, the inspector takes the smaller width and wraps its controls. This preserves six 96 px cards per lane and the position of the inspector, as in mock 14.
+
+Dense replica panels use the 24 px compact control, the 32 px compact knob, and token padding. A source row measures its header and sound strip separately. If the name does not fit, the selector shortens the visible name and keeps its full accessible name and help text. The normal graph well is 112 px, but a source preview, filter strip, or curve thumbnail uses a smaller named token. The analyzer uses `analyzerHeight` (224 px) as its center minimum, not as a page-wide row. The 640 px generic graph split does not set the minimum for replica tiles. The grid slice gives replica-only minimums and ratios names in `Tokens.h` and records them in `DESIGN.md`.
 
 The editor uses the window width for the `editorNarrowWidth` breakpoint (960 px). Below the breakpoint, the editor stacks the bands in their reading order. At 600 px, `SYNTH` and `ROUTING` put the left source stack first, the center next, and the right source stack last. Their bottom strips and workspace groups stack row by row. `EFFECTS` puts the inputs, the two slot lanes, and the inspector in order. If the last slot does not fit, that lane wraps its slots in numeric order. A control row that does not fit wraps at a group boundary. It keeps its controls and keyboard order.
 
-`AppShell` stays fixed above the scroll area. It uses compact buttons and two rows at 600 px. The preset navigation, name, and file actions move together into the second row. The width of `SAVE` stays reserved so that the first edit does not move the page. A vertical scrollbar gets its width before band layout. The page fits the available width at 600 px and has no whole-page horizontal scroll at that width. Below 600 px, the editor uses the 600 px layout and exposes horizontal scroll. One vertical viewport per editor page owns the page scroll. Lists with their own scroll, such as `MOD MATRIX`, retain a bounded list viewport. Tab and Shift+Tab bring the focused control into view.
+`AppShell` stays fixed above the scroll area. At 600 px, it uses two 40 px rows (`topBarHeight`). Each row has two 16 px margins (`space::lg`), so 568 px remain. Controls read left to right within each row:
+
+| Row | Groups in order | Width in logical px |
+| --- | --- | --- |
+| 1 | `SOLSTICE`, `SYNTH` / `ROUTING` / `EFFECTS`, `GLOBAL`, menu icon, `INSTALL` over the VST3 status | 176 + 192 + 64 + 24 + 96 + 16 in gaps = 568 |
+| 2 | `<`, `>`, preset type icon and name, `SAVE`, `SAVE AS`, `NEW`, undo, redo, waveform toggle, `MASTER`, MIDI reset, `Select VST3` in the error state | 144 for six icon slots + 96 for the preset field + 144 for three file buttons + 80 for `MASTER` + 76 for recovery + 28 in gaps = 568 |
+
+Row 1 uses four 4 px gaps (`space::xs`). The wordmark uses five `space::xxl` units plus `space::lg`. Each tab and `GLOBAL` use two `space::xxl` units. The tabs stack their 12 px `compactIcon` above the 16 px text line. The `INSTALL` status group stacks a 24 px control over a 16 px badge line in a 96 px slot. The status dot or spinner stays inside that slot.
+
+Row 2 has seven 4 px gaps (`space::xs`) in the error state. The two arrow buttons, three file buttons, and two history buttons each form a group with no internal gaps. Icon slots use `compactControlHeight` (24 px). The file slots are 44, 60, and 40 px (`compactControlHeight` plus 20, 36, and 16 px from `space::sm` and `space::xs`). The 76 px recovery slot uses three `compactControlHeight` units plus `space::xs`. These slots include 8 px of padding on each side of the button text.
+
+The `MASTER` slot fits a 32 px compact knob and 44 px of text on two lines, with a 4 px gap. The preset field uses `controlColumn` (96 px) for its minimum and takes the spare width. Long names shorten in the field and keep their full accessible name. When `SAVE` is hidden, its slot stays reserved so that the other file buttons stay in place.
+
+A vertical scrollbar gets its width before page band layout. At 600 px, the page fits the available width without whole-page horizontal scroll. Below 600 px, the editor uses the 600 px layout and exposes horizontal scroll. One vertical viewport per editor page owns the page scroll. Lists with their own scroll, such as `MOD MATRIX`, retain a bounded list viewport. Tab and Shift+Tab bring the focused control into view.
 
 Overlays use the 720 px modal maximum and the available width inside two side margins. At 600 px that gives a card up to 552 px wide. `GLOBAL` opens under the top bar. The modulation pop-up centers in the available window. If the controls exceed the card height, the card scrolls. The shell confines focus to the open overlay and restores it to the opener on close.
 
@@ -68,13 +87,15 @@ If the preset has a known choice but the field is read-only or its dependency is
 
 ## Compare the actual component tree with the spec
 
-The control tables in [EDITOR_UI.md](../specs/EDITOR_UI.md) define the expected result. The first slice splits prose cells that combine labels, control types, and actions into explicit ordered entries. The rows identify the page, state, region, label or icon name, and type. Repeated rows expand from the documented slot range and side. The reader sees the contract in the same tables as the build. There is no second expected order in C++.
+The [control contract tables](../specs/EDITOR_UI.md#layout-contract) define the expected result. Slice A generates the fixture from these ordered rows. Each row names one control, its page, state, region, side, occurrence, exact label or icon name, and type. The generator expands the documented repetitions and state variants. There is no second expected order in C++.
 
 A small generator reads those tables into a build fixture. It rejects missing columns, duplicate entries within a region and occurrence, unknown types, and empty contracts. It treats case and punctuation as data. The first slice also supports the Help and PRISM panel tables required by [Mock fidelity](../../CONTRIBUTING.md#mock-fidelity). [HELP.md](../specs/HELP.md) and [PRISM.md](../specs/PRISM.md) describe these panel controls in prose today. Their owning slices add explicit control tables and the live test fixtures for those panels.
 
 The test creates the production pages and overlays in an `AppShell` with deterministic models. It lays them out at 1024 and 600 px. The test reads visible labels from the components, checks their actual primitive or structural role, and walks the live regions in their layout order. It checks Tab order separately. Labels drawn by JUCE or by a custom component come from the same model field that paints them. Icon-only controls give a stable accessible name. A wrapper or internal child of a primitive does not count as another control. A disabled or read-only control still counts. Icons or displays named as controls in the table also count.
 
-The test compares each region as an ordered sequence, not a set. A missing, extra, misordered, or wrong-type control fails the build. A change in case fails the same way. An error gives the page, state, width, region, position, expected control, and actual control. A conditional entry belongs to named fixtures such as Noise, analyzer, populated effects, Poly, mono, or an open menu. A list with repeated rows gets a fixture with a known count. The test does not treat absence in one fixture as proof that the control works in another.
+The test compares the regions and their ordered controls. It reads each region and side from its production container, not from a control ID. A control in the wrong panel reports a missing control in the expected panel and an extra control in the actual panel. A missing, extra, misordered, or wrong-type control fails the build. A change in case fails the same way.
+
+An error gives the page, state, width, panel, side, occurrence, position, expected control, and actual control. A conditional entry belongs to a named fixture such as Noise, analyzer, loaded effects, Poly, mono, or an open menu. A list with repeated rows gets a fixture with a known count. The test checks both sides of the condition with distinct fixtures.
 
 The project build runs the focused contract test after it builds the test binary. CTest also registers it. The first slice uses a real region to prove that the test rejects removal, addition, swaps, case changes, and a wrong control type.
 
@@ -88,7 +109,11 @@ Each UI pull request shows both gallery snapshots beside the named mocks with fu
 
 ## Build order
 
-Each slice has one pull request and a fresh worktree. A builds the contract. B adds the shared layout and composition seams. Then C through K start on separate files. B defines the app and gallery registration points. Each page owns its fixture and app hookup. Pull requests rebase the shared registration entries before merge.
+Each slice has one pull request and a fresh worktree. A builds the contract. B adds the shared layout and composition seams. Then C through K start on separate files.
+
+B changes `Main.cpp` and `GallerySections.cpp` once. It creates one app registration file under `src/app/editor/` and one fixture registration file under `tools/component-gallery/editor/` for each UI slice (C through M). B declares and calls the named registration functions in a fixed order. It also adds every registration file to its target. An empty registration has no effect until its slice fills it.
+
+The app registration supplies page objects, typed callbacks, and model updates to the existing app owner. The gallery registration supplies section and fixture factories to both the gallery and the contract test. Each slice edits its own registration pair. For example, D owns `SynthRegistration.cpp` in each directory. Page slices do not edit `Main.cpp`, `GallerySections.cpp`, or the central source lists.
 
 The arrows show build and hookup dependencies. Page work and fixture tests can start before a cross-slice hookup. The shared gesture slice supplies the choice and context behavior. The modulation pop-up supplies the structural connection edits. The `SYNTH` analyzer and the top bar meet on the toggle state supplied by B.
 
@@ -110,13 +135,13 @@ The contract owner uses the existing build and test path. A Claude Opus 5.5 agen
 
 ### Slice A: Layout contract
 
-Branch `test/eq2-layout-contract`. Owner: UI test and build agent. This slice adds the table generator, the tree comparison, and the build and CTest target. It owns the initial fixture registration and pending-region list.
+Branch `test/eq2-layout-contract`. Owner: UI test and build agent. This slice generates the expected controls from the spec tables. It adds the tree comparison, the build and CTest target, and the pending-region list.
 
-Tests: Generator and fixture error cases, plus the real-region mutations described in the contract section. The first live region is the `SAVE`, `SAVE AS`, and `NEW` group with an edited preset. View it in `page-synth` beside 01 and 15. This slice keeps the existing screenshots.
+Tests: Include a control with the correct label and type in the wrong panel. Cover the other real-region mutations in the contract section. The first live region is the `SAVE`, `SAVE AS`, and `NEW` group with an edited preset. View it in `page-synth` beside 01 and 15. This slice keeps the existing screenshots.
 
 ### Slice B: Shared editor grid
 
-Branch `ui/eq2-layout-grid`. Owner: Claude Opus 5.5. This slice owns `EditorPage`, the replica tokens, the shared source header, and the composition points for one lower workspace and for shell overlays. It extracts the existing workspace before its layout changes. It keeps the app's preset and host callbacks as typed seams.
+Branch `ui/eq2-layout-grid`. Owner: Claude Opus 5.5. This slice owns `EditorPage`, the replica tokens, and the shared source header. It extracts the lower workspace and creates the app and gallery registration files. It keeps the app's preset and host callbacks as typed seams.
 
 Tests: At 1024 and 600 px, check band sizes, mirrored stack alignment, no overlap, and focus scroll. Include the breakpoint and a width below 600 px. View `page-synth`, `page-routing`, and `page-effects` beside 01/15, 02/16, and 14/17. These comparisons show the grid and reflow before the page slices finish.
 
@@ -124,7 +149,7 @@ Tests: At 1024 and 600 px, check band sizes, mirrored stack alignment, no overla
 
 Branch `ui/eq2-top-bar`. Owner: Claude Opus 5.5. This slice owns chrome layout, command models, About, app menu, Audio and MIDI Settings, and the `NEW` chooser. The app owns reversible preset history and the existing host actions. Undo and redo reuse session revisions and do not record live macros.
 
-Tests: Check action order, the two-row layout, focus return, dirty marker, Save visibility, and host error recovery. Prove that undo and redo change the correct document revision and that `MASTER` and reset do not edit the preset. View `shell-editor` beside 01/15, `dialog-about` beside 20, `menu-app` beside 21, `dialog-audio-midi` beside 22, `dialog-new-preset` beside 23, and `shell` beside 24.
+Tests: Check both row budgets at 600 px with edits, a long preset name, and `Select VST3` visible. Check focus return and the `SAVE` slot in a clean preset. Prove that undo and redo change the correct document revision and that `MASTER` and reset leave preset bytes intact. View `shell-editor` beside 01/15, `dialog-about` beside 20, `menu-app` beside 21, `dialog-audio-midi` beside 22, `dialog-new-preset` beside 23, and `shell` beside 24.
 
 ### Slice D: SYNTH
 
@@ -142,7 +167,7 @@ Tests: Check the send order, a configuration choice, gain text, and the off and 
 
 Branch `ui/eq2-effects`. Owner: Claude Opus 5.5. This slice owns the chain header, input rail, slot lanes, and selected-slot inspector. It keeps one effect model for a slot toggle and the inspector power control.
 
-Tests: Check that selecting a slot leaves its preset values unchanged. Check that both power controls stay in step. Check the Bitcrusher control order. View `page-effects` and `page-effects-loaded` beside 14/17. Use the exposed effects regions in 03 for the modal background.
+Tests: Check that all six 96 px cards fit each lane at 1024 px with a vertical scrollbar. At 600 px, check the wrap order. Check that slot selection leaves preset values unchanged and that both power controls stay in step. Check the Bitcrusher control order. View `page-effects` and `page-effects-loaded` beside 14/17. Use the exposed effects regions in 03 for the modal background.
 
 ### Slice G: Lower workspace
 
@@ -170,15 +195,15 @@ Tests: Check known and unknown choice text, option order, and arrow steps at the
 
 ### Slice K: Unsaved navigation
 
-Branch `ui/eq2-unsaved-dialog`. Owner: Claude Opus 5.5. This slice owns the reference prompt and a typed result that the app uses for guarded navigation. It keeps the existing `NEW` and `Open` protection until their flows adopt that result. File replacement keeps its separate confirmation.
+Branch `ui/eq2-unsaved-dialog`. Owner: Claude Opus 5.5. This slice owns the prompt and a typed result for guarded navigation. It takes the warning actions from the decision at the top of this design. It keeps the existing `NEW` and `Open` protection until their flows adopt that result. File replacement keeps its separate confirmation.
 
-Tests: Close or cancel without changing the preset or warning preference. Accept once and run the pending action once. Test that a failed save leaves the edits in place. View `preset-unsaved` beside `08-preset-library-unsaved.png`.
+Tests: Close or cancel and check that the preset stays open. Check that an accepted action runs once. If the chosen warning offers Save, force a save error and check that the edits stay. View `preset-unsaved` beside `08-preset-library-unsaved.png`.
 
 ### Slice L: Preset browser
 
 Branch `ui/eq2-preset-browser`. Owner: Claude Opus 5.5. This slice owns the page layout and interaction with filter chips, list rows, playlists, details, and the audition piano. It uses C to open the page and K to guard a load. #57 owns the scan, folder groups, version and edit policy, audition, and load or restore actions. The layout uses fixtures while #57 supplies the live model. The browser shows unavailable sources and engines without offering to load their files.
 
-Tests: Check click to select, double-click to load, keyboard audition and restore, dirty cancellation, and unreadable or play-only states. View `page-preset-browser` beside 08, `page-preset-browser-read-error` beside 43, `page-preset-playlists` beside 44, and `page-preset-edit-playlist` beside 45. View `page-preset-read-only` beside `08-preset-library-read-only.png` and `page-preset-factory` beside 46 with #57.
+Tests: Check the chosen pointer action, keyboard audition and restore, dirty cancellation, and unreadable or play-only states. View `page-preset-browser` beside 08, `page-preset-browser-read-error` beside 43, `page-preset-playlists` beside 44, and `page-preset-edit-playlist` beside 45. View `page-preset-read-only` beside `08-preset-library-read-only.png` and `page-preset-factory` beside 46 with #57.
 
 ### Slice M: SAVE AS
 
@@ -191,7 +216,5 @@ Tests: Check the tags and target from the view model. Cancel a replacement and c
 The file format and V1 source editing limits stay with [Preset format](../specs/PRESET_FORMAT.md) and [Product](../../PRODUCT.md#capabilities-and-constraints). Soundpack installation stays with #7. #57 owns library file policy and I/O. #63 owns the Help strip and tooltips. #68 owns PRISM. The replica supplies the control labels and layout seams that these surfaces use.
 
 ## Open questions
-
-The reference browser selects on one click and loads on two. The #57 spec also describes audition on selection and a Save choice before leaving edits. Which guarded entry points keep the Save choice, and does pointer selection audition before a double-click? The #57 integration uses one decision for the browser, arrow navigation, and keyboard audition.
 
 The mock shows the effect preset load and save actions, and the global clock includes external input and tap tempo. Which effect preset files and external clock source must Solstice support in this issue? The UI shows unavailable actions in their disabled state until the app has a supported path.

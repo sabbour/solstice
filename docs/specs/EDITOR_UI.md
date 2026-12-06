@@ -235,17 +235,7 @@ Click the preset name to replace the top panel and lower workspace with the brow
 | Preset list | `PRESETS`, `PLAYLISTS`, `EDIT PLAYLIST`, search field, clear `X`, sort icon, heart icon, dice icon, preset rows | Switch tabs, search, sort by date modified or name, show favorites, or select a random result. Drag a preset into the playlist editor to add it. |
 | `PRESET INFO` | `LAST MODIFIED`, preset name, folder icon and path, `TAGS`, `MACROS`, `VOICE MODE`, `PRESET SLIDE MODE` | Read the date, name, tags, and modes. Click the folder icon to reveal the file. Play `Macro 1`, `Macro 2`, `Macro 3`, `Macro X`, and `Macro Y`. |
 
-`SAVE AS` uses the same type and tag labels. The browser chips read in this order:
-
-| Group | Choices in order |
-| --- | --- |
-| `TYPE` | `MPE`, `Standard`, `AUTO DETECT` toggle |
-| `ENGINE` | `Equator`, `Equator2` |
-| `LOCATION` | `Soundpacks`, `Factory`, `User` |
-| `SOURCE` | `Acoustic`, `Analog`, `Digital`, `Electric`, `Granular`, `Hybrid`, `Wavetable` |
-| `INSTRUMENT` | `Bass`, `Bells`, `Brass`, `Combination`, `Drums`, `Effect`, `Guitar`, `Keys`, `Lead`, `Mallet`, `Orchestral`, `Organ`, `Pad`, `Percussion`, `Piano`, `Pluck`, `Split`, `Strings`, `Synth`, `Texture`, `Vocal`, `Woodwind`, `Uncategorized` |
-| `ARTICULATION` | `Absolute Slide`, `Attack`, `Bow`, `Breath`, `Chord`, `Complex`, `Glitch`, `Layered`, `Motion`, `Percussive`, `Plucked`, `Sharp`, `Soft Attack`, `Struck`, `Sustained`, `Tempo-Sync`, `Unison` |
-| `TIMBRE` | `Aggressive`, `Airy`, `Ambient`, `Atmospheric`, `Bright`, `Buzzy`, `Cold`, `Complex`, `Dark`, `Detuned`, `Dissonant`, `Distorted`, `Ethnic`, `Fat`, `Formant`, `Glassy`, `Membrane`, `Metallic`, `Noisy`, `Resonant`, `Rich`, `Sharp`, `Soft`, `Vintage`, `Warm`, `Wood` |
+`SAVE AS` uses the same type and tag labels. The [filter and tag contract](#filter-and-tag-chips) gives the order of the chips.
 
 If `AUTO DETECT` is on, the notes you play select the `MPE` or `Standard` filter. Selected chips have a selected state. The preset row shows the type icon, the user icon for a user preset, the name, and the favorite heart in that order. Click the row to select it. Double-click to load it. Click the heart to add or remove a favorite.
 
@@ -325,6 +315,638 @@ The page shows a package preview for the active pack and validation across the c
 | `Close` | Icon button | Closes the modal and keeps the draft crop. |
 
 The square always stays inside the source image. Escape closes the modal and keeps the draft crop. When the modal closes, `Crop` gets the focus again.
+
+## Layout contract
+
+The tables specify the controls that the layout test compares. Each row gives one control in its panel. The order of rows within a panel is the order of its controls. A slash in a region name separates a panel from a group inside that panel.
+
+`All` applies to every state of the named surface. Each fixture names the applicable states, such as `Normal`, `Dials`, `Expression`, and `MPE` for a normal MPE view with macro dials. The test keeps the rows for those states in table order. A `+` in the page or state column supplies the row to each named page or state.
+
+A numbered occurrence identifies a repeated panel. A range includes both endpoints. For example, `1–3` gives three panels, each with the listed controls. `Each` repeats a panel for the ordered items in the fixture. `—` means the panel occurs once. The test reads all controls in one occurrence before it moves to the next occurrence.
+
+Text in backticks gives the visible label with exact case. For a control without a fixed visible label, the row gives the accessible name. Values that come from a preset or a fixture stay separate from the fixed label. A fixture supplies its actual names and values in its typed model. A disabled or read-only control keeps its type in the contract.
+
+### Shell and shell overlays
+
+At normal width the shell reads in table order. At 600 px, row 1 contains the wordmark, editor tabs, `GLOBAL`, menu, `INSTALL`, and VST3 status. Row 2 contains the remaining controls in the order in the table. `Dirty` shows `SAVE` for a preset that supports Save. `Host error` shows `Select VST3`.
+
+| Page | State | Region | Side | Occurrence | Label | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| Shell | All | Wordmark | Left | — | `SOLSTICE` | Button |
+| Shell | All | Editor tabs | Left | — | `SYNTH` | Icon tab |
+| Shell | All | Editor tabs | Left | — | `ROUTING` | Icon tab |
+| Shell | All | Editor tabs | Left | — | `EFFECTS` | Icon tab |
+| Shell | All | Global | Left | — | `GLOBAL` | Button |
+| Shell | All | Preset navigation | Center | — | Previous preset | Icon button |
+| Shell | All | Preset navigation | Center | — | Next preset | Icon button |
+| Shell | All | Preset navigation | Center | — | Preset name | Button |
+| Shell | Dirty | File actions | Center | — | `SAVE` | Button |
+| Shell | All | File actions | Center | — | `SAVE AS` | Button |
+| Shell | All | File actions | Center | — | `NEW` | Button |
+| Shell | All | History | Right | — | Undo | Icon button |
+| Shell | All | History | Right | — | Redo | Icon button |
+| Shell | All | Monitor | Right | — | Waveform analyzer | Icon toggle |
+| Shell | All | Monitor | Right | — | `MASTER` | Knob |
+| Shell | All | Monitor | Right | — | MIDI reset | Icon button |
+| Shell | All | App menu | Right | — | Menu | Icon button |
+| Shell | All | Install and host | Right | — | `INSTALL` | Button |
+| Shell | Host loading | Install and host | Right | — | `VST3 Loading` | Status badge |
+| Shell | Host ready | Install and host | Right | — | `VST3 Ready` | Status badge |
+| Shell | Host error | Install and host | Right | — | `VST3 Error` | Status badge |
+| Shell | Host error | Host recovery | Right | — | `Select VST3` | Button |
+| About | All | Credits | Center | — | Version | Read-only text |
+| About | All | Credits | Center | — | `LICENSE` | Link |
+| About | All | Credits | Center | — | `CREDITS` | Read-only text |
+| About | All | Credits | Center | — | `Open Third-Party Licenses` | Link |
+| About | All | Actions | Center | — | `Manual` | Button |
+| About | All | Actions | Center | — | `Close` | Button |
+| App menu | All | Commands | Right | — | `Open…` | Menu item |
+| App menu | All | Commands | Right | — | `Audio and MIDI Settings…` | Menu item |
+| App menu | All | Commands | Right | — | `Animation` | Toggle |
+| App menu | All | Commands | Right | — | `Manual` | Menu item |
+| App menu | All | Commands | Right | — | `Support` | Menu item |
+| Audio and MIDI settings | All | Audio output | Center | — | Driver type | Selector |
+| Audio and MIDI settings | All | Audio output | Center | — | Output device | Selector |
+| Audio and MIDI settings | All | Audio output | Center | — | Sample rate | Selector |
+| Audio and MIDI settings | All | Audio output | Center | — | Buffer size | Selector |
+| Audio and MIDI settings | All | Audio output | Center | — | `Play Test Tone` | Button |
+| Audio and MIDI settings | All | Audio output | Center | — | Output level | Meter |
+| Audio and MIDI settings | All | MIDI inputs | Center | Each input | Enable MIDI input | Checkbox |
+| Audio and MIDI settings | All | MIDI inputs | Center | Each input | MIDI input type | Status badge |
+| Audio and MIDI settings | All | Actions | Center | — | `Reset to Defaults` | Button |
+| Audio and MIDI settings | All | Actions | Center | — | `Done` | Button |
+| New preset | All | Preset type | Center | — | `Blank preset` | Selectable row |
+| New preset | All | Templates | Center | Each template | Template name and type | Selectable row |
+| New preset | Dirty | Actions | Center | — | Unsaved changes note | Read-only text |
+| New preset | All | Actions | Center | — | `Cancel` | Button |
+| New preset | All | Actions | Center | — | `Create` | Button |
+
+### SYNTH and ROUTING sources
+
+The left source stack, center panel, and right source stack keep that order at both widths. `SYNTH + ROUTING` supplies the rows to both pages. `Pitched` covers Wavetable, Sampler, and Granular. `Noise` replaces the content and pitch rows for that source. The source badge selects an expanded source on `SYNTH`. On `ROUTING` it identifies the source.
+
+| Page | State | Region | Side | Occurrence | Label | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| SYNTH + ROUTING | All | Source/Header | Left | 1–3 | Power | Toggle |
+| SYNTH + ROUTING | All | Source/Header | Left | 1–3 | Source type | Selector |
+| SYNTH + ROUTING | Pitched | Source/Header | Left | 1–3 | Content name | Selector |
+| SYNTH + ROUTING | Pitched | Source/Header | Left | 1–3 | Previous content | Icon button |
+| SYNTH + ROUTING | Pitched | Source/Header | Left | 1–3 | Next content | Icon button |
+| SYNTH + ROUTING | Noise | Source/Header | Left | 1–3 | Noise type | Selector |
+| SYNTH | All | Source/Header | Left | 1–3 | Source number | Selectable badge |
+| ROUTING | All | Source/Header | Left | 1–3 | Source number | Read-only badge |
+| SYNTH + ROUTING | All | Source/Header | Left | 1–3 | `M` | Toggle |
+| SYNTH + ROUTING | All | Source/Header | Left | 1–3 | `S` | Toggle |
+| SYNTH | Pitched | Source/Sound | Left | 1–3 | `Coarse` | Knob |
+| SYNTH | Pitched | Source/Sound | Left | 1–3 | `Fine` | Knob |
+| SYNTH | Pitched | Source/Sound | Left | 1–3 | Pitch keytracking | Icon toggle |
+| SYNTH | Pitched | Source/Sound | Left | 1–3 | Pitch Bend or Glide | Icon toggle |
+| SYNTH | Noise | Source/Sound | Left | 1–3 | `Width` | Knob |
+| SYNTH | Noise | Source/Sound | Left | 1–3 | `Density` | Knob |
+| SYNTH | All | Source/Sound | Left | 1–3 | Source waveform | Read-only graph |
+| SYNTH | All | Source/Sound | Left | 1–3 | `Pan` | Knob |
+| SYNTH | All | Source/Sound | Left | 1–3 | `Level` | Knob |
+| ROUTING | All | Source/Sends | Left | 1–3 | `Filter 1` | Knob |
+| ROUTING | All | Source/Sends | Left | 1–3 | `Filter 2` | Knob |
+| ROUTING | All | Source/Sends | Left | 1–3 | `FX 1` | Knob |
+| ROUTING | All | Source/Sends | Left | 1–3 | `FX 2` | Knob |
+| ROUTING | All | Source/Sends | Left | 1–3 | `Dry` | Knob |
+| SYNTH + ROUTING | All | Source/Header | Right | 4–6 | `M` | Toggle |
+| SYNTH + ROUTING | All | Source/Header | Right | 4–6 | `S` | Toggle |
+| SYNTH | All | Source/Header | Right | 4–6 | Source number | Selectable badge |
+| ROUTING | All | Source/Header | Right | 4–6 | Source number | Read-only badge |
+| SYNTH + ROUTING | All | Source/Header | Right | 4–6 | Power | Toggle |
+| SYNTH + ROUTING | All | Source/Header | Right | 4–6 | Source type | Selector |
+| SYNTH + ROUTING | Pitched | Source/Header | Right | 4–6 | Content name | Selector |
+| SYNTH + ROUTING | Pitched | Source/Header | Right | 4–6 | Previous content | Icon button |
+| SYNTH + ROUTING | Pitched | Source/Header | Right | 4–6 | Next content | Icon button |
+| SYNTH + ROUTING | Noise | Source/Header | Right | 4–6 | Noise type | Selector |
+| SYNTH | All | Source/Sound | Right | 4–6 | `Level` | Knob |
+| SYNTH | All | Source/Sound | Right | 4–6 | `Pan` | Knob |
+| SYNTH | All | Source/Sound | Right | 4–6 | Source waveform | Read-only graph |
+| SYNTH | Pitched | Source/Sound | Right | 4–6 | Pitch keytracking | Icon toggle |
+| SYNTH | Pitched | Source/Sound | Right | 4–6 | Pitch Bend or Glide | Icon toggle |
+| SYNTH | Pitched | Source/Sound | Right | 4–6 | `Coarse` | Knob |
+| SYNTH | Pitched | Source/Sound | Right | 4–6 | `Fine` | Knob |
+| SYNTH | Noise | Source/Sound | Right | 4–6 | `Width` | Knob |
+| SYNTH | Noise | Source/Sound | Right | 4–6 | `Density` | Knob |
+| ROUTING | All | Source/Sends | Right | 4–6 | `Filter 1` | Knob |
+| ROUTING | All | Source/Sends | Right | 4–6 | `Filter 2` | Knob |
+| ROUTING | All | Source/Sends | Right | 4–6 | `FX 1` | Knob |
+| ROUTING | All | Source/Sends | Right | 4–6 | `FX 2` | Knob |
+| ROUTING | All | Source/Sends | Right | 4–6 | `Dry` | Knob |
+
+### SYNTH center and filter strips
+
+The `Analyzer` state replaces the expanded source. The source filter appears in the expanded wavetable and expanded Noise states. The two shared filter strips remain below the top panel in every state.
+
+| Page | State | Region | Side | Occurrence | Label | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| SYNTH | Expanded wavetable | Expanded source/Wavetable | Center | — | Waveform | Read-only graph |
+| SYNTH | Expanded wavetable | Expanded source/Wavetable | Center | — | `WT Pos` | Knob |
+| SYNTH | Expanded wavetable | Expanded source/Wavetable | Center | — | `MORPH` | Toggle |
+| SYNTH | Expanded wavetable | Expanded source/Wavetable | Center | — | `Detune` | Knob |
+| SYNTH | Expanded wavetable | Expanded source/Wavetable | Center | — | `Unison` | Knob |
+| SYNTH | Expanded wavetable | Expanded source/Wavetable | Center | — | `Symmetry` | Knob |
+| SYNTH | Expanded wavetable | Expanded source/Wavetable | Center | — | `Spread` | Knob |
+| SYNTH | Expanded wavetable | Expanded source/FM | Center | — | First modulator | Selector |
+| SYNTH | Expanded wavetable | Expanded source/FM | Center | — | `Amount 1` | Knob |
+| SYNTH | Expanded wavetable | Expanded source/FM | Center | — | Second modulator | Selector |
+| SYNTH | Expanded wavetable | Expanded source/FM | Center | — | `Amount 2` | Knob |
+| SYNTH | Expanded wavetable | Expanded source/Ring mod | Center | — | Ring mod source | Selector |
+| SYNTH | Expanded wavetable | Expanded source/Ring mod | Center | — | `Amount` | Knob |
+| SYNTH | Expanded Noise | Expanded source/Noise | Center | — | Noise waveform | Read-only graph |
+| SYNTH | Expanded Noise | Expanded source/Noise | Center | — | Noise type | Selector |
+| SYNTH | Expanded Noise | Expanded source/Noise | Center | — | `Width` | Knob |
+| SYNTH | Expanded Noise | Expanded source/Noise | Center | — | `Density` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | Power | Toggle |
+| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | Filter response | Read-only graph |
+| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | Filter type | Selector |
+| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | `Cut` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | `Res` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | `Drive` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | `Key` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | `TONE` | Toggle |
+| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | Previous tone position | Icon button |
+| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | Next tone position | Icon button |
+| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | `HPF` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | `LPF` | Knob |
+| SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | Source type | Read-only selector |
+| SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | Content name | Read-only selector |
+| SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | `READ-ONLY` | Status badge |
+| SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | Read-only reason | Read-only text |
+| SYNTH | Analyzer | Analyzer | Center | — | `WAVEFORM` | Read-only graph |
+| SYNTH | Analyzer | Analyzer | Center | — | `SPECTRUM` | Read-only graph |
+| SYNTH | All | Shared filter | 1 left, 2 right | 1–2 | Power | Toggle |
+| SYNTH | All | Shared filter | 1 left, 2 right | 1–2 | Filter response | Read-only graph |
+| SYNTH | All | Shared filter | 1 left, 2 right | 1–2 | Filter type | Selector |
+| SYNTH | All | Shared filter | 1 left, 2 right | 1–2 | `Cut` | Knob |
+| SYNTH | All | Shared filter | 1 left, 2 right | 1–2 | `Res` | Knob |
+| SYNTH | All | Shared filter | 1 left, 2 right | 1–2 | `Drive` | Knob |
+| SYNTH | All | Shared filter | 1 left, 2 right | 1–2 | `Key` | Knob |
+| SYNTH | All | Shared filter | 1 left, 2 right | 1–2 | `TONE` | Toggle |
+| SYNTH | All | Shared filter | 1 left, 2 right | 1–2 | `PRE` | Segment button |
+| SYNTH | All | Shared filter | 1 left, 2 right | 1–2 | `POST` | Segment button |
+| SYNTH | All | Shared filter | 1 left, 2 right | 1–2 | `HPF` | Knob |
+| SYNTH | All | Shared filter | 1 left, 2 right | 1–2 | `LPF` | Knob |
+
+### ROUTING center and output row
+
+| Page | State | Region | Side | Occurrence | Label | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| ROUTING | All | Filter configuration | Center | — | `SERIAL` | Diagram tile |
+| ROUTING | All | Filter configuration | Center | — | `PARALLEL` | Diagram tile |
+| ROUTING | All | Filter configuration | Center | — | `SUMMED` | Diagram tile |
+| ROUTING | All | Filter configuration | Center | — | `MIXED` | Diagram tile |
+| ROUTING | All | Ring mod | Center | — | `Filter 1` | Knob |
+| ROUTING | All | Ring mod | Center | — | `Filter 2` | Knob |
+| ROUTING | All | Ring mod | Center | — | `FX 1` | Knob |
+| ROUTING | All | Ring mod | Center | — | `FX 2` | Knob |
+| ROUTING | All | Ring mod | Center | — | `Dry` | Knob |
+| ROUTING | All | Filter 1 output | Left | — | Filter 1 power | Toggle |
+| ROUTING | All | Filter 1 output | Left | — | `FX 1` | Knob |
+| ROUTING | All | Filter 1 output | Left | — | `FX 2` | Knob |
+| ROUTING | All | Filter 1 output | Left | — | `Dry` | Knob |
+| ROUTING | All | Outputs (VCAs) | Center | — | `FX 1` | Knob |
+| ROUTING | All | Outputs (VCAs) | Center | — | `FX 2` | Knob |
+| ROUTING | All | Outputs (VCAs) | Center | — | `Dry` | Knob |
+| ROUTING | All | Filter 2 output | Right | — | Filter 2 power | Toggle |
+| ROUTING | All | Filter 2 output | Right | — | `FX 1` | Knob |
+| ROUTING | All | Filter 2 output | Right | — | `FX 2` | Knob |
+| ROUTING | All | Filter 2 output | Right | — | `Dry` | Knob |
+
+### EFFECTS
+
+The slot grid keeps its lane and occurrence order at both widths. The selected effect adds its effect controls in the inspector. The `Bitcrusher` fixture includes six knobs.
+
+| Page | State | Region | Side | Occurrence | Label | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| EFFECTS | All | Chain header | Full | — | `EFFECTS BYPASS` | Toggle |
+| EFFECTS | All | Chain header | Full | — | `CONFIGURATION` | Selector |
+| EFFECTS | All | Chain header | Full | — | `Load...` | Selector |
+| EFFECTS | All | Chain header | Full | — | Save chain preset | Icon button |
+| EFFECTS | All | Lane inputs | Left | — | `FX 1` | Knob |
+| EFFECTS | All | Lane inputs | Left | — | `FX 2` | Knob |
+| EFFECTS | All | Lane inputs | Left | — | `DRY` | Knob |
+| EFFECTS | All | FX 1/Slot | Center | 1–6 | Effect slot | Selectable card |
+| EFFECTS | All | FX 1/Slot | Center | 1–6 | Slot power | Toggle |
+| EFFECTS | All | FX 2 and dry/Slot | Center | 7–12 | Effect slot | Selectable card |
+| EFFECTS | All | FX 2 and dry/Slot | Center | 7–12 | Slot power | Toggle |
+| EFFECTS | All | Inspector | Right | — | Power | Toggle |
+| EFFECTS | All | Inspector | Right | — | Effect type | Selector |
+| EFFECTS | All | Inspector | Right | — | `Load...` | Selector |
+| EFFECTS | All | Inspector | Right | — | Save effect preset | Icon button |
+| EFFECTS | Bitcrusher | Inspector | Right | — | `Drive` | Knob |
+| EFFECTS | Bitcrusher | Inspector | Right | — | `Reduce` | Knob |
+| EFFECTS | Bitcrusher | Inspector | Right | — | `Crush` | Knob |
+| EFFECTS | Bitcrusher | Inspector | Right | — | `Tone` | Knob |
+| EFFECTS | Bitcrusher | Inspector | Right | — | `Level` | Knob |
+| EFFECTS | Bitcrusher | Inspector | Right | — | `Dry / Wet` | Knob |
+
+### Lower workspace
+
+These rows apply under `SYNTH`, `ROUTING`, and `EFFECTS`. A normal fixture uses `Dials` or `Faders`, one modulation tab, one Math or Random tab, and one LFO or Multi-mod tab. An expression fixture uses `MPE` or `Standard`. `Expanded expression`, `Expanded envelopes`, and `Expanded LFO` replace the first and second workspace rows. Each keeps the footer. `Expanded Multi-mod` uses the expanded LFO tabs and the Multi-mod controls.
+
+| Page | State | Region | Side | Occurrence | Label | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| Lower workspace | Normal | Macros | Left | — | Reset macros | Icon button |
+| Lower workspace | Dials | Macros | Left | — | `Macro 1` | Knob |
+| Lower workspace | Faders | Macros | Left | — | `Macro 1` | Vertical fader |
+| Lower workspace | Dials | Macros | Left | — | `Macro 2` | Knob |
+| Lower workspace | Faders | Macros | Left | — | `Macro 2` | Vertical fader |
+| Lower workspace | Dials | Macros | Left | — | `Macro 3` | Knob |
+| Lower workspace | Faders | Macros | Left | — | `Macro 3` | Vertical fader |
+| Lower workspace | Dials | Macros | Left | — | `Macro X` | Knob |
+| Lower workspace | Faders | Macros | Left | — | `Macro X` | Vertical fader |
+| Lower workspace | Normal | Macros | Left | — | X/Y pad | X/Y pad |
+| Lower workspace | Dials | Macros | Left | — | `Macro Y` | Knob |
+| Lower workspace | Faders | Macros | Left | — | `Macro Y` | Vertical fader |
+| Lower workspace | Normal | Macros | Left | — | Fader or dial layout | Icon toggle |
+| Lower workspace | Normal + Expanded expression | Modulation/Tabs | Center | — | `MOD PANELS` | Tab |
+| Lower workspace | Normal + Expanded expression | Modulation/Tabs | Center | — | `MOD MATRIX` | Tab |
+| Lower workspace | Expression | Modulation/Expression header | Center | — | `MPE` | Segment button |
+| Lower workspace | Expression | Modulation/Expression header | Center | — | `STANDARD` | Segment button |
+| Lower workspace | Expression | Modulation/Expression header | Center | — | Note configuration | Icon button |
+| Lower workspace | Normal expression | Modulation/Expression header | Center | — | Expand expression curves | Icon button |
+| Lower workspace | Expanded expression | Modulation/Expression header | Center | — | Collapse expression curves | Icon button |
+| Lower workspace | MPE | Modulation/Expression curves | Center | 1 | `STRIKE` | Read-only text |
+| Lower workspace | MPE | Modulation/Expression curves | Center | 2 | `GLIDE` | Read-only text |
+| Lower workspace | MPE | Modulation/Expression curves | Center | 3 | `SLIDE` | Read-only text |
+| Lower workspace | MPE | Modulation/Expression curves | Center | 4 | `PRESS` | Read-only text |
+| Lower workspace | MPE | Modulation/Expression curves | Center | 5 | `LIFT` | Read-only text |
+| Lower workspace | Standard | Modulation/Expression curves | Center | 1 | `VELOCITY` | Read-only text |
+| Lower workspace | Standard | Modulation/Expression curves | Center | 2 | `PITCHBEND` | Read-only text |
+| Lower workspace | Standard | Modulation/Expression curves | Center | 3 | `MOD WHEEL` | Read-only text |
+| Lower workspace | Standard | Modulation/Expression curves | Center | 4 | `PRESSURE` | Read-only text |
+| Lower workspace | Standard | Modulation/Expression curves | Center | 5 | `NOTE OFF` | Read-only text |
+| Lower workspace | Expression | Modulation/Expression curves | Center | 1–5 | Select modulation source | Source dot |
+| Lower workspace | Expression | Modulation/Expression curves | Center | 1–5 | Load curve | Icon button |
+| Lower workspace | Expression | Modulation/Expression curves | Center | 1–5 | Save curve | Icon button |
+| Lower workspace | Expression | Modulation/Expression curves | Center | 1–5 | Curve 1 | Square selector button |
+| Lower workspace | Expression | Modulation/Expression curves | Center | 1–5 | Curve 2 | Square selector button |
+| Lower workspace | Expression | Modulation/Expression curves | Center | 1–5 | Curve 3 | Square selector button |
+| Lower workspace | Expression | Modulation/Expression curves | Center | 1–5 | Curve 4 | Square selector button |
+| Lower workspace | Expression | Modulation/Expression curves | Center | 1–5 | Expression curve | Editable graph |
+| Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `SOURCE` | Selector |
+| Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `DESTINATION` | Selector |
+| Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `AMOUNT` | Bipolar slider |
+| Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `CURVE` | Curve selector |
+| Lower workspace | Normal | Math and Random/Tabs | Right | — | `MATH 1` | Source tab |
+| Lower workspace | Normal | Math and Random/Tabs | Right | — | `MATH 2` | Source tab |
+| Lower workspace | Normal | Math and Random/Tabs | Right | — | `MATH 3` | Source tab |
+| Lower workspace | Normal | Math and Random/Tabs | Right | — | `MATH 4` | Source tab |
+| Lower workspace | Normal | Math and Random/Tabs | Right | — | `RANDOM` | Source tab |
+| Lower workspace | Math | Math and Random/Math | Right | — | Operation | Selector |
+| Lower workspace | Math | Math and Random/Math | Right | — | `Source 1` | Knob |
+| Lower workspace | Math | Math and Random/Math | Right | — | `Source 2` | Knob |
+| Lower workspace | Math | Math and Random/Math | Right | — | `Scale Factor` | Knob |
+| Lower workspace | Random | Math and Random/Random | Right | 1 | `RANDOM 1` | Source dot |
+| Lower workspace | Random | Math and Random/Random | Right | 2 | `RANDOM 2` | Source dot |
+| Lower workspace | Random | Math and Random/Random | Right | 3 | `RANDOM 3` | Source dot |
+| Lower workspace | Random | Math and Random/Random | Right | 4 | `RANDOM 4` | Source dot |
+| Lower workspace | Random | Math and Random/Random | Right | 5 | `FLIP FLOP` | Source dot |
+| Lower workspace | Random | Math and Random/Random | Right | 1–5 | Output polarity | Selector |
+| Note configuration | All | Mode | Center | — | `MPE` | Tab |
+| Note configuration | All | Mode | Center | — | `STANDARD` | Tab |
+| Note configuration | MPE | Channel settings | Center | — | `GLOBAL CHANNEL` | Selector |
+| Note configuration | MPE | Channel settings | Center | — | `NUMBER OF CHANNELS` | Selector |
+| Note configuration | MPE | Pitch bend settings | Center | — | `PER NOTE PITCHBEND RANGE` | Selector |
+| Note configuration | MPE | Pitch bend settings | Center | — | `GLOBAL PITCHBEND RANGE` | Selector |
+| Note configuration | All | Actions | Center | — | Close | Icon button |
+
+The normal envelope and LFO groups show controls for the selected instance. In a normal state, `Envelope side` is `Left`, `LFO side` is `Right`, and each uses one occurrence. In an expanded state, both use `Full`. The expanded envelope and LFO layouts each use occurrences 1–5. The expanded LFO overview has no waveform graph.
+
+| Page | State | Region | Side | Occurrence | Label | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| Lower workspace | Normal | Envelopes/Tabs | Left | — | `AMP ENV` | Source tab |
+| Lower workspace | Normal | Envelopes/Tabs | Left | — | `ENV 2` | Source tab |
+| Lower workspace | Normal | Envelopes/Tabs | Left | — | `ENV 3` | Source tab |
+| Lower workspace | Normal | Envelopes/Tabs | Left | — | `ENV 4` | Source tab |
+| Lower workspace | Normal | Envelopes/Tabs | Left | — | `ENV 5` | Source tab |
+| Lower workspace | Normal | Envelopes/Tabs | Left | — | Expand envelopes | Icon button |
+| Lower workspace | Expanded envelopes | Envelopes/Header | Full | — | Collapse envelopes | Icon button |
+| Lower workspace | Expanded envelopes | Envelopes/Instance | Full | 1 | `AMP ENV` | Source dot |
+| Lower workspace | Expanded envelopes | Envelopes/Instance | Full | 2 | `ENV 2` | Source dot |
+| Lower workspace | Expanded envelopes | Envelopes/Instance | Full | 3 | `ENV 3` | Source dot |
+| Lower workspace | Expanded envelopes | Envelopes/Instance | Full | 4 | `ENV 4` | Source dot |
+| Lower workspace | Expanded envelopes | Envelopes/Instance | Full | 5 | `ENV 5` | Source dot |
+| Lower workspace | Normal envelope + Expanded envelopes | Envelopes/Instance | Envelope side | Envelope instances | Envelope mode | Selector |
+| Lower workspace | Normal envelope + Expanded envelopes | Envelopes/Instance | Envelope side | Envelope instances | `SYNC` | Toggle |
+| Lower workspace | Expanded envelopes | Envelopes/Instance | Full | 1–5 | Envelope graph | Editable graph |
+| Lower workspace | Normal envelope + Expanded envelopes | Envelopes/Instance | Envelope side | Envelope instances | `A` | Knob |
+| Lower workspace | Normal envelope + Expanded envelopes | Envelopes/Instance | Envelope side | Envelope instances | `D` | Knob |
+| Lower workspace | Normal envelope + Expanded envelopes | Envelopes/Instance | Envelope side | Envelope instances | `S` | Knob |
+| Lower workspace | Normal envelope + Expanded envelopes | Envelopes/Instance | Envelope side | Envelope instances | `R` | Knob |
+| Lower workspace | Normal envelope + Expanded envelopes | Envelopes/Instance | Envelope side | Envelope instances | `Level` | Knob |
+| Lower workspace | Normal envelope | Envelopes/Instance | Left | — | Envelope graph | Editable graph |
+| Lower workspace | Normal | LFO and Multi-mod/Tabs | Right | — | `LFO 1` | Source tab |
+| Lower workspace | Normal | LFO and Multi-mod/Tabs | Right | — | `LFO 2` | Source tab |
+| Lower workspace | Normal | LFO and Multi-mod/Tabs | Right | — | `LFO 3` | Source tab |
+| Lower workspace | Normal | LFO and Multi-mod/Tabs | Right | — | `LFO 4` | Source tab |
+| Lower workspace | Normal | LFO and Multi-mod/Tabs | Right | — | `LFO 5` | Source tab |
+| Lower workspace | Normal | LFO and Multi-mod/Tabs | Right | — | `MULTI-MOD 1` | Source tab |
+| Lower workspace | Normal | LFO and Multi-mod/Tabs | Right | — | `MULTI-MOD 2` | Source tab |
+| Lower workspace | Normal | LFO and Multi-mod/Tabs | Right | — | Expand LFO and Multi-mod | Icon button |
+| Lower workspace | Expanded LFO + Expanded Multi-mod | LFO and Multi-mod/Tabs | Full | — | `LFOS 1-5` | Tab |
+| Lower workspace | Expanded LFO + Expanded Multi-mod | LFO and Multi-mod/Tabs | Full | — | `MULTI-MOD 1` | Tab |
+| Lower workspace | Expanded LFO + Expanded Multi-mod | LFO and Multi-mod/Tabs | Full | — | `MULTI-MOD 2` | Tab |
+| Lower workspace | Expanded LFO + Expanded Multi-mod | LFO and Multi-mod/Tabs | Full | — | Collapse LFO and Multi-mod | Icon button |
+| Lower workspace | Expanded LFO | LFO and Multi-mod/LFO | Full | 1 | `LFO 1` | Source dot |
+| Lower workspace | Expanded LFO | LFO and Multi-mod/LFO | Full | 2 | `LFO 2` | Source dot |
+| Lower workspace | Expanded LFO | LFO and Multi-mod/LFO | Full | 3 | `LFO 3` | Source dot |
+| Lower workspace | Expanded LFO | LFO and Multi-mod/LFO | Full | 4 | `LFO 4` | Source dot |
+| Lower workspace | Expanded LFO | LFO and Multi-mod/LFO | Full | 5 | `LFO 5` | Source dot |
+| Lower workspace | Normal LFO + Expanded LFO | LFO and Multi-mod/LFO | LFO side | LFO instances | Wave shape | Selector |
+| Lower workspace | Normal LFO + Expanded LFO | LFO and Multi-mod/LFO | LFO side | LFO instances | `SYNC` | Toggle |
+| Lower workspace | Normal LFO + Expanded LFO | LFO and Multi-mod/LFO | LFO side | LFO instances | `TRIGGER` | Toggle |
+| Lower workspace | Normal LFO + Expanded LFO | LFO and Multi-mod/LFO | LFO side | LFO instances | `UNI` | Segment button |
+| Lower workspace | Normal LFO + Expanded LFO | LFO and Multi-mod/LFO | LFO side | LFO instances | `BI` | Segment button |
+| Lower workspace | Normal LFO + Expanded LFO | LFO and Multi-mod/LFO | LFO side | LFO instances | `Fade` | Knob |
+| Lower workspace | Normal LFO + Expanded LFO | LFO and Multi-mod/LFO | LFO side | LFO instances | `Freq` | Knob |
+| Lower workspace | Normal LFO + Expanded LFO | LFO and Multi-mod/LFO | LFO side | LFO instances | `Level` | Knob |
+| Lower workspace | Normal LFO | LFO and Multi-mod/LFO | Right | — | Waveform | Read-only graph |
+| Lower workspace | Normal Multi-mod + Expanded Multi-mod | LFO and Multi-mod/Multi-mod | LFO side | — | Multi-mod mode | Selector |
+| Lower workspace | Normal Multi-mod + Expanded Multi-mod | LFO and Multi-mod/Multi-mod | LFO side | — | `SYNC` | Toggle |
+| Lower workspace | Normal Multi-mod + Expanded Multi-mod | LFO and Multi-mod/Multi-mod | LFO side | — | `TRIGGER` | Toggle |
+| Lower workspace | Normal Multi-mod + Expanded Multi-mod | LFO and Multi-mod/Multi-mod | LFO side | — | `RELEASE` | Toggle |
+| Lower workspace | Normal Multi-mod + Expanded Multi-mod | LFO and Multi-mod/Multi-mod | LFO side | — | `UNI` | Segment button |
+| Lower workspace | Normal Multi-mod + Expanded Multi-mod | LFO and Multi-mod/Multi-mod | LFO side | — | `BI` | Segment button |
+| Lower workspace | Normal Multi-mod + Expanded Multi-mod | LFO and Multi-mod/Multi-mod | LFO side | — | `Freq` | Knob |
+| Lower workspace | Normal Multi-mod + Expanded Multi-mod | LFO and Multi-mod/Multi-mod | LFO side | — | `Level` | Knob |
+| Lower workspace | Normal Multi-mod + Expanded Multi-mod | LFO and Multi-mod/Multi-mod graph | LFO side | — | Multi-mod curve | Editable graph |
+| Lower workspace | Normal Multi-mod + Expanded Multi-mod | LFO and Multi-mod/Multi-mod graph | LFO side | — | `LOOP START` | Graph handle |
+| Lower workspace | Normal Multi-mod + Expanded Multi-mod | LFO and Multi-mod/Multi-mod graph | LFO side | — | `SUSTAIN` | Graph handle |
+| Lower workspace | Normal Multi-mod + Expanded Multi-mod | LFO and Multi-mod/Multi-mod graph | LFO side | — | `LOOP END` | Graph handle |
+| Lower workspace | Mode readout | Footer/Info | Left | — | `VOICE MODE` | Read-only value |
+| Lower workspace | Mode readout | Footer/Info | Left | — | `PRESET SLIDE MODE` | Read-only value |
+| Lower workspace | Control help | Footer/Info | Left | — | Control help | Read-only text |
+| Lower workspace | All | Footer/Keytracking | Right | — | Select Keytracking source | Source dot |
+| Lower workspace | All | Footer/Keytracking | Right | — | Curve 1 | Square selector button |
+| Lower workspace | All | Footer/Keytracking | Right | — | Curve 2 | Square selector button |
+| Lower workspace | All | Footer/Keytracking | Right | — | Curve 3 | Square selector button |
+| Lower workspace | All | Footer/Keytracking | Right | — | Curve 4 | Square selector button |
+| Lower workspace | All | Footer/Keytracking | Right | — | Keytracking mode | Selector |
+| Lower workspace | All | Footer/Keytracking | Right | — | Keytracking curve | Editable graph |
+| Lower workspace | All | Footer/Keytracking | Right | — | Keytracking piano | Piano |
+
+### Global settings and modulation pop-up
+
+The voice count occurs in `Poly`. The Time and `TIME SYNC` controls stay in the `Poly` layout in their dimmed state. The modulation pop-up fixture covers one connection and one empty add row.
+
+| Page | State | Region | Side | Occurrence | Label | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| Global | All | Title | Right | — | Close | Icon button |
+| Global | All | Clock | Left | — | `EXTERNAL` | Segment button |
+| Global | All | Clock | Left | — | `INTERNAL` | Segment button |
+| Global | All | Tempo | Right | — | Previous tempo | Icon button |
+| Global | All | Tempo | Right | — | `TEMPO` | Draggable value |
+| Global | All | Tempo | Right | — | Next tempo | Icon button |
+| Global | All | Tempo | Right | — | `TAP` | Button |
+| Global | All | Octave switch | Left | — | Previous octave | Icon button |
+| Global | All | Octave switch | Left | — | `OCTAVE SWITCH` | Read-only value |
+| Global | All | Octave switch | Left | — | Next octave | Icon button |
+| Global | All | Preset adjustments | Right | — | `Fine` | Knob |
+| Global | All | Preset adjustments | Right | — | `Coarse` | Knob |
+| Global | All | Preset adjustments | Right | — | `Level` | Knob |
+| Global | All | Modes | Full | — | `VOICE MODE` | Selector |
+| Global | All | Modes | Full | — | `FX MOD` | Selector |
+| Global | All | Modes | Full | — | `PRESET SLIDE MODE` | Selector |
+| Global | Poly | Modes | Full | — | Voice count | Selector |
+| Global | All | Portamento | Left | — | `Time` | Knob |
+| Global | All | Portamento | Right | — | `TIME SYNC` | Toggle |
+| Modulation pop-up | All | Title | Right | — | Close | Icon button |
+| Modulation pop-up | All | Connections | Center | Each connection | Modulation source | Selector |
+| Modulation pop-up | All | Connections | Center | Each connection | Destination | Read-only value |
+| Modulation pop-up | All | Connections | Center | Each connection | Amount | Bipolar slider |
+| Modulation pop-up | All | Connections | Center | Each connection | `DELETE` | Button |
+| Modulation pop-up | All | Add connection | Center | — | Modulation source | Selector |
+
+### Preset browser and Save As
+
+The left library and the filter groups come before the results. The preset details and the full-width audition piano come after the results. The `Presets`, `Playlists`, and `Edit playlist` states show different results panels. An unreadable row replaces the selectable preset row in the same position. In `Playlists`, each open playlist contains its own preset rows in playlist order.
+
+| Page | State | Region | Side | Occurrence | Label | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| Preset browser | All | Library | Left | — | Library | Icon button |
+| Preset browser | All | Library | Left | — | `Search` | Search field |
+| Preset browser | All | Library | Left | — | Clear library search | Icon button |
+| Preset browser | All | Library | Left | — | Reload library | Icon button |
+| Preset browser | All | Library/Packs | Left | Each pack | Soundpack name | Selectable tile |
+| Preset browser | All | Library | Left | — | `VISIT THE SOUNDPACK STORE` | Button |
+| Preset browser | All | Filters | Center left | — | Active filter count | Read-only text |
+| Preset browser | All | Filters | Center left | — | Clear filters | Icon button |
+| Preset browser | All | Results/Tabs | Center right | — | `PRESETS` | Tab |
+| Preset browser | All | Results/Tabs | Center right | — | `PLAYLISTS` | Tab |
+| Preset browser | All | Results/Tabs | Center right | — | `EDIT PLAYLIST` | Tab |
+| Preset browser | Presets + Playlists | Results/Search | Center right | — | Search results | Search field |
+| Preset browser | Presets + Playlists | Results/Search | Center right | — | Clear results search | Icon button |
+| Preset browser | Presets | Results/Tools | Center right | — | Sort presets | Icon button |
+| Preset browser | Presets | Results/Tools | Center right | — | Show favorites | Icon toggle |
+| Preset browser | Presets | Results/Tools | Center right | — | Random preset | Icon button |
+| Preset browser | Presets + Playlists | Results/Preset row | Center right | Each readable result | Preset name | Selectable row |
+| Preset browser | Presets + Playlists | Results/Preset row | Center right | Each readable result | Favorite preset | Icon toggle |
+| Preset browser | Read error | Results/Preset row | Center right | Each unreadable result | File name and read error | Read-only row |
+| Preset browser | Read error | Results/Scan footer | Center right | — | Scan summary | Read-only text |
+| Preset browser | Read error | Results/Scan footer | Center right | — | `Refresh` | Button |
+| Preset browser | Playlists | Results/Playlist | Center right | Each playlist | Playlist name and count | Expandable row |
+| Preset browser | Playlists | Results/Playlist footer | Center right | — | Step caption | Read-only text |
+| Preset browser | Playlists | Results/Playlist footer | Center right | — | `New Playlist` | Button |
+| Preset browser | Edit playlist | Results/Playlist name | Center right | — | Playlist name | Text field |
+| Preset browser | Edit playlist | Results/Playlist name | Center right | — | `Delete` | Button |
+| Preset browser | Edit playlist | Results/Playlist order | Center right | Each preset | Reorder preset | Drag handle |
+| Preset browser | Edit playlist | Results/Playlist order | Center right | Each preset | Playlist preset name | Read-only row |
+| Preset browser | Edit playlist | Results/Playlist order | Center right | Each preset | Remove preset | Icon button |
+| Preset browser | Edit playlist | Results/Playlist footer | Center right | — | `Drag a preset here to add it` | Drop target |
+| Preset browser | Edit playlist | Results/Playlist footer | Center right | — | `Done` | Button |
+| Preset browser | Selected preset | Info | Right | — | `LAST MODIFIED` | Read-only value |
+| Preset browser | Selected preset | Info | Right | — | Preset name | Read-only text |
+| Preset browser | Selected preset | Info | Right | — | Reveal preset file | Icon button |
+| Preset browser | Selected preset | Info | Right | — | Preset path | Read-only value |
+| Preset browser | Selected preset | Info | Right | — | `TAGS` | Read-only value |
+| Preset browser | Selected preset | Info/Macros | Right | — | `Macro 1` | Knob |
+| Preset browser | Selected preset | Info/Macros | Right | — | `Macro 2` | Knob |
+| Preset browser | Selected preset | Info/Macros | Right | — | `Macro 3` | Knob |
+| Preset browser | Selected preset | Info/Macros | Right | — | `Macro X` | Knob |
+| Preset browser | Selected preset | Info/Macros | Right | — | `Macro Y` | Knob |
+| Preset browser | Selected preset | Info | Right | — | `VOICE MODE` | Read-only value |
+| Preset browser | Selected preset | Info | Right | — | `PRESET SLIDE MODE` | Read-only value |
+| Preset browser | All | Footer | Full | — | Audition piano | Piano |
+| Shell | Factory read-only + Play-only | Preset banner | Full | — | Preset source and version | Status banner |
+| Shell | Factory read-only | Preset banner | Full | — | `Save As` | Button |
+| SAVE AS | All | Form | Right | — | Name | Text field |
+| SAVE AS | All | Form | Right | — | Description | Multiline text field |
+| SAVE AS | All | Form | Right | — | Target path | Read-only value |
+| SAVE AS | Existing name | Form | Right | — | Replacement warning | Read-only text |
+| SAVE AS | All | Actions | Right | — | `Cancel` | Button |
+| SAVE AS | New name | Actions | Right | — | `Save As` | Button |
+| SAVE AS | Existing name | Actions | Right | — | `Update` | Button |
+
+### Filter and tag chips
+
+The browser places these groups in `FILTERS` at center left. `SAVE AS` puts the shared groups on the left. `Filter or tag side` refers to those positions. `ENGINE` and `LOCATION` belong to the browser.
+
+| Page | State | Region | Side | Occurrence | Label | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| Preset browser + SAVE AS | All | TYPE | Filter or tag side | — | `MPE` | Chip |
+| Preset browser + SAVE AS | All | TYPE | Filter or tag side | — | `Standard` | Chip |
+| Preset browser + SAVE AS | All | TYPE | Filter or tag side | — | `AUTO DETECT` | Toggle |
+| Preset browser | All | ENGINE | Center left | — | `Equator` | Chip |
+| Preset browser | All | ENGINE | Center left | — | `Equator2` | Chip |
+| Preset browser | All | LOCATION | Center left | — | `Soundpacks` | Chip |
+| Preset browser | All | LOCATION | Center left | — | `Factory` | Chip |
+| Preset browser | All | LOCATION | Center left | — | `User` | Chip |
+| Preset browser + SAVE AS | All | SOURCE | Filter or tag side | — | `Acoustic` | Chip |
+| Preset browser + SAVE AS | All | SOURCE | Filter or tag side | — | `Analog` | Chip |
+| Preset browser + SAVE AS | All | SOURCE | Filter or tag side | — | `Digital` | Chip |
+| Preset browser + SAVE AS | All | SOURCE | Filter or tag side | — | `Electric` | Chip |
+| Preset browser + SAVE AS | All | SOURCE | Filter or tag side | — | `Granular` | Chip |
+| Preset browser + SAVE AS | All | SOURCE | Filter or tag side | — | `Hybrid` | Chip |
+| Preset browser + SAVE AS | All | SOURCE | Filter or tag side | — | `Wavetable` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Bass` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Bells` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Brass` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Combination` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Drums` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Effect` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Guitar` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Keys` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Lead` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Mallet` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Orchestral` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Organ` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Pad` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Percussion` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Piano` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Pluck` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Split` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Strings` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Synth` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Texture` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Vocal` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Woodwind` | Chip |
+| Preset browser + SAVE AS | All | INSTRUMENT | Filter or tag side | — | `Uncategorized` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Absolute Slide` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Attack` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Bow` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Breath` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Chord` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Complex` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Glitch` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Layered` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Motion` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Percussive` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Plucked` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Sharp` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Soft Attack` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Struck` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Sustained` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Tempo-Sync` | Chip |
+| Preset browser + SAVE AS | All | ARTICULATION | Filter or tag side | — | `Unison` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Aggressive` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Airy` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Ambient` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Atmospheric` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Bright` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Buzzy` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Cold` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Complex` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Dark` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Detuned` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Dissonant` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Distorted` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Ethnic` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Fat` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Formant` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Glassy` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Membrane` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Metallic` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Noisy` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Resonant` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Rich` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Sharp` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Soft` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Vintage` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Warm` | Chip |
+| Preset browser + SAVE AS | All | TIMBRE | Filter or tag side | — | `Wood` | Chip |
+
+### Unsaved warning reference
+
+These rows record the warning in the editor mock. The [design decision](../design/equator2-replica.md#decision-needed) selects the warning for the live contract.
+
+| Page | State | Region | Side | Occurrence | Label | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| Unsaved dialog | Editor reference | Title | Right | — | `X` | Icon button |
+| Unsaved dialog | Editor reference | Actions | Left | — | `CANCEL` | Button |
+| Unsaved dialog | Editor reference | Actions | Right | — | `OK` | Button |
+| Unsaved dialog | Editor reference | Warning preference | Center | — | `IGNORE WARNINGS` | Toggle |
+
+### Selector menus
+
+An open selector uses a menu anchored to its control. A text list gets one item for each documented choice in [Field values](FIELD_VALUES.md). The list keeps the order in that spec. The filter grid and LFO waveform menu use buttons rather than menu items.
+
+| Page | State | Region | Side | Occurrence | Label | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| Selector menu | Text list | Choices | Anchor | Each documented choice | Choice label | Menu item |
+| Selector menu | Filter grid | Choices | Anchor | 1 | `LP12` | Filter tile |
+| Selector menu | Filter grid | Choices | Anchor | 2 | `LP24` | Filter tile |
+| Selector menu | Filter grid | Choices | Anchor | 3 | `BP` | Filter tile |
+| Selector menu | Filter grid | Choices | Anchor | 4 | `NOTCH` | Filter tile |
+| Selector menu | Filter grid | Choices | Anchor | 5 | `HP12` | Filter tile |
+| Selector menu | Filter grid | Choices | Anchor | 6 | `HP24` | Filter tile |
+| Selector menu | Filter grid | Choices | Anchor | 7 | `COMB` | Filter tile |
+| Selector menu | Filter grid | Choices | Anchor | 8 | `SV LP12` | Filter tile |
+| Selector menu | Filter grid | Choices | Anchor | 9 | `SV BP12` | Filter tile |
+| Selector menu | Filter grid | Choices | Anchor | 10 | `SV HP12` | Filter tile |
+| Selector menu | Filter grid | Choices | Anchor | 11 | `SV LP24` | Filter tile |
+| Selector menu | Filter grid | Choices | Anchor | 12 | `SV BP24` | Filter tile |
+| Selector menu | Filter grid | Choices | Anchor | 13 | `SV HP24` | Filter tile |
+| Selector menu | Filter grid | Choices | Anchor | 14 | `SATURATION` | Filter tile |
+| Selector menu | Filter grid | Choices | Anchor | 15 | `WAVEFOLDER` | Filter tile |
+| Selector menu | LFO waves | Choices | Anchor | 1 | `Square` | Waveform button |
+| Selector menu | LFO waves | Choices | Anchor | 2 | `Rising Sawtooth` | Waveform button |
+| Selector menu | LFO waves | Choices | Anchor | 3 | `Falling Sawtooth` | Waveform button |
+| Selector menu | LFO waves | Choices | Anchor | 4 | `Sine` | Waveform button |
+| Selector menu | LFO waves | Choices | Anchor | 5 | `Triangle` | Waveform button |
+| Selector menu | LFO waves | Choices | Anchor | 6 | `Random` | Waveform button |
+| Selector menu | LFO waves | Choices | Anchor | 7 | `Random SH` | Waveform button |
+
+### INSTALL and crop
+
+`INSTALL` and the crop modal keep their Soundpack layout. The table records their existing control groups. The Soundpack spec defines install confirmation, progress, and recovery.
+
+| Page | State | Region | Side | Occurrence | Label | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| INSTALL | All | Pack library | Left | — | `New` | Button |
+| INSTALL | All | Pack library | Left | — | `Duplicate` | Button |
+| INSTALL | All | Pack library | Left | — | `Delete` | Button |
+| INSTALL | All | Pack library | Left | — | `Import` | Button |
+| INSTALL | All | Pack library | Left | Each pack | Pack name | Selectable row |
+| INSTALL | All | Pack details | Right | — | `Name` | Text field |
+| INSTALL | All | Pack details | Right | — | `Pack ID` | Text field |
+| INSTALL | All | Pack details | Right | — | `Version` | Text field |
+| INSTALL | All | Pack details | Right | — | `Author` | Text field |
+| INSTALL | All | Pack details | Right | — | `Description` | Multiline text field |
+| INSTALL | All | Pack details/Cover art | Right | — | `COVER ART` | Preview |
+| INSTALL | All | Pack details/Cover art | Right | — | `Select Image` | Button |
+| INSTALL | All | Pack details/Cover art | Right | — | `Crop` | Button |
+| INSTALL | All | Pack details | Right | — | `Save Pack` | Button |
+| INSTALL | All | Presets | Left | — | Search presets | Search field |
+| INSTALL | All | Presets/Preset row | Left | Each preset | Include preset | Checkbox |
+| INSTALL | All | Presets/Preset row | Left | Each preset | Preset type | Selector |
+| INSTALL | All | Install target | Right | — | `Target` | Read-only text |
+| INSTALL | All | Install target | Right | — | `On Collision` | Selector |
+| INSTALL | All | Install target | Right | — | `Install Selected` | Button |
+| INSTALL | All | ROLI STUDIO PLAYER | Right | — | Studio Player EXE state | Status badge |
+| INSTALL | All | ROLI STUDIO PLAYER | Right | — | Studio Player VST3 state | Status badge |
+| Crop Cover Art | All | Crop frame | Center | 1 | Top left corner | Crop handle |
+| Crop Cover Art | All | Crop frame | Center | 2 | Top right corner | Crop handle |
+| Crop Cover Art | All | Crop frame | Center | 3 | Bottom right corner | Crop handle |
+| Crop Cover Art | All | Crop frame | Center | 4 | Bottom left corner | Crop handle |
+| Crop Cover Art | All | Zoom | Center | — | `Zoom` | Slider |
+| Crop Cover Art | All | Actions | Center | — | `Reset Crop` | Button |
+| Crop Cover Art | All | Actions | Center | — | `Cancel` | Button |
+| Crop Cover Art | All | Actions | Center | — | `Apply Crop` | Button |
+| Crop Cover Art | All | Title | Right | — | `Close` | Icon button |
 
 ## Rules
 
