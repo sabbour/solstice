@@ -16,15 +16,18 @@ The default column gives the Equator2 parameter default, not the value in the `i
 
 The source tables give the fields that control the sound of each source. The first table covers fields used by all six sources.
 
-| Field ID or pattern | Stored type and range | Step | Default | Display |
-| --- | --- | --- | --- | --- |
-| `Source N Type`, N = 1 to 6 | Enum `0..3` | 1 | 0 | Wavetable, Sampler, Noise, Granular |
-| `Source N Enabled`, `Source N Mute`, `Source N Solo`, N = 1 to 6 | Toggle `0..1` | 1 | 0 | Off, On |
-| `Source N Level`, N = 1 to 6 | Float `0..1` | — | 0.661516 (−6 dB) | Gain in dB |
-| `Source N Pan`, N = 1 to 6 | Float `-1..1` | — | 0 | Percent |
-| `Source N Coarse`, N = 1 to 6 | Float `-1..1` | 1/48 | 0 | `clamp(48 × v, -48, 48)` semitones as an integer with no suffix |
-| `Source N Fine`, N = 1 to 6 | Float `-1..1` | — | 0 | `99 × v^3` cents with one decimal and no suffix |
-| `Source N Pitch Keytracking Enabled`, N = 1 to 6 | Toggle `0..1` | — | 1 | Off, On |
+| Field ID or pattern | Stored type and range | Step | Default | Display | Confirmed by export |
+| --- | --- | --- | --- | --- | --- |
+| `Source N Type`, N = 1 to 6 | Enum `0..3` | 1 | 0 | Wavetable, Sampler, Noise, Granular | — |
+| `Source 1 Enabled` | Toggle `0..1` | 1 | 1 | Off, On | [mpe-init-source-1](../../test-data/equator2-2.0.11/evidence/mpe-init-source-1/) |
+| `Source N Enabled`, N = 2 to 6 | Toggle `0..1` | 1 | 0 | Off, On | — |
+| `Source N Mute`, `Source N Solo`, N = 1 to 6 | Toggle `0..1` | 1 | 0 | Off, On | — |
+| `Source 1 Level` | Float `0..1` | — | 0.659695 (−6 dB) | Gain in dB | [mpe-init-source-1](../../test-data/equator2-2.0.11/evidence/mpe-init-source-1/) |
+| `Source N Level`, N = 2 to 6 | Float `0..1` | — | 0.661516 (−6 dB) | Gain in dB | — |
+| `Source N Pan`, N = 1 to 6 | Float `-1..1` | — | 0 | Percent | [mpe-init-source-1](../../test-data/equator2-2.0.11/evidence/mpe-init-source-1/) for Source 1 |
+| `Source N Coarse`, N = 1 to 6 | Float `-1..1` | 1/48 | 0 | `clamp(48 × v, -48, 48)` semitones as an integer with no suffix | [mpe-init-source-1](../../test-data/equator2-2.0.11/evidence/mpe-init-source-1/) for Source 1 |
+| `Source N Fine`, N = 1 to 6 | Float `-1..1` | — | 0 | `99 × v^3` cents with one decimal and no suffix | [mpe-init-source-1](../../test-data/equator2-2.0.11/evidence/mpe-init-source-1/) for Source 1 |
+| `Source N Pitch Keytracking Enabled`, N = 1 to 6 | Toggle `0..1` | — | 1 | Off, On | — |
 
 Source Level and the routing gains use the same gain curve. The curve gives linear gain `g = (10^(-0.6 × (1 - v)) - 10^(-0.6)) / (1 - 10^(-0.6))`, limited to `0..1`. Equator2 interpolates linearly between 128 samples of the curve. The display shows `20 × log10(g)` in dB with one decimal and a minimum of `-100 dB`. At zero gain, it shows `-INF dB`.
 
@@ -60,19 +63,19 @@ In `init MPE`, Source 1 is On. Source 3 uses Granular, Sources 4 and 5 use Sampl
 
 The two shared filters and the six source filters use the same ranges and display transforms. In the table, `<Filter>` stands for `Filter N` with N = 1 to 2 or `Source N Filter` with N = 1 to 6. Keytracking steps by one percentage point.
 
-| Field ID or pattern | Stored type and range | Step | Default | Display |
-| --- | --- | --- | --- | --- |
-| `<Filter> Type` | Enum `0..14` | 1 | 0 | LP12, LP24, BP, Notch, HP12, HP24, Comb, SV LP12, SV BP12, SV HP12, SV LP24, SV BP24, SV HP24, Saturation, Wavefolder |
-| `<Filter> Enabled`, `<Filter> Tone Enabled` | Toggle `0..1` | 1 | 0 | Off, On |
-| `<Filter> Cutoff` | Float `0..1` | — | 55/93 (about 1 kHz) | `20 × 750^v` Hz, from 20 Hz to 15 kHz |
-| `<Filter> Resonance` | Float `0..1` | — | 0.1 | Percent |
-| `<Filter> Drive`, `<Filter> Waveshaper Bias` | Float `0..1` | — | 0 | Percent |
-| `<Filter> Waveshaper Level` | Float `0..1` | — | 1 | Percent |
-| `<Filter> Keytracking` | Float `-1..1` | 0.01 | 0 | Percent |
-| `<Filter> Comb Feedback`, `<Filter> Comb Mix` | Float `-1..1` | — | 0 | Percent |
-| `<Filter> Tone HPF` | Float `0..1` | — | 0 | `10 × 1500^v` Hz, from 10 Hz to 15 kHz |
-| `<Filter> Tone LPF` | Float `0..1` | — | 1 | `10 × 1500^v` Hz, from 10 Hz to 15 kHz |
-| `<Filter> Tone Post Mode Enabled` | Enum `0..1` | 1 | 0 | `pre`, `post` |
+| Field ID or pattern | Stored type and range | Step | Default | Display | Confirmed by export |
+| --- | --- | --- | --- | --- | --- |
+| `<Filter> Type` | Enum `0..14` | 1 | 0 | LP12, LP24, BP, NOTCH, HP12, HP24, COMB, SV LP12, SV BP12, SV HP12, SV LP24, SV BP24, SV HP24, SATURATION, WAVEFOLDER | [mpe-filter-1-on](../../test-data/equator2-2.0.11/evidence/mpe-filter-1-on/) for Filter 1 |
+| `<Filter> Enabled`, `<Filter> Tone Enabled` | Toggle `0..1` | 1 | 0 | Off, On | [mpe-init-filter-1](../../test-data/equator2-2.0.11/evidence/mpe-init-filter-1/) for Filter 1 |
+| `<Filter> Cutoff` | Float `0..1` | — | 55/93 (about 1 kHz) | `20 × 750^v` Hz, from 20 Hz to 15 kHz | [mpe-filter-1-on](../../test-data/equator2-2.0.11/evidence/mpe-filter-1-on/) for Filter 1 |
+| `<Filter> Resonance` | Float `0..1` | — | 0.1 | Percent | — |
+| `<Filter> Drive`, `<Filter> Waveshaper Bias` | Float `0..1` | — | 0 | Percent | — |
+| `<Filter> Waveshaper Level` | Float `0..1` | — | 1 | Percent | — |
+| `<Filter> Keytracking` | Float `-1..1` | 0.01 | 0 | Percent | — |
+| `<Filter> Comb Feedback`, `<Filter> Comb Mix` | Float `-1..1` | — | 0 | Percent | — |
+| `<Filter> Tone HPF` | Float `0..1` | — | 0 | `10 × 1500^v` Hz, from 10 Hz to 15 kHz | — |
+| `<Filter> Tone LPF` | Float `0..1` | — | 1 | `10 × 1500^v` Hz, from 10 Hz to 15 kHz | — |
+| `<Filter> Tone Post Mode Enabled` | Enum `0..1` | 1 | 0 | `pre`, `post` | — |
 
 Cutoff, Tone HPF, and Tone LPF show integer Hz below 1 kHz and one decimal in kHz from 1 kHz. In `init MPE`, the cutoff differs from the default for all six source filters. In source order, the values round to `0.597337`, `0.599077`, `0.598899`, `0.592401`, `0.600781`, and `0.595143`.
 
@@ -80,16 +83,20 @@ Cutoff, Tone HPF, and Tone LPF show integer Hz below 1 kHz and one decimal in kH
 
 The envelope table gives the established values for shape, level, and time. Here, `<Envelope>` stands for `Amp Envelope` or `Envelope N` with N = 2 to 5.
 
-| Field ID or pattern | Stored type and range | Step | Default | Display |
-| --- | --- | --- | --- | --- |
-| `<Envelope> Repeat Type` | Enum `0..3` | 1 | 0 | ADS-R, ADR, ADADR, ADS-PR |
-| `<Envelope> Level`, `<Envelope> Sustain`, `<Envelope> Pluck Off Level` | Float `0..1` | — | 1 | Percent |
-| `<Envelope> Attack Slope`, `<Envelope> Decay Slope`, `<Envelope> Release Slope` | Float `-1..1` | — | 0 | Percent |
-| `<Envelope> Release` | Float `0..1` | — | 0 | `0.005 + 31.995 × v^2` s, from 5 ms to 32 s |
-| `<Envelope> Pluck Off Width` | Float `0..1` | — | 0.1 | `0.0001 + 1.9999 × v^2` s |
-| `<Envelope> BPM Sync Enabled` | Toggle `0..1` | 1 | 0 | Off, On |
+| Field ID or pattern | Stored type and range | Step | Default | Display | Confirmed by export |
+| --- | --- | --- | --- | --- | --- |
+| `<Envelope> Repeat Type` | Enum `0..3` | 1 | 0 | ADS-R, ADR, ADADR, ADS-PR | — |
+| `<Envelope> Level`, `<Envelope> Pluck Off Level` | Float `0..1` | — | 1 | Percent | — |
+| `<Envelope> Sustain` | Float `0..1` | — | 0.95 | Percent | [mpe-init-amp-env](../../test-data/equator2-2.0.11/evidence/mpe-init-amp-env/) for Amp Envelope |
+| `<Envelope> Attack Slope`, `<Envelope> Decay Slope`, `<Envelope> Release Slope` | Float `-1..1` | — | 0 | Percent | — |
+| `Amp Envelope Release` | Float `0..1` | — | 0.009058605879545212 | `0.005 + 31.995 × v^2` s, from 5 ms to 32 s | [mpe-init-amp-env](../../test-data/equator2-2.0.11/evidence/mpe-init-amp-env/) |
+| `Envelope N Release`, N = 2 to 5 | Float `0..1` | — | 0 | `0.005 + 31.995 × v^2` s, from 5 ms to 32 s | — |
+| `<Envelope> Pluck Off Width` | Float `0..1` | — | 0.1 | `0.0001 + 1.9999 × v^2` s | — |
+| `<Envelope> BPM Sync Enabled` | Toggle `0..1` | 1 | 0 | Off, On | — |
 
 For the time displays in this spec, `t` is the result in seconds. Equator2 shows `round(1000 × t)` in ms for `0 < t < 0.05`. At zero or at `0.05 s` and higher, it shows seconds with two decimals. Attack, Decay, and Release have a slider skew of `0.4`.
+
+An Amp Envelope Attack edit also rewrites the Amp Envelope Decay value. Solstice edits only the Amp Envelope Attack span.
 
 In `init MPE`, the Amp Envelope Level is `0.5517045259475708` instead of `1`. Sustain is `0.95` for all five envelopes. The Release values differ from `0` and round to `0.009059`, `0.009433`, `0.010388`, `0.009261`, and `0.006502` in envelope order. The Decay values are in [Open facts](#open-facts).
 
@@ -99,15 +106,16 @@ LFO and Multi-mod use the same free-running frequency scale. If BPM Sync Enabled
 
 The LFO table gives the fields repeated across the five LFO slots in the schema.
 
-| Field ID or pattern | Stored type and range | Step | Default | Display |
-| --- | --- | --- | --- | --- |
-| `LFO N BPM Sync Enabled`, N = 1 to 5 | Toggle `0..1` | 1 | 0 | Off, On |
-| `LFO N Trigger`, N = 1 to 5 | Toggle `0..1` | 1 | 1 | Off, On |
-| `LFO N Frequency`, N = 1 to 5 | Float `0..1` | — | 0.5 | `40 × v` Hz in free-running mode |
-| `LFO N Fade`, N = 1 to 5 | Float `0..1` | — | 0 | `0.0001 + 4.9999 × v` s |
-| `LFO N Level`, N = 1 to 5 | Float `0..1` | — | 1 | Percent |
-| `LFO N Polarity`, N = 1 to 5 | Enum `0..1` | 1 | 0 | Unipolar, Bipolar |
-| `LFO N Wave Shape`, N = 1 to 5 | Enum `0..6` | 1 | 0 | Square, Rising Sawtooth, Falling Sawtooth, Sine, Triangle, Random, Random SH |
+| Field ID or pattern | Stored type and range | Step | Default | Display | Confirmed by export |
+| --- | --- | --- | --- | --- | --- |
+| `LFO N BPM Sync Enabled`, N = 1 to 5 | Toggle `0..1` | 1 | 0 | Off, On | — |
+| `LFO N Trigger`, N = 1 to 5 | Toggle `0..1` | 1 | 1 | Off, On | — |
+| `LFO 1 Frequency` | Float `0..1` | — | 0.09999999403953552 | `40 × v` Hz in free-running mode | [mpe-init-lfo-1](../../test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/) |
+| `LFO N Frequency`, N = 2 to 5 | Float `0..1` | — | 0.5 | `40 × v` Hz in free-running mode | — |
+| `LFO N Fade`, N = 1 to 5 | Float `0..1` | — | 0 | `0.0001 + 4.9999 × v` s | — |
+| `LFO N Level`, N = 1 to 5 | Float `0..1` | — | 1 | Percent | — |
+| `LFO N Polarity`, N = 1 to 5 | Enum `0..1` | 1 | 0 | Unipolar, Bipolar | — |
+| `LFO N Wave Shape`, N = 1 to 5 | Enum `0..6` | 1 | 3 | Square, Rising Sawtooth, Falling Sawtooth, Sine, Triangle, Random, Random SH | [mpe-init-lfo-1](../../test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/) for LFO 1 |
 
 The Multi-mod table gives the fields repeated across the two Multi-mod slots in the schema.
 
@@ -191,21 +199,22 @@ In `init MPE`, Modulation Legacy Mode is Off instead of On.
 
 The family tables cover 424 IDs. This table gives the known values and the open facts for the other 34 IDs. The `<Filter>` and `<Envelope>` patterns have the same meaning as in their family tables.
 
-| Field ID or pattern | Known values | Open fact |
-| --- | --- | --- |
-| `Source 3 Granular Rate` | Continuous `0..1`. `init MPE` stores `0.1515151560306549`. | Default, slider skew, unit, and display transform |
-| `Source 3 Granular Grain Size` | Continuous `0..1`. `init MPE` stores `0.4968553781509399`. | Default, slider skew, unit, and display transform |
-| `Source 3 Granular Pitch Random Depth` | Continuous `0..1`. Default `1/240`. | Slider skew, unit, and display transform |
-| `Source 3 Granular Note or Index` | Enum `0..1`, step 1. Default `0`. | Label for each index |
-| `Source 3 Granular Scan Rate`, `Source 3 Granular Grain Direction` | Continuous `0..1`. Default `0.5`. | Unit and display transform |
-| `<Filter> Comb Delay` | Continuous `0..1`. Default `0.5`. The display uses ms. | Transform to ms |
-| `<Envelope> Attack` | Continuous `0..1`. Default `0`. Slider skew `0.4`. | Transform to seconds |
-| `<Envelope> Decay` | Continuous `0..1`. Default `0`. Slider skew `0.4`. `init MPE` values differ from the default. | Transform to seconds |
-| `Math N Scale Factor`, N = 1 to 4 | Continuous `0..1`. Default `0.5`. The display uses percent. | Transform to percent |
-| `Voice Count` | Integer with minimum `2` and step `1`. A voice limit sets both the maximum and the default. `init MPE` stores `16`. The display adds `Voices`. | Voice limit in each context |
-| `Ring Mod Enabled` | Equator2 reads this as a legacy name. `init MPE` stores `0`. | Accepted values, default, and meaning |
-| `FMEnabled` | Equator2 reads this preset field outside its parameter list. `init MPE` stores `0`. | Accepted values, default, and meaning |
-| `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend Mapping Coef` | Equator2 reads these fields as MPE settings. `init MPE` stores `0`. | Accepted values, defaults, and meaning of the stored values |
+| Field ID or pattern | Known values | Open fact | Confirmed by export |
+| --- | --- | --- | --- |
+| `Source 3 Granular Rate` | Continuous `0..1`. `init MPE` stores `0.1515151560306549`. | Default, slider skew, unit, and display transform | — |
+| `Source 3 Granular Grain Size` | Continuous `0..1`. `init MPE` stores `0.4968553781509399`. | Default, slider skew, unit, and display transform | — |
+| `Source 3 Granular Pitch Random Depth` | Continuous `0..1`. Default `1/240`. | Slider skew, unit, and display transform | — |
+| `Source 3 Granular Note or Index` | Enum `0..1`, step 1. Default `0`. | Label for each index | — |
+| `Source 3 Granular Scan Rate`, `Source 3 Granular Grain Direction` | Continuous `0..1`. Default `0.5`. | Unit and display transform | — |
+| `<Filter> Comb Delay` | Continuous `0..1`. Default `0.5`. The display uses ms. | Transform to ms | — |
+| `<Envelope> Attack` | Continuous `0..1`. Default `0`. Slider skew `0.4`. | Transform to seconds | [mpe-init-amp-env](../../test-data/equator2-2.0.11/evidence/mpe-init-amp-env/) for Amp Envelope |
+| `Amp Envelope Decay` | Continuous `0..1`. Default `0.3064283728599548`. Slider skew `0.4`. | Transform to seconds | [mpe-init-amp-env](../../test-data/equator2-2.0.11/evidence/mpe-init-amp-env/) |
+| `Envelope N Decay`, N = 2 to 5 | Continuous `0..1`. Default `0`. Slider skew `0.4`. `init MPE` values differ from the default. | Transform to seconds | — |
+| `Math N Scale Factor`, N = 1 to 4 | Continuous `0..1`. Default `0.5`. The display uses percent. | Transform to percent | — |
+| `Voice Count` | Integer with minimum `2` and step `1`. A voice limit sets both the maximum and the default. `init MPE` stores `16`. The display adds `Voices`. | Voice limit in each context | — |
+| `Ring Mod Enabled` | Equator2 reads this as a legacy name. `init MPE` stores `0`. | Accepted values, default, and meaning | — |
+| `FMEnabled` | Equator2 reads this preset field outside its parameter list. `init MPE` stores `0`. | Accepted values, default, and meaning | — |
+| `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend Mapping Coef` | Equator2 reads these fields as MPE settings. `init MPE` stores `0`. | Accepted values, defaults, and meaning of the stored values | — |
 
 The `init MPE` Decay values round to `0.306428`, `0.306628`, `0.305968`, `0.306093`, and `0.306017` in envelope order. The family tables also leave two display details open. One is the frequency display for LFO and Multi-mod with BPM Sync Enabled On. The other is how the Quantise Resolution display converts a fractional step count to an integer.
 
