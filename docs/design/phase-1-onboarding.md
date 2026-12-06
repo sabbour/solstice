@@ -8,7 +8,7 @@ Solstice checks the installed ROLI Studio Player EXE and VST3 and the two folder
 
 When both targets are patched and both folders are ready, the user can select `Continue to Synth Editor`. A later launch with a complete setup goes directly to `SYNTH`. This phase supplies a `SYNTH` placeholder. Issue #4 replaces it with the editor.
 
-## Where we start
+## Starting point
 
 When the design started, the repository had no build system and no `src/`. Phase 0 supplied an x64 build because `ROLI Studio Player.vst3` ships its Windows binary under `Contents\x86_64-win`. On the ARM64 development machine, Solstice and its tools use x64 emulation to load it.
 

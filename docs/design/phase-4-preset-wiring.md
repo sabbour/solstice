@@ -41,7 +41,7 @@ You can open a 2.0.11 preset or start with `init MPE`, change its sound, and sav
 
 Solstice keeps the input file intact until you save. Its editor shows the actual preset values even if the plugin cannot load. The [preset library](../specs/PRESET_LIBRARY.md) (#57) will use the same document session to find, audition, and save presets.
 
-## Where we start
+## Starting point
 
 `src/preset/Preset.h` provides `parse`, `planParamValue`, `planRootUuid`, `planModMatrix*`, and `apply`. A document holds its original bytes and the spans for known values. `emitCanonical` and `newPresetUuid` give the app a native starting preset. The scalar planners validate decimal syntax. They do not give a field a range or a meaning.
 

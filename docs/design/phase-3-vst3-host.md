@@ -10,7 +10,7 @@ If the plugin does not load, the top bar shows `VST3 Error` and a `Select VST3` 
 
 The editor controls still change only the screen. Phase 4 (#6) connects them to the plugin.
 
-## Where we start
+## Starting point
 
 Phase 0 proved the difficult part. `PresetStateAdapter` turns an `.equatorpreset` document into a state that the plugin accepts. `HostSession` loads the plugin, sets and reads its state, and renders a fixed MIDI note offline. The real-host test loads presets A, B, and A again into one plugin instance, and each render has the expected level.
 
@@ -30,13 +30,13 @@ The sections that follow solve these five parts in order.
 
 The plugin applies a new state some time after the host calls `setStateInformation`, on the message thread. Thus the host must keep the message loop running and read the state back until the new preset shows in it.
 
-Two more facts make this harder. First, an early readback can show the plugin graph with an empty preset uuid. This is a normal step, not an error. Second, three to four seconds after the plugin loads, it can restore its own startup preset. This replaces the preset that we set. In some runs, this restore does not occur. [`PRESET_FORMAT.md`](../specs/PRESET_FORMAT.md#equator2-node) records these observations.
+Two more facts make this harder. First, an early readback can show the plugin graph with an empty preset uuid. This is a normal step, not an error. Second, three to four seconds after the plugin loads, it can restore its own startup preset. This replaces the preset that Solstice set. In some runs, this restore does not occur. [`PRESET_FORMAT.md`](../specs/PRESET_FORMAT.md#equator2-node) records these observations.
 
-As a result, "the readback shows our uuid" is not enough after a fresh load. The uuid must stay in the readback until the startup restore can no longer occur.
+As a result, "the readback shows the expected uuid" is not enough after a fresh load. The uuid must stay in the readback until the startup restore can no longer occur.
 
 ### The reload state machine
 
-We put the reload steps in a small state machine, `host/PresetReload`. It does not call the plugin, start a timer, or read a clock. A driver calls the plugin and gives each readback to the machine. The machine then tells the driver what to do next.
+The reload steps live in a small state machine, `host/PresetReload`. It does not call the plugin, start a timer, or read a clock. A driver calls the plugin and gives each readback to the machine. The machine then tells the driver what to do next.
 
 ```text
 start(revision, presetDocument, currentState, settlePolls) -> Action

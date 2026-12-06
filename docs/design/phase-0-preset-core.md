@@ -6,7 +6,7 @@ Issue: #2. Product behavior: [PRESET_EDITING.md](../specs/PRESET_EDITING.md). Fo
 
 Solstice can read an Equator2 2.0.11 preset, change a supported value, and preserve all other bytes. It can also make a new preset from the canonical baseline. A console probe loads presets into the patched ROLI Studio Player VST3 and renders a fixed MIDI sequence. This work gave the editor a preset core and showed that the plugin can play its output.
 
-## Where we start
+## Starting point
 
 The repository had no build system and no `src/`. The preset schema, `preset-schema/2.0.11.document.json`, already listed 458 fields. It marked them all `read-only` because it had no ranges or host evidence. The build had to support work on the preset core, the plugin probe, and onboarding at the same time.
 

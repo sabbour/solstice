@@ -6,7 +6,7 @@ Issue: [#63](https://github.com/sabbour/solstice/issues/63). Spec: [Help](../spe
 
 You can pause on an unfamiliar control to find out what it does. Open **Help** to see how it works with nearby controls or what to do when it is unavailable. The Help strip uses its own space, so you can read an explanation and keep the control in view.
 
-## Where we start
+## Starting point
 
 `Tooltip` already draws a token-styled, non-interactive bubble and exposes a tooltip role. `tooltipText` gives value controls a label, value, unit, and error. `Main.cpp` owns a `juce::TooltipWindow` with a 700 ms delay. Other controls supply their own strings, such as the VST3 badge detail. These paths tell us what the UI already knows, but they do not share the control's purpose or cover keyboard focus.
 

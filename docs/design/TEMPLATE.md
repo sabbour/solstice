@@ -16,7 +16,7 @@ Use Simple Technical English and remove all fine print. See `Writing` in CONTRIB
 
 <What the user can do at the end of this phase that they cannot do today. Say what stays the same and which later phase changes it.>
 
-## Where we start
+## Starting point
 
 <The current code and the facts that drive the design. Name the files and types. Say what already works and what is missing. If a fact comes from an observation, link to the document that records it.>
 

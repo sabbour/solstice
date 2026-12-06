@@ -82,6 +82,7 @@ Write code comments, commit messages, docs, issue text, pull request text, and U
 - Use active voice and simple tenses.
 - Use only the modal verbs `can`, `will`, and `must`.
 - Do not use semicolons or contractions.
+- Do not use "we", "our", or "us". Make Solstice, the user, or the thing itself the subject.
 - Put a condition before its instruction: "If the build fails, read the log."
 - Use one word for one thing in the full text.
 - Do not change code, identifiers, paths, or quoted errors.

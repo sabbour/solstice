@@ -8,7 +8,7 @@ After onboarding, the user can open `SYNTH`, `ROUTING`, `EFFECTS`, and `INSTALL`
 
 The app keeps edits and Soundpack actions in memory. Issue #5 adds sound, issue #6 connects controls to presets, and issue #7 connects the Soundpack workflow to files.
 
-## Where we start
+## Starting point
 
 Onboarding already used `ActionButton`, `StatusBadge`, `SectionTile`, `ProgressBar`, `MessageBanner`, `TextLine`, and `PageLayout` from `src/ui`. `AppShell` showed one page and drew its focus ring, but it had no navigation. `src/app/Main.cpp` showed an `EditorPlaceholder` for `SYNTH`. `solstice_ui` linked only JUCE, with no dependency on `solstice_preset`.
 
