@@ -1,4 +1,5 @@
 #include "PresetSession.h"
+#include "Win.h"
 
 #include <doctest/doctest.h>
 #include <Windows.h>
@@ -22,8 +23,10 @@ public:
     {
         wchar_t base[MAX_PATH] {};
         REQUIRE(GetTempPathW(MAX_PATH, base) != 0);
-        path_ = std::filesystem::path(base) / (std::string("solstice-session-") + name + "-" +
-                                               std::to_string(GetCurrentProcessId()));
+        const auto resolvedBase = solstice::win::resolveFinalPath(base);
+        REQUIRE(resolvedBase.status.ok);
+        path_ = resolvedBase.path / (std::string("solstice-session-") + name + "-" +
+                                     std::to_string(GetCurrentProcessId()));
         std::filesystem::remove_all(path_);
         REQUIRE(std::filesystem::create_directories(path_));
     }
@@ -79,10 +82,14 @@ std::string replaceOnce(std::string text, const std::string& from, const std::st
 }
 
 void requireOnlySpanDiff(
-    const std::string& before, const std::string& after, const preset::ByteSpan& span)
+    const std::string& before, const std::string& after, const preset::ByteSpan& span,
+    const std::string& currentUuid, const std::string& oldUuid)
 {
     REQUIRE(span.start <= span.end);
     CHECK(after.substr(0, span.start) == before.substr(0, span.start));
+    REQUIRE(span.end - span.start == 32);
+    CHECK(after.substr(span.start, 32) == currentUuid);
+    CHECK(after.substr(span.start, 32) != oldUuid);
     CHECK(after.substr(span.start + 32) == before.substr(span.end));
 }
 
@@ -171,7 +178,9 @@ TEST_CASE("Save As changes only the UUID span")
     const auto after = read(copyPath);
     CHECK(session.document()->uuid().value != oldUuid);
     CHECK(lowerHexUuid(session.document()->uuid().value));
-    requireOnlySpanDiff(before, after, session.document()->uuid().valueSpan);
+    requireOnlySpanDiff(
+        before, after, session.document()->uuid().valueSpan,
+        session.document()->uuid().value, oldUuid);
     CHECK(session.path() == copyPath);
     CHECK(session.editable());
     CHECK_FALSE(session.unsaved());
@@ -213,21 +222,19 @@ TEST_CASE("A changed document reopens with only its declared value span changed"
     CHECK(after.substr(originalSpan.start + 3) == before.substr(originalSpan.end));
 }
 
-TEST_CASE("An unsupported version opens play-only")
+TEST_CASE("An unsupported version fails to open and keeps the current document")
 {
     TempDirectory directory("unsupported");
     const auto path = directory.path() / "old.equatorpreset";
     write(path, replaceOnce(fixture(), "version=\"2.0.11\"", "version=\"2.0.10\""));
     app::PresetSession session(directory.path() / "factory");
 
-    REQUIRE(session.open(path).ok);
-    CHECK_FALSE(session.editable());
-    CHECK_FALSE(session.canSave());
-    CHECK_FALSE(session.canSaveAs());
-    const auto plan = session.planParamValue(session.revision(), "Preset Level", "0.2");
-    CHECK_FALSE(plan.valid());
-    CHECK_FALSE(session.applyEdit(session.revision(), plan).ok);
-    CHECK_FALSE(session.save().ok);
+    const auto document = session.document();
+    const auto revision = session.revision();
+    CHECK_FALSE(session.open(path).ok);
+    CHECK(session.document() == document);
+    CHECK(session.revision() == revision);
+    CHECK_FALSE(session.path());
     CHECK_FALSE(session.unsaved());
 }
 
@@ -255,7 +262,8 @@ TEST_CASE("Factory Library presets block edits and Save but Save As creates an e
     const auto factoryRoot = directory.path() / "Factory Library";
     REQUIRE(std::filesystem::create_directories(factoryRoot));
     const auto factoryFile = factoryRoot / "factory.equatorpreset";
-    write(factoryFile, fixture());
+    const auto factoryBytes = fixture();
+    write(factoryFile, factoryBytes);
     app::PresetSession session(factoryRoot);
 
     REQUIRE(session.open(factoryFile).ok);
@@ -274,6 +282,10 @@ TEST_CASE("Factory Library presets block edits and Save but Save As creates an e
     CHECK(session.document()->uuid().value != oldUuid);
     CHECK(session.editable());
     CHECK(session.source() == app::PresetSource::UserFile);
+    const auto copy = read(copyPath);
+    CHECK(copy.substr(session.document()->uuid().valueSpan.start, 32)
+          != factoryBytes.substr(session.document()->uuid().valueSpan.start, 32));
+    CHECK(read(factoryFile) == factoryBytes);
 }
 
 TEST_CASE("A directory alias into Factory Library resolves as factory")
@@ -316,6 +328,28 @@ TEST_CASE("A destination junction into Factory Library is rejected")
     CHECK_FALSE(std::filesystem::exists(factoryRoot / "copy.equatorpreset"));
     CHECK(session.document()->uuid().value == uuid);
     CHECK(session.source() == app::PresetSource::Draft);
+}
+
+TEST_CASE("A destination junction outside Factory Library is accepted")
+{
+    TempDirectory directory("user-junction");
+    const auto factoryRoot = directory.path() / "Factory Library";
+    const auto target = directory.path() / "user";
+    const auto alias = directory.path() / "alias";
+    REQUIRE(std::filesystem::create_directories(factoryRoot));
+    REQUIRE(std::filesystem::create_directories(target));
+    const std::wstring command = L"cmd.exe /d /c mklink /J \"" + alias.wstring() +
+                                 L"\" \"" + target.wstring() + L"\" >nul 2>&1";
+    if (_wsystem(command.c_str()) != 0) {
+        WARN("The test skipped the junction check because the system did not create a junction.");
+        return;
+    }
+
+    app::PresetSession session(factoryRoot);
+    const auto path = alias / "copy.equatorpreset";
+    REQUIRE(session.saveAs(path).ok);
+    CHECK(read(target / path.filename()) == *session.document()->bytes());
+    CHECK(session.path() == target / path.filename());
 }
 
 TEST_CASE("A stale session revision cannot apply an edit")

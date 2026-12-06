@@ -14,8 +14,10 @@ std::filesystem::path tempDirectory(const char* name)
 {
     wchar_t base[MAX_PATH] {};
     REQUIRE(GetTempPathW(MAX_PATH, base) != 0);
-    const auto path = std::filesystem::path(base) / (std::string("solstice-") + name + "-" +
-                                                       std::to_string(GetCurrentProcessId()));
+    const auto resolvedBase = solstice::win::resolveFinalPath(base);
+    REQUIRE(resolvedBase.status.ok);
+    const auto path = resolvedBase.path / (std::string("solstice-") + name + "-" +
+                                           std::to_string(GetCurrentProcessId()));
     std::filesystem::remove_all(path);
     REQUIRE(std::filesystem::create_directories(path));
     return path;
