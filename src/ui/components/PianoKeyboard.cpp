@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <tuple>
 
 namespace solstice::ui
 {
@@ -31,6 +32,16 @@ constexpr std::array<float, notesPerOctave> blackOffsets { 0.0f, -0.1f, 0.0f, 0.
 const std::array<const char*, notesPerOctave> pitchNames { "C", "C#", "D", "D#", "E", "F",
                                                            "F#", "G", "G#", "A", "A#", "B" };
 
+// Pointer mapping from the Phase 4 design.
+constexpr int midiMax { 127 };
+constexpr int defaultStrike { 100 };
+constexpr int centreSlide { 64 };
+constexpr int spaceLift { 64 };
+constexpr double pressRampMs { 250.0 };
+constexpr juce::int64 liftWindowMs { 80 };
+constexpr double liftMaxKeyWidthsPerSecond { 4.0 };
+constexpr int rampTickMs { 16 };
+
 bool inRange(int note)
 {
     return note >= pianoLowestNote && note <= pianoHighestNote;
@@ -44,6 +55,40 @@ int whiteIndex(int note)
 int keyHeight(bool compact)
 {
     return compact ? tokens::size::compactPianoKeyHeight : tokens::size::pianoKeyHeight;
+}
+
+int toMidi(double fraction, int low)
+{
+    return juce::jlimit(low, midiMax, juce::roundToInt(fraction * midiMax));
+}
+
+bool pressureValid(float pressure)
+{
+    // The same test as juce::MouseEvent::isPressureValid. A mouse reports 0.
+    return pressure > 0.0f && pressure < 1.0f;
+}
+
+int slideAt(juce::Rectangle<float> key, float y)
+{
+    if (key.getHeight() <= 0.0f)
+        return centreSlide;
+
+    return toMidi((key.getBottom() - y) / key.getHeight(), 0);
+}
+
+juce::int64 nowMs()
+{
+    return juce::Time::currentTimeMillis();
+}
+
+juce::int64 eventMs(const juce::MouseEvent& event)
+{
+    return event.eventTime.toMilliseconds();
+}
+
+juce::String inputName(PianoInput input)
+{
+    return input == PianoInput::Local ? "Piano" : "MIDI";
 }
 } // namespace
 
@@ -67,6 +112,11 @@ PianoKeyboard::PianoKeyboard()
     setModel({});
 }
 
+PianoKeyboard::~PianoKeyboard()
+{
+    stopTimer();
+}
+
 void PianoKeyboard::setModel(PianoKeyboardModel model)
 {
     model_ = std::move(model);
@@ -76,16 +126,97 @@ void PianoKeyboard::setModel(PianoKeyboardModel model)
 
     if (!acceptsInput())
     {
-        releaseAll();
         hovered_ = -1;
+        releaseGestures();
     }
 
     repaint();
 }
 
-void PianoKeyboard::setEventCallback(NoteEventCallback callback)
+void PianoKeyboard::setGestureCallback(PianoGestureCallback callback)
 {
     callback_ = std::move(callback);
+}
+
+void PianoKeyboard::releaseGestures()
+{
+    // The callback can change the keyboard, so the list leaves the keyboard before the first End goes out.
+    auto ending = std::move(gestures_);
+    gestures_.clear();
+    stopTimer();
+    repaint();
+
+    for (auto& gesture : ending)
+    {
+        auto action = gesture.state;
+        action.phase = PianoGesturePhase::End;
+
+        if (action.pointer != pianoSpacePointer && !gesture.history.empty())
+        {
+            const auto last = gesture.history.back();
+            gesture.history.push_back({ juce::jmax(last.time, nowMs()), last.position });
+        }
+
+        action.lift = action.pointer == pianoSpacePointer ? spaceLift : liftFor(gesture);
+        send(action);
+    }
+}
+
+void PianoKeyboard::setFeedback(std::vector<PianoNoteFeedback> feedback)
+{
+    feedback_ = std::move(feedback);
+    repaint();
+}
+
+bool PianoKeyboard::isFeedbackVisible(const PianoNoteFeedback& note) const noexcept
+{
+    return inRange(note.note) && (!note.released || note.releaseAgeMs < pianoLiftDisplayMs);
+}
+
+bool PianoKeyboard::hasVisibleFeedback(int note) const
+{
+    return std::any_of(feedback_.begin(), feedback_.end(),
+                       [this, note](const PianoNoteFeedback& entry) { return entry.note == note && isFeedbackVisible(entry); });
+}
+
+PianoKeyboard::Lane PianoKeyboard::laneOf(std::size_t index) const
+{
+    if (index >= feedback_.size() || !isFeedbackVisible(feedback_[index]))
+        return {};
+
+    const auto note = feedback_[index].note;
+    const auto order = [this](std::size_t item)
+    { return std::make_tuple(feedback_[item].input, feedback_[item].voice, item); };
+
+    // Notes on one key share it in lanes. The input and the voice set the order, so a lane keeps its place.
+    Lane lane;
+    for (std::size_t other = 0; other < feedback_.size(); ++other)
+    {
+        if (feedback_[other].note != note || !isFeedbackVisible(feedback_[other]))
+            continue;
+
+        ++lane.count;
+        if (order(other) < order(index))
+            ++lane.index;
+    }
+
+    return lane;
+}
+
+juce::Rectangle<float> PianoKeyboard::feedbackBounds(std::size_t index) const
+{
+    const auto lane = laneOf(index);
+
+    if (lane.count == 0)
+        return {};
+
+    const auto note = feedback_[index].note;
+    auto key = keyBounds(note);
+    if (!isBlackKey(note))
+        key = key.withTrimmedRight(tokens::size::hairline);
+
+    const auto width = key.getWidth() / static_cast<float>(lane.count);
+    return key.withX(key.getX() + width * static_cast<float>(lane.index)).withWidth(width);
 }
 
 void PianoKeyboard::setSelectedNote(int note)
@@ -100,14 +231,42 @@ void PianoKeyboard::setSelectedNote(int note)
     announceStateChange(*this);
 }
 
+bool PianoKeyboard::isNoteDown(int note) const noexcept
+{
+    return std::any_of(gestures_.begin(), gestures_.end(),
+                       [note](const Gesture& gesture) { return gesture.state.note == note; });
+}
+
 juce::String PianoKeyboard::announcement() const
 {
-    return noteName(selected_) + ", note " + juce::String(selected_);
+    auto text = noteName(selected_) + ", note " + juce::String(selected_);
+
+    std::vector<std::size_t> notes;
+    for (std::size_t index = 0; index < feedback_.size(); ++index)
+        if (feedback_[index].note == selected_ && isFeedbackVisible(feedback_[index]))
+            notes.push_back(index);
+
+    std::sort(notes.begin(), notes.end(), [this](std::size_t left, std::size_t right)
+              { return feedbackBounds(left).getX() < feedbackBounds(right).getX(); });
+
+    for (const auto index : notes)
+    {
+        const auto& entry = feedback_[index];
+        text << ". " << inputName(entry.input) << " channel " << juce::String(entry.voice) << ": ";
+
+        if (entry.released)
+            text << "lift " << juce::String(entry.lift);
+        else
+            text << "strike " << juce::String(entry.strike) << ", press " << juce::String(entry.press) << ", glide "
+                 << juce::String(entry.glide, 1) << " semitones, slide " << juce::String(entry.slide);
+    }
+
+    return text;
 }
 
 bool PianoKeyboard::acceptsInput() const noexcept
 {
-    return model_.enabled && !model_.readOnly;
+    return model_.enabled;
 }
 
 bool PianoKeyboard::isHighlighted(int note) const
@@ -162,11 +321,179 @@ int PianoKeyboard::preferredHeight() const
     return tokens::space::xs * 2 + keyHeight(model_.compact) + (model_.compact ? 0 : tokens::type::caption.lineHeight);
 }
 
+PianoKeyboard::Gesture* PianoKeyboard::findGesture(int pointer) noexcept
+{
+    const auto found = std::find_if(gestures_.begin(), gestures_.end(),
+                                    [pointer](const Gesture& gesture) { return gesture.state.pointer == pointer; });
+    return found == gestures_.end() ? nullptr : &*found;
+}
+
+bool PianoKeyboard::isRamping() const noexcept
+{
+    return std::any_of(gestures_.begin(), gestures_.end(),
+                       [](const Gesture& gesture) { return !gesture.pressure && gesture.state.press < midiMax; });
+}
+
+void PianoKeyboard::startGesture(int pointer, int note, juce::Point<float> position, juce::int64 time, float pressure)
+{
+    Gesture gesture;
+    gesture.key = keyBounds(note);
+    gesture.origin = position;
+    gesture.startTime = time;
+    gesture.pressure = pressureValid(pressure);
+    gesture.history.push_back({ time, position });
+
+    auto& state = gesture.state;
+    state.id = model_.id;
+    state.phase = PianoGesturePhase::Start;
+    state.pointer = pointer;
+    state.note = note;
+    state.strike = gesture.pressure ? toMidi(pressure, 1) : defaultStrike;
+    state.press = gesture.pressure ? toMidi(pressure, 0) : 0;
+    state.slide = pointer == pianoSpacePointer ? centreSlide : slideAt(gesture.key, position.y);
+
+    const auto action = state;
+    gestures_.push_back(std::move(gesture));
+
+    if (isRamping() && !isTimerRunning())
+        startTimer(rampTickMs);
+
+    repaint();
+    send(action);
+}
+
+void PianoKeyboard::moveGesture(int pointer, juce::Point<float> position, juce::int64 time, float pressure)
+{
+    auto* gesture = findGesture(pointer);
+
+    if (gesture == nullptr)
+        return;
+
+    // Keep the newest sample at or before the Lift window start, so the window has its first position.
+    auto& history = gesture->history;
+    history.push_back({ time, position });
+    const auto windowStart = time - liftWindowMs;
+    std::size_t first = 0;
+    for (std::size_t index = 0; index < history.size(); ++index)
+        if (history[index].time <= windowStart)
+            first = index;
+    history.erase(history.begin(), history.begin() + static_cast<std::ptrdiff_t>(first));
+
+    auto next = gesture->state;
+    next.phase = PianoGesturePhase::Update;
+
+    // One width of the starting key is one semitone. A black key is narrower, so it bends faster.
+    const auto keyWidth = gesture->key.getWidth();
+    const auto bend = juce::jmax(0.0, model_.bendRange);
+    if (keyWidth > 0.0f)
+        next.glide = juce::jlimit(-bend, bend, static_cast<double>((position.x - gesture->origin.x) / keyWidth));
+    next.slide = slideAt(gesture->key, position.y);
+
+    if (gesture->pressure && pressureValid(pressure))
+        next.press = toMidi(pressure, 0);
+    else if (!gesture->pressure)
+        next.press = toMidi(static_cast<double>(time - gesture->startTime) / pressRampMs, 0);
+
+    const auto& last = gesture->state;
+    if (next.glide == last.glide && next.slide == last.slide && next.press == last.press)
+        return;
+
+    gesture->state = next;
+    send(next);
+}
+
+void PianoKeyboard::endGesture(int pointer, juce::Point<float> position, juce::int64 time)
+{
+    const auto found = std::find_if(gestures_.begin(), gestures_.end(),
+                                    [pointer](const Gesture& gesture) { return gesture.state.pointer == pointer; });
+
+    if (found == gestures_.end())
+        return;
+
+    auto gesture = std::move(*found);
+    gestures_.erase(found);
+    gesture.history.push_back({ time, position });
+
+    auto action = gesture.state;
+    action.phase = PianoGesturePhase::End;
+    action.lift = pointer == pianoSpacePointer ? spaceLift : liftFor(gesture);
+
+    if (!isRamping())
+        stopTimer();
+
+    repaint();
+    send(action);
+}
+
+void PianoKeyboard::endSpaceGesture()
+{
+    endGesture(pianoSpacePointer, {}, nowMs());
+}
+
+int PianoKeyboard::liftFor(const Gesture& gesture) const
+{
+    const auto& history = gesture.history;
+    const auto keyWidth = gesture.key.getWidth();
+
+    if (history.size() < 2 || keyWidth <= 0.0f)
+        return 0;
+
+    // The pointer stays at a sample until the next sample, so the window starts at the last sample before it.
+    const auto end = history.back().time;
+    const auto windowStart = end - liftWindowMs;
+    std::size_t first = 0;
+    for (std::size_t index = 0; index < history.size(); ++index)
+        if (history[index].time <= windowStart)
+            first = index;
+
+    auto distance = 0.0f;
+    for (auto index = first + 1; index < history.size(); ++index)
+        distance += history[index - 1].position.getDistanceFrom(history[index].position);
+
+    const auto keyWidthsPerSecond = static_cast<double>(distance / keyWidth) * 1000.0 / static_cast<double>(liftWindowMs);
+    return toMidi(keyWidthsPerSecond / liftMaxKeyWidthsPerSecond, 0);
+}
+
+void PianoKeyboard::send(const PianoGestureAction& action)
+{
+    if (callback_)
+        callback_(action);
+}
+
+void PianoKeyboard::timerCallback()
+{
+    // Press increases over the hold time also when the pointer does not move.
+    const auto now = nowMs();
+    std::vector<PianoGestureAction> actions;
+
+    for (auto& gesture : gestures_)
+    {
+        if (gesture.pressure || gesture.state.press >= midiMax)
+            continue;
+
+        const auto press = toMidi(static_cast<double>(now - gesture.startTime) / pressRampMs, 0);
+        if (press == gesture.state.press)
+            continue;
+
+        gesture.state.press = press;
+        gesture.state.phase = PianoGesturePhase::Update;
+        actions.push_back(gesture.state);
+    }
+
+    if (!isRamping())
+        stopTimer();
+
+    // The callback can end gestures, so the actions are copies that go out after the loop.
+    for (const auto& action : actions)
+        send(action);
+}
+
 void PianoKeyboard::drawKey(juce::Graphics& graphics, int note) const
 {
     using namespace tokens::colour;
     const auto black = isBlackKey(note);
-    const auto lit = isNoteDown(note) || isHighlighted(note);
+    // A key with feedback keeps its normal fill, so the gesture marks stay clear.
+    const auto lit = (isNoteDown(note) || isHighlighted(note)) && !hasVisibleFeedback(note);
     const auto inside = note >= juce::jmin(model_.rangeLow, model_.rangeHigh) && note <= juce::jmax(model_.rangeLow, model_.rangeHigh);
     std::uint32_t fill {};
 
@@ -196,6 +523,84 @@ void PianoKeyboard::drawKey(juce::Graphics& graphics, int note) const
     graphics.fillEllipse(juce::Rectangle<float>(diameter, diameter).withCentre(centre));
 }
 
+void PianoKeyboard::drawPress(juce::Graphics& graphics, std::size_t index) const
+{
+    const auto lane = feedbackBounds(index);
+    const auto& entry = feedback_[index];
+
+    if (lane.isEmpty() || entry.released)
+        return;
+
+    const auto level = juce::jlimit(0.0f, 1.0f, static_cast<float>(entry.press) / static_cast<float>(midiMax));
+    graphics.setColour(colour(dimensionColour(MpeDimension::Press)));
+    graphics.fillRect(lane.withTrimmedTop(lane.getHeight() * (1.0f - level)));
+}
+
+void PianoKeyboard::drawMarks(juce::Graphics& graphics, std::size_t index) const
+{
+    const auto lane = feedbackBounds(index);
+
+    if (lane.isEmpty())
+        return;
+
+    const auto& entry = feedback_[index];
+    const auto slot = laneOf(index);
+    const auto outline = colour(tokens::colour::chrome);
+
+    if (slot.index > 0)
+    {
+        graphics.setColour(outline);
+        graphics.fillRect(lane.withWidth(tokens::size::hairline));
+    }
+
+    const auto line = tokens::size::indicatorWidth;
+    const auto mark = juce::jmin(tokens::size::statusDot, lane.getWidth());
+    const auto centreX = lane.getCentreX();
+    const auto fraction = [](int value) { return juce::jlimit(0.0f, 1.0f, static_cast<float>(value) / static_cast<float>(midiMax)); };
+
+    if (entry.released)
+    {
+        // Lift: an up arrow from the key bottom. Its length gives the release velocity.
+        const auto length = juce::jmax(mark, lane.getHeight() * fraction(entry.lift));
+        const auto tip = lane.getBottom() - length;
+        juce::Path arrow;
+        arrow.addTriangle(centreX, tip, centreX - mark * 0.5f, tip + mark, centreX + mark * 0.5f, tip + mark);
+        arrow.addRectangle(centreX - line * 0.5f, tip + mark, line, juce::jmax(0.0f, length - mark));
+        graphics.setColour(colour(dimensionColour(MpeDimension::Lift)));
+        graphics.fillPath(arrow);
+        graphics.setColour(outline);
+        graphics.strokePath(arrow, juce::PathStrokeType(tokens::size::hairline));
+        return;
+    }
+
+    // Glide: a line from the lane centre to the bent pitch, with a tick at its end. Twelve semitones span seven
+    // white keys. Each lane has its own line height, so the lines of two notes on one key do not overlap.
+    const auto keys = keysArea();
+    const auto semitone = keys.getWidth() / static_cast<float>(whiteKeyCount) * whiteKeysPerOctave / notesPerOctave;
+    const auto glideEnd = juce::jlimit(keys.getX(), keys.getRight(), centreX + static_cast<float>(entry.glide) * semitone);
+    const auto middle = lane.getY() + lane.getHeight() * static_cast<float>(slot.index + 1) / static_cast<float>(slot.count + 1);
+    graphics.setColour(colour(dimensionColour(MpeDimension::Glide)));
+    graphics.fillRect(juce::Rectangle<float>(juce::jmin(centreX, glideEnd), middle - line * 0.5f,
+                                             std::abs(glideEnd - centreX), line));
+    graphics.fillRect(juce::Rectangle<float>(line, tokens::size::statusDot).withCentre({ glideEnd, middle }));
+
+    // Slide: a diamond at the slide height. The top of the key is 127.
+    const auto half = mark * 0.5f;
+    const auto slideY = juce::jlimit(lane.getY() + half, lane.getBottom() - half,
+                                     lane.getBottom() - lane.getHeight() * fraction(entry.slide));
+    juce::Path diamond;
+    diamond.addQuadrilateral(centreX, slideY - half, centreX + half, slideY, centreX, slideY + half, centreX - half, slideY);
+    graphics.setColour(colour(dimensionColour(MpeDimension::Slide)));
+    graphics.fillPath(diamond);
+    graphics.setColour(outline);
+    graphics.strokePath(diamond, juce::PathStrokeType(tokens::size::hairline));
+
+    // Strike: a bar at the key top. Its width gives the note-on velocity.
+    const auto strikeWidth = juce::jmax(line, lane.getWidth() * fraction(entry.strike));
+    graphics.setColour(colour(dimensionColour(MpeDimension::Strike)));
+    graphics.fillRect(juce::Rectangle<float>(centreX - strikeWidth * 0.5f, lane.getY(), strikeWidth, tokens::size::trackWidth));
+}
+
 void PianoKeyboard::paint(juce::Graphics& graphics)
 {
     const auto keys = keysArea();
@@ -211,14 +616,26 @@ void PianoKeyboard::paint(juce::Graphics& graphics)
     graphics.setColour(colour(tokens::colour::chrome));
     graphics.fillRect(keys);
 
-    // White keys first, so the black keys paint over them.
+    // White keys and their Press fills first, so the black keys paint over them.
     for (int note = pianoLowestNote; note <= pianoHighestNote; ++note)
         if (!isBlackKey(note))
             drawKey(graphics, note);
 
+    for (std::size_t index = 0; index < feedback_.size(); ++index)
+        if (!isBlackKey(feedback_[index].note))
+            drawPress(graphics, index);
+
     for (int note = pianoLowestNote; note <= pianoHighestNote; ++note)
         if (isBlackKey(note))
             drawKey(graphics, note);
+
+    for (std::size_t index = 0; index < feedback_.size(); ++index)
+        if (isBlackKey(feedback_[index].note))
+            drawPress(graphics, index);
+
+    // The point marks go over all keys, so a black key does not hide a mark on a white key.
+    for (std::size_t index = 0; index < feedback_.size(); ++index)
+        drawMarks(graphics, index);
 
     if (model_.compact)
         return;
@@ -257,8 +674,9 @@ void PianoKeyboard::mouseExit(const juce::MouseEvent&)
 
 void PianoKeyboard::mouseDown(const juce::MouseEvent& event)
 {
-    // One pointer plays at a time. A second touch waits for the first to end, so each NoteOn keeps its NoteOff.
-    if (mouseActive_ && event.source.getIndex() != mouseSource_)
+    const auto pointer = event.source.getIndex();
+
+    if (findGesture(pointer) != nullptr)
         return;
 
     const auto note = noteAt(event.position);
@@ -268,49 +686,18 @@ void PianoKeyboard::mouseDown(const juce::MouseEvent& event)
 
     setSelectedNote(note);
 
-    if (!acceptsInput())
-        return;
-
-    mouseActive_ = true;
-    mouseSource_ = event.source.getIndex();
-
-    if (note != mouseNote_)
-    {
-        release(mouseNote_);
-        press(mouseNote_, note);
-    }
+    if (acceptsInput())
+        startGesture(pointer, note, event.position, eventMs(event), event.pressure);
 }
 
 void PianoKeyboard::mouseDrag(const juce::MouseEvent& event)
 {
-    if (!mouseActive_ || event.source.getIndex() != mouseSource_)
-        return;
-
-    const auto note = noteAt(event.position);
-    hovered_ = note;
-
-    if (note == mouseNote_)
-        return;
-
-    // A slide across the keys plays each key in turn. Outside the keys no note sounds.
-    release(mouseNote_);
-
-    if (note >= 0)
-    {
-        setSelectedNote(note);
-        press(mouseNote_, note);
-    }
-
-    repaint();
+    moveGesture(event.source.getIndex(), event.position, eventMs(event), event.pressure);
 }
 
 void PianoKeyboard::mouseUp(const juce::MouseEvent& event)
 {
-    if (!mouseActive_ || event.source.getIndex() != mouseSource_)
-        return;
-
-    mouseActive_ = false;
-    release(mouseNote_);
+    endGesture(event.source.getIndex(), event.position, eventMs(event));
 }
 
 bool PianoKeyboard::keyPressed(const juce::KeyPress& key)
@@ -328,30 +715,36 @@ bool PianoKeyboard::keyPressed(const juce::KeyPress& key)
         next -= notesPerOctave;
     else if (code == juce::KeyPress::spaceKey)
     {
-        // Key repeat sends more Space presses while the key is down. Only the first press sends NoteOn.
-        if (keyNote_ < 0 && acceptsInput())
-            press(keyNote_, selected_);
+        // Key repeat sends more Space presses while the key is down. Only the first press starts a gesture.
+        if (findGesture(pianoSpacePointer) == nullptr && acceptsInput())
+            startGesture(pianoSpacePointer, selected_, keyBounds(selected_).getCentre(), nowMs(), 0.0f);
         return true;
     }
     else
         return false;
 
-    release(keyNote_);
+    endSpaceGesture();
     setSelectedNote(next);
     return true;
 }
 
 bool PianoKeyboard::keyStateChanged(bool)
 {
-    if (keyNote_ >= 0 && !juce::KeyPress::isKeyCurrentlyDown(juce::KeyPress::spaceKey))
-        release(keyNote_);
+    if (findGesture(pianoSpacePointer) != nullptr && !juce::KeyPress::isKeyCurrentlyDown(juce::KeyPress::spaceKey))
+        endSpaceGesture();
 
     return false;
 }
 
 void PianoKeyboard::focusLost(FocusChangeType)
 {
-    releaseAll();
+    releaseGestures();
+}
+
+void PianoKeyboard::visibilityChanged()
+{
+    if (!isVisible())
+        releaseGestures();
 }
 
 juce::String PianoKeyboard::getTooltip()
@@ -362,44 +755,5 @@ juce::String PianoKeyboard::getTooltip()
 std::unique_ptr<juce::AccessibilityHandler> PianoKeyboard::createAccessibilityHandler()
 {
     return makeAnnouncedHandler(*this, juce::AccessibilityRole::group, [this] { return announcement(); });
-}
-
-void PianoKeyboard::press(int& slot, int note)
-{
-    // The mouse and Space can hold the same note. The owner gets one NoteOn and one NoteOff for it.
-    const auto alreadyDown = isNoteDown(note);
-    slot = note;
-
-    if (!alreadyDown)
-        send(NoteAction::NoteOn, note);
-
-    repaint();
-}
-
-void PianoKeyboard::release(int& slot)
-{
-    const auto note = slot;
-    slot = -1;
-
-    if (note >= 0 && !isNoteDown(note))
-        send(NoteAction::NoteOff, note);
-
-    repaint();
-}
-
-void PianoKeyboard::releaseAll()
-{
-    mouseActive_ = false;
-    release(mouseNote_);
-    release(keyNote_);
-}
-
-void PianoKeyboard::send(NoteAction action, int note)
-{
-    // NoteOff always goes out, so a note that started before a disable does not stay on.
-    if (!callback_ || (action == NoteAction::NoteOn && !acceptsInput()))
-        return;
-
-    callback_({ model_.id, action, note });
 }
 } // namespace solstice::ui

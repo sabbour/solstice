@@ -268,7 +268,7 @@ TEST_CASE("Wavetable slots send the selected slot from the mouse and the keyboar
     CHECK(events.size() == 2);
 }
 
-TEST_CASE("Piano keytracking forwards curve node events and piano note events")
+TEST_CASE("Piano keytracking forwards curve node events and piano gestures")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     PianoKeytracking tile;
@@ -299,22 +299,55 @@ TEST_CASE("Piano keytracking forwards curve node events and piano note events")
 
     CHECK(tile.keyboard().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
     REQUIRE(actions.size() == 2);
-    const auto* note = std::get_if<NoteEvent>(&actions[1]);
+    const auto* note = std::get_if<PianoGestureAction>(&actions[1]);
     REQUIRE(note != nullptr);
     CHECK(note->id == "Keytracking Piano");
-    CHECK(note->action == NoteAction::NoteOn);
+    CHECK(note->phase == PianoGesturePhase::Start);
 
-    // A disable releases the held note. The owner must get the NoteOff.
+    // A disable ends the gesture. The owner must get the End.
     auto disabled = model;
     disabled.enabled = false;
     tile.setModel(disabled);
     REQUIRE(actions.size() == 3);
-    const auto* release = std::get_if<NoteEvent>(&actions[2]);
+    const auto* release = std::get_if<PianoGestureAction>(&actions[2]);
     REQUIRE(release != nullptr);
-    CHECK(release->action == NoteAction::NoteOff);
+    CHECK(release->phase == PianoGesturePhase::End);
     tile.setModel(model);
 
     // A narrow tile puts the four curves in two rows.
     tile.setSize(600, tile.heightForWidth(600));
     CHECK(tile.graph(2)->getY() > tile.graph(0)->getY());
+}
+
+TEST_CASE("A read-only preset blocks curve edits and still plays the keytracking piano")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PianoKeytracking tile;
+    std::vector<PianoKeytrackingAction> actions;
+    tile.setActionCallback([&actions](const PianoKeytrackingAction& action) { actions.push_back(action); });
+
+    PianoKeytrackingModel model;
+    model.curves.push_back({ "Curve 1", "Curve 1", { { 0.0, 0.0 }, { 1.0, 1.0 } } });
+    model.keyboard.id = "Keytracking Piano";
+    model.readOnly = true;
+    tile.setModel(model);
+    tile.setSize(1024, tile.heightForWidth(1024));
+
+    auto* graph = tile.graph(0);
+    REQUIRE(graph != nullptr);
+    CHECK(graph->model().readOnly);
+    graph->selectNode(1);
+    graph->keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+    CHECK(actions.empty());
+
+    CHECK(tile.keyboard().model().enabled);
+    tile.keyboard().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
+    tile.keyboard().keyStateChanged(false);
+    REQUIRE(actions.size() == 2);
+    const auto* start = std::get_if<PianoGestureAction>(&actions[0]);
+    const auto* end = std::get_if<PianoGestureAction>(&actions[1]);
+    REQUIRE(start != nullptr);
+    REQUIRE(end != nullptr);
+    CHECK(start->phase == PianoGesturePhase::Start);
+    CHECK(end->phase == PianoGesturePhase::End);
 }

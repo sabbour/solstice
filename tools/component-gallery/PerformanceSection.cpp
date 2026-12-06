@@ -388,17 +388,8 @@ private:
     {
         auto keyboard = std::make_unique<ui::PianoKeyboard>();
         auto* raw = keyboard.get();
+        // The keyboard lights the keys of its own gestures, so the gallery needs no gesture callback.
         raw->setModel(std::move(model));
-        // The gallery is the owner. It marks each note that sounds, as a preview host will.
-        raw->setEventCallback([raw](const ui::NoteEvent& event)
-        {
-            auto next = raw->model();
-            auto& notes = next.highlightedNotes;
-            notes.erase(std::remove(notes.begin(), notes.end(), event.note), notes.end());
-            if (event.action == ui::NoteAction::NoteOn)
-                notes.push_back(event.note);
-            raw->setModel(next);
-        });
 
         std::function<void(juce::Component&)> run;
         if (fixture)

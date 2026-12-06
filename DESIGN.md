@@ -65,6 +65,8 @@ Use the 5D dimension hues only for their named MPE dimensions in synth, modulati
 
 A 5D curve draws its trace and nodes in the dimension hue. The dimension name is above the curve in the same hue. A disabled curve uses the disabled colors and keeps its name.
 
+The keytracking piano draws the gestures of each sounding note on its key. Each dimension has its hue and its own shape, so color is not the only cue. Press is a fill from the bottom of the key. Strike is a bar at the top. Its width shows the velocity. Glide is a line from the key centre to the bent pitch, with a tick at its end. Slide is a diamond at its height on the key. After release, the key shows only Lift as an up arrow for 200 ms. Two notes on one key split the key into lanes.
+
 ## Shape and spacing
 
 Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/ui/theme/Tokens.h` holds every value in this document as constexpr data. UI code reads only those tokens.

@@ -424,11 +424,27 @@ private:
         return model;
     }
 
-    Cell keytrackingCell(juce::String caption, ui::PianoKeytrackingModel model)
+    // Feedback from both input paths. C3 has one note from each path, so its key shows two lanes.
+    static std::vector<ui::PianoNoteFeedback> gestureFeedback()
+    {
+        using ui::PianoInput;
+        return { { 52, PianoInput::Local, 2, 80, 127, -2.0, 12, false, 0, 0 },
+                 { 60, PianoInput::Local, 3, 100, 90, 1.5, 100, false, 0, 0 },
+                 { 60, PianoInput::External, 4, 64, 40, -1.0, 30, false, 0, 0 },
+                 { 66, PianoInput::External, 5, 120, 70, 0.5, 64, false, 0, 0 },
+                 { 69, PianoInput::Local, 6, 90, 0, 0.0, 64, true, 110, 40 },
+                 { 72, PianoInput::External, 7, 70, 0, 0.0, 64, true, 60, 120 },
+                 // The Lift display time is over, so the piano hides this note.
+                 { 76, PianoInput::External, 8, 70, 0, 0.0, 64, true, 90, ui::pianoLiftDisplayMs } };
+    }
+
+    Cell keytrackingCell(juce::String caption, ui::PianoKeytrackingModel model,
+                         std::vector<ui::PianoNoteFeedback> feedback = {})
     {
         auto tile = std::make_unique<ui::PianoKeytracking>();
         auto* raw = tile.get();
         raw->setModel(std::move(model));
+        raw->setFeedback(std::move(feedback));
         raw->setActionCallback([raw](const ui::PianoKeytrackingAction& action)
         {
             auto next = raw->model();
@@ -443,13 +459,10 @@ private:
                         curve.points[static_cast<std::size_t>(node->node)] = node->position;
                 next.modified = true;
             }
-            else if (const auto* note = std::get_if<ui::NoteEvent>(&action))
+            else if (std::holds_alternative<ui::PianoGestureAction>(action))
             {
-                // The gallery marks each note that sounds, as a preview host will.
-                auto& notes = next.keyboard.highlightedNotes;
-                notes.erase(std::remove(notes.begin(), notes.end(), note->note), notes.end());
-                if (note->action == ui::NoteAction::NoteOn)
-                    notes.push_back(note->note);
+                // The keyboard lights the keys of its own gestures. The gallery has no host to play them.
+                return;
             }
             else
             {
@@ -479,6 +492,12 @@ private:
         modified.modified = true;
         modified.curves[0].points = { { 0.0, 0.1 }, { 1.0, 0.7 } };
         group.cells.push_back(keytrackingCell("Modified", modified));
+
+        // A read-only preset keeps the curves locked. The piano still plays and shows the gestures.
+        auto playing = keytrackingModel();
+        playing.readOnly = true;
+        group.cells.push_back(keytrackingCell("Gestures from the piano and MIDI input, read-only curves", playing,
+                                              gestureFeedback()));
         return group;
     }
 

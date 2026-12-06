@@ -37,13 +37,13 @@ struct PianoKeytrackingModel
     std::vector<KeytrackingCurve> curves;
     PianoKeyboardModel keyboard;
     bool selected { false };
-    bool enabled { true };
-    bool readOnly { false };
+    bool enabled { true };   // false disables the curves and the piano
+    bool readOnly { false }; // true blocks curve edits. The piano still plays.
     bool modified { false };
 };
 
 /** One user action from PianoKeytracking. */
-using PianoKeytrackingAction = std::variant<NodeEvent, NoteEvent, SelectEvent>;
+using PianoKeytrackingAction = std::variant<NodeEvent, PianoGestureAction, SelectEvent>;
 /** Receives each action from PianoKeytracking. */
 using PianoKeytrackingCallback = std::function<void(const PianoKeytrackingAction&)>;
 
@@ -60,12 +60,16 @@ CurveModel keytrackingCurveModel(const KeytrackingCurve& curve);
  * a grid above the piano. Four curves use one row in a wide tile and two rows
  * in a narrow tile. The piano fills the tile width.
  *
- * Each graph sends a NodeEvent with its curve ID. The piano sends a NoteEvent
- * with its keyboard ID. A click on the tile background sends a SelectEvent
- * with the ID "Keytracking". A disabled or read-only model disables input on
- * each graph and the piano. A disabled model sends no event except the NoteOff
- * of a note that was down. The tile does not store a committed point. The
- * owner sends a new model.
+ * Each graph sends a NodeEvent with its curve ID. The piano sends a
+ * PianoGestureAction with its keyboard ID. A click on the tile background
+ * sends a SelectEvent with the ID "Keytracking". A disabled model disables
+ * input on each graph and the piano. It sends no event except the End of a
+ * gesture that was active. A read-only model disables curve input only, so
+ * the piano can play a read-only preset. The tile does not store a committed
+ * point. The owner sends a new model.
+ *
+ * The piano shows the feedback notes from setFeedback. A model update keeps
+ * them.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. The callback can send a new model. The callback must not delete the
@@ -83,6 +87,8 @@ public:
     void setModel(PianoKeytrackingModel model);
     /** Returns the last model. The reference is valid until the next setModel. */
     const PianoKeytrackingModel& model() const noexcept { return model_; }
+    /** Shows the feedback notes on the piano. The list replaces the last list. */
+    void setFeedback(std::vector<PianoNoteFeedback> feedback);
     /** Sets the one callback for all actions. An empty callback drops each action. */
     void setActionCallback(PianoKeytrackingCallback callback);
     /** Returns the graph of a curve, or nullptr for an index outside the curves. */

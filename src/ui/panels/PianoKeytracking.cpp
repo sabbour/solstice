@@ -36,7 +36,7 @@ CurveModel keytrackingCurveModel(const KeytrackingCurve& curve)
 PianoKeytracking::PianoKeytracking() : SectionTile("Keytracking")
 {
     setComponentID("Keytracking");
-    keyboard_.setEventCallback([this](const NoteEvent& event) { send(event); });
+    keyboard_.setGestureCallback([this](const PianoGestureAction& action) { send(action); });
     addAndMakeVisible(keyboard_);
     setModel({});
 }
@@ -66,15 +66,20 @@ void PianoKeytracking::setModel(PianoKeytrackingModel model)
         graphs_[index]->setModel(std::move(curve));
     }
 
+    // The piano edits no curve, so a read-only model leaves it playable.
     auto keyboard = model_.keyboard;
     keyboard.enabled = keyboard.enabled && model_.enabled;
-    keyboard.readOnly = keyboard.readOnly || model_.readOnly;
     keyboard_.setModel(std::move(keyboard));
     setSelected(model_.selected);
     setModified(model_.modified);
 
     resized();
     repaint();
+}
+
+void PianoKeytracking::setFeedback(std::vector<PianoNoteFeedback> feedback)
+{
+    keyboard_.setFeedback(std::move(feedback));
 }
 
 void PianoKeytracking::setActionCallback(PianoKeytrackingCallback callback)
@@ -136,9 +141,9 @@ int PianoKeytracking::layout(juce::Rectangle<int> content, bool apply)
 
 void PianoKeytracking::send(PianoKeytrackingAction action)
 {
-    // A NoteOff always passes. The keyboard releases held notes when the model disables it, and the owner must hear it.
-    const auto* note = std::get_if<NoteEvent>(&action);
-    const auto release = note != nullptr && note->action == NoteAction::NoteOff;
+    // An End always passes. The keyboard ends its gestures when the model disables it, and the owner must hear it.
+    const auto* gesture = std::get_if<PianoGestureAction>(&action);
+    const auto release = gesture != nullptr && gesture->phase == PianoGesturePhase::End;
 
     if (callback_ && (model_.enabled || release))
         callback_(action);

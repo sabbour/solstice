@@ -4,6 +4,7 @@
 #include "components/RoutingGraph.h"
 #include "components/XyPad.h"
 
+#include <algorithm>
 #include <vector>
 
 namespace
@@ -40,6 +41,33 @@ void click(juce::Component& component, juce::Point<float> position)
 juce::KeyPress key(int code, juce::ModifierKeys modifiers = {}, juce::juce_wchar character = 0)
 {
     return { code, modifiers, character };
+}
+
+juce::MouseEvent timedEvent(juce::Component& component, juce::Point<float> position, juce::Point<float> down,
+                            juce::int64 time, bool dragged)
+{
+    const auto at = juce::Time(time);
+    return { juce::Desktop::getInstance().getMainMouseSource(),
+             position,
+             juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
+             juce::MouseInputSource::defaultPressure,
+             juce::MouseInputSource::defaultOrientation,
+             juce::MouseInputSource::defaultRotation,
+             juce::MouseInputSource::defaultTiltX,
+             juce::MouseInputSource::defaultTiltY,
+             &component,
+             &component,
+             at,
+             down,
+             at,
+             1,
+             dragged };
+}
+
+int countPhase(const std::vector<PianoGestureAction>& actions, PianoGesturePhase phase)
+{
+    return static_cast<int>(std::count_if(actions.begin(), actions.end(),
+                                          [phase](const PianoGestureAction& action) { return action.phase == phase; }));
 }
 
 RoutingGraphModel routingModel()
@@ -351,58 +379,271 @@ TEST_CASE("Piano hit tests put black keys on top and split white keys at their e
     CHECK(keyboard.noteAt({ 5.0f, 0.0f }) == -1);
 }
 
-TEST_CASE("Piano keys send note on and note off for the mouse and Space")
+
+TEST_CASE("A mouse gesture keeps its key, bends across keys, and uses the mouse defaults")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     PianoKeyboard keyboard;
-    std::vector<NoteEvent> events;
+    PianoKeyboardModel model;
+    model.id = "piano";
+    model.bendRange = 12.0;
+    keyboard.setModel(model);
+    std::vector<PianoGestureAction> actions;
+    keyboard.setGestureCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    // Each white key is 10 px wide.
+    keyboard.setSize(710, keyboard.preferredHeight());
+
+    constexpr juce::int64 start { 1000000 };
+    const auto e3 = keyboard.keyBounds(64).getCentre();
+    const auto g3 = keyboard.keyBounds(67).getCentre();
+    keyboard.mouseDown(timedEvent(keyboard, e3, e3, start, false));
+
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].phase == PianoGesturePhase::Start);
+    CHECK(actions[0].id == "piano");
+    CHECK(actions[0].pointer == juce::Desktop::getInstance().getMainMouseSource().getIndex());
+    CHECK(actions[0].note == 64);
+    CHECK(actions[0].strike == 100);
+    CHECK(actions[0].press == 0);
+    CHECK(actions[0].glide == doctest::Approx(0.0));
+    CHECK(actions[0].slide == 64);
+
+    // Two white keys to the right after 100 ms: the note bends two semitones, and Press is 40% of its ramp.
+    keyboard.mouseDrag(timedEvent(keyboard, g3, e3, start + 100, true));
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[1].phase == PianoGesturePhase::Update);
+    CHECK(actions[1].note == 64);
+    CHECK(actions[1].glide == doctest::Approx(2.0));
+    CHECK(actions[1].press == 51);
+    CHECK(actions[1].slide == 64);
+
+    // Above the keys and far to the right, each value clamps and the note stays.
+    keyboard.mouseDrag(timedEvent(keyboard, { 700.0f, -50.0f }, e3, start + 300, true));
+    CHECK(actions.back().note == 64);
+    CHECK(actions.back().glide == doctest::Approx(12.0));
+    CHECK(actions.back().slide == 127);
+    CHECK(actions.back().press == 127);
+    CHECK(keyboard.isNoteDown(64));
+    CHECK_FALSE(keyboard.isNoteDown(67));
+
+    // The pointer moves 0.32 key widths in the last 80 ms: 4 key widths each second give Lift 127.
+    keyboard.mouseDrag(timedEvent(keyboard, g3, e3, start + 400, true));
+    keyboard.mouseUp(timedEvent(keyboard, g3.translated(3.2f, 0.0f), e3, start + 500, true));
+    CHECK(actions.back().phase == PianoGesturePhase::End);
+    CHECK(actions.back().note == 64);
+    CHECK(actions.back().lift == 127);
+    CHECK(countPhase(actions, PianoGesturePhase::Start) == 1);
+    CHECK(keyboard.gestureCount() == 0);
+
+    // A slow release: 0.08 key widths in 80 ms is 1 key width each second.
+    actions.clear();
+    keyboard.mouseDown(timedEvent(keyboard, e3, e3, start + 1000, false));
+    keyboard.mouseDrag(timedEvent(keyboard, e3, e3, start + 1100, true));
+    keyboard.mouseUp(timedEvent(keyboard, e3.translated(0.8f, 0.0f), e3, start + 1180, true));
+    CHECK(actions.back().phase == PianoGesturePhase::End);
+    CHECK(actions.back().lift == 32);
+}
+
+TEST_CASE("Space plays the selected key with the Space defaults")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PianoKeyboard keyboard;
+    std::vector<PianoGestureAction> actions;
+    keyboard.setGestureCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    keyboard.setSize(710, keyboard.preferredHeight());
+
+    CHECK(keyboard.keyPressed(key(juce::KeyPress::rightKey)));
+    CHECK(keyboard.keyPressed(key(juce::KeyPress::upKey)));
+    CHECK(keyboard.selectedNote() == 73);
+    keyboard.setSelectedNote(78);
+    CHECK(keyboard.announcement() == "F#4, note 78");
+
+    // Key repeat sends a second Space press. It starts no second gesture.
+    CHECK(keyboard.keyPressed(key(juce::KeyPress::spaceKey)));
+    CHECK(keyboard.keyPressed(key(juce::KeyPress::spaceKey)));
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].phase == PianoGesturePhase::Start);
+    CHECK(actions[0].pointer == pianoSpacePointer);
+    CHECK(actions[0].note == 78);
+    CHECK(actions[0].strike == 100);
+    CHECK(actions[0].press == 0);
+    CHECK(actions[0].glide == doctest::Approx(0.0));
+    CHECK(actions[0].slide == 64);
+    CHECK(keyboard.isNoteDown(78));
+
+    keyboard.keyStateChanged(false);
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[1].phase == PianoGesturePhase::End);
+    CHECK(actions[1].pointer == pianoSpacePointer);
+    CHECK(actions[1].note == 78);
+    CHECK(actions[1].lift == 64);
+    CHECK_FALSE(keyboard.isNoteDown(78));
+
+    // An arrow key ends the Space gesture before it moves the selection.
+    keyboard.keyPressed(key(juce::KeyPress::spaceKey));
+    keyboard.keyPressed(key(juce::KeyPress::rightKey));
+    REQUIRE(actions.size() == 4);
+    CHECK(actions[3].phase == PianoGesturePhase::End);
+    CHECK(actions[3].note == 78);
+    CHECK(keyboard.selectedNote() == 79);
+}
+
+TEST_CASE("Two pointers play two notes at the same time")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto time = juce::Time::currentTimeMillis();
+
+    // JUCE makes a touch source for each touch index at its first event. A hit test on a desktop window
+    // depends on the other windows on the screen, so the test sends the piano events directly.
+    {
+        juce::Component window;
+        window.setSize(10, 10);
+        window.addToDesktop(0);
+        auto* peer = window.getPeer();
+        REQUIRE(peer != nullptr);
+        for (int index = 0; index < 2; ++index)
+            peer->handleMouseEvent(juce::MouseInputSource::InputSourceType::touch, {}, {},
+                                   juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                   time, {}, index);
+        window.removeFromDesktop();
+    }
+
+    std::vector<juce::MouseInputSource> touches;
+    for (const auto& source : juce::Desktop::getInstance().getMouseSources())
+        if (source.isTouch())
+            touches.push_back(source);
+    REQUIRE(touches.size() >= 2);
+
+    PianoKeyboard keyboard;
+    std::vector<PianoGestureAction> actions;
+    keyboard.setGestureCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    keyboard.setSize(710, keyboard.preferredHeight());
+
+    const auto touchEvent = [&keyboard](const juce::MouseInputSource& source, juce::Point<float> position,
+                                        juce::int64 at, float pressure, bool down)
+    {
+        const auto when = juce::Time(at);
+        return juce::MouseEvent { source,
+                                  position,
+                                  down ? juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier) : juce::ModifierKeys(),
+                                  pressure,
+                                  juce::MouseInputSource::defaultOrientation,
+                                  juce::MouseInputSource::defaultRotation,
+                                  juce::MouseInputSource::defaultTiltX,
+                                  juce::MouseInputSource::defaultTiltY,
+                                  &keyboard,
+                                  &keyboard,
+                                  when,
+                                  position,
+                                  when,
+                                  1,
+                                  false };
+    };
+
+    const auto e3 = keyboard.keyBounds(64).getCentre();
+    const auto g3 = keyboard.keyBounds(67).getCentre();
+    keyboard.mouseDown(touchEvent(touches[0], e3, time, juce::MouseInputSource::defaultPressure, true));
+    keyboard.mouseDown(touchEvent(touches[1], g3, time + 10, 0.6f, true));
+
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[0].phase == PianoGesturePhase::Start);
+    CHECK(actions[0].note == 64);
+    CHECK(actions[0].strike == 100);
+    CHECK(actions[1].phase == PianoGesturePhase::Start);
+    CHECK(actions[1].note == 67);
+    // The second touch gives pressure, so it sets Strike and Press.
+    CHECK(actions[1].strike == 76);
+    CHECK(actions[1].press == 76);
+    CHECK(actions[0].pointer != actions[1].pointer);
+    CHECK(keyboard.gestureCount() == 2);
+
+    keyboard.mouseUp(touchEvent(touches[0], e3, time + 20, juce::MouseInputSource::defaultPressure, false));
+    REQUIRE(actions.size() == 3);
+    CHECK(actions[2].phase == PianoGesturePhase::End);
+    CHECK(actions[2].pointer == actions[0].pointer);
+    CHECK(actions[2].note == 64);
+    CHECK(keyboard.isNoteDown(67));
+    CHECK_FALSE(keyboard.isNoteDown(64));
+
+    keyboard.mouseUp(touchEvent(touches[1], g3, time + 30, juce::MouseInputSource::defaultPressure, false));
+    REQUIRE(actions.size() == 4);
+    CHECK(actions[3].phase == PianoGesturePhase::End);
+    CHECK(actions[3].note == 67);
+    CHECK(keyboard.gestureCount() == 0);
+}
+
+TEST_CASE("Focus loss, a hidden keyboard, and a disabled model end each gesture")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PianoKeyboard keyboard;
     PianoKeyboardModel model;
     model.id = "piano";
     keyboard.setModel(model);
-    keyboard.setEventCallback([&events](const NoteEvent& event) { events.push_back(event); });
+    std::vector<PianoGestureAction> actions;
+    keyboard.setGestureCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
     keyboard.setSize(710, keyboard.preferredHeight());
+    keyboard.setVisible(true);
 
     const auto e3 = keyboard.keyBounds(64).getCentre();
-    const auto f3 = keyboard.keyBounds(65).getCentre();
-    keyboard.mouseDown(mouseEvent(keyboard, e3, e3));
-    keyboard.mouseDrag(mouseEvent(keyboard, f3, e3, true));
-    keyboard.mouseUp(mouseEvent(keyboard, f3, e3, true));
+    keyboard.mouseDown(timedEvent(keyboard, e3, e3, juce::Time::currentTimeMillis(), false));
+    keyboard.keyPressed(key(juce::KeyPress::spaceKey));
+    REQUIRE(keyboard.gestureCount() == 2);
 
-    REQUIRE(events.size() == 4);
-    CHECK(events[0].action == NoteAction::NoteOn);
-    CHECK(events[0].note == 64);
-    CHECK(events[0].id == "piano");
-    CHECK(events[1].action == NoteAction::NoteOff);
-    CHECK(events[1].note == 64);
-    CHECK(events[2].action == NoteAction::NoteOn);
-    CHECK(events[2].note == 65);
-    CHECK(events[3].action == NoteAction::NoteOff);
-    CHECK(keyboard.selectedNote() == 65);
+    keyboard.focusLost(juce::Component::focusChangedDirectly);
+    CHECK(keyboard.gestureCount() == 0);
+    CHECK(countPhase(actions, PianoGesturePhase::End) == 2);
 
-    events.clear();
-    CHECK(keyboard.keyPressed(key(juce::KeyPress::rightKey)));
-    CHECK(keyboard.keyPressed(key(juce::KeyPress::upKey)));
-    CHECK(keyboard.selectedNote() == 78);
-    CHECK(keyboard.announcement() == "F#4, note 78");
-    CHECK(keyboard.keyPressed(key(juce::KeyPress::spaceKey)));
-    CHECK(keyboard.keyPressed(key(juce::KeyPress::spaceKey)));
-    CHECK(keyboard.isNoteDown(78));
-    keyboard.keyStateChanged(false);
+    actions.clear();
+    keyboard.keyPressed(key(juce::KeyPress::spaceKey));
+    keyboard.setVisible(false);
+    CHECK(countPhase(actions, PianoGesturePhase::End) == 1);
+    keyboard.setVisible(true);
 
-    REQUIRE(events.size() == 2);
-    CHECK(events[0].action == NoteAction::NoteOn);
-    CHECK(events[0].note == 78);
-    CHECK(events[1].action == NoteAction::NoteOff);
-    CHECK_FALSE(keyboard.isNoteDown(78));
-
-    // A key that is down when the model refuses input gets its NoteOff.
-    events.clear();
+    actions.clear();
     keyboard.keyPressed(key(juce::KeyPress::spaceKey));
     model.enabled = false;
     keyboard.setModel(model);
     keyboard.keyPressed(key(juce::KeyPress::spaceKey));
+    keyboard.mouseDown(timedEvent(keyboard, e3, e3, juce::Time::currentTimeMillis(), false));
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[1].phase == PianoGesturePhase::End);
+    CHECK(keyboard.gestureCount() == 0);
+}
 
-    REQUIRE(events.size() == 2);
-    CHECK(events[1].action == NoteAction::NoteOff);
-    CHECK(events[1].note == 78);
+TEST_CASE("Two notes on one pitch from two inputs show two sets of marks")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PianoKeyboard keyboard;
+    keyboard.setSize(1420, keyboard.preferredHeight());
+    keyboard.setSelectedNote(60);
+
+    // Full Press fills each lane from the bottom. Slide 127 puts the diamond at the top.
+    keyboard.setFeedback({ { 60, PianoInput::Local, 2, 100, 127, 0.0, 127, false, 0, 0 },
+                           { 60, PianoInput::External, 3, 64, 127, 0.0, 127, false, 0, 0 } });
+
+    const auto local = keyboard.feedbackBounds(0);
+    const auto external = keyboard.feedbackBounds(1);
+    REQUIRE_FALSE(local.isEmpty());
+    REQUIRE_FALSE(external.isEmpty());
+    CHECK_FALSE(local.intersects(external));
+    CHECK(keyboard.keyBounds(60).contains(local));
+    CHECK(keyboard.keyBounds(60).contains(external));
+
+    const auto image = keyboard.createComponentSnapshot(keyboard.getLocalBounds(), true, 1.0f);
+    for (const auto lane : { local, external })
+    {
+        const auto pixel = image.getPixelAt(juce::roundToInt(lane.getCentreX()), juce::roundToInt(lane.getBottom()) - 3);
+        CHECK(pixel.getARGB() == tokens::colour::press);
+    }
+
+    const auto text = keyboard.announcement();
+    CHECK(text.contains("Piano channel 2: strike 100, press 127, glide 0.0 semitones, slide 127"));
+    CHECK(text.contains("MIDI channel 3: strike 64"));
+
+    // A released note shows Lift until its display time is over.
+    keyboard.setFeedback({ { 62, PianoInput::External, 4, 64, 0, 0.0, 64, true, 90, pianoLiftDisplayMs - 1 },
+                           { 64, PianoInput::Local, 5, 64, 0, 0.0, 64, true, 90, pianoLiftDisplayMs } });
+    CHECK_FALSE(keyboard.feedbackBounds(0).isEmpty());
+    CHECK(keyboard.feedbackBounds(1).isEmpty());
+    CHECK(keyboard.feedbackBounds(2).isEmpty());
 }
