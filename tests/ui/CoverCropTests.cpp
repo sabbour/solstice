@@ -257,6 +257,36 @@ TEST_CASE("Handles, drag, arrows, zoom, and Reset Crop keep the crop square insi
     CHECK(editor.squareBounds().getWidth() == doctest::Approx(editor.imageBounds().getHeight()));
 }
 
+TEST_CASE("Escape during a Zoom drag restores the crop from the start of the drag")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    CoverCropPanel panel;
+    auto model = fixture();
+    model.crop = { 0, 0, 640 };
+    panel.setModel(model);
+    panel.setSize(1024, 700);
+
+    auto* slider = dynamic_cast<juce::Slider*>(panel.zoomSlider().getChildComponent(0));
+    REQUIRE(slider != nullptr);
+    const auto y = static_cast<float>(slider->getHeight()) * 0.5f;
+    const juce::Point<float> start { slider->getPositionOfValue(cropZoom::maximumPercent), y };
+    const juce::Point<float> end { slider->getPositionOfValue(cropZoom::minimumPercent), y };
+
+    // Each step of the drag zooms around the centre of the start crop, so a return to 250 % gives the start crop.
+    slider->mouseDown(mouseEvent(*slider, start, start));
+    slider->mouseDrag(mouseEvent(*slider, end, start));
+    CHECK(panel.candidate() == CropSquare { 0, 0, 1600 });
+    slider->mouseDrag(mouseEvent(*slider, start, start));
+    CHECK(panel.candidate() == model.crop);
+
+    slider->mouseDrag(mouseEvent(*slider, end, start));
+    CHECK(panel.candidate().size == 1600);
+    CHECK(panel.zoomSlider().keyPressed(key(juce::KeyPress::escapeKey)));
+    slider->mouseUp(mouseEvent(*slider, end, start));
+    CHECK(panel.candidate() == model.crop);
+    CHECK(panel.zoomSlider().model().value == cropZoom::maximumPercent);
+}
+
 TEST_CASE("Apply Crop sends the candidate and both previews show the same crop")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

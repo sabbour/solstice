@@ -8,6 +8,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
+#include <optional>
 
 namespace solstice::ui
 {
@@ -59,7 +60,9 @@ using CoverCropCallback = std::function<void(const CoverCropEvent&)>;
  * Reset Crop changes only the candidate. The candidate stays inside the
  * source. Both previews show the candidate. The crop uses source pixels, so
  * it keeps its value when the panel size changes. Reset Crop selects the
- * largest centred square.
+ * largest centred square. A Zoom drag changes the size around the centre
+ * of the crop at the start of the drag. Escape during the drag restores
+ * that crop.
  *
  * Apply Crop sends Apply with the candidate. Cancel, Close, and Escape send
  * Cancel with the model crop and set the candidate back to the model crop.
@@ -130,11 +133,13 @@ public:
 
 private:
     bool hasSource() const noexcept;
+    void applyZoom(const ControlEvent& event);
     void setCandidate(CropSquare crop);
     void send(CoverCropAction action, const CropSquare& crop);
 
     CoverCropModel model_;
     CropSquare candidate_;
+    std::optional<CropSquare> zoomStart_; // candidate at the first Preview of a Zoom slider drag
     CoverCropCallback callback_;
     CropEditor editor_;
     HorizontalSlider zoom_;
