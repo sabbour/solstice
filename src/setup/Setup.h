@@ -194,6 +194,9 @@ struct SetupReport {
 
 // Inspects both targets, backups, folders, and journal without writes. Code on
 // any thread can call. Failure returns ok false and leaves disk unchanged.
+// The target reads share read, write, and delete access, so a running EXE or a
+// loaded VST3 still reports its hash state. A target is Busy only when another
+// process locks it against this read.
 SetupReport inspect(const SetupPaths& paths, const CompatibilityTable& table);
 // Creates only missing preset and Soundpack folders, then inspects. The caller
 // owns the report. The message-thread service can call it. I/O errors appear as
@@ -251,14 +254,18 @@ struct SetupResult {
 
 // Applies the pair under an exclusive lock. The elevated helper thread must call.
 // The caller owns all inputs. A false result leaves both originals restored, or
-// a journal that recoverPair can process if rollback fails.
+// a journal that recoverPair can process if rollback fails. A pair that is
+// already patched returns ok without a write. Otherwise, another open handle on
+// either target returns Busy before the first write.
 SetupResult applyPair(const SetupPaths& paths,
                       const CompatibilityTable& table,
                       const SetupOptions& options = {},
                       const FaultHook& faultHook = {});
 // Finishes or rolls back a valid journal under the setup lock. The elevated helper
 // thread must call. The caller owns all paths. An unexpected hash is never
-// overwritten. Failure leaves the journal and affected file unchanged.
+// overwritten. Failure leaves the journal and affected file unchanged. Another
+// open handle on a target that the rollback must replace returns Busy before the
+// first write.
 SetupResult recoverPair(const SetupPaths& paths,
                         const CompatibilityTable& table);
 

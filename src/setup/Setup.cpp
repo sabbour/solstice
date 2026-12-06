@@ -90,7 +90,8 @@ bool fileExists(const path& file)
 
 bool isBusy(const path& file)
 {
-    // A share-none read distinguishes a file held open from a readable hash.
+    // A share-none open fails while another process holds a handle or maps the image.
+    // Use it only before a write. Inspection reads with full sharing.
     FileHandle handle {
         CreateFileW(file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
                     FILE_ATTRIBUTE_NORMAL, nullptr)
@@ -154,6 +155,8 @@ TargetReport inspectTarget(const path& target, const TargetSpec& spec)
         report.state = TargetState::Unsupported;
         return report;
     }
+    // The hash read shares read, write, and delete access, so a running EXE or a loaded VST3 still hashes.
+    // Busy means that another process locks the file against this read, and the patch state is not known.
     const auto hash = win::sha256File(target);
     if (!hash.status.ok) {
         report.state = hash.status.busy() ? TargetState::Busy : TargetState::Unsupported;
@@ -167,16 +170,19 @@ TargetReport inspectTarget(const path& target, const TargetSpec& spec)
         report.state = TargetState::Patched;
     else
         report.state = TargetState::Unsupported;
-
-    // A file can hash while another process still prevents replacement.
-    if (report.state != TargetState::Unsupported && isBusy(target))
-        report.state = TargetState::Busy;
     return report;
 }
 
 SetupResult makeResult(SetupError error, std::string message)
 {
     return { error == SetupError::None, error, std::move(message) };
+}
+
+SetupResult requireWritable(const path& target)
+{
+    if (isBusy(target))
+        return makeResult(SetupError::Busy, "ROLI Studio Player is in use. Close it and retry.");
+    return makeResult(SetupError::None, {});
 }
 
 bool removeFile(const path& file)
@@ -602,6 +608,13 @@ SetupResult applyPair(const SetupPaths& paths,
         if (allPatched)
             return makeResult(SetupError::None, {});
 
+        // A rollback can replace either target, so the pair needs both files free before the first write.
+        for (const auto& target : report.targets) {
+            const auto writable = requireWritable(target.path);
+            if (!writable.ok)
+                return writable;
+        }
+
         for (std::size_t index = 0; index < 2; ++index) {
             // Patched inputs reuse their original backups. Original inputs create one new backup.
             if (report.targets[index].state == TargetState::Original) {
@@ -679,6 +692,7 @@ SetupResult recoverPair(const SetupPaths& paths, const CompatibilityTable& table
             return makeResult(SetupError::JournalInvalid, "The setup journal is invalid.");
 
         bool bothPatched = true;
+        std::array<TargetState, 2> states {};
         for (std::size_t index = 0; index < 2; ++index) {
             // Inspect each target again. Recovery never trusts the saved journal phase alone.
             const auto target = inspectTarget(paths.targets[index], table[index]);
@@ -686,11 +700,21 @@ SetupResult recoverPair(const SetupPaths& paths, const CompatibilityTable& table
                 return makeResult(SetupError::Busy, "ROLI Studio Player is in use. Close it and retry.");
             if (target.state == TargetState::Unsupported)
                 return makeResult(SetupError::Unsupported, "A target changed during setup. No file was replaced.");
+            states[index] = target.state;
             bothPatched = bothPatched && target.state == TargetState::Patched;
         }
         // A completed pair finishes by removing the now-redundant journal.
         if (bothPatched)
             return deleteJournal(paths);
+
+        // The restore replaces only patched targets. Check them before the first write.
+        for (std::size_t index = 0; index < 2; ++index) {
+            if (states[index] != TargetState::Patched)
+                continue;
+            const auto writable = requireWritable(paths.targets[index]);
+            if (!writable.ok)
+                return writable;
+        }
 
         // A partial pair always returns both files to originals before journal removal.
         const auto restored = restorePair(paths, table);

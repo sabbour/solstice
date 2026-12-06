@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace solstice::app
 {
@@ -43,11 +44,19 @@ public:
     /**
      * Starts the helper with UAC elevation and waits for it. A caller must use a
      * background thread. UAC cancellation returns cancelled true. Other launch
-     * and process errors return ok false with a message.
+     * and process errors return ok false with a message. A Busy result names the
+     * processes that hold the targets in paths, if Windows reports them.
      */
-    HelperRunResult runHelper(setup::HelperOperation operation) const;
+    HelperRunResult runHelper(setup::HelperOperation operation, const setup::SetupPaths& paths) const;
 
 private:
     std::filesystem::path helperPath_;
 };
+
+/**
+ * Makes the UTF-8 message for a target that a patch or a recovery cannot write.
+ * processNames can be empty or hold duplicates. It is pure. Any thread can call it.
+ * It cannot fail.
+ */
+std::string busyMessage(const std::vector<std::string>& processNames);
 } // namespace solstice::app

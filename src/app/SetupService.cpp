@@ -4,6 +4,9 @@
 #include <Shellapi.h>
 #include <objbase.h>
 
+#include "Win.h"
+
+#include <algorithm>
 #include <utility>
 
 namespace solstice::app
@@ -72,7 +75,7 @@ std::string errorText(setup::SetupError error)
     {
         case Error::None: return {};
         case Error::Missing: return "A ROLI Studio Player file is missing.";
-        case Error::Busy: return "ROLI Studio Player is in use. Close it and retry.";
+        case Error::Busy: return busyMessage({});
         case Error::Unsupported: return "A ROLI Studio Player file is not supported.";
         case Error::BackupMismatch: return "A backup hash does not match the original file.";
         case Error::BackupMissing: return "An original backup is missing.";
@@ -109,7 +112,7 @@ setup::SetupReport SetupService::ensureFolders(const setup::SetupPaths& paths) c
     return setup::ensureFolders(paths, setup::kCompatibilityTable);
 }
 
-HelperRunResult SetupService::runHelper(setup::HelperOperation operation) const
+HelperRunResult SetupService::runHelper(setup::HelperOperation operation, const setup::SetupPaths& paths) const
 {
     // ShellExecuteExW must use one COM apartment because it starts the elevated helper.
     ComScope com;
@@ -157,6 +160,27 @@ HelperRunResult SetupService::runHelper(setup::HelperOperation operation) const
     if (error == setup::SetupError::None)
         return { true, false, 0, setup::SetupError::None, {} };
 
+    // The helper reports Busy only when it must write a target. Windows can name the process that holds it.
+    if (error == setup::SetupError::Busy)
+        return failed(error, busyMessage(win::processesUsing({ paths.targets[0], paths.targets[1] })));
     return failed(error, errorText(error));
+}
+
+std::string busyMessage(const std::vector<std::string>& processNames)
+{
+    std::vector<std::string> names;
+    for (const auto& name : processNames)
+        if (std::find(names.begin(), names.end(), name) == names.end())
+            names.push_back(name);
+
+    if (names.empty())
+        return "A ROLI Studio Player file is in use. Close the app that uses it and retry.";
+    if (names.size() == 1)
+        return names.front() + " uses a ROLI Studio Player file. Close " + names.front() + " and retry.";
+
+    std::string list;
+    for (const auto& name : names)
+        list += (list.empty() ? "" : ", ") + name;
+    return "These apps use ROLI Studio Player files: " + list + ". Close them and retry.";
 }
 } // namespace solstice::app

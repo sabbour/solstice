@@ -193,7 +193,7 @@ OnboardingView::OnboardingView()
       folderRows_ { std::make_unique<FolderRow>(0), std::make_unique<FolderRow>(1) },
       backupNote_(tokens::type::detail),
       continueHint_(tokens::type::caption, juce::Justification::centredRight),
-      patchButton_("Patch EXE and VST3 (Administrator)"),
+      patchButton_("Patch (administrator needed)"),
       recoverButton_("Recover Original Files"),
       createFoldersButton_("Create Folders"),
       continueButton_("Continue to Editor")

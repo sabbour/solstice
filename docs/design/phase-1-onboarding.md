@@ -22,7 +22,7 @@ OneDrive redirects the user Documents folder on the development machine. The pat
 
 `src/setup` keeps the two supported 1.4.1 targets in one `constexpr` `CompatibilityTable`. It records their original hashes, patched hashes, RVAs, before bytes, and after bytes. The PE mapper, planned as `PeMap::fileOffset(bytes, rva, length)` and implemented as `fileOffset` in `src/setup`, mirrors the PowerShell bounds checks. A test reads `Patch-RoliStudioPlayer.ps1` so the script and the table cannot change independently without a test failure.
 
-Inspection is read-only. Its contract is `inspect(targets, folders) -> SetupReport`. The report gives each target a hash and one state: `missing`, `original`, `patched`, `unsupported`, or `busy`. The backup has one state: `none`, `valid-original`, or `mismatch`. The report also holds the pending journal flag and the folder states. The app uses these facts to show what the user must do before entering the editor.
+Inspection is read-only. Its contract is `inspect(targets, folders) -> SetupReport`. The report gives each target a hash and one state: `missing`, `original`, `patched`, `unsupported`, or `busy`. The backup has one state: `none`, `valid-original`, or `mismatch`. The report also holds the pending journal flag and the folder states. The app uses these facts to show what the user must do before entering the editor. Inspection opens each target with read, write, and delete sharing, so a running EXE or a VST3 that a host loaded still gives its hash. A target is `busy` only when another process denies this read. The helper checks for other open handles only before it writes a target, because only a write needs exclusive access.
 
 ## Replacing two binaries as one operation
 
