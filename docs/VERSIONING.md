@@ -29,6 +29,47 @@ The pending minor Changesets create `0.1.0` from a bootstrap version of `0.0.0`.
 
 For later releases, run `npm run version:apply` from the last release version.
 
+## Release build
+
+Install the locked Node tools before the release build:
+
+```powershell
+npm ci --registry=https://registry.npmjs.org
+```
+
+Apply the pending Changesets and refresh the lockfile:
+
+```powershell
+npm run version:plan
+npm run version:apply
+npm install --package-lock-only --registry=https://registry.npmjs.org
+```
+
+Build and test the Windows x64 release:
+
+```powershell
+./tools/dev.ps1 all -Preset x64-release
+```
+
+Create the release ZIP, checksum, source archive, and release notes:
+
+```powershell
+./tools/release/package.ps1 `
+    -BuildDirectory build/x64-release `
+    -ReleaseTag v<major>.<minor>.<patch> `
+    -OutputDirectory release
+```
+
+After the release checks pass, create and push the version tag:
+
+```powershell
+git tag -a v<major>.<minor>.<patch> -m "Solstice <major>.<minor>.<patch>"
+git push origin v<major>.<minor>.<patch>
+```
+
+The release workflow stops when the tag, package version, changelog, or ZIP contents do not match.
+The workflow publishes the artifacts after all release checks pass.
+
 ## Prerelease versions
 
 Keep all initial work under the GitHub `0.1.0` milestone. The app and ZIP name can show sequential prerelease versions:
@@ -41,7 +82,6 @@ Keep all initial work under the GitHub `0.1.0` milestone. The app and ZIP name c
 - `0.1.0`: combined stable release.
 
 These are application versions. They are not required GitHub labels or Git tags. Close the milestone when the stable release ships.
-
 
 ## Work visibility
 

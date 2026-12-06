@@ -1,0 +1,246 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)]
+    [string] $BuildDirectory,
+
+    [Parameter(Mandatory)]
+    [string] $ReleaseTag,
+
+    [Parameter(Mandatory)]
+    [string] $OutputDirectory,
+
+    [string] $RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
+
+    [string] $ChangelogPath = (Join-Path $RepositoryRoot 'CHANGELOG.md'),
+
+    [switch] $InjectExtraFile
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+$version = & (Join-Path $PSScriptRoot 'validate.ps1') `
+    -ReleaseTag $ReleaseTag `
+    -RepositoryRoot $RepositoryRoot `
+    -ChangelogPath $ChangelogPath
+
+$BuildDirectory = (Resolve-Path -LiteralPath $BuildDirectory).Path
+$OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
+if (Test-Path -LiteralPath $OutputDirectory) {
+    Remove-Item -LiteralPath $OutputDirectory -Recurse -Force
+}
+New-Item -ItemType Directory -Path $OutputDirectory | Out-Null
+
+$appMatches = @(Get-ChildItem -LiteralPath $BuildDirectory -Recurse -File `
+    -Filter 'Solstice.exe')
+if ($appMatches.Count -ne 1) {
+    throw "Expected one Solstice.exe under '$BuildDirectory'. Found $($appMatches.Count)."
+}
+$appPath = $appMatches[0].FullName
+$helperPath = Join-Path $appMatches[0].DirectoryName 'solstice-setup-helper.exe'
+if (-not (Test-Path -LiteralPath $helperPath -PathType Leaf)) {
+    throw "The setup helper is not next to Solstice.exe: $helperPath"
+}
+
+function Assert-X64Pe([string] $Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -lt 0x40 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
+        throw "File is not a Windows executable: $Path"
+    }
+    $peOffset = [BitConverter]::ToUInt32($bytes, 0x3C)
+    if ($peOffset -gt $bytes.Length - 6 `
+            -or $bytes[$peOffset] -ne 0x50 `
+            -or $bytes[$peOffset + 1] -ne 0x45) {
+        throw "File does not have a valid PE header: $Path"
+    }
+    $machine = [BitConverter]::ToUInt16($bytes, $peOffset + 4)
+    if ($machine -ne 0x8664) {
+        throw "File is not x64 (PE machine 0x$($machine.ToString('X4'))): $Path"
+    }
+}
+
+Assert-X64Pe $appPath
+Assert-X64Pe $helperPath
+
+$stagePath = Join-Path $OutputDirectory '.binary-stage'
+New-Item -ItemType Directory -Path $stagePath | Out-Null
+
+Copy-Item -LiteralPath $appPath -Destination (Join-Path $stagePath 'Solstice.exe')
+Copy-Item -LiteralPath $helperPath -Destination (Join-Path $stagePath 'solstice-setup-helper.exe')
+Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'LICENSE') `
+    -Destination (Join-Path $stagePath 'LICENSE')
+Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'THIRD_PARTY_NOTICES.md') `
+    -Destination (Join-Path $stagePath 'THIRD_PARTY_NOTICES.md')
+
+$startGuide = @'
+Extract the files to one folder.
+Keep Solstice.exe and solstice-setup-helper.exe in the same folder.
+Install the Microsoft Visual C++ 2015-2022 Redistributable (x64).
+Start Solstice.exe.
+
+Solstice opens onboarding when the setup state is incomplete.
+'@
+Set-Content -LiteralPath (Join-Path $stagePath 'START-HERE.txt') `
+    -Value $startGuide -Encoding utf8
+
+$expectedFiles = @(
+    'LICENSE'
+    'Solstice.exe'
+    'START-HERE.txt'
+    'THIRD_PARTY_NOTICES.md'
+    'solstice-setup-helper.exe'
+)
+$actualFiles = @((Get-ChildItem -LiteralPath $stagePath -File |
+    Select-Object -ExpandProperty Name) | Sort-Object)
+$fileDifference = Compare-Object -ReferenceObject $expectedFiles `
+    -DifferenceObject $actualFiles
+if ($fileDifference) {
+    $differenceText = $fileDifference |
+        ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
+    throw "Package file list changed:`n$($differenceText -join "`n")"
+}
+
+$binaryArchiveName = "Solstice-$version-windows-x64.zip"
+$binaryArchivePath = Join-Path $OutputDirectory $binaryArchiveName
+[IO.Compression.ZipFile]::CreateFromDirectory(
+    $stagePath,
+    $binaryArchivePath,
+    [IO.Compression.CompressionLevel]::Optimal,
+    $false)
+
+if ($InjectExtraFile) {
+    $archive = [IO.Compression.ZipFile]::Open(
+        $binaryArchivePath,
+        [IO.Compression.ZipArchiveMode]::Update)
+    try {
+        $entry = $archive.CreateEntry('unexpected.txt')
+        $writer = New-Object IO.StreamWriter($entry.Open())
+        try {
+            $writer.Write('This file proves the ZIP allowlist check.')
+        } finally {
+            $writer.Dispose()
+        }
+    } finally {
+        $archive.Dispose()
+    }
+}
+
+$archive = [IO.Compression.ZipFile]::OpenRead($binaryArchivePath)
+try {
+    $archiveFiles = @($archive.Entries |
+        Where-Object { -not [string]::IsNullOrEmpty($_.Name) } |
+        Select-Object -ExpandProperty FullName |
+        Sort-Object)
+} finally {
+    $archive.Dispose()
+}
+$archiveDifference = Compare-Object -ReferenceObject $expectedFiles `
+    -DifferenceObject $archiveFiles
+if ($archiveDifference) {
+    throw "ZIP contents do not match the release allowlist."
+}
+
+$hash = (Get-FileHash -LiteralPath $binaryArchivePath `
+    -Algorithm SHA256).Hash.ToLowerInvariant()
+$checksumPath = "$binaryArchivePath.sha256"
+Set-Content -LiteralPath $checksumPath `
+    -Value "$hash  $binaryArchiveName" -Encoding ascii
+
+Remove-Item -LiteralPath $stagePath -Recurse -Force
+
+$sourceStagePath = Join-Path $OutputDirectory '.source-stage'
+New-Item -ItemType Directory -Path $sourceStagePath | Out-Null
+
+$trackedFiles = & git -C $RepositoryRoot ls-files
+if ($LASTEXITCODE -ne 0) {
+    throw 'Cannot list the tracked Solstice source files.'
+}
+foreach ($relativePath in $trackedFiles) {
+    $sourcePath = Join-Path $RepositoryRoot $relativePath
+    if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
+        continue
+    }
+    $destinationPath = Join-Path $sourceStagePath $relativePath
+    $destinationParent = Split-Path -Parent $destinationPath
+    New-Item -ItemType Directory -Path $destinationParent -Force | Out-Null
+    Copy-Item -LiteralPath $sourcePath -Destination $destinationPath -Force
+}
+
+function Add-GitSource([string] $SourcePath, [string] $DestinationPath) {
+    $commit = & git -C $SourcePath rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) {
+        throw "Cannot read the pinned source at '$SourcePath'."
+    }
+    $archivePath = Join-Path $OutputDirectory "$([IO.Path]::GetFileName($DestinationPath))-source.zip"
+    & git -C $SourcePath archive --format=zip --output="$archivePath" HEAD
+    if ($LASTEXITCODE -ne 0) {
+        throw "Cannot archive the pinned source at '$SourcePath'."
+    }
+    New-Item -ItemType Directory -Path $DestinationPath | Out-Null
+    Expand-Archive -LiteralPath $archivePath -DestinationPath $DestinationPath
+    Remove-Item -LiteralPath $archivePath -Force
+    return [string] $commit
+}
+
+$juceSourcePath = Join-Path $BuildDirectory '_deps\juce-src'
+$doctestSourcePath = Join-Path $BuildDirectory '_deps\doctest-src'
+$juceCommit = Add-GitSource $juceSourcePath `
+    (Join-Path $sourceStagePath '_deps\juce-src')
+$doctestCommit = Add-GitSource $doctestSourcePath `
+    (Join-Path $sourceStagePath '_deps\doctest-src')
+$solsticeCommit = & git -C $RepositoryRoot rev-parse HEAD
+
+$sourceGuide = @"
+This archive contains the Solstice source for version $version.
+It includes the pinned JUCE source at $juceCommit and doctest source at $doctestCommit.
+The base Solstice commit is $solsticeCommit.
+
+Install Visual Studio 2022 Build Tools with the C++ workload and Node.js 22.
+Run these commands from the archive root:
+
+npm ci --registry=https://registry.npmjs.org
+`$root = (Get-Location).Path
+./tools/dev.ps1 configure -Preset x64-release -ConfigureArgs @(
+    "-DFETCHCONTENT_SOURCE_DIR_JUCE=`$root\_deps\juce-src",
+    "-DFETCHCONTENT_SOURCE_DIR_DOCTEST=`$root\_deps\doctest-src"
+)
+./tools/dev.ps1 build -Preset x64-release
+./tools/dev.ps1 test -Preset x64-release
+"@
+Set-Content -LiteralPath (Join-Path $sourceStagePath 'SOURCE-BUILD.txt') `
+    -Value $sourceGuide -Encoding utf8
+
+$sourceArchiveName = "Solstice-$version-source.zip"
+$sourceArchivePath = Join-Path $OutputDirectory $sourceArchiveName
+[IO.Compression.ZipFile]::CreateFromDirectory(
+    $sourceStagePath,
+    $sourceArchivePath,
+    [IO.Compression.CompressionLevel]::Optimal,
+    $false)
+Remove-Item -LiteralPath $sourceStagePath -Recurse -Force
+
+$changelogLines = (Get-Content -LiteralPath $ChangelogPath) -as [string[]]
+$sectionStart = [Array]::FindIndex(
+    $changelogLines,
+    [Predicate[string]] { param($Line) $Line -match "^##\s+$([regex]::Escape($version))\s*$" })
+if ($sectionStart -lt 0) {
+    throw "CHANGELOG.md does not contain a '$version' section."
+}
+$sectionEnd = $changelogLines.Length
+for ($index = $sectionStart + 1; $index -lt $changelogLines.Length; $index++) {
+    if ($changelogLines[$index] -match '^##\s+') {
+        $sectionEnd = $index
+        break
+    }
+}
+$releaseNotesPath = Join-Path $OutputDirectory `
+    "Solstice-$version-release-notes.md"
+$releaseNotes = $changelogLines[$sectionStart..($sectionEnd - 1)] -join "`n"
+Set-Content -LiteralPath $releaseNotesPath -Value $releaseNotes -Encoding utf8
+
+Write-Output $binaryArchiveName
+Write-Output (Split-Path -Leaf $checksumPath)
+Write-Output $sourceArchiveName

@@ -1,6 +1,6 @@
 {
   "name": "solstice",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "private": true,
   "description": "JUCE desktop editor and installer for Equator2 presets and Soundpacks",
   "scripts": {
