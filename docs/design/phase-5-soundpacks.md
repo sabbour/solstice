@@ -208,6 +208,8 @@ Real-machine tests use normal Windows access and synthetic packs with unused IDs
 
 Restart Studio Player and check that it lists one pack at the approved root. On a test machine that denies normal write access, check that Solstice reports the path without an Administrator prompt.
 
+Debug builds and builds that set the `SOLSTICE_TEST_HOOKS` CMake option read the `SOLSTICE_SOUNDPACK_STOP_AT` environment variable for the interruption check. The value names one install stop point, for example `AfterBackupMove`. The install worker then waits at that point, so the tester can end Solstice there. Other builds do not contain this hook.
+
 ## Not in this phase
 
 Issue [#57](https://github.com/sabbour/solstice/issues/57) delivers the editor preset browser and factory audition. This phase installs Equator2 presets and cover art. It leaves sample and wavetable asset packaging, a Soundpack store, uninstall, and backup management outside the workspace.

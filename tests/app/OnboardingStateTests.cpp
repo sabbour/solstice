@@ -87,3 +87,18 @@ TEST_CASE("setup report maps failure and folder states")
     CHECK(result.folders[0].state == ui::FolderState::Invalid);
     CHECK(result.folders[1].state == ui::FolderState::Invalid);
 }
+
+TEST_CASE("setup report maps to the INSTALL patch badges and Soundpacks root error")
+{
+    auto result = app::makeOnboardingViewModel(report());
+    const auto badges = app::makePatchBadges(result);
+    REQUIRE(badges.size() == 2);
+    CHECK(badges[0].text == "Studio Player EXE 1.4.1 patched");
+    CHECK(badges[0].tone == ui::StatusTone::Success);
+    CHECK(badges[1].text == "VST3 1.4.1 not patched");
+    CHECK(badges[1].tone == ui::StatusTone::Warning);
+
+    CHECK_FALSE(app::soundpackRootError(result).empty());
+    result.folders[0].state = ui::FolderState::Ready;
+    CHECK(app::soundpackRootError(result).empty());
+}
