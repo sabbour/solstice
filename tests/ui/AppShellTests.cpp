@@ -117,9 +117,12 @@ TEST_CASE("Tab moves from the selected tab into the page and skips the other tab
     CHECK(traverser->getPreviousComponent(&fixture.page.first) == &shell.tabButton(EditorTab::Effects));
     // A tab that is not selected moves from the place of the selected tab.
     CHECK(traverser->getNextComponent(&shell.tabButton(EditorTab::Synth)) == &fixture.page.first);
-    // The GLOBAL button follows the page, then Tab wraps to the selected tab.
+    // The GLOBAL button follows the page, then SAVE AS, NEW, and the menu. Tab then wraps to the selected tab.
     CHECK(traverser->getNextComponent(&fixture.page.second) == &shell.globalButton());
-    CHECK(traverser->getNextComponent(&shell.globalButton()) == &shell.tabButton(EditorTab::Effects));
+    CHECK(traverser->getNextComponent(&shell.globalButton()) == &shell.saveAsButton());
+    CHECK(traverser->getNextComponent(&shell.saveAsButton()) == &shell.newButton());
+    CHECK(traverser->getNextComponent(&shell.newButton()) == &shell.menuButton());
+    CHECK(traverser->getNextComponent(&shell.menuButton()) == &shell.tabButton(EditorTab::Effects));
 }
 
 TEST_CASE("The navigation hides for onboarding and the GLOBAL button sends a request")
@@ -199,10 +202,10 @@ TEST_CASE("Select VST3 shows only for the Error state and sends one request for 
     click(button);
     CHECK(requests == 2);
 
-    // Select VST3 follows GLOBAL in the Tab order. Only the selected tab stays in the Tab order.
+    // Select VST3 follows the file buttons in the Tab order. Only the selected tab stays in the Tab order.
     const auto traverser = shell.createKeyboardFocusTraverser();
-    CHECK(traverser->getNextComponent(&shell.globalButton()) == &button);
-    CHECK(traverser->getNextComponent(&button) == &shell.tabButton(EditorTab::Synth));
+    CHECK(traverser->getNextComponent(&shell.newButton()) == &button);
+    CHECK(traverser->getNextComponent(&button) == &shell.menuButton());
     const auto all = traverser->getAllComponents(&shell);
     CHECK(std::count(all.begin(), all.end(), &shell.tabButton(EditorTab::Routing)) == 0);
 
@@ -232,7 +235,7 @@ TEST_CASE("The top bar items do not overlap at the normal and minimum widths")
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     Fixture fixture;
     auto& shell = fixture.shell;
-    shell.setUnsaved(true);
+    shell.setDocument({ "A preset name that is longer than the top bar can show", true, true });
 
     for (const auto width : { 1024, tokens::size::editorNarrowWidth - 1, tokens::size::editorMinWidth })
     {
@@ -244,11 +247,14 @@ TEST_CASE("The top bar items do not overlap at the normal and minimum widths")
             shell.setHostStatus({ state, state == HostState::Loading ? "VST3 Loading" : state == HostState::Ready ? "VST3 Ready" : "VST3 Error", {} });
 
             std::vector<juce::Component*> items { shell.tabButton(EditorTab::Synth).getParentComponent(),
-                                                  &shell.globalButton(), &shell.unsavedBadge(), &shell.hostBadge() };
+                                                  &shell.globalButton(), &shell.presetName(), &shell.saveButton(),
+                                                  &shell.saveAsButton(), &shell.newButton(), &shell.hostBadge(),
+                                                  &shell.menuButton() };
             if (state == HostState::Error)
                 items.push_back(&shell.selectPluginButton());
 
-            const auto topBar = shell.getLocalBounds().removeFromTop(tokens::size::topBarHeight);
+            const auto topBar = shell.getLocalBounds().removeFromTop(shell.topBarHeight(width));
+            CHECK(shell.pageBounds().getY() == topBar.getBottom());
             for (std::size_t i = 0; i < items.size(); ++i)
             {
                 CAPTURE(i);
@@ -259,9 +265,11 @@ TEST_CASE("The top bar items do not overlap at the normal and minimum widths")
                     CHECK_FALSE(items[i]->getBounds().intersects(items[j]->getBounds()));
             }
 
-            // Each item keeps its full width, so no text is cut.
+            // Each button keeps its full width, so no label is cut. A long preset name gets the rest of the row.
             CHECK(shell.hostBadge().getWidth() == shell.hostBadge().preferredWidth());
-            CHECK(shell.unsavedBadge().getWidth() == shell.unsavedBadge().preferredWidth());
+            for (auto* button : { &shell.saveButton(), &shell.saveAsButton(), &shell.newButton() })
+                CHECK(button->getHeight() == shell.globalButton().getHeight());
+            CHECK(shell.presetName().getWidth() >= tokens::size::controlColumn);
             // Select VST3 uses the same label role as GLOBAL.
             CHECK(shell.selectPluginButton().getProperties()["solstice.compact"]
                   == shell.globalButton().getProperties()["solstice.compact"]);
@@ -269,4 +277,90 @@ TEST_CASE("The top bar items do not overlap at the normal and minimum widths")
                 CHECK(shell.selectPluginButton().getHeight() == shell.globalButton().getHeight());
         }
     }
+
+    // The normal width keeps one row. The minimum width moves the preset name and the file buttons to a second row.
+    CHECK(shell.topBarHeight(1024) == tokens::size::topBarHeight);
+    CHECK(shell.topBarHeight(tokens::size::editorMinWidth) == tokens::size::topBarHeight * 2);
+}
+
+TEST_CASE("SAVE shows only while the preset has edits and supports Save")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+
+    shell.setDocument({ "Glass Pad", false, true });
+    CHECK_FALSE(shell.saveButton().isVisible());
+    CHECK(shell.saveAsButton().isVisible());
+    CHECK(shell.newButton().isVisible());
+
+    // SAVE takes its place without a move of the tabs or the other file buttons.
+    const auto tabs = shell.tabButton(EditorTab::Synth).getParentComponent()->getBounds();
+    const auto saveAs = shell.saveAsButton().getBounds();
+    shell.setUnsaved(true);
+    CHECK(shell.saveButton().isVisible());
+    CHECK(shell.tabButton(EditorTab::Synth).getParentComponent()->getBounds() == tabs);
+    CHECK(shell.saveAsButton().getBounds() == saveAs);
+
+    // A factory preset does not support Save. SAVE AS stays available.
+    shell.setDocument({ "Factory Bells", true, false });
+    CHECK_FALSE(shell.saveButton().isVisible());
+    CHECK(shell.saveAsButton().isVisible());
+
+    shell.setDocument({ "Glass Pad", true, true });
+    shell.setNavigationVisible(false);
+    CHECK_FALSE(shell.saveButton().isVisible());
+    CHECK_FALSE(shell.saveAsButton().isVisible());
+    CHECK_FALSE(shell.newButton().isVisible());
+    CHECK_FALSE(shell.presetName().isVisible());
+}
+
+TEST_CASE("The preset name shows the unsaved marker while the preset has edits")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+
+    shell.setDocument({ "Glass Pad", false, true });
+    CHECK(shell.presetNameText() == "Glass Pad");
+    CHECK(shell.presetName().getTitle() == "Glass Pad");
+
+    shell.setUnsaved(true);
+    CHECK(shell.presetNameText() == "Glass Pad *");
+    CHECK(shell.presetName().getTitle() == "Glass Pad *");
+
+    shell.setUnsaved(false);
+    CHECK(shell.presetNameText() == "Glass Pad");
+}
+
+TEST_CASE("The file buttons and the Open menu command send one typed action for each press")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+    shell.setDocument({ "Glass Pad", true, true });
+
+    std::vector<DocumentCommand> commands;
+    shell.setDocumentCallback([&commands](DocumentCommand command) { commands.push_back(command); });
+
+    CHECK(shell.newButton().getButtonText() == "NEW");
+    CHECK(shell.saveButton().getButtonText() == "SAVE");
+    CHECK(shell.saveAsButton().getButtonText() == "SAVE AS");
+    click(shell.newButton());
+    click(shell.saveButton());
+    click(shell.saveAsButton());
+
+    auto items = 0;
+    const auto menu = shell.menu();
+    for (juce::PopupMenu::MenuItemIterator iterator(menu); iterator.next();)
+    {
+        auto& item = iterator.getItem();
+        CHECK(item.text == "Open");
+        REQUIRE(item.action != nullptr);
+        item.action();
+        ++items;
+    }
+
+    CHECK(items == 1);
+    CHECK(commands == std::vector { DocumentCommand::New, DocumentCommand::Save, DocumentCommand::SaveAs, DocumentCommand::Open });
 }

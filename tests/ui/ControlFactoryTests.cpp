@@ -4,12 +4,84 @@
 #include "components/Stepper.h"
 #include "components/Toggle.h"
 #include "panels/ControlFactory.h"
+#include "panels/SchemaControls.h"
+#include "schema/ControlValue.h"
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <vector>
 
 namespace
 {
 using namespace solstice::ui;
+
+juce::String text(std::string_view value)
+{
+    return juce::String::fromUTF8(value.data(), static_cast<int>(value.size()));
+}
+
+std::string initMpe()
+{
+    std::ifstream stream(std::filesystem::path(SOLSTICE_SOURCE_DIR) / "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+                         std::ios::binary);
+    return { std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>() };
+}
+
+// Removes the PARAM line of one field, so the document does not have that field.
+std::string withoutField(std::string bytes, const std::string& id)
+{
+    const auto found = bytes.find("<PARAM id=\"" + id + "\" value=");
+    REQUIRE(found != std::string::npos);
+    const auto start = bytes.rfind('\n', found) + 1;
+    bytes.erase(start, bytes.find('\n', found) + 1 - start);
+    return bytes;
+}
+
+struct Recorder
+{
+    std::vector<ControlEvent> events;
+
+    ControlEventCallback callback()
+    {
+        return [this](const ControlEvent& event) { events.push_back(event); };
+    }
+};
+
+juce::MouseEvent mouseEvent(juce::Component& component, juce::Point<float> position, juce::Point<float> down,
+                            int clicks = 1, bool dragged = false, juce::ModifierKeys modifiers = juce::ModifierKeys::leftButtonModifier)
+{
+    const auto now = juce::Time::getCurrentTime();
+    return { juce::Desktop::getInstance().getMainMouseSource(),
+             position,
+             modifiers,
+             juce::MouseInputSource::defaultPressure,
+             juce::MouseInputSource::defaultOrientation,
+             juce::MouseInputSource::defaultRotation,
+             juce::MouseInputSource::defaultTiltX,
+             juce::MouseInputSource::defaultTiltY,
+             &component,
+             &component,
+             now,
+             down,
+             now,
+             clicks,
+             dragged };
+}
+
+juce::Slider& sliderOf(Knob& knob)
+{
+    auto* slider = dynamic_cast<juce::Slider*>(knob.getChildComponent(0));
+    REQUIRE(slider != nullptr);
+    return *slider;
+}
+
+juce::MouseWheelDetails wheelUp()
+{
+    juce::MouseWheelDetails wheel {};
+    wheel.deltaY = 0.25f;
+    return wheel;
+}
 
 const ControlSpec& firstOfKind(ControlKind kind)
 {
@@ -51,6 +123,7 @@ TEST_CASE("The model helper maps a catalog spec")
     REQUIRE(voices != nullptr);
     CHECK(voices->kind == ControlKind::Stepper);
 
+    // Voice Count has no confirmed facts, so it is read-only and shows its raw token.
     const auto model = makeControlModel(*voices, voices->fixtureValue);
     CHECK(model.id == "Voice Count");
     CHECK(model.label == juce::String(std::string(voices->label)));
@@ -58,8 +131,9 @@ TEST_CASE("The model helper maps a catalog spec")
     CHECK(model.defaultValue == 16.0);
     CHECK(model.minimum == voices->minimum);
     CHECK(model.maximum == voices->maximum);
-    CHECK(model.valueText.isEmpty());
-    CHECK_FALSE(model.readOnly);
+    CHECK(model.valueText == "16.0");
+    CHECK(model.readOnly);
+    CHECK(model.enabled);
 
     const auto* sustain = findControl("Amp Envelope Sustain");
     REQUIRE(sustain != nullptr);
@@ -102,29 +176,236 @@ TEST_CASE("A raw knob value with many decimals shows rounded and keeps the exact
 TEST_CASE("A factory control sends events with the schema ID and keeps the ID on update")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    const auto* voices = findControl("Voice Count");
-    REQUIRE(voices != nullptr);
+    const auto* type = findControl("Filter 1 Type");
+    REQUIRE(type != nullptr);
+    REQUIRE(type->kind == ControlKind::Stepper);
+    REQUIRE(type->editability == Editability::Editable);
 
     std::vector<ControlEvent> events;
-    auto control = makeControl(*voices, makeControlModel(*voices, 16.0),
+    auto control = makeControl(*type, makeControlModel(*type, 0.0),
                                [&events](const ControlEvent& event) { events.push_back(event); });
     control->setSize(160, controlPreferredHeight(*control));
 
     CHECK(control->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
     REQUIRE(events.size() == 1);
-    CHECK(events[0].id == "Voice Count");
+    CHECK(events[0].id == "Filter 1 Type");
     CHECK(events[0].gesture == ControlGesture::Commit);
-    CHECK(events[0].value == 17.0);
+    CHECK(events[0].value == 1.0);
 
-    auto next = makeControlModel(*voices, 17.0);
+    auto next = makeControlModel(*type, 1.0);
     next.id = "another.id";
     CHECK(setControlModel(*control, next));
-    CHECK(control->getComponentID() == "Voice Count");
+    CHECK(control->getComponentID() == "Filter 1 Type");
     REQUIRE(controlModel(*control) != nullptr);
-    CHECK(controlModel(*control)->value == 17.0);
+    CHECK(controlModel(*control)->value == 1.0);
+    CHECK(controlModel(*control)->valueText == "LP24");
 
     juce::Component other;
     CHECK_FALSE(setControlModel(other, next));
     CHECK(controlModel(other) == nullptr);
     CHECK(controlPreferredHeight(other) == 0);
+}
+
+TEST_CASE("A document field gets the editable, read-only, or absent control state")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto parsed = solstice::preset::parse(withoutField(initMpe(), "Amp Envelope Attack"));
+    REQUIRE(parsed.valid());
+    const auto values = documentControlValues(*parsed.document);
+    CHECK(values.size() == controlCatalog().size());
+
+    const auto* cutoff = findControl("Filter 1 Cutoff");
+    const auto* level = findControl("Preset Level");
+    const auto* attack = findControl("Amp Envelope Attack");
+    REQUIRE(cutoff != nullptr);
+    REQUIRE(level != nullptr);
+    REQUIRE(attack != nullptr);
+    REQUIRE(cutoff->editability == Editability::Editable);
+    REQUIRE(level->editability == Editability::ReadOnly);
+
+    Recorder recorder;
+    SchemaControlGrid grid({ cutoff, level, attack }, recorder.callback());
+    grid.setSize(600, grid.heightForWidth(600));
+    const auto fullWidth = grid.preferredWidth();
+    grid.setValues(values, true);
+
+    // An editable field shows its display text and unit from ControlValue in the normal state.
+    auto* editable = grid.control("Filter 1 Cutoff");
+    REQUIRE(editable != nullptr);
+    const auto& cutoffModel = *controlModel(*editable);
+    CHECK(cutoffModel.value == doctest::Approx(0.591397849462366));
+    CHECK(cutoffModel.valueText == text(formatDisplayValue(*cutoff, cutoffModel.value)));
+    CHECK(cutoffModel.valueText.endsWith("Hz"));
+    CHECK(cutoffModel.enabled);
+    CHECK_FALSE(cutoffModel.readOnly);
+    CHECK_FALSE(cutoffModel.invalid);
+    CHECK(editable->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    REQUIRE(recorder.events.size() == 1);
+    CHECK(recorder.events[0].id == "Filter 1 Cutoff");
+
+    // A read-only field shows the exact raw token in the read-only state and sends no event.
+    auto* readOnly = grid.control("Preset Level");
+    REQUIRE(readOnly != nullptr);
+    const auto& levelModel = *controlModel(*readOnly);
+    CHECK(levelModel.readOnly);
+    CHECK(levelModel.exactText == "0.6615158319473267");
+    CHECK(levelModel.valueText == "0.662");
+    readOnly->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    CHECK(recorder.events.size() == 1);
+
+    // An absent field gets no control and no substitute value. The grid closes the gap.
+    CHECK_FALSE(values.at("Amp Envelope Attack").present);
+    auto* absent = grid.control("Amp Envelope Attack");
+    REQUIRE(absent != nullptr);
+    CHECK_FALSE(absent->isVisible());
+    CHECK(grid.preferredWidth() < fullWidth);
+    grid.setSize(600, grid.heightForWidth(600));
+    CHECK_FALSE(absent->getBounds().intersects(editable->getBounds()));
+}
+
+TEST_CASE("A field whose dependency does not hold shows its raw token in the disabled state")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto parsed = solstice::preset::parse(initMpe());
+    REQUIRE(parsed.valid());
+    const auto* frequency = findControl("LFO 1 Frequency");
+    REQUIRE(frequency != nullptr);
+    REQUIRE_FALSE(frequency->dependencies.empty());
+
+    Recorder recorder;
+    SchemaControlGrid grid({ frequency }, recorder.callback());
+    grid.setSize(200, grid.heightForWidth(200));
+
+    grid.setValues(documentControlValues(*parsed.document), true);
+    auto* control = grid.control("LFO 1 Frequency");
+    REQUIRE(control != nullptr);
+    CHECK(controlModel(*control)->enabled);
+    CHECK(controlModel(*control)->valueText == "4.00 Hz");
+
+    // Sync on: the frequency no longer applies, so the control is disabled and shows the stored token.
+    const auto sync = solstice::preset::planParamValue(*parsed.document, "LFO 1 BPM Sync Enabled", "1.0");
+    REQUIRE(sync.valid());
+    const auto synced = solstice::preset::apply(*parsed.document, sync.plan);
+    REQUIRE(synced.valid());
+    grid.setValues(documentControlValues(*synced.document), true);
+    CHECK(control->isVisible());
+    CHECK_FALSE(controlModel(*control)->enabled);
+    CHECK_FALSE(control->isEnabled());
+    CHECK(controlModel(*control)->exactText == text(frequency->fixtureText));
+    CHECK(controlModel(*control)->valueText == "0.1");
+    control->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    CHECK(recorder.events.empty());
+}
+
+TEST_CASE("A rejected entry shows the invalid state with its error text")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto* cutoff = findControl("Filter 1 Cutoff");
+    REQUIRE(cutoff != nullptr);
+
+    FieldValue field { 0.5 };
+    field.error = "Value is out of range.";
+    const auto model = makeControlModel(*cutoff, field);
+    CHECK(model.invalid);
+    CHECK(model.errorText == "Value is out of range.");
+    CHECK(model.enabled);
+
+    CHECK_FALSE(makeControlModel(*cutoff, FieldValue { 0.5 }).invalid);
+}
+
+TEST_CASE("An editable knob previews a drag, commits on release, cancels, and resets")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto* cutoff = findControl("Filter 1 Cutoff");
+    REQUIRE(cutoff != nullptr);
+    Recorder recorder;
+    auto control = makeControl(*cutoff, makeControlModel(*cutoff, 0.4), recorder.callback());
+    auto* knob = dynamic_cast<Knob*>(control.get());
+    REQUIRE(knob != nullptr);
+    knob->setSize(120, knob->preferredHeight());
+    auto& slider = sliderOf(*knob);
+    const auto centre = slider.getLocalBounds().getCentre().toFloat();
+
+    // A click grabs the knob and keeps the value.
+    slider.mouseDown(mouseEvent(slider, centre, centre));
+    CHECK(recorder.events.empty());
+    CHECK(knob->showsValue());
+
+    // A vertical drag sends Preview. The value line shows the display text of the live value.
+    slider.mouseDrag(mouseEvent(slider, centre.translated(0.0f, -25.0f), centre, 1, true));
+    REQUIRE(recorder.events.size() == 1);
+    CHECK(recorder.events[0].gesture == ControlGesture::Preview);
+    CHECK(recorder.events[0].value == doctest::Approx(0.5));
+    CHECK(slider.getTextFromValue(slider.getValue()) == text(formatDisplayValue(*cutoff, 0.5)));
+
+    // A horizontal drag does not change the value.
+    slider.mouseDrag(mouseEvent(slider, centre.translated(40.0f, -25.0f), centre, 1, true));
+    CHECK(recorder.events.size() == 1);
+
+    slider.mouseUp(mouseEvent(slider, centre.translated(40.0f, -25.0f), centre, 1, true));
+    REQUIRE(recorder.events.size() == 2);
+    CHECK(recorder.events[1].gesture == ControlGesture::Commit);
+    CHECK(recorder.events[1].value == doctest::Approx(0.5));
+    CHECK(recorder.events[1].id == "Filter 1 Cutoff");
+
+    // Escape during a drag sends Cancel with the start value. The release sends no Commit.
+    slider.mouseDown(mouseEvent(slider, centre, centre));
+    slider.mouseDrag(mouseEvent(slider, centre.translated(0.0f, -50.0f), centre, 1, true));
+    CHECK(knob->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+    slider.mouseUp(mouseEvent(slider, centre.translated(0.0f, -50.0f), centre, 1, true));
+    REQUIRE(recorder.events.size() == 4);
+    CHECK(recorder.events[2].gesture == ControlGesture::Preview);
+    CHECK(recorder.events[3].gesture == ControlGesture::Cancel);
+    CHECK(recorder.events[3].value == doctest::Approx(0.4));
+    CHECK_FALSE(knob->showsValue());
+
+    // A double-click resets the field to its default value.
+    knob->mouseDoubleClick(mouseEvent(slider, centre, centre, 2));
+    REQUIRE(recorder.events.size() == 5);
+    CHECK(recorder.events[4].gesture == ControlGesture::Reset);
+    CHECK(recorder.events[4].value == doctest::Approx(cutoff->fixtureValue));
+}
+
+TEST_CASE("The arrow keys and the wheel step an editable knob and commit each step")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto* cutoff = findControl("Filter 1 Cutoff");
+    REQUIRE(cutoff != nullptr);
+    Recorder recorder;
+    auto control = makeControl(*cutoff, makeControlModel(*cutoff, 0.4), recorder.callback());
+    auto* knob = dynamic_cast<Knob*>(control.get());
+    REQUIRE(knob != nullptr);
+    knob->setSize(120, knob->preferredHeight());
+
+    CHECK(knob->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(knob->keyPressed(juce::KeyPress(juce::KeyPress::downKey, juce::ModifierKeys::shiftModifier, 0)));
+    REQUIRE(recorder.events.size() == 2);
+    CHECK(recorder.events[0].gesture == ControlGesture::Commit);
+    CHECK(recorder.events[0].value == doctest::Approx(0.41));
+    CHECK(recorder.events[1].gesture == ControlGesture::Commit);
+    CHECK(recorder.events[1].value == doctest::Approx(0.399));
+
+    // One wheel step up commits one arrow-key step. Shift gives the fine step.
+    const auto centre = knob->getLocalBounds().getCentre().toFloat();
+    knob->mouseWheelMove(mouseEvent(*knob, centre, centre), wheelUp());
+    REQUIRE(recorder.events.size() == 3);
+    CHECK(recorder.events[2].gesture == ControlGesture::Commit);
+    CHECK(recorder.events[2].value == doctest::Approx(0.41));
+    knob->mouseWheelMove(mouseEvent(*knob, centre, centre, 1, false, juce::ModifierKeys::shiftModifier), wheelUp());
+    REQUIRE(recorder.events.size() == 4);
+    CHECK(recorder.events[3].value == doctest::Approx(0.401));
+
+    // The listener copy of a wheel event from the inner slider does not step a second time.
+    auto& slider = sliderOf(*knob);
+    knob->mouseWheelMove(mouseEvent(slider, centre, centre), wheelUp());
+    CHECK(recorder.events.size() == 4);
+
+    // A read-only field takes no step.
+    const auto* level = findControl("Preset Level");
+    REQUIRE(level != nullptr);
+    auto readOnly = makeControl(*level, makeControlModel(*level, level->fixtureValue), recorder.callback());
+    readOnly->setSize(120, controlPreferredHeight(*readOnly));
+    readOnly->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    readOnly->mouseWheelMove(mouseEvent(*readOnly, centre, centre), wheelUp());
+    CHECK(recorder.events.size() == 4);
 }

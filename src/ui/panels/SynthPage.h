@@ -47,13 +47,16 @@ struct SynthPageModel
     ControlValues values; // a missing ID shows the fixture value
     SynthStructure structure;
     bool enabled { true };
+    LiveMacros liveMacros; // performance state from the plugin, not preset data
 };
 
 /**
  * One edit from SynthPage. A ControlEvent has a schema ID or a modulation
- * connection ID. A NodeEvent has a 5D curve ID or a keytracking curve ID. An
- * XyEvent has the macro pad ID. The page sends it on the JUCE message
- * thread. The event is a copy. The receiver can keep it.
+ * connection ID. A NodeEvent has a 5D curve ID or a keytracking curve ID. The
+ * page sends no XyEvent: the macro pad sends live MacroAction values to the
+ * macro callback. The XyEvent alternative stays until the app stops reading
+ * it. The page sends the edit on the JUCE message thread. The event is a
+ * copy. The receiver can keep it.
  */
 using SynthPageAction = std::variant<ControlEvent, NodeEvent, XyEvent>;
 /** Receives each edit from SynthPage. The callback must not delete the page. */
@@ -69,8 +72,9 @@ using SynthPageCallback = std::function<void(const SynthPageAction&)>;
  * The page owns the presentation state: the selected source, the selected
  * wavetable slot of each source, and the open advanced areas. It sends each
  * edit to the callback. It does not store an edit. The owner sends a new
- * model. The piano sends its gestures to the piano callback. When the page
- * leaves AppShell, the piano ends each gesture.
+ * model. The piano sends its gestures to the piano callback. The macro pad
+ * sends its live macro actions to the macro callback. When the page leaves
+ * AppShell, the piano ends each gesture.
  *
  * The app owns the page. Construct, update, and use it on the JUCE message
  * thread. It writes no disk state and calls no plugin. A disabled model sends
@@ -96,6 +100,13 @@ public:
      * gesture. An empty callback drops each gesture.
      */
     void setPianoCallback(PianoGestureCallback callback);
+    /**
+     * Sets the one callback for the live macro actions of the macro pad. A
+     * live action is performance input, not an edit. A disabled page or a
+     * model with unavailable live macros sends no action. An empty callback
+     * drops each action.
+     */
+    void setMacroCallback(MacroActionCallback callback);
     /** Shows the feedback notes on the keytracking piano. A model update keeps them. */
     void setPianoFeedback(std::vector<PianoNoteFeedback> feedback);
 
@@ -132,6 +143,7 @@ private:
     std::array<bool, 2> filterAdvanced_ {};
     bool macroAdvanced_ { false };
     PianoGestureCallback pianoCallback_;
+    MacroActionCallback macroCallback_;
 
     std::array<std::unique_ptr<SourceCard>, 6> sources_;
     std::unique_ptr<Analyzer> analyzer_;

@@ -3,7 +3,10 @@
 #include "components/ActionButton.h"
 #include "components/SectionTile.h"
 #include "components/ValueControl.h"
+#include "panels/ControlFactory.h"
 #include "schema/ControlCatalog.h"
+
+#include "Preset.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -21,20 +24,37 @@
 namespace solstice::ui
 {
 /**
- * Current values by schema ID. A missing ID shows the fixture value of its
- * spec. Plain data. Any thread can make or copy it. It cannot fail.
+ * Current field values by schema ID. A missing ID shows the fixture value of
+ * its spec, as the fixture views need. A document view gets an entry for each
+ * catalog field from documentControlValues. Plain data. Any thread can make
+ * or copy it. Allocation can throw an exception.
  */
-using ControlValues = std::map<juce::String, double>;
+using ControlValues = std::map<juce::String, FieldValue>;
 
-/** Returns the value of a spec in the map, or its fixture value. Any thread can call it. It cannot fail. */
+/** Returns the raw value of a spec in the map, or its fixture value. Any thread can call it. It cannot fail. */
 double controlValue(const ControlValues& values, const ControlSpec& spec);
+
+/**
+ * Returns the field of a spec in the map, or a present field at the fixture
+ * value. Any thread can call it. Allocation can throw an exception.
+ */
+FieldValue fieldValue(const ControlValues& values, const ControlSpec& spec);
+
+/**
+ * Projects a preset document into field values. Each catalog field gets an
+ * entry. A field in the document gets its raw value, its exact token, and the
+ * state of its dependencies. A field that the document does not have gets
+ * present = false and no value. The function reads the document on the
+ * caller thread and does not retain it. Allocation can throw an exception.
+ */
+ControlValues documentControlValues(const solstice::preset::PresetDocument& document);
 
 /** Converts a catalog string to a JUCE string. Any thread can call it. Allocation can throw an exception. */
 juce::String specText(std::string_view text);
 
 /**
  * Returns the specs of a section with the placement Primary or Advanced, in
- * catalog order. A Hidden spec never appears. The pointers stay in the static
+ * catalog order. A Hidden spec and an out-of-scope spec never appear. The pointers stay in the static
  * catalog. Any thread can call it. An unknown section gives an empty vector.
  * Allocation can throw an exception.
  */
@@ -81,7 +101,9 @@ using SchemaPanelCallback = std::function<void(const SchemaPanelAction&)>;
  * through ControlFactory for each spec. Each control has its schema ID as the
  * component ID. The grid puts toggles in the first rows, then steppers, then
  * knobs. A control with a value that differs from its fixture value gets a
- * modified dot.
+ * modified dot. makeControlModel sets the state of each control from its
+ * field. The grid hides the control of a field that is not present and lays
+ * out the other controls without a gap.
  *
  * Its parent owns it. The grid owns its controls. Construct, update, and use
  * it on the JUCE message thread. Each control event goes to the callback. A
@@ -96,18 +118,22 @@ public:
     /** Destroys the controls. */
     ~SchemaControlGrid() override;
 
-    /** Sends a new model to each control. A disabled grid shows disabled controls. */
+    /**
+     * Sends a new model to each control and lays out the grid again. A
+     * disabled grid shows disabled controls. The height can change, so the
+     * owner measures the grid again.
+     */
     void setValues(const ControlValues& values, bool enabled);
     /** Returns the specs in the grid, in catalog order. */
     const std::vector<const ControlSpec*>& specs() const noexcept { return specs_; }
-    /** Returns the control for a schema ID, or nullptr if the grid does not have it. */
+    /** Returns the control for a schema ID, or nullptr if the grid does not have it. The control of an absent field is not visible. */
     juce::Component* control(const juce::String& schemaId) const;
     /** Returns true if one control or more has a value that differs from its fixture value. */
     bool isModified() const;
 
-    /** Returns the width that shows each control kind in one row. Returns 0 for an empty grid. */
+    /** Returns the width that shows each control kind in one row. Returns 0 for a grid with no visible control. */
     int preferredWidth() const;
-    /** Returns the height for a width. Returns 0 for an empty grid. */
+    /** Returns the height for a width. Returns 0 for a grid with no visible control. */
     int heightForWidth(int width) const;
 
     /** JUCE calls this method on the message thread for layout. */

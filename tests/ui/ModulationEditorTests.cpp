@@ -234,12 +234,12 @@ TEST_CASE("Envelope controls and graph nodes send events with the schema ID")
     std::vector<EditorAction> actions;
     editor.setActionCallback([&actions](const EditorAction& action) { actions.push_back(action); });
 
-    auto* level = controlWithId(editor, "Amp Envelope Level");
-    REQUIRE(level != nullptr);
-    CHECK(level->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    auto* sustain = controlWithId(editor, "Amp Envelope Sustain");
+    REQUIRE(sustain != nullptr);
+    CHECK(sustain->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
     auto events = controlEvents(actions);
     REQUIRE(events.size() == 1);
-    CHECK(events[0].id == "Amp Envelope Level");
+    CHECK(events[0].id == "Amp Envelope Sustain");
     CHECK(events[0].gesture == ControlGesture::Commit);
 
     actions.clear();

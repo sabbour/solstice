@@ -37,33 +37,43 @@ std::unique_ptr<juce::Component> make(ControlModel model, ControlEventCallback c
 }
 } // namespace
 
-ControlModel makeControlModel(const ControlSpec& spec, double value)
+ControlModel makeControlModel(const ControlSpec& spec, const FieldValue& field)
 {
     ControlModel model;
     model.id = text(spec.schemaId);
     model.label = text(spec.label);
-    model.value = value;
+    model.value = field.raw;
     model.minimum = spec.minimum;
     model.maximum = spec.maximum;
     model.defaultValue = spec.fixtureValue;
 
-    if (spec.rangeKnown)
+    const auto editable = spec.editability == Editability::Editable;
+    model.readOnly = !editable;
+    model.enabled = field.present && field.dependenciesHold && spec.editability != Editability::OutOfScope;
+    model.invalid = field.error.isNotEmpty();
+    model.errorText = field.error;
+
+    if (editable && field.dependenciesHold)
     {
-        model.valueText = text(formatDisplayValue(spec, value));
+        model.valueText = text(formatDisplayValue(spec, field.raw));
         model.exactText = model.valueText;
-    }
-    // A Knob without a known range shows the raw fixture bytes. A Stepper shows the integer and a Toggle shows On or Off.
-    // A changed value has no raw text, so the primitive formats it.
-    if (!spec.rangeKnown && spec.kind == ControlKind::Knob && value == spec.fixtureValue)
-    {
-        const auto raw = text(spec.fixtureText);
-        model.exactText = raw;
-        // A float32 fixture can have 16 decimals. The full text makes a wide column, so the control shows a rounded value.
-        const auto point = raw.indexOfChar('.');
-        const auto decimals = point < 0 ? 0 : raw.length() - point - 1;
-        model.valueText = decimals > rawValueDecimals ? formatValue(spec.fixtureValue, rawValueDecimals) : raw;
+        // The catalog is static, so the pointer stays valid for the life of the model.
+        model.format = [specPointer = &spec](double value) { return text(formatDisplayValue(*specPointer, value)); };
+        return model;
     }
 
+    // A read-only field and a field with an inactive dependency show the stored token. No display formula applies.
+    auto raw = field.token;
+    if (raw.isEmpty())
+        raw = field.raw == spec.fixtureValue ? text(spec.fixtureText) : text(formatRawToken(spec, field.raw));
+    if (raw.isEmpty())
+        raw = formatValue(field.raw, rawValueDecimals);
+
+    model.exactText = raw;
+    // A float32 token can have 16 decimals. The full text makes a wide column, so the control shows a rounded value.
+    const auto point = raw.indexOfChar('.');
+    const auto decimals = point < 0 ? 0 : raw.length() - point - 1;
+    model.valueText = decimals > rawValueDecimals ? formatValue(field.raw, rawValueDecimals) : raw;
     return model;
 }
 

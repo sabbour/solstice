@@ -2,12 +2,15 @@
 
 #include <juce_core/juce_core.h>
 
+#include <functional>
+
 namespace solstice::ui
 {
 /**
  * View model for one value primitive. The owner makes a copy for each update
  * and sends it with setModel. The primitive keeps its copy until the next
- * update. It is plain data. Any thread can make or copy it. It cannot fail.
+ * update. It is plain data. Any thread can make or copy it. Copy can throw an
+ * allocation exception.
  */
 struct ControlModel
 {
@@ -19,6 +22,9 @@ struct ControlModel
     double defaultValue { 0.0 };
     juce::String valueText; // text for the value. Empty text gives a formatted value.
     juce::String exactText; // full value text for the tooltip and the accessible value. Empty text uses the shown text.
+    // Text for a value that has no valueText, for example the live value of a drag. It includes the unit.
+    // An empty function gives a plain number. The primitive calls it on the message thread.
+    std::function<juce::String(double)> format;
     juce::String unit;
     bool enabled { true };
     bool readOnly { false };

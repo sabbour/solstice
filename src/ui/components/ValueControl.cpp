@@ -160,6 +160,9 @@ juce::String ValueControl::valueText(double shownValue, int maximumDecimals) con
     if (!gesture_ && model_.valueText.isNotEmpty())
         return model_.valueText;
 
+    if (model_.format)
+        return model_.format(shownValue);
+
     return formatValue(shownValue, maximumDecimals);
 }
 

@@ -72,7 +72,8 @@ public:
 
     /**
      * Returns the text for a shown value. If no gesture is active and the
-     * model has value text, it returns that text. Otherwise it formats the value.
+     * model has value text, it returns that text. Otherwise it formats the
+     * value with the model format function, or as a plain number.
      */
     juce::String valueText(double shownValue, int maximumDecimals) const;
     /**

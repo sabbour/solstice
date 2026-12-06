@@ -7,15 +7,17 @@
 namespace solstice::ui
 {
 /**
- * Rotary value control. It shows a knob, the value, the label, and the error
- * text. A vertical or horizontal drag changes the value.
+ * Rotary value control. It shows a knob, one text line, and the error text.
+ * The line shows the label. While the user points at, drags, or focuses the
+ * knob, the line shows the value. A click grabs the knob and keeps the value.
+ * A vertical drag changes the value.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. It sends Preview during a drag and one Commit on release. Escape
  * during a drag sends Cancel. A double-click or Delete sends Reset. The arrow
- * keys send Commit. A disabled, read-only, or busy model sends no event. It
- * does not store the committed value. The owner sends a new model. It cannot
- * fail and writes no disk state.
+ * keys and each wheel step send Commit. A disabled, read-only, or busy model
+ * sends no event. It does not store the committed value. The owner sends a
+ * new model. It cannot fail and writes no disk state.
  */
 class Knob final : public juce::Component, public juce::SettableTooltipClient
 {
@@ -31,17 +33,29 @@ public:
     void setEventCallback(ControlEventCallback callback);
     /** Returns the height for the current model. */
     int preferredHeight() const;
+    /** Returns true if the text line shows the value in place of the label. */
+    bool showsValue() const;
 
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
     void paint(juce::Graphics&) override;
     /** JUCE calls this method on the message thread for layout. It cannot fail. */
     void resized() override;
+    /** Repaints, so the value replaces the label. JUCE calls it on the message thread. */
+    void mouseEnter(const juce::MouseEvent&) override;
+    /** Repaints, so the label shows again. JUCE calls it on the message thread. */
+    void mouseExit(const juce::MouseEvent&) override;
     /** A double-click on the control sends Reset. JUCE calls it on the message thread. */
     void mouseDoubleClick(const juce::MouseEvent&) override;
-    /** Passes a wheel event to the parent unless the inner control sent it. JUCE calls it on the message thread. */
+    /**
+     * One wheel step sends Commit with the arrow-key step: coarseStep of the
+     * model, or 1/10 of it with Shift. A knob that refuses input passes the
+     * wheel to its parent. JUCE calls it on the message thread.
+     */
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     /** Handles the value keys. JUCE and the inner slider call it on the message thread. */
     bool keyPressed(const juce::KeyPress& key) override;
+    /** Repaints when the inner slider gets or loses focus. JUCE calls it on the message thread. */
+    void focusOfChildComponentChanged(FocusChangeType) override;
     /** JUCE calls this method on the message thread. The inner slider holds the accessible value. */
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 

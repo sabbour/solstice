@@ -147,4 +147,6 @@ std::unique_ptr<GallerySection> makeInstallSection();
 std::unique_ptr<GallerySection> makeModulationSection();
 /** Makes the shell section. It shows the top bar in each VST3 status state. */
 std::unique_ptr<GallerySection> makeShellSection();
+/** Makes the editing section. It shows the generated control states and the top bar file actions. */
+std::unique_ptr<GallerySection> makeEditingSection();
 } // namespace solstice::gallery
