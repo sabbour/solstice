@@ -399,7 +399,84 @@ std::vector<ui::PresetItem> fileRows(const ui::InstallPageModel& model)
             rows.push_back(item);
     return rows;
 }
+
+juce::String previewFolder(const std::vector<ui::PackageNode>& nodes, const juce::String& file)
+{
+    auto shown = std::find_if(nodes.begin(), nodes.end(), [&file](const ui::PackageNode& node)
+    {
+        return !node.folder && node.name == file;
+    });
+    while (shown != nodes.end() && shown != nodes.begin())
+    {
+        --shown;
+        if (shown->folder && shown->depth == 1)
+            return shown->name;
+    }
+    return {};
+}
 } // namespace
+
+TEST_CASE("the active package preview uses the frozen plan paths")
+{
+    Harness harness;
+    harness.open();
+    const auto id = harness.readyPack("Solstice Test Plan", "com.solstice.test.plan");
+    const auto presetFile = juce::String("Solstice Test Plan Lead.equatorpreset");
+
+    auto model = harness.model();
+    CHECK(previewFolder(model.target.preview, presetFile) == "Equator2\\Presets\\MPE\\");
+    CHECK(std::any_of(model.target.preview.begin(), model.target.preview.end(),
+                      [](const ui::PackageNode& node) { return node.name == "Solstice Test Plan.jpg"; }));
+    CHECK(std::any_of(model.target.preview.begin(), model.target.preview.end(),
+                      [](const ui::PackageNode& node) {
+                          return node.name == "Solstice Test Plan Thumbnail.jpg";
+                      }));
+
+    const auto entry = harness.draft(id).presets.front().entryId;
+    harness.act(ui::PresetListEvent {
+        ui::PresetAction::SetType, id, { juce::String(entry) }, false, ui::PresetType::Standard, {} });
+    model = harness.model();
+    CHECK(previewFolder(model.target.preview, presetFile) == "Equator2\\Presets\\Standard\\");
+}
+
+TEST_CASE("a stale active package plan result is dropped")
+{
+    Harness harness;
+    harness.open();
+    const auto id = harness.readyPack("Solstice Test Stale", "com.solstice.test.stale");
+
+    harness.controller->handle(
+        ui::PackDetailsEvent { ui::PackDetailsAction::Rename, id, "Solstice Test Stale One", 0 });
+    harness.waitUntil([&harness] { return harness.queue->size() == 1; });
+    REQUIRE(harness.queue->runFirst());
+    const auto firstRevision = harness.draft(id).draftRevision;
+    harness.waitUntil([&harness] { return harness.queue->size() == 1; });
+
+    harness.controller->handle(
+        ui::PackDetailsEvent { ui::PackDetailsAction::Rename, id, "Solstice Test Stale Two", 0 });
+    harness.waitUntil([&harness] { return harness.queue->size() == 2; });
+    REQUIRE(harness.queue->runLast());
+    CHECK(harness.draft(id).draftRevision > firstRevision);
+    REQUIRE(harness.queue->runFirst());
+    CHECK(harness.model().target.preview.empty());
+
+    harness.settle();
+    CHECK(harness.model().target.preview.front().name == "Solstice Test Stale Two\\");
+}
+
+TEST_CASE("an active package planning error shows in the preview")
+{
+    Harness harness;
+    harness.open();
+    const auto id = harness.readyPack("Solstice Test Error", "com.solstice.test.error");
+
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::SetManifestId, id, "invalid pack id", 0 });
+    const auto model = harness.model();
+    CHECK(model.target.preview.empty());
+    REQUIRE_FALSE(model.target.previewValidation.empty());
+    CHECK(model.target.previewValidation.front().tone == ui::StatusTone::Error);
+    CHECK(model.target.previewValidation.front().text.isNotEmpty());
+}
 
 TEST_CASE("selection from My presets copies the saved file once and keeps the copy")
 {

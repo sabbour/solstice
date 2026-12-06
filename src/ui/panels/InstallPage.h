@@ -29,6 +29,7 @@ struct FixturePack
     std::vector<PresetItem> presets;
     juce::Image coverArt; // a null image means no cover art
     juce::String coverArtDetail;
+    std::vector<PackageNode> preview;
 };
 
 /**

@@ -488,25 +488,6 @@ TEST_CASE("Install Selected sends the selected pack IDs and the target only whil
     CHECK(recorder.events.size() == 1);
 }
 
-TEST_CASE("The package preview has the manifest and both preset folders with the checked presets")
-{
-    const auto nodes = packagePreview("Solstice Starter", presets(), true);
-    REQUIRE(nodes.size() == 7);
-    CHECK(nodes[0].name == "Solstice Starter\\");
-    CHECK(nodes[0].depth == 0);
-    CHECK(nodes[1].name == "Solstice Starter.manifest");
-    CHECK_FALSE(nodes[1].folder);
-    CHECK(nodes[2].name == "CoverArt\\");
-    CHECK(nodes[3].name == "Equator2\\Presets\\MPE\\");
-    CHECK(nodes[4].name == "Airglass Pluck.equatorpreset");
-    CHECK(nodes[4].depth == 2);
-    CHECK(nodes[5].name == "Equator2\\Presets\\Standard\\");
-    CHECK(nodes[6].name == "Tidal Bass.equatorpreset");
-
-    CHECK(packagePreview("Solstice Starter", {}, false).size() == 4);
-    CHECK(packagePreview("  ", presets(), true).empty());
-}
-
 TEST_CASE("Pack details send Select Image and Crop with the pack ID")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

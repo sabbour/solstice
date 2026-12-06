@@ -281,7 +281,11 @@ void InstallTarget::setModel(InstallTargetModel model)
     policy.enabled = !model_.installing;
     policy_.setModel(policy);
 
-    while (messages_.size() < model_.validation.size())
+    shownValidation_ = model_.validation;
+    shownValidation_.insert(shownValidation_.end(),
+                            model_.previewValidation.begin(), model_.previewValidation.end());
+
+    while (messages_.size() < shownValidation_.size())
     {
         auto message = std::make_unique<ValidationMessage>();
         addChildComponent(*message);
@@ -290,11 +294,11 @@ void InstallTarget::setModel(InstallTargetModel model)
 
     for (std::size_t index = 0; index < messages_.size(); ++index)
     {
-        const auto shown = index < model_.validation.size();
+        const auto shown = index < shownValidation_.size();
         messages_[index]->setVisible(shown);
 
         if (shown)
-            messages_[index]->setModel(model_.validation[index]);
+            messages_[index]->setModel(shownValidation_[index]);
     }
 
     while (rows_.size() < model_.progress.size())
@@ -360,12 +364,12 @@ void InstallTarget::installSelected()
 
 int InstallTarget::validationHeight() const
 {
-    if (model_.validation.empty())
+    if (shownValidation_.empty())
         return tokens::type::detail.lineHeight;
 
     auto height = 0;
 
-    for (std::size_t index = 0; index < model_.validation.size(); ++index)
+    for (std::size_t index = 0; index < shownValidation_.size(); ++index)
         height += messages_[index]->preferredHeight() + (index > 0 ? tokens::space::xs : 0);
 
     return height;
@@ -407,7 +411,7 @@ void InstallTarget::paint(juce::Graphics& graphics)
     drawText(graphics, "PACKAGE PREVIEW", treeTitle_.withHeight(tokens::type::sectionTitle.lineHeight),
              tokens::type::sectionTitle);
 
-    if (model_.validation.empty())
+    if (shownValidation_.empty())
         drawText(graphics, "Select a pack to validate it.",
                  validationTitle_.translated(0, groupTitleHeight).withHeight(tokens::type::detail.lineHeight),
                  tokens::type::caption);
@@ -437,7 +441,7 @@ void InstallTarget::resized()
     validationTitle_ = content.removeFromTop(groupTitleHeight);
     auto validation = content.removeFromTop(validationHeight());
 
-    for (std::size_t index = 0; index < model_.validation.size(); ++index)
+    for (std::size_t index = 0; index < shownValidation_.size(); ++index)
     {
         if (index > 0)
             validation.removeFromTop(tokens::space::xs);
