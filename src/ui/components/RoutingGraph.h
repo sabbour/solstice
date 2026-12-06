@@ -147,8 +147,9 @@ private:
     bool cellAcceptsInput(RoutingIndex index) const;
     bool isEmpty() const noexcept;
     int pitch() const noexcept;
-    int rowHeaderWidth() const;
-    int columnWidth() const;
+    int rowHeaderWidth() const noexcept;
+    int columnWidth() const noexcept;
+    void measureHeaders();
     juce::Rectangle<int> slotBounds(RoutingIndex index) const;
     RoutingCell shownCell(RoutingIndex index) const;
     juce::String cellText(RoutingIndex index) const;
@@ -157,6 +158,8 @@ private:
     void clearPress();
 
     RoutingGraphModel model_;
+    int rowHeaderWidth_ { 0 };
+    int columnWidth_ { 0 };
     RoutingEventCallback callback_;
     RoutingIndex selected_;
     RoutingIndex hovered_;
