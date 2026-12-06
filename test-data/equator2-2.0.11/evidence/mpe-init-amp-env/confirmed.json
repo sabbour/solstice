@@ -1,0 +1,749 @@
+{
+  "version": "2.0.11",
+  "presetType": "MPE",
+  "startingPreset": "init MPE",
+  "baseline": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+  "facts": [
+    {
+      "fieldId": "Amp Envelope Attack",
+      "property": "range",
+      "default": "0.0",
+      "rawMin": "0.0",
+      "rawMax": "1.0",
+      "points": [
+        {
+          "setting": "min",
+          "raw": "0.0",
+          "source": "baseline"
+        },
+        {
+          "setting": "max",
+          "raw": "1.0"
+        },
+        {
+          "setting": "interior",
+          "raw": "0.009389459155499935"
+        },
+        {
+          "setting": "interior",
+          "raw": "0.1011928990483284"
+        }
+      ],
+      "sideEffect": "Each Attack change also rewrites the Amp Envelope Decay token with a nearby value.",
+      "uiAction": {
+        "action": "Drag the Amp Env A knob.",
+        "visible": "Accessibility slider value equals the raw token. The knob shows no value text."
+      },
+      "fixtures": [
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "sha256": "0a2637d9c8bc2543db08664022a1f5b152a7eea5be26009ae90060ba3d19c07f"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/02-amp-env-attack-max.equatorpreset",
+          "sha256": "9b934e83bc405673180c12bbae3fda927789024a250b59d1ca6f1189befecef7"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/03-amp-env-attack-low.equatorpreset",
+          "sha256": "eb8b929422eebccd751ea7d97a27045a711f889137cfd60ed50da845bd09a6ac"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/04-amp-env-attack-high.equatorpreset",
+          "sha256": "304e5a3aba94d49e72de558958c254194a23e80071b4654c36c3b48a8105f551"
+        }
+      ],
+      "changes": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/02-amp-env-attack-max.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Amp Envelope Attack.value",
+              "before": {
+                "start": 8053,
+                "end": 8056,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 8053,
+                "end": 8056,
+                "raw": "1.0"
+              }
+            },
+            {
+              "span": "PARAM.Amp Envelope Decay.value",
+              "before": {
+                "start": 8156,
+                "end": 8174,
+                "raw": "0.3064283728599548"
+              },
+              "after": {
+                "start": 8156,
+                "end": 8174,
+                "raw": "0.3064285814762115"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "229d95eaf2854633ad8633393e2dbd0f"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/03-amp-env-attack-low.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Amp Envelope Attack.value",
+              "before": {
+                "start": 8053,
+                "end": 8056,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 8053,
+                "end": 8073,
+                "raw": "0.009389459155499935"
+              }
+            },
+            {
+              "span": "PARAM.Amp Envelope Decay.value",
+              "before": {
+                "start": 8156,
+                "end": 8174,
+                "raw": "0.3064283728599548"
+              },
+              "after": {
+                "start": 8173,
+                "end": 8191,
+                "raw": "0.3064283430576324"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "c78e5530b99e4e9e8c6aaece7928debe"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/04-amp-env-attack-high.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Amp Envelope Attack.value",
+              "before": {
+                "start": 8053,
+                "end": 8056,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 8053,
+                "end": 8071,
+                "raw": "0.1011928990483284"
+              }
+            },
+            {
+              "span": "PARAM.Amp Envelope Decay.value",
+              "before": {
+                "start": 8156,
+                "end": 8174,
+                "raw": "0.3064283728599548"
+              },
+              "after": {
+                "start": 8171,
+                "end": 8189,
+                "raw": "0.3064280152320862"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "cd3cf25c00144f678037d85b521b156a"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        }
+      ],
+      "hosts": [
+        "equator2"
+      ]
+    },
+    {
+      "fieldId": "Amp Envelope Decay",
+      "property": "range",
+      "default": "0.3064283728599548",
+      "rawMin": "0.0",
+      "rawMax": "1.0",
+      "points": [
+        {
+          "setting": "max",
+          "raw": "1.0"
+        },
+        {
+          "setting": "min",
+          "raw": "0.0"
+        },
+        {
+          "setting": "interior",
+          "raw": "0.5332141518592834"
+        },
+        {
+          "setting": "interior",
+          "raw": "0.1430669575929642"
+        }
+      ],
+      "uiAction": {
+        "action": "Drag the Amp Env D knob.",
+        "visible": "Accessibility slider value equals the raw token. The knob shows no value text."
+      },
+      "fixtures": [
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "sha256": "0a2637d9c8bc2543db08664022a1f5b152a7eea5be26009ae90060ba3d19c07f"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/05-amp-env-decay-max.equatorpreset",
+          "sha256": "bccc732daa0373020c41b84abbb5954da6ceead092a45803eb0a96c84b7faa75"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/06-amp-env-decay-min.equatorpreset",
+          "sha256": "cd47fed3b00bd7cfc3996754a7846d48f0e73caf06b4c7ec1b120d5f5ce3a692"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/07-amp-env-decay-high.equatorpreset",
+          "sha256": "52edcb0d101473dd57b18055df9201d5a23e38be52208355ddc8b3aed92eb9fd"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/08-amp-env-decay-low.equatorpreset",
+          "sha256": "b97b9d7d6553f318af203fb3216725ca56895f25e840bc8e532a00a9068e1e06"
+        }
+      ],
+      "changes": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/05-amp-env-decay-max.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Amp Envelope Decay.value",
+              "before": {
+                "start": 8156,
+                "end": 8174,
+                "raw": "0.3064283728599548"
+              },
+              "after": {
+                "start": 8156,
+                "end": 8159,
+                "raw": "1.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "b2943bee44e9457e9ffaabb36a57aed7"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/06-amp-env-decay-min.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Amp Envelope Decay.value",
+              "before": {
+                "start": 8156,
+                "end": 8174,
+                "raw": "0.3064283728599548"
+              },
+              "after": {
+                "start": 8156,
+                "end": 8159,
+                "raw": "0.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "15b3bf7f85e54135ae3f242af1ce6865"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/07-amp-env-decay-high.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Amp Envelope Decay.value",
+              "before": {
+                "start": 8156,
+                "end": 8174,
+                "raw": "0.3064283728599548"
+              },
+              "after": {
+                "start": 8156,
+                "end": 8174,
+                "raw": "0.5332141518592834"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "6b8c7cb73eda4eff90f4746993a1497b"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/08-amp-env-decay-low.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Amp Envelope Decay.value",
+              "before": {
+                "start": 8156,
+                "end": 8174,
+                "raw": "0.3064283728599548"
+              },
+              "after": {
+                "start": 8156,
+                "end": 8174,
+                "raw": "0.1430669575929642"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "e0f3d3f2993a4f80938e50c34a993e95"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        }
+      ],
+      "hosts": [
+        "equator2"
+      ]
+    },
+    {
+      "fieldId": "Amp Envelope Sustain",
+      "property": "range",
+      "default": "0.95",
+      "rawMin": "0.0",
+      "rawMax": "1.0",
+      "points": [
+        {
+          "setting": "max",
+          "raw": "1.0"
+        },
+        {
+          "setting": "min",
+          "raw": "0.0"
+        },
+        {
+          "setting": "interior",
+          "raw": "0.4681818187236786"
+        },
+        {
+          "setting": "interior",
+          "raw": "0.8227272629737854"
+        }
+      ],
+      "uiAction": {
+        "action": "Drag the Amp Env S knob.",
+        "visible": "Accessibility slider value equals the raw token. The knob shows no value text."
+      },
+      "fixtures": [
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "sha256": "0a2637d9c8bc2543db08664022a1f5b152a7eea5be26009ae90060ba3d19c07f"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/09-amp-env-sustain-max.equatorpreset",
+          "sha256": "421961f24325972427fee0fa1833a2a07cd5a7ae8a51160a9c1835dd160d0e57"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/10-amp-env-sustain-min.equatorpreset",
+          "sha256": "34dd53be2ef39c9685650e8b5d4a39ae157a843422f02f8a9c874ae5de64e810"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/11-amp-env-sustain-low.equatorpreset",
+          "sha256": "15085949232b2d08af51303998bd70247c9399bf634a39eb6cf04e87c55695fc"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/12-amp-env-sustain-high.equatorpreset",
+          "sha256": "10d6554e5e6df3611cb846713c47169a14e807e54b5e5bea91ded5d95b450d88"
+        }
+      ],
+      "changes": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/09-amp-env-sustain-max.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Amp Envelope Sustain.value",
+              "before": {
+                "start": 8275,
+                "end": 8279,
+                "raw": "0.95"
+              },
+              "after": {
+                "start": 8275,
+                "end": 8278,
+                "raw": "1.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "644152d49d6a447fba879d4511c5cd84"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/10-amp-env-sustain-min.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Amp Envelope Sustain.value",
+              "before": {
+                "start": 8275,
+                "end": 8279,
+                "raw": "0.95"
+              },
+              "after": {
+                "start": 8275,
+                "end": 8278,
+                "raw": "0.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "23b0bcaa525f4899bb87a9a7e8e50b34"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/11-amp-env-sustain-low.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Amp Envelope Sustain.value",
+              "before": {
+                "start": 8275,
+                "end": 8279,
+                "raw": "0.95"
+              },
+              "after": {
+                "start": 8275,
+                "end": 8293,
+                "raw": "0.4681818187236786"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "6d2861776b52433ea4f126564b030b01"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/12-amp-env-sustain-high.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Amp Envelope Sustain.value",
+              "before": {
+                "start": 8275,
+                "end": 8279,
+                "raw": "0.95"
+              },
+              "after": {
+                "start": 8275,
+                "end": 8293,
+                "raw": "0.8227272629737854"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "6c9861be58554f5f9c69b4615c46555d"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        }
+      ],
+      "hosts": [
+        "equator2"
+      ]
+    },
+    {
+      "fieldId": "Amp Envelope Release",
+      "property": "range",
+      "default": "0.009058605879545212",
+      "rawMin": "0.0",
+      "rawMax": "1.0",
+      "points": [
+        {
+          "setting": "max",
+          "raw": "1.0"
+        },
+        {
+          "setting": "min",
+          "raw": "0.0"
+        },
+        {
+          "setting": "interior",
+          "raw": "0.05217401310801506"
+        },
+        {
+          "setting": "interior",
+          "raw": "0.3089038133621216"
+        }
+      ],
+      "uiAction": {
+        "action": "Drag the Amp Env R knob.",
+        "visible": "Accessibility slider value equals the raw token. The knob shows no value text."
+      },
+      "fixtures": [
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "sha256": "0a2637d9c8bc2543db08664022a1f5b152a7eea5be26009ae90060ba3d19c07f"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/13-amp-env-release-max.equatorpreset",
+          "sha256": "8980b2f9118c5a63e7c0b7318ba0fc9fcba27726313ac774b68eac4263bf79ac"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/14-amp-env-release-min.equatorpreset",
+          "sha256": "be5eb18ddebb8761f20c9262a3cc982b5d8026e2e8c9f08cc56f7d1210d722a3"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/15-amp-env-release-low.equatorpreset",
+          "sha256": "9c24f70919ef38ccde8362a19417ab481d132daaf54287a6607e82ebe5405afe"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/16-amp-env-release-high.equatorpreset",
+          "sha256": "11f22e3ead955d2435d042586f841e74ce490cc098291d8bb13bfe1b3793af42"
+        }
+      ],
+      "changes": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/13-amp-env-release-max.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Amp Envelope Release.value",
+              "before": {
+                "start": 8326,
+                "end": 8346,
+                "raw": "0.009058605879545212"
+              },
+              "after": {
+                "start": 8326,
+                "end": 8329,
+                "raw": "1.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "8d0f42b79178478b8b28cc3d8c0637c5"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/14-amp-env-release-min.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Amp Envelope Release.value",
+              "before": {
+                "start": 8326,
+                "end": 8346,
+                "raw": "0.009058605879545212"
+              },
+              "after": {
+                "start": 8326,
+                "end": 8329,
+                "raw": "0.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "60215f3567c04705ae2bfa5612566c2f"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/15-amp-env-release-low.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Amp Envelope Release.value",
+              "before": {
+                "start": 8326,
+                "end": 8346,
+                "raw": "0.009058605879545212"
+              },
+              "after": {
+                "start": 8326,
+                "end": 8345,
+                "raw": "0.05217401310801506"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "7279797aa5874337b87df2ceffe8f290"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/16-amp-env-release-high.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Amp Envelope Release.value",
+              "before": {
+                "start": 8326,
+                "end": 8346,
+                "raw": "0.009058605879545212"
+              },
+              "after": {
+                "start": 8326,
+                "end": 8344,
+                "raw": "0.3089038133621216"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "f1b97918754f4455af80ad87179a7afc"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        }
+      ],
+      "hosts": [
+        "equator2"
+      ]
+    }
+  ]
+}

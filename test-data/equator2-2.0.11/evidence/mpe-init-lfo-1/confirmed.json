@@ -1,0 +1,458 @@
+{
+  "version": "2.0.11",
+  "presetType": "MPE",
+  "startingPreset": "init MPE",
+  "baseline": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+  "facts": [
+    {
+      "fieldId": "LFO 1 Frequency",
+      "property": "range",
+      "default": "0.09999999403953552",
+      "rawMin": "0.0",
+      "rawMax": "1.0",
+      "points": [
+        {
+          "setting": "max",
+          "raw": "1.0"
+        },
+        {
+          "setting": "min",
+          "raw": "0.0"
+        },
+        {
+          "setting": "interior",
+          "raw": "0.230269581079483"
+        },
+        {
+          "setting": "interior",
+          "raw": "0.07832392305135727"
+        }
+      ],
+      "uiAction": {
+        "action": "Drag the LFO 1 Freq knob with Sync off.",
+        "visible": "Accessibility slider value equals the raw token. The knob shows no value text."
+      },
+      "fixtures": [
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "sha256": "0a2637d9c8bc2543db08664022a1f5b152a7eea5be26009ae90060ba3d19c07f"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/02-lfo-1-frequency-max.equatorpreset",
+          "sha256": "78766cd6b51b37354c51f35dc35c3e14cbd57060756c31b8d3be0c053e09409b"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/03-lfo-1-frequency-min.equatorpreset",
+          "sha256": "2c257079bfae3d7b6f04bdfe4dc1b89126985faee0d32a0762a3532b71b717df"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/04-lfo-1-frequency-high.equatorpreset",
+          "sha256": "7da781a9e8bf836c2c2e38b01b1a443bdd19b0d741028ccf57aee84eaac2ba21"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/05-lfo-1-frequency-low.equatorpreset",
+          "sha256": "b91b3f3b97cab1ad90bd249c039f3112061309a40f34276b390e1383d22bed5c"
+        }
+      ],
+      "changes": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/02-lfo-1-frequency-max.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.LFO 1 Frequency.value",
+              "before": {
+                "start": 11128,
+                "end": 11147,
+                "raw": "0.09999999403953552"
+              },
+              "after": {
+                "start": 11128,
+                "end": 11131,
+                "raw": "1.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "8e66ea8a49d44ae6817737bf4a4d803f"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/03-lfo-1-frequency-min.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.LFO 1 Frequency.value",
+              "before": {
+                "start": 11128,
+                "end": 11147,
+                "raw": "0.09999999403953552"
+              },
+              "after": {
+                "start": 11128,
+                "end": 11131,
+                "raw": "0.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "8f3894806c4e43f4b2d506d0e0887e0b"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/04-lfo-1-frequency-high.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.LFO 1 Frequency.value",
+              "before": {
+                "start": 11128,
+                "end": 11147,
+                "raw": "0.09999999403953552"
+              },
+              "after": {
+                "start": 11128,
+                "end": 11145,
+                "raw": "0.230269581079483"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "49c9f344edc94036a9abbc00b37570f8"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/05-lfo-1-frequency-low.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.LFO 1 Frequency.value",
+              "before": {
+                "start": 11128,
+                "end": 11147,
+                "raw": "0.09999999403953552"
+              },
+              "after": {
+                "start": 11128,
+                "end": 11147,
+                "raw": "0.07832392305135727"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "a831c1478783459a8f86da6440c21968"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        }
+      ],
+      "hosts": [
+        "equator2"
+      ]
+    },
+    {
+      "fieldId": "LFO 1 Wave Shape",
+      "property": "enum",
+      "default": "3.0",
+      "enum": [
+        {
+          "raw": "0.0",
+          "label": "Square"
+        },
+        {
+          "raw": "1.0",
+          "label": "Rising Sawtooth"
+        },
+        {
+          "raw": "2.0",
+          "label": "Falling Sawtooth"
+        },
+        {
+          "raw": "3.0",
+          "label": "Sine"
+        },
+        {
+          "raw": "4.0",
+          "label": "Triangle"
+        },
+        {
+          "raw": "5.0",
+          "label": "Random"
+        },
+        {
+          "raw": "6.0",
+          "label": "Random SH"
+        }
+      ],
+      "uiAction": {
+        "action": "Open the LFO 1 shape selector and pick each shape. The baseline shows Sine.",
+        "visible": "Selector value text as listed."
+      },
+      "fixtures": [
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "sha256": "0a2637d9c8bc2543db08664022a1f5b152a7eea5be26009ae90060ba3d19c07f"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/06-lfo-1-wave-shape-square.equatorpreset",
+          "sha256": "235a05fa7523d15e5ff55794285cffd3ac797267d042ce555ed16c90ad90b0e6"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/07-lfo-1-wave-shape-rising-sawtooth.equatorpreset",
+          "sha256": "5b2f45656918bd97d212dc5e6bebcb43ca7c92e5fe34d467e6ace47faaba2885"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/08-lfo-1-wave-shape-falling-sawtooth.equatorpreset",
+          "sha256": "9878752e59d3b871d8b4ec1667e4d63d407951e377cce808b3c574d6f13e4cee"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/09-lfo-1-wave-shape-triangle.equatorpreset",
+          "sha256": "9fb0b71f1bb53b8512db74f741558976a366b9993a666312d02f7706ddf1da79"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/10-lfo-1-wave-shape-random.equatorpreset",
+          "sha256": "f43f16366ef60149f44146915646cbf69ac283b2ca23f88ad4b1b99bf50e6da5"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/11-lfo-1-wave-shape-random-sh.equatorpreset",
+          "sha256": "deb36436d84883df47ae58263d92a8c27805e90ef81b5b70c2c8cd4dab59af90"
+        }
+      ],
+      "changes": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/06-lfo-1-wave-shape-square.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.LFO 1 Wave Shape.value",
+              "before": {
+                "start": 11042,
+                "end": 11045,
+                "raw": "3.0"
+              },
+              "after": {
+                "start": 11042,
+                "end": 11045,
+                "raw": "0.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "c2a45933d93542719d5e200954c49747"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/07-lfo-1-wave-shape-rising-sawtooth.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.LFO 1 Wave Shape.value",
+              "before": {
+                "start": 11042,
+                "end": 11045,
+                "raw": "3.0"
+              },
+              "after": {
+                "start": 11042,
+                "end": 11045,
+                "raw": "1.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "44ee9b7aa9bd48618fd2500b858c3cec"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/08-lfo-1-wave-shape-falling-sawtooth.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.LFO 1 Wave Shape.value",
+              "before": {
+                "start": 11042,
+                "end": 11045,
+                "raw": "3.0"
+              },
+              "after": {
+                "start": 11042,
+                "end": 11045,
+                "raw": "2.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "9fe6e2942d43470f85f6994f9fe661b7"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/09-lfo-1-wave-shape-triangle.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.LFO 1 Wave Shape.value",
+              "before": {
+                "start": 11042,
+                "end": 11045,
+                "raw": "3.0"
+              },
+              "after": {
+                "start": 11042,
+                "end": 11045,
+                "raw": "4.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "2ac98374f0044cfe937363b11bbefe40"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/10-lfo-1-wave-shape-random.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.LFO 1 Wave Shape.value",
+              "before": {
+                "start": 11042,
+                "end": 11045,
+                "raw": "3.0"
+              },
+              "after": {
+                "start": 11042,
+                "end": 11045,
+                "raw": "5.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "15787cf8607d459987ea1a137b9c26d5"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/11-lfo-1-wave-shape-random-sh.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.LFO 1 Wave Shape.value",
+              "before": {
+                "start": 11042,
+                "end": 11045,
+                "raw": "3.0"
+              },
+              "after": {
+                "start": 11042,
+                "end": 11045,
+                "raw": "6.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "9e65e964c00541cab00f149845326838"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        }
+      ],
+      "hosts": [
+        "equator2"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "version": "2.0.11",
+  "presetType": "MPE",
+  "startingPreset": "init MPE",
+  "baseline": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+  "facts": [
+    {
+      "fieldId": "Filter 1 Enabled",
+      "property": "boolean",
+      "default": "0.0",
+      "observed": {
+        "off": "0.0",
+        "on": "1.0"
+      },
+      "uiAction": {
+        "action": "Click the Filter 1 power button.",
+        "visible": "Enable or disable the filter module: off -> on"
+      },
+      "fixtures": [
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "sha256": "0a2637d9c8bc2543db08664022a1f5b152a7eea5be26009ae90060ba3d19c07f"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-filter-1/02-filter-1-enabled-on.equatorpreset",
+          "sha256": "8f25d72aa8af0495f6f40993bdf4c36cbfcb56ced02b4c54f128138795a4eb6f"
+        }
+      ],
+      "changes": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-filter-1/02-filter-1-enabled-on.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Filter 1 Enabled.value",
+              "before": {
+                "start": 6062,
+                "end": 6065,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 6062,
+                "end": 6065,
+                "raw": "1.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "188aa90864414f989f31e8f365176670"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        }
+      ],
+      "hosts": [
+        "equator2"
+      ]
+    }
+  ]
+}
