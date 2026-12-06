@@ -149,4 +149,6 @@ std::unique_ptr<GallerySection> makeModulationSection();
 std::unique_ptr<GallerySection> makeShellSection();
 /** Makes the editing section. It shows the generated control states and the top bar file actions. */
 std::unique_ptr<GallerySection> makeEditingSection();
+/** Makes the cover art crop section. It shows the crop modal over a shell with the INSTALL tab, as in mock 41. */
+std::unique_ptr<GallerySection> makeCoverCropSection();
 } // namespace solstice::gallery
