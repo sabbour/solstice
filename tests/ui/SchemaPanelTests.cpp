@@ -143,30 +143,22 @@ TEST_CASE("The composites put Advanced specs in the advanced area and keep it cl
     CHECK(global.groupOf("Portamento Sync") == "Portamento");
 }
 
-TEST_CASE("A composite control forwards its ControlEvent with the schema ID")
+TEST_CASE("A read-only composite control shows its raw token and sends no ControlEvent")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     GlobalSettings global;
     std::vector<SchemaPanelAction> actions;
     global.setActionCallback([&actions](const SchemaPanelAction& action) { actions.push_back(action); });
 
+    // Voice Count has no confirmed facts, so the generated control is read-only.
     auto* voices = global.control("Voice Count");
     REQUIRE(voices != nullptr);
     CHECK(voices->getComponentID() == "Voice Count");
-    CHECK(voices->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
-
-    REQUIRE(actions.size() == 1);
-    CHECK(actions[0].kind == SchemaPanelAction::Kind::Control);
-    CHECK(actions[0].control.id == "Voice Count");
-    CHECK(actions[0].control.gesture == ControlGesture::Commit);
-    CHECK(actions[0].control.value == 17.0);
-
-    // A disabled model sends nothing.
-    GlobalSettingsModel disabled;
-    disabled.enabled = false;
-    global.setModel(disabled);
+    REQUIRE(controlModel(*voices) != nullptr);
+    CHECK(controlModel(*voices)->readOnly);
+    CHECK(controlModel(*voices)->valueText == "16.0");
     voices->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
-    CHECK(actions.size() == 1);
+    CHECK(actions.empty());
 }
 
 TEST_CASE("Routing cells show the fixture gains and send the ControlEvent of their schema ID")

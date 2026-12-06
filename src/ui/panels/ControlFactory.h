@@ -18,15 +18,47 @@ namespace solstice::ui
 inline constexpr int rawValueDecimals { 3 };
 
 /**
- * Makes the view model of a catalog control at a value. The model gets the
- * schema ID, the label, the rule range, and the fixture value as the default.
- * If the range is not known and a Knob shows the fixture value, the model
- * shows the raw fixture text, rounded to rawValueDecimals. The exact text is
- * the raw fixture text. Phase 2 controls change only fixture view state,
- * so the model accepts input for each editability. Issue #6 applies the
- * editability. Any thread can call it. It cannot fail.
+ * The value of one schema field in the shown preset. A fixture view sets only
+ * the raw value. A document view also sets the raw token, the presence, and
+ * the dependency state. The owner sets error text when the edit path rejects
+ * an entry. Plain data. Any thread can make or copy it. Copy can throw an
+ * allocation exception.
  */
-ControlModel makeControlModel(const ControlSpec& spec, double value);
+struct FieldValue
+{
+    /** Makes a present field at 0. */
+    FieldValue() = default;
+    /** Makes a present field at a raw value, for example a fixture value. */
+    FieldValue(double rawValue) : raw(rawValue) {}
+    /** Returns the raw value. */
+    operator double() const noexcept { return raw; }
+
+    double raw { 0.0 };
+    juce::String token;             // exact raw token in the document. Empty text uses the fixture text or the number.
+    bool present { true };          // false: the preset has no such field, so the editor offers no control
+    bool dependenciesHold { true }; // false: the control shows its raw token in the disabled state
+    juce::String error;             // the last rejected entry. Text shows the invalid state.
+};
+
+/**
+ * Makes the view model of a catalog control for a field. The model gets the
+ * schema ID, the label, the range, and the fixture value as the default.
+ *
+ * - An editable field shows its display text from ControlValue and accepts
+ *   input. A drag shows the same display text for its live value.
+ * - A read-only field shows its raw token in the read-only state, rounded to
+ *   rawValueDecimals. The exact text keeps the full token.
+ * - A field whose dependencies do not hold shows its raw token in the
+ *   disabled state.
+ * - A missing field or an out-of-scope field gets the disabled state. The
+ *   grid does not show it.
+ * - Error text gives the invalid state.
+ *
+ * The format function of the model points to the spec, so the spec must
+ * outlive the model. Catalog specs are static. Any thread can call it.
+ * Allocation can throw an exception.
+ */
+ControlModel makeControlModel(const ControlSpec& spec, const FieldValue& field);
 
 /**
  * Makes the value primitive for the kind of a catalog control: Knob, Toggle,

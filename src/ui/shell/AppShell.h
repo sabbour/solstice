@@ -1,6 +1,7 @@
 #pragma once
 
 #include "components/ActionButton.h"
+#include "components/IconButton.h"
 #include "components/StatusBadge.h"
 #include "components/TabButton.h"
 #include "theme/SolsticeTheme.h"
@@ -54,6 +55,33 @@ struct HostStatusModel
 StatusTone hostStatusTone(HostState state) noexcept;
 
 /**
+ * One preset file action from the top bar or the menu. The shell only sends
+ * the action. The app owns the document session, the dialogs, and the files.
+ * Any thread can read it. It cannot fail.
+ */
+enum class DocumentCommand
+{
+    New,
+    Open,
+    Save,
+    SaveAs
+};
+
+/**
+ * View model of the current preset in the top bar. The name shows with a
+ * trailing "*" while the preset has unsaved edits. SAVE shows only while the
+ * preset is unsaved and canSave is true. A factory preset sets canSave to
+ * false. SAVE AS and NEW always show. A value type. Any thread can make and
+ * copy it. Copy can throw an allocation exception.
+ */
+struct DocumentModel
+{
+    juce::String name { "init MPE" };
+    bool unsaved { false };
+    bool canSave { true };
+};
+
+/**
  * The one window frame for every Solstice screen. It draws the top bar with
  * the wordmark, hosts one page below it, and draws the keyboard focus ring
  * for every control in the page. It owns the look and feel for its component
@@ -61,18 +89,22 @@ StatusTone hostStatusTone(HostState state) noexcept;
  *
  * The top bar has two modes. Without navigation, it shows the page name at
  * the right, as onboarding needs. With navigation, it shows the SYNTH,
- * ROUTING, EFFECTS, and INSTALL tabs, the GLOBAL button, the unsaved marker,
- * and the VST3 status badge at the far right. In the Error state, a
- * Select VST3 button shows at the right of the badge. The shell sends the tab
- * that the user selects to the tab callback. The app changes the page. Below
- * the narrow breakpoint, the tabs, GLOBAL, and Select VST3 use the compact
- * height. If the top bar items do not fit with the wordmark, the shell hides
- * the wordmark.
+ * ROUTING, EFFECTS, and INSTALL tabs, the GLOBAL button, the preset name,
+ * SAVE, SAVE AS, NEW, the VST3 status badge, and the menu button at the far
+ * right. In the Error state, a Select VST3 button shows at the right of the
+ * badge. The menu has the Open command. The shell sends the tab that the user
+ * selects to the tab callback and each file action to the document callback.
+ * The app changes the page and the document. Below the narrow breakpoint, the
+ * buttons use the compact height. If the top bar items do not fit in one row,
+ * the preset name and the file buttons move to a second row, so each action
+ * stays visible. If the first row does not fit with the wordmark, the shell
+ * hides the wordmark.
  *
  * Keyboard: Left and Right move between the tabs and select them. Tab moves
- * from the selected tab into the page, then to GLOBAL, then to Select VST3.
- * Only the selected tab is in the Tab order. When a control in a viewport
- * gets the focus, the shell scrolls the viewport to show the control.
+ * from the selected tab into the page, then to GLOBAL, SAVE, SAVE AS, NEW,
+ * Select VST3, and the menu button. Only the selected tab is in the Tab
+ * order. When a control in a viewport gets the focus, the shell scrolls the
+ * viewport to show the control.
  *
  * A modal panel covers the whole shell. The shell does not own it. When the
  * modal closes, focus returns to the opener control.
@@ -97,8 +129,10 @@ public:
     void setPage(juce::Component* page, juce::String pageName);
     /** Returns the page area in local coordinates. */
     juce::Rectangle<int> pageBounds() const;
+    /** Returns the top bar height at a shell width: one row, or two rows if the navigation does not fit in one row. */
+    int topBarHeight(int width) const;
 
-    /** Shows or hides the tabs, the GLOBAL button, the unsaved marker, and the VST3 status. Hiding also closes the modal. */
+    /** Shows or hides the tabs, GLOBAL, the preset items, the VST3 status, and the menu. Hiding also closes the modal. */
     void setNavigationVisible(bool visible);
     /** Returns true if the navigation shows. */
     bool isNavigationVisible() const noexcept { return navigationVisible_; }
@@ -110,10 +144,27 @@ public:
     void setTabCallback(std::function<void(EditorTab)> callback);
     /** Sets the callback for the GLOBAL button. An empty callback drops each press. */
     void setGlobalCallback(std::function<void()> callback);
-    /** Shows or hides the unsaved marker in the top bar. */
+
+    /** Shows the preset name, the unsaved marker, and SAVE for a document. The shell copies the model. It sends no event. */
+    void setDocument(DocumentModel model);
+    /** Returns the document model that shows now. */
+    const DocumentModel& document() const noexcept { return document_; }
+    /** Sets only the unsaved flag of the document model. */
     void setUnsaved(bool unsaved);
-    /** Returns true if the unsaved marker shows. */
-    bool isUnsaved() const noexcept { return unsaved_; }
+    /** Returns true if the preset name shows the unsaved marker. */
+    bool isUnsaved() const noexcept { return document_.unsaved; }
+    /**
+     * Sets the callback for NEW, SAVE, SAVE AS, and the Open menu command. It
+     * runs one time for each press. An empty callback drops each press.
+     */
+    void setDocumentCallback(std::function<void(DocumentCommand)> callback);
+    /** Returns the text of the preset name, with " *" while the preset is unsaved. */
+    juce::String presetNameText() const;
+    /**
+     * Returns the app menu. It has the Open command. Each item action sends
+     * its command to the document callback. The menu button shows this menu.
+     */
+    juce::PopupMenu menu();
 
     /**
      * Shows the VST3 status in the badge. The Error state also shows the
@@ -129,8 +180,16 @@ public:
     TabButton& tabButton(EditorTab tab) noexcept;
     /** Returns the GLOBAL button. The shell owns it. */
     juce::Button& globalButton() noexcept { return global_; }
-    /** Returns the unsaved marker. The shell owns it. */
-    StatusBadge& unsavedBadge() noexcept { return unsavedBadge_; }
+    /** Returns the preset name component. The shell owns it. */
+    juce::Component& presetName() noexcept;
+    /** Returns the SAVE button. The shell owns it. */
+    juce::Button& saveButton() noexcept { return save_; }
+    /** Returns the SAVE AS button. The shell owns it. */
+    juce::Button& saveAsButton() noexcept { return saveAs_; }
+    /** Returns the NEW button. The shell owns it. */
+    juce::Button& newButton() noexcept { return new_; }
+    /** Returns the menu button. The shell owns it. */
+    IconButton& menuButton() noexcept { return menu_; }
     /** Returns the VST3 status badge. The shell owns it. */
     StatusBadge& hostBadge() noexcept { return hostBadge_; }
     /** Returns the Select VST3 button. The shell owns it. */
@@ -159,12 +218,16 @@ public:
     std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() override;
 
 private:
+    class PresetName;
     class Traverser;
 
     void globalFocusChanged(juce::Component* focusedComponent) override;
     void updateTabs();
     void updateHostStatus();
+    void updateDocument();
+    void sendDocument(DocumentCommand command);
     bool isUnselectedTab(const juce::Component* component) const;
+    bool fitsOneRow(int width) const;
 
     SolsticeLookAndFeel lookAndFeel_;
     juce::Component::SafePointer<juce::Component> page_;
@@ -172,18 +235,23 @@ private:
     juce::Component tabs_;
     std::array<TabButton, 4> tabButtons_;
     ActionButton global_ { "GLOBAL", ActionButton::Variant::Secondary };
-    StatusBadge unsavedBadge_;
+    std::unique_ptr<PresetName> presetName_;
+    ActionButton save_ { "SAVE", ActionButton::Variant::Secondary };
+    ActionButton saveAs_ { "SAVE AS", ActionButton::Variant::Secondary };
+    ActionButton new_ { "NEW", ActionButton::Variant::Secondary };
     StatusBadge hostBadge_;
     ActionButton selectPlugin_ { "Select VST3", ActionButton::Variant::Secondary };
+    IconButton menu_;
     juce::Component::SafePointer<juce::Component> modal_;
     juce::Component::SafePointer<juce::Component> opener_;
     std::function<void(EditorTab)> tabCallback_;
     std::function<void()> globalCallback_;
     std::function<void()> selectPluginCallback_;
+    std::function<void(DocumentCommand)> documentCallback_;
     HostStatusModel hostStatus_;
+    DocumentModel document_;
     EditorTab selectedTab_ { EditorTab::Synth };
     bool navigationVisible_ { false };
-    bool unsaved_ { false };
     bool compactBar_ { false };
     bool wordmarkVisible_ { true };
 

@@ -1,6 +1,7 @@
 #include "panels/SchemaControls.h"
 
 #include "panels/ControlFactory.h"
+#include "schema/ControlValue.h"
 #include "theme/SolsticeTheme.h"
 
 #include <algorithm>
@@ -26,7 +27,41 @@ constexpr ControlKind kindOrder[] { ControlKind::Toggle, ControlKind::Stepper, C
 double controlValue(const ControlValues& values, const ControlSpec& spec)
 {
     const auto found = values.find(specText(spec.schemaId));
-    return found != values.end() ? found->second : spec.fixtureValue;
+    return found != values.end() ? found->second.raw : spec.fixtureValue;
+}
+
+FieldValue fieldValue(const ControlValues& values, const ControlSpec& spec)
+{
+    const auto found = values.find(specText(spec.schemaId));
+    return found != values.end() ? found->second : FieldValue { spec.fixtureValue };
+}
+
+ControlValues documentControlValues(const solstice::preset::PresetDocument& document)
+{
+    std::map<std::string_view, const solstice::preset::ParameterRecord*> parameters;
+    for (const auto& parameter : document.parameters())
+        parameters.emplace(parameter.id, &parameter);
+
+    ControlValues values;
+    for (const auto& spec : controlCatalog())
+    {
+        FieldValue field;
+        const auto found = parameters.find(spec.schemaId);
+
+        if (found == parameters.end())
+            field.present = false;
+        else
+        {
+            field.token = specText(found->second->value.value);
+            // juce::String reads the decimal without the C locale, so the token "0.5" always gives 0.5.
+            field.raw = field.token.getDoubleValue();
+            field.dependenciesHold = dependenciesHold(document, spec);
+        }
+
+        values.emplace(specText(spec.schemaId), std::move(field));
+    }
+
+    return values;
 }
 
 juce::String specText(std::string_view text)
@@ -38,7 +73,11 @@ std::vector<const ControlSpec*> visibleControls(std::string_view section)
 {
     auto specs = controlsInSection(section);
     specs.erase(std::remove_if(specs.begin(), specs.end(),
-                               [](const ControlSpec* spec) { return spec->placement == ControlPlacement::Hidden; }),
+                               [](const ControlSpec* spec)
+                               {
+                                   return spec->placement == ControlPlacement::Hidden
+                                       || spec->editability == Editability::OutOfScope;
+                               }),
                 specs.end());
     return specs;
 }
@@ -89,13 +128,17 @@ void SchemaControlGrid::setValues(const ControlValues& values, bool enabled)
 {
     for (auto& entry : entries_)
     {
-        entry.value = controlValue(values, *entry.spec);
-        auto model = makeControlModel(*entry.spec, entry.value);
+        const auto field = fieldValue(values, *entry.spec);
+        entry.value = field.raw;
+        auto model = makeControlModel(*entry.spec, field);
         model.label = entry.label;
-        model.enabled = enabled;
+        model.enabled = model.enabled && enabled;
         setControlModel(*entry.control, std::move(model));
+        // The editor offers no control for a field that the preset does not have.
+        entry.control->setVisible(field.present);
     }
 
+    resized();
     repaint();
 }
 
@@ -108,7 +151,8 @@ juce::Component* SchemaControlGrid::control(const juce::String& schemaId) const
 bool SchemaControlGrid::isModified() const
 {
     return std::any_of(entries_.begin(), entries_.end(),
-                       [](const Entry& entry) { return entry.value != entry.spec->fixtureValue; });
+                       [](const Entry& entry)
+                       { return entry.control->isVisible() && entry.value != entry.spec->fixtureValue; });
 }
 
 int SchemaControlGrid::cellWidth(const Entry& entry) const
@@ -125,7 +169,7 @@ int SchemaControlGrid::cellWidth(const Entry& entry) const
             break;
     }
 
-    // A knob shows the raw fixture text until #6 adds units, so the column fits that text as well as the label.
+    // A knob line shows the label or the value, so the column fits the label and the raw fixture text.
     return juce::jmax(tokens::size::knobDiameter + tokens::space::lg,
                       textSpan(entry.label, tokens::type::controlLabel),
                       textSpan(specText(entry.spec->fixtureText), tokens::type::controlValue));
@@ -140,7 +184,7 @@ int SchemaControlGrid::preferredWidth() const
         auto count = 0;
         auto column = 0;
         for (const auto& entry : entries_)
-            if (entry.spec->kind == kind)
+            if (entry.spec->kind == kind && entry.control->isVisible())
             {
                 ++count;
                 column = juce::jmax(column, cellWidth(entry));
@@ -172,7 +216,7 @@ int SchemaControlGrid::layout(int width, bool apply) const
         std::vector<const Entry*> run;
         auto column = 0;
         for (const auto& entry : entries_)
-            if (entry.spec->kind == kind)
+            if (entry.spec->kind == kind && entry.control->isVisible())
             {
                 run.push_back(&entry);
                 column = juce::jmax(column, cellWidth(entry));
@@ -216,7 +260,7 @@ void SchemaControlGrid::paintOverChildren(juce::Graphics& graphics)
 
     // The dot marks an unsaved change. The value text alone does not show that a value left its fixture.
     for (const auto& entry : entries_)
-        if (entry.value != entry.spec->fixtureValue)
+        if (entry.control->isVisible() && entry.value != entry.spec->fixtureValue)
         {
             const auto bounds = entry.control->getBounds().toFloat();
             drawStatusDot(graphics, { bounds.getRight() - radius, bounds.getY() + radius }, StatusTone::Warning);

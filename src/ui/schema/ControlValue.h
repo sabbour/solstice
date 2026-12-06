@@ -36,6 +36,16 @@ std::string formatRawToken(const ControlSpec& spec, double raw);
 std::string formatDisplayValue(const ControlSpec& spec, double raw);
 
 /**
+ * Returns true if each dependency field of the spec is in the document with
+ * its required raw token. A spec with no dependencies gives true. The
+ * function reads the document on the caller thread and does not retain it.
+ * It cannot fail.
+ */
+bool dependenciesHold(
+    const solstice::preset::PresetDocument& document,
+    const ControlSpec& spec);
+
+/**
  * Formats a raw value with document-dependent display rules. It shows the raw
  * token if a display dependency fails. The function reads the document and
  * does not retain it. Allocation can throw an exception.

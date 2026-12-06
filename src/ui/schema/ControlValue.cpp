@@ -88,6 +88,8 @@ const EnumChoice* findChoice(const ControlSpec& spec, double raw)
     return nullptr;
 }
 
+} // namespace
+
 bool dependenciesHold(
     const solstice::preset::PresetDocument& document,
     const ControlSpec& spec)
@@ -107,6 +109,8 @@ bool dependenciesHold(
     return true;
 }
 
+namespace
+{
 solstice::preset::PlanResult planningError(std::string code, std::string message)
 {
     return {{}, {{std::move(code), std::move(message), 0}}};

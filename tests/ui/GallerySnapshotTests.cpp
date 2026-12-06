@@ -190,7 +190,7 @@ TEST_CASE("Editor pages match the committed snapshots at normal and narrow width
             shell.setSelectedTab(tab);
             shell.setPage(page, ui::editorTabName(tab));
             // The page gets its natural height, so the snapshot shows all content with no scroll bar.
-            shell.setSize(width, ui::tokens::size::topBarHeight + page->naturalHeight(width));
+            shell.setSize(width, shell.topBarHeight(width) + page->naturalHeight(width));
             checkSnapshot(shell, juce::String(name) + "-" + juce::String(width), update);
             shell.setPage(nullptr, {});
         }

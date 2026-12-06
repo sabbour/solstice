@@ -295,18 +295,17 @@ private:
         auto* raw = pad.get();
         auto cell = cardCell(std::move(caption), std::move(pad), std::move(model));
 
-        // The macro pad also sends XyEvent. The generic card callback handles the other actions.
+        // The macro pad also sends live MacroAction values. The gallery plays the host and keeps each final value.
         raw->setActionCallback([this, raw](const ui::MacroPadAction& action)
         {
             auto next = raw->model();
             auto layoutChanged = false;
 
-            if (const auto* xy = std::get_if<ui::XyEvent>(&action))
+            if (const auto* live = std::get_if<ui::MacroAction>(&action))
             {
-                if (xy->gesture == ui::ControlGesture::Preview || xy->gesture == ui::ControlGesture::Cancel)
+                if (live->gesture == ui::ControlGesture::Preview)
                     return;
-                next.pad.x = xy->x;
-                next.pad.y = xy->y;
+                next.live.values[static_cast<std::size_t>(live->macro)] = live->value;
             }
             else if (const auto* control = std::get_if<ui::ControlEvent>(&action))
             {
@@ -341,8 +340,7 @@ private:
         base.pad.label = "Macro X/Y pad";
         base.pad.xLabel = "X";
         base.pad.yLabel = "Y";
-        base.pad.x = 0.46;
-        base.pad.y = 0.52;
+        base.live.values = { 0.25, 0.5, 0.75, 0.46, 0.52 };
 
         group.cells.push_back(macroCell("Normal", base));
 
@@ -354,10 +352,14 @@ private:
         disabled.enabled = false;
         group.cells.push_back(macroCell("Disabled", disabled));
 
+        // The VST3 host cannot take live values. The live controls are disabled, and the document controls stay available.
+        auto unavailable = base;
+        unavailable.live.available = false;
+        group.cells.push_back(macroCell("Host unavailable", unavailable));
+
         auto modified = base;
-        modified.values = { { "Macro 1", 0.62 }, { "Macro 2", 0.38 }, { "Macro 3", 0.71 } };
-        modified.pad.x = 0.7;
-        modified.pad.y = 0.3;
+        modified.values = { { "Randomise 1", 0.4 }, { "Randomise 2", 0.6 } };
+        modified.live.values = { 0.62, 0.38, 0.71, 0.7, 0.3 };
         group.cells.push_back(macroCell("Modified", modified));
         return group;
     }

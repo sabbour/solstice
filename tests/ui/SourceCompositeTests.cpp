@@ -8,6 +8,7 @@
 #include "panels/WavetableSlots.h"
 
 #include <algorithm>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -37,6 +38,27 @@ std::vector<juce::Component*> controlsOf(juce::Component& component)
     std::vector<juce::Component*> result;
     collectControls(component, result);
     return result;
+}
+
+juce::MouseEvent mouseEvent(juce::Component& component, juce::Point<float> position,
+                            std::optional<juce::Point<float>> down = {}, bool dragged = false)
+{
+    const auto now = juce::Time::getCurrentTime();
+    return { juce::Desktop::getInstance().getMainMouseSource(),
+             position,
+             juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
+             juce::MouseInputSource::defaultPressure,
+             juce::MouseInputSource::defaultOrientation,
+             juce::MouseInputSource::defaultRotation,
+             juce::MouseInputSource::defaultTiltX,
+             juce::MouseInputSource::defaultTiltY,
+             &component,
+             &component,
+             now,
+             down.value_or(position),
+             now,
+             1,
+             dragged };
 }
 
 // Returns true if the control and each parent up to the root are visible.
@@ -123,26 +145,39 @@ TEST_CASE("Each filter card and the macro pad make one control for each visible 
         checkCoverage(card, "Filter " + std::to_string(filter), false);
     }
 
+    // The macro pad has five live knobs. The saved Macro N fields move to its advanced area.
     MacroPad pad;
     pad.setSize(600, pad.heightForWidth(600));
-    checkCoverage(pad, "Macros", false);
+    auto documentControls = 0;
+    for (const auto* spec : controlsInSection("Macros"))
+    {
+        const auto id = text(spec->schemaId);
+        CAPTURE(id);
+        auto* control = pad.control(id);
+        REQUIRE(control != nullptr);
+        ++documentControls;
+        CHECK(shows(*control, pad) == !id.startsWith("Macro "));
+    }
+    CHECK(static_cast<int>(controlsOf(pad).size()) == documentControls + liveMacroCount);
+    CHECK(pad.control("Macro 1")->getTitle() == "Saved Macro 1");
+    CHECK(pad.control("Macro 4")->getTitle() == "Saved Macro X");
 }
 
 TEST_CASE("A source card forwards control events with the schema ID and sends its own actions")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    SourceCard card(2);
+    SourceCard card(1);
     std::vector<SourceCardAction> actions;
     card.setActionCallback([&actions](const SourceCardAction& action) { actions.push_back(action); });
     card.setSize(1024, card.heightForWidth(1024));
 
-    auto* level = card.control("Source 2 Level");
+    auto* level = card.control("Source 1 Level");
     REQUIRE(level != nullptr);
     CHECK(level->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
     REQUIRE(actions.size() == 1);
     const auto* event = std::get_if<ControlEvent>(&actions[0]);
     REQUIRE(event != nullptr);
-    CHECK(event->id == "Source 2 Level");
+    CHECK(event->id == "Source 1 Level");
     CHECK(event->gesture == ControlGesture::Commit);
 
     // The owner commits the value. The card then shows the modified value in the control.
@@ -158,7 +193,7 @@ TEST_CASE("A source card forwards control events with the schema ID and sends it
     REQUIRE(actions.size() == 2);
     const auto* open = std::get_if<AdvancedEvent>(&actions[1]);
     REQUIRE(open != nullptr);
-    CHECK(open->id == "Source 2");
+    CHECK(open->id == "Source 1");
     CHECK(open->open);
 
     // A disabled card sends no event.
@@ -202,7 +237,7 @@ TEST_CASE("A filter card draws the response from its Cutoff value")
     CHECK(std::get<ControlEvent>(actions[0]).id == "Filter 1 Cutoff");
 }
 
-TEST_CASE("The macro pad shows descriptions and forwards control and X/Y events")
+TEST_CASE("The macro pad shows descriptions and forwards document control events")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     MacroPad pad;
@@ -216,24 +251,101 @@ TEST_CASE("The macro pad shows descriptions and forwards control and X/Y events"
     pad.setSize(600, pad.heightForWidth(600));
     CHECK(pad.shownDescriptions() == juce::StringArray { "Macro 1: Filter Motion" });
 
-    auto* macro = pad.control("Macro 1");
-    REQUIRE(macro != nullptr);
-    CHECK(macro->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
-    REQUIRE(actions.size() == 1);
-    CHECK(std::get<ControlEvent>(actions[0]).id == "Macro 1");
+    // The Randomise fields are read-only document values. They take no edit.
+    auto* randomise = pad.control("Randomise 1");
+    REQUIRE(randomise != nullptr);
+    REQUIRE(controlModel(*randomise) != nullptr);
+    CHECK(controlModel(*randomise)->readOnly);
+    randomise->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    CHECK(actions.empty());
 
-    CHECK(pad.pad().keyPressed(juce::KeyPress(juce::KeyPress::rightKey)));
-    REQUIRE(actions.size() == 2);
-    const auto* xy = std::get_if<XyEvent>(&actions[1]);
-    REQUIRE(xy != nullptr);
-    CHECK(xy->id == "Macros XY");
-    CHECK(xy->gesture == ControlGesture::Commit);
+    pad.advanced().disclosure().onClick();
+    REQUIRE(actions.size() == 1);
+    CHECK(std::get<AdvancedEvent>(actions[0]).id == "Macros");
 
     model.enabled = false;
     pad.setModel(model);
     CHECK_FALSE(pad.pad().model().enabled);
+    CHECK_FALSE(pad.liveKnob(0).model().enabled);
 }
 
+TEST_CASE("A macro gesture sends live macro actions and no document action")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    MacroPad pad;
+    std::vector<MacroPadAction> actions;
+    pad.setActionCallback([&actions](const MacroPadAction& action) { actions.push_back(action); });
+
+    MacroPadModel model;
+    model.pad.id = "Macros XY";
+    model.live.values = { 0.2, 0.0, 0.0, 0.3, 0.6 };
+    pad.setModel(model);
+    pad.setSize(600, pad.heightForWidth(600));
+
+    const auto live = [&actions]
+    {
+        std::vector<MacroAction> result;
+        for (const auto& action : actions)
+        {
+            CHECK_FALSE(std::holds_alternative<ControlEvent>(action));
+            if (const auto* macro = std::get_if<MacroAction>(&action))
+                result.push_back(*macro);
+        }
+        return result;
+    };
+
+    auto& first = pad.liveKnob(0);
+    CHECK(first.getComponentID() == "Synth Macro 1");
+    CHECK(first.model().label == "Macro 1");
+    CHECK(first.model().valueText == "20%");
+
+    // A knob drag sends a live Preview and a live Commit for Macro 1.
+    auto* slider = dynamic_cast<juce::Slider*>(first.getChildComponent(0));
+    REQUIRE(slider != nullptr);
+    const auto centre = slider->getLocalBounds().getCentre().toFloat();
+    slider->mouseDown(mouseEvent(*slider, centre));
+    slider->mouseDrag(mouseEvent(*slider, centre.translated(0.0f, -25.0f), centre, true));
+    slider->mouseUp(mouseEvent(*slider, centre.translated(0.0f, -25.0f), centre, true));
+    auto sent = live();
+    REQUIRE(sent.size() == 2);
+    CHECK(sent[0].macro == 0);
+    CHECK(sent[0].gesture == ControlGesture::Preview);
+    CHECK(sent[0].value == doctest::Approx(0.3));
+    CHECK(sent[1].gesture == ControlGesture::Commit);
+    CHECK(sent[1].value == doctest::Approx(0.3));
+
+    // A pad step sends Macro X and Macro Y. The X and Y knobs follow the pad.
+    actions.clear();
+    CHECK(pad.pad().keyPressed(juce::KeyPress(juce::KeyPress::rightKey)));
+    sent = live();
+    REQUIRE(sent.size() == 2);
+    CHECK(sent[0].macro == 3);
+    CHECK(sent[0].value == doctest::Approx(0.35));
+    CHECK(sent[1].macro == 4);
+    CHECK(sent[1].value == doctest::Approx(0.6));
+    CHECK(pad.liveKnob(3).model().value == doctest::Approx(0.35));
+
+    // A Macro Y key step moves the pad.
+    actions.clear();
+    CHECK(pad.liveKnob(4).keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    sent = live();
+    REQUIRE(sent.size() == 1);
+    CHECK(sent[0].macro == 4);
+    CHECK(pad.pad().model().y == doctest::Approx(0.61));
+
+    // Without the host, the live controls are disabled and send nothing.
+    actions.clear();
+    model.live.available = false;
+    pad.setModel(model);
+    CHECK_FALSE(pad.liveKnob(0).model().enabled);
+    CHECK_FALSE(pad.pad().model().enabled);
+    pad.liveKnob(0).keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    pad.pad().keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+    CHECK(actions.empty());
+    // The document controls stay available.
+    REQUIRE(pad.control("Randomise 1") != nullptr);
+    CHECK(pad.control("Randomise 1")->isEnabled());
+}
 TEST_CASE("Wavetable slots send the selected slot from the mouse and the keyboard")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

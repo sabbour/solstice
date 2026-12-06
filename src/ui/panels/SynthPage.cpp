@@ -152,8 +152,11 @@ SynthPage::SynthPage()
     {
         if (const auto* event = std::get_if<ControlEvent>(&action))
             send(*event);
-        else if (const auto* pad = std::get_if<XyEvent>(&action))
-            send(*pad);
+        else if (const auto* live = std::get_if<MacroAction>(&action))
+        {
+            if (macroCallback_ && model_.enabled)
+                macroCallback_(*live);
+        }
         else if (const auto* advanced = std::get_if<AdvancedEvent>(&action))
         {
             macroAdvanced_ = advanced->open;
@@ -222,6 +225,11 @@ void SynthPage::setPianoCallback(PianoGestureCallback callback)
     pianoCallback_ = std::move(callback);
 }
 
+void SynthPage::setMacroCallback(MacroActionCallback callback)
+{
+    macroCallback_ = std::move(callback);
+}
+
 void SynthPage::setPianoFeedback(std::vector<PianoNoteFeedback> feedback)
 {
     keytracking_.setFeedback(std::move(feedback));
@@ -287,6 +295,7 @@ void SynthPage::updateComposites()
     macros.values = model_.values;
     macros.descriptions = structure.macroDescriptions;
     macros.pad = structure.macroPad;
+    macros.live = model_.liveMacros;
     macros.enabled = model_.enabled;
     macros.advancedOpen = macroAdvanced_;
     macros_.setModel(std::move(macros));

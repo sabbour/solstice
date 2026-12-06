@@ -105,7 +105,7 @@ Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/
 - Instance tab: 96 px maximum width for one segment of an instance selector
 - Split panel: 640 px minimum content width for a graph beside its controls. A narrower composite puts the graph under the controls.
 - Curve thumbnail: 48 px wide, compact control height
-- Editor page: 600 px minimum width, 960 px narrow breakpoint. An editor page uses the full window width and has the gutter on each side. Below the breakpoint, the page puts its tiles in one column and the top bar uses compact tabs. A window narrower than the minimum width scrolls the page horizontally.
+- Editor page: 600 px minimum width, 960 px narrow breakpoint. An editor page uses the full window width and has the gutter on each side. Below the breakpoint, the page puts its tiles in one column and the top bar uses compact buttons. If the top bar items do not fit in one row, the preset name and the file buttons move to a second top bar row. A window narrower than the minimum width scrolls the page horizontally.
 - Analyzer: 224 px minimum display well height
 - Modal panel: 720 px maximum width. The scrim covers the window behind it.
 

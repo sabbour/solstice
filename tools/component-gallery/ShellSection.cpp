@@ -31,9 +31,9 @@ juce::String stateName(ui::HostState state)
     return {};
 }
 
-int rowHeight()
+int rowHeight(const ui::AppShell& shell, int width)
 {
-    return tokens::type::caption.lineHeight + tokens::space::sm + tokens::size::topBarHeight + tokens::space::gutter;
+    return tokens::type::caption.lineHeight + tokens::space::sm + shell.topBarHeight(width) + tokens::space::gutter;
 }
 
 // Each row is a full-width shell with navigation and no page, so the top bar uses the real window width.
@@ -55,15 +55,18 @@ public:
             auto& shell = shells_[index];
             shell.setNavigationVisible(true);
             shell.setHostStatus(states[index]);
-            // The Ready row is the mock state. The other rows show the unsaved marker to fill the narrow top bar.
+            // The Ready row is the mock state. The other rows show the unsaved marker and SAVE to fill the top bar.
             shell.setUnsaved(states[index].state != ui::HostState::Ready);
             addAndMakeVisible(shell);
         }
     }
 
-    int heightForWidth(int) override
+    int heightForWidth(int width) override
     {
-        return tokens::space::xl + titleHeight() + tokens::space::xl + static_cast<int>(shells_.size()) * rowHeight();
+        auto total = tokens::space::xl + titleHeight() + tokens::space::xl;
+        for (const auto& shell : shells_)
+            total += rowHeight(shell, width);
+        return total;
     }
 
     void paint(juce::Graphics& graphics) override
@@ -75,7 +78,7 @@ public:
         for (const auto& shell : shells_)
         {
             ui::drawText(graphics, stateName(shell.hostStatus().state), area.removeFromTop(tokens::type::caption.lineHeight), tokens::type::caption);
-            area.removeFromTop(rowHeight() - tokens::type::caption.lineHeight);
+            area.removeFromTop(rowHeight(shell, getWidth()) - tokens::type::caption.lineHeight);
         }
     }
 
@@ -85,8 +88,8 @@ public:
 
         for (auto& shell : shells_)
         {
-            shell.setBounds(0, top + tokens::type::caption.lineHeight + tokens::space::sm, getWidth(), tokens::size::topBarHeight);
-            top += rowHeight();
+            shell.setBounds(0, top + tokens::type::caption.lineHeight + tokens::space::sm, getWidth(), shell.topBarHeight(getWidth()));
+            top += rowHeight(shell, getWidth());
         }
     }
 
