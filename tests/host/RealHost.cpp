@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <array>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -255,24 +256,28 @@ TEST_CASE("real host records scalar export readback evidence")
                    return left.exportPath < right.exportPath;
                });
 
-    std::ofstream output (
-        root / "host-vst3.json",
-        std::ios::binary | std::ios::trunc);
-    REQUIRE(output.good());
-    output << "{\n  \"plugin\": \"ROLI Studio Player.vst3\",\n"
-           << "  \"hostResults\": [\n";
-    for (std::size_t index = 0; index < results.size(); ++index)
+    if (const auto* evidenceOutput =
+            std::getenv ("SOLSTICE_HOST_EVIDENCE_OUTPUT"))
     {
-        const auto& result = results[index];
-        output << "    {\n      \"batch\": " << jsonString (result.batch)
-               << ",\n      \"export\": " << jsonString (result.exportPath)
-               << ",\n      \"field\": " << jsonString (result.field)
-               << ",\n      \"value\": " << jsonString (result.value)
-               << ",\n      \"pass\": " << (result.pass ? "true" : "false")
-               << "\n    }" << (index + 1 == results.size() ? "\n" : ",\n");
+        std::ofstream output (
+            evidenceOutput,
+            std::ios::binary | std::ios::trunc);
+        REQUIRE(output.good());
+        output << "{\n  \"plugin\": \"ROLI Studio Player.vst3\",\n"
+               << "  \"hostResults\": [\n";
+        for (std::size_t index = 0; index < results.size(); ++index)
+        {
+            const auto& result = results[index];
+            output << "    {\n      \"batch\": " << jsonString (result.batch)
+                   << ",\n      \"export\": " << jsonString (result.exportPath)
+                   << ",\n      \"field\": " << jsonString (result.field)
+                   << ",\n      \"value\": " << jsonString (result.value)
+                   << ",\n      \"pass\": " << (result.pass ? "true" : "false")
+                   << "\n    }" << (index + 1 == results.size() ? "\n" : ",\n");
+        }
+        output << "  ]\n}\n";
+        REQUIRE(output.good());
     }
-    output << "  ]\n}\n";
-    REQUIRE(output.good());
 }
 
 TEST_CASE("real host plays an edited init MPE preset")
