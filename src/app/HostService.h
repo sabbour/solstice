@@ -1,18 +1,28 @@
 #pragma once
 
 #include "PerformanceParameters.h"
+#include "HostMidi.h"
 #include "PresetReload.h"
+#include "panels/MacroPad.h"
+#include "components/PianoKeyboard.h"
 #include "shell/AppShell.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <cstdint>
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
+
+namespace solstice::preset
+{
+class PresetDocument;
+}
 
 namespace solstice::host
 {
@@ -92,8 +102,23 @@ public:
     /** Replaces plugin state writes. The message thread calls it. */
     using SetStateStep =
         std::function<host::HostResult(const host::PluginStateBlob&)>;
+    /** Replaces one live parameter write. The message thread calls it. */
+    using ParameterValueStep =
+        std::function<host::HostResult(
+            const host::PerformanceParameter&, float)>;
+    /** Replaces one live parameter read. The message thread calls it. */
+    using ParameterReadStep =
+        std::function<host::ParameterValueResult(
+            const host::PerformanceParameter&)>;
     /** Replaces live audio opening. The message thread calls it. */
     using OpenAudioStep = std::function<host::HostResult()>;
+    /** Replaces local MIDI delivery. The message thread calls it. */
+    using MidiStep =
+        std::function<host::HostMidiCommandResult(
+            const host::HostMidiCommand&)>;
+    /** Replaces the live MIDI feedback read. The message thread calls it. */
+    using FeedbackStep =
+        std::function<host::HostMidiFeedbackSnapshot()>;
 
     /**
      * Replaces host work in app tests. The message thread calls each step,
@@ -107,7 +132,11 @@ public:
         ParameterListStep parameterList;
         StateStep state;
         SetStateStep setState;
+        ParameterValueStep setParameter;
+        ParameterReadStep readParameter;
         OpenAudioStep openAudio;
+        MidiStep midi;
+        FeedbackStep feedback;
     };
 
     /** Borrows settings. Construction performs no I/O and cannot report a failure. */
@@ -142,11 +171,51 @@ public:
     /** Installs one status callback. The message thread calls it. */
     void setStatusCallback(std::function<void(const ui::HostStatusModel&)> callback);
     /**
+     * Sets the document to load after the current plugin becomes ready.
+     * The service keeps the shared snapshot for later plugin replacements.
+     * The message thread calls it. A null document returns an error.
+     */
+    [[nodiscard]] host::HostResult setDocument(
+        std::shared_ptr<const solstice::preset::PresetDocument> document);
+    /**
+     * Queues one document reload. The active reload finishes before a newer
+     * pending snapshot starts. Expected fields check same-UUID readback.
+     * The message thread calls it. Missing host state keeps the document.
+     */
+    [[nodiscard]] host::HostResult reloadDocument(
+        std::shared_ptr<const solstice::preset::PresetDocument> document,
+        std::vector<host::PresetReadbackField> expectedFields = {},
+        bool preserveLiveValues = true);
+    /**
+     * Sends one normalized macro value to its discovered live parameter.
+     * The message thread calls it. Unavailable host state returns an error.
+     */
+    [[nodiscard]] host::HostResult setMacroValue(int macro, double value);
+    /** Returns the five current live values and host availability. */
+    [[nodiscard]] ui::LiveMacros liveMacros() const;
+    /**
+     * Maps one UI piano gesture into lower-zone member-channel commands.
+     * The message thread calls it. Busy channels and invalid gestures return
+     * accepted false with an error when available.
+     */
+    [[nodiscard]] host::HostMidiCommandResult pianoGesture(
+        const ui::PianoGestureAction& action);
+    /** Returns an independent copy of current host MIDI feedback. It cannot fail. */
+    [[nodiscard]] host::HostMidiFeedbackSnapshot feedback() const;
+    /**
+     * Records synthetic external MIDI through the LiveAudio input path.
+     * The call runs on the message thread. Allocation can throw an exception.
+     */
+    void receiveExternalMidi(
+        std::string_view sourceId, const juce::MidiMessage& message);
+    /**
      * Returns the current performance parameter result. The service owns it.
      * The message thread reads it. The optional is empty before discovery.
      */
     [[nodiscard]] const std::optional<host::PerformanceParameters>&
         performanceParameters() const noexcept;
+    /** Returns the current plugin generation. */
+    [[nodiscard]] std::uint64_t generation() const noexcept;
     /**
      * Delivers one timer step for a test revision. The message thread calls it.
      * A stale or inactive revision has no effect.
@@ -175,6 +244,14 @@ private:
     void timerCallback() override;
     void stepTimer(std::uint64_t revision);
     void stopAndClose();
+    void startReload(
+        std::shared_ptr<const solstice::preset::PresetDocument> document,
+        std::vector<host::PresetReadbackField> expectedFields,
+        bool preserveLiveValues,
+        int settlePolls);
+    void finishReload();
+    [[nodiscard]] host::HostResult writeMacroValues();
+    [[nodiscard]] host::HostResult readMacroValues();
     void finishPluginLoad(std::uint64_t revision,
                           const std::filesystem::path& bundle,
                           bool saveSelection);
@@ -194,6 +271,10 @@ private:
     StateStep stateStep_;
     SetStateStep setStateStep_;
     OpenAudioStep openAudioStep_;
+    ParameterValueStep parameterValueStep_;
+    ParameterReadStep parameterReadStep_;
+    MidiStep midiStep_;
+    FeedbackStep feedbackStep_;
     RevisionGuard revisions_;
     std::uint64_t timerRevision_ = 0;
     bool started_ = false;
@@ -206,6 +287,15 @@ private:
     std::unique_ptr<juce::FileChooser> chooser_;
     std::function<void(const ui::HostStatusModel&)> statusCallback_;
     std::optional<host::PerformanceParameters> performanceParameters_;
+    std::shared_ptr<const solstice::preset::PresetDocument> document_;
+    std::vector<host::PresetReadbackField> activeExpectedFields_;
+    std::vector<host::PresetReadbackField> pendingExpectedFields_;
+    std::shared_ptr<const solstice::preset::PresetDocument> pendingDocument_;
+    std::array<double, ui::liveMacroCount> liveMacroValues_ {};
+    bool reloadActive_ = false;
+    bool audioOpen_ = false;
+    bool activePreservesLiveValues_ = false;
+    bool pendingPreservesLiveValues_ = true;
     std::shared_ptr<int> lifetime_ { std::make_shared<int>(0) };
 };
 } // namespace solstice::app

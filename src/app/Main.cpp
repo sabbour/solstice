@@ -2,6 +2,7 @@
 #include "HostService.h"
 #include "OnboardingState.h"
 #include "SetupService.h"
+#include "PresetWiring.h"
 
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
@@ -20,6 +21,8 @@
 namespace
 {
 namespace app = solstice::app;
+namespace host = solstice::host;
+namespace preset = solstice::preset;
 namespace setup = solstice::setup;
 namespace ui = solstice::ui;
 
@@ -32,7 +35,7 @@ std::filesystem::path executableSibling(const juce::String& fileName)
             .toWideCharPointer());
 }
 
-class MainWindow final : public juce::DocumentWindow
+class MainWindow final : public juce::DocumentWindow, private juce::Timer
 {
 public:
     MainWindow()
@@ -98,7 +101,12 @@ public:
 
     void closeButtonPressed() override
     {
-        juce::JUCEApplication::getInstance()->systemRequestedQuit();
+        continueAfterUnsaved(
+            []
+            {
+                juce::JUCEApplication::getInstance()
+                    ->systemRequestedQuit();
+            });
     }
 
 private:
@@ -144,24 +152,54 @@ private:
             [this](const ui::HostStatusModel& status)
             { shell_.setHostStatus(status); });
         shell_.setSelectPluginCallback([this] { hostService_.selectPlugin(); });
+        shell_.setDocumentCallback(
+            [this](ui::DocumentCommand command)
+            { handleDocumentCommand(command); });
         shell_.setTabCallback([this](ui::EditorTab tab) { showEditorPage(tab); });
         shell_.setGlobalCallback([this] { shell_.showModal(&globalPanel_, &shell_.globalButton()); });
         globalPanel_.setCloseCallback([this] { shell_.closeModal(); });
 
-        // Phase 2 edits change only the fixture state. No preset file and no plugin get the change.
         const auto control = [this](const ui::ControlEvent& event)
         {
-            if (app::applyControl(editorState_, event) == app::EditResult::Changed)
+            if (const auto result = presetWiring_.control(event);
+                result.changed)
                 updateEditorPages();
+            else if (! result.ok())
+            {
+                showMessage(result.error);
+                updateEditorPages();
+            }
         };
         routingPage_.setControlCallback(control);
         effectsPage_.setControlCallback(control);
         globalPanel_.setControlCallback(control);
         synthPage_.setActionCallback([this](const ui::SynthPageAction& action)
         {
-            if (app::applySynthAction(editorState_, action) == app::EditResult::Changed)
+            if (const auto result = presetWiring_.synth(action);
+                result.changed)
                 updateEditorPages();
+            else if (! result.ok())
+            {
+                showMessage(result.error);
+                updateEditorPages();
+            }
         });
+        synthPage_.setMacroCallback(
+            [this](const ui::MacroAction& action)
+            {
+                const auto result = presetWiring_.macro(action);
+                if (! result.ok())
+                    showMessage(result.error);
+                updateLiveModels();
+            });
+        synthPage_.setPianoCallback(
+            [this](const ui::PianoGestureAction& action)
+            {
+                const auto result =
+                    hostService_.pianoGesture(action);
+                if (! result.accepted && ! result.error.empty())
+                    showMessage(result.error);
+            });
         // An ignored action also gets a new model. A blank rename then shows the stored name again.
         installPage_.setActionCallback([this](const ui::InstallPageAction& action)
         {
@@ -175,11 +213,32 @@ private:
 
     void updateEditorPages()
     {
-        synthPage_.setModel({ editorState_.values, editorState_.synth, true });
+        const auto live = hostService_.liveMacros();
+        synthPage_.setModel(
+            { editorState_.values, editorState_.synth, true, live });
         routingPage_.setModel({ editorState_.values, true });
         effectsPage_.setModel({ editorState_.values, true });
         globalPanel_.setModel({ editorState_.values, true });
-        shell_.setUnsaved(editorState_.unsaved);
+        updateDocumentModel();
+    }
+
+    void updateLiveModels()
+    {
+        synthPage_.setModel(
+            { editorState_.values, editorState_.synth, true,
+              hostService_.liveMacros() });
+    }
+
+    void updateDocumentModel()
+    {
+        const auto pathName = session_.path()
+            ? session_.path()->stem().wstring()
+            : std::wstring(L"init MPE");
+        shell_.setDocument({
+            juce::String(pathName.c_str()),
+            session_.unsaved(),
+            session_.canSave()
+        });
     }
 
     juce::Component* editorPage(ui::EditorTab tab)
@@ -200,7 +259,12 @@ private:
         shell_.setSelectedTab(tab);
         shell_.setNavigationVisible(true);
         shell_.setPage(editorPage(tab), ui::editorTabName(tab));
+        const auto document = hostService_.setDocument(
+            session_.document());
+        if (! document.ok())
+            showMessage(document.error);
         hostService_.start(paths_.targets[1]);
+        startTimerHz(30);
     }
 
     void completeInspection(const setup::SetupReport& report,
@@ -339,10 +403,191 @@ private:
         }
     }
 
+    void timerCallback() override
+    {
+        if (! shell_.isNavigationVisible())
+            return;
+        synthPage_.setPianoFeedback(
+            pianoFeedback_.map(
+                hostService_.feedback(),
+                host::HostMidiRouter::pitchBendRange()));
+        if (shell_.hostStatus().state == ui::HostState::Ready)
+            updateLiveModels();
+    }
+
+    void showMessage(const std::string& message)
+    {
+        if (message.empty())
+            return;
+        juce::NativeMessageBox::showMessageBoxAsync(
+            juce::MessageBoxIconType::WarningIcon,
+            "Solstice", juce::String(message));
+    }
+
+    void reportSessionResult(
+        const app::PresetSessionResult& result)
+    {
+        if (result.ok)
+        {
+            presetWiring_.sync();
+            updateEditorPages();
+            return;
+        }
+        if (! result.error.empty())
+            showMessage(result.error);
+        else if (! result.diagnostics.empty())
+            showMessage(result.diagnostics.front().message);
+    }
+
+    void choosePreset(
+        const juce::String& title,
+        bool save,
+        std::function<void(const std::filesystem::path&)> complete)
+    {
+        auto start = juce::File(
+            juce::String(paths_.userPresets.wstring().c_str()));
+        const auto fileFlags = save
+            ? juce::FileBrowserComponent::saveMode
+                | juce::FileBrowserComponent::canSelectFiles
+                | juce::FileBrowserComponent::warnAboutOverwriting
+            : juce::FileBrowserComponent::openMode
+                | juce::FileBrowserComponent::canSelectFiles;
+        fileChooser_ = std::make_unique<juce::FileChooser>(
+            title, start, "*.equatorpreset", true);
+        const auto safe = juce::Component::SafePointer<MainWindow>(this);
+        fileChooser_->launchAsync(
+            fileFlags,
+            [safe, complete = std::move(complete)]
+            (const juce::FileChooser& chooser)
+            {
+                if (safe == nullptr)
+                    return;
+                const auto file = chooser.getResult();
+                if (file != juce::File())
+                    complete(std::filesystem::path(
+                        file.getFullPathName().toWideCharPointer()));
+            });
+    }
+
+    void saveToPath(
+        const std::filesystem::path& path,
+        const bool saveAs)
+    {
+        const auto result = saveAs
+            ? session_.saveAs(path, true)
+            : session_.save(path, true);
+        reportSessionResult(result);
+        if (result.ok && saveAs)
+            presetWiring_.documentReplaced(true);
+    }
+
+    void saveDocument(std::function<void()> after = {})
+    {
+        if (session_.path())
+        {
+            const auto result = session_.save();
+            reportSessionResult(result);
+            if (result.ok && after)
+                after();
+            return;
+        }
+        choosePreset(
+            "Save preset", true,
+            [this, after = std::move(after)](
+                const std::filesystem::path& path)
+            {
+                const auto result =
+                    session_.save(path, true);
+                reportSessionResult(result);
+                if (result.ok && after)
+                    after();
+            });
+    }
+
+    void continueAfterUnsaved(std::function<void()> action)
+    {
+        if (! session_.unsaved())
+        {
+            action();
+            return;
+        }
+
+        auto* alert = new juce::AlertWindow(
+            "Unsaved preset",
+            "Save the current preset before this action?",
+            juce::MessageBoxIconType::QuestionIcon,
+            this);
+        alert->addButton("Save", 1);
+        alert->addButton("Discard", 2);
+        alert->addButton(
+            "Cancel", 0,
+            juce::KeyPress(juce::KeyPress::escapeKey), {});
+        const auto safe = juce::Component::SafePointer<MainWindow>(this);
+        alert->enterModalState(
+            true,
+            juce::ModalCallbackFunction::create(
+                [safe, action = std::move(action)](int choice)
+                {
+                    if (safe == nullptr || choice == 0)
+                        return;
+                    if (choice == 2)
+                        action();
+                    else
+                        safe->saveDocument(std::move(action));
+                }));
+    }
+
+    void handleDocumentCommand(const ui::DocumentCommand command)
+    {
+        switch (command)
+        {
+        case ui::DocumentCommand::New:
+            continueAfterUnsaved(
+                [this]
+                {
+                    const auto result = session_.newDocument();
+                    reportSessionResult(result);
+                    if (! result.ok)
+                        return;
+                    presetWiring_.documentReplaced();
+                    pianoFeedback_.clear();
+                });
+            break;
+        case ui::DocumentCommand::Open:
+            continueAfterUnsaved(
+                [this]
+                {
+                    choosePreset(
+                        "Open preset", false,
+                        [this](const std::filesystem::path& path)
+                        {
+                            const auto result = session_.open(path);
+                            reportSessionResult(result);
+                            if (result.ok)
+                            {
+                                presetWiring_.documentReplaced();
+                                pianoFeedback_.clear();
+                            }
+                        });
+                });
+            break;
+        case ui::DocumentCommand::Save:
+            saveDocument();
+            break;
+        case ui::DocumentCommand::SaveAs:
+            choosePreset(
+                "Save preset as", true,
+                [this](const std::filesystem::path& path)
+                { saveToPath(path, true); });
+            break;
+        }
+    }
+
     juce::ApplicationProperties settings_;
     app::SetupService service_;
     ui::AppShell shell_;
     ui::OnboardingView onboarding_;
+    app::PresetSession session_;
     app::EditorViewState editorState_ { app::makeEditorViewState() };
     ui::SynthPage synthPage_;
     ui::RoutingPage routingPage_;
@@ -352,9 +597,29 @@ private:
     ui::OnboardingViewModel viewModel_;
     setup::SetupPaths paths_;
     std::unique_ptr<juce::FileChooser> folderChooser_;
+    std::unique_ptr<juce::FileChooser> fileChooser_;
     juce::ThreadPool threadPool_ { 1 };
     std::unique_ptr<juce::TooltipWindow> tooltipWindow_;
     app::HostService hostService_ { settings_ };
+    app::PresetWiring presetWiring_ {
+        session_, editorState_,
+        {
+            [this](
+                std::shared_ptr<const preset::PresetDocument> document,
+                std::vector<host::PresetReadbackField> fields,
+                bool preserve)
+            {
+                const auto result = hostService_.reloadDocument(
+                    std::move(document), std::move(fields), preserve);
+                if (! result.ok())
+                    showMessage(result.error);
+            },
+            [this](int macro, double value)
+            { return hostService_.setMacroValue(macro, value); },
+            [this] { return hostService_.generation(); }
+        }
+    };
+    app::PianoFeedbackMapper pianoFeedback_;
 };
 } // namespace
 

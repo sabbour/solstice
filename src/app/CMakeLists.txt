@@ -2,6 +2,7 @@ add_library(solstice_app STATIC
     EditorViewState.cpp
     HostService.cpp
     OnboardingState.cpp
+    PresetWiring.cpp
     SetupService.cpp
     PresetSession.cpp)
 target_include_directories(solstice_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

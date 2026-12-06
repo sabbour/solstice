@@ -1,0 +1,133 @@
+#pragma once
+
+#include "EditorViewState.h"
+#include "PresetSession.h"
+
+#include "HostMidi.h"
+#include "HostSession.h"
+#include "PresetStateAdapter.h"
+#include "panels/SynthPage.h"
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace solstice::app
+{
+/**
+ * Owns no host or preset resources. The app supplies callbacks to HostService.
+ * The caller keeps the session, state, and callback targets alive until this
+ * value is destroyed. Every call runs on the JUCE message thread.
+ */
+struct PresetWiringHost
+{
+    using Reload =
+        std::function<void(
+            std::shared_ptr<const preset::PresetDocument>,
+            std::vector<host::PresetReadbackField>,
+            bool preserveLiveValues)>;
+    using Macro =
+        std::function<host::HostResult(int macro, double value)>;
+
+    Reload reload;
+    Macro macro;
+    std::function<std::uint64_t()> generation;
+};
+
+/**
+ * Result of one edit request. The value owns its error text.
+ * The caller receives it on the JUCE message thread.
+ */
+struct PresetWiringResult
+{
+    bool changed = false;
+    std::string error;
+
+    [[nodiscard]] bool ok() const noexcept { return error.empty(); }
+};
+
+/**
+ * Maps editor actions to PresetSession and the host composition callbacks.
+ * The app owns this object, PresetSession, and EditorViewState. Calls run on
+ * the JUCE message thread. Invalid actions return an error and change no bytes.
+ */
+class PresetWiring
+{
+public:
+    PresetWiring(PresetSession& session,
+                 EditorViewState& editorState,
+                 PresetWiringHost host);
+
+    /**
+     * Projects the current document into the editor state. Allocation can
+     * throw an exception.
+     */
+    void sync();
+    /** Handles one document control. Preview and Cancel make no edit. */
+    [[nodiscard]] PresetWiringResult control(const ui::ControlEvent& event);
+    /** Handles one SYNTH edit. Structural events stay read-only. */
+    [[nodiscard]] PresetWiringResult synth(const ui::SynthPageAction& action);
+    /**
+     * Sends one live macro action without a document edit. An action from an
+     * old session or host generation returns an error and is not sent.
+     */
+    [[nodiscard]] PresetWiringResult macro(const ui::MacroAction& action);
+    /**
+     * Publishes a new or opened document. It cancels live gestures and reloads
+     * the host without restoring the old live values.
+     */
+    void documentReplaced(bool preserveLiveValues = false);
+
+private:
+    struct MacroGesture
+    {
+        std::uint64_t sessionRevision = 0;
+        std::uint64_t hostGeneration = 0;
+    };
+
+    bool macroTagsCurrent(const MacroGesture& tags) const;
+    void clearMacroGestures();
+
+    PresetSession& session_;
+    EditorViewState& editorState_;
+    PresetWiringHost host_;
+    std::array<bool, ui::liveMacroCount> macroActive_ {};
+    std::array<bool, ui::liveMacroCount> macroBlocked_ {};
+    std::array<MacroGesture, ui::liveMacroCount> macroTags_ {};
+};
+
+/**
+ * Converts a host MIDI snapshot into one per-note piano view model.
+ * The owner calls it on the message thread and keeps it after UI creation.
+ * It owns no host resource. The mapping keeps Lift marks for 200 ms.
+ * Allocation can throw an exception.
+ */
+class PianoFeedbackMapper
+{
+public:
+    /** Uses a caller clock in milliseconds for deterministic tests. */
+    explicit PianoFeedbackMapper(std::function<double()> clock = {});
+    /** Maps one host snapshot. The returned list is owned by the caller. */
+    [[nodiscard]] std::vector<ui::PianoNoteFeedback> map(
+        const host::HostMidiFeedbackSnapshot& snapshot,
+        int bendRange);
+    /** Clears retained Lift marks. */
+    void clear();
+
+private:
+    struct ReleasedNote
+    {
+        ui::PianoNoteFeedback note;
+        double releasedAt = 0.0;
+    };
+
+    double now() const;
+
+    std::function<double()> clock_;
+    std::map<std::string, ReleasedNote> released_;
+};
+} // namespace solstice::app
