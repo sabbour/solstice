@@ -3,7 +3,9 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 
+#include <algorithm>
 #include <exception>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -17,6 +19,17 @@ public:
     HostSession* session = nullptr;
     std::vector<juce::String> midiInputs;
     HostMidiRouter router;
+    std::mutex inputLock;
+    bool acceptingMidi = false;
+
+    void receiveExternal (const std::string& sourceId,
+                          const juce::MidiMessage& message)
+    {
+        const std::lock_guard<std::mutex> guard (inputLock);
+        router.receiveExternal (sourceId, message);
+        if (acceptingMidi)
+            player.getMidiMessageCollector().addMessageToQueue (message);
+    }
 
     class MidiCallback : public juce::MidiInputCallback
     {
@@ -34,8 +47,7 @@ public:
                 source != nullptr
                     ? source->getIdentifier().toStdString()
                     : std::string ();
-            owner.router.receiveExternal (sourceId, message);
-            owner.player.handleIncomingMidiMessage (source, message);
+            owner.receiveExternal (sourceId, message);
         }
 
         Impl& owner;
@@ -106,9 +118,13 @@ HostResult LiveAudio::open (HostSession& session)
         {
             auto message = event.getMessage();
             message.setTimeStamp (
-                juce::Time::getMillisecondCounterHiRes());
+                juce::Time::getMillisecondCounterHiRes() * 0.001);
             impl->player.getMidiMessageCollector()
                 .addMessageToQueue (message);
+        }
+        {
+            const std::lock_guard<std::mutex> guard (impl->inputLock);
+            impl->acceptingMidi = true;
         }
         return {};
     }
@@ -126,6 +142,11 @@ HostResult LiveAudio::open (HostSession& session)
 
 void LiveAudio::close()
 {
+    {
+        const std::lock_guard<std::mutex> guard (impl->inputLock);
+        impl->acceptingMidi = false;
+    }
+
     for (const auto& identifier : impl->midiInputs)
     {
         impl->deviceManager.removeMidiInputDeviceCallback (
@@ -135,12 +156,31 @@ void LiveAudio::close()
     impl->midiInputs.clear();
 
     auto releases = impl->router.releaseLocalNotes();
-    for (const auto event : releases)
-        impl->player.getMidiMessageCollector().addMessageToQueue (
-            event.getMessage());
-
-    // Queue note-off before the player loses its audio callback.
     impl->deviceManager.removeAudioCallback (&impl->player);
+    if (impl->session != nullptr && ! releases.isEmpty())
+    {
+        auto* processor = impl->session->audioProcessor();
+        if (processor != nullptr)
+        {
+            juce::AudioBuffer<float> buffer (
+                std::max (1,
+                          std::max (
+                              processor->getTotalNumInputChannels(),
+                              processor->getTotalNumOutputChannels())),
+                HostSession::blockSize);
+            buffer.clear();
+            try
+            {
+                const juce::ScopedLock callbackLock (
+                    processor->getCallbackLock());
+                processor->processBlock (buffer, releases);
+            }
+            catch (...)
+            {
+            }
+        }
+    }
+    // The direct block sends note-off before the collector is cleared.
     impl->player.setProcessor (nullptr);
     impl->deviceManager.closeAudioDevice();
 
@@ -174,9 +214,7 @@ void LiveAudio::receiveExternalMidi (
     const std::string_view sourceId,
     const juce::MidiMessage& message)
 {
-    impl->router.receiveExternal (sourceId, message);
-    if (impl->session != nullptr)
-        impl->player.getMidiMessageCollector().addMessageToQueue (message);
+    impl->receiveExternal (std::string (sourceId), message);
 }
 
 HostMidiFeedbackSnapshot LiveAudio::feedback() const

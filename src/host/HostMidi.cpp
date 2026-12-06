@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <mutex>
 #include <utility>
 
@@ -11,14 +12,29 @@ namespace solstice::host
 {
 namespace
 {
-constexpr std::string_view localSource = "local";
-
 void stamp (juce::MidiBuffer& messages,
             const juce::MidiMessage& message)
 {
     auto stamped = message;
-    stamped.setTimeStamp (juce::Time::getMillisecondCounterHiRes());
+    stamped.setTimeStamp (
+        juce::Time::getMillisecondCounterHiRes() * 0.001);
     messages.addEvent (stamped, 0);
+}
+
+void setSourceId (std::array<char, hostMidiSourceIdCapacity>& target,
+                  const std::string_view sourceId)
+{
+    target.fill (0);
+    const auto count = std::min (sourceId.size(), target.size() - 1);
+    std::memcpy (target.data(), sourceId.data(), count);
+}
+
+bool sourceMatches (
+    const std::array<char, hostMidiSourceIdCapacity>& source,
+    const std::string_view sourceId)
+{
+    return std::string_view (source.data())
+        == sourceId.substr (0, hostMidiSourceIdCapacity - 1);
 }
 
 bool validMidi7Bit (const int value)
@@ -33,7 +49,41 @@ public:
     std::mutex lock;
     std::array<std::uint64_t, 17> localVoices {};
     std::array<int, 17> localNotes {};
-    std::vector<HostMidiFeedbackNote> notes;
+    std::array<HostMidiFeedbackNote, hostMidiFeedbackCapacity> notes {};
+    std::size_t noteCount = 0;
+
+    HostMidiFeedbackNote* findLocal (const std::uint64_t voiceId)
+    {
+        for (std::size_t index = 0; index < noteCount; ++index)
+            if (notes[index].local && notes[index].voiceId == voiceId)
+                return notes.data() + index;
+        return notes.data() + noteCount;
+    }
+
+    HostMidiFeedbackNote* findExternal (
+        const std::string_view sourceId,
+        const int channel)
+    {
+        for (std::size_t index = 0; index < noteCount; ++index)
+            if (! notes[index].local
+                && notes[index].channel == channel
+                && sourceMatches (notes[index].sourceId, sourceId))
+                return notes.data() + index;
+        return notes.data() + noteCount;
+    }
+
+    void removeReleased()
+    {
+        const auto first = std::remove_if (
+            notes.begin(),
+            notes.begin() + noteCount,
+            [] (const HostMidiFeedbackNote& note)
+            {
+                return ! note.active;
+            });
+        noteCount =
+            static_cast<std::size_t> (first - notes.begin());
+    }
 };
 
 HostMidiRouter::HostMidiRouter()
@@ -86,7 +136,7 @@ HostMidiCommandResult HostMidiRouter::send (
         {
             const bool externalBusy = std::any_of (
                 impl->notes.begin(),
-                impl->notes.end(),
+                impl->notes.begin() + impl->noteCount,
                 [candidate] (const HostMidiFeedbackNote& note)
                 {
                     return note.active && ! note.local
@@ -103,29 +153,26 @@ HostMidiCommandResult HostMidiRouter::send (
 
         impl->localVoices[channel] = command.voiceId;
         impl->localNotes[channel] = command.note;
-        const HostMidiFeedbackNote feedback {
-            std::string (localSource),
-            command.voiceId,
-            channel,
-            command.note,
-            command.value,
-            0,
-            8192,
-            64,
-            0,
-            true,
-            true};
-        const auto existing = std::find_if (
-            impl->notes.begin(),
-            impl->notes.end(),
-            [&] (const HostMidiFeedbackNote& note)
-            {
-                return note.local && note.voiceId == command.voiceId;
-            });
-        if (existing == impl->notes.end())
-            impl->notes.push_back (feedback);
-        else
+        HostMidiFeedbackNote feedback;
+        setSourceId (feedback.sourceId, "local");
+        feedback.voiceId = command.voiceId;
+        feedback.channel = channel;
+        feedback.note = command.note;
+        feedback.strikeVelocity = command.value;
+        feedback.active = true;
+        feedback.local = true;
+        impl->removeReleased();
+        const auto existing = impl->findLocal (command.voiceId);
+        if (existing != impl->notes.data() + impl->noteCount)
             *existing = feedback;
+        else if (impl->noteCount < impl->notes.size())
+            impl->notes[impl->noteCount++] = feedback;
+        else
+        {
+            impl->localVoices[channel] = 0;
+            impl->localNotes[channel] = 0;
+            return result;
+        }
 
         stamp (result.messages,
                juce::MidiMessage::pitchWheel (channel, 8192));
@@ -148,14 +195,13 @@ HostMidiCommandResult HostMidiRouter::send (
     }
     const auto channel =
         static_cast<int> (std::distance (impl->localVoices.begin(), voice));
-    const auto feedback = std::find_if (
-        impl->notes.begin(),
-        impl->notes.end(),
-        [&] (const HostMidiFeedbackNote& note)
-        {
-            return note.local && note.active
-                && note.voiceId == command.voiceId;
-        });
+    const auto feedback = impl->findLocal (command.voiceId);
+    if (feedback == impl->notes.data() + impl->noteCount
+        || ! feedback->active)
+    {
+        result.error = "Local MIDI feedback slot is unavailable.";
+        return result;
+    }
 
     switch (command.kind)
     {
@@ -220,55 +266,27 @@ void HostMidiRouter::receiveExternal (
         return;
 
     const std::lock_guard<std::mutex> guard (impl->lock);
-    auto findNote = [&]
-    {
-        return std::find_if (
-            impl->notes.begin(),
-            impl->notes.end(),
-            [&] (const HostMidiFeedbackNote& note)
-            {
-                return ! note.local && note.active
-                    && note.channel == channel
-                    && note.sourceId == sourceId
-                    && note.note == message.getNoteNumber();
-            });
-    };
+    auto* note = impl->findExternal (sourceId, channel);
 
     if (message.isNoteOn())
     {
-        const auto existing = std::find_if (
-            impl->notes.begin(),
-            impl->notes.end(),
-            [&] (const HostMidiFeedbackNote& note)
-            {
-                return ! note.local
-                    && note.channel == channel
-                    && note.sourceId == sourceId
-                    && note.note == message.getNoteNumber();
-            });
-        HostMidiFeedbackNote feedback {
-            std::string (sourceId),
-            0,
-            channel,
-            message.getNoteNumber(),
-            static_cast<int> (message.getVelocity()),
-            0,
-            8192,
-            64,
-            0,
-            true,
-            false};
-        if (existing == impl->notes.end())
-            impl->notes.push_back (std::move (feedback));
-        else
-            *existing = std::move (feedback);
+        HostMidiFeedbackNote feedback;
+        setSourceId (feedback.sourceId, sourceId);
+        feedback.channel = channel;
+        feedback.note = message.getNoteNumber();
+        feedback.strikeVelocity =
+            static_cast<int> (message.getVelocity());
+        feedback.active = true;
+        if (note != impl->notes.data() + impl->noteCount)
+            *note = feedback;
+        else if (impl->noteCount < impl->notes.size())
+            impl->notes[impl->noteCount++] = feedback;
         return;
     }
 
-    auto note = findNote();
     if (message.isNoteOff())
     {
-        if (note != impl->notes.end())
+        if (note != impl->notes.data() + impl->noteCount)
         {
             note->active = false;
             note->liftVelocity =
@@ -277,11 +295,12 @@ void HostMidiRouter::receiveExternal (
         return;
     }
 
-    for (auto& feedback : impl->notes)
+    for (std::size_t index = 0; index < impl->noteCount; ++index)
     {
+        auto& feedback = impl->notes[index];
         if (feedback.local || ! feedback.active
             || feedback.channel != channel
-            || feedback.sourceId != sourceId)
+            || ! sourceMatches (feedback.sourceId, sourceId))
             continue;
         if (message.isChannelPressure())
             feedback.pressure = message.getChannelPressureValue();
@@ -295,7 +314,13 @@ void HostMidiRouter::receiveExternal (
 HostMidiFeedbackSnapshot HostMidiRouter::feedback() const
 {
     const std::lock_guard<std::mutex> guard (impl->lock);
-    return {impl->notes};
+    HostMidiFeedbackSnapshot snapshot;
+    snapshot.noteCount = impl->noteCount;
+    std::copy_n (impl->notes.begin(),
+                 impl->noteCount,
+                 snapshot.notes.begin());
+    impl->removeReleased();
+    return snapshot;
 }
 
 juce::MidiBuffer HostMidiRouter::releaseLocalNotes()
@@ -312,13 +337,16 @@ juce::MidiBuffer HostMidiRouter::releaseLocalNotes()
             messages,
             juce::MidiMessage::noteOff (
                 channel, impl->localNotes[channel], 64.0F));
-        for (auto& note : impl->notes)
+        for (std::size_t index = 0; index < impl->noteCount; ++index)
+        {
+            auto& note = impl->notes[index];
             if (note.local && note.active
                 && note.voiceId == impl->localVoices[channel])
             {
                 note.active = false;
                 note.liftVelocity = 64;
             }
+        }
         impl->localVoices[channel] = 0;
         impl->localNotes[channel] = 0;
     }
@@ -330,7 +358,7 @@ void HostMidiRouter::clear()
     const std::lock_guard<std::mutex> guard (impl->lock);
     impl->localVoices.fill (0);
     impl->localNotes.fill (0);
-    impl->notes.clear();
+    impl->noteCount = 0;
 }
 
 juce::MidiBuffer HostMidiRouter::configurationMessages() const

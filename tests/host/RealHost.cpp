@@ -55,7 +55,8 @@ std::string parameterValue (
 }
 
 std::vector<solstice::host::MidiRenderEvent> mpeRenderEvents (
-    const bool bendSecondNote)
+    const bool includeSecondNote,
+    const int bendChannel = 0)
 {
     std::vector<solstice::host::MidiRenderEvent> events;
     const auto append = [&events] (const juce::MidiBuffer& buffer,
@@ -77,23 +78,19 @@ std::vector<solstice::host::MidiRenderEvent> mpeRenderEvents (
                          100})
             .messages,
         1024);
-    append (
-        router.send ({
-                         solstice::host::HostMidiCommand::Kind::NoteStart,
-                         2,
-                         64,
-                         100})
-            .messages,
-        1024);
-    if (bendSecondNote)
+    if (includeSecondNote)
         append (
             router.send ({
-                             solstice::host::HostMidiCommand::Kind::PitchBend,
+                             solstice::host::HostMidiCommand::Kind::NoteStart,
                              2,
                              64,
-                             12000})
+                             100})
                 .messages,
-            24000);
+            1024);
+    if (bendChannel != 0)
+        events.push_back (
+            {24000,
+             juce::MidiMessage::pitchWheel (bendChannel, 12000)});
     append (
         router.send ({
                          solstice::host::HostMidiCommand::Kind::NoteEnd,
@@ -102,14 +99,15 @@ std::vector<solstice::host::MidiRenderEvent> mpeRenderEvents (
                          64})
             .messages,
         60000);
-    append (
-        router.send ({
-                         solstice::host::HostMidiCommand::Kind::NoteEnd,
-                         2,
-                         64,
-                         64})
-            .messages,
-        60000);
+    if (includeSecondNote)
+        append (
+            router.send ({
+                             solstice::host::HostMidiCommand::Kind::NoteEnd,
+                             2,
+                             64,
+                             64})
+                .messages,
+            60000);
     return events;
 }
 
@@ -301,22 +299,39 @@ TEST_CASE("real host bends only one member channel")
         / "equator2-2.0.11"
         / "init-mpe.equatorpreset"));
     REQUIRE(preset.valid());
-    const auto reload = solstice::host::reloadBlocking (
-        *loaded.session,
-        *preset.document,
-        solstice::host::presetReloadFirstLoadSettlePolls);
-    REQUIRE_MESSAGE(reload.ok(), reload.error);
+    const auto reloadAndRender =
+        [&] (const std::vector<solstice::host::MidiRenderEvent>& events)
+    {
+        const auto reload = solstice::host::reloadBlocking (
+            *loaded.session,
+            *preset.document,
+            solstice::host::presetReloadFirstLoadSettlePolls);
+        REQUIRE_MESSAGE(reload.ok(), reload.error);
+        auto render = loaded.session->renderMidi (events);
+        REQUIRE_MESSAGE(render.ok(), render.error);
+        return render;
+    };
 
-    const auto plain =
-        loaded.session->renderMidi (mpeRenderEvents (false));
-    REQUIRE_MESSAGE(plain.ok(), plain.error);
+    const auto plain = reloadAndRender (mpeRenderEvents (true));
+    const auto unusedBend =
+        reloadAndRender (mpeRenderEvents (true, 4));
     const auto bent =
-        loaded.session->renderMidi (mpeRenderEvents (true));
-    REQUIRE_MESSAGE(bent.ok(), bent.error);
+        reloadAndRender (mpeRenderEvents (true, 3));
+    const auto oneNote =
+        reloadAndRender (mpeRenderEvents (false));
+    const auto oneNoteWithUnusedBend =
+        reloadAndRender (mpeRenderEvents (false, 3));
+
+    const auto unusedDelta = differenceRms (plain, unusedBend);
     const auto delta = differenceRms (plain, bent);
+    const auto oneNoteDelta =
+        differenceRms (oneNote, oneNoteWithUnusedBend);
+    CHECK(unusedDelta < 0.000001);
     CHECK(delta > 0.000001);
+    CHECK(oneNoteDelta < 0.000001);
     std::cout << "MPE bend difference RMS=" << std::setprecision (9)
-              << delta << '\n';
+              << delta << " unused=" << unusedDelta
+              << " one-note=" << oneNoteDelta << '\n';
 }
 
 TEST_CASE("real host finds performance parameters")
@@ -460,6 +475,45 @@ TEST_CASE("real host closes live audio before an offline render")
     CHECK(outputRms > 0.000001);
     std::cout << "Live close offline RMS=" << std::setprecision (9)
               << outputRms << '\n';
+}
+
+TEST_CASE("real host releases a local note when live audio closes")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+
+    const auto preset = solstice::preset::parse (readFile (
+        std::filesystem::path (SOLSTICE_SOURCE_DIR)
+        / "test-data"
+        / "equator2-2.0.11"
+        / "init-mpe.equatorpreset"));
+    REQUIRE(preset.valid());
+    const auto reload = solstice::host::reloadBlocking (
+        *loaded.session,
+        *preset.document,
+        solstice::host::presetReloadFirstLoadSettlePolls);
+    REQUIRE_MESSAGE(reload.ok(), reload.error);
+
+    solstice::host::LiveAudio liveAudio;
+    const auto opened = liveAudio.open (*loaded.session);
+    REQUIRE_MESSAGE(opened.ok(), opened.error);
+    const auto started = liveAudio.sendLocalMidi (
+        {solstice::host::HostMidiCommand::Kind::NoteStart,
+         91,
+         60,
+         100});
+    REQUIRE_MESSAGE(started.accepted, started.error);
+    solstice::host::pumpMessages (200);
+    liveAudio.close();
+
+    const auto silence =
+        loaded.session->renderMidi ({});
+    REQUIRE_MESSAGE(silence.ok(), silence.error);
+    const auto silenceRms = rms (silence);
+    CHECK(silenceRms < 0.0001);
+    std::cout << "Close release silence RMS="
+              << std::setprecision (9) << silenceRms << '\n';
 }
 
 TEST_CASE("real host reports a missing plugin path")

@@ -3,8 +3,13 @@
 #include "HostMidi.h"
 #include "LiveAudio.h"
 
+#include <juce_audio_devices/juce_audio_devices.h>
+
 #include <algorithm>
+#include <chrono>
 #include <string>
+#include <thread>
+#include <vector>
 
 namespace
 {
@@ -18,12 +23,12 @@ int channel (const HostMidiFeedbackSnapshot& snapshot,
 {
     const auto note = std::find_if (
         snapshot.notes.begin(),
-        snapshot.notes.end(),
+        snapshot.notes.begin() + snapshot.noteCount,
         [voiceId] (const auto& value)
         {
             return value.local && value.voiceId == voiceId;
         });
-    REQUIRE(note != snapshot.notes.end());
+    REQUIRE(note != snapshot.notes.begin() + snapshot.noteCount);
     return note->channel;
 }
 
@@ -33,12 +38,12 @@ HostMidiFeedbackNote feedback (
 {
     const auto note = std::find_if (
         snapshot.notes.begin(),
-        snapshot.notes.end(),
+        snapshot.notes.begin() + snapshot.noteCount,
         [voiceId] (const auto& value)
         {
             return value.local && value.voiceId == voiceId;
         });
-    REQUIRE(note != snapshot.notes.end());
+    REQUIRE(note != snapshot.notes.begin() + snapshot.noteCount);
     return *note;
 }
 
@@ -98,7 +103,7 @@ TEST_CASE("local MIDI release reuses a member channel")
     CHECK(feedback (restarted, 1).note == 67);
     CHECK(std::count_if (
               restarted.notes.begin(),
-              restarted.notes.end(),
+              restarted.notes.begin() + restarted.noteCount,
               [] (const auto& note)
               {
                   return note.local && note.voiceId == 1;
@@ -136,15 +141,71 @@ TEST_CASE("external MIDI input records feedback and preserves values")
         "seaboard",
         juce::MidiMessage::controllerEvent (2, 74, 33));
 
-    const auto notes = liveAudio.feedback().notes;
-    REQUIRE(notes.size() == 1);
-    CHECK(notes[0].sourceId == "seaboard");
+    const auto snapshot = liveAudio.feedback();
+    const auto* notes = snapshot.notes.data();
+    REQUIRE(snapshot.noteCount == 1);
+    CHECK(std::string_view (notes[0].sourceId.data()) == "seaboard");
     CHECK(notes[0].channel == 2);
     CHECK(notes[0].note == 65);
     CHECK(notes[0].strikeVelocity == 91);
     CHECK(notes[0].pressure == 52);
     CHECK(notes[0].pitchBend == 11000);
     CHECK(notes[0].slide == 33);
+}
+
+TEST_CASE("local MIDI timestamps reach the next collector block")
+{
+    HostMidiRouter router;
+    const auto result = router.send (
+        {HostMidiCommand::Kind::NoteStart, 1, 60, 100});
+    REQUIRE(result.accepted);
+
+    juce::MidiMessageCollector collector;
+    collector.reset (48000.0);
+    for (const auto event : result.messages)
+        collector.addMessageToQueue (event.getMessage());
+    std::this_thread::sleep_for (std::chrono::milliseconds (2));
+
+    juce::MidiBuffer block;
+    collector.removeNextBlockOfMessages (block, 512);
+    REQUIRE(messageCount (block) == 4);
+    std::vector<int> positions;
+    for (const auto event : block)
+        positions.push_back (event.samplePosition);
+    CHECK(std::all_of (
+        positions.begin(),
+        positions.end(),
+        [] (const int position)
+        {
+            return position >= 0 && position < 512;
+        }));
+    const auto iterator = block.cbegin();
+    CHECK((*std::next (iterator, 0)).getMessage().isPitchWheel());
+    CHECK((*std::next (iterator, 1)).getMessage().isChannelPressure());
+    CHECK((*std::next (iterator, 2)).getMessage().isControllerOfType (74));
+    CHECK((*std::next (iterator, 3)).getMessage().isNoteOn());
+}
+
+TEST_CASE("external MIDI feedback uses one bounded source channel slot")
+{
+    HostMidiRouter router;
+    router.receiveExternal (
+        "seaboard",
+        juce::MidiMessage::noteOn (
+            2, 60, static_cast<juce::uint8> (80)));
+    router.receiveExternal (
+        "seaboard",
+        juce::MidiMessage::noteOn (
+            2, 64, static_cast<juce::uint8> (90)));
+
+    auto snapshot = router.feedback();
+    REQUIRE(snapshot.noteCount == 1);
+    CHECK(snapshot.notes[0].note == 64);
+
+    router.receiveExternal (
+        "seaboard", juce::MidiMessage::noteOff (2, 64));
+    CHECK(router.feedback().noteCount == 1);
+    CHECK(router.feedback().noteCount == 0);
 }
 
 TEST_CASE("local MIDI plays nothing when all member channels are busy")
@@ -168,6 +229,17 @@ TEST_CASE("local MIDI configures the lower MPE zone")
 {
     HostMidiRouter router;
     const auto configuration = router.configurationMessages();
-    CHECK(messageCount (configuration) > 0);
+    juce::MidiMessageCollector collector;
+    collector.reset (48000.0);
+    for (const auto event : configuration)
+    {
+        auto message = event.getMessage();
+        message.setTimeStamp (
+            juce::Time::getMillisecondCounterHiRes() * 0.001);
+        collector.addMessageToQueue (message);
+    }
+    juce::MidiBuffer block;
+    collector.removeNextBlockOfMessages (block, 512);
+    CHECK(messageCount (block) == messageCount (configuration));
     CHECK(router.pitchBendRange() == 48);
 }

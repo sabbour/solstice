@@ -1,10 +1,10 @@
 #pragma once
 
 #include <cstdint>
+#include <array>
 #include <memory>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
@@ -14,6 +14,8 @@ inline constexpr int mpeMasterChannel = 1;
 inline constexpr int mpeFirstMemberChannel = 2;
 inline constexpr int mpeLastMemberChannel = 16;
 inline constexpr int mpeMemberPitchBendRange = 48;
+inline constexpr std::size_t hostMidiSourceIdCapacity = 64;
+inline constexpr std::size_t hostMidiFeedbackCapacity = 80;
 
 /**
  * One local MPE command. The value owns no host resource.
@@ -38,11 +40,11 @@ struct HostMidiCommand
 
 /**
  * One sounding or released note in the feedback snapshot.
- * The copy owns its source name. Any thread can copy it.
+ * The copy owns a fixed source ID. Any thread can copy it.
  */
 struct HostMidiFeedbackNote
 {
-    std::string sourceId;
+    std::array<char, hostMidiSourceIdCapacity> sourceId {};
     std::uint64_t voiceId = 0;
     int channel = 0;
     int note = 0;
@@ -56,12 +58,13 @@ struct HostMidiFeedbackNote
 };
 
 /**
- * One copy of current MPE feedback. The value owns all note data.
- * Any thread copies it from the router. Allocation exceptions propagate.
+ * One fixed-size copy of current MPE feedback.
+ * Any thread copies noteCount entries from the router. It cannot fail.
  */
 struct HostMidiFeedbackSnapshot
 {
-    std::vector<HostMidiFeedbackNote> notes;
+    std::array<HostMidiFeedbackNote, hostMidiFeedbackCapacity> notes {};
+    std::size_t noteCount = 0;
 };
 
 /**
