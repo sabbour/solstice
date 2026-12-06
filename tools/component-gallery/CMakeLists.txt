@@ -26,4 +26,5 @@ target_link_libraries(solstice-component-gallery
         solstice_gallery_sections
         solstice_ui
         solstice_juce
+        solstice_version
 )
