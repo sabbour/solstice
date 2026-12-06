@@ -130,14 +130,14 @@ The editor gets its own density tokens in `Tokens.h`. The form and workflow toke
 | --- | --- | --- |
 | Gap between large panels | `gutter`: 12 px | 4 px |
 | Gap between adjacent source rows | `gutter`: 12 px | 1 px |
-| Panel padding | `tilePaddingX` / `tilePaddingY`: 16 / 12 px | 6 / 4 px |
+| Panel padding | `tilePaddingX` / `tilePaddingY`: 16 / 12 px | 4 / 4 px |
 | Control row padding | `rowPaddingX` / `rowPaddingY`: 14 / 12 px | 4 / 2 px |
 | Top bar | `topBarHeight`: 40 px | 30 px |
 | Button, selector, or stepper height | `controlHeight` / `compactControlHeight`: 32 / 24 px | 22 / 20 px |
-| Knob diameter | `knobDiameter` / `compactKnobDiameter`: 44 / 32 px | 36 / 28 px |
-| X/Y pad track | `xyPad`: 128 px | 75 px |
+| Knob diameter | `knobDiameter` / `compactKnobDiameter`: 44 / 32 px | 46 / 32 px |
+| X/Y pad track | `xyPad`: 128 px | 77 px |
 
-The 30 px bar and 112 px source bands come from the captured geometry. The other values are Solstice targets for the panels, not dimensions of Equator2 controls. Keep the type ladder, focus ring, contrast, and accessible names at the 75% readable floor.
+The values come from the Equator2 window at 100% zoom on the 1461 × 972 canvas. Source knobs are 46 px, compact knobs and dials 32 px, selectors 22 px, and header buttons 20 px. Lower workspace panels sit 3 to 4 px apart and keep a 4 px inset. Source rows sit 1 px apart. Control row padding is a Solstice target. Keep the type ladder, focus ring, contrast, and accessible names at the 75% readable floor.
 
 ## Value control states
 
