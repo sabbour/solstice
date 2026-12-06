@@ -1070,19 +1070,19 @@
       "file": "20-about.png",
       "issue": 66,
       "mode": "operate",
-      "goal": "Show the version, the license, the credits, and the third-party licenses from the Solstice wordmark.",
+      "goal": "Show the build, the licenses, and the feedback link under the Solstice banner, from the Solstice wordmark.",
       "regions": [
-        "wordmark opener",
-        "ABOUT SOLSTICE modal",
+        "banner",
+        "Close",
         "version",
-        "LICENSE",
-        "CREDITS",
-        "THIRD-PARTY LICENSES",
-        "Manual",
-        "Close"
+        "build",
+        "credits",
+        "Licenses",
+        "feedback",
+        "GitHub Issues",
+        "trademark note"
       ],
       "states": [
-        "focus on opener",
         "modal open"
       ],
       "sharedHeader": [
