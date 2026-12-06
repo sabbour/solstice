@@ -31,7 +31,7 @@ At the smallest window size, all editor controls remain visible. Pointer and key
 | `SAVE AS` | Button | Open the form for a name, description, and tags. |
 | `NEW` | Button | Start a preset from a blank preset or a template. |
 | Undo arrow, redo arrow | Buttons | Undo or redo a preset edit. Undo becomes available after an edit. Redo becomes available after an undo. |
-| Waveform icon | Toggle | Replace the expanded source in the `SYNTH` center panel with the waveform and spectrum analyzer. |
+| Waveform icon | Toggle | Show the waveform and spectrum analyzer in the `SYNTH` center panel and clear the source selection. The icon stays selected while the analyzer shows. A second click keeps the analyzer. Selecting a source closes it. |
 | `MASTER` | Knob | Set the app output level. Solstice stores this setting outside the preset. |
 | Diamond icon | Button | Send a MIDI reset to stop held notes. |
 | Menu icon | Button | Open app commands for audio and MIDI settings, the manual, support, and animation. Solstice also keeps an `Open` command for a file outside the library. |
@@ -69,48 +69,64 @@ Controls accept the following gestures throughout the editor. Value text uses [F
 
 | Control | Pointer | Keyboard |
 | --- | --- | --- |
-| Knob | Click to grab without changing the value. Drag vertically to change it. The value replaces the label during hover or drag. Turn the wheel for small steps. Right-click a modulation target to open its connections. | Use the arrow keys to step the value. Use the keyboard context-menu action to open the same connections. |
+| Knob | Click to grab without changing the value. Drag up to increase and down to decrease. 110 canvas px of travel covers the full range. Horizontal travel does nothing. Ctrl+drag hides the pointer and changes the value by drag speed for fine steps. The value replaces the label during hover or drag. One wheel notch moves 3.5% of the range. Right-click a modulation target to open its connections. | Use the arrow keys to step the value. Use the keyboard context-menu action to open the same connections. |
 | Toggle, button, or tab | Click to change state, do the action, or show the page. | Press Space or Enter to activate. Use Left and Right to move between the top-bar tabs. |
 | Selector | Click to open the choices. Click a choice to select it. | Press Up or Down to step through the choices without opening the menu. Stop at the first and last choices. |
 | Graph or X/Y pad | Drag a point or handle to change its value. | Focus a point or handle and use the arrow keys to move it. |
 | Text field or scrollable list | Click a field to type. Turn the wheel to scroll a list. Click a preset row once to load it. | Use Tab and Shift+Tab to move focus. Use the arrow keys to move through lists. |
 
-Double-click on an editable Solstice knob resets the value. A focus ring shows the control that gets the next action. A powered-off module stays visible and dim. The controls of a powered-off source still accept edits that the preset supports.
+Alt+click on an editable Solstice knob resets the value to its default, as in Equator2. A double-click keeps the value. Equator2 knobs do not take keyboard focus. Solstice keeps keyboard focus and arrow steps on knobs for accessibility. A focus ring shows the control that gets the next action. A powered-off module stays visible and dim. The controls of a powered-off source still accept edits that the preset supports.
 
 The editor distinguishes a dimmed module from a disabled, read-only, or invalid control. If a field has a stored value and no display transform, Solstice identifies the value as stored. If a field is absent from the preset, the editor does not show a substitute value. [Tooltips and context help](HELP.md) explains the state and the control.
 
 ### Equator2 interaction record
 
-The table records actions on Equator2 2.5.1. The [gesture rules](#gestures-and-feedback) describe Solstice behavior. They do not supply missing observations. No preset was saved.
+The table records actions on Equator2 2.5.1 at 100% zoom and 144 DPI. The [gesture rules](#gestures-and-feedback) describe Solstice behavior. They do not supply missing observations. No preset was saved. Each test edit was undone, and the end state matched the start state.
 
-`Not recorded` means that the action did not give an observable result or that the session did not reach it. For every control in the table, hover and drag cursor shape, hover and press visuals, and the mouse wheel step are not recorded. The pointer mark in the capture belongs to the tool. Drag direction, full-range travel, fine modifier and ratio, and the placement and hiding of drag values are also not recorded.
+The test sent pointer messages to the Equator2 window at the measured canvas points and pressed real modifier keys. Windows UI Automation gave the values, the focus, and the bounds. The cursor is the handle that Equator2 set for the point. A distance in canvas px is the distance at 100% zoom on the 1461 × 972 canvas.
 
-For every control in the table, double-click, Ctrl+click, Alt+click, keyboard focus and arrow steps, and right-click menu items are not recorded. The rows call out the selection and drag results that need separate evidence.
+The Windows session locked two times during the test. A locked session covers every screen point, so Equator2 ignores pointer messages until the session unlocks. `Not recorded (lock)` marks a gesture that the lock stopped. Other `Not recorded` entries give their own reason.
 
 | Control | Gesture | Observed result |
 | --- | --- | --- |
-| Knob | Right-click Source 1 `Coarse` | Not recorded. The tool sent a click, but no menu result was available. |
-| Knob | Drag or reset | Not recorded |
-| Fader | Use the macro mode button, then drag a fader | Not recorded. The tool sent clicks to the mode button, but the captured end state showed dials. |
-| Stepper or arrow selector | Click an octave arrow | Not recorded. The `GLOBAL` card showed the two arrows and `+0 Oct`. |
-| Toggle | Click the waveform button | The center showed the waveform and spectrum display. |
-| Toggle | Click a source power or a sync toggle | Not recorded |
+| Any control | Point at a control, then away | The background shows an arrow. A selector shows a pointing hand. The Info panel at the bottom left shows the help text of the control. Away from a control, the Info panel shows `VOICE MODE` and `PRESET SLIDE MODE` again. |
+| Knob | Point at Source 1 `Level` | The pointer is an open hand. The value text, `-6 dB`, replaces the label. The left half of the knob cap gets lighter. |
+| Knob | Press | The cap gets brighter. The value stays the same. Keyboard focus stays on the control that had it. |
+| Knob | Drag | Drag up to increase and down to decrease. The value changes by 1/110 of the range for each canvas px, so 110 px covers the full range. A 20 px drag up moved `Level` from `-6 dB` to `-2.6 dB`. Only vertical travel changes the value. The pointer stays an open hand. The value text stays in the label slot during the drag and after release while the pointer stays on the knob. |
+| Knob | Shift+drag | The rate is the same as a plain drag. |
+| Knob | Ctrl+drag | The pointer hides. The change follows the drag speed, not the distance. A slow 5 px drag changed the value by 0.005% of the range. A plain 5 px drag changes it by 4.5%. |
+| Knob | Alt+click | The value goes to its default. `Level` went from 0.6597 to 0.6615 of its range. Both values show as `-6 dB`. A drag after the Alt press leaves the value at the default. |
+| Knob | Double-click, Ctrl+click, or Shift+click | No change |
+| Knob | Mouse wheel | One notch up adds 3.5% of the range: `-6 dB` became `-5.3 dB`. One notch down subtracts 3.5%: `-6 dB` became `-6.8 dB`. The step is the same with Shift or Ctrl. |
+| Knob | Arrow keys | A click on a knob does not move keyboard focus. The keys go to the control that has focus. With the Source 1 type selector in focus, Down changed `Wavetable` to `Sampler` in one undo step. |
+| Knob | Right-click Source 1 `Level` | The modulation pop-up opens in the window over a dim editor. Its title is `Source 1 - Level`. It shows the `SOURCE`, `TRANSFER FUNCTION`, and `AMOUNT` columns, a `No Modulation` source selector, and `ADD NEW CONNECTION`. The close icon and a click outside the card close it. Esc does not close it. |
+| Fader | Point at, click, wheel, and drag `Macro 1` in the fader layout | The pointer is an open hand. A click near the top of the 24 × 116 px track does not move the value. One wheel notch adds 3.5% of the range. In three tries, a drag moved the value by 2% of the range and then stopped, so the drag rate is not recorded. |
+| Stepper or arrow selector | Activate the `GLOBAL` octave arrows | Each arrow steps one octave: `+0 Oct` to `+1 Oct` and back. The tempo arrows step 1 BPM: `119 BPM` to `120 BPM` and back. UI Automation activated these arrows. Pointer clicks on them are not recorded (lock). |
+| Stepper or arrow selector | Click the source content arrows | The pointer is a pointing hand. `>` loads the next item in the content list: `Digital` became `Digital 1`. `<` loads the previous item. Each step is a preset edit with its own undo step. |
+| Toggle | Click the waveform button | The center shows the analyzer, and the source selection clears. A second click keeps the analyzer. |
+| Toggle | Click inside a powered-off source row | The click on Source 3 `Fine` turned Source 3 on, selected it, and showed it in the center. One undo step turned it off again. |
+| Toggle | Click the Source 1 power toggle | The pointer is a pointing hand. The source turned off in one undo step. Sync toggles are not recorded. |
+| Dropdown | Click the Source 1 type selector | A `SELECT ENGINE TYPE` panel opens in the window over the source header. It shows four 82 px tiles, `WAVETABLE`, `SAMPLER`, `GRANULAR`, and `NOISE`, and a close icon. The current type has the accent fill. |
 | Dropdown | Click `Poly` in `GLOBAL` | The list opened under the field. `Poly` had a highlight above `Mono Retrigger` and `Mono Legato`. |
 | Dropdown | Reselect `Poly` | The list closed and the field stayed at `Poly`. |
-| X/Y pad | Drag the handle | Not recorded |
-| Wavetable content row | Click | Not recorded |
-| Wavetable content row | Double-click, Enter, or drag to reorder | Not recorded |
-| Mod Matrix row | Click | Not recorded |
-| Mod Matrix row | Double-click, Enter, or drag to assign | Not recorded |
-| Preset browser row | Click, double-click, or Enter | Not recorded. The browser opener accepted a click, but the tool could not read the browser state. |
-| Tabs | Click `ROUTING`, `EFFECTS`, or `SYNTH` | The chosen tab and its top panel appeared in the next observation. Frame timing is not recorded. |
-| Curve node | Press or drag | Not recorded |
-| Envelope node | Press or drag | Not recorded |
-| Routing cell or diagram | Click or drag | Not recorded. The routing page showed send knobs and filter configuration diagrams. |
-| Piano or Keytracking note strip | Click or drag a note | Not recorded |
-| Button | Click `GLOBAL` or its close icon | `GLOBAL` opened its card over the editor. The close button removed the card. |
+| Dropdown | Press Down, then Up, with `Poly` in focus | Down changed the value to `Mono Retrigger` without a menu. Up changed it back to `Poly`. |
+| Dropdown | Click `NEW` in the top bar | A menu opens with `MPE`, `STANDARD`, and `FROM TEMPLATE`. Each row is 22 px high. A menu closes when Equator2 is not the active window. |
+| X/Y pad | Drag the handle, then click in the pad | The pointer is a four-way arrow over the pad. A drag of 20 px right and 20 px up set `Macro X` to 30% and `Macro Y` to 32%, so about 66 px of travel covers the range. A click moves the handle to the point: a click at the pad centre set `Macro X` to 48% and `Macro Y` to 49%. The `Macro X` and `Macro Y` dials show the same values. |
+| Wavetable content row | Click the content name, then a row | The name opens a minibrowser in the window. It shows `SOUNDPACKS`, `FACTORY`, and `USER` tabs, search, a category list, and the wavetable list in 26 px rows. The current item has the accent fill. One click on `Digi Wow` loaded it at once, and the minibrowser stayed open. A click outside the minibrowser closes it and does not reach the control under the pointer. |
+| Wavetable content row | Double-click, Enter, or drag to reorder | Not recorded (lock) |
+| Mod Matrix row | Look at a row | A row has no selection state. It holds a source selector, a transfer function curve and selector, a destination selector, an amount slider with its value, and `DELETE`. The source cell shows only on the first row of each source. |
+| Mod Matrix row | Click, double-click, Enter, or drag to assign | Not recorded (lock) |
+| Preset browser row | Click, double-click, or Enter | Not recorded. The open preset had unsaved edits, and a load can discard them. |
+| Tabs | Click `ROUTING`, `EFFECTS`, or `SYNTH` | The chosen tab and its top panel appeared in the next observation. The selected source and the analyzer state stayed after a round trip. Frame timing is not recorded. |
+| Curve node | Drag the middle node of the `GLIDE` curve up 20 px | The node moved and the curve bent at once. One undo step restored the curve. The pointer shape is not recorded. |
+| Envelope node | Point at, then drag `AMP ENV` nodes | The pointer is an open hand over a node and an arrow over the rest of the graph. A 20 px drag right on the decay node changed `Decay` from `3 s` to `3.54 s`. A 20 px drag down on the sustain end node changed `Sustain` from 95% to 86%. The knobs below the graph showed the new values. |
+| Routing cell or diagram | Click the `PARALLEL` filter configuration tile | The selected configuration changed at once, in one undo step. Drags on the routing page are not recorded. |
+| Piano or Keytracking note strip | Click the Keytracking note strip | The strip and its curve did not change. Drags and the browser piano are not recorded. |
+| Button | Click `GLOBAL`, then click it again | The first click opens the card over the editor. The second click closes it. |
+| Button | Close `GLOBAL` with its close icon, Esc, or a click outside the card | Each action closes the card. Keyboard focus then goes to the first control of the page, not to `GLOBAL`. |
 | Button | Click the top bar menu and `Preferences` | The menu opened at the right edge. `Preferences` replaced the menu contents and showed a Zoom field at `100%`. |
-| Effect slot | Drag and drop to reorder | Not recorded |
+| Button | Click the top bar menu and `Audio & MIDI Settings` | The menu contents change to the `AUDIO & MIDI SETTINGS` page with a back arrow. A click on the menu icon closes the page. |
+| Effect slot | Drag and drop to reorder | Not recorded. All 12 slots in the open preset were empty, and the session locked before a slot test. |
 
 Hardware MPE behavior needs a separate test with a compatible controller. These desktop actions do not give hardware evidence.
 
@@ -127,7 +143,7 @@ The analyzer uses the same center panel as the expanded source. It shows two gra
 | `WAVEFORM` | Read-only graph | Shows the output signal over time. |
 | `SPECTRUM` | Read-only graph | Shows signal level in dB and frequency in Hz or kHz. |
 
-The source rows, filters, and lower workspace stay in place while the analyzer is open. The expanded source accent returns when the analyzer closes.
+The source rows, filters, and lower workspace stay in place while the analyzer is open. A click on a source number badge or on the background of a source row selects that source and closes the analyzer. A 3 px accent line then marks the top of the center panel. A second click on the badge of the selected source clears the selection and shows the analyzer again. A click inside a powered-off source row also turns that source on, as in Equator2. That power change is a preset edit with its own undo step.
 
 #### Source rows
 
@@ -389,27 +405,27 @@ The table separates live observations from requirements. The last column states 
 
 | ID | Trigger | Affected panel | Equator2 2.5.1 result | Solstice result |
 | --- | --- | --- | --- | --- |
-| CP01 | Select a source row | SYNTH center and source stack | Source 1 lit its row badge. The center replaced the analyzer with source controls. Source 3 and the other source types are not recorded. | Show the selected source and its type controls in the center. Mark its row. |
-| CP02 | Turn on the analyzer | SYNTH center | Waveform and spectrum controls replaced the expanded source. The surrounding panels stayed visible. Turning it off again is not recorded. | Replace the center contents without moving its frame. Restore the selected source on close. |
-| CP03 | Select a filter or filter type | Shared filter and SYNTH center | Not recorded | Update the selected filter response and type. Keep the expanded source in the center. |
-| CP04 | Select an envelope tab | Envelope group | Not recorded | Show the selected envelope values and graph. Keep the rest of the page in place. |
-| CP05 | Select an LFO or Multi-mod tab | LFO and Multi-mod group | Not recorded | Show the selected instance and its graph. Keep the rest of the page in place. |
-| CP06 | Select a macro source dot or an expression source | Source indicators and destination knobs | Destination highlights and activation order are not recorded. | Mark the active source and highlight its known destinations. Keep each destination value unchanged. |
-| CP07 | Choose a wavetable from the source content browser | Source row and SYNTH center | Not recorded | Update its content name, preview, and expanded source panel. |
-| CP08 | Expand or collapse expression, envelopes, or LFOs | First and second lower rows | Not recorded | The expanded view replaces the lower rows. Collapse restores their tabs and selections. The footer stays in place. |
-| CP09 | Point to or focus a control | Footer help and mode readout | The footer showed a tab help sentence in one capture. The return to mode text was visible in a later capture. Focus and timing are not recorded. | Show control help. Restore the voice and slide readout after the control loses pointer and focus. |
-| CP10 | Assign modulation by drag | Destination knob ring and matrix | Not recorded. On-screen help says to select a source and drag the destination ring. | A selected source and destination ring set the amount in the shared connection model. Direct source-to-knob drag parity needs evidence. |
-| CP11 | Open a target context menu and edit a connection | Modulation pop-up, matrix, and ring | Not recorded | Show the target connections and update the matrix and ring from the same committed edits. |
-| CP12 | Move a macro fader or the X/Y pad | Macro controls and destination feedback | Not recorded | Keep the paired X/Y values in step and send live modulation without editing preset bytes. |
-| CP13 | Edit Keytracking or play a note | Keytracking curve and piano | The capture showed one aligned note strip. Playable piano and curve edits are not recorded. | Share the note axis. A curve edit changes the preset. A piano action sends a note. |
-| CP14 | Switch between SYNTH and ROUTING | Source controls, center and lower workspace | ROUTING replaced the top panel with sends. The lower workspace stayed in place. Send edits and source selection after the round trip are not recorded. | Keep the same source values and the remembered SYNTH selection. |
-| CP15 | Switch to EFFECTS and back | Top panel and lower workspace | The Effects lanes and inspector replaced the top panel. The normal lower workspace stayed visible. Other selection states are not recorded. | Keep shared tab, curve, modulator, and macro state. Restore the page selection and valid focus. |
-| CP16 | Select an effect slot | Effect inspector | Not recorded | Show that slot in the inspector. Keep the other slots and the lower workspace in place. |
-| CP17 | Open or close GLOBAL | Overlay and underlying editor | The card and scrim covered the editor. Close removed the card. Focus return is not recorded. | Keep the underlying state. Restore focus to `GLOBAL` on close. |
+| CP01 | Select a source row | SYNTH center and source stack | A click on a number badge or on the row background selects that source. The badge lights, the center shows the source panels, and a 3 px accent line marks the top of the center. Sources 3, 4, and 6 showed their Granular, Sampler, and Noise panels. A second click on the same badge clears the selection and shows the analyzer. A click inside a powered-off row also turns that source on. | Show the selected source and its type controls in the center. Mark its row. |
+| CP02 | Turn on the analyzer | SYNTH center | The waveform button shows the analyzer and clears the source selection. A second click keeps the analyzer. Selecting a source closes it. The surrounding panels stay in place. | Show the analyzer in the center frame and clear the source mark. Selecting a source closes the analyzer. |
+| CP03 | Select a filter or filter type | Shared filter and SYNTH center | Not recorded (lock). Both filters were off in the open preset. | Update the selected filter response and type. Keep the expanded source in the center. |
+| CP04 | Select an envelope tab | Envelope group | `ENV 2` showed its values in the `AMP ENV` rectangles: `Level` 100% and `Decay` 3.01 s. The other panels stayed in place. | Show the selected envelope values and graph. Keep the rest of the page in place. |
+| CP05 | Select an LFO or Multi-mod tab | LFO and Multi-mod group | `LFO 2` showed its values in the `LFO 1` rectangles. `MULTI-MOD 1` replaced the LFO controls with its preset, mode, and graph layout in the same group. | Show the selected instance and its graph. Keep the rest of the page in place. |
+| CP06 | Select a macro source dot or an expression source | Source indicators and destination knobs | A click on the `Macro 1` dot did not change the dot or a destination ring. Expression source selection is not recorded. | Mark the active source and highlight its known destinations. Keep each destination value unchanged. |
+| CP07 | Choose a wavetable from the source content browser | Source row and SYNTH center | One click on a minibrowser row loaded that wavetable at once. The row header showed the new name, and the minibrowser stayed open. The center panel change is not recorded. | Update its content name, preview, and expanded source panel. |
+| CP08 | Expand or collapse expression, envelopes, or LFOs | First and second lower rows | Expanded envelopes replace the second lower row with five envelope panels. Expanded LFOs do the same with `LFOS 1-5`, `MULTI-MOD 1`, and `MULTI-MOD 2` tabs. Expanded expression replaces both lower rows with five curve panels. The first lower row stays for envelopes and LFOs. Collapse restored the tabs and the selected tab. The footer stayed in place. | The expanded view replaces the lower rows. Collapse restores their tabs and selections. The footer stays in place. |
+| CP09 | Point to or focus a control | Footer help and mode readout | Pointing at Source 1 `Level` replaced the Info panel text with the help text of the control. Pointing away restored `VOICE MODE` and `PRESET SLIDE MODE`. Help for keyboard focus and timing are not recorded. | Show control help. Restore the voice and slide readout after the control loses pointer and focus. |
+| CP10 | Assign modulation by drag | Destination knob ring and matrix | With `LFO 1` selected, a 20 px drag that started on the outer ring of Source 1 `Pan` changed `Pan` from 0% to 36% and added no connection. The tab help text says to select a source and drag the outer ring. The gesture that adds a connection is not recorded. | A selected source and destination ring set the amount in the shared connection model. Direct source-to-knob drag parity needs evidence. |
+| CP11 | Open a target context menu and edit a connection | Modulation pop-up, matrix, and ring | Right-click on Source 1 `Level` opened the in-window pop-up `Source 1 - Level` with a `No Modulation` row and `ADD NEW CONNECTION`. Connection edits are not recorded (lock). | Show the target connections and update the matrix and ring from the same committed edits. |
+| CP12 | Move a macro fader or the X/Y pad | Macro controls and destination feedback | A drag on the X/Y pad changed `Macro X` and `Macro Y` together, and the two dials showed the same values. Destination feedback and the undo record for macro moves are not recorded. | Keep the paired X/Y values in step and send live modulation without editing preset bytes. |
+| CP13 | Edit Keytracking or play a note | Keytracking curve and piano | The capture showed one aligned note strip. A click on the strip did not change it. Playable piano and curve edits are not recorded. | Share the note axis. A curve edit changes the preset. A piano action sends a note. |
+| CP14 | Switch between SYNTH and ROUTING | Source controls, center and lower workspace | ROUTING replaced the top panel with sends. The lower workspace stayed in place. After the return to SYNTH, Source 2 stayed selected, and the analyzer stayed closed. Send edits are not recorded. | Keep the same source values and the remembered SYNTH selection. |
+| CP15 | Switch to EFFECTS and back | Top panel and lower workspace | The Effects lanes and inspector replaced the top panel. The normal lower workspace stayed visible. After the return to SYNTH, the source selection and the analyzer state stayed. | Keep shared tab, curve, modulator, and macro state. Restore the page selection and valid focus. |
+| CP16 | Select an effect slot | Effect inspector | Not recorded. All 12 slots in the open preset were empty, and the session locked before a slot test. | Show that slot in the inspector. Keep the other slots and the lower workspace in place. |
+| CP17 | Open or close GLOBAL | Overlay and underlying editor | The card covered the center of the editor with a dim scrim. A second `GLOBAL` click, the close icon, Esc, and a click outside the card each closed it. Keyboard focus then went to the first control of the page, not to `GLOBAL`. | Keep the underlying state. Restore focus to `GLOBAL` on close. |
 
 ### Editor state
 
-`SYNTH` owns a selected source ID and a center choice of source or analyzer. `ROUTING` uses the same source IDs to show sends and retains the selected SYNTH source. `EFFECTS` has a selected slot ID. None of these selections writes a preset field.
+`SYNTH` owns an optional selected source ID. With no selected source, the center shows the analyzer. `ROUTING` uses the same source IDs to show sends and retains the selected SYNTH source. `EFFECTS` has a selected slot ID. None of these selections writes a preset field. A click that selects a powered-off source also turns it on, and that power change is a preset edit.
 
 The lower workspace owns the selected envelope, LFO or Multi-mod, expression bank and curve, Math or Random tab, active modulation source, and expanded panel. The three editor pages share these selections. The browser owns its own selection and piano. Opening the browser keeps the editor selections and releases notes from the editor piano.
 
@@ -417,11 +433,23 @@ The shell tracks the active page, the focused control by stable ID, and an overl
 
 ## Equator2 geometry
 
-The Windows standalone app reported version 2.5.1 and Zoom 100%. The client rectangle was `(80, 78, 2192, 1458)` in Windows screen px. The capture showed a single top bar, all editor bands, and no page scrollbar at that size. Maximize was unavailable. The resize drag did not complete. The native logical dimensions, resize behavior and limits, and reflow during resize are **not recorded**.
+The Windows standalone app reported version 2.5.1 and Zoom 100%. The monitor runs at 144 DPI, so one logical px is 1.5 screen px. The window rectangle was `(69, 33, 2212, 1514)` and the client rectangle `(80, 78, 2190, 1458)` in screen px. The client is 1460 × 972 logical px. The Equator2 content component is 2192 screen px wide, so its layout spans 1461.3 × 972 logical px and its right 2 px fall outside the client. The canvas tables use this 1461 × 972 space. The capture showed a single top bar, all editor bands, and no page scrollbar at that size.
 
-The tables use `(x, y, width, height)`. The origin is the top left of the client area, below the Windows title bar. The Solstice canvas uses a 1.5 divisor to normalize the capture. The divisor is not a claim about Windows DPI. For accessibility bounds, subtract the client origin and divide each edge by 1.5. Then round the edges and subtract them to get each size.
+### Window size and zoom
 
-Rows marked **Image** use visible edges from the capture and the same normalization. The capture shows 1536 image px across the 2192 screen px client width. Image estimates guide the mock comparison. The ±2 canvas px bound check applies to rows marked **Bounds**. Rows marked **Not recorded** need a measured rectangle before the slice adds a parity check.
+Equator2 keeps the ratio of the outer window, title bar and frame included, at about 1.461. At 144 DPI the frame adds 22 × 56 screen px, so the client ratio changes with size: 1.524 at the minimum, 1.502 at the reference size, and 1.476 at 5978 px wide. When a resize changes both edges, Equator2 keeps the dimension that changed more and sets the other from the ratio. A request smaller than the minimum snaps to the minimum. The minimum window is 1515 × 1036 screen px, a client of 1493 × 980 screen px or 995 × 653 logical px. There is no maximum: a 6000 × 4106 px request, larger than the 2496 × 1664 px display, was accepted. The window has no maximize style, so the title bar Maximize button is disabled.
+
+Equator2 does not letterbox and does not scroll the editor. Every panel rectangle scales with the client width and height. Controls and text use a separate scale. Below about 1230 × 810 logical px, they shrink in proportion to the client: at the minimum a 46 px knob draws at 37.3 px, about 81%, and the top bar is 24 px high. Between these two sizes, controls draw up to 7% larger than at the reference size. From about 1290 × 850 logical px up, controls and text keep their zoom size, and the panels grow around them. At 2654 × 1788 logical px the knobs stay 46 px, and the space between them grows. The panel order is the same at every size.
+
+`Zoom` is in the menu under `Preferences`. It offers 100% to 200% in 10% steps. The help text names Ctrl+plus and Ctrl+minus as shortcuts. Zoom multiplies the size of controls and text, and the window keeps its size. At 120% a source knob is 56 px. At 200% it is 92 px, and on the reference client the controls overlap and the labels clip.
+
+### Coordinates
+
+The tables use `(x, y, width, height)`. The origin is the top left of the client area, below the Windows title bar. For accessibility bounds, subtract the client origin and divide each edge by 1.5. Then round the edges and subtract them to get each size.
+
+Rows marked **Image** use visible edges from the capture and the same normalization. Image estimates guide the mock comparison. The ±2 canvas px bound check applies to rows marked **Bounds**. Rows marked **Not recorded** need a measured rectangle before the slice adds a parity check.
+
+Equator2 hides the controls of a powered-off module from UI Automation. The rectangles for those modules come from the capture.
 
 ### SYNTH and shell
 
@@ -438,23 +466,41 @@ Rows marked **Image** use visible edges from the capture and the same normalizat
 | Analyzer | Center | `(493, 30, 474, 338)` | Bounds |
 | Analyzer | Analyzer tabs, upper graph, lower graph | `(493, 30, 474, 22)`, `(493, 56, 474, 140)`, `(493, 196, 474, 142)` | Bounds |
 | Source 1 expanded | Center | `(493, 30, 474, 338)` | Bounds |
-| Source expanded | Wavetable, FM, Ring Mod, local Filter | Not recorded | — |
-| Noise, Sampler, Granular expanded | Center panels and sub-panels | Not recorded | — |
+| Any source expanded | Selection accent line | `(493, 30, 474, 3)` | Image |
+| Wavetable expanded | Wavetable group and its display | `(493, 33, 473, 121)`, `(497, 37, 219, 113)` | Bounds |
+| Wavetable expanded | FM group, Ring Mod group, local Filter | `(497, 158, 290, 105)`, `(795, 158, 167, 105)`, `(493, 268, 473, 100)` | Bounds |
+| Granular expanded | Display, control area | `(493, 33, 474, 73)`, `(493, 107, 474, 160)` | Image |
+| Granular expanded | Left, middle, and right control columns | `(493, 107, 115, 160)`, `(609, 107, 245, 160)`, `(855, 107, 112, 160)` | Image |
+| Sampler expanded | Display, control strip | `(493, 33, 474, 139)`, `(493, 173, 474, 94)` | Image |
+| Noise expanded | Display | `(493, 33, 474, 233)` | Image |
+| Granular, Sampler, Noise expanded | Local Filter | `(493, 267, 474, 101)` | Image |
 | Analyzer | Filter 1 | `(0, 369, 730, 114)` | Bounds |
-| Analyzer | Filter 2 | `(731, 369, 730, 114)` | Image |
-| Analyzer | Response wells, knob groups, and tone strips | Not recorded | — |
+| Analyzer | Filter 2, its header, and its body | `(731, 369, 730, 113)`, `(731, 369, 730, 20)`, `(731, 389, 730, 93)` | Bounds |
+| Analyzer | Filter 2 response well and type label | `(737, 391, 142, 84)`, `(741, 453, 112, 22)` | Bounds |
+| Analyzer | Filter 2 `Cut`, `Res`, `Drive`, `Key` with labels | `(900, 403, 46, 60)`, `(973, 403, 46, 60)`, `(1047, 403, 46, 60)`, `(1121, 403, 46, 60)` | Bounds |
+| Analyzer | Filter 2 tone strip and its power | `(1187, 403, 266, 60)`, `(1191, 408, 20, 20)` | Bounds |
+| Analyzer | Filter 1 response well, main knobs, tone strip | `(7, 391, 142, 84)`, knobs at x 169, 243, 316, and 390 with the Filter 2 size, `(456, 403, 266, 60)` | Image |
+| Source 1 type selector open | `SELECT ENGINE TYPE` panel, tiles, close icon | `(123, 30, 363, 122)`, four `82 × 82` tiles at x 133, 220, 307, and 393, y 60, `(465, 30, 20, 20)` | Bounds |
+| Source 1 content open | Minibrowser header, category list, wavetable list | `(396, 30, 450, 31)`, `(396, 61, 220, 462)`, `(617, 61, 229, 638)` | Bounds |
+| Source 1 content open | Category and wavetable rows | 26 px high: `(396, 61, 220, 26)`, `(617, 49, 221, 26)`, then every 26 px | Bounds |
 
 ### ROUTING
 
 | State | Panel | Canvas bounds | Evidence |
 | --- | --- | --- | --- |
 | Routing | Top panel | `(0, 30, 1461, 452)` | Bounds |
-| Routing | Left stack | `(0, 30, 493, 339)` | Bounds |
+| Routing | Left stack, right stack | `(0, 30, 493, 339)`, `(968, 30, 493, 339)` | Bounds |
+| Routing | Source rows | Left `(0, 30, 492, 112)`, `(0, 143, 492, 112)`, `(0, 256, 492, 112)`; right `(968, 30, 492, 112)`, `(968, 143, 492, 112)`, `(968, 256, 492, 112)` | Bounds |
+| Routing | Send group of Source 1 | `(4, 50, 484, 92)` | Bounds |
+| Routing | Source 1 send cells `Filter 1`, `FX 1`, `FX 2`, `Dry` | `(29, 66, 46, 59)`, `(223, 66, 46, 59)`, `(319, 66, 46, 59)`, `(416, 66, 46, 59)` | Bounds |
+| Routing | Source 1 `Filter 2` send cell | `(126, 66, 46, 59)` | Image |
 | Routing | Center | `(493, 30, 474, 334)` | Bounds |
-| Routing | Filter configuration tiles | `(497, 57, 110, 168)`, `(616, 57, 110, 168)`, `(733, 57, 110, 168)`, `(852, 57, 111, 168)` | Bounds |
-| Routing | Ring Mod sends | `(493, 254, 474, 110)` | Bounds |
-| Routing | Filter 1 output | `(0, 369, 492, 114)` | Bounds |
-| Routing | Individual source row and send group bounds, right stack, Outputs and Filter 2 output | Not recorded | — |
+| Routing | Filter configuration area and tiles | `(493, 53, 473, 176)`; `(497, 57, 110, 168)`, `(616, 57, 110, 168)`, `(733, 57, 110, 168)`, `(852, 57, 111, 168)` | Bounds |
+| Routing | Ring Mod sends and their five cells | `(493, 254, 474, 110)`; `(493, 254, 94, 110)`, `(588, 254, 95, 110)`, `(683, 254, 94, 110)`, `(777, 254, 95, 110)`, `(872, 254, 95, 110)` | Bounds |
+| Routing | Bottom row | `(0, 369, 1461, 113)` | Bounds |
+| Routing | Filter 1 output and its three cells | `(0, 369, 492, 114)`; `(12, 393, 87, 85)`, `(201, 393, 87, 85)`, `(392, 393, 88, 85)` | Bounds |
+| Routing | `OUTPUTS (VCAS)` and its three cells | `(493, 369, 474, 113)`; `(501, 390, 147, 84)`, `(656, 390, 147, 84)`, `(811, 390, 148, 84)` | Bounds |
+| Routing | Filter 2 output | `(968, 369, 493, 113)` | Bounds |
 
 ### EFFECTS
 
@@ -462,43 +508,98 @@ Rows marked **Image** use visible edges from the capture and the same normalizat
 | --- | --- | --- | --- |
 | All slots empty | Top panel | `(0, 30, 1461, 452)` | Bounds |
 | All slots empty | Chain and lanes | `(0, 30, 1139, 452)` | Bounds |
-| All slots empty | Chain header controls | `(219, 58, 705, 22)` | Image |
-| All slots empty | Input rail | `(14, 111, 85, 359)` | Image |
-| All slots empty | Slots 1–6 lane | `(192, 127, 913, 123)` | Image |
-| All slots empty | Slots 7–12 lane | `(192, 283, 913, 124)` | Image |
+| All slots empty | Chain bypass, configuration selector, chain load, chain save | `(217, 59, 117, 22)`, `(439, 59, 160, 22)`, `(656, 59, 245, 22)`, `(905, 60, 20, 20)` | Bounds |
+| All slots empty | Input rail and its three gain groups | `(12, 111, 86, 359)`; `(12, 119, 86, 117)`, `(12, 236, 86, 117)`, `(12, 353, 86, 117)` | Bounds |
+| All slots empty | Input gain sliders | `(12, 156, 86, 46)`, `(12, 273, 86, 46)`, `(12, 390, 86, 46)` | Bounds |
+| All slots empty | Slots 1–6 lane | `(185, 126, 926, 124)` | Bounds |
+| All slots empty | Slots 7–12 lane | `(185, 282, 926, 124)` | Bounds |
+| All slots empty | Slot cards in each lane | x 191, 344, 497, 651, 804, and 957; widths 147, 147, 148, 147, 147, and 148; y 126 or 282; height 124 | Bounds |
+| All slots empty | Slot toggle in each card | `20 × 16` at y 234 or 390, x 253, 407, 561, 713, 867, and 1021 | Bounds |
 | All slots empty | Inspector and inspector header | `(1140, 30, 321, 452)`, `(1140, 30, 321, 22)` | Bounds |
-| Empty and loaded | Each slot card, loaded type controls, Bitcrusher layout | Not recorded | — |
+| All slots empty | Inspector power and type selector | `(1140, 30, 20, 22)`, `(1160, 30, 101, 22)` | Bounds |
+| Loaded slot | Loaded type controls, Bitcrusher layout | Not recorded. All slots were empty, and the session lock stopped the test before an effect was loaded. | — |
 
 ### Shared lower workspace
 
 | State | Panel | Canvas bounds | Evidence |
 | --- | --- | --- | --- |
-| MPE with dials | Macros | `(4, 486, 350, 205)` | Bounds |
-| MPE with dials | X/Y pad track | `(142, 607, 75, 74)` | Image |
-| MPE with dials | Mod Panels | `(357, 486, 747, 205)` | Image |
-| MPE with dials | Strike, Glide, Slide, Press, Lift panels | `(363, 535, 142, 155)`, `(510, 535, 145, 155)`, `(659, 535, 145, 155)`, `(808, 535, 145, 155)`, `(956, 535, 146, 155)` | Image |
-| Math 1 | Math and Random panel | `(1107, 486, 350, 205)` | Bounds |
+| MPE with dials | Macros, header, body | `(4, 486, 350, 205)`, `(4, 486, 350, 28)`, `(4, 514, 350, 177)` | Bounds |
+| MPE with dials | Macro 1–3 cells, Macro X and Y cells | `(8, 520, 110, 80)`, `(123, 520, 111, 80)`, `(239, 520, 110, 80)`; `(8, 604, 110, 81)`, `(239, 604, 110, 81)` | Bounds |
+| MPE with dials | X/Y pad track | `(140, 606, 77, 77)` | Bounds |
+| MPE with dials | Mod Panels tabs and body | `(581, 484, 298, 22)`, `(357, 508, 745, 183)` | Bounds |
+| MPE with dials | Strike, Glide, Slide, Press, Lift panels | `(361, 534, 144, 153)`, `(509, 534, 144, 153)`, `(657, 534, 144, 153)`, `(805, 534, 144, 153)`, `(953, 534, 145, 153)` | Bounds |
+| MPE with dials | Curve graphs | `140 × 131` at y 554, x 364, 512, 660, 808, and 956 (the last is 141 wide) | Bounds |
+| Math 1 | Math and Random panel, tabs, body | `(1107, 486, 350, 205)`, `(1107, 486, 350, 22)`, `(1111, 512, 342, 175)` | Bounds |
 | AMP ENV, LFO 1 | Envelope and LFO groups | `(4, 695, 724, 192)`, `(732, 695, 725, 192)` | Bounds |
 | AMP ENV, LFO 1 | Envelope graph and LFO graph | `(332, 719, 394, 166)`, `(1059, 728, 384, 148)` | Bounds |
-| Shared | Info and Keytracking panels | `(4, 890, 247, 79)`, `(255, 890, 1202, 79)` | Image |
-| Shared | Keytracking note strip | `(368, 902, 1078, 61)` | Image |
-| Shared | Playable piano key bounds | Not recorded | — |
-| Faders, Standard, Random, Mod Matrix, expanded expression | Main panels and sub-panels for each state | Not recorded | — |
-| ENV 2–5, LFO 2–5, Multi-mod 1–2, expanded envelopes and LFOs | Instance controls and graph bounds | Not recorded | — |
+| Shared | Info and Keytracking panels | `(4, 891, 247, 77)`, `(255, 891, 1198, 77)` | Bounds |
+| Shared | Keytracking note strip | `(369, 896, 1079, 67)` | Bounds |
+| Shared | Browser audition piano | Panel `(5, 884, 1449, 82)`. 128 notes from C-2 to G8, about 11.3 px for each note. The C-2 label sits at x 15 and the C8 label at x 1383. | Bounds for the panel, Image for the notes |
+| Faders | Macro 1–3 faders | `(16, 529, 24, 116)`, `(72, 529, 24, 116)`, `(129, 529, 24, 116)` | Bounds |
+| Faders | X/Y pad and its label strip | `(171, 520, 135, 134)`, `(171, 660, 135, 25)` | Bounds |
+| Standard | Expression panels and graphs | The MPE rectangles | Bounds |
+| Random | Five rows and their `UNI`/`BI` toggles | `(1111, 512 + 35n, 342, 35)` and `(1387, 520 + 35n, 58, 19)` for n = 0 to 4 | Bounds |
+| Mod Matrix | Matrix panel | Replaces Macros, Mod Panels, and Math: `(4, 486, 1453, 205)` | Image |
+| Mod Matrix | Search field, column header row | `(1107, 486, 350, 22)`, y 510 to 527 | Image |
+| Mod Matrix | Rows | 22 px high at y 541, 571, 601, and 631 | Bounds |
+| Mod Matrix | Source, transfer function, destination, amount, `DELETE` columns | x 8–343, x 351–680, `(691, y, 331, 22)`, slider `(1037, y + 1, 280, 18)` with the value to its right, x 1370–1441 | Bounds for destination and amount, Image for the rest |
+| Expanded expression | Panel over both lower rows | `(4, 508, 1449, 379)` | Bounds |
+| Expanded expression | Five curve panels and graphs | `281 × 345` at y 536, x 9, 299, 588, 877, and 1165; graphs `281 × 263` at y 554 | Bounds |
+| ENV 2 | Envelope controls and graph | The `AMP ENV` rectangles | Bounds |
+| LFO 2 | LFO controls and graph | The `LFO 1` rectangles | Bounds |
+| Multi-mod 1 | Preset load and save | `(736, 729, 331, 22)`, `(1071, 730, 20, 20)` | Bounds |
+| Multi-mod 1 | `Rate` and `Level` knobs | `(1029, 769, 61, 32)`, `(1029, 831, 61, 32)` | Bounds |
+| Multi-mod 1 | Mode, grid style, and grid size selectors, snap toggle | `(736, 850, 86, 22)`, `(837, 850, 65, 22)`, `(919, 850, 48, 22)`, `(981, 852, 32, 19)` | Bounds |
+| Multi-mod 1 | Graph area | `(1095, 717, 362, 170)` | Bounds |
+| Expanded envelopes | Row over the second lower row | `(4, 695, 1453, 192)` | Bounds |
+| Expanded envelopes or LFOs | Five panels and graphs | `(5, 719, 286, 166)`, `(296, 719, 287, 166)`, `(587, 719, 286, 166)`, `(877, 719, 287, 166)`, `(1168, 719, 287, 166)`; graphs about `280 × 138` at y 744 | Bounds |
+| Expanded LFOs | `LFOS 1-5`, `MULTI-MOD 1`, `MULTI-MOD 2` tabs, collapse icon | `(4, 695, 452, 22)`, `(456, 695, 490, 22)`, `(945, 695, 491, 22)`, `(1437, 695, 20, 20)` | Bounds |
+| ENV 3–5, LFO 3–5, Multi-mod 2 | Instance controls and graph bounds | The `AMP ENV`, `LFO 1`, and Multi-mod 1 rectangles | Bounds |
 
 ### Browser and overlays
 
 | State | Panel | Canvas bounds | Evidence |
 | --- | --- | --- | --- |
 | GLOBAL Poly | Visible card and title strip | `(493, 30, 474, 338)`, `(493, 30, 474, 20)` | Bounds |
+| GLOBAL Poly | Close icon | `(947, 30, 20, 20)` | Bounds |
 | GLOBAL Poly | Clock and tempo row | `(493, 51, 474, 66)` | Bounds |
+| GLOBAL Poly | Tempo field and arrows, `TAP` | `(753, 84, 104, 20)`, `(759, 89, 10, 10)`, `(843, 89, 10, 10)`, `(907, 57, 54, 54)` | Bounds |
 | GLOBAL Poly | Octave and preset adjustments row | `(493, 118, 474, 66)` | Bounds |
+| GLOBAL Poly | Octave stepper and arrows; fine, coarse, gain knobs | `(515, 151, 81, 20)`, `(520, 156, 10, 10)`, `(581, 156, 10, 10)`; `(777, 128, 39, 32)`, `(844, 128, 39, 32)`, `(909, 128, 39, 32)` | Bounds |
 | GLOBAL Poly | Mode row and portamento row | `(493, 185, 474, 116)`, `(493, 302, 474, 66)` | Bounds for modes, Image for portamento |
+| GLOBAL Poly | Voice mode, effects mode, slide mode, voice count selectors | `(497, 222, 151, 22)`, `(657, 222, 165, 22)`, `(829, 222, 133, 22)`, `(497, 262, 151, 22)` | Bounds |
+| GLOBAL mono | Portamento row and groups | `(493, 302, 473, 66)`; `(497, 306, 230, 58)`, `(732, 306, 231, 58)` | Bounds |
+| GLOBAL mono | Portamento time knob and sync toggle; no voice count | `(664, 312, 32, 32)`, `(860, 325, 32, 19)` | Bounds |
+| Note configuration | Card and close icon | `(739, 492, 340, 247)`, `(1031, 512, 20, 20)` | Bounds |
+| Note configuration | `MPE` and `Standard` choices | `(771, 540, 138, 20)`, `(909, 540, 138, 20)` | Bounds |
+| Note configuration | Global channel, note channels, per-note bend, global bend selectors | `(993, 568, 49, 22)`, `(993, 598, 49, 22)`, `(993, 628, 49, 22)`, `(993, 658, 49, 22)` | Bounds |
+| Note configuration | Set default and reset buttons | `(812, 694, 86, 20)`, `(905, 694, 99, 20)` | Bounds |
+| Modulation pop-up | Card, title row, close icon | `(329, 443, 800, 86)`, `(329, 443, 800, 28)`, `(1105, 447, 20, 20)` | Bounds |
+| Modulation pop-up | Column header, connection row, source selector | `(329, 473, 800, 26)`, `(329, 499, 800, 30)`, `(333, 504, 229, 22)` | Bounds |
 | About | Visible card | `(489, 316, 480, 340)` | Bounds |
 | App menu | Menu body | `(1259, 24, 197, 210)` | Bounds |
+| App menu | Menu items | `197 × 32` at y 74, 106, 138, 170, and 202 | Bounds |
 | Preferences | Menu body | `(1276, 24, 180, 372)` | Bounds |
-| GLOBAL mono, note configuration, modulation pop-up, selectors | Cards and internal panels | Not recorded | — |
-| Browser, playlists, Save As, New, Unsaved, Audio and MIDI Settings | Page or card and internal panels | Not recorded | — |
+| Preferences | Zoom selector and its open list | `(1379, 316, 65, 22)`; a list of 11 rows, each `65 × 22` | Bounds |
+| Audio and MIDI Settings | Menu page, audio section, MIDI section | `(1035, 24, 420, 418)`, `(1035, 53, 420, 243)`, `(1035, 297, 420, 145)` | Bounds |
+| Audio and MIDI Settings | Device type, output with `TEST`, sample rate, buffer size | `(1043, 104, 404, 22)`, `(1043, 155, 359, 22)` with `(1410, 155, 37, 22)`, `(1043, 207, 404, 22)`, `(1043, 259, 404, 22)` | Bounds |
+| Audio and MIDI Settings | MIDI input list, ROLI auto connect toggle | `(1043, 326, 404, 81)`, `(1415, 415, 32, 19)` | Bounds |
+| `NEW` menu | Menu with three rows | `125 × 66`, rows `125 × 22`, at the `NEW` button | Bounds for the size |
+| Preset browser | Header row: library icon, search, reload | `(11, 38, 43, 21)`, `(87, 38, 162, 22)`, `(282, 39, 25, 20)` | Bounds |
+| Preset browser | Soundpack tiles and promotion panel | `(7, 69, 312, 712)`, `(39, 787, 240, 65)` | Bounds |
+| Preset browser | Filters column | `(321, 69, 423, 809)` | Bounds |
+| Preset browser | `TYPE`, `ENGINE`, `LOCATION`, `SOURCE`, `INSTRUMENT`, `ARTICULATION`, `TIMBRE` groups | `(321, 93, 240, 52)`, `(561, 93, 181, 52)`, `(321, 187, 422, 52)`, `(321, 280, 422, 76)`, `(321, 398, 422, 124)`, `(321, 563, 422, 100)`, `(321, 705, 422, 148)` | Bounds |
+| Preset browser | `PRESETS`, `PLAYLISTS`, `EDIT PLAYLIST` tabs | `(753, 39, 57, 20)`, `(817, 39, 64, 20)`, `(889, 39, 84, 20)` | Bounds |
+| Preset browser | List search, sort, favorites, random | `(781, 77, 191, 22)`, `(1005, 78, 25, 20)`, `(1038, 78, 25, 20)`, `(1071, 78, 25, 20)` | Bounds |
+| Preset browser | Preset list | `(745, 108, 364, 770)` | Bounds |
+| Preset browser | Preset info, macros, mode box | `(1109, 69, 351, 243)`, `(1109, 549, 351, 216)`, `(1109, 766, 351, 112)` | Bounds |
+| Preset browser | Audition piano | `(3, 882, 1453, 86)` | Bounds |
+| Playlists | Playlist list and rows | `(745, 108, 356, 736)`; rows `(755, 118 + 24n, 336, 20)` | Bounds |
+| Save As | Tag column and its header | `(0, 68, 493, 810)`, `(0, 30, 492, 37)` | Bounds |
+| Save As | `TYPE`, `SOURCE`, `INSTRUMENT`, `ARTICULATION`, `TIMBRE` groups | `(0, 109, 279, 52)`, `(0, 236, 492, 52)`, `(0, 363, 492, 100)`, `(0, 537, 492, 100)`, `(0, 712, 492, 124)` | Bounds |
+| Save As | Name field, description, macros row | `(672, 231, 610, 22)`, `(647, 340, 660, 229)`, `(501, 627, 952, 113)` | Bounds |
+| Save As | `Cancel` and save buttons | `(877, 799, 95, 20)`, `(981, 799, 95, 20)` | Bounds |
+| Unsaved | Dialog and internal panels | Not recorded. The dialog needs a preset change while the open preset has unsaved edits, and a wrong choice discards them. | — |
 
 ## Layout contract
 
