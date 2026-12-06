@@ -151,7 +151,7 @@ TEST_CASE("live macro values do not edit bytes and a late Open release is droppe
     const auto bytes = *session.document()->bytes();
 
     REQUIRE(wiring.macro({
-        0, ui::ControlGesture::Preview, 0.75
+        0, ui::ControlGesture::Preview, 0.75, 7
     }).ok());
     CHECK(macros == 1);
     CHECK(*session.document()->bytes() == bytes);
@@ -164,13 +164,20 @@ TEST_CASE("live macro values do not edit bytes and a late Open release is droppe
     REQUIRE(session.open(file).ok);
     wiring.documentReplaced();
 
-    CHECK_FALSE(wiring.macro({
-        0, ui::ControlGesture::Commit, 0.25
+    CHECK(wiring.macro({
+        0, ui::ControlGesture::Preview, 0.5, 7
+    }).ok());
+    CHECK(wiring.macro({
+        0, ui::ControlGesture::Commit, 0.25, 7
     }).ok());
     CHECK(macros == 1);
     CHECK(reloads == 1);
     CHECK_FALSE(preserve);
     CHECK(*session.document()->bytes() == bytes);
+    REQUIRE(wiring.macro({
+        0, ui::ControlGesture::Commit, 0.3, 0
+    }).ok());
+    CHECK(macros == 2);
 }
 
 TEST_CASE("Save As keeps a live macro gesture on the copied preset")
@@ -189,18 +196,50 @@ TEST_CASE("Save As keeps a live macro gesture on the copied preset")
             reloads, macros, generation, fields, preserve));
 
     REQUIRE(wiring.macro({
-        3, ui::ControlGesture::Preview, 0.4
+        3, ui::ControlGesture::Preview, 0.4, 9
     }).ok());
     REQUIRE(session.saveAs(
         directory.path() / "copy.equatorpreset", false).ok);
     wiring.documentReplaced(true);
     REQUIRE(wiring.macro({
-        3, ui::ControlGesture::Commit, 0.8
+        3, ui::ControlGesture::Commit, 0.8, 9
     }).ok());
 
     CHECK(macros == 2);
     CHECK(reloads == 1);
     CHECK(preserve);
+}
+
+TEST_CASE("a plugin replacement cancels one macro drag")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macros = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(
+            reloads, macros, generation, fields, preserve));
+
+    REQUIRE(wiring.macro({
+        2, ui::ControlGesture::Preview, 0.2, 14
+    }).ok());
+    ++generation;
+    CHECK(wiring.macro({
+        2, ui::ControlGesture::Preview, 0.4, 14
+    }).ok());
+    CHECK(wiring.macro({
+        2, ui::ControlGesture::Commit, 0.6, 14
+    }).ok());
+    CHECK(macros == 1);
+
+    REQUIRE(wiring.macro({
+        2, ui::ControlGesture::Commit, 0.7, 0
+    }).ok());
+    CHECK(macros == 2);
 }
 
 TEST_CASE("an acceptance preset reopens with five edits and untouched bytes")

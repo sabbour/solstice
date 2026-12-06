@@ -195,10 +195,8 @@ private:
         synthPage_.setPianoCallback(
             [this](const ui::PianoGestureAction& action)
             {
-                const auto result =
-                    hostService_.pianoGesture(action);
-                if (! result.accepted && ! result.error.empty())
-                    showMessage(result.error);
+                static_cast<void>(
+                    hostService_.pianoGesture(action));
             });
         // An ignored action also gets a new model. A blank rename then shows the stored name again.
         installPage_.setActionCallback([this](const ui::InstallPageAction& action)
