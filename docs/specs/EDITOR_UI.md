@@ -268,6 +268,19 @@ The **PACK DETAILS** and **INSTALL** groups use these controls:
 
 The page shows a package preview for the active pack and validation across the checked packs. [Soundpack installation](SOUNDPACKS.md) defines how Solstice installs and restores packs.
 
+**Crop** opens the **Crop Cover Art** modal over `INSTALL`. The image well shows the full source image and a square crop frame. Drag inside the square to move it. The part outside the square is dim, and the two previews show the square at the pack details size and the library row size. The modal uses these controls in Tab order:
+
+| Control | Type | Behavior |
+| --- | --- | --- |
+| Corner handles | Crop handles | Drag a corner to resize the square. The opposite corner stays fixed. Arrow keys move the square. `+` and `−` change the zoom. |
+| `Zoom` | Slider | Changes the square size from 100 % to 250 % and keeps the center of the square. |
+| `Reset Crop` | Button | Selects the largest centered square in the source image. |
+| `Cancel` | Button | Closes the modal and keeps the draft crop. |
+| `Apply Crop` | Button | Saves the crop to the draft and closes the modal. |
+| `Close` | Icon button | Closes the modal and keeps the draft crop. |
+
+The square always stays inside the source image. Escape closes the modal and keeps the draft crop. When the modal closes, `Crop` gets the focus again.
+
 ## Rules
 
 Solstice generates schema-owned controls from `preset-schema/2.0.11.document.json`. The [control matrix](CONTROL_MATRIX.md) is the reader view of the same data. Both appearances of a control use the same field and preset state. Routing a source or editing a modulator must not create a second copy of its value.

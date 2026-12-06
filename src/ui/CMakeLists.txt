@@ -55,6 +55,7 @@ add_library(solstice_ui STATIC
     components/ActionButton.cpp
     components/Announcement.cpp
     components/ComboBox.cpp
+    components/CropEditor.cpp
     components/CurveGraph.cpp
     components/EnvelopeGraph.cpp
     components/FieldFrame.cpp
@@ -87,6 +88,7 @@ add_library(solstice_ui STATIC
     components/VerticalSlider.cpp
     components/XyPad.cpp
     panels/ControlFactory.cpp
+    panels/CoverCropPanel.cpp
     panels/EditorPage.cpp
     panels/EffectChain.cpp
     panels/EffectsPage.cpp
