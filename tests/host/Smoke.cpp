@@ -77,6 +77,13 @@ solstice::host::PluginStateBlob playerState()
 }
 } // namespace
 
+TEST_CASE("host accepts only the supported plugin identity")
+{
+    CHECK(solstice::host::pluginIdentityError ("ROLI Studio Player").empty());
+    CHECK(solstice::host::pluginIdentityError ("Another Instrument")
+          == "Unsupported VST3 plugin: Another Instrument.");
+}
+
 TEST_CASE("preset state adapter puts the preset into the Equator2 node")
 {
     const auto preset = readFile (
