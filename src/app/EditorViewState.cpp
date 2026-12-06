@@ -236,26 +236,28 @@ EditResult applyInstallAction(EditorViewState& state, const ui::InstallPageActio
         if (pack == nullptr)
             return EditResult::Ignored;
 
-        const auto text = details->text.trim();
+        auto value = details->text.trim();
+        juce::String* field = nullptr;
         switch (details->action)
         {
             case ui::PackDetailsAction::Rename:
-                if (text.isEmpty())
+                if (value.isEmpty())
                     return EditResult::Ignored;
-                pack->item.name = text;
+                field = &pack->item.name;
                 break;
             case ui::PackDetailsAction::SetManifestId:
-                pack->manifestId = text;
+                field = &pack->manifestId;
                 break;
             case ui::PackDetailsAction::SetVersion:
-                pack->version = text;
+                field = &pack->version;
                 break;
             case ui::PackDetailsAction::SetAuthor:
-                pack->author = text;
+                field = &pack->author;
                 break;
             case ui::PackDetailsAction::SetDescription:
-                // The description keeps its line breaks.
-                pack->description = details->text;
+                // The description keeps its line breaks and spaces.
+                value = details->text;
+                field = &pack->description;
                 break;
             case ui::PackDetailsAction::SavePack:
                 // A Save Pack for an old revision must not mark a newer edit as saved.
@@ -268,6 +270,11 @@ EditResult applyInstallAction(EditorViewState& state, const ui::InstallPageActio
                 return EditResult::Ignored;
         }
 
+        // An edit that stores the same value, for example a trailing space, is not a new draft revision.
+        if (field == nullptr || *field == value)
+            return EditResult::Ignored;
+
+        *field = value;
         ++pack->revision;
         return EditResult::Changed;
     }
