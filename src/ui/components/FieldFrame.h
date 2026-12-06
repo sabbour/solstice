@@ -43,8 +43,10 @@ void drawFieldFooter(juce::Graphics& graphics,
 juce::String fieldTooltip(const juce::String& label, const juce::String& text, bool invalid, const juce::String& errorText);
 
 /**
- * Single-line native text editor for a field. The editor is transparent. Its
- * parent draws the well under it. It draws the placeholder and no outline.
+ * Native text editor for a field. It starts in single-line mode. A multiline
+ * field turns on multiline mode and Return line breaks. The editor is
+ * transparent. Its parent draws the well under it. It draws the placeholder
+ * and no outline.
  *
  * The editor calls the hooks synchronously on the message thread. The JUCE
  * listener callbacks for Return, Escape, and focus loss are asynchronous, so
@@ -59,7 +61,7 @@ public:
 
     /** Called after the text changes. It can be called twice for one change. */
     std::function<void()> edited;
-    /** Called for Return. Return true to use the key. */
+    /** Called for Return, or for Ctrl+Return in a multiline editor. Return true to use the key. */
     std::function<bool()> returnKey;
     /** Called for Escape. Return true to use the key. */
     std::function<bool()> escapeKey;
