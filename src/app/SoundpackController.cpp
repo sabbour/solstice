@@ -980,29 +980,38 @@ void SoundpackController::requestPreview(const std::vector<sp::WorkspaceId>& ids
 
     Preview request;
     request.id = ++previewSerial_;
+    std::vector<sp::WorkspaceId> known;
     for (const auto& id : ids)
-        if (const auto* draft = findDraft(id))
-            request.revisions.emplace_back(id, draft->draftRevision);
-    if (request.revisions.empty())
+        if (findDraft(id) != nullptr)
+            known.push_back(id);
+    if (known.empty())
         return;
 
     workspaceJob(
-        [request, paths = paths_, previews = previews_](WorkerState& state)
+        [request, ids = std::move(known), paths = paths_, previews = previews_](WorkerState& state)
         {
             auto preview = request;
             auto* store = state.open();
             if (store == nullptr)
             {
-                for (const auto& [id, revision] : request.revisions)
-                    preview.problems.push_back({ id, revision, sp::PackStatus::InvalidInput,
+                for (const auto& id : ids)
+                    preview.problems.push_back({ id, 0, sp::PackStatus::InvalidInput,
                                                  { { "workspace", state.error, {}, {} } } });
                 return preview;
             }
 
+            // The worker pins its newest revision. An edit that waited in the queue before this job is
+            // part of the preview, and its result reaches the message thread before the preview does.
             std::vector<sp::PinnedDraft> pinned;
-            for (const auto& [id, revision] : request.revisions)
+            for (const auto& id : ids)
             {
-                auto pin = store->pin(id, revision);
+                const auto current = state.drafts.find(id);
+                const auto revision = current == state.drafts.end() ? 0 : current->second.draftRevision;
+                preview.revisions.emplace_back(id, revision);
+                auto pin = current == state.drafts.end()
+                    ? sp::WorkspaceResult<sp::PinnedDraft> { sp::WorkspaceError::NotFound,
+                                                             "The pack is no longer in the workspace.", {} }
+                    : store->pin(id, revision);
                 if (pin.ok())
                     pinned.push_back(std::move(pin.value));
                 else
@@ -1061,6 +1070,9 @@ void SoundpackController::applyPreview(Preview preview)
     if (!preview.problems.empty())
     {
         releasePreview(preview.id);
+        // A preview that no longer matches the library shows no validation rows. The user still sees why.
+        if (!previewCurrent() && !preview.problems.front().details.empty())
+            message(preview.problems.front().details.front().message);
         notify();
         return;
     }
