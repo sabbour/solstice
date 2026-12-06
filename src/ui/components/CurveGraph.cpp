@@ -22,7 +22,8 @@ std::vector<GraphPoint> lineOf(const CurveModel& model)
 
     std::vector<GraphPoint> points;
     for (const auto& node : model.nodes)
-        points.push_back(node.position);
+        if (!node.hidden)
+            points.push_back(node.position);
     return points;
 }
 
@@ -98,7 +99,7 @@ void CurveGraph::setModel(CurveModel model)
     if (drag_.node >= count)
         drag_ = {};
 
-    if (selected_ >= count)
+    if (selected_ >= count || (selected_ >= 0 && model_.nodes[static_cast<std::size_t>(selected_)].hidden))
         selected_ = -1;
 
     sync();
@@ -125,9 +126,19 @@ bool CurveGraph::acceptsInput() const noexcept
     return model_.enabled && !model_.readOnly;
 }
 
+bool CurveGraph::nodeAcceptsInput(int node) const noexcept
+{
+    if (!acceptsInput() || node < 0 || node >= static_cast<int>(model_.nodes.size()))
+        return false;
+
+    const auto& item = model_.nodes[static_cast<std::size_t>(node)];
+    return !item.readOnly && !item.hidden;
+}
+
 void CurveGraph::selectNode(int node)
 {
-    const auto next = node >= 0 && node < static_cast<int>(model_.nodes.size()) ? node : -1;
+    const auto exists = node >= 0 && node < static_cast<int>(model_.nodes.size());
+    const auto next = exists && !model_.nodes[static_cast<std::size_t>(node)].hidden ? node : -1;
 
     if (next == selected_)
         return;
@@ -139,7 +150,7 @@ void CurveGraph::selectNode(int node)
 
 void CurveGraph::beginDrag(int node)
 {
-    if (!acceptsInput() || node < 0 || node >= static_cast<int>(model_.nodes.size()))
+    if (!nodeAcceptsInput(node))
         return;
 
     const auto start = model_.nodes[static_cast<std::size_t>(node)].position;
@@ -197,7 +208,7 @@ bool CurveGraph::moveSelected(double dx, double dy)
     if (selected_ < 0)
         return false;
 
-    if (drag_.node >= 0 || !acceptsInput())
+    if (drag_.node >= 0 || !nodeAcceptsInput(selected_))
         return true;
 
     const auto& node = model_.nodes[static_cast<std::size_t>(selected_)];
@@ -249,7 +260,7 @@ juce::String CurveGraph::selectedNodeText() const
     if (node.movesY)
         values.add(formatValue(position.y, 2));
 
-    return node.label + ": " + values.joinIntoString(", ");
+    return node.label + ": " + values.joinIntoString(", ") + (node.readOnly ? ", read-only" : "");
 }
 
 CurveModel CurveGraph::shownModel() const
@@ -273,6 +284,9 @@ int CurveGraph::nodeAt(juce::Point<float> position) const
     // The nearest node wins, so close nodes stay reachable.
     for (std::size_t index = 0; index < model_.nodes.size(); ++index)
     {
+        if (model_.nodes[index].hidden)
+            continue;
+
         const auto distance = toLocal(model_.nodes[index].position).getDistanceFrom(position);
 
         if (distance <= bestDistance)
@@ -285,9 +299,18 @@ int CurveGraph::nodeAt(juce::Point<float> position) const
     return best;
 }
 
+int CurveGraph::nextShownNode(int from, int direction) const
+{
+    for (auto node = from + direction; node >= 0 && node < static_cast<int>(model_.nodes.size()); node += direction)
+        if (!model_.nodes[static_cast<std::size_t>(node)].hidden)
+            return node;
+
+    return -1;
+}
+
 void CurveGraph::send(int node, ControlGesture gesture, GraphPoint position)
 {
-    if (callback_ && acceptsInput())
+    if (callback_ && nodeAcceptsInput(node))
         callback_({ model_.id, node, gesture, position });
 
     announce();
@@ -380,12 +403,15 @@ void CurveGraph::paint(juce::Graphics& graphics)
 
     for (std::size_t index = 0; index < shown.nodes.size(); ++index)
     {
+        if (shown.nodes[index].hidden)
+            continue;
+
         const auto selected = static_cast<int>(index) == selected_;
         // A selected node is larger, so the selection does not depend on color.
         const auto diameter = selected ? tokens::size::thumbDiameter : tokens::size::graphNodeDiameter;
         const auto dot = juce::Rectangle<float>(diameter, diameter).withCentre(toLocal(shown.nodes[index].position));
 
-        if (acceptsInput())
+        if (nodeAcceptsInput(static_cast<int>(index)))
         {
             graphics.setColour(hue.value_or(palette.thumb));
             graphics.fillEllipse(dot);
@@ -394,10 +420,10 @@ void CurveGraph::paint(juce::Graphics& graphics)
         }
         else
         {
-            // A node that cannot move is hollow.
+            // A node that cannot move is hollow. A read-only node in a graph that takes input uses the read-only fill.
             graphics.setColour(colour(tokens::colour::display));
             graphics.fillEllipse(dot);
-            graphics.setColour(hue.value_or(palette.fill));
+            graphics.setColour(acceptsInput() ? colour(tokens::colour::caption) : hue.value_or(palette.fill));
             graphics.drawEllipse(dot.reduced(tokens::size::hairline * 0.5f), tokens::size::hairline);
         }
     }
@@ -441,6 +467,13 @@ void CurveGraph::mouseDown(const juce::MouseEvent& event)
     if (node < 0)
         return;
 
+    // A click on a read-only node selects it, so its value is announced. It does not start a drag.
+    if (!nodeAcceptsInput(node))
+    {
+        selectNode(node);
+        return;
+    }
+
     beginDrag(node);
     // Keep the grab offset, so the node does not jump to the pointer.
     drag_.grabOffset = toLocal(model_.nodes[static_cast<std::size_t>(node)].position) - event.position;
@@ -481,9 +514,9 @@ bool CurveGraph::keyPressed(const juce::KeyPress& key)
     if (code == juce::KeyPress::tabKey)
     {
         // Tab moves through the nodes. After the last node, JUCE moves the focus to the next control.
-        const auto next = modifiers.isShiftDown() ? selected_ - 1 : selected_ + 1;
+        const auto next = nextShownNode(selected_, modifiers.isShiftDown() ? -1 : 1);
 
-        if (next < 0 || next >= static_cast<int>(model_.nodes.size()))
+        if (next < 0)
             return false;
 
         selectNode(next);
@@ -507,7 +540,7 @@ bool CurveGraph::keyPressed(const juce::KeyPress& key)
 void CurveGraph::focusGained(FocusChangeType)
 {
     if (selected_ < 0)
-        selectNode(0);
+        selectNode(nextShownNode(-1, 1));
 
     repaint();
 }

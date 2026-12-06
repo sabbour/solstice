@@ -161,7 +161,7 @@ TEST_CASE("A read-only composite control shows its raw token and sends no Contro
     CHECK(actions.empty());
 }
 
-TEST_CASE("Routing cells show the fixture gains and send the ControlEvent of their schema ID")
+TEST_CASE("Routing cells show the fixture gains and take no edit for a read-only gain field")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     RoutingMatrix matrix;
@@ -189,31 +189,36 @@ TEST_CASE("Routing cells show the fixture gains and send the ControlEvent of the
             const auto* spec = findControl(id.toStdString());
             REQUIRE(spec != nullptr);
             CHECK(cell.active == (spec->fixtureValue > spec->minimum));
+            // No Mixer Gain field has confirmed facts, so each route is read-only.
+            CHECK(spec->editability == Editability::ReadOnly);
+            CHECK(cell.readOnly);
         }
     CHECK(routes == 14);
 
+    // A read-only route takes the edit keys and sends no event.
     const auto ringToFilter = findCell(matrix, "Ring Mod", "Filter 2");
     REQUIRE(model.cell(ringToFilter.source, ringToFilter.destination).active);
     graph.setSelectedCell(ringToFilter);
     CHECK(graph.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
-    REQUIRE(actions.size() == 1);
-    CHECK(actions[0].kind == SchemaPanelAction::Kind::Control);
-    CHECK(actions[0].control.id == "Ring Mod to Filter 2 Mixer Gain");
-    CHECK(actions[0].control.gesture == ControlGesture::Commit);
-    CHECK(actions[0].control.value == 0.0);
+    CHECK(graph.keyPressed(juce::KeyPress('+', {}, '+')));
+    CHECK(graph.announcement().endsWith("read-only"));
 
-    // An off cell turns on at full gain.
     const auto inputToFx2 = findCell(matrix, "Input 1", "FX 2");
     graph.setSelectedCell(inputToFx2);
     CHECK(graph.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
-    REQUIRE(actions.size() == 2);
-    CHECK(actions[1].control.id == "Input 1 to FX 2 Mixer Gain");
-    CHECK(actions[1].control.value == 1.0);
 
     // A cell without a route sends nothing.
     graph.setSelectedCell(findCell(matrix, "Input 1", "Filter 1"));
     CHECK(graph.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
-    CHECK(actions.size() == 2);
+    CHECK(actions.empty());
+
+    // A gain field that the preset does not have shows no route.
+    RoutingMatrixModel absent;
+    FieldValue missing;
+    missing.present = false;
+    absent.values["Ring Mod to Filter 2 Mixer Gain"] = missing;
+    matrix.setModel(absent);
+    CHECK_FALSE(graph.model().cell(ringToFilter.source, ringToFilter.destination).available);
 
     // A new model value shows in the cell and in the knob.
     RoutingMatrixModel next;

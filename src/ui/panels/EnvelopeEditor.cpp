@@ -1,5 +1,7 @@
 #include "panels/EnvelopeEditor.h"
 
+#include "panels/ControlFactory.h"
+
 #include <array>
 
 namespace solstice::ui
@@ -85,8 +87,27 @@ void EnvelopeEditor::syncGraph()
     envelope.enabled = editor_.model().enabled;
     
     for (const auto& field : fields)
-        if (const auto* spec = editor_.findSpec(instance, field.label))
-            envelope.*field.member = controlValue(editor_.model().values, *spec);
+    {
+        const auto* spec = editor_.findSpec(instance, field.label);
+        const auto value = spec != nullptr ? fieldValue(editor_.model().values, *spec) : FieldValue {};
+
+        // A missing field gives no value, so the graph draws no shape from a substitute.
+        if (spec == nullptr || !value.present)
+            envelope.complete = false;
+        else
+            envelope.*field.member = value.raw;
+    }
+
+    const auto access = [this, instance](std::string_view label)
+    {
+        const auto* spec = editor_.findSpec(instance, label);
+        return spec != nullptr && fieldEditable(*spec, fieldValue(editor_.model().values, *spec)) ? EnvelopeAccess::Editable
+                                                                                                    : EnvelopeAccess::ReadOnly;
+    };
+    envelope.attackAccess = access("Attack");
+    envelope.decayAccess = access("Decay");
+    envelope.sustainAccess = access("Sustain");
+    envelope.releaseAccess = access("Release");
 
     graph_->setModel(std::move(envelope));
 }
@@ -101,8 +122,10 @@ void EnvelopeEditor::moveNode(const NodeEvent& event)
     const auto next = envelopeWithNode(graph_->model(), event.node, event.position);
     const auto instance = editor_.selectedInstance();
 
+    // A node can change a read-only field, for example the Decay node and Sustain. Only editable fields get an event.
     for (const auto label : nodeFields[static_cast<std::size_t>(event.node)])
-        if (const auto* spec = editor_.findSpec(instance, label))
+        if (const auto* spec = editor_.findSpec(instance, label);
+            spec != nullptr && fieldEditable(*spec, fieldValue(editor_.model().values, *spec)))
             callback_(ControlEvent { specText(spec->schemaId), event.gesture, next.*memberOf(label) });
 }
 } // namespace solstice::ui

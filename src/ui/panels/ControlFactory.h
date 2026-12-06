@@ -41,6 +41,14 @@ struct FieldValue
 };
 
 /**
+ * Returns true if the editor can offer an edit for a field: the spec is
+ * editable, the field is present, and its dependencies hold. Graphs and
+ * routing cells use the same check as the value controls. Any thread can call
+ * it. It cannot fail.
+ */
+bool fieldEditable(const ControlSpec& spec, const FieldValue& field) noexcept;
+
+/**
  * Makes the view model of a catalog control for a field. The model gets the
  * schema ID, the label, the range, and the fixture value as the default.
  *

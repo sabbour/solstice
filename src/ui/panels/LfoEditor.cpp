@@ -68,9 +68,10 @@ void LfoEditor::syncGraph()
     lfo.label = lfo.id;
     lfo.enabled = editor_.model().enabled;
     
+    // A missing Wave Shape field gives no shape, so the graph shows no substitute value.
     const auto* shape = editor_.findSpec(instance, "Wave Shape");
-    lfo.shape = shape != nullptr ? lfoShapeFromFixtureIndex(juce::roundToInt(controlValue(editor_.model().values, *shape)))
-                                 : LfoShape::None;
+    const auto value = shape != nullptr ? fieldValue(editor_.model().values, *shape) : FieldValue {};
+    lfo.shape = shape != nullptr && value.present ? lfoShapeFromFixtureIndex(juce::roundToInt(value.raw)) : LfoShape::None;
 
     // The LFO primitive gives the cycle trace and the axis labels. The Phase node is removed, because no
     // schema field stores it.

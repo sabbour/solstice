@@ -180,6 +180,47 @@ TEST_CASE("Leaving the SYNTH page ends each piano gesture")
     CHECK(actions[1].note == actions[0].note);
 }
 
+TEST_CASE("The SYNTH page keeps the 5D and keytracking curves read-only and the piano playable")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SynthPage synth;
+    synth.setSize(1024, synth.naturalHeight(1024));
+    std::vector<SynthPageAction> actions;
+    synth.setActionCallback([&actions](const SynthPageAction& action) { actions.push_back(action); });
+
+    // The 2.0.11 schema has no edit evidence for the MODMATRIX, 5D curve, or keytracking blocks.
+    auto* strike = synth.modulation().curveGraph(MpeDimension::Strike);
+    REQUIRE(strike != nullptr);
+    CHECK(strike->model().readOnly);
+    strike->selectNode(1);
+    strike->moveSelected(0.0, 0.1);
+    strike->beginDrag(1);
+    CHECK(strike->draggedNode() == -1);
+
+    auto* curve = synth.keytracking().graph(0);
+    REQUIRE(curve != nullptr);
+    CHECK(curve->model().readOnly);
+    curve->selectNode(0);
+    curve->moveSelected(0.0, 0.1);
+    CHECK(actions.empty());
+
+    // A curve edit is separate from the piano. The piano still plays.
+    CHECK(synth.keytracking().keyboard().model().enabled);
+}
+
+TEST_CASE("A filter card draws no response for a missing Cutoff field")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    FilterCard card(1);
+    CHECK_FALSE(card.response().model().trace.empty());
+    FilterCardModel model;
+    FieldValue missing;
+    missing.present = false;
+    model.values["Filter 1 Cutoff"] = missing;
+    card.setModel(model);
+    CHECK(card.response().model().trace.empty());
+}
+
 TEST_CASE("A source selection on the SYNTH page shows the slot list of that source")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

@@ -307,6 +307,7 @@ void SynthPage::updateComposites()
 
     auto modulation = structure.modulation;
     modulation.enabled = model_.enabled;
+    modulation.readOnly = modulation.readOnly || !structure.structureEditable;
     modulation_.setModel(std::move(modulation));
 
     PianoKeytrackingModel keytracking;
@@ -314,6 +315,7 @@ void SynthPage::updateComposites()
     keytracking.keyboard.id = "Keytracking Piano";
     keytracking.keyboard.label = "Keytracking piano";
     keytracking.enabled = model_.enabled;
+    keytracking.readOnly = !structure.structureEditable;
     keytracking.modified = structure.keytrackingModified;
     keytracking_.setModel(std::move(keytracking));
 }

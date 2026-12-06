@@ -69,8 +69,12 @@ int TabButton::preferredHeight() const
 
 int TabButton::preferredWidth() const
 {
-    const auto padding = model_.compact ? tokens::space::md : tokens::space::lg;
-    return static_cast<int>(std::ceil(textWidth(model_.label, labelRole(model_)))) + padding * 2;
+    return preferredWidth(model_.compact ? tokens::space::md : tokens::space::lg);
+}
+
+int TabButton::preferredWidth(int horizontalPadding) const
+{
+    return static_cast<int>(std::ceil(textWidth(model_.label, labelRole(model_)))) + horizontalPadding * 2;
 }
 
 void TabButton::select()

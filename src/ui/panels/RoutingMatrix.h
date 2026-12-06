@@ -28,7 +28,9 @@ struct RoutingMatrixModel
  *
  * The composite generates one control for each visible spec through
  * ControlFactory. A cell event sends the ControlEvent of the schema ID of the
- * cell. Advanced specs go into the advanced area. Hidden specs never appear.
+ * cell. A cell whose gain field is not editable, is missing, or has an
+ * inactive dependency is read-only and sends no event. A missing field shows
+ * no route. Advanced specs go into the advanced area. Hidden specs never appear.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. It does not store the committed values. The owner sends a new

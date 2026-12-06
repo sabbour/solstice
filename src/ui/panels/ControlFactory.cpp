@@ -37,6 +37,11 @@ std::unique_ptr<juce::Component> make(ControlModel model, ControlEventCallback c
 }
 } // namespace
 
+bool fieldEditable(const ControlSpec& spec, const FieldValue& field) noexcept
+{
+    return spec.editability == Editability::Editable && field.present && field.dependenciesHold;
+}
+
 ControlModel makeControlModel(const ControlSpec& spec, const FieldValue& field)
 {
     ControlModel model;

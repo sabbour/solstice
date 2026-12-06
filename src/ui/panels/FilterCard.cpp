@@ -111,8 +111,12 @@ void FilterCard::setModel(FilterCardModel model)
     CurveModel response;
     response.id = section_ + " Response";
     response.label = section_ + " response";
-    response.trace = filterResponse(cutoff != nullptr ? controlValue(model_.values, *cutoff) : 1.0,
-                                    resonance != nullptr ? controlValue(model_.values, *resonance) : 0.0);
+    const auto present = [this](const ControlSpec* spec)
+    { return spec == nullptr || fieldValue(model_.values, *spec).present; };
+    // A missing Cutoff or Resonance field gives no response, so the graph shows no substitute value.
+    if (present(cutoff) && present(resonance))
+        response.trace = filterResponse(cutoff != nullptr ? controlValue(model_.values, *cutoff) : 1.0,
+                                        resonance != nullptr ? controlValue(model_.values, *resonance) : 0.0);
     response.fillUnderTrace = true;
     response.enabled = model_.enabled;
     response_.setModel(std::move(response));

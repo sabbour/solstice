@@ -5,11 +5,23 @@
 namespace solstice::ui
 {
 /**
+ * Edit state of one envelope value in the preset. Any thread can read it. It
+ * cannot fail.
+ */
+enum class EnvelopeAccess
+{
+    Editable, // the node moves on the axis of this value
+    ReadOnly  // the node keeps this value. A node with no editable value is read-only.
+};
+
+/**
  * View model for one ADSR envelope. Times and the sustain level go from 0 to
  * 1. A slope goes from -1 to 1. A slope of 0 draws a straight segment. A
  * positive slope makes the change start slowly. A negative slope makes it
- * start fast. Issue #6 adds the real units. It is plain data. Any thread can
- * make or copy it. It cannot fail.
+ * start fast. Issue #6 adds the real units. If the preset does not have a
+ * value of the shape, complete is false: the graph then draws no trace and no
+ * node, so it shows no substitute value. It is plain data. Any thread can make
+ * or copy it. It cannot fail.
  */
 struct EnvelopeModel
 {
@@ -22,6 +34,11 @@ struct EnvelopeModel
     double attackSlope { 0.0 };
     double decaySlope { 0.0 };
     double releaseSlope { 0.0 };
+    EnvelopeAccess attackAccess { EnvelopeAccess::Editable };
+    EnvelopeAccess decayAccess { EnvelopeAccess::Editable };
+    EnvelopeAccess sustainAccess { EnvelopeAccess::Editable };
+    EnvelopeAccess releaseAccess { EnvelopeAccess::Editable };
+    bool complete { true };
     bool enabled { true };
     bool readOnly { false };
 };
@@ -37,7 +54,10 @@ enum class EnvelopeNode
 
 /**
  * Makes the curve model of an envelope: the trace, the four nodes, and the
- * A, D, S, and R labels. Any thread can call it. It cannot fail.
+ * A, D, S, and R labels. A node moves only on the axis of an editable value.
+ * The Decay node moves on X for decay and on Y for sustain. A node with no
+ * editable value is read-only. An incomplete envelope has no trace and hides
+ * each node. Any thread can call it. It cannot fail.
  */
 CurveModel envelopeCurve(const EnvelopeModel& model);
 
