@@ -22,7 +22,9 @@ The entries below are the text contract used by issues, tests, implementation, a
 - **Goal:** Edit sources, filters, modulation, envelopes, LFOs, macros, and keytracking.
 - **Issue:** #4
 - **Regions:** sources 1-6, analyzer, filters, macros, 5D curves, mod matrix, envelopes, LFOs, keytracking piano
-- **States:** default, focus, dragging, disabled, invalid, unsaved
+- **States:** default, focus, dragging, disabled, invalid, unsaved, playing
+
+The keytracking piano shows the [MPE gestures](../../docs/specs/MPE_PIANO.md) of each note that sounds. Two keys show Press as a cyan fill from the bottom, Strike as a red bar at the top, Glide as an orange line with a tick, and Slide as a green diamond. A third key shows Lift as a violet up arrow after its release.
 
 <a id="routing"></a>
 ## Routing workspace
@@ -72,7 +74,9 @@ The entries below are the text contract used by issues, tests, implementation, a
 - **Goal:** Define reusable graph and domain composites.
 - **Issue:** #4
 - **Regions:** source card, filter card, envelope editor, LFO editor, 5D graph, mod connection, routing matrix, FX chain, wavetable slots, XY pad, keytracking piano, global controls
-- **States:** normal, selected, disabled, empty, modified, dragging
+- **States:** normal, selected, disabled, empty, modified, dragging, playing, released
+
+The keytracking piano shows two sounding notes with the Strike, Press, Glide, and Slide marks, and one released note with the Lift mark. The piano shows the Lift mark for 200 ms after release. If two notes sound on one key, the key splits into one lane for each note.
 
 <a id="workflow-controls"></a>
 ## Workflow controls

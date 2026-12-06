@@ -65,7 +65,8 @@
         "dragging",
         "disabled",
         "invalid",
-        "unsaved"
+        "unsaved",
+        "playing"
       ],
       "sharedHeader": [
         "SOLSTICE",
@@ -266,7 +267,9 @@
         "disabled",
         "empty",
         "modified",
-        "dragging"
+        "dragging",
+        "playing",
+        "released"
       ],
       "sharedHeader": [
         "SOLSTICE",
