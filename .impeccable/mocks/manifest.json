@@ -11,12 +11,16 @@
       "mode": "operate",
       "goal": "Verify paths, patch EXE and VST3, then enter the editor.",
       "regions": [
+        "wordmark top bar",
         "EXE status",
         "VST3 status",
+        "Check Again",
         "preset folders",
         "Soundpack folder",
         "patch action",
-        "continue action"
+        "continue action",
+        "status bar",
+        "Help toggle"
       ],
       "states": [
         "missing",
@@ -25,21 +29,15 @@
         "unsupported",
         "busy",
         "failed",
-        "ready"
+        "ready",
+        "patch disabled",
+        "continue disabled"
       ],
       "sharedHeader": [
         "SOLSTICE",
-        "SYNTH",
-        "ROUTING",
-        "EFFECTS",
-        "GLOBAL",
-        "INSTALL",
-        "preset selector",
-        "New",
-        "Open",
-        "Save",
-        "VST3 Ready"
-      ]
+        "Setup"
+      ],
+      "spec": "../../docs/specs/ONBOARDING.md#startup-and-folder-readiness"
     },
     {
       "id": "synth",
@@ -97,7 +95,7 @@
         "INSTALL",
         "VST3 Ready"
       ],
-      "spec": "../../docs/specs/EDITOR_UI.md"
+      "spec": "../../docs/specs/EDITOR_UI.md#synth"
     },
     {
       "id": "routing",
@@ -157,7 +155,7 @@
         "INSTALL",
         "VST3 Ready"
       ],
-      "spec": "../../docs/specs/EDITOR_UI.md"
+      "spec": "../../docs/specs/EDITOR_UI.md#routing"
     },
     {
       "id": "effects-global",
@@ -216,7 +214,7 @@
         "VST3 Ready"
       ],
       "componentConsistency": "Same native JUCE primitive controls, knob geometry, label scale, wells, radii, spacing, icon buttons, and tile rhythm as Synth and Routing.",
-      "spec": "../../docs/specs/EDITOR_UI.md"
+      "spec": "../../docs/specs/EDITOR_UI.md#global-preset-settings"
     },
     {
       "id": "soundpacks",
@@ -226,14 +224,20 @@
       "mode": "operate",
       "goal": "Create multiple packs, select presets and cover art, then install selected packs.",
       "regions": [
+        "top bar",
         "pack library",
+        "New, Duplicate, Delete, Import",
         "pack details",
         "cover art",
         "preset selector",
+        "preset type",
         "package preview",
-        "validation",
         "install target",
-        "progress"
+        "collision policy",
+        "validation",
+        "Install Selected",
+        "progress",
+        "patch badges"
       ],
       "states": [
         "draft",
@@ -241,6 +245,7 @@
         "invalid",
         "selected",
         "installing",
+        "waiting",
         "backed-up",
         "installed",
         "failed"
@@ -251,14 +256,27 @@
         "ROUTING",
         "EFFECTS",
         "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
         "INSTALL",
-        "preset selector",
-        "New",
-        "Open",
-        "Save",
         "VST3 Ready"
       ],
-      "componentConsistency": "Same native JUCE primitive controls, knob geometry, label scale, wells, radii, spacing, icon buttons, and tile rhythm as Synth and Routing."
+      "componentConsistency": "Same native JUCE primitive controls, knob geometry, label scale, wells, radii, spacing, icon buttons, and tile rhythm as Synth and Routing.",
+      "specs": [
+        "../../docs/specs/SOUNDPACKS.md",
+        "../../docs/specs/EDITOR_UI.md"
+      ],
+      "spec": "../../docs/specs/SOUNDPACKS.md#work-on-a-pack"
     },
     {
       "id": "control-library",
@@ -302,7 +320,8 @@
         "Open",
         "Save",
         "VST3 Ready"
-      ]
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#gestures-and-feedback"
     },
     {
       "id": "structural-controls",
@@ -347,7 +366,8 @@
         "Open",
         "Save",
         "VST3 Ready"
-      ]
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#lower-workspace"
     },
     {
       "id": "workflow-controls",
@@ -391,7 +411,8 @@
         "Open",
         "Save",
         "VST3 Ready"
-      ]
+      ],
+      "spec": "../../docs/specs/SOUNDPACKS.md#preview-and-select-packs-for-installation"
     },
     {
       "id": "preset-library",
@@ -453,6 +474,141 @@
       "specs": [
         "../../docs/specs/EDITOR_UI.md",
         "../../docs/specs/PRESET_LIBRARY.md"
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#preset-browser"
+    },
+    {
+      "id": "preset-library-read-only",
+      "title": "Read-only preset",
+      "file": "08-preset-library-read-only.png",
+      "issue": 66,
+      "mode": "operate",
+      "goal": "Show why the preset is read-only and keep the piano playable.",
+      "regions": [
+        "preset source banner",
+        "read-only controls",
+        "piano"
+      ],
+      "states": [
+        "factory read-only",
+        "play-only version"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/PRESET_LIBRARY.md#edit-and-save",
+      "relatedIssues": [
+        57
+      ]
+    },
+    {
+      "id": "preset-library-save-as",
+      "title": "Save As",
+      "file": "08-preset-library-save-as.png",
+      "issue": 66,
+      "mode": "operate",
+      "goal": "Save a copy in My presets and identify a name collision.",
+      "regions": [
+        "type and tags",
+        "name",
+        "description",
+        "target path",
+        "cancel",
+        "update"
+      ],
+      "states": [
+        "new name",
+        "existing name",
+        "Update"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#save-as",
+      "relatedIssues": [
+        57
+      ]
+    },
+    {
+      "id": "preset-library-unsaved",
+      "title": "Unsaved changes dialog",
+      "file": "08-preset-library-unsaved.png",
+      "issue": 66,
+      "mode": "operate",
+      "goal": "Protect edits before a preset change.",
+      "regions": [
+        "title",
+        "warning text",
+        "CANCEL",
+        "OK",
+        "IGNORE WARNINGS",
+        "close"
+      ],
+      "states": [
+        "dialog open",
+        "cancel focused",
+        "warnings on"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#unsaved-dialog",
+      "relatedIssues": [
+        57
       ]
     },
     {
@@ -460,7 +616,7 @@
       "title": "Modulation pop-up",
       "file": "09-modulation-popup.png",
       "issue": 66,
-      "spec": "../../docs/specs/EDITOR_UI.md",
+      "spec": "../../docs/specs/EDITOR_UI.md#right-click-modulation-pop-up",
       "mode": "operate",
       "goal": "Add, change, and delete the modulation connections of one knob.",
       "regions": [
@@ -546,7 +702,812 @@
         "menu",
         "INSTALL",
         "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/HELP.md#learn-how-the-control-fits"
+    },
+    {
+      "id": "mod-matrix",
+      "title": "Mod matrix",
+      "file": "11-mod-matrix.png",
+      "issue": 66,
+      "mode": "operate",
+      "goal": "Read and change every modulation connection in the MOD MATRIX tab of the lower workspace.",
+      "regions": [
+        "top bar",
+        "sources 1-3",
+        "expanded source",
+        "sources 4-6 mirrored",
+        "FILTER 1",
+        "FILTER 2",
+        "MACROS",
+        "MOD PANELS tab",
+        "MOD MATRIX tab",
+        "SOURCE",
+        "DESTINATION",
+        "AMOUNT",
+        "CURVE",
+        "scrollbar",
+        "MATH 1-4",
+        "RANDOM",
+        "AMP ENV",
+        "ENV 2-5",
+        "LFO 1-5",
+        "MULTI-MOD 1-2",
+        "info panel",
+        "KEYTRACKING piano"
+      ],
+      "states": [
+        "MOD MATRIX selected",
+        "selected row",
+        "bipolar amount",
+        "modulation source dot",
+        "list scrolls"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#first-row"
+    },
+    {
+      "id": "selector-menus",
+      "title": "Selector menus",
+      "file": "12-selector-menus.png",
+      "issue": 66,
+      "mode": "operate",
+      "goal": "Show each editor selector open, with its choices in Equator2 order and case.",
+      "regions": [
+        "SOURCE TYPE",
+        "NOISE TYPE",
+        "VOICE MODE",
+        "PRESET SLIDE MODE",
+        "FILTER TYPE tile grid",
+        "LFO WAVE SHAPE",
+        "EFFECT TYPE",
+        "CHAIN CONFIGURATION",
+        "FX MOD",
+        "ENVELOPE MODE",
+        "MATH OPERATION",
+        "FM MODULATOR",
+        "keyboard note"
+      ],
+      "states": [
+        "closed",
+        "open",
+        "selected choice",
+        "focus"
+      ],
+      "sharedHeader": [],
+      "spec": "../../docs/specs/EDITOR_UI.md#gestures-and-feedback",
+      "relatedSpecs": [
+        "../../docs/specs/FIELD_VALUES.md"
       ]
+    },
+    {
+      "id": "source-expanded",
+      "title": "Expanded Noise and Sampler sources",
+      "file": "13-source-expanded.png",
+      "issue": 66,
+      "mode": "operate",
+      "goal": "Edit an expanded Noise source, and show a Sampler or Granular source as read-only with its reason.",
+      "regions": [
+        "top bar",
+        "NOISE center panel",
+        "noise type selector",
+        "Width",
+        "Density",
+        "source FILTER",
+        "Source 6 row",
+        "SAMPLER center panel",
+        "READ-ONLY badge",
+        "reason banner",
+        "Source 4 row",
+        "Help strip"
+      ],
+      "states": [
+        "expanded source",
+        "accent badge and edge",
+        "read-only",
+        "powered off"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#source-rows",
+      "relatedSpecs": [
+        "../../docs/specs/HELP.md",
+        "../../PRODUCT.md"
+      ]
+    },
+    {
+      "id": "effects-loaded",
+      "title": "Effects with a loaded slot",
+      "file": "14-effects-loaded.png",
+      "issue": 66,
+      "mode": "operate",
+      "goal": "Edit a loaded effect slot and its controls in Equator2 order, with the shared lower workspace below.",
+      "regions": [
+        "top bar",
+        "chain header",
+        "lane inputs",
+        "effect slots 1-12",
+        "selected slot",
+        "effect type selector",
+        "Bitcrusher controls",
+        "MACROS",
+        "MOD PANELS",
+        "MOD MATRIX",
+        "5D curves",
+        "MATH 1-4",
+        "RANDOM",
+        "AMP ENV",
+        "ENV 2-5",
+        "LFO 1-5",
+        "MULTI-MOD 1-2",
+        "info panel",
+        "KEYTRACKING piano"
+      ],
+      "states": [
+        "empty slot",
+        "loaded slot",
+        "selected slot",
+        "slot bypassed",
+        "slot enabled"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#effects"
+    },
+    {
+      "id": "synth-narrow",
+      "title": "Synth workspace, narrow",
+      "file": "15-synth-narrow.png",
+      "issue": 66,
+      "mode": "operate",
+      "goal": "Use SYNTH in a 600 px window: one column of tiles, compact tabs, and a scrolling page.",
+      "regions": [
+        "two-row top bar",
+        "compact tabs",
+        "SOURCE 1",
+        "SOURCE 2",
+        "SOURCE 3",
+        "WAVETABLE",
+        "FM",
+        "RING MOD",
+        "FILTER",
+        "SOURCE 4 header",
+        "scrollbar"
+      ],
+      "states": [
+        "narrow layout",
+        "expanded source",
+        "powered off",
+        "scrolled to top"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "menu",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#synth",
+      "relatedSpecs": [
+        "../../DESIGN.md#shape-and-spacing"
+      ]
+    },
+    {
+      "id": "routing-narrow",
+      "title": "Routing workspace, narrow",
+      "file": "16-routing-narrow.png",
+      "issue": 66,
+      "mode": "operate",
+      "goal": "Use ROUTING in a 600 px window: one column of tiles, compact tabs, and a scrolling page.",
+      "regions": [
+        "two-row top bar",
+        "compact tabs",
+        "SOURCE 1 sends",
+        "SOURCE 2 sends",
+        "SOURCE 3 sends",
+        "FILTER CONFIGURATION",
+        "RING MOD",
+        "SOURCE 4 header",
+        "scrollbar"
+      ],
+      "states": [
+        "narrow layout",
+        "hover value",
+        "selected configuration",
+        "powered off",
+        "scrolled to top"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "menu",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#routing",
+      "relatedSpecs": [
+        "../../DESIGN.md#shape-and-spacing"
+      ]
+    },
+    {
+      "id": "effects-narrow",
+      "title": "Effects workspace, narrow",
+      "file": "17-effects-narrow.png",
+      "issue": 66,
+      "mode": "operate",
+      "goal": "Use EFFECTS in a 600 px window: one column of tiles, slots in three columns, and a scrolling page.",
+      "regions": [
+        "two-row top bar",
+        "compact tabs",
+        "chain header",
+        "lane inputs",
+        "effect slots 1-12",
+        "selected slot",
+        "Bitcrusher controls",
+        "scrollbar"
+      ],
+      "states": [
+        "narrow layout",
+        "loaded slot",
+        "selected slot",
+        "empty slot",
+        "scrolled to top"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "menu",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#effects",
+      "relatedSpecs": [
+        "../../DESIGN.md#shape-and-spacing"
+      ]
+    },
+    {
+      "id": "about",
+      "title": "Version and credits",
+      "file": "20-about.png",
+      "issue": 66,
+      "mode": "operate",
+      "goal": "Show the version, the license, the credits, and the third-party licenses from the Solstice wordmark.",
+      "regions": [
+        "wordmark opener",
+        "ABOUT SOLSTICE modal",
+        "version",
+        "LICENSE",
+        "CREDITS",
+        "THIRD-PARTY LICENSES",
+        "Manual",
+        "Close"
+      ],
+      "states": [
+        "focus on opener",
+        "modal open"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#top-bar"
+    },
+    {
+      "id": "app-menu",
+      "title": "App menu",
+      "file": "21-app-menu.png",
+      "issue": 66,
+      "mode": "operate",
+      "goal": "Open the app commands from the menu icon: Open, audio and MIDI settings, animation, the manual, and support.",
+      "regions": [
+        "menu icon",
+        "Open…",
+        "Audio and MIDI Settings…",
+        "Animation",
+        "Manual",
+        "Support"
+      ],
+      "states": [
+        "menu open",
+        "hover row",
+        "toggle on",
+        "external link"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#top-bar"
+    },
+    {
+      "id": "audio-midi-settings",
+      "title": "Audio and MIDI settings",
+      "file": "22-audio-midi-settings.png",
+      "issue": 5,
+      "relatedIssues": [
+        66
+      ],
+      "mode": "operate",
+      "goal": "Choose the audio output, sample rate, and buffer size, test the output, and enable MIDI inputs with their MPE state.",
+      "regions": [
+        "AUDIO OUTPUT",
+        "Driver type",
+        "Output device",
+        "Sample rate",
+        "Buffer size",
+        "Test tone",
+        "MIDI INPUTS",
+        "MPE badge",
+        "Reset to Defaults",
+        "Done"
+      ],
+      "states": [
+        "modal open",
+        "input enabled",
+        "input disabled",
+        "MPE input",
+        "Standard input",
+        "meter active"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "specs": [
+        "../../docs/specs/EDITOR_UI.md#top-bar",
+        "../../docs/specs/VST3_HOST.md"
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#top-bar"
+    },
+    {
+      "id": "new-preset",
+      "title": "New preset",
+      "file": "23-new-preset.png",
+      "issue": 66,
+      "mode": "operate",
+      "goal": "Start a preset from a blank preset or a template, and protect the current edits.",
+      "regions": [
+        "NEW opener",
+        "Blank preset",
+        "TEMPLATES",
+        "type column",
+        "Cancel",
+        "Create",
+        "unsaved note"
+      ],
+      "states": [
+        "focus on opener",
+        "blank selected",
+        "unsaved edits",
+        "modal open"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready"
+      ],
+      "specs": [
+        "../../docs/specs/EDITOR_UI.md#top-bar",
+        "../../docs/specs/PRESET_EDITING.md",
+        "../../docs/specs/PRESET_LIBRARY.md"
+      ],
+      "spec": "../../docs/specs/EDITOR_UI.md#top-bar"
+    },
+    {
+      "id": "vst3-states",
+      "title": "VST3 status in the top bar",
+      "file": "24-vst3-states.png",
+      "issue": 5,
+      "relatedIssues": [
+        66,
+        63
+      ],
+      "mode": "operate",
+      "goal": "Show VST3 Loading, VST3 Ready, and VST3 Error with Select VST3 at normal and narrow widths.",
+      "regions": [
+        "top bar",
+        "INSTALL",
+        "VST3 status",
+        "Select VST3",
+        "error tooltip",
+        "narrow two-row top bar"
+      ],
+      "states": [
+        "loading",
+        "ready",
+        "error",
+        "focus on Select VST3",
+        "tooltip shown",
+        "narrow"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "INSTALL",
+        "VST3 Ready",
+        "VST3 Loading",
+        "VST3 Error",
+        "Select VST3"
+      ],
+      "specs": [
+        "../../docs/specs/VST3_HOST.md",
+        "../../docs/specs/HELP.md"
+      ],
+      "spec": "../../docs/specs/VST3_HOST.md#start-the-host"
+    },
+    {
+      "id": "prism-empty",
+      "title": "PRISM panel: choose a source",
+      "file": "30-prism-empty.png",
+      "issue": 68,
+      "mode": "operate",
+      "goal": "Open the PRISM panel beside the real editor and choose a source: drop a file, search YouTube, or reuse a recent source.",
+      "regions": [
+        "top bar PRISM entry (active)",
+        "SYNTH page narrowed, unchanged",
+        "PRISM panel header and close",
+        "drop zone with Open file",
+        "YouTube search field",
+        "YouTube results with Use",
+        "RECENT SOURCES",
+        "audio stays local note"
+      ],
+      "states": [
+        "panel open",
+        "no source",
+        "search results",
+        "recent sources"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "preset selector",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "INSTALL",
+        "PRISM",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/PRISM.md#open-the-panel-and-choose-audio"
+    },
+    {
+      "id": "prism-clips",
+      "title": "PRISM panel: mark clips",
+      "file": "31-prism-clips.png",
+      "issue": 68,
+      "mode": "operate",
+      "goal": "Scrub the source waveform and mark clips of the same sound. Marking starts separation, stem choice, and note detection in the background.",
+      "regions": [
+        "source row with Change",
+        "overview strip and zoomed waveform",
+        "numbered clip regions 1-3",
+        "playhead and scrub",
+        "Loop",
+        "CLIPS list with start, end, length",
+        "stage row Separate, Notes, Match",
+        "inline progress and Cancel",
+        "Stem chip (auto) and other stems",
+        "Notes chips (note and Hz)",
+        "dimmed match area",
+        "Stop, Save As, Discard"
+      ],
+      "states": [
+        "clips marked",
+        "separating",
+        "stem chosen automatically",
+        "notes found",
+        "match not started"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "preset selector",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "INSTALL",
+        "PRISM",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/PRISM.md#mark-clips-and-start-a-match"
+    },
+    {
+      "id": "prism-matching",
+      "title": "PRISM panel: matching in progress",
+      "file": "32-prism-matching.png",
+      "issue": 68,
+      "mode": "operate",
+      "goal": "Show matching in the real editor: SYNTH controls move to each new best candidate, changed controls carry a PRISM marker, and the Changes list fills.",
+      "regions": [
+        "preset selector with *",
+        "PRISM markers on changed controls",
+        "focus ring on the selected change",
+        "tooltip with reason",
+        "stage row and progress",
+        "Match score with start score",
+        "A/B Reference and Solstice",
+        "Loop",
+        "audition Root, +3rd, +5th, +Oct",
+        "CHANGES list (label, old to new, reason, clear or estimate)",
+        "Stop, Save As (disabled), Discard"
+      ],
+      "states": [
+        "matching",
+        "live preview paused",
+        "change selected",
+        "searching remaining blocks"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "preset selector",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "INSTALL",
+        "PRISM",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/PRISM.md#play-and-refine-the-candidate"
+    },
+    {
+      "id": "prism-done",
+      "title": "PRISM panel: match done",
+      "file": "33-prism-done.png",
+      "issue": 68,
+      "mode": "operate",
+      "goal": "Review the finished match in A/B, read the reason for each change in the Help strip, and save the result to My presets.",
+      "regions": [
+        "PRISM markers on changed controls",
+        "focused control with focus ring",
+        "Help strip with the reason",
+        "stages done",
+        "Match 91 / 100 from start 41",
+        "A/B with B Solstice selected",
+        "CHANGES list with six changes",
+        "no editable field note (amber)",
+        "Save As, Keep matching, Discard"
+      ],
+      "states": [
+        "done",
+        "live preview on",
+        "change selected",
+        "Save As ready"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "preset selector",
+        "SAVE",
+        "SAVE AS",
+        "NEW",
+        "INSTALL",
+        "PRISM",
+        "VST3 Ready"
+      ],
+      "spec": "../../docs/specs/PRISM.md#play-and-refine-the-candidate"
+    },
+    {
+      "id": "prism-states",
+      "title": "PRISM states sheet",
+      "file": "34-prism-states.png",
+      "issue": 68,
+      "mode": "states",
+      "goal": "Show the narrow layout and the PRISM panel states.",
+      "regions": [
+        "narrow bottom sheet",
+        "pinned control",
+        "download failed",
+        "separation cancelled",
+        "no editable field and insufficient evidence",
+        "reuse a source"
+      ],
+      "states": [
+        "bottom sheet",
+        "pinned",
+        "download failed",
+        "separation cancelled",
+        "no editable field",
+        "insufficient evidence",
+        "reuse cached stems"
+      ],
+      "sharedHeader": [],
+      "spec": "../../docs/specs/PRISM.md#keep-working-during-a-job"
     }
   ]
 }
