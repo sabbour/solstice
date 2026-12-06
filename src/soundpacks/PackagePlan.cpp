@@ -1,4 +1,5 @@
 #include "PackagePlan.h"
+#include "SoundpackPaths.h"
 
 #include "Preset.h"
 #include "Win.h"
@@ -185,13 +186,6 @@ bool validPackId(std::string_view value)
     return labels >= 1 && lastWasAlnum;
 }
 
-std::wstring lower(std::wstring value)
-{
-    std::transform(value.begin(), value.end(), value.begin(),
-                   [](wchar_t character) { return std::towlower(character); });
-    return value;
-}
-
 bool safeComponent(std::string_view name)
 {
     if (name.empty() || name.size() > 240 || name.front() == ' ' || name.back() == ' '
@@ -205,7 +199,7 @@ bool safeComponent(std::string_view name)
     try {
         const auto text = std::string(name);
         const auto wide = std::filesystem::u8path(text).stem().generic_wstring();
-        const auto stem = lower(wide);
+        const auto stem = detail::foldWindowsText(wide).value_or(wide);
         static const std::set<std::wstring> reserved {
             L"con", L"prn", L"aux", L"nul", L"com1", L"com2", L"com3", L"com4",
             L"com5", L"com6", L"com7", L"com8", L"com9", L"lpt1", L"lpt2",
@@ -221,7 +215,7 @@ bool safeRelativePath(const path& relative)
 {
     if (relative.empty() || relative.is_absolute() || relative.has_root_name())
         return false;
-    const auto text = relative.generic_string();
+    const auto text = relative.generic_u8string();
     if (text.find('\\') != std::string::npos || text.find(':') != std::string::npos)
         return false;
     for (const auto& part : relative) {
@@ -795,7 +789,8 @@ PreparedImportResult prepareImport(const path& source)
             return { false, "The import source is not a directory.", "source", std::nullopt };
         std::vector<path> manifests;
         for (const auto& item : std::filesystem::directory_iterator(source))
-            if (item.is_regular_file() && item.path().extension() == ".manifest")
+            if (item.is_regular_file()
+                && detail::sameSoundpackPath(item.path().extension(), path(".manifest")))
                 manifests.push_back(item.path());
         if (manifests.size() != 1)
             return { false, "The pack folder must contain one manifest.", "manifest", std::nullopt };
@@ -820,7 +815,8 @@ PreparedImportResult prepareImport(const path& source)
             return { false, "The description language must be en.", "description", std::nullopt };
         if (!manifest.cover)
             return { false, "The manifest has no cover element.", "cover", std::nullopt };
-        const path coverFile = source / "CoverArt" / path(name + ".jpg");
+        const path coverFile = source / "CoverArt"
+            / std::filesystem::u8path(name + ".jpg");
         const auto coverReparse = win::hasReparsePoint(coverFile);
         if (!coverReparse.status.ok)
             return { false, coverReparse.status.message, "cover", std::nullopt };
@@ -841,10 +837,12 @@ PreparedImportResult prepareImport(const path& source)
             const auto& row = manifest.presets[index];
             const auto field = "preset:" + std::to_string(index) + ":" + row.displayName;
             const auto relative = std::filesystem::u8path(row.relativePath);
-            const auto relativeText = relative.generic_string();
-            if (!safeRelativePath(relative)
-                || relativeText.compare(0, std::string_view("Equator2/Presets/").size(),
-                                        "Equator2/Presets/") != 0)
+            auto component = relative.begin();
+            const bool presetRoot = component != relative.end()
+                && detail::sameSoundpackPath(*component, path("Equator2"))
+                && ++component != relative.end()
+                && detail::sameSoundpackPath(*component, path("Presets"));
+            if (!safeRelativePath(relative) || !presetRoot)
                 return { false, "The preset path is unsafe or outside a type folder.",
                          field + ":path", std::nullopt };
             if (!validUuid(row.uuid) || !uuids.insert(row.uuid).second)
@@ -869,8 +867,10 @@ PreparedImportResult prepareImport(const path& source)
             if (!type)
                 return { false, "The preset has no type in its last root tag.",
                          field + ":type", std::nullopt };
-            const bool mpePath = relative.parent_path().filename() == "MPE";
-            const bool standardPath = relative.parent_path().filename() == "Standard";
+            const bool mpePath = detail::sameSoundpackPath(
+                relative.parent_path().filename(), path("MPE"));
+            const bool standardPath = detail::sameSoundpackPath(
+                relative.parent_path().filename(), path("Standard"));
             if ((!mpePath && !standardPath)
                 || (mpePath != (*type == preset::PresetType::Mpe)))
                 return { false, "The preset folder does not match its root type.",
@@ -895,7 +895,110 @@ struct InstalledPack {
     path directory;
     std::string id;
     std::vector<std::string> uuids;
+    std::string manifestError;
 };
+
+std::optional<std::string> rawAttribute(std::string_view tag, std::string_view name)
+{
+    std::size_t position = 0;
+    while ((position = tag.find(name, position)) != std::string_view::npos) {
+        const bool starts = position == 0
+            || std::isspace(static_cast<unsigned char>(tag[position - 1]));
+        std::size_t end = position + name.size();
+        if (starts && end < tag.size()) {
+            while (end < tag.size()
+                && std::isspace(static_cast<unsigned char>(tag[end])))
+                ++end;
+            if (end < tag.size() && tag[end] == '=') {
+                ++end;
+                while (end < tag.size()
+                    && std::isspace(static_cast<unsigned char>(tag[end])))
+                    ++end;
+                if (end < tag.size() && (tag[end] == '"' || tag[end] == '\'')) {
+                    const char quote = tag[end++];
+                    const auto close = tag.find(quote, end);
+                    if (close == std::string_view::npos)
+                        return std::nullopt;
+                    return std::string(tag.substr(end, close - end));
+                }
+            }
+        }
+        position += name.size();
+    }
+    return std::nullopt;
+}
+
+InstalledPack scanInstalledManifest(const path& file, path directory)
+{
+    InstalledPack result { std::move(directory), {}, {}, {} };
+    const auto text = readFileText(file);
+    if (text.find("<!DOCTYPE") != std::string::npos
+        || text.find("<!ENTITY") != std::string::npos)
+        throw std::invalid_argument("External XML declarations are not allowed.");
+    if (text.find("</SoundPack") == std::string::npos)
+        throw std::invalid_argument("The installed manifest has no closing root.");
+    bool rootSeen = false;
+    int depth = 0;
+    std::size_t position = 0;
+    while ((position = text.find('<', position)) != std::string::npos) {
+        const std::size_t nameStart = position + 1;
+        if (nameStart >= text.size() || text[nameStart] == '/'
+            || text[nameStart] == '?' || text[nameStart] == '!') {
+            const auto end = text.find('>', nameStart);
+            if (end == std::string::npos)
+                throw std::invalid_argument("The installed manifest has an incomplete tag.");
+            if (rootSeen && text[nameStart] == '/' && depth > 0)
+                --depth;
+            position = end + 1;
+            continue;
+        }
+        std::size_t nameEnd = nameStart;
+        while (nameEnd < text.size()
+            && (std::isalnum(static_cast<unsigned char>(text[nameEnd]))
+                || text[nameEnd] == ':' || text[nameEnd] == '_' || text[nameEnd] == '-'))
+            ++nameEnd;
+        std::size_t tagEnd = nameEnd;
+        char quote = 0;
+        while (tagEnd < text.size()) {
+            const char character = text[tagEnd++];
+            if (quote != 0) {
+                if (character == quote)
+                    quote = 0;
+            } else if (character == '"' || character == '\'') {
+                quote = character;
+            } else if (character == '>') {
+                break;
+            }
+        }
+        if (tagEnd > text.size() || text[tagEnd - 1] != '>')
+            throw std::invalid_argument("The installed manifest has an incomplete tag.");
+        const auto tagName = std::string_view(text).substr(nameStart, nameEnd - nameStart);
+        const auto tag = std::string_view(text).substr(nameEnd, tagEnd - nameEnd - 1);
+        if (tagName == "SoundPack") {
+            if (rootSeen)
+                throw std::invalid_argument("The installed manifest has two roots.");
+            rootSeen = true;
+            const auto id = rawAttribute(tag, "publicId");
+            if (!id)
+                throw std::invalid_argument("The installed manifest has no publicId.");
+            result.id = *id;
+        } else if (rootSeen && depth == 1 && tagName == "Preset") {
+            const auto engine = rawAttribute(tag, "engine");
+            const auto uuid = rawAttribute(tag, "uuid");
+            if (engine && *engine == "Equator2" && uuid && validUuid(*uuid))
+                result.uuids.push_back(*uuid);
+        }
+        std::size_t last = tag.size();
+        while (last != 0 && std::isspace(static_cast<unsigned char>(tag[last - 1])))
+            --last;
+        if (rootSeen && (last == 0 || tag[last - 1] != '/'))
+            ++depth;
+        position = tagEnd;
+    }
+    if (!rootSeen || result.id.empty() || depth != 0)
+        throw std::invalid_argument("The installed manifest has no SoundPack root.");
+    return result;
+}
 
 std::optional<TargetIdentity> treeIdentity(const path& directory)
 {
@@ -920,7 +1023,7 @@ std::optional<TargetIdentity> treeIdentity(const path& directory)
             return std::nullopt;
     }
     std::sort(files.begin(), files.end(), [](const path& left, const path& right) {
-        return lower(left.generic_wstring()) < lower(right.generic_wstring());
+        return detail::soundpackPathKey(left) < detail::soundpackPathKey(right);
     });
     std::vector<std::byte> combined;
     for (const auto& file : files) {
@@ -967,29 +1070,28 @@ std::vector<InstalledPack> installedPacks(const path& root,
             continue;
         const auto reparse = win::hasReparsePoint(item.path());
         if (!reparse.status.ok || reparse.present) {
-            rootErrors.push_back(error("unsafe-target",
-                "An installed pack directory is unreadable or uses a reparse point.",
-                item.path(), "target"));
+            InstalledPack installed { item.path(), {}, {},
+                "The installed pack uses an unreadable path or a reparse point." };
+            if (!reparse.status.ok)
+                installed.manifestError = reparse.status.message;
+            packs.push_back(std::move(installed));
             continue;
         }
         try {
             std::vector<path> manifests;
             for (const auto& file : std::filesystem::directory_iterator(item.path()))
-                if (file.is_regular_file() && file.path().extension() == ".manifest")
+                if (file.is_regular_file()
+                    && detail::sameSoundpackPath(
+                        file.path().extension(), path(".manifest")))
                     manifests.push_back(file.path());
             if (manifests.size() != 1) {
-                rootErrors.push_back(error("installed-manifest",
-                    "An installed pack must contain one manifest.", item.path(), "manifest"));
+                packs.push_back({item.path(), {}, {},
+                    "The installed pack must contain one manifest."});
                 continue;
             }
-            const auto manifest = parseManifest(manifests[0]);
-            InstalledPack installed { item.path(), attribute(manifest.root, "publicId"), {} };
-            for (const auto& row : manifest.presets)
-                installed.uuids.push_back(row.uuid);
-            packs.push_back(std::move(installed));
+            packs.push_back(scanInstalledManifest(manifests[0], item.path()));
         } catch (const std::exception& exception) {
-            rootErrors.push_back(error("installed-manifest", exception.what(),
-                                       item.path(), "manifest"));
+            packs.push_back({item.path(), {}, {}, exception.what()});
         }
     }
     if (filesystemError)
@@ -1018,9 +1120,9 @@ struct PlannedPreset {
     FrozenFile file;
 };
 
-bool addUniquePath(const std::string& candidate, std::set<std::wstring>& paths)
+bool addUniquePath(const path& candidate, std::set<std::wstring>& paths)
 {
-    return paths.insert(lower(path(candidate).generic_wstring())).second;
+    return paths.insert(detail::soundpackPathKey(candidate)).second;
 }
 
 } // namespace
@@ -1039,7 +1141,7 @@ BatchPlanResult planPackageBatch(const std::vector<PinnedDraft>& drafts,
     std::set<std::wstring> batchManifests;
     for (const auto& draft : drafts) {
         ++batchIds[draft.draft.manifestId];
-        ++batchNames[lower(path(draft.draft.name).wstring())];
+        ++batchNames[detail::soundpackPathKey(std::filesystem::u8path(draft.draft.name))];
         for (const auto& entry : draft.draft.presets)
             if (entry.selected)
                 ++batchUuids[entry.uuid];
@@ -1068,19 +1170,20 @@ BatchPlanResult planPackageBatch(const std::vector<PinnedDraft>& drafts,
             problems.push_back(error("duplicate-pack-id",
                 "Pack \"" + pack.name + "\" repeats a pack ID in the batch.", {},
                 packField(pack.name, "manifestId")));
-        const auto nameKey = lower(std::filesystem::u8path(pack.name).wstring());
+        const auto nameKey =
+            detail::soundpackPathKey(std::filesystem::u8path(pack.name));
         if (batchNames[nameKey] > 1)
             problems.push_back(error("name-alias",
                 "Pack \"" + pack.name + "\" repeats a name or case alias in the batch.", {},
                 packField(pack.name, "name")));
         const auto relativeTarget = std::filesystem::u8path(pack.name);
-        const auto targetKey = lower(relativeTarget.wstring());
+        const auto targetKey = detail::soundpackPathKey(relativeTarget);
         if (!batchTargets.insert(targetKey).second)
             problems.push_back(error("target-alias",
                 "Pack \"" + pack.name + "\" repeats an install target in the batch.", {},
                 packField(pack.name, "target")));
-        const auto manifestKey = lower(
-            (relativeTarget / std::filesystem::u8path(pack.name + ".manifest")).generic_wstring());
+        const auto manifestKey = detail::soundpackPathKey(
+            relativeTarget / std::filesystem::u8path(pack.name + ".manifest"));
         if (!batchManifests.insert(manifestKey).second)
             problems.push_back(error("manifest-alias",
                 "Pack \"" + pack.name + "\" repeats a manifest path in the batch.", {},
@@ -1124,9 +1227,9 @@ BatchPlanResult planPackageBatch(const std::vector<PinnedDraft>& drafts,
             }
             PinnedAssetReference pin;
             for (const auto& candidate : draft.pins)
-                if (candidate.path().filename().generic_u8string()
-                    == std::filesystem::u8path(
-                        entry.relativePath).filename().generic_u8string()) {
+                if (detail::sameSoundpackPath(
+                        candidate.path().filename(),
+                        std::filesystem::u8path(entry.relativePath).filename())) {
                     pin = candidate;
                     break;
                 }
@@ -1183,11 +1286,11 @@ BatchPlanResult planPackageBatch(const std::vector<PinnedDraft>& drafts,
             std::string stem = safeFileStem(entry.displayName);
             path output = path("Equator2") / "Presets" / typeFolder
                 / std::filesystem::u8path(stem + ".equatorpreset");
-            if (!addUniquePath(output.generic_string(), filePaths)) {
+            if (!addUniquePath(output, filePaths)) {
                 output = path("Equator2") / "Presets" / typeFolder
                     / std::filesystem::u8path(
                         stem + "-" + entry.uuid.substr(0, 12) + ".equatorpreset");
-                if (!addUniquePath(output.generic_string(), filePaths))
+                if (!addUniquePath(output, filePaths))
                     problems.push_back(error("path-alias",
                         "Pack \"" + pack.name + "\", preset row \"" + entry.displayName
                         + "\" collides with another output file.", output,
@@ -1204,9 +1307,10 @@ BatchPlanResult planPackageBatch(const std::vector<PinnedDraft>& drafts,
         } else {
             PinnedAssetReference coverPin;
             for (const auto& pin : draft.pins)
-                if (pin.path().filename().generic_u8string()
-                    == std::filesystem::u8path(
-                        pack.cover->relativePath).filename().generic_u8string()) {
+                if (detail::sameSoundpackPath(
+                        pin.path().filename(),
+                        std::filesystem::u8path(
+                            pack.cover->relativePath).filename())) {
                     coverPin = pin;
                     break;
                 }
@@ -1252,7 +1356,13 @@ BatchPlanResult planPackageBatch(const std::vector<PinnedDraft>& drafts,
         }
 
         for (const auto& item : installed) {
-            const bool sameTarget = lower(item.directory.filename().wstring()) == targetKey;
+            const bool sameTarget = detail::sameSoundpackPath(
+                item.directory, installRoot / relativeTarget);
+            if (sameTarget && !item.manifestError.empty())
+                problems.push_back(error("installed-manifest",
+                    "Pack \"" + pack.name + "\" has an invalid installed manifest: "
+                    + item.manifestError, item.directory,
+                    packField(pack.name, "manifest")));
             if (item.id == pack.manifestId && !sameTarget)
                 problems.push_back(error("installed-id",
                     "Pack \"" + pack.name + "\" uses an ID at another install target.",
@@ -1279,7 +1389,8 @@ BatchPlanResult planPackageBatch(const std::vector<PinnedDraft>& drafts,
                     packField(pack.name, "target")));
             } else if (pack.collisionPolicy == CollisionPolicy::Replace) {
                 plan.expectedTargetIdentity = identity;
-                plan.plannedBackupPath = path(targetBackupName(pack));
+                plan.plannedBackupPath =
+                    std::filesystem::u8path(targetBackupName(pack));
             } else if (pack.collisionPolicy == CollisionPolicy::Reject) {
                 problems.push_back(error("target-collision", "Pack \"" + pack.name
                     + "\" already exists at the target.", target, packField(pack.name, "target")));
@@ -1393,9 +1504,9 @@ std::vector<PackResult> validateInstallSnapshot(const InstallSnapshot& snapshot,
                     + "\", pack row: the planned backup path cannot be read.",
                     backup, "backup"));
         }
-        results.push_back({plan.workspaceId, plan.revision,
-            problems.empty() ? PackStatus::InvalidInput : PackStatus::PreviewChanged,
-            std::move(problems)});
+        if (!problems.empty())
+            results.push_back({plan.workspaceId, plan.revision,
+                PackStatus::PreviewChanged, std::move(problems)});
     }
     return results;
 }

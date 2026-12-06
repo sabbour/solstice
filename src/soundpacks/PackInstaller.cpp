@@ -1,4 +1,5 @@
 #include "PackInstaller.h"
+#include "SoundpackPaths.h"
 
 #include "Win.h"
 
@@ -148,34 +149,6 @@ bool decodedPath(std::string_view text, path& output)
     return true;
 }
 
-std::optional<std::wstring> foldWide(std::wstring_view value)
-{
-    const int length = LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_UPPERCASE,
-                                     value.data(), static_cast<int>(value.size()),
-                                     nullptr, 0, nullptr, nullptr, 0);
-    if (length == 0)
-        return std::nullopt;
-    std::wstring output(static_cast<std::size_t>(length), L'\0');
-    if (LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_UPPERCASE,
-                      value.data(), static_cast<int>(value.size()),
-                      output.data(), static_cast<int>(output.size()),
-                      nullptr, nullptr, 0) == 0)
-        return std::nullopt;
-    return output;
-}
-
-std::wstring pathKey(const path& value)
-{
-    std::wstring normalized = value.lexically_normal().wstring();
-    std::replace(normalized.begin(), normalized.end(), L'/', L'\\');
-    return foldWide(normalized).value_or(std::move(normalized));
-}
-
-bool samePath(const path& left, const path& right)
-{
-    return pathKey(left) == pathKey(right);
-}
-
 bool equalDigest(std::string left, std::string right)
 {
     std::transform(left.begin(), left.end(), left.begin(),
@@ -230,7 +203,7 @@ bool safeComponent(std::wstring_view value)
     const auto dot = base.find(L'.');
     if (dot != std::wstring::npos)
         base.resize(dot);
-    base = foldWide(base).value_or(std::move(base));
+    base = detail::foldWindowsText(base).value_or(std::move(base));
     if (base == L"CON" || base == L"PRN" || base == L"AUX" || base == L"NUL")
         return false;
     return !((base.rfind(L"COM", 0) == 0 || base.rfind(L"LPT", 0) == 0) &&
@@ -370,7 +343,7 @@ TreeIdentityResult treeIdentity(const path& directory)
         return { false, static_cast<unsigned long>(error.value()), error.message(), std::nullopt };
     std::sort(files.begin(), files.end(),
               [](const path& left, const path& right) {
-                  return pathKey(left) < pathKey(right);
+                  return detail::soundpackPathKey(left) < detail::soundpackPathKey(right);
               });
 
     Sha256 hash;
@@ -619,8 +592,8 @@ bool parseJournal(const path& file, Journal& journal)
 
 bool inside(const path& child, const path& parent)
 {
-    const std::wstring childPath = pathKey(child);
-    const std::wstring parentPath = pathKey(parent);
+    const std::wstring childPath = detail::soundpackPathKey(child);
+    const std::wstring parentPath = detail::soundpackPathKey(parent);
     if (childPath.size() <= parentPath.size() || childPath.compare(0, parentPath.size(), parentPath) != 0)
         return false;
     return childPath[parentPath.size()] == L'\\';
@@ -630,8 +603,9 @@ bool validRootPaths(const SoundpackInstallPaths& paths)
 {
     return !paths.installRoot.empty() && !paths.holdingRoot.empty() &&
            !paths.installRoot.is_relative() && !paths.holdingRoot.is_relative() &&
-           samePath(paths.holdingRoot, paths.installRoot.parent_path() / ".solstice-soundpacks") &&
-           !samePath(paths.installRoot, paths.holdingRoot);
+           detail::sameSoundpackPath(
+               paths.holdingRoot, paths.installRoot.parent_path() / ".solstice-soundpacks") &&
+           !detail::sameSoundpackPath(paths.installRoot, paths.holdingRoot);
 }
 
 FileHandle acquireLock(const SoundpackInstallPaths& paths)
@@ -735,7 +709,7 @@ PackResult validatePlan(const SoundpackInstallPaths& paths, const FrozenPackPlan
             });
         }
         const auto relativePath = std::filesystem::u8path(file.relativePath);
-        const auto key = foldWide(relativePath.generic_wstring());
+        const auto key = detail::foldWindowsText(relativePath.generic_wstring());
         if (!key || !names.insert(*key).second)
             return makeResult(plan, PackStatus::InvalidInput, {
                 errorDetail("path-alias", "Two frozen files use the same Windows path.",
@@ -745,7 +719,7 @@ PackResult validatePlan(const SoundpackInstallPaths& paths, const FrozenPackPlan
         for (const auto& component : relativePath) {
             componentPath /= component;
             const std::wstring spelling = componentPath.generic_wstring();
-            const auto canonical = foldWide(spelling);
+            const auto canonical = detail::foldWindowsText(spelling);
             if (!canonical)
                 return makeResult(plan, PackStatus::InvalidInput, {
                     errorDetail("path-fold", "Solstice did not compare the frozen path.",
@@ -1361,7 +1335,8 @@ std::vector<PackResult> installSoundpacks(const SoundpackInstallPaths& paths,
             invalidJournal = true;
             break;
         }
-        pendingTargets[pathKey(paths.installRoot / journal.relativeTargetPath)] = file;
+        pendingTargets[
+            detail::soundpackPathKey(paths.installRoot / journal.relativeTargetPath)] = file;
     }
     if (invalidJournal) {
         for (const auto& plan : snapshot.plans)
@@ -1373,7 +1348,8 @@ std::vector<PackResult> installSoundpacks(const SoundpackInstallPaths& paths,
     }
 
     for (const auto& plan : snapshot.plans) {
-        const auto targetKey = pathKey(paths.installRoot / plan.relativeTargetPath);
+        const auto targetKey =
+            detail::soundpackPathKey(paths.installRoot / plan.relativeTargetPath);
         if (!plannedTargets.insert(targetKey).second) {
             results.push_back(makeResult(plan, PackStatus::InvalidInput, {
                 errorDetail("batch-target", "Two frozen packs use the same target.",
