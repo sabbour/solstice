@@ -16,7 +16,8 @@ enum class TargetState
     Original,
     Patched,
     Unsupported,
-    Busy
+    Busy,
+    Unreadable
 };
 
 /** Value state for one original backup. It has no resources and any thread can copy it. */

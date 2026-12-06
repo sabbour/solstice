@@ -108,7 +108,7 @@ TEST_CASE("Onboarding controls enable patch for one original target")
 
 TEST_CASE("Onboarding controls block patch for invalid target states")
 {
-    const std::array states { TargetState::Missing, TargetState::Unsupported, TargetState::Busy };
+    const std::array states { TargetState::Missing, TargetState::Unsupported, TargetState::Busy, TargetState::Unreadable };
 
     for (const auto state : states)
     {
@@ -196,6 +196,12 @@ TEST_CASE("Onboarding target status shows the version and state")
     CHECK(presentTarget(target).label == "Not supported");
     target.state = TargetState::Missing;
     CHECK(presentTarget(target).label == "Not found");
+
+    // Closing another app cannot fix an ACL that denies the read, so the row does not ask for it.
+    target = readyViewModel().exeTarget;
+    target.state = TargetState::Unreadable;
+    CHECK(presentTarget(target).label == "Version 1.4.1 \xC2\xB7 cannot read \xC2\xB7 check the file permissions");
+    CHECK(presentTarget(target).tone == StatusTone::Error);
 }
 
 TEST_CASE("Onboarding page emits typed actions")

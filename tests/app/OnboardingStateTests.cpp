@@ -126,7 +126,7 @@ TEST_CASE("startup paths keep the resolved Soundpacks root and use the saved pre
     CHECK(solstice::soundpacks::installPaths(paths.soundpacks).installRoot == resolved.soundpacks);
     CHECK(app::applyStoredFolders(resolved, juce::PropertySet {}).userPresets == resolved.userPresets);
 }
-TEST_CASE("patched targets that another handle holds open show patched and allow Continue")
+TEST_CASE("patched targets that a host has loaded show patched and allow Continue")
 {
     const auto root = std::filesystem::temp_directory_path()
         / ("solstice-onboarding-in-use-" + std::to_string(GetCurrentProcessId()));
@@ -139,27 +139,47 @@ TEST_CASE("patched targets that another handle holds open show patched and allow
     paths.journal = paths.journalDirectory / "pair-journal";
     std::filesystem::create_directories(paths.userPresets);
     std::filesystem::create_directories(paths.soundpacks);
-    std::ofstream(paths.targets[0], std::ios::binary) << "patched exe";
-    std::ofstream(paths.targets[1], std::ios::binary) << "patched vst3";
-    const auto exeHash = solstice::win::sha256File(paths.targets[0]).sha256;
-    const auto vst3Hash = solstice::win::sha256File(paths.targets[1]).sha256;
-    REQUIRE_FALSE(exeHash.empty());
-    REQUIRE_FALSE(vst3Hash.empty());
+    // A copy of this test executable is a real image that the loader can map.
+    std::wstring module(MAX_PATH, L'\0');
+    module.resize(GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size())));
+    REQUIRE_FALSE(module.empty());
+    for (const auto& target : paths.targets)
+        REQUIRE(CopyFileW(module.c_str(), target.c_str(), FALSE));
+    const auto hash = solstice::win::sha256File(paths.targets[0]).sha256;
+    REQUIRE_FALSE(hash.empty());
     setup::CompatibilityTable table {};
-    table[0] = { "EXE", "original exe", exeHash, {}, 0 };
-    table[1] = { "VST3", "original vst3", vst3Hash, {}, 0 };
+    table[0] = { "EXE", "original exe", hash, {}, 0 };
+    table[1] = { "VST3", "original vst3", hash, {}, 0 };
 
-    // A host that loads the VST3 lets other processes read it but not write it.
-    HANDLE handle = CreateFileW(paths.targets[1].c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    REQUIRE(handle != INVALID_HANDLE_VALUE);
+    // A running EXE and a host that loads the VST3 map the image and keep no file handle.
+    const auto exe = LoadLibraryExW(paths.targets[0].c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
+    const auto vst3 = LoadLibraryExW(paths.targets[1].c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
+    REQUIRE(exe != nullptr);
+    REQUIRE(vst3 != nullptr);
     const auto viewModel = app::makeOnboardingViewModel(setup::inspect(paths, table));
-    CloseHandle(handle);
+    FreeLibrary(exe);
+    FreeLibrary(vst3);
 
     CHECK(viewModel.exeTarget.state == ui::TargetState::Patched);
     CHECK(viewModel.vst3Target.state == ui::TargetState::Patched);
     CHECK(app::canEnterEditor(viewModel));
     std::filesystem::remove_all(root);
+}
+
+TEST_CASE("an unreadable target maps to its own state and blocks Continue")
+{
+    auto source = report();
+    source.targets[0].state = setup::TargetState::Patched;
+    source.targets[1].state = setup::TargetState::Unreadable;
+    source.targets[1].backup = setup::BackupState::ValidOriginal;
+    source.folders[1].state = setup::FolderState::Ready;
+    source.pendingJournal = false;
+
+    const auto viewModel = app::makeOnboardingViewModel(source);
+    CHECK(viewModel.vst3Target.state == ui::TargetState::Unreadable);
+    CHECK_FALSE(app::canEnterEditor(viewModel));
+    const auto badges = app::makePatchBadges(viewModel);
+    CHECK(badges[1].text == "VST3 1.4.1 unreadable");
 }
 
 TEST_CASE("the in-use message names the processes that hold a target")

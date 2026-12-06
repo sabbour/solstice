@@ -43,6 +43,8 @@ StatusPresentation presentTarget(const OnboardingTargetViewModel& target)
             return { withVersion(target, "not supported"), StatusTone::Error };
         case TargetState::Busy:
             return { withVersion(target, "in use" + separator + "close ROLI Studio Player"), StatusTone::Warning };
+        case TargetState::Unreadable:
+            return { withVersion(target, "cannot read" + separator + "check the file permissions"), StatusTone::Error };
     }
 
     return { "Not found", StatusTone::Error };
@@ -71,7 +73,8 @@ OnboardingControls deriveControls(const OnboardingViewModel& viewModel)
     const auto blocked = [](TargetState state)
     {
         // Missing, unknown, and live files cannot enter the patch transaction.
-        return state == TargetState::Missing || state == TargetState::Unsupported || state == TargetState::Busy;
+        return state == TargetState::Missing || state == TargetState::Unsupported || state == TargetState::Busy
+            || state == TargetState::Unreadable;
     };
     const auto folderIs = [&viewModel](FolderState state)
     {

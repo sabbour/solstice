@@ -22,6 +22,7 @@ ui::TargetState targetState(setup::TargetState state)
         case setup::TargetState::Patched: return ui::TargetState::Patched;
         case setup::TargetState::Unsupported: return ui::TargetState::Unsupported;
         case setup::TargetState::Busy: return ui::TargetState::Busy;
+        case setup::TargetState::Unreadable: return ui::TargetState::Unreadable;
     }
 
     return ui::TargetState::Unsupported;
@@ -117,6 +118,7 @@ std::vector<ui::PatchBadge> makePatchBadges(const ui::OnboardingViewModel& viewM
                 case ui::TargetState::Busy: return { "busy", ui::StatusTone::Warning };
                 case ui::TargetState::Missing: return { "missing", ui::StatusTone::Error };
                 case ui::TargetState::Unsupported: return { "unsupported", ui::StatusTone::Error };
+                case ui::TargetState::Unreadable: return { "unreadable", ui::StatusTone::Error };
             }
             return { "unsupported", ui::StatusTone::Error };
         }();
