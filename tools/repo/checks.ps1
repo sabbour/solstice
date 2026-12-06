@@ -1,0 +1,30 @@
+param(
+    [string] $Base = "origin/main"
+)
+
+$ErrorActionPreference = "Stop"
+$repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+Push-Location $repo
+try {
+    python tools/schema/compile_schema.py --check `
+        --schema preset-schema/2.0.11.document.json `
+        --matrix docs/specs/CONTROL_MATRIX.md `
+        --evidence test-data/equator2-2.0.11/evidence `
+        --repo .
+    if ($LASTEXITCODE -ne 0) {
+        throw "The generated schema check failed."
+    }
+
+    python tools/repo/validate_assets.py
+    if ($LASTEXITCODE -ne 0) {
+        throw "The asset check failed."
+    }
+
+    python tools/repo/check_changed_prose.py --base $Base --worktree
+    if ($LASTEXITCODE -ne 0) {
+        throw "The prose check failed."
+    }
+}
+finally {
+    Pop-Location
+}

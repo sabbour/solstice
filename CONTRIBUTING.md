@@ -111,6 +111,14 @@ Run the smallest check that covers the change. Add focused tests for logic, stat
 
 Before a pull request, run the local build, CTest targets, SVG/asset validation, and the dehedge scan for user-facing text. Never commit ROLI binaries, factory assets, samples, or extracted presets.
 
+Run the generated-view, asset, and changed-prose checks with:
+
+```powershell
+./tools/repo/checks.ps1 -Base origin/main
+```
+
+The prose check scans added Markdown and Changeset text. It skips fenced and indented code blocks, Changeset metadata, and the generated control matrix.
+
 ### Mock fidelity
 
 1. **Layout contract.** Generate a test from the control tables in [EDITOR_UI.md](docs/specs/EDITOR_UI.md). Include the panel tables that list controls in [PRISM.md](docs/specs/PRISM.md) and [HELP.md](docs/specs/HELP.md). The test compares each live page's component tree with the expected labels, letter case, order, and control types. A missing, extra, or misordered control fails the build.
