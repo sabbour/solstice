@@ -233,22 +233,50 @@ EditResult applyInstallAction(EditorViewState& state, const ui::InstallPageActio
     if (const auto* details = std::get_if<ui::PackDetailsEvent>(&action))
     {
         auto* pack = findPack(workspace, details->packId);
-        const auto name = details->text.trim();
-        if (pack == nullptr || details->action != ui::PackDetailsAction::Rename || name.isEmpty())
+        if (pack == nullptr)
             return EditResult::Ignored;
 
-        pack->item.name = name;
+        const auto text = details->text.trim();
+        switch (details->action)
+        {
+            case ui::PackDetailsAction::Rename:
+                if (text.isEmpty())
+                    return EditResult::Ignored;
+                pack->item.name = text;
+                break;
+            case ui::PackDetailsAction::SetManifestId:
+                pack->manifestId = text;
+                break;
+            case ui::PackDetailsAction::SetVersion:
+                pack->version = text;
+                break;
+            case ui::PackDetailsAction::SetAuthor:
+                pack->author = text;
+                break;
+            case ui::PackDetailsAction::SetDescription:
+                // The description keeps its line breaks.
+                pack->description = details->text;
+                break;
+            case ui::PackDetailsAction::SavePack:
+                // A Save Pack for an old revision must not mark a newer edit as saved.
+                if (details->revision != pack->revision)
+                    return EditResult::Ignored;
+                pack->savedRevision = pack->revision;
+                return EditResult::Changed;
+            case ui::PackDetailsAction::SelectImage:
+            case ui::PackDetailsAction::Crop:
+                return EditResult::Ignored;
+        }
+
+        ++pack->revision;
         return EditResult::Changed;
     }
 
     const auto& target = std::get<ui::InstallTargetEvent>(action);
-    if (target.action == ui::InstallAction::SetDestination)
-        workspace.destination = target.text;
-    else if (target.action == ui::InstallAction::SetPolicy)
-        workspace.policy = target.policy;
-    else
+    if (target.action != ui::InstallAction::SetPolicy)
         return EditResult::Ignored;
 
+    workspace.policy = target.policy;
     return EditResult::Changed;
 }
 } // namespace solstice::app

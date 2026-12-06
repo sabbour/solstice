@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "components/ComboBox.h"
+#include "components/TextField.h"
 #include "panels/ControlFactory.h"
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
@@ -8,6 +10,7 @@
 #include "panels/SynthPage.h"
 #include "shell/AppShell.h"
 
+#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -265,4 +268,158 @@ TEST_CASE("Pages lay out in one column below the narrow breakpoint and scroll wh
     CHECK(page.content().getWidth() == tokens::size::editorMinWidth);
     CHECK(page.content().getHeight() > 300);
     CHECK(page.viewport().canScrollVertically());
+}
+
+namespace
+{
+struct ContractRow
+{
+    juce::String control;
+    juce::String type;
+
+    bool operator==(const ContractRow& other) const { return control == other.control && type == other.type; }
+};
+
+std::ostream& operator<<(std::ostream& stream, const std::vector<ContractRow>& rows)
+{
+    for (const auto& row : rows)
+        stream << "[" << row.control << " | " << row.type << "] ";
+
+    return stream;
+}
+
+// Reads the control table of the INSTALL section in EDITOR_UI.md, so the test follows the spec text.
+std::map<juce::String, std::vector<ContractRow>> installContract()
+{
+    const auto spec = juce::File(juce::CharPointer_UTF8(SOLSTICE_SOURCE_DIR)).getChildFile("docs/specs/EDITOR_UI.md");
+    auto lines = juce::StringArray::fromLines(spec.loadFileAsString());
+    std::map<juce::String, std::vector<ContractRow>> groups;
+    auto inside = false;
+
+    for (const auto& line : lines)
+    {
+        if (line.startsWith("### "))
+            inside = line.trim() == "### INSTALL";
+
+        if (!inside || !line.startsWith("|"))
+            continue;
+
+        auto cells = juce::StringArray::fromTokens(line, "|", {});
+        cells.trim();
+        cells.removeEmptyStrings();
+
+        if (cells.size() < 3 || cells[0] == "Group" || cells[0].startsWith("---"))
+            continue;
+
+        groups[cells[0]].push_back({ cells[1].removeCharacters("`"), cells[2] });
+    }
+
+    return groups;
+}
+
+void collectControls(juce::Component& component, juce::Component& root, std::vector<juce::Component*>& found)
+{
+    for (auto* child : component.getChildren())
+    {
+        if (!child->isVisible())
+            continue;
+
+        // The component is not on the desktop, so the test makes the handler to read the role.
+        const auto handler = child->createAccessibilityHandler();
+        const auto image = handler != nullptr && handler->getRole() == juce::AccessibilityRole::image;
+
+        // A field or a selector is one control. Its inner editor and clear button are parts of it.
+        if (dynamic_cast<TextField*>(child) != nullptr || dynamic_cast<ComboBox*>(child) != nullptr
+            || dynamic_cast<juce::Button*>(child) != nullptr || image)
+            found.push_back(child);
+        else
+            collectControls(*child, root, found);
+    }
+}
+
+// Lists the controls of a composite in reading order: top to bottom, then left to right.
+std::vector<ContractRow> liveControls(juce::Component& composite)
+{
+    std::vector<juce::Component*> found;
+    collectControls(composite, composite, found);
+    std::stable_sort(found.begin(), found.end(), [&composite](juce::Component* a, juce::Component* b)
+    {
+        const auto pa = composite.getLocalPoint(a, juce::Point<int>());
+        const auto pb = composite.getLocalPoint(b, juce::Point<int>());
+        return pa.y != pb.y ? pa.y < pb.y : pa.x < pb.x;
+    });
+
+    std::vector<ContractRow> rows;
+    for (auto* component : found)
+    {
+        if (auto* field = dynamic_cast<TextField*>(component))
+        {
+            const auto type = field->style() == TextField::Style::Multiline ? "Multiline text field"
+                            : field->model().readOnly                      ? "Read-only text"
+                                                                           : "Text field";
+            rows.push_back({ field->model().label, type });
+        }
+        else if (auto* selector = dynamic_cast<ComboBox*>(component))
+        {
+            rows.push_back({ selector->model().label, "Selector" });
+        }
+        else if (auto* button = dynamic_cast<juce::Button*>(component))
+        {
+            // Install Selected shows the count of checked packs, for example "Install Selected (2)".
+            auto text = button->getButtonText();
+            if (text.endsWithChar(')') && text.contains(" ("))
+                text = text.upToLastOccurrenceOf(" (", false, false);
+            rows.push_back({ text, "Button" });
+        }
+        else
+        {
+            // A preview has a group title, and a group title shows in uppercase.
+            rows.push_back({ component->getTitle().toUpperCase(), "Preview" });
+        }
+    }
+
+    return rows;
+}
+} // namespace
+
+TEST_CASE("The INSTALL controls match the labels, order, and types in EDITOR_UI.md")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto contract = installContract();
+    REQUIRE(contract.count("PACK DETAILS") == 1);
+    REQUIRE(contract.count("INSTALL") == 1);
+
+    InstallPage page;
+    page.setModel(makeInstallPageModel(soundpackWorkspaceFixture()));
+
+    for (const auto width : { 1024, tokens::size::editorMinWidth })
+    {
+        CAPTURE(width);
+        page.setSize(width, page.naturalHeight(width));
+        CHECK(liveControls(page.details()) == contract.at("PACK DETAILS"));
+        CHECK(liveControls(page.target()) == contract.at("INSTALL"));
+    }
+}
+
+TEST_CASE("The active pack and the batch selection are separate on INSTALL")
+{
+    auto workspace = soundpackWorkspaceFixture();
+    // Glass Motion is not checked. Its selection makes it the active pack and leaves the batch as it is.
+    workspace.activePackId = "glass";
+    const auto model = makeInstallPageModel(workspace);
+
+    CHECK(model.library.activePackId == "glass");
+    CHECK(model.details.packId == "glass");
+    CHECK(model.details.name == "Glass Motion");
+    CHECK(model.presets.packId == "glass");
+    REQUIRE_FALSE(model.target.preview.empty());
+    CHECK(model.target.preview.front().name == "Glass Motion\\");
+    CHECK(model.target.selectedPackIds == juce::StringArray { "starter", "night" });
+
+    // A check changes the batch and leaves the active pack as it is.
+    workspace.packs[0].item.checked = true;
+    workspace.packs[1].item.checked = false;
+    const auto checked = makeInstallPageModel(workspace);
+    CHECK(checked.details.packId == "glass");
+    CHECK(checked.target.selectedPackIds == juce::StringArray { "glass", "night" });
 }

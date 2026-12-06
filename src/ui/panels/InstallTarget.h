@@ -2,9 +2,10 @@
 
 #include "components/ActionButton.h"
 #include "components/ComboBox.h"
-#include "components/PathField.h"
 #include "components/ProgressBar.h"
 #include "components/SectionTile.h"
+#include "components/StatusBadge.h"
+#include "components/TextField.h"
 #include "components/ValidationMessage.h"
 #include "panels/SoundpackModel.h"
 
@@ -16,20 +17,23 @@
 namespace solstice::ui
 {
 /**
- * Install target of the selected packs. It shows the target folder, the
- * collision policy, the validation results, the package preview tree, the
- * install progress, and the Install Selected button with the reason text
- * under it. installReadiness gives the enabled state and the reason text.
+ * Install target of the selected packs. It shows the resolved Soundpacks
+ * root as read-only text, the collision policy, the validation results, the
+ * package preview tree, one progress row for each pack of the install job,
+ * and the Install Selected button with the reason text under it.
+ * installReadiness gives the enabled state and the reason text. A row with a
+ * result shows its detail, for example the path and the error that stopped a
+ * recovery.
  *
- * Tab moves from the target field to Browse, the policy, and Install
- * Selected. The tree and the messages take no focus.
+ * Tab moves from the read-only Target text to the policy and Install
+ * Selected. The tree, the messages, and the progress rows take no focus.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. While installing, it sends no event. An enabled Install Selected
- * sends the model selectedPackIds. A disabled one sends nothing. It opens
- * no dialog and starts no install job. It does not store the path or the
- * policy. The owner sends a new model. It cannot fail and writes no disk
- * state. Allocation can throw an exception.
+ * sends the model selectedPackIds. A disabled one sends nothing. It sends no
+ * path, because the owner resolves the root. It opens no dialog and starts no
+ * install job. It does not store the policy. The owner sends a new model. It
+ * cannot fail and writes no disk state. Allocation can throw an exception.
  */
 class InstallTarget final : public SectionTile
 {
@@ -41,7 +45,7 @@ public:
 
     /**
      * Shows a model. The model ID is the component ID. Surplus validation
-     * messages hide and stay alive.
+     * messages and progress rows hide and stay alive.
      */
     void setModel(InstallTargetModel model);
     /** Returns the last model. */
@@ -63,6 +67,7 @@ public:
 
 private:
     class PackageTree;
+    class ProgressRow;
 
     void send(InstallTargetEvent event);
     int validationHeight() const;
@@ -71,15 +76,15 @@ private:
     InstallTargetModel model_;
     InstallReadiness readiness_;
     InstallTargetCallback callback_;
-    PathField destination_;
+    TextField destination_;
     ComboBox policy_;
     std::vector<std::unique_ptr<ValidationMessage>> messages_;
     std::unique_ptr<PackageTree> tree_;
-    ProgressBar progress_;
+    std::vector<std::unique_ptr<ProgressRow>> rows_;
     ActionButton install_ { "Install Selected", ActionButton::Variant::Primary };
     juce::Rectangle<int> validationTitle_;
     juce::Rectangle<int> treeTitle_;
-    juce::Rectangle<int> progressText_;
+    juce::Rectangle<int> progressTitle_;
     juce::Rectangle<int> reasonText_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(InstallTarget)

@@ -69,7 +69,7 @@ Slot 1 holds `Bitcrusher`, and the panel at the right shows its six knobs in thr
 - **Regions:** top bar, pack library, New, Duplicate, Delete, Import, pack details, Name, Pack ID, Version, Author, Description, cover art, Save Pack, preset selector, preset type, package preview, read-only install target, collision policy, validation, Install Selected, progress, patch badges
 - **States:** draft, valid, invalid, selected, installing, waiting, backed-up, installed, failed
 
-The page uses the same top bar as `SYNTH`. No editor tab is selected, and `INSTALL` has the selected state. The library shows one row for each pack state: installed with a backup, valid, draft, and invalid. Two packs have checks, so the action reads `Install Selected (2)`. Each preset row has its own `MPE` or `Standard` selector. The progress group shows the first pack at 60% and the second pack waiting, because Solstice installs each pack on its own. The status bar shows the read-only patch badges. Cover art is abstract Solstice art.
+The page uses the same top bar as `SYNTH`. No editor tab is selected, and `INSTALL` has the selected state. The library shows one row for each pack state: installed with a backup, valid, draft, and invalid. Two packs have checks, so the action reads `Install Selected (2)`. **PACK DETAILS** shows `Name`, `Pack ID`, `Version`, `Author`, `Description`, the cover art, and `Save Pack`. `Target` shows the resolved Soundpacks root as read-only text with no browse button. Each preset row has its own `MPE` or `Standard` selector. The progress group shows the first pack at 60% and the second pack waiting, because Solstice installs each pack on its own. The status bar shows the read-only patch badges. Cover art is abstract Solstice art.
 
 <a id="control-library"></a>
 ## Primitive control library
@@ -482,6 +482,8 @@ The pair journal shows that the last patch stopped between the two targets. An a
 **Install Selected** opens one confirmation for the batch. The panel shows the Soundpacks target and one row for each selected pack. `Solstice Starter` is a new pack. `Night Keys` replaces an installed pack, so its row has an amber edge. The row tells the user that the installed version moves to a timestamped backup and that Solstice keeps the backup. It shows the backup path and the checkbox **Replace Night Keys and keep the backup**. The batch validation line confirms unique UUIDs and no pack ID collisions. A note tells the user that Solstice freezes the packs as they are now. **Install 2 Packs** stays disabled until the user approves the replacement.
 
 The app shows the actual backup path under `ROLI\.solstice-soundpacks\` in the backup path field. The mock uses a shorter example path.
+
+A pack with the **Skip** policy shows the installed version and installs nothing. If every selected pack skips, the install button stays disabled. A pack that cannot install shows its path and error, and the install button stays disabled. Escape and **Cancel** close the panel and release the preview.
 
 <a id="library-unreadable"></a>
 ## Preset browser: unreadable file

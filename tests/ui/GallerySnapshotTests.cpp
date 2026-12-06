@@ -3,6 +3,7 @@
 #include "GallerySection.h"
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
+#include "panels/InstallConfirmation.h"
 #include "panels/InstallPage.h"
 #include "panels/OnboardingView.h"
 #include "panels/RoutingPage.h"
@@ -140,6 +141,40 @@ void checkSnapshot(juce::Component& shell, const juce::String& name, bool update
                   count << " pixels differ. Difference image: " << differenceFile.getFullPathName());
 }
 
+// The batch of mock 42: a new pack and a replacement that waits for its approval.
+ui::InstallConfirmationModel confirmationFixture(const ui::SoundpackWorkspace& workspace)
+{
+    const auto planned = [&workspace](std::size_t index, ui::PlannedAction action)
+    {
+        const auto& pack = workspace.packs[index];
+        ui::PlannedPack result;
+        result.packId = pack.item.id;
+        result.revision = pack.revision;
+        result.name = pack.item.name;
+        result.coverArt = pack.coverArt;
+        for (const auto& preset : pack.presets)
+            ++(preset.type == ui::PresetType::Mpe ? result.mpeCount : result.standardCount);
+        result.manifestId = pack.manifestId;
+        result.version = pack.version;
+        result.action = action;
+        result.installPath = "Soundpacks\\" + pack.item.name;
+        return result;
+    };
+
+    ui::InstallConfirmationModel model;
+    model.id = "install.confirm";
+    model.previewId = "preview-1";
+    model.target = workspace.destination;
+    model.packs = { planned(1, ui::PlannedAction::New), planned(2, ui::PlannedAction::Replace) };
+    model.packs[1].installedVersion = "1.0.0";
+    model.packs[1].backupPath = "C:\\Users\\Public\\Documents\\ROLI\\.solstice-soundpacks\\backups\\Night Keys.backup-20261205-2215";
+    model.validation.id = "batch";
+    model.validation.tone = ui::StatusTone::Success;
+    model.validation.text = juce::String::fromUTF8("2 packs valid \xC2\xB7 Unique UUIDs across the batch \xC2\xB7 No pack ID collisions");
+    model.validation.statusText = "OK";
+    return model;
+}
+
 // The onboarding fixture of mock 00. The Soundpacks row comes first, as in the app.
 ui::OnboardingViewModel onboardingFixture(bool busy)
 {
@@ -229,6 +264,45 @@ TEST_CASE("Editor pages match the committed snapshots at normal and narrow width
             // The page gets its natural height, so the snapshot shows all content with no scroll bar.
             shell.setSize(width, shell.topBarHeight(width) + page->naturalHeight(width));
             checkSnapshot(shell, juce::String(name) + "-" + juce::String(width), update);
+            shell.setPage(nullptr, {});
+        }
+
+        // The progress state shows the per-pack rows of mock 04: the first pack installs, and the second pack waits.
+        {
+            ui::InstallPage progress;
+            auto model = ui::makeInstallPageModel(workspace);
+            model.library.enabled = false;
+            model.library.packs[1].status = ui::PackStatus::Installing;
+            model.details.enabled = false;
+            model.presets.enabled = false;
+            model.target.installing = true;
+            model.target.progress = { { "starter", "Solstice Starter", ui::PackInstallState::Installing, 0.6, {} },
+                                      { "night", "Night Keys", ui::PackInstallState::Waiting, 0.0, {} } };
+            progress.setModel(model);
+
+            ui::AppShell shell;
+            shell.setNavigationVisible(true);
+            shell.setHostStatus(readyStatus);
+            shell.setSelectedTab(ui::EditorTab::Install);
+            shell.setPage(&progress, ui::editorTabName(ui::EditorTab::Install));
+            shell.setSize(width, shell.topBarHeight(width) + progress.naturalHeight(width));
+            checkSnapshot(shell, "page-install-progress-" + juce::String(width), update);
+            shell.setPage(nullptr, {});
+        }
+
+        // The batch confirmation is a modal panel over INSTALL, as in mock 42. The panel sets the height.
+        {
+            ui::AppShell shell;
+            ui::InstallConfirmation confirm;
+            confirm.setModel(confirmationFixture(workspace));
+            shell.setNavigationVisible(true);
+            shell.setHostStatus(readyStatus);
+            shell.setSelectedTab(ui::EditorTab::Install);
+            shell.setPage(&install, ui::editorTabName(ui::EditorTab::Install));
+            shell.setSize(width, confirm.naturalHeight(width));
+            shell.showModal(&confirm, &install.target());
+            checkSnapshot(shell, "install-batch-confirm-" + juce::String(width), update);
+            shell.closeModal();
             shell.setPage(nullptr, {});
         }
 

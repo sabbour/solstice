@@ -128,13 +128,25 @@ std::unique_ptr<ui::PackDetails> details()
 {
     auto details = std::make_unique<ui::PackDetails>();
     auto* raw = details.get();
+    // The gallery applies each metadata edit and Save Pack. Select Image and Crop have no effect here.
     details->setEventCallback([raw](const ui::PackDetailsEvent& event)
     {
-        if (event.action != ui::PackDetailsAction::Rename)
-            return;
-
         auto next = raw->model();
-        next.name = event.text;
+
+        switch (event.action)
+        {
+            case ui::PackDetailsAction::Rename: next.name = event.text; break;
+            case ui::PackDetailsAction::SetManifestId: next.manifestId = event.text; break;
+            case ui::PackDetailsAction::SetVersion: next.version = event.text; break;
+            case ui::PackDetailsAction::SetAuthor: next.author = event.text; break;
+            case ui::PackDetailsAction::SetDescription: next.description = event.text; break;
+            case ui::PackDetailsAction::SavePack: next.canSave = false; raw->setModel(next); return;
+            case ui::PackDetailsAction::SelectImage:
+            case ui::PackDetailsAction::Crop: return;
+        }
+
+        ++next.draftRevision;
+        next.canSave = true;
         raw->setModel(next);
     });
     return details;
@@ -147,7 +159,13 @@ std::unique_ptr<StateTile> detailsTile()
     ui::PackDetailsModel normal;
     normal.id = "install.details.normal";
     normal.packId = "starter";
+    normal.draftRevision = 2;
     normal.name = "Solstice Starter";
+    normal.manifestId = "com.solstice.starter";
+    normal.version = "1.0.0";
+    normal.author = "Solstice";
+    normal.description = "Ambient and cinematic sounds for\nexpressive performance.";
+    normal.canSave = true;
     normal.coverArt = fixtureCover();
     normal.coverArtDetail = "1024 x 1024 PNG";
     tile->addCell(compositeCell("Normal", details(), normal));
@@ -156,6 +174,10 @@ std::unique_ptr<StateTile> detailsTile()
     invalid.id = "install.details.invalid";
     invalid.name = "Glass Motion";
     invalid.nameError = "Another pack uses this name.";
+    invalid.manifestId = "com.solstice.glass";
+    invalid.manifestIdError = "Another pack uses this ID.";
+    invalid.version = "one";
+    invalid.versionError = "Use numbers and dots, for example 1.0.0.";
     invalid.coverArt = {};
     invalid.coverArtDetail.clear();
     tile->addCell(compositeCell("Invalid", details(), invalid));
@@ -261,7 +283,7 @@ ui::ValidationModel result(const char* id, ui::StatusTone tone, const char* text
     return model;
 }
 
-// The gallery applies SetDestination and SetPolicy. Browse and Install Selected have no effect here.
+// The gallery applies SetPolicy. Install Selected has no effect here.
 std::unique_ptr<ui::InstallTarget> installTarget()
 {
     auto target = std::make_unique<ui::InstallTarget>();
@@ -270,12 +292,10 @@ std::unique_ptr<ui::InstallTarget> installTarget()
     {
         auto next = raw->model();
 
-        if (event.action == ui::InstallAction::SetDestination)
-            next.destination = event.text;
-        else if (event.action == ui::InstallAction::SetPolicy)
-            next.policy = event.policy;
-        else
+        if (event.action != ui::InstallAction::SetPolicy)
             return;
+
+        next.policy = event.policy;
 
         raw->setModel(next);
     });
@@ -299,8 +319,7 @@ std::unique_ptr<StateTile> targetTile()
 
     auto invalid = normal;
     invalid.id = "install.target.invalid";
-    invalid.destination = "C:\\Users\\Public\\Documents\\ROLI\\Soundpack";
-    invalid.destinationError = "The folder does not exist.";
+    invalid.destinationError = "Recovery required. Restart Solstice to recover Night Keys.";
     invalid.validation = { result("unique", ui::StatusTone::Error, "Duplicate UUID", "Night Keys and Solstice Starter use one UUID.", "Error"),
                            result("ids", ui::StatusTone::Success, "No pack ID collisions", "", "OK") };
     tile->addCell(compositeCell("Invalid", installTarget(), invalid));
@@ -308,9 +327,18 @@ std::unique_ptr<StateTile> targetTile()
     auto installing = normal;
     installing.id = "install.target.installing";
     installing.installing = true;
-    installing.progress = 0.62;
-    installing.progressText = "Installing Solstice Starter. Pack 1 of 2.";
+    installing.progress = { { "starter", "Solstice Starter", ui::PackInstallState::Installing, 0.6, {} },
+                            { "night", "Night Keys", ui::PackInstallState::Waiting, 0.0, {} } };
     tile->addCell(compositeCell("Installing", installTarget(), installing));
+
+    auto results = normal;
+    results.id = "install.target.results";
+    results.progress = { { "starter", "Solstice Starter", ui::PackInstallState::Installed, 1.0, {} },
+                         { "night", "Night Keys", ui::PackInstallState::RecoveryRequired, 0.0,
+                           "Night Keys.manifest is in use. Close ROLI Studio Player and restart Solstice." },
+                         { "glass", "Glass Motion", ui::PackInstallState::RolledBack, 0.0,
+                           "Solstice restored the installed pack from its backup." } };
+    tile->addCell(compositeCell("Results", installTarget(), results));
 
     ui::InstallTargetModel empty;
     empty.id = "install.target.empty";

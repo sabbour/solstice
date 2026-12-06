@@ -12,17 +12,21 @@
 namespace solstice::ui
 {
 /**
- * Details of the active pack: the name field, the cover art well, and the
- * Select Image and Crop buttons. The well shows the model image. The
- * composite opens no image file and no crop dialog. Crop is enabled when the
- * pack has cover art.
+ * Details of the active pack: the Name, Pack ID, Version, Author, and
+ * Description fields, the COVER ART well with Select Image and Crop, and
+ * Save Pack. The well shows the model image. The composite opens no image
+ * file and no crop dialog. Crop is enabled when the pack has cover art. Save
+ * Pack is enabled when the model canSave flag is set.
  *
- * Tab moves from the name field to Select Image and then to Crop.
+ * A committed field edit sends one event with the workspace ID, the
+ * committed text, and the draft revision. The Description text keeps its line
+ * breaks. Tab moves through the fields in display order, then to Select
+ * Image, Crop, and Save Pack.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. A disabled model or a model with no pack sends no event. It does
- * not store the name or the image. The owner sends a new model. It cannot
- * fail and writes no disk state.
+ * not store the text or the image. The owner sends a new model. It cannot
+ * fail and writes no disk state. Allocation can throw an exception.
  */
 class PackDetails final : public SectionTile
 {
@@ -45,6 +49,8 @@ public:
     void requestSelectImage();
     /** Sends Crop if the model accepts input and has cover art. */
     void requestCrop();
+    /** Sends SavePack with the draft revision if the model accepts input and canSave is set. */
+    void savePack();
 
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
     void paint(juce::Graphics&) override;
@@ -56,14 +62,22 @@ private:
 
     bool acceptsInput() const noexcept;
     void send(PackDetailsAction action, const juce::String& text = {});
-    juce::Rectangle<int> coverLabelBounds() const;
+    void bind(TextField& field, PackDetailsAction action);
+    TextModel fieldModel(const char* suffix, const char* label, const juce::String& text, const juce::String& error) const;
+    int fieldsHeight() const;
+    juce::Rectangle<int> coverTitleBounds() const;
 
     PackDetailsModel model_;
     PackDetailsCallback callback_;
     TextField name_;
+    TextField manifestId_;
+    TextField version_;
+    TextField author_;
+    TextField description_ { TextField::Style::Multiline };
     std::unique_ptr<CoverWell> well_;
     ActionButton selectImage_ { "Select Image", ActionButton::Variant::Secondary };
     ActionButton crop_ { "Crop", ActionButton::Variant::Secondary };
+    ActionButton save_ { "Save Pack", ActionButton::Variant::Secondary };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PackDetails)
 };

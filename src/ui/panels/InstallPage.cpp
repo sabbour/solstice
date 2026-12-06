@@ -38,6 +38,9 @@ FixturePack pack(const char* id, const char* name, PackStatus status, std::vecto
 {
     FixturePack result;
     result.item = { id, name, 0, 0, status, false };
+    result.manifestId = juce::String("com.solstice.") + id;
+    result.version = "1.0.0";
+    result.author = "Solstice";
     result.presets = std::move(presets);
     result.coverArt = cover;
     result.coverArtDetail = cover.isValid() ? "1024 x 1024 PNG" : juce::String();
@@ -111,7 +114,14 @@ SoundpackWorkspace soundpackWorkspaceFixture()
         pack("untitled", "Untitled Pack", PackStatus::Draft, {}, {}),
     };
     workspace.packs[1].item.checked = true;
+    workspace.packs[1].description = "Ambient and cinematic sounds for\nexpressive performance.";
+    // The starter pack has an edit after its last save, as in the mock.
+    workspace.packs[1].revision = 2;
     workspace.packs[2].item.checked = true;
+    workspace.packs[2].version = "1.1.0";
+    workspace.packs[2].manifestId = "com.solstice.nightkeys";
+    workspace.packs[3].manifestId.clear();
+    workspace.packs[3].author.clear();
     workspace.activePackId = "starter";
     workspace.destination = "C:\\Users\\Public\\Documents\\ROLI\\Soundpacks";
     return workspace;
@@ -145,7 +155,13 @@ InstallPageModel makeInstallPageModel(const SoundpackWorkspace& workspace)
     if (active != nullptr)
     {
         model.details.packId = active->item.id;
+        model.details.draftRevision = active->revision;
         model.details.name = active->item.name;
+        model.details.manifestId = active->manifestId;
+        model.details.version = active->version;
+        model.details.author = active->author;
+        model.details.description = active->description;
+        model.details.canSave = active->revision != active->savedRevision;
         model.details.coverArt = active->coverArt;
         model.details.coverArtDetail = active->coverArtDetail;
         model.presets.packId = active->item.id;
