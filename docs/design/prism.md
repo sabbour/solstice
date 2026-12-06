@@ -110,7 +110,7 @@ PRISM shows one stem choice for the clip set. A change to the stem chip replaces
 
 ## Measure a sound before naming its controls
 
-Note analysis takes an isolated stem and clip range. V1 uses [aubio YIN](https://github.com/aubio/aubio/blob/0.4.9/src/pitch/pitchyin.c) with onset detection, confidence filtering, and simple pitch-track smoothing for single notes. V1 uses YIN instead of [probabilistic YIN](https://github.com/MTG/essentia/blob/master/src/algorithms/tonal/pitchyinprobabilistic.cpp) to keep the single-note path small.
+Note analysis takes an isolated stem and clip range. V1 uses a small YIN or pYIN implementation in the repository with onset detection, confidence filtering, and simple pitch-track smoothing for single notes. This implementation keeps Solstice code permissive and the single-note path small.
 
 If the stem has overlapping pitch tracks or an unstable single-note track, PRISM uses the full Basic Pitch ONNX graph. It ports the [note decoding](https://github.com/spotify/basic-pitch/blob/v0.4.0/basic_pitch/note_creation.py). [NeuralNote v1.1.0](https://github.com/DamRsn/NeuralNote/tree/v1.1.0) provides a C++ reference for windowing and postprocessing. The warm target is less than one second for a four-second clip on the reference Windows machine.
 
@@ -219,9 +219,9 @@ The marker extends the existing tooltip and [Help strip](../specs/HELP.md#learn-
 
 ## Distribute the dependencies with their notices
 
-Solstice uses GPL-3.0-or-later. [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/LICENSE), [Mizan](https://github.com/sabbour/mizan/blob/main/LICENSE), and the pinned [HTDemucs weights](https://github.com/sabbour/mizan/blob/main/licenses/model-htdemucs-6s.txt) use MIT. [Basic Pitch](https://github.com/spotify/basic-pitch/blob/v0.4.0/LICENSE) and the Apache-2.0 option of [libcmaes](https://github.com/CMA-ES/libcmaes/blob/v0.10.2/LICENSE) fit GPLv3. aubio uses GPL-3.0-or-later.
+Solstice code uses the MIT License. Binary releases link JUCE under the AGPLv3 and offer the complete corresponding source. [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) and the pinned [HTDemucs weights](https://github.com/sabbour/mizan/blob/main/licenses/model-htdemucs-6s.txt) use MIT. [Basic Pitch](https://github.com/spotify/basic-pitch/blob/v0.4.0/LICENSE) and the Apache-2.0 option of [libcmaes](https://github.com/CMA-ES/libcmaes/blob/v0.10.2/LICENSE) use Apache-2.0.
 
-The [yt-dlp source](https://github.com/yt-dlp/yt-dlp/blob/master/README.md#license) uses the Unlicense. The official Windows executable includes GPLv3-or-later components and ships as a GPLv3-or-later combined work. The notices cover the actual binary and its bundled EJS components. The distribution records Deno and its dependency notices. It uses a pinned LGPL FFmpeg build if the tool needs it. The DirectML provider uses the Windows system runtime where available. The release package records the terms of any redistributable it includes.
+PRISM runs the pinned `yt-dlp.exe` as a separate process. The [yt-dlp source](https://github.com/yt-dlp/yt-dlp/blob/master/README.md#license) uses the Unlicense. The distribution notices record the actual executable, its bundled EJS components, Deno, and their license terms. It uses a pinned LGPL FFmpeg build if the tool needs it. The DirectML provider uses the Windows system runtime where available. The release package records the terms of each redistributable that it includes.
 
 The installer and first-use tool and model manifests list versions, origins, license texts, and applicable source links. The release includes the corresponding license notices and source distribution required by each artifact. It includes no ROLI binaries or factory assets. Users supply their installed host and choose audio that they have permission to use.
 
