@@ -26,13 +26,6 @@ PresetSessionResult diagnosticsFailure(std::vector<preset::Diagnostic> diagnosti
     return { false, "The preset operation failed.", std::move(diagnostics) };
 }
 
-bool hasDiagnostic(const std::vector<preset::Diagnostic>& diagnostics, const char* code)
-{
-    return std::any_of(diagnostics.begin(), diagnostics.end(), [code](const auto& item) {
-        return item.code == code;
-    });
-}
-
 std::filesystem::path defaultFactoryRoot()
 {
     const auto folder = win::knownFolder(win::KnownFolder::PublicDocuments);
@@ -141,20 +134,6 @@ PresetSessionResult publish(
     return status.ok ? PresetSessionResult { true, {}, {} } : failure(status.message);
 }
 
-bool validForOpen(const preset::ParseResult& parsed)
-{
-    if (parsed.valid())
-        return true;
-    const auto& diagnostics = parsed.diagnostics();
-    return parsed.document
-        && parsed.document->version().value != supportedVersion
-        && hasDiagnostic(diagnostics, "invalid-version")
-        && !parsed.document->version().value.empty()
-        && !hasDiagnostic(diagnostics, "missing-root")
-        && !hasDiagnostic(diagnostics, "unbalanced-root")
-        && !hasDiagnostic(diagnostics, "invalid-uuid");
-}
-
 preset::PlanResult blocked(const char* code, std::string message)
 {
     return { {}, { { code, std::move(message), 0 } } };
@@ -253,7 +232,7 @@ PresetSessionResult PresetSession::open(const std::filesystem::path& file)
         return failure("The preset file did not read.");
 
     const auto parsed = preset::parse(std::move(bytes));
-    if (!validForOpen(parsed))
+    if (!parsed.valid())
         return diagnosticsFailure(parsed.diagnostics());
 
     const auto finalPath = resolvedExistingPath(file);
