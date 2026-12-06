@@ -5,10 +5,16 @@ param(
     [string] $Command,
 
     [ValidateSet('x64-debug', 'x64-release')]
-    [string] $Preset = 'x64-debug'
+    [string] $Preset = 'x64-debug',
+
+    [string[]] $ConfigureArgs = @()
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Command -ne 'configure' -and $ConfigureArgs.Count -gt 0) {
+    throw 'ConfigureArgs can only be used with the configure command.'
+}
+
 $root = Split-Path -Parent $PSScriptRoot
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 if (-not (Test-Path $vswhere)) {
@@ -45,6 +51,10 @@ function Invoke-SolsticeCommand([string] $Action) {
     }
     # Configure, build, and test run in one cmd process so the VC environment persists.
     $shellCommand = "set `"PATH=$vsInstaller;$cmakeBin;$ninja;%PATH%`" && call `"$vcvars`" >nul && `"$tool`" $verb `"$Preset`""
+    if ($Action -eq 'configure' -and $ConfigureArgs.Count -gt 0) {
+        $quotedArgs = $ConfigureArgs | ForEach-Object { "`"$_`"" }
+        $shellCommand += ' ' + ($quotedArgs -join ' ')
+    }
     Push-Location $root
     try {
         & $env:ComSpec /d /c $shellCommand

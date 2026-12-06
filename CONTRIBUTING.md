@@ -57,6 +57,14 @@ Add one test executable with `solstice_add_test(<module> SOURCES <files> [LABELS
 
 Do not commit `build/`, CMake cache, Visual Studio files, local binaries, or ROLI payloads.
 
+## Continuous integration
+
+GitHub Actions runs the `x64-debug` configure, build, and CTest commands on `windows-2022` for pull requests and pushes to `main`. The job runs the portable module tests, the gallery snapshot test, and schema tests. It reports the `realhost` entries as skips. It does not use ROLI applications or ROLI content.
+
+The job caches the JUCE source tree, including the VST3 SDK, and the doctest source tree. An exact cache hit supplies both paths during configure. The key includes the Windows image, x64 architecture, and dependency declarations from `CMakeLists.txt`.
+
+If the gallery test fails, download the `gallery-snapshots` artifact from the job. Open each `*-actual.png` file to see the rendered result. Open the matching `*-difference.png` file to find changed pixels. The difference image marks changed pixels in red and darkens the other pixels. Compare both images with the source snapshot in `tests/ui/snapshots/`.
+
 ## Change boundaries
 
 - Keep UI, preset, host, setup, Soundpack, and Windows modules independent.
