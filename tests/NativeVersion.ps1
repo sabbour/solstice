@@ -2,6 +2,12 @@ param(
     [Parameter(Mandatory = $true)]
     [string] $PackageJson,
     [Parameter(Mandatory = $true)]
+    [string] $SourceDirectory,
+    [Parameter(Mandatory = $true)]
+    [string] $BuildDirectory,
+    [Parameter(Mandatory = $true)]
+    [string] $CMake,
+    [Parameter(Mandatory = $true)]
     [string] $OutputDirectory,
     [Parameter(Mandatory = $true)]
     [string] $Solstice,
@@ -11,46 +17,109 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$package = Get-Content -Raw -LiteralPath $PackageJson | ConvertFrom-Json
-$version = [string] $package.version
 $versionPattern = '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
-if ($version -notmatch $versionPattern)
+
+function Invoke-CMake
 {
-    throw "Invalid package.json version: $version"
+    param([string[]] $Arguments)
+
+    & $CMake @Arguments
+    if ($LASTEXITCODE -ne 0)
+    {
+        throw "CMake failed with exit code $LASTEXITCODE."
+    }
 }
 
-$numericVersion = "{0}.{1}.{2}.0" -f $Matches[1], $Matches[2], $Matches[3]
-New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
-
-foreach ($executable in @($Solstice, $Gallery))
+function Test-NativeVersion
 {
-    $name = [IO.Path]::GetFileNameWithoutExtension($executable)
-    $versionFile = Join-Path $OutputDirectory "$name.txt"
-    Remove-Item -LiteralPath $versionFile -Force -ErrorAction SilentlyContinue
+    param([string] $ExpectedVersion)
 
-    $process = Start-Process -FilePath $executable `
-        -ArgumentList @("--version-file", "`"$versionFile`"") -Wait -PassThru
-    if ($process.ExitCode -ne 0)
+    if ($ExpectedVersion -notmatch $versionPattern)
     {
-        throw "$name returned version exit code $($process.ExitCode)."
+        throw "Invalid package.json version: $ExpectedVersion"
     }
 
-    $reportedVersion = Get-Content -Raw -LiteralPath $versionFile
-    if ($reportedVersion -ne $version)
+    $numericVersion = "{0}.{1}.{2}.0" -f $Matches[1], $Matches[2], $Matches[3]
+    New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
+
+    foreach ($executable in @($Solstice, $Gallery))
     {
-        throw "$name reported '$reportedVersion'. Expected '$version'."
+        $name = [IO.Path]::GetFileNameWithoutExtension($executable)
+        $versionFile = Join-Path $OutputDirectory "$name.txt"
+        Remove-Item -LiteralPath $versionFile -Force -ErrorAction SilentlyContinue
+
+        $process = Start-Process -FilePath $executable `
+            -ArgumentList @("--version-file", "`"$versionFile`"") -Wait -PassThru
+        if ($process.ExitCode -ne 0)
+        {
+            throw "$name returned version exit code $($process.ExitCode)."
+        }
+
+        $reportedVersion = Get-Content -Raw -LiteralPath $versionFile
+        if ($reportedVersion -ne $ExpectedVersion)
+        {
+            throw "$name reported '$reportedVersion'. Expected '$ExpectedVersion'."
+        }
+
+        $resource = [Diagnostics.FileVersionInfo]::GetVersionInfo($executable)
+        $fileVersion = "{0}.{1}.{2}.{3}" -f `
+            $resource.FileMajorPart,
+            $resource.FileMinorPart,
+            $resource.FileBuildPart,
+            $resource.FilePrivatePart
+        if ($fileVersion -ne $numericVersion)
+        {
+            throw "$name has file version '$fileVersion'. Expected '$numericVersion'."
+        }
+
+        Remove-Item -LiteralPath $versionFile -Force
+    }
+}
+
+$originalBytes = [IO.File]::ReadAllBytes($PackageJson)
+$originalText = [Text.Encoding]::UTF8.GetString($originalBytes)
+$package = $originalText | ConvertFrom-Json
+$version = [string] $package.version
+$restoreBuild = $false
+
+try
+{
+    Test-NativeVersion $version
+
+    if ($version -notmatch $versionPattern)
+    {
+        throw "Invalid package.json version: $version"
     }
 
-    $resource = [Diagnostics.FileVersionInfo]::GetVersionInfo($executable)
-    $fileVersion = "{0}.{1}.{2}.{3}" -f `
-        $resource.FileMajorPart,
-        $resource.FileMinorPart,
-        $resource.FileBuildPart,
-        $resource.FilePrivatePart
-    if ($fileVersion -ne $numericVersion)
-    {
-        throw "$name has file version '$fileVersion'. Expected '$numericVersion'."
+    $patch = [int] $Matches[3]
+    $patch = if ($patch -lt 65535) { $patch + 1 } else { $patch - 1 }
+    $refreshVersion = "{0}.{1}.{2}-resource-refresh.1" -f `
+        $Matches[1], $Matches[2], $patch
+    $fieldPattern = '("version"\s*:\s*")[^"]+(")'
+    $evaluator = [Text.RegularExpressions.MatchEvaluator] {
+        param($match)
+        $match.Groups[1].Value + $refreshVersion + $match.Groups[2].Value
     }
+    $refreshText = ([regex] $fieldPattern).Replace($originalText, $evaluator, 1)
+    [IO.File]::WriteAllBytes(
+        $PackageJson,
+        [Text.Encoding]::UTF8.GetBytes($refreshText))
+    $restoreBuild = $true
 
-    Remove-Item -LiteralPath $versionFile -Force
+    Invoke-CMake @("-S", $SourceDirectory, "-B", $BuildDirectory)
+    Invoke-CMake @(
+        "--build", $BuildDirectory,
+        "--target", "Solstice", "solstice-component-gallery")
+    Test-NativeVersion $refreshVersion
+}
+finally
+{
+    [IO.File]::WriteAllBytes($PackageJson, $originalBytes)
+    if ($restoreBuild)
+    {
+        Invoke-CMake @("-S", $SourceDirectory, "-B", $BuildDirectory)
+        Invoke-CMake @(
+            "--build", $BuildDirectory,
+            "--target", "Solstice", "solstice-component-gallery")
+    }
 }
