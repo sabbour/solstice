@@ -224,6 +224,7 @@ struct Harness
     app::InstallJobHook jobHook;
     std::optional<std::uint32_t> coverSeed { 7 };
     sp::WorkspaceFaultHook storeFault;
+    std::function<void()> activePlanStarted;
     std::unique_ptr<app::SoundpackController> controller;
 
     Harness()
@@ -251,6 +252,11 @@ struct Harness
         {
             if (jobHook)
                 jobHook(point, snapshot);
+        };
+        options.activePlanStarted = [this]
+        {
+            if (activePlanStarted)
+                activePlanStarted();
         };
         app::SoundpackCallbacks callbacks;
         callbacks.changed = [] {};
@@ -476,6 +482,30 @@ TEST_CASE("an active package planning error shows in the preview")
     REQUIRE_FALSE(model.target.previewValidation.empty());
     CHECK(model.target.previewValidation.front().tone == ui::StatusTone::Error);
     CHECK(model.target.previewValidation.front().text.isNotEmpty());
+}
+
+TEST_CASE("an active checked package planning error shows once")
+{
+    Harness harness;
+    harness.open();
+    const auto id = harness.readyPack("Solstice Test Error", "com.solstice.test.error");
+
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::SetManifestId, id, "invalid pack id", 0 });
+    harness.check(id);
+    harness.installSelected();
+
+    const auto model = harness.model();
+    const auto errors = [&model]
+    {
+        std::size_t count = 0;
+        for (const auto& rows : { model.target.validation, model.target.previewValidation })
+            for (const auto& row : rows)
+                if (row.tone == ui::StatusTone::Error)
+                    ++count;
+        return count;
+    }();
+    CHECK(errors == 2);
+    CHECK(model.target.previewValidation.empty());
 }
 
 TEST_CASE("selection from My presets copies the saved file once and keeps the copy")
@@ -765,6 +795,41 @@ TEST_CASE("a draft edit after confirmation leaves the running job intact")
     CHECK(harness.draft(id).name == "Solstice Test Edited");
     // The installed result belongs to the older revision, so the edited draft is not shown as installed.
     CHECK(harness.model().library.packs[0].status != ui::PackStatus::Installed);
+}
+
+TEST_CASE("a running install pauses active plans and refreshes the preview at the end")
+{
+    Harness harness;
+    harness.open();
+    const auto id = harness.readyPack("Solstice Test Plan Pause", "com.solstice.test.plan.pause");
+    harness.check(id);
+    harness.installSelected();
+
+    Gate gate;
+    harness.jobHook = [&gate](app::InstallJobPoint point, const sp::InstallSnapshot&)
+    {
+        if (point == app::InstallJobPoint::SnapshotReady)
+            gate.wait();
+    };
+    harness.confirm();
+    harness.pumpUntil([&gate] { return gate.wasReached(); });
+
+    int activePlanStarts = 0;
+    harness.activePlanStarted = [&activePlanStarts] { ++activePlanStarts; };
+    harness.controller->handle(
+        ui::PackDetailsEvent { ui::PackDetailsAction::SetAuthor, id, "Solstice Author Edited", 0 });
+    harness.pumpUntil([&harness, &id] { return harness.draft(id).author == "Solstice Author Edited"; });
+    harness.controller->handle(
+        ui::PackDetailsEvent { ui::PackDetailsAction::SetAuthor, id, "Solstice Author Edited Again", 0 });
+    harness.pumpUntil([&harness, &id] { return harness.draft(id).author == "Solstice Author Edited Again"; });
+    CHECK(activePlanStarts == 0);
+    CHECK(harness.model().target.preview.empty());
+
+    gate.release();
+    harness.settle();
+    CHECK(activePlanStarts > 0);
+    REQUIRE_FALSE(harness.model().target.preview.empty());
+    CHECK(harness.model().target.preview.front().name == "Solstice Test Plan Pause\\");
 }
 
 TEST_CASE("each pack reports its own result after a partial success")

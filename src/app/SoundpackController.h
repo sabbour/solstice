@@ -115,8 +115,9 @@ struct SoundpackCallbacks
  * Construction values for the controller. The controller copies them.
  * openStore opens the draft workspace on the workspace worker. An empty
  * function opens the default workspace below Local App Data. installFault and
- * jobHook are test hooks. The install worker calls them. coverSeed fixes the
- * random default cover choice for tests. An empty value uses a random seed.
+ * jobHook are install test hooks. activePlanStarted reports active-plan work
+ * to tests. The related worker calls each hook. coverSeed fixes the random
+ * default cover choice for tests. An empty value uses a random seed.
  */
 struct SoundpackOptions
 {
@@ -124,6 +125,7 @@ struct SoundpackOptions
     MessageDispatch dispatch;
     soundpacks::InstallFaultHook installFault;
     InstallJobHook jobHook;
+    std::function<void()> activePlanStarted;
     std::optional<std::uint32_t> coverSeed;
 };
 

@@ -421,6 +421,7 @@ void SoundpackController::runRecovery()
         {
             --pendingJobs_;
             installing_ = false;
+            activePlan_.reset();
             if (!results.empty())
                 progress_.clear();
             for (const auto& result : results)
@@ -430,6 +431,7 @@ void SoundpackController::runRecovery()
                 if (!result.workspaceId.empty())
                     applyInstallResult(result);
             }
+            requestActivePlan();
             notify();
         });
     });
@@ -650,6 +652,9 @@ void SoundpackController::requestCover(const sp::PackDraft& draft)
 
 void SoundpackController::requestActivePlan()
 {
+    if (installing_)
+        return;
+
     const auto* draft = findDraft(active_);
     if (!started_ || draft == nullptr)
     {
@@ -665,8 +670,10 @@ void SoundpackController::requestActivePlan()
     activePlanRequest_ = request;
 
     workspaceJob(
-        [id = request.first, revision = request.second, paths = paths_](WorkerState& state)
+        [this, id = request.first, revision = request.second, paths = paths_](WorkerState& state)
         {
+            if (options_.activePlanStarted)
+                options_.activePlanStarted();
             ActivePlanResult result;
             result.workspaceId = id;
             result.revision = revision;
@@ -1375,6 +1382,8 @@ void SoundpackController::startInstall(const Preview& preview, const juce::Strin
                 installing_ = false;
                 jobPacks_.clear();
                 progress_.clear();
+                activePlan_.reset();
+                requestActivePlan();
                 message("The package preview is no longer available. Select Install Selected again.");
                 notify();
             });
@@ -1430,6 +1439,8 @@ void SoundpackController::startInstall(const Preview& preview, const juce::Strin
             --pendingJobs_;
             installing_ = false;
             jobPacks_.clear();
+            activePlan_.reset();
+            requestActivePlan();
             notify();
         });
     });
@@ -1591,7 +1602,7 @@ ui::InstallPageModel SoundpackController::pageModel() const
             model.target.preview = packagePreviewNodes(activePlan_->relativeTargetPath, activePlan_->files);
     }
 
-    if (const auto* problem = activePlanProblem())
+    if (const auto* problem = activePlanProblem(); problem && problemsFor(active_) == nullptr)
     {
         int index = 0;
         for (const auto& detail : problem->details)
