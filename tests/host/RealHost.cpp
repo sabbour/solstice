@@ -40,7 +40,100 @@ double rms (const solstice::host::RenderResult& render)
               sum / static_cast<double> (
                   render.interleavedSamples.size()));
 }
+
+std::string parameterValue (
+    const solstice::preset::PresetDocument& document,
+    const std::string& id)
+{
+    for (const auto& parameter : document.parameters())
+        if (parameter.id == id)
+            return parameter.value.value;
+    return {};
+}
 } // namespace
+
+TEST_CASE("real host plays an edited init MPE preset")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+
+    const auto initBytes = readFile (
+        std::filesystem::path (SOLSTICE_SOURCE_DIR)
+        / "test-data"
+        / "equator2-2.0.11"
+        / "init-mpe.equatorpreset");
+    const auto initPreset = solstice::preset::parse (initBytes);
+    REQUIRE(initPreset.valid());
+
+    const auto loadedInit = solstice::host::reloadBlocking (
+        *loaded.session,
+        *initPreset.document,
+        solstice::host::presetReloadFirstLoadSettlePolls);
+    REQUIRE_MESSAGE(loadedInit.ok(), loadedInit.error);
+    const auto initRender = loaded.session->renderFixedMidi();
+    REQUIRE(initRender.ok());
+    const auto initRms = rms (initRender);
+    CHECK(initRms > 0.000001);
+
+    struct ParameterChange
+    {
+        const char* id;
+        const char* value;
+    };
+    constexpr ParameterChange changes[] = {
+        {"Source 1 Wavetable Position", "0"},
+        {"Filter 1 Enabled", "1"},
+        {"Filter 1 Cutoff", "0.5258612678031461"},
+        {"Amp Envelope Attack", "0.012"},
+        {"LFO 2 Frequency", "0.2"},
+        {"Effect 1 Type", "4"},
+        {"Effect 1 Enabled", "1"},
+    };
+
+    auto edited = initPreset.document;
+    for (const auto& change : changes)
+    {
+        const auto plan = solstice::preset::planParamValue (
+            *edited, change.id, change.value);
+        REQUIRE(plan.valid());
+        const auto applied = solstice::preset::apply (*edited, plan.plan);
+        REQUIRE(applied.valid());
+        edited = applied.document;
+    }
+
+    constexpr auto editedUuid = "b6970f78e8ca48f5b8b4bc20d15d8b42";
+    const auto uuidPlan =
+        solstice::preset::planRootUuid (*edited, editedUuid);
+    REQUIRE(uuidPlan.valid());
+    const auto uuidApplied =
+        solstice::preset::apply (*edited, uuidPlan.plan);
+    REQUIRE(uuidApplied.valid());
+    edited = uuidApplied.document;
+
+    const auto reopened = solstice::preset::parse (*edited->bytes());
+    REQUIRE(reopened.valid());
+    CHECK(reopened.document->uuid().value == editedUuid);
+    for (const auto& change : changes)
+        CHECK(parameterValue (*reopened.document, change.id)
+                  == change.value);
+
+    const auto loadedEdited =
+        solstice::host::reloadBlocking (*loaded.session, *edited, 0);
+    REQUIRE_MESSAGE(loadedEdited.ok(), loadedEdited.error);
+    CHECK(solstice::host::PresetStateAdapter::loadedPresetUuid (
+                  loadedEdited.state)
+          == editedUuid);
+    const auto editedRender = loaded.session->renderFixedMidi();
+    REQUIRE(editedRender.ok());
+    const auto editedRms = rms (editedRender);
+    CHECK(editedRms > 0.000001);
+    CHECK(std::abs (editedRms - initRms) > 0.000001);
+
+    std::cout << "Edited init MPE RMS init="
+                  << std::setprecision (9) << initRms
+                  << " edited=" << editedRms << '\n';
+}
 
 TEST_CASE("real host reloads A B A in one instance")
 {
@@ -230,4 +323,17 @@ TEST_CASE("real host reports a missing plugin path")
         / "missing-plugin.vst3");
     CHECK_FALSE(result.ok());
     CHECK(result.error.find ("not found") != std::string::npos);
+}
+
+TEST_CASE("real host rejects another installed VST3 instrument")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const std::filesystem::path otherPlugin =
+        R"(C:\Program Files\Common Files\VST3\Equator2.vst3)";
+    REQUIRE(std::filesystem::exists (otherPlugin));
+
+    const auto result =
+        solstice::host::HostSession::load (otherPlugin);
+    CHECK_FALSE(result.ok());
+    CHECK(result.error == "Unsupported VST3 plugin: Equator2.");
 }

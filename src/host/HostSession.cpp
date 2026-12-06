@@ -9,6 +9,13 @@
 
 namespace solstice::host
 {
+std::string pluginIdentityError (const std::string_view name)
+{
+    return name == "ROLI Studio Player"
+        ? std::string {}
+        : "Unsupported VST3 plugin: " + std::string (name) + ".";
+}
+
 class HostSession::Impl
 {
 public:
@@ -63,11 +70,10 @@ HostSession::LoadResult HostSession::load (
         if (descriptions.isEmpty())
             return {nullptr, "No VST3 instrument was found in: "
                                  + pathText (pluginPath)};
-        if (descriptions[0]->name != "ROLI Studio Player")
-            return {nullptr,
-                    "Unsupported VST3 plugin: "
-                        + descriptions[0]->name.toStdString()
-                        + "."};
+        const auto identityError =
+            pluginIdentityError (descriptions[0]->name.toStdString());
+        if (! identityError.empty())
+            return {nullptr, identityError};
 
         juce::String error;
         // The package exposes one instrument description for the supported VST3 path.

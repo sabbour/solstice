@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace juce
@@ -16,6 +17,14 @@ class AudioProcessor;
 namespace solstice::host
 {
 class LiveAudio;
+
+/**
+ * Returns an unsupported-plugin error for another plugin name.
+ * The caller owns the returned string. Any thread can call this pure function.
+ * The function returns an empty string for the supported name.
+ * Allocation exceptions propagate.
+ */
+[[nodiscard]] std::string pluginIdentityError (std::string_view name);
 
 struct HostResult
 {
