@@ -32,11 +32,15 @@ Each control maps to one native field or a small group of fields that the schema
 
 ### Change the preset structure
 
-On `EFFECTS`, you can choose a type for any of the 12 slots, edit its settings, or select `Empty` to remove the effect. A new type starts with its own defaults. You can move an effect to a different position in either lane. Its settings and power state move with it. Routes to its retained settings move with it too. If a type change removes a routed setting, Solstice shows the affected routes before you apply the change.
+On `EFFECTS`, you can choose a supported type for any of the 12 slots, edit its settings, or select `Empty` to remove the effect. A new type starts with its own defaults. Solstice preserves imported effects that Equator2 2.5.1 does not offer and shows them as read-only.
+
+You can move an effect to a different position in either lane. A drop on an occupied slot swaps the two effects. The settings, power state, and routes to retained settings move with each effect. If a type change removes a routed setting, Solstice shows the affected routes before you apply the change.
 
 In the destination pop-up or `MOD MATRIX`, you can add a route between a supported source and destination or remove an existing route. The new route starts with the native default amount and curve. The matrix, pop-up, and destination ring show the same change. Adding the same source and destination again selects the existing route.
 
-On `SYNTH`, you can change a Wavetable source to Noise or a Noise source to Wavetable. The switch keeps common controls and routing. It preserves existing settings for the inactive type, so you can switch back. The wavetable browser selects built-in content for that source. A missing reference stays in the preset until you choose a replacement. Imported Sampler and Granular sources keep their type, content, and settings.
+On `SYNTH`, you can change a Wavetable source to Noise or a Noise source to Wavetable. The switch keeps common controls and routing. It preserves existing settings for the inactive type, so you can switch back. Imported Sampler and Granular sources keep their type, content, and settings.
+
+The wavetable browser offers wavetables from the base library and installed Soundpacks. A missing reference stays in the preset until you choose a replacement.
 
 In `KEYTRACKING`, you can add, move, or remove interior points in each of the four curves. The curve uses the same note axis as the piano. The end points keep their pitch positions and can change amount. A point stays between its neighbors during a move. The piano plays notes and leaves the curve intact.
 

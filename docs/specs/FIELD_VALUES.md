@@ -39,7 +39,7 @@ The next table covers fields specific to the source types and source modulation 
 | `Source N Wavetable Detune`, N = 1 to 2 | Float `0..1` | — | 0.1 | Percent |
 | `Source N Wavetable Pulse Width`, N = 1 to 2 | Float `0..1` | — | 0.25 | Percent |
 | `Source N Wavetable Symmetry`, N = 1 to 2 | Float `-1..1` | — | 0 | Percent |
-| `Source N Wavetable Unison`, N = 1 to 2 | Float `0..1` | — | 0 | `round(9 × v + 1)` as an integer, from 1 to 10 voices |
+| `Source N Wavetable Unison`, N = 1 to 2 | Float `0..1` | — | 0 | `round(9 × v + 1)` as an integer, from 1 to 10 voices. Read-only in V1. |
 | `Source N Wavetable Morph`, N = 1 to 2 | Toggle `0..1` | 1 | 1 | Off, On |
 | `Source N FM Modulator M`, N and M = 1 to 2 | Enum `0..6` | 1 | 0 | None, Source 1, Source 2, Source 3, Source 4, Source 5, Source 6 |
 | `Source N FM Source Amount M`, N and M = 1 to 2 | Float `0..1` | — | 0 | Percent |
@@ -204,7 +204,7 @@ The [survey](PRESET_FORMAT.md#survey-results) identifies candidate settings by t
 
 The 1,445 empty slots include four dormant Chorus settings. Some Big Reverb slots use the `Reverb2` prefix. Those observations give `Damping Frequency` 0.5656, `Damping Gain` 0, `Decay` 0.6..0.76, `Density` 0.2898, and `Early Gain` 0.8442. They also give `Late Gain` 1, `Mix` 0.19, `Pre Delay` 0.8331, `Room Size` 0.4126, and `Stereo Width` 0.2791. Controlled exports and the VST3 proof must identify the active fields before Solstice edits either form.
 
-The older survey results give these candidate fields for types that do not occur in the 2.0.11 sample. A new 2.0.11 fixture must establish their names and values for V1.
+The older survey results give candidate fields for three types absent from the 2.0.11 sample. Slice A uses Equator2 2.5.1 to export a 2.0.11 fixture for each type that it offers. If Equator2 omits a type, Solstice preserves its records and keeps the type read-only.
 
 | Type | Loaded slots in 2.0.9 | Settings | Stored names and observed ranges in 2.0.9 |
 | --- | ---: | ---: | --- |
@@ -217,6 +217,8 @@ The older survey results give these candidate fields for types that do not occur
 The [Bitcrusher inspector](EDITOR_UI.md#effects) shows `Drive`, `Reduce`, `Crush`, `Tone`, `Level`, and `Dry / Wet` in that order. For each effect, use the Equator2 control labels, units, choice text, and display transform from controlled observations. Before those facts exist, a read-only value shows the stored decimal without a unit. A range from the survey is not the permitted range of a control.
 
 Each setting needs a default, a permitted range or enum, a step, and display facts. The [field proof](../design/structural-editing.md#prove-each-effect-setting) tests the written values, clamping, and audible effect in the VST3. The generator keeps a setting read-only until its current facts match a passing proof.
+
+For a permitted write, VST3 readback must give the same raw value within the existing numeric tolerance. A host-normalized field stays read-only in V1. For example, the VST3 rescales Wavetable Unison. The display transform applies to the control display.
 
 ## Global
 
