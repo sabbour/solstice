@@ -39,7 +39,7 @@ Phase 4 connects the Keytracking piano to the plugin as an MPE instrument. The d
 
 | Phase | Issue | Design | What it adds |
 | --- | --- | --- | --- |
-| 4: Preset Control Wiring | [#6](https://github.com/sabbour/solstice/issues/6) | Not written | Pointer gestures, MPE messages, and per-note feedback |
+| 4: Preset Control Wiring | [#6](https://github.com/sabbour/solstice/issues/6) | [Phase 4](../design/phase-4-preset-wiring.md#play-and-show-mpe-on-the-piano) | Pointer gestures, MPE messages, and per-note feedback |
 
 ## Related documents
 

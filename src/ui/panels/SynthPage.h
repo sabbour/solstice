@@ -67,9 +67,10 @@ using SynthPageCallback = std::function<void(const SynthPageAction&)>;
  * The analyzer shows no audio in Phase 2.
  *
  * The page owns the presentation state: the selected source, the selected
- * wavetable slot of each source, the open advanced areas, and the piano
- * notes that the user holds. It sends each edit to the callback. It does not
- * store an edit. The owner sends a new model.
+ * wavetable slot of each source, and the open advanced areas. It sends each
+ * edit to the callback. It does not store an edit. The owner sends a new
+ * model. The piano sends its gestures to the piano callback. When the page
+ * leaves AppShell, the piano ends each gesture.
  *
  * The app owns the page. Construct, update, and use it on the JUCE message
  * thread. It writes no disk state and calls no plugin. A disabled model sends
@@ -89,6 +90,14 @@ public:
     const SynthPageModel& model() const noexcept { return model_; }
     /** Sets the one callback for all edits. An empty callback drops each edit. */
     void setActionCallback(SynthPageCallback callback);
+    /**
+     * Sets the one callback for the keytracking piano gestures. A gesture is
+     * not an edit, so a disabled page still sends the End of an active
+     * gesture. An empty callback drops each gesture.
+     */
+    void setPianoCallback(PianoGestureCallback callback);
+    /** Shows the feedback notes on the keytracking piano. A model update keeps them. */
+    void setPianoFeedback(std::vector<PianoNoteFeedback> feedback);
 
     /** Returns the index of the selected source: 0 is Source 1. */
     int selectedSource() const noexcept { return selectedSource_; }
@@ -100,6 +109,9 @@ public:
     ModulationEditor& modulation() noexcept { return modulation_; }
     /** Returns the keytracking strip. The page owns it. */
     PianoKeytracking& keytracking() noexcept { return keytracking_; }
+
+    /** Ends each piano gesture when the page leaves its parent. JUCE calls it on the message thread. */
+    void parentHierarchyChanged() override;
 
 protected:
     /** Places the composites. The normal layout has two columns of source cards. The narrow layout has one column. */
@@ -119,7 +131,7 @@ private:
     std::array<bool, 6> sourceAdvanced_ {};
     std::array<bool, 2> filterAdvanced_ {};
     bool macroAdvanced_ { false };
-    std::vector<int> heldNotes_;
+    PianoGestureCallback pianoCallback_;
 
     std::array<std::unique_ptr<SourceCard>, 6> sources_;
     std::unique_ptr<Analyzer> analyzer_;

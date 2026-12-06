@@ -177,17 +177,15 @@ SynthPage::SynthPage()
     lfos_.setActionCallback(editorCallback);
     modulation_.setActionCallback(editorCallback);
 
-    // The piano plays no sound in Phase 2. The page marks the held notes, as a preview host will.
+    // A piano gesture is performance input, not an edit, so it has its own callback.
     keytracking_.setActionCallback([this](const PianoKeytrackingAction& action)
     {
         if (const auto* node = std::get_if<NodeEvent>(&action))
             send(*node);
-        else if (const auto* note = std::get_if<NoteEvent>(&action))
+        else if (const auto* gesture = std::get_if<PianoGestureAction>(&action))
         {
-            heldNotes_.erase(std::remove(heldNotes_.begin(), heldNotes_.end(), note->note), heldNotes_.end());
-            if (note->action == NoteAction::NoteOn)
-                heldNotes_.push_back(note->note);
-            updateComposites();
+            if (pianoCallback_)
+                pianoCallback_(*gesture);
         }
     });
 
@@ -217,6 +215,25 @@ void SynthPage::setModel(SynthPageModel model)
 void SynthPage::setActionCallback(SynthPageCallback callback)
 {
     callback_ = std::move(callback);
+}
+
+void SynthPage::setPianoCallback(PianoGestureCallback callback)
+{
+    pianoCallback_ = std::move(callback);
+}
+
+void SynthPage::setPianoFeedback(std::vector<PianoNoteFeedback> feedback)
+{
+    keytracking_.setFeedback(std::move(feedback));
+}
+
+void SynthPage::parentHierarchyChanged()
+{
+    EditorPage::parentHierarchyChanged();
+
+    // AppShell removes a page when the user leaves it. Notes that the user holds must not stay on.
+    if (getParentComponent() == nullptr)
+        keytracking_.keyboard().releaseGestures();
 }
 
 void SynthPage::send(const SynthPageAction& action)
@@ -287,7 +304,6 @@ void SynthPage::updateComposites()
     keytracking.curves = structure.keytracking;
     keytracking.keyboard.id = "Keytracking Piano";
     keytracking.keyboard.label = "Keytracking piano";
-    keytracking.keyboard.highlightedNotes = heldNotes_;
     keytracking.enabled = model_.enabled;
     keytracking.modified = structure.keytrackingModified;
     keytracking_.setModel(std::move(keytracking));

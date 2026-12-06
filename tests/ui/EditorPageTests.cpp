@@ -159,6 +159,27 @@ TEST_CASE("A focused control below the visible area scrolls the page")
     shell.removeFromDesktop();
 }
 
+TEST_CASE("Leaving the SYNTH page ends each piano gesture")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    AppShell shell;
+    SynthPage synth;
+    RoutingPage routing;
+    std::vector<PianoGestureAction> actions;
+    synth.setPianoCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    shell.setPage(&synth, "SYNTH");
+    shell.setBounds(0, 0, 1024, 600);
+
+    synth.keytracking().keyboard().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].phase == PianoGesturePhase::Start);
+
+    shell.setPage(&routing, "ROUTING");
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[1].phase == PianoGesturePhase::End);
+    CHECK(actions[1].note == actions[0].note);
+}
+
 TEST_CASE("A source selection on the SYNTH page shows the slot list of that source")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
