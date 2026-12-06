@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 #include <Windows.h>
+#include <sddl.h>
 
 #include <algorithm>
 #include <array>
@@ -10,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <regex>
 #include <string>
 #include <vector>
@@ -89,6 +91,53 @@ setup::PatchSpec patch(std::uint32_t rva,
     return result;
 }
 
+// The bytes of this test executable. The loader can map them as an image.
+std::vector<std::byte> ownImage()
+{
+    std::wstring module(MAX_PATH, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
+    REQUIRE(length > 0);
+    REQUIRE(length < module.size());
+    module.resize(length);
+    std::ifstream stream(std::filesystem::path(module), std::ios::binary);
+    REQUIRE(static_cast<bool>(stream));
+    std::vector<char> raw((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+    std::vector<std::byte> bytes(raw.size());
+    std::memcpy(bytes.data(), raw.data(), raw.size());
+    return bytes;
+}
+
+std::uint32_t get32(const std::vector<std::byte>& bytes, std::size_t offset)
+{
+    std::uint32_t value = 0;
+    std::memcpy(&value, bytes.data() + offset, sizeof(value));
+    return value;
+}
+
+std::uint16_t get16(const std::vector<std::byte>& bytes, std::size_t offset)
+{
+    std::uint16_t value = 0;
+    std::memcpy(&value, bytes.data() + offset, sizeof(value));
+    return value;
+}
+
+struct PatchSite {
+    std::uint32_t rva = 0;
+    std::size_t offset = 0;
+};
+
+// Picks four bytes in the first section of a real PE. The loader does not check them.
+PatchSite firstSectionSite(const std::vector<std::byte>& bytes)
+{
+    const auto header = get32(bytes, 0x3C);
+    const auto optionalSize = get16(bytes, header + 20);
+    const auto section = header + 24 + optionalSize;
+    REQUIRE(get32(bytes, section + 16) >= 0x20);
+    return { get32(bytes, section + 12) + 0x10, get32(bytes, section + 20) + 0x10 };
+}
+
+enum class Image { Synthetic, Loadable };
+
 struct Fixture {
     std::filesystem::path root;
     setup::SetupPaths paths;
@@ -97,7 +146,7 @@ struct Fixture {
     std::array<std::string, 4> hashes;
     setup::CompatibilityTable table {};
 
-    explicit Fixture(const char* name) : root(temporaryDirectory(name))
+    explicit Fixture(const char* name, Image image = Image::Synthetic) : root(temporaryDirectory(name))
     {
         paths.targets = { root / "player.exe", root / "player.vst3" };
         paths.userPresets = root / "presets";
@@ -107,18 +156,26 @@ struct Fixture {
         std::filesystem::create_directories(paths.userPresets);
         std::filesystem::create_directories(paths.soundpacks);
 
-        const std::array<std::byte, 4> before { setup::B(1), setup::B(2),
-                                                setup::B(3), setup::B(4) };
-        original[0] = syntheticPe(before);
-        original[1] = syntheticPe(before);
+        std::array<std::byte, 4> before { setup::B(1), setup::B(2), setup::B(3), setup::B(4) };
+        PatchSite site { 0x1004, 0x204 };
+        if (image == Image::Loadable) {
+            original[0] = ownImage();
+            site = firstSectionSite(original[0]);
+            std::copy_n(original[0].begin() + site.offset, before.size(), before.begin());
+        } else {
+            original[0] = syntheticPe(before);
+        }
+        original[1] = original[0];
         patched[0] = original[0];
         patched[1] = original[1];
-        const std::array<std::byte, 4> exeAfter { setup::B(5), setup::B(6),
-                                                  setup::B(7), setup::B(8) };
-        const std::array<std::byte, 4> vstAfter { setup::B(9), setup::B(10),
-                                                  setup::B(11), setup::B(12) };
-        std::copy(exeAfter.begin(), exeAfter.end(), patched[0].begin() + 0x204);
-        std::copy(vstAfter.begin(), vstAfter.end(), patched[1].begin() + 0x204);
+        std::array<std::byte, 4> exeAfter {};
+        std::array<std::byte, 4> vstAfter {};
+        for (std::size_t index = 0; index < before.size(); ++index) {
+            exeAfter[index] = before[index] ^ std::byte { 0x5A };
+            vstAfter[index] = before[index] ^ std::byte { 0xA5 };
+        }
+        std::copy(exeAfter.begin(), exeAfter.end(), patched[0].begin() + site.offset);
+        std::copy(vstAfter.begin(), vstAfter.end(), patched[1].begin() + site.offset);
         for (std::size_t index = 0; index < 2; ++index) {
             writeFile(paths.targets[index], original[index]);
             hashes[index] = hashFile(paths.targets[index]);
@@ -129,9 +186,9 @@ struct Fixture {
         }
 
         table[0] = { "EXE", hashes[0], hashes[2],
-                     {{ patch(0x1004, before, exeAfter) }}, 1 };
+                     {{ patch(site.rva, before, exeAfter) }}, 1 };
         table[1] = { "VST3", hashes[1], hashes[3],
-                     {{ patch(0x1004, before, vstAfter) }}, 1 };
+                     {{ patch(site.rva, before, vstAfter) }}, 1 };
     }
 
     ~Fixture() { std::filesystem::remove_all(root); }
@@ -171,7 +228,7 @@ std::vector<unsigned int> parseHexBytes(const std::string& text)
 
 } // namespace
 
-TEST_CASE("setup detects missing unsupported and unreadable targets")
+TEST_CASE("setup detects missing, unsupported, and locked targets")
 {
     Fixture missing("missing");
     std::filesystem::remove(missing.paths.targets[1]);
@@ -195,54 +252,106 @@ TEST_CASE("setup detects missing unsupported and unreadable targets")
     CloseHandle(handle);
 }
 
-// A loaded VST3 or a running EXE lets other processes read the file but not write it.
-static HANDLE holdForReading(const std::filesystem::path& file)
+namespace {
+
+// A host loads the VST3 with LoadLibrary, and a running EXE maps its own image. The loader
+// keeps no file handle, so only the image map blocks a write. On ARM64, the x64 emulation
+// cache service also opens each x64 image that loads for execution. An image resource load
+// makes the same image map without that service, so the in-use tests act the same on each machine.
+constexpr DWORD kHostLoad = DONT_RESOLVE_DLL_REFERENCES;
+constexpr DWORD kImageMapOnly = LOAD_LIBRARY_AS_IMAGE_RESOURCE;
+
+struct LoadedImage {
+    HMODULE module = nullptr;
+
+    LoadedImage(const std::filesystem::path& file, DWORD flags)
+        : module(LoadLibraryExW(file.c_str(), nullptr, flags))
+    {
+        REQUIRE(module != nullptr);
+    }
+    ~LoadedImage() { release(); }
+    LoadedImage(const LoadedImage&) = delete;
+    LoadedImage& operator=(const LoadedImage&) = delete;
+
+    void release()
+    {
+        if (module != nullptr)
+            FreeLibrary(module);
+        module = nullptr;
+    }
+};
+
+// Sets a protected DACL from SDDL. "D:P" grants no access. The owner can still change the DACL.
+void setDacl(const std::filesystem::path& file, const wchar_t* sddl)
 {
-    HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    REQUIRE(handle != INVALID_HANDLE_VALUE);
-    return handle;
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    REQUIRE(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &descriptor, nullptr));
+    const auto applied = SetFileSecurityW(file.c_str(), DACL_SECURITY_INFORMATION, descriptor);
+    LocalFree(descriptor);
+    REQUIRE(applied);
 }
 
-TEST_CASE("patched targets stay patched while another handle holds the VST3")
+} // namespace
+
+TEST_CASE("a loaded image allows the share-none read that the old in-use check used")
 {
-    Fixture fixture("patched-in-use");
+    Fixture fixture("loaded-image", Image::Loadable);
+    LoadedImage image(fixture.paths.targets[1], kImageMapOnly);
+
+    // This is the reason that the in-use check must open the file for write.
+    HANDLE read = CreateFileW(fixture.paths.targets[1].c_str(), GENERIC_READ, 0, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(read != INVALID_HANDLE_VALUE);
+    if (read != INVALID_HANDLE_VALUE)
+        CloseHandle(read);
+    HANDLE write = CreateFileW(fixture.paths.targets[1].c_str(), GENERIC_WRITE, 0, nullptr,
+                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(write == INVALID_HANDLE_VALUE);
+    if (write != INVALID_HANDLE_VALUE)
+        CloseHandle(write);
+}
+
+TEST_CASE("patched targets stay patched while a host has the VST3 loaded")
+{
+    Fixture fixture("patched-in-use", Image::Loadable);
     REQUIRE(setup::applyPair(fixture.paths, fixture.table).ok);
-    HANDLE handle = holdForReading(fixture.paths.targets[1]);
+    LoadedImage image(fixture.paths.targets[1], kHostLoad);
 
     const auto report = setup::inspect(fixture.paths, fixture.table);
     CHECK(report.targets[0].state == setup::TargetState::Patched);
     CHECK(report.targets[1].state == setup::TargetState::Patched);
-    // A patched pair needs no write, so the open handle does not matter.
+    // A patched pair needs no write, so the loaded image does not matter.
     CHECK(setup::applyPair(fixture.paths, fixture.table).ok);
     CHECK(targetHashes(fixture.paths)[1] == fixture.hashes[3]);
-    CloseHandle(handle);
 }
 
-TEST_CASE("an original target that is in use reports busy only when the patch must write it")
+TEST_CASE("a loaded original target reports busy only when the patch must write it")
 {
-    Fixture fixture("original-in-use");
-    HANDLE handle = holdForReading(fixture.paths.targets[1]);
+    Fixture fixture("original-in-use", Image::Loadable);
+    LoadedImage image(fixture.paths.targets[1], kImageMapOnly);
 
     const auto report = setup::inspect(fixture.paths, fixture.table);
     CHECK(report.targets[0].state == setup::TargetState::Original);
     CHECK(report.targets[1].state == setup::TargetState::Original);
 
+    // The refusal comes before the first backup or journal write, so no rollback is necessary.
     const auto before = targetHashes(fixture.paths);
     const auto refused = setup::applyPair(fixture.paths, fixture.table);
     CHECK(refused.error == setup::SetupError::Busy);
     CHECK(targetHashes(fixture.paths) == before);
     CHECK_FALSE(std::filesystem::exists(setup::backupPath(fixture.paths.targets[0])));
+    CHECK_FALSE(std::filesystem::exists(setup::backupPath(fixture.paths.targets[1])));
     CHECK_FALSE(std::filesystem::exists(fixture.paths.journal));
-    CloseHandle(handle);
+    image.release();
 
     REQUIRE(setup::applyPair(fixture.paths, fixture.table).ok);
+    CHECK(targetHashes(fixture.paths)[0] == fixture.hashes[2]);
     CHECK(targetHashes(fixture.paths)[1] == fixture.hashes[3]);
 }
 
-TEST_CASE("recovery checks for an open handle only on a target that it must restore")
+TEST_CASE("recovery checks for a loaded image only on a target that it must restore")
 {
-    Fixture fixture("recovery-in-use");
+    Fixture fixture("recovery-in-use", Image::Loadable);
     const auto stopped = setup::applyPair(
         fixture.paths,
         fixture.table,
@@ -251,22 +360,40 @@ TEST_CASE("recovery checks for an open handle only on a target that it must rest
     REQUIRE_FALSE(stopped.ok);
     REQUIRE(std::filesystem::exists(fixture.paths.journal));
 
-    // The patched EXE must be restored, so an open handle on it stops recovery before a write.
-    HANDLE exe = holdForReading(fixture.paths.targets[0]);
-    const auto refused = setup::recoverPair(fixture.paths, fixture.table);
-    CHECK(refused.error == setup::SetupError::Busy);
-    CHECK(targetHashes(fixture.paths)[0] == fixture.hashes[2]);
-    CHECK(std::filesystem::exists(fixture.paths.journal));
-    CloseHandle(exe);
+    // The patched EXE must be restored, so a running copy stops recovery before a write.
+    {
+        LoadedImage exe(fixture.paths.targets[0], kImageMapOnly);
+        const auto refused = setup::recoverPair(fixture.paths, fixture.table);
+        CHECK(refused.error == setup::SetupError::Busy);
+        CHECK(targetHashes(fixture.paths)[0] == fixture.hashes[2]);
+        CHECK(std::filesystem::exists(fixture.paths.journal));
+    }
 
-    // The VST3 is still original, so recovery does not write it and its open handle does not matter.
-    HANDLE vst3 = holdForReading(fixture.paths.targets[1]);
+    // The VST3 is still original, so recovery does not write it and the loaded image does not matter.
+    LoadedImage vst3(fixture.paths.targets[1], kHostLoad);
     const auto recovered = setup::recoverPair(fixture.paths, fixture.table);
     CHECK(recovered.ok);
     CHECK(targetHashes(fixture.paths)[0] == fixture.hashes[0]);
     CHECK(targetHashes(fixture.paths)[1] == fixture.hashes[1]);
     CHECK_FALSE(std::filesystem::exists(fixture.paths.journal));
-    CloseHandle(vst3);
+}
+
+TEST_CASE("a target whose ACL denies the read is unreadable, not busy")
+{
+    Fixture fixture("unreadable");
+    setDacl(fixture.paths.targets[0], L"D:P");
+
+    const auto report = setup::inspect(fixture.paths, fixture.table);
+    CHECK(report.targets[0].state == setup::TargetState::Unreadable);
+    CHECK(report.targets[1].state == setup::TargetState::Original);
+
+    const auto refused = setup::applyPair(fixture.paths, fixture.table);
+    CHECK(refused.error == setup::SetupError::Io);
+    CHECK(refused.message.find("permissions") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(setup::backupPath(fixture.paths.targets[1])));
+    CHECK_FALSE(std::filesystem::exists(fixture.paths.journal));
+
+    setDacl(fixture.paths.targets[0], L"D:NO_ACCESS_CONTROL");
 }
 
 TEST_CASE("a mismatched backup is refused before either target changes")

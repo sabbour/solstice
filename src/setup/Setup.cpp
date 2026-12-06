@@ -88,15 +88,22 @@ bool fileExists(const path& file)
     return attributes != INVALID_FILE_ATTRIBUTES;
 }
 
-bool isBusy(const path& file)
+bool isSharingError(DWORD error)
 {
-    // A share-none open fails while another process holds a handle or maps the image.
-    // Use it only before a write. Inspection reads with full sharing.
+    return error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION;
+}
+
+// Returns the Windows error of an exclusive write open, or ERROR_SUCCESS.
+DWORD writeProbe(const path& file)
+{
+    // A read open succeeds while a running EXE or a loaded DLL maps the image, because the
+    // loader keeps no file handle. A write open fails for an open handle and for an image map.
+    // The probe writes no bytes.
     FileHandle handle {
-        CreateFileW(file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+        CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
                     FILE_ATTRIBUTE_NORMAL, nullptr)
     };
-    return handle.value == INVALID_HANDLE_VALUE;
+    return handle.value == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
 }
 
 FolderReport inspectFolder(const path& folder)
@@ -157,9 +164,15 @@ TargetReport inspectTarget(const path& target, const TargetSpec& spec)
     }
     // The hash read shares read, write, and delete access, so a running EXE or a loaded VST3 still hashes.
     // Busy means that another process locks the file against this read, and the patch state is not known.
+    // Access denied comes from the file ACL. Closing an app cannot fix it, so it is not Busy.
     const auto hash = win::sha256File(target);
     if (!hash.status.ok) {
-        report.state = hash.status.busy() ? TargetState::Busy : TargetState::Unsupported;
+        if (isSharingError(hash.status.error))
+            report.state = TargetState::Busy;
+        else if (hash.status.error == ERROR_ACCESS_DENIED)
+            report.state = TargetState::Unreadable;
+        else
+            report.state = TargetState::Unsupported;
         return report;
     }
     report.sha256 = hash.sha256;
@@ -178,11 +191,20 @@ SetupResult makeResult(SetupError error, std::string message)
     return { error == SetupError::None, error, std::move(message) };
 }
 
+SetupResult unreadableResult()
+{
+    return makeResult(SetupError::Io,
+                      "Solstice cannot read a ROLI Studio Player file. Check the file permissions.");
+}
+
 SetupResult requireWritable(const path& target)
 {
-    if (isBusy(target))
+    const DWORD error = writeProbe(target);
+    if (error == ERROR_SUCCESS)
+        return makeResult(SetupError::None, {});
+    if (isSharingError(error))
         return makeResult(SetupError::Busy, "ROLI Studio Player is in use. Close it and retry.");
-    return makeResult(SetupError::None, {});
+    return makeResult(SetupError::Io, "Solstice cannot write a ROLI Studio Player file.");
 }
 
 bool removeFile(const path& file)
@@ -597,6 +619,8 @@ SetupResult applyPair(const SetupPaths& paths,
             // Refuse every uncertain or live target before the helper writes one byte.
             if (target.state == TargetState::Busy)
                 return makeResult(SetupError::Busy, "ROLI Studio Player is in use. Close it and retry.");
+            if (target.state == TargetState::Unreadable)
+                return unreadableResult();
             if (target.state == TargetState::Missing)
                 return makeResult(SetupError::Missing, "A ROLI Studio Player file is missing.");
             if (target.state == TargetState::Unsupported)
@@ -608,7 +632,7 @@ SetupResult applyPair(const SetupPaths& paths,
         if (allPatched)
             return makeResult(SetupError::None, {});
 
-        // A rollback can replace either target, so the pair needs both files free before the first write.
+        // A rollback can replace either target, so both files must be free before the first backup or journal write.
         for (const auto& target : report.targets) {
             const auto writable = requireWritable(target.path);
             if (!writable.ok)
@@ -698,6 +722,8 @@ SetupResult recoverPair(const SetupPaths& paths, const CompatibilityTable& table
             const auto target = inspectTarget(paths.targets[index], table[index]);
             if (target.state == TargetState::Busy)
                 return makeResult(SetupError::Busy, "ROLI Studio Player is in use. Close it and retry.");
+            if (target.state == TargetState::Unreadable)
+                return unreadableResult();
             if (target.state == TargetState::Unsupported)
                 return makeResult(SetupError::Unsupported, "A target changed during setup. No file was replaced.");
             states[index] = target.state;

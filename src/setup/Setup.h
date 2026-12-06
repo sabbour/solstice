@@ -116,7 +116,9 @@ enum class TargetState {
     Original,
     Patched,
     Unsupported,
-    Busy
+    Busy,
+    // The file ACL denies the read. Closing another app does not change it.
+    Unreadable
 };
 
 // Reports the backup state. The caller owns copies. Code on any thread can read
@@ -196,7 +198,8 @@ struct SetupReport {
 // any thread can call. Failure returns ok false and leaves disk unchanged.
 // The target reads share read, write, and delete access, so a running EXE or a
 // loaded VST3 still reports its hash state. A target is Busy only when another
-// process locks it against this read.
+// process locks it against this read. A target is Unreadable when its ACL
+// denies the read.
 SetupReport inspect(const SetupPaths& paths, const CompatibilityTable& table);
 // Creates only missing preset and Soundpack folders, then inspects. The caller
 // owns the report. The message-thread service can call it. I/O errors appear as
@@ -255,8 +258,9 @@ struct SetupResult {
 // Applies the pair under an exclusive lock. The elevated helper thread must call.
 // The caller owns all inputs. A false result leaves both originals restored, or
 // a journal that recoverPair can process if rollback fails. A pair that is
-// already patched returns ok without a write. Otherwise, another open handle on
-// either target returns Busy before the first write.
+// already patched returns ok without a write. Otherwise, the helper opens both
+// targets for exclusive write before the first backup or journal write. An open
+// handle or a loaded image on either target returns Busy, and no file changes.
 SetupResult applyPair(const SetupPaths& paths,
                       const CompatibilityTable& table,
                       const SetupOptions& options = {},
@@ -264,8 +268,8 @@ SetupResult applyPair(const SetupPaths& paths,
 // Finishes or rolls back a valid journal under the setup lock. The elevated helper
 // thread must call. The caller owns all paths. An unexpected hash is never
 // overwritten. Failure leaves the journal and affected file unchanged. Another
-// open handle on a target that the rollback must replace returns Busy before the
-// first write.
+// open handle or a loaded image on a target that the rollback must replace
+// returns Busy before the first write.
 SetupResult recoverPair(const SetupPaths& paths,
                         const CompatibilityTable& table);
 
