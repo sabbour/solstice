@@ -18,15 +18,25 @@ inline constexpr int pianoLowestNote { 0 };
 inline constexpr int pianoHighestNote { 120 };
 
 /**
- * Gesture values. The pointer ID of the Space key is pianoSpacePointer. A
- * mouse or touch pointer uses its JUCE source index, which is 0 or more. The
+ * Gesture values. The pointer ID of the Space key is pianoSpacePointer. The
+ * ID of a mouse, pen, or touch pointer is 0 or more. It is the source type
+ * times pianoPointerTypeStride plus the JUCE source index: 0 for the mouse,
+ * 1 for the pen, and 2 for touch. JUCE gives index 0 to the mouse, the pen,
+ * and the first finger, so the type keeps their gestures separate. The
  * default bend range is the MPE member channel default in semitones. The
  * piano shows the Lift mark for pianoLiftDisplayMs after release. Any thread
  * can read the values. They cannot fail.
  */
 inline constexpr int pianoSpacePointer { -1 };
+inline constexpr int pianoPointerTypeStride { 100 };
 inline constexpr double pianoDefaultBendRange { 48.0 };
 inline constexpr int pianoLiftDisplayMs { 200 };
+
+/**
+ * Returns the gesture pointer ID of a JUCE mouse source. Call it on the JUCE
+ * message thread. It cannot fail.
+ */
+int pianoPointerId(const juce::MouseInputSource& source) noexcept;
 
 /**
  * View model for a PianoKeyboard. The owner makes a copy for each update and
@@ -117,7 +127,7 @@ struct PianoNoteFeedback
  * - A press on a key selects it and starts a gesture on that key. Strike is
  *   the initial touch pressure, or 100 without pressure input.
  * - Press is the touch pressure. Without pressure input, Press increases from
- *   0 to 127 over 250 ms of hold time.
+ *   0 to 127 over 250 ms of hold time on the ramp clock. It never goes down.
  * - Glide is the horizontal movement from the press point. One width of the
  *   starting key gives one semitone, within the bend range of the model.
  * - Slide is the vertical position on the starting key.
@@ -167,6 +177,17 @@ public:
     void setGestureCallback(PianoGestureCallback callback);
     /** Ends each gesture with End. The page calls it when the user leaves the page. */
     void releaseGestures();
+    /**
+     * Sets the millisecond clock of the Press ramp. The start, each drag, and
+     * each timer step read this one clock. An empty function selects
+     * juce::Time::getMillisecondCounterHiRes. Tests use it to control time.
+     */
+    void setRampClock(std::function<double()> clock);
+    /**
+     * Sends an Update for each gesture whose ramp Press increased. The timer
+     * calls it while a gesture ramps. A test can call it to step the timer.
+     */
+    void advancePressRamp();
 
     /** Shows the feedback notes. The list replaces the last list. A model update keeps it. */
     void setFeedback(std::vector<PianoNoteFeedback> feedback);
@@ -243,7 +264,7 @@ private:
         PianoGestureAction state;
         juce::Rectangle<float> key; // bounds of the starting key
         juce::Point<float> origin;  // press point
-        juce::int64 startTime { 0 };
+        double rampStart { 0.0 }; // ramp clock at Start
         bool pressure { false };    // the pointer gave valid pressure at Start
         std::vector<Sample> history;
     };
@@ -257,6 +278,9 @@ private:
     Gesture* findGesture(int pointer) noexcept;
     void startGesture(int pointer, int note, juce::Point<float> position, juce::int64 time, float pressure);
     void moveGesture(int pointer, juce::Point<float> position, juce::int64 time, float pressure);
+    double rampNow() const;
+    int rampPress(const Gesture& gesture) const;
+    void startRampTimer();
     void endGesture(int pointer, juce::Point<float> position, juce::int64 time);
     void endSpaceGesture();
     int liftFor(const Gesture& gesture) const;
@@ -269,6 +293,7 @@ private:
 
     PianoKeyboardModel model_;
     PianoGestureCallback callback_;
+    std::function<double()> rampClock_;
     std::vector<Gesture> gestures_;
     std::vector<PianoNoteFeedback> feedback_;
     int selected_ { 60 };

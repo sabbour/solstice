@@ -76,7 +76,8 @@ int slideAt(juce::Rectangle<float> key, float y)
     return toMidi((key.getBottom() - y) / key.getHeight(), 0);
 }
 
-juce::int64 nowMs()
+// JUCE event times use the wall clock. The Lift window compares samples from events, so it uses this clock too.
+juce::int64 eventNowMs()
 {
     return juce::Time::currentTimeMillis();
 }
@@ -154,7 +155,7 @@ void PianoKeyboard::releaseGestures()
         if (action.pointer != pianoSpacePointer && !gesture.history.empty())
         {
             const auto last = gesture.history.back();
-            gesture.history.push_back({ juce::jmax(last.time, nowMs()), last.position });
+            gesture.history.push_back({ juce::jmax(last.time, eventNowMs()), last.position });
         }
 
         action.lift = action.pointer == pianoSpacePointer ? spaceLift : liftFor(gesture);
@@ -328,6 +329,40 @@ PianoKeyboard::Gesture* PianoKeyboard::findGesture(int pointer) noexcept
     return found == gestures_.end() ? nullptr : &*found;
 }
 
+int pianoPointerId(const juce::MouseInputSource& source) noexcept
+{
+    auto type = 0;
+    if (source.isPen())
+        type = 1;
+    else if (source.isTouch())
+        type = 2;
+
+    return type * pianoPointerTypeStride + source.getIndex();
+}
+
+void PianoKeyboard::setRampClock(std::function<double()> clock)
+{
+    rampClock_ = std::move(clock);
+}
+
+double PianoKeyboard::rampNow() const
+{
+    return rampClock_ ? rampClock_() : juce::Time::getMillisecondCounterHiRes();
+}
+
+int PianoKeyboard::rampPress(const Gesture& gesture) const
+{
+    // A clock step back must not lower Press, so the ramp keeps its highest value.
+    const auto ramp = toMidi((rampNow() - gesture.rampStart) / pressRampMs, 0);
+    return juce::jmax(gesture.state.press, ramp);
+}
+
+void PianoKeyboard::startRampTimer()
+{
+    if (isRamping() && !isTimerRunning())
+        startTimer(rampTickMs);
+}
+
 bool PianoKeyboard::isRamping() const noexcept
 {
     return std::any_of(gestures_.begin(), gestures_.end(),
@@ -339,7 +374,7 @@ void PianoKeyboard::startGesture(int pointer, int note, juce::Point<float> posit
     Gesture gesture;
     gesture.key = keyBounds(note);
     gesture.origin = position;
-    gesture.startTime = time;
+    gesture.rampStart = rampNow();
     gesture.pressure = pressureValid(pressure);
     gesture.history.push_back({ time, position });
 
@@ -354,9 +389,7 @@ void PianoKeyboard::startGesture(int pointer, int note, juce::Point<float> posit
 
     const auto action = state;
     gestures_.push_back(std::move(gesture));
-
-    if (isRamping() && !isTimerRunning())
-        startTimer(rampTickMs);
+    startRampTimer();
 
     repaint();
     send(action);
@@ -392,13 +425,14 @@ void PianoKeyboard::moveGesture(int pointer, juce::Point<float> position, juce::
     if (gesture->pressure && pressureValid(pressure))
         next.press = toMidi(pressure, 0);
     else if (!gesture->pressure)
-        next.press = toMidi(static_cast<double>(time - gesture->startTime) / pressRampMs, 0);
+        next.press = rampPress(*gesture);
 
     const auto& last = gesture->state;
     if (next.glide == last.glide && next.slide == last.slide && next.press == last.press)
         return;
 
     gesture->state = next;
+    startRampTimer();
     send(next);
 }
 
@@ -427,7 +461,7 @@ void PianoKeyboard::endGesture(int pointer, juce::Point<float> position, juce::i
 
 void PianoKeyboard::endSpaceGesture()
 {
-    endGesture(pianoSpacePointer, {}, nowMs());
+    endGesture(pianoSpacePointer, {}, eventNowMs());
 }
 
 int PianoKeyboard::liftFor(const Gesture& gesture) const
@@ -462,8 +496,12 @@ void PianoKeyboard::send(const PianoGestureAction& action)
 
 void PianoKeyboard::timerCallback()
 {
+    advancePressRamp();
+}
+
+void PianoKeyboard::advancePressRamp()
+{
     // Press increases over the hold time also when the pointer does not move.
-    const auto now = nowMs();
     std::vector<PianoGestureAction> actions;
 
     for (auto& gesture : gestures_)
@@ -471,7 +509,7 @@ void PianoKeyboard::timerCallback()
         if (gesture.pressure || gesture.state.press >= midiMax)
             continue;
 
-        const auto press = toMidi(static_cast<double>(now - gesture.startTime) / pressRampMs, 0);
+        const auto press = rampPress(gesture);
         if (press == gesture.state.press)
             continue;
 
@@ -674,7 +712,7 @@ void PianoKeyboard::mouseExit(const juce::MouseEvent&)
 
 void PianoKeyboard::mouseDown(const juce::MouseEvent& event)
 {
-    const auto pointer = event.source.getIndex();
+    const auto pointer = pianoPointerId(event.source);
 
     if (findGesture(pointer) != nullptr)
         return;
@@ -692,12 +730,12 @@ void PianoKeyboard::mouseDown(const juce::MouseEvent& event)
 
 void PianoKeyboard::mouseDrag(const juce::MouseEvent& event)
 {
-    moveGesture(event.source.getIndex(), event.position, eventMs(event), event.pressure);
+    moveGesture(pianoPointerId(event.source), event.position, eventMs(event), event.pressure);
 }
 
 void PianoKeyboard::mouseUp(const juce::MouseEvent& event)
 {
-    endGesture(event.source.getIndex(), event.position, eventMs(event));
+    endGesture(pianoPointerId(event.source), event.position, eventMs(event));
 }
 
 bool PianoKeyboard::keyPressed(const juce::KeyPress& key)
@@ -717,7 +755,7 @@ bool PianoKeyboard::keyPressed(const juce::KeyPress& key)
     {
         // Key repeat sends more Space presses while the key is down. Only the first press starts a gesture.
         if (findGesture(pianoSpacePointer) == nullptr && acceptsInput())
-            startGesture(pianoSpacePointer, selected_, keyBounds(selected_).getCentre(), nowMs(), 0.0f);
+            startGesture(pianoSpacePointer, selected_, keyBounds(selected_).getCentre(), eventNowMs(), 0.0f);
         return true;
     }
     else
