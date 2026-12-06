@@ -1,6 +1,6 @@
 # First-launch onboarding
 
-Solstice prepares ROLI Studio Player to use Equator2 presets. On your first launch, you can see which binaries need the patch and confirm where Solstice reads presets and installs Soundpacks.
+Solstice prepares ROLI Studio Player to use Equator2 presets. On your first launch, you can see which binaries need the patch. You can also see where Solstice reads presets and installs Soundpacks.
 
 ## Background
 
@@ -14,7 +14,7 @@ Solstice reads presets from `ROLI\Equator2\Presets` in your Documents folder. Wi
 
 At startup, Solstice checks the two target hashes without changing either file. It also checks the preset and Soundpack folders. If setup is incomplete on the first launch or either target needs the patch, Solstice opens **Onboarding**.
 
-Onboarding shows the actual path of each target next to its state: `missing`, `original`, `patched`, `unsupported`, or `busy`. You can also confirm the preset and Soundpack folders here. If a folder is missing, Onboarding lets you create it. You can choose another folder for presets. Solstice saves that choice and uses it on later launches. The Soundpack folder chooser accepts the [Public Documents Soundpacks root](SOUNDPACK_FORMAT.md#pack-layout).
+Onboarding shows the actual path of each target next to its state: `missing`, `original`, `patched`, `unsupported`, or `busy`. It also shows the preset and Soundpack folders. If a folder is missing, Onboarding lets you create it. The preset row offers **Change**. Solstice saves that choice and uses it on later launches. The Soundpacks row shows the resolved [Public Documents Soundpacks root](SOUNDPACK_FORMAT.md#pack-layout) as read-only text.
 
 ### Patch both targets
 

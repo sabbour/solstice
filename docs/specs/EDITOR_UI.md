@@ -249,7 +249,24 @@ Click `X` or press Escape to close the modal and return focus to the knob. Chang
 
 `INSTALL` remains a Solstice page. It shows a pack library, the selected pack's details and cover art, preset selection, and the install target. The library offers New, Duplicate, Delete, and Import. Search for presets, select the rows with checkboxes, and choose `MPE` or `Standard` for each preset.
 
-The page shows a package preview and validation across the selected packs. The destination and collision policy sit beside `Install Selected`. [Soundpack installation](SOUNDPACKS.md) defines how Solstice installs and restores packs.
+The **PACK DETAILS** and **INSTALL** groups use these controls:
+
+| Group | Control | Type | Behavior |
+| --- | --- | --- | --- |
+| PACK DETAILS | `Name` | Text field | Edits the pack name. |
+| PACK DETAILS | `Pack ID` | Text field | Edits the manifest ID. |
+| PACK DETAILS | `Version` | Text field | Edits the manifest version. |
+| PACK DETAILS | `Author` | Text field | Edits the author. |
+| PACK DETAILS | `Description` | Multiline text field | Edits the description. |
+| PACK DETAILS | `COVER ART` | Preview | Shows the current crop. |
+| PACK DETAILS | `Select Image` | Button | Opens the image chooser. |
+| PACK DETAILS | `Crop` | Button | Opens the crop modal. |
+| PACK DETAILS | `Save Pack` | Button | Marks the active draft revision as saved. |
+| INSTALL | `Target` | Read-only text | Shows the resolved Public Documents Soundpacks root. |
+| INSTALL | `On Collision` | Selector | Changes the collision policy for the active pack. |
+| INSTALL | `Install Selected` | Button | Starts validation for the checked packs. |
+
+The page shows a package preview for the active pack and validation across the checked packs. [Soundpack installation](SOUNDPACKS.md) defines how Solstice installs and restores packs.
 
 ## Rules
 

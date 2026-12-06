@@ -32,7 +32,7 @@ The pack details tile shows a preview of the cover art. **Select Image** copies 
 
 ### Preview and select packs for installation
 
-The package preview shows what Solstice will install for the active pack. The target field shows the [Public Documents Soundpacks root](SOUNDPACK_FORMAT.md#pack-layout). The folder chooser accepts that root. Each pack keeps its collision policy and last install result. The library checkboxes mark the packs to install together. Thus you can edit the active pack while you select a batch.
+The package preview shows what Solstice will install for the active pack. **Target** shows the resolved [Public Documents Soundpacks root](SOUNDPACK_FORMAT.md#pack-layout) as read-only text. Each pack keeps its collision policy and last install result. The library checkboxes mark the packs to install together. Thus you can edit the active pack while you select a batch.
 
 When you choose **Install Selected**, Solstice validates every selected pack. It shows errors next to the affected packs or files. If the batch is valid, Solstice shows one confirmation. The confirmation shows new packs, skipped packs, and replacements with the old version and planned backup path. A collision with the **Skip** policy leaves the existing pack untouched. If every selected pack would skip, the confirmation disables the install action.
 
