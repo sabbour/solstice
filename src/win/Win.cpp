@@ -98,6 +98,8 @@ PathResult writeHandleToTemp(const std::filesystem::path& target, HANDLE source,
 const KNOWNFOLDERID& knownFolderId(KnownFolder folder)
 {
     switch (folder) {
+    case KnownFolder::LocalAppData:
+        return FOLDERID_LocalAppData;
     case KnownFolder::Documents:
         return FOLDERID_Documents;
     case KnownFolder::PublicDocuments:

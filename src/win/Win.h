@@ -10,6 +10,7 @@ namespace solstice::win {
 // The enum owns no data. Code on any thread can use it. The value cannot fail
 // and it performs no I/O.
 enum class KnownFolder {
+    LocalAppData,
     Documents,
     PublicDocuments,
     ProgramData,
