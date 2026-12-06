@@ -39,7 +39,7 @@ Combines Equator2's synthesis workflow (sources, filters, routing, effects, 5D M
 ## Brand Commitments
 
 - **Visual Reference:** GRAB's near-black FabFilter-inspired studio bento layout (recessed graph display, flat tone-stepped tiles, four-tier ink ladder, and five 5D dimension hues: Strike `#f0302f`, Glide `#ff9a1f`, Slide `#a8dc3c`, Press `#27cbdd`, Lift `#7b6dff`).
-- **Functional Reference:** Equator2 desktop application screens (Synth, Routing, Effects, Global Preset Settings, and lower Modulation/Envelope/LFO/Keytracking workspace).
+- **Functional Reference:** Solstice replicates Equator2's layout and behavior with high fidelity. It uses its own look from [DESIGN.md](DESIGN.md).
 
 ## Evidence on Hand
 
