@@ -1,6 +1,6 @@
 # Default Soundpack covers design
 
-Issue: follow-up to [#7](https://github.com/sabbour/solstice/issues/7). Spec: [Default covers](../specs/SOUNDPACKS.md#default-covers). Architecture: [Soundpacks](../ARCHITECTURE.md#soundpacks). Visual contract: [mock gallery](../../.impeccable/mocks/README.md#soundpacks).
+Issue: [#97](https://github.com/sabbour/solstice/issues/97), a follow-up to [#7](https://github.com/sabbour/solstice/issues/7). Spec: [Default covers](../specs/SOUNDPACKS.md#default-covers). Architecture: [Soundpacks](../ARCHITECTURE.md#soundpacks). Visual contract: [mock gallery](../../.impeccable/mocks/README.md#soundpacks).
 
 ## What this work delivers
 
