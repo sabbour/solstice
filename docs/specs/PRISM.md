@@ -12,9 +12,11 @@ PRISM plays the detected notes through the [hosted plugin](VST3_HOST.md) and com
 
 ### Open the panel and choose audio
 
-The **PRISM** entry in the top bar opens and closes one panel beside the editor. The panel takes space on the right. At the narrow breakpoint it becomes a bottom sheet. The editor stays on the current page and uses its existing controls.
+The **PRISM** entry in the top bar opens and closes the panel. The entry shows a badge with the number of running PRISM jobs. The panel takes about 390 logical pixels on the right, so the current editor page narrows. Below the narrow breakpoint, the panel becomes a bottom sheet. The editor stays on the current page and uses its existing controls.
 
-The top of the panel accepts an audio file drop or a YouTube search. Search results show the title, channel, and duration. If YouTube requires sign-in, **Sign in to YouTube** opens the cookie file import. The source library shows a short list of recent sources. You can select one to work on another instrument without downloading or importing it again.
+The top of the panel accepts an audio file drop or a YouTube search. Only the search text goes to YouTube when you search. Search results show the title, channel, and duration. If YouTube requires sign-in, **Sign in to YouTube** opens the cookie file import. The source library shows a short list of recent sources.
+
+Select a recent source to match another instrument. PRISM uses its local copy of the audio. For clips with cached stems, PRISM uses those stems without a new download or separation. The panel shows **Cached stems**.
 
 ### Mark clips and start a match
 
@@ -22,21 +24,25 @@ The panel shows the source waveform and its playhead. Scrub the waveform and mar
 
 When you finish marking a clip, Solstice starts work in the background. Separation processes the marked clips and their edge context. Solstice picks the stem with the most energy at the pitches in the clips. The panel shows that choice as a chip. Select a different stem with one click to use the saved stems without running separation again.
 
-The panel shows detected notes and their frequencies in Hz. Matching starts as soon as PRISM has notes for the selection. If a clip has no detected notes, change the clip or stem. Stage text, a progress bar, and **Cancel** show below the waveform. You can keep playing, edit the preset, or change editor pages while Solstice works. Closing the panel leaves the job active.
+The panel shows detected notes and their frequencies in Hz. Matching starts as soon as PRISM has notes for the selection. If a clip has no detected notes, change the clip or stem. The **Separate**, **Notes**, and **Match** stages appear below the waveform with a progress bar and **Cancel**.
+
+You can edit the preset or change editor pages while Solstice works. Live preview stays available between candidate auditions. Closing the panel leaves the job active.
 
 ### Play and refine the candidate
 
 Solstice starts from the current version 2.0.11 preset or `init MPE` if no preset is open. PRISM works with active built-in Wavetable and Noise sources. If an active source uses Sampler or Granular, choose a different preset. Solstice changes an unsaved copy and preserves read-only values and unknown bytes.
 
-The search first tries several starting combinations. Then it improves the best combinations by changing their controls together. After each round, the real **SYNTH**, **ROUTING**, and **EFFECTS** controls show the best completed candidate. When you edit a control during the match, PRISM pins that value. Its help reads “You set this. PRISM keeps it.”
+The search first tries several starting combinations. Then it improves the best combinations by changing their controls together. After each round, the real **SYNTH**, **ROUTING**, and **EFFECTS** controls show the best completed candidate. The preset name shows `*` while PRISM changes the preset. When you edit a control during the match, a pin icon shows that PRISM keeps your value. Its help reads “You set this. PRISM keeps it.”
 
 The bottom of the panel shows the overall match score from 0 to 100. A higher score means a closer match to the full reference audio. Once the match reaches 90, PRISM favors fewer and smaller changes as long as the score stays in that range.
 
+While PRISM plays candidates during the search, Solstice pauses live preview so it does not play over the candidate. The panel explains the pause. Live preview resumes when candidate playback stops.
+
 In A/B, **Reference** and **Solstice** switch sounds at the same playback position and level. **Loop** repeats the active clip. **Root** plays the candidate at the first detected note in that clip. **+3rd**, **+5th**, and **+Oct** play 4, 7, and 12 semitones above it.
 
-The **Changes** list shows one line for each control that PRISM changed. The line shows the Equator2 label, old and new values, a short reason, and **Clear** or **Estimate**. The label describes the reliability of the audio measurement. If Solstice has no editable field for a part of the sound, the panel names that part and keeps the preset values.
+The **Changes** list shows one line for each control that PRISM changed. Each line shows the Equator2 label, `old → new` values, a short reason, and `clear` or `estimate`. The `clear` and `estimate` labels describe the strength of the audio evidence. Each changed control has a small PRISM marker. Its tooltip and the [Help strip](HELP.md) give the same reason as the list. For example: “Cut 1.0 kHz → 3.2 kHz: highs fall away above 2–3 kHz in the reference.”
 
-Select a line to open the page and focus the real control. PRISM scrolls to it and adds a focus ring. Each control that PRISM changed has a small PRISM marker. Its tooltip and the [Help strip](HELP.md) show the same reason as the list. For example: “Cut 1.0 kHz → 3.2 kHz: highs fall away above 2–3 kHz in the reference.”
+Select a change to open the page, scroll to the real control, and give it focus. If Solstice has no editable field for part of the sound, an amber line names that part. The line says that the starting value stays. An **insufficient evidence** line explains why the clips do not support an estimate. For example, the clips can end before the reverb tail.
 
 **Stop** keeps the best candidate that respects your edits. If the search has not scored one, Solstice keeps the current copy and your edits.
 
@@ -67,9 +73,9 @@ PRISM must meet these results:
 1. Import a local WAV file. Download a permitted YouTube recording. Reopen both from the source library after restart. The downloaded audio and stems for processed clips exist in the Solstice data folder.
 2. Mark two nonadjacent clips of the same synth. Separation starts without another action and processes just those clips and their context. The automatic stem chip selects the stem with the strongest target pitches. Change the stem with one click. Solstice reuses the stems and updates the notes and match.
 3. Analyze a clip with a single known note and a clip with two overlapping notes. The note chips show the single pitch and its frequency, and both pitches for the overlapping notes. Matching starts automatically.
-4. Edit and audition a preset during each job type: source import or download, tool and model download, separation, note analysis, and matching. Cancel each job from the tray. The job stops, the tray keeps its outcome, and the preset edits remain. Close Solstice during a new separation job after one of two clips finishes. On launch, the job stays stopped. When you start separation again, Solstice reuses the first clip and separates the second.
+4. Edit and audition a preset during source import, downloads, separation, note analysis, and matching. Play a candidate during matching. Live preview pauses and resumes when candidate playback stops. Cancel each job from the tray. The job stops, the tray keeps its outcome, and the preset edits remain. Close Solstice during a new separation job after one of two clips finishes. On launch, the job stays stopped. When you start separation again, Solstice reuses the first clip and separates the second.
 5. Render two clean clips from a known Wavetable preset with an active low-pass filter. Start from a copy with different `Cut` and `R` settings. Score at least 90 and change no more than two controls. `Cut` is within 10% of the reference in Hz. `R` is within 50 ms of the reference release time. Save the result without manual edits.
-6. Open PRISM beside **SYNTH** and run a match. The score and Changes list update with the real controls. Select a changed control on another editor page. The page opens and the control gains focus. The marker, tooltip, and Help strip identify the change. At the narrow breakpoint, PRISM becomes a bottom sheet.
+6. Open PRISM beside **SYNTH** and run a match. The top bar badge counts the running jobs. The score and Changes list update with the real controls. The preset name shows `*`. Select a changed control on another editor page. The page opens and the control gains focus. The marker, tooltip, and Help strip identify the change. Below the narrow breakpoint, PRISM becomes a bottom sheet.
 7. During a match, edit a control. The next candidate keeps the pinned value. Stop the match. Solstice keeps the best completed candidate that respects the pin. A/B switches at the same loop position. **+5th** plays seven semitones above **Root**.
 8. Reopen a saved match from **My presets** for editing. The result has a new UUID. Force a save error during another match. The candidate stays unsaved and no longer receives updates. The starting preset and Factory Library files keep their original bytes.
 9. Pin a control and select **Discard**. Decline the prompt and keep the edit. Select **Discard** again and accept. Solstice restores the preset from before the match. Start another match and open a different preset through the unsaved-changes prompt. Discard the old match. The newer preset stays open.
@@ -85,6 +91,7 @@ PRISM uses editable fields and host state readback from [Phase 4](https://github
 
 ## Related documents
 
+- [PRISM mocks](../../.impeccable/mocks/README.md#prism-empty): Source selection, clip marking, progress, results, and alternate states.
 - [Editor interface](EDITOR_UI.md): Equator2 control labels and the analyzer.
 - [Field values](FIELD_VALUES.md): Evidence, ranges, and display units for preset fields.
 - [Tooltips and context help](HELP.md): How Solstice explains controls and unavailable actions.
