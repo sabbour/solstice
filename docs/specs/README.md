@@ -18,6 +18,8 @@ Solstice is a GPL-licensed Windows desktop application built with JUCE 8. You ca
 
 [Preset library](PRESET_LIBRARY.md) describes how you find and play the Equator2 factory presets and your own presets. It owns the save folder for Solstice presets and the play-only rule for presets with a version other than 2.0.11.
 
+[PRISM](PRISM.md) describes how you mark a synth sound in a song and match it with a new Equator2 preset. The PRISM panel compares the sounds and explains the changes. You can refine the match in the editor before you save it to **My presets**.
+
 [Soundpack installation](SOUNDPACKS.md) describes how you build and install packs from a persistent library. It owns validation, collision handling, and recovery for each pack.
 
 ## File formats and field inventory
@@ -44,6 +46,7 @@ The phase issues track delivery. Each feature specification contains its accepta
 | 5: Soundpack Creation and Installation | [#7](https://github.com/sabbour/solstice/issues/7) | Not written | [Multi-pack workspace and safe installation](SOUNDPACKS.md#delivery) |
 | Preset library | [#57](https://github.com/sabbour/solstice/issues/57) | Not written | [Equator2 factory and My presets library, play-only older versions](PRESET_LIBRARY.md#delivery) |
 | Context help | [#63](https://github.com/sabbour/solstice/issues/63) | [Help and tooltips](../design/help-and-tooltips.md) | [Tooltips and context help for controls and pages](HELP.md#delivery) |
+| PRISM (1.2.0) | [#68](https://github.com/sabbour/solstice/issues/68) | [PRISM](../design/prism.md) | [Create and save an Equator2 preset from a song reference](PRISM.md#delivery) |
 | CI and acceptance | [#8](https://github.com/sabbour/solstice/issues/8) | Not written | Build and test automation, host acceptance, contributor documentation, application versioning, and release checks |
 
 ## Where decisions live
