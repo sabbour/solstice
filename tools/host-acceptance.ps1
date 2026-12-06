@@ -158,9 +158,9 @@ function Read-DesktopResult([string] $Name, [string] $Existing) {
         return 'incomplete'
     }
     if ($Name -eq 'Equator2') {
-        Write-Output 'Equator2: load and play the edited preset. Save it. Make sure that every owned value and opaque section stays intact.'
+        Write-Host 'Equator2: load and play the edited preset. Save it. Make sure that every owned value and opaque section stays intact.'
     } else {
-        Write-Output 'Patched ROLI Studio Player: list, load, and play the edited preset.'
+        Write-Host 'Patched ROLI Studio Player: list, load, and play the edited preset.'
     }
     return (Read-Host "$Name result: pass or fail").Trim().ToLowerInvariant()
 }
