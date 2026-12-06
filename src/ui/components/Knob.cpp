@@ -115,8 +115,7 @@ void Knob::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelD
     if (control_.gestureActive())
         return;
 
-    const auto step = coarseStep(model());
-    control_.step(direction * (event.mods.isShiftDown() ? step / 10.0 : step));
+    control_.step(direction * (event.mods.isShiftDown() ? fineStep(model()) : coarseStep(model())));
     binding_.sync();
 }
 

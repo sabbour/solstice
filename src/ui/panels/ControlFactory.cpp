@@ -51,7 +51,7 @@ ControlModel makeControlModel(const ControlSpec& spec, const FieldValue& field)
     model.minimum = spec.minimum;
     model.maximum = spec.maximum;
     model.defaultValue = spec.fixtureValue;
-    model.step = spec.step > 0.0 ? spec.step : 1.0;
+    model.step = spec.step > 0.0 ? spec.step : 0.0;
 
     const auto editable = spec.editability == Editability::Editable;
     model.readOnly = !editable;

@@ -251,10 +251,8 @@ bool NumberEditor::keyPressed(const juce::KeyPress& key)
         return true;
     }
 
-    const auto step = coarseStep(model());
-
     // The first click opens the editor, so a double-click does not reset. Delete is the reset.
-    if (!control_.handleKey(key, step, step / 10.0))
+    if (!control_.handleKey(key, coarseStep(model()), fineStep(model())))
         return false;
 
     sync();

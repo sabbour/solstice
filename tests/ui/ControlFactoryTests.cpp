@@ -409,3 +409,43 @@ TEST_CASE("The arrow keys and the wheel step an editable knob and commit each st
     readOnly->mouseWheelMove(mouseEvent(*readOnly, centre, centre), wheelUp());
     CHECK(recorder.events.size() == 4);
 }
+
+TEST_CASE("A knob with a value grid sends only values on the grid")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    struct GridCase
+    {
+        const char* id;
+        double offGrid;
+        double nearest;
+        double fineStepUp;
+    };
+    for (const auto& gridCase : { GridCase { "Fine Tune", 12.37, 12.0, 1.0 },
+                                  GridCase { "Filter 1 Keytracking", 0.4537, 0.45, 0.01 } })
+    {
+        CAPTURE(gridCase.id);
+        const auto* spec = findControl(gridCase.id);
+        REQUIRE(spec != nullptr);
+        REQUIRE(spec->kind == ControlKind::Knob);
+        REQUIRE(spec->editability == Editability::Editable);
+        REQUIRE(spec->step > 0.0);
+
+        Recorder recorder;
+        auto control = makeControl(*spec, makeControlModel(*spec, 0.0), recorder.callback());
+        auto* knob = dynamic_cast<Knob*>(control.get());
+        REQUIRE(knob != nullptr);
+        knob->setSize(120, knob->preferredHeight());
+        auto& slider = sliderOf(*knob);
+        CHECK(slider.getInterval() == doctest::Approx(spec->step));
+
+        // A drag or an accessibility client sets a value between two steps.
+        slider.setValue(gridCase.offGrid, juce::sendNotificationSync);
+        REQUIRE(recorder.events.size() == 1);
+        CHECK(recorder.events[0].value == doctest::Approx(gridCase.nearest));
+
+        // Shift gives the fine step, which is at least one grid step.
+        CHECK(knob->keyPressed(juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::shiftModifier, 0)));
+        REQUIRE(recorder.events.size() == 2);
+        CHECK(recorder.events[1].value == doctest::Approx(gridCase.fineStepUp));
+    }
+}

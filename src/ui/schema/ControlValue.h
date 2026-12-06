@@ -39,6 +39,13 @@ std::optional<double> stepControlRawValue(
     int direction);
 
 /**
+ * Returns raw moved to the nearest value on the step grid of the spec.
+ * A spec without a positive step, a choice spec, and a non-finite value return raw unchanged.
+ * The function does not clamp to the range. Any thread can call it.
+ */
+double snapControlRawValue(const ControlSpec& spec, double raw);
+
+/**
  * Formats a raw value with the confirmed display rules. The returned string
  * owns its bytes. Any thread can call it. Allocation can throw an exception.
  */

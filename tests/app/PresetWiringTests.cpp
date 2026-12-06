@@ -134,6 +134,31 @@ TEST_CASE("previews make one edit and one reload while an unchanged commit reloa
     CHECK(reloads == 1);
 }
 
+TEST_CASE("an off-grid knob commit writes the nearest step")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macros = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(
+            reloads, macros, generation, fields, preserve));
+
+    const auto fine = wiring.control({
+        "Fine Tune", ui::ControlGesture::Commit, 12.37 });
+    CHECK_MESSAGE(fine.changed, fine.error);
+    CHECK(parameter(*session.document(), "Fine Tune") == "12.0");
+
+    const auto keytracking = wiring.control({
+        "Filter 1 Keytracking", ui::ControlGesture::Commit, 0.4537 });
+    CHECK_MESSAGE(keytracking.changed, keytracking.error);
+    CHECK(parameter(*session.document(), "Filter 1 Keytracking") == "0.45");
+}
+
 TEST_CASE("live macro values do not edit bytes and a late Open release is dropped")
 {
     TestDirectory directory;
