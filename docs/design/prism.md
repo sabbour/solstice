@@ -172,7 +172,7 @@ The score and **Changes** list describe the same completed render. After the sea
 
 The worker lists the controls that differ from the starting preset due to matching. Each entry has a target field ID, old and new values, a short reason, and the reliability of its reference measurement. The app uses the editor schema for the Equator2 label and units. Pinned fields get their own help text instead of a reason that credits PRISM for the edit.
 
-**Clear** means that the needed frames, cycles, or decay range pass the evidence checks. **Estimate** marks weaker evidence, such as a partly masked tail. If evidence is sparse, the reason describes the search choice without assigning an original control value. A measured feature with no editable field gets a status line, not a change entry.
+The `clear` label means that the needed frames, cycles, or decay range pass the evidence checks. The `estimate` label marks weaker evidence, such as a partly masked tail. If evidence is sparse, the reason describes the search choice without assigning an original control value. A measured feature with no editable field gets a status line, not a change entry.
 
 Reason templates use the reference measurement and the change from the starting value. For example: “Cut 1.0 kHz → 3.2 kHz: highs fall away above 2–3 kHz in the reference.” Short, noisy, and overlapping fixtures test the evidence rules. Reasons and reliability labels do not affect the rank.
 
