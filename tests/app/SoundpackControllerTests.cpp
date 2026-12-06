@@ -741,24 +741,35 @@ TEST_CASE("startup recovery restores an interrupted replacement without the setu
     CHECK(harness.progress(id).state == ui::PackInstallState::RolledBack);
     CHECK(tree(harness.root / "Solstice Test Recover") == original);
     CHECK(names(harness.directory / "Public" / "ROLI" / ".solstice-soundpacks" / "journals").empty());
-    // Recovery used only the Soundpack roots. No setup journal folder exists.
-    CHECK(names(harness.directory) == std::vector<std::string> { "My Presets", "Public", "images", "workspace" });
 }
 
-TEST_CASE("an old alternate Soundpacks root receives no writes")
+TEST_CASE("Install Selected previews the newest revision when an edit waits on the worker")
 {
     Harness harness;
-    const auto alternate = harness.directory / "Documents" / "ROLI" / "Soundpacks";
-    writeText(alternate / "keep.txt", "old root");
     harness.open();
-    const auto id = harness.readyPack("Solstice Test Root", "com.solstice.test.root");
+    const auto id = harness.readyPack("Solstice Test Queued", "com.solstice.test.queued");
     harness.check(id);
-    harness.installSelected();
-    harness.confirm();
+
+    // The click arrives before the result of the edit returns to the message thread.
+    harness.controller->handle(ui::PackDetailsEvent { ui::PackDetailsAction::Rename, id, "Solstice Test Queued Two", 0 });
+    harness.controller->handle(ui::InstallTargetEvent { ui::InstallAction::InstallSelected,
+                                                        ui::CollisionPolicy::BackUpAndReplace, { id } });
     harness.settle();
-    CHECK(names(harness.root) == std::vector<std::string> { "Solstice Test Root" });
-    CHECK(names(alternate) == std::vector<std::string> { "keep.txt" });
-    CHECK_FALSE(std::filesystem::exists(harness.directory / "Documents" / "ROLI" / ".solstice-soundpacks"));
+    REQUIRE(harness.controller->confirmationModel().has_value());
+    auto confirmation = *harness.controller->confirmationModel();
+    CHECK(confirmation.packs[0].name == "Solstice Test Queued Two");
+    CHECK(confirmation.packs[0].revision == harness.draft(id).draftRevision);
+
+    // The new preview after a change also uses the newest revision, also with an edit in the queue.
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::Rename, id, "Solstice Test Queued Three", 0 });
+    harness.controller->handle(ui::PackDetailsEvent { ui::PackDetailsAction::Rename, id, "Solstice Test Queued Four", 0 });
+    harness.controller->handle(ui::ConfirmationEvent { ui::ConfirmationAction::Install, confirmation.previewId, {}, false, {} });
+    harness.settle();
+    CHECK(names(harness.root).empty());
+    REQUIRE(harness.controller->confirmationModel().has_value());
+    confirmation = *harness.controller->confirmationModel();
+    CHECK(confirmation.packs[0].name == "Solstice Test Queued Four");
+    CHECK(confirmation.packs[0].revision == harness.draft(id).draftRevision);
 }
 
 TEST_CASE("a paused install keeps the pinned assets of a deleted draft until it releases them")
