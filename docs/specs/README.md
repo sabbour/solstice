@@ -1,6 +1,6 @@
 # Solstice product specifications
 
-Solstice is a GPL-licensed Windows desktop application built with JUCE 8. You can edit Equator2 presets and hear the changes through `ROLI Studio Player.vst3`. Solstice also installs Soundpacks and patches the ROLI Studio Player 1.4.1 binaries.
+Solstice is a Windows desktop application with MIT code and JUCE 8 binaries under the AGPLv3. You can edit Equator2 presets and hear the changes through `ROLI Studio Player.vst3`. Solstice also installs Soundpacks and patches the ROLI Studio Player 1.4.1 binaries.
 
 ## Features
 

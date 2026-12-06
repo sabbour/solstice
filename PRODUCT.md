@@ -20,7 +20,7 @@ Solstice is a Windows desktop Equator2 preset editor and Soundpack installer. It
 
 ## Positioning
 
-Combines Equator2's synthesis workflow (sources, filters, routing, effects, 5D MPE curves, envelopes, LFOs, and global settings) with hosted `ROLI Studio Player.vst3` auditioning, Soundpack packaging, backup-safe replacement, and 1.4.1 EXE/VST3 unlocking in one GPL-licensed desktop tool.
+Combines Equator2's synthesis workflow (sources, filters, routing, effects, 5D MPE curves, envelopes, LFOs, and global settings) with hosted `ROLI Studio Player.vst3` auditioning, Soundpack packaging, backup-safe replacement, and 1.4.1 EXE/VST3 unlocking in one desktop tool.
 
 ## Operating Context
 
@@ -34,7 +34,7 @@ Combines Equator2's synthesis workflow (sources, filters, routing, effects, 5D M
 - **Starting State:** New presets start from a bundled generic blank Equator2 preset export and preserve unknown native document structure.
 - **Collision Handling:** Ask before replacing an existing installed Soundpack; back up the prior pack and restore on failure.
 - **Audition:** Host patched `ROLI Studio Player.vst3` via JUCE `VST3PluginFormat`, reloading preset state on control release; no standalone DSP engine.
-- **License:** GPL-compatible release for JUCE 8; no copied GRAB code, art, or proprietary ROLI assets.
+- **License:** MIT for Solstice code; binary releases link JUCE under the AGPLv3 and provide the complete corresponding source. No copied GRAB code, art, or proprietary ROLI assets.
 
 ## Brand Commitments
 

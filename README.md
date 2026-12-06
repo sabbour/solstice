@@ -125,4 +125,6 @@ Restart ROLI Studio Player after adding or changing preset files. Check the `.eq
 
 ## License
 
-Solstice source code is licensed under GPL-3.0-or-later. This includes code that links to JUCE under JUCE's GPL terms. ROLI binaries, soundpacks, presets, samples, wavetables, cover art, trademarks, and other third-party assets are not covered by this license and are not included unless their own license permits redistribution.
+Solstice code uses the MIT License. Binary releases link JUCE under the AGPLv3. A person who redistributes a Solstice binary must follow the AGPLv3 terms and make the complete corresponding source available.
+
+ROLI binaries, soundpacks, presets, samples, wavetables, cover art, trademarks, and other third-party assets are not covered by this license and are not included unless their own license permits redistribution.
