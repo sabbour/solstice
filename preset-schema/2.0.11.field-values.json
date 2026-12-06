@@ -3307,13 +3307,12 @@
       "id": "Source 1 Wavetable Unison",
       "type": "float",
       "rawMin": 0,
-      "rawMax": 2.25,
+      "rawMax": 1,
       "default": 0,
-      "step": 0.25,
-      "readbackScale": 0.4444444444444444,
+      "step": 0,
       "enum": null,
       "unit": "voices",
-      "display": "voices = round(v*4 + 1) (1..10), integer text",
+      "display": "voices = round(v*9 + 1) (1..10), integer text",
       "dependsOn": []
     },
     {
@@ -3332,13 +3331,12 @@
       "id": "Source 2 Wavetable Unison",
       "type": "float",
       "rawMin": 0,
-      "rawMax": 2.25,
+      "rawMax": 1,
       "default": 0,
-      "step": 0.25,
-      "readbackScale": 0.4444444444444444,
+      "step": 0,
       "enum": null,
       "unit": "voices",
-      "display": "voices = round(v*4 + 1) (1..10), integer text",
+      "display": "voices = round(v*9 + 1) (1..10), integer text",
       "dependsOn": []
     },
     {

@@ -2,4 +2,4 @@
 "solstice": patch
 ---
 
-Fix the Source Wavetable Unison range, voice step, and display values.
+Document the Source Wavetable Unison range and keep the VST3-unsafe field read-only.
