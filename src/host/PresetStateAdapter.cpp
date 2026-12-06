@@ -139,6 +139,43 @@ juce::MemoryBlock equator2State (const juce::ValueTree& preset)
     core.writeToStream (stream);
     return stream.getMemoryBlock();
 }
+
+void readPresetFields (const juce::ValueTree& preset,
+                       std::map<std::string, std::string>& values)
+{
+    values["EQUATOR_PRESET.uuid"] =
+        preset.getProperty ("uuid").toString().toStdString();
+
+    for (const auto& child : preset)
+        if (child.hasType ("PARAM"))
+            values["PARAM." + child.getProperty ("id").toString().toStdString()
+                   + ".value"] =
+                child.getProperty ("value").toString().toStdString();
+
+    const auto matrix = preset.getChildWithName ("MODMATRIX");
+    for (int connectionIndex = 0;
+         connectionIndex < matrix.getNumChildren();
+         ++connectionIndex)
+    {
+        const auto connection = matrix.getChild (connectionIndex);
+        const auto prefix = "MODMATRIX.connection."
+            + std::to_string (connectionIndex);
+        if (connection.hasProperty ("weight"))
+            values[prefix + ".weight"] =
+                connection.getProperty ("weight").toString().toStdString();
+
+        const auto curve = connection.getChildWithName ("CURVE_STATE");
+        for (int nodeIndex = 0; nodeIndex < curve.getNumChildren(); ++nodeIndex)
+        {
+            const auto node = curve.getChild (nodeIndex);
+            for (const auto* field : {"x", "y", "coef"})
+                if (node.hasProperty (field))
+                    values[prefix + ".node." + std::to_string (nodeIndex)
+                           + "." + field] =
+                        node.getProperty (field).toString().toStdString();
+        }
+    }
+}
 } // namespace
 
 PluginStateBlob PresetStateAdapter::build (
@@ -315,6 +352,7 @@ LoadedPreset PresetStateAdapter::readLoadedPreset (
         .getProperty ("uuid")
         .toString()
         .toStdString();
+    readPresetFields (preset, result.values);
     return result;
 }
 

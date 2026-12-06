@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace solstice::preset
 {
@@ -55,7 +56,8 @@ public:
         std::uint64_t revision,
         const solstice::preset::PresetDocument& preset,
         const PluginStateBlob& currentState,
-        int settlePolls);
+        int settlePolls,
+        std::vector<PresetReadbackField> expectedFields = {});
 
     // The driver sends each sequential state readback.
     // Decode errors and an unsettled third attempt return Failed.
@@ -68,6 +70,7 @@ private:
     std::uint64_t revision_ = 0;
     std::string presetBytes_;
     std::string expectedUuid_;
+    std::vector<PresetReadbackField> expectedFields_;
     int settlePolls_ = 0;
     int sequentialMatches_ = 0;
     int attempt_ = 0;
@@ -102,5 +105,6 @@ void pumpMessages (int milliseconds);
 [[nodiscard]] ReloadResult reloadBlocking (
     HostSession& session,
     const solstice::preset::PresetDocument& preset,
-    int settlePolls);
+    int settlePolls,
+    std::vector<PresetReadbackField> expectedFields = {});
 } // namespace solstice::host

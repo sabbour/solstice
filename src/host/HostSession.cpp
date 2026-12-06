@@ -1,9 +1,12 @@
 #include "HostSession.h"
 
+#include "PerformanceParameters.h"
+
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <limits>
 #include <utility>
 
@@ -168,6 +171,66 @@ PluginStateBlob HostSession::getState() const
     }
 }
 
+HostResult HostSession::setParameterValue (
+    const PerformanceParameter& parameter,
+    const float value)
+{
+    if (! std::isfinite (value) || value < 0.0F || value > 1.0F)
+        return {"VST3 parameter value is not normalized."};
+    if (impl == nullptr || impl->instance == nullptr)
+        return {"Host session is not loaded."};
+    try
+    {
+        if (parameter.index
+            > static_cast<std::size_t> (
+                std::numeric_limits<int>::max()))
+            return {"VST3 parameter index is out of range."};
+        const auto index = static_cast<int> (parameter.index);
+        const auto& parameters = impl->instance->getParameters();
+        if (index < 0 || index >= parameters.size())
+            return {"VST3 parameter index is out of range."};
+
+        parameters[index]->setValueNotifyingHost (value);
+        return {};
+    }
+    catch (const std::exception& exception)
+    {
+        return {std::string ("Parameter set failed: ") + exception.what()};
+    }
+    catch (...)
+    {
+        return {exceptionMessage ("Parameter set")};
+    }
+}
+
+ParameterValueResult HostSession::readParameterValue (
+    const PerformanceParameter& parameter) const
+{
+    if (impl == nullptr || impl->instance == nullptr)
+        return {{"Host session is not loaded."}, 0.0F};
+    try
+    {
+        if (parameter.index
+            > static_cast<std::size_t> (
+                std::numeric_limits<int>::max()))
+            return {{"VST3 parameter index is out of range."}, 0.0F};
+        const auto index = static_cast<int> (parameter.index);
+        const auto& parameters = impl->instance->getParameters();
+        if (index < 0 || index >= parameters.size())
+            return {{"VST3 parameter index is out of range."}, 0.0F};
+        return {{}, parameters[index]->getValue()};
+    }
+    catch (const std::exception& exception)
+    {
+        return {{std::string ("Parameter read failed: ") + exception.what()},
+                0.0F};
+    }
+    catch (...)
+    {
+        return {{exceptionMessage ("Parameter read")}, 0.0F};
+    }
+}
+
 HostResult HostSession::setState (const PluginStateBlob& state)
 {
     if (! state.ok())
@@ -208,6 +271,15 @@ HostResult HostSession::setState (const PluginStateBlob& state)
 
 RenderResult HostSession::renderFixedMidi()
 {
+    return renderMidi (
+        {{0, juce::MidiMessage::noteOn (1, 60, 100.0F)},
+         {48000U, juce::MidiMessage::noteOff (1, 60)}});
+}
+
+RenderResult HostSession::renderMidi (
+    const std::vector<MidiRenderEvent>& events,
+    const std::size_t frames)
+{
     if (isLive())
         return {{"Render needs an offline host. Close live audio first."},
                 0,
@@ -220,7 +292,15 @@ RenderResult HostSession::renderFixedMidi()
 
     try
     {
-        constexpr std::size_t frames = 48000U * 2U;
+        if (frames == 0)
+            return {{"Render needs at least one frame."}, 0, 0, 0, {}};
+        for (const auto& event : events)
+            if (event.sampleOffset >= frames)
+                return {{"MIDI render event falls outside the render."},
+                        0,
+                        0,
+                        0,
+                        {}};
         // Render all plugin channels in interleaved sample order for host tests and WAV output.
         const auto channels = static_cast<std::size_t> (
             std::max (1, impl->instance->getTotalNumOutputChannels()));
@@ -244,14 +324,12 @@ RenderResult HostSession::renderFixedMidi()
             buffer.clear();
             juce::MidiBuffer midi;
 
-            // JUCE needs event offsets relative to each 512-sample process block.
-            if (position <= 0 && position + blockFrames > 0)
-                midi.addEvent (juce::MidiMessage::noteOn (1, 60, 100.0F), 0);
-            constexpr std::size_t noteOff = 48000U;
-            // Add note-off at sample 48000, then render the remaining release tail.
-            if (position < noteOff && position + blockFrames > noteOff)
-                midi.addEvent (juce::MidiMessage::noteOff (1, 60),
-                               static_cast<int> (noteOff - position));
+            for (const auto& event : events)
+                if (event.sampleOffset >= position
+                    && event.sampleOffset < position + blockFrames)
+                    midi.addEvent (
+                        event.message,
+                        static_cast<int> (event.sampleOffset - position));
 
             impl->instance->processBlock (buffer, midi);
             for (std::size_t frame = 0; frame < blockFrames; ++frame)

@@ -1,0 +1,121 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <juce_audio_basics/juce_audio_basics.h>
+
+namespace solstice::host
+{
+inline constexpr int mpeMasterChannel = 1;
+inline constexpr int mpeFirstMemberChannel = 2;
+inline constexpr int mpeLastMemberChannel = 16;
+inline constexpr int mpeMemberPitchBendRange = 48;
+
+/**
+ * One local MPE command. The value owns no host resource.
+ * The message thread creates each command. Invalid fields return an error.
+ */
+struct HostMidiCommand
+{
+    enum class Kind
+    {
+        NoteStart,
+        Pressure,
+        PitchBend,
+        Slide,
+        NoteEnd
+    };
+
+    Kind kind = Kind::NoteStart;
+    std::uint64_t voiceId = 0;
+    int note = 60;
+    int value = 0;
+};
+
+/**
+ * One sounding or released note in the feedback snapshot.
+ * The copy owns its source name. Any thread can copy it.
+ */
+struct HostMidiFeedbackNote
+{
+    std::string sourceId;
+    std::uint64_t voiceId = 0;
+    int channel = 0;
+    int note = 0;
+    int strikeVelocity = 0;
+    int pressure = 0;
+    int pitchBend = 8192;
+    int slide = 64;
+    int liftVelocity = 0;
+    bool active = false;
+    bool local = false;
+};
+
+/**
+ * One copy of current MPE feedback. The value owns all note data.
+ * Any thread copies it from the router. Allocation exceptions propagate.
+ */
+struct HostMidiFeedbackSnapshot
+{
+    std::vector<HostMidiFeedbackNote> notes;
+};
+
+/**
+ * One router result. The result owns all generated messages.
+ * Local command calls occur on the message thread. Rejections return accepted false.
+ */
+struct HostMidiCommandResult
+{
+    juce::MidiBuffer messages;
+    bool accepted = false;
+    std::string error;
+};
+
+/**
+ * Routes local and physical MIDI and stores copyable MPE feedback.
+ * The owner destroys the router after live callbacks stop.
+ * Local calls use the message thread. External calls use the MIDI input thread.
+ * Invalid local commands report an error. Allocation exceptions propagate.
+ */
+class HostMidiRouter
+{
+public:
+    HostMidiRouter();
+    ~HostMidiRouter();
+
+    HostMidiRouter (const HostMidiRouter&) = delete;
+    HostMidiRouter& operator= (const HostMidiRouter&) = delete;
+
+    // Message thread. Returns MIDI messages for one local command.
+    // Invalid or duplicate voice IDs and full channels return accepted false.
+    [[nodiscard]] HostMidiCommandResult send (
+        const HostMidiCommand& command);
+
+    // MIDI input thread. Records one external message and returns no status.
+    void receiveExternal (std::string_view sourceId,
+                          const juce::MidiMessage& message);
+
+    // Any thread. Returns one independent feedback copy.
+    [[nodiscard]] HostMidiFeedbackSnapshot feedback() const;
+
+    // Message thread. Returns and releases every local note before close.
+    [[nodiscard]] juce::MidiBuffer releaseLocalNotes();
+
+    // Message thread. Clears all feedback and channel ownership.
+    void clear();
+
+    // Message thread. Returns the lower-zone configuration messages.
+    [[nodiscard]] juce::MidiBuffer configurationMessages() const;
+
+    // Any thread. Returns the per-note pitch bend range in semitones.
+    [[nodiscard]] static int pitchBendRange() noexcept;
+
+private:
+    class Impl;
+    std::unique_ptr<Impl> impl;
+};
+} // namespace solstice::host

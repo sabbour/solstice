@@ -42,11 +42,13 @@ PresetReloadAction PresetReload::start (
     const std::uint64_t revision,
     const solstice::preset::PresetDocument& preset,
     const PluginStateBlob& currentState,
-    const int settlePolls)
+    const int settlePolls,
+    std::vector<PresetReadbackField> expectedFields)
 {
     revision_ = revision;
     presetBytes_ = *preset.bytes();
     expectedUuid_ = preset.uuid().value;
+    expectedFields_ = std::move (expectedFields);
     settlePolls_ = std::max (0, settlePolls);
     sequentialMatches_ = 0;
     attempt_ = 1;
@@ -75,7 +77,16 @@ PresetReloadAction PresetReload::onReadback (
         return failedAction (revision_, loaded.error);
 
     ++polls_;
-    if (loaded.uuid == expectedUuid_)
+    const auto fieldsMatch = std::all_of (
+        expectedFields_.begin(),
+        expectedFields_.end(),
+        [&loaded] (const PresetReadbackField& expected)
+        {
+            const auto field = loaded.values.find (expected.id);
+            return field != loaded.values.end()
+                && field->second == expected.rawValue;
+        });
+    if (loaded.uuid == expectedUuid_ && fieldsMatch)
     {
         ++sequentialMatches_;
         if (sequentialMatches_ >= settlePolls_ + 1)
@@ -108,14 +119,16 @@ PresetReloadAction PresetReload::onReadback (
 ReloadResult reloadBlocking (
     HostSession& session,
     const solstice::preset::PresetDocument& preset,
-    const int settlePolls)
+    const int settlePolls,
+    std::vector<PresetReadbackField> expectedFields)
 {
     const auto currentState = session.getState();
     if (! currentState.ok())
         return {{}, currentState.error};
 
     PresetReload reload;
-    auto action = reload.start (1, preset, currentState, settlePolls);
+    auto action = reload.start (
+        1, preset, currentState, settlePolls, std::move (expectedFields));
     while (true)
     {
         switch (action.kind)

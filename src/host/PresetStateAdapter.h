@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,7 +30,18 @@ struct PluginStateBlob
 struct LoadedPreset
 {
     std::string uuid;
+    std::map<std::string, std::string> values;
     std::string error;
+};
+
+/**
+ * One expected raw preset field. The result owns both strings.
+ * Any thread can copy it. Validation errors report through PresetReload.
+ */
+struct PresetReadbackField
+{
+    std::string id;
+    std::string rawValue;
 };
 
 /**
@@ -52,7 +64,7 @@ public:
         const PluginStateBlob& currentState);
 
     // Message thread. The function borrows the state for the call.
-    // It returns a copied UUID. Decode failures return an error.
+    // It returns copied UUID and raw values. Decode failures return an error.
     [[nodiscard]] static LoadedPreset readLoadedPreset (
         const PluginStateBlob& state);
 

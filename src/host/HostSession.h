@@ -9,6 +9,8 @@
 #include <string_view>
 #include <vector>
 
+#include <juce_audio_basics/juce_audio_basics.h>
+
 namespace juce
 {
 class AudioProcessor;
@@ -17,6 +19,7 @@ class AudioProcessor;
 namespace solstice::host
 {
 class LiveAudio;
+struct PerformanceParameter;
 
 /**
  * Returns an unsupported-plugin error for another plugin name.
@@ -54,6 +57,25 @@ struct ParameterInfo
 struct ParameterResult : HostResult
 {
     std::vector<ParameterInfo> parameters;
+};
+
+/**
+ * One normalized host parameter read. The result owns its value.
+ * The message thread receives it. Invalid indexes return an error.
+ */
+struct ParameterValueResult : HostResult
+{
+    float value = 0.0F;
+};
+
+/**
+ * One timed MIDI render event. The event owns its MIDI bytes.
+ * The caller uses it on the render thread. Invalid offsets return an error.
+ */
+struct MidiRenderEvent
+{
+    std::size_t sampleOffset = 0;
+    juce::MidiMessage message;
 };
 
 /**
@@ -101,6 +123,16 @@ public:
     // Message thread. Returns parameter data or an error with no data.
     [[nodiscard]] ParameterResult listParameters() const;
 
+    // Message thread. Sets one discovered parameter to a normalized value.
+    // The function returns an error for an invalid index or value.
+    [[nodiscard]] HostResult setParameterValue (
+        const PerformanceParameter& parameter, float value);
+
+    // Message thread. Returns one current normalized parameter value.
+    // The function returns an error for an invalid index.
+    [[nodiscard]] ParameterValueResult readParameterValue (
+        const PerformanceParameter& parameter) const;
+
     // Message thread. Returns owned state bytes or an error with no bytes.
     [[nodiscard]] PluginStateBlob getState() const;
 
@@ -109,6 +141,12 @@ public:
 
     // Call on a dedicated offline thread. This function returns owned interleaved audio or an error with no audio.
     [[nodiscard]] RenderResult renderFixedMidi();
+
+    // Dedicated offline thread. Renders timed MIDI for the requested frame count.
+    // A live or unloaded session and invalid event offsets return an error.
+    [[nodiscard]] RenderResult renderMidi (
+        const std::vector<MidiRenderEvent>& events,
+        std::size_t frames = 48000U * 2U);
 
     // Any thread. This function returns true while LiveAudio owns live processing.
     // It does not report an independent failure.
