@@ -1,0 +1,97 @@
+#pragma once
+
+#include "Preset.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace solstice::app
+{
+
+/// The origin owns edit and save rules. The value is message-thread data and cannot fail.
+enum class PresetSource
+{
+    Draft,
+    UserFile,
+    FactoryLibrary
+};
+
+/// A value-owned result from one session operation.
+/// The message thread can inspect it after the operation returns. A failed
+/// operation leaves the session unchanged and stores its reason in error or diagnostics.
+struct PresetSessionResult
+{
+    bool ok = false;
+    std::string error;
+    std::vector<preset::Diagnostic> diagnostics;
+};
+
+/// One current preset and its file state.
+///
+/// The app owns the session and all returned documents remain valid while their
+/// shared pointers live. Construction and all methods run on the message thread.
+/// Methods return errors without changing the session. Allocation exceptions can
+/// propagate.
+class PresetSession
+{
+public:
+    /// Starts with a clean canonical init MPE document and the system Factory Library.
+    PresetSession();
+    /// Starts with a clean canonical init MPE document. The caller owns factoryRoot.
+    explicit PresetSession(std::filesystem::path factoryRoot);
+
+    /// Returns a current-document snapshot. The caller owns its shared lifetime.
+    /// The operation cannot fail.
+    std::shared_ptr<const preset::PresetDocument> document() const;
+    /// Returns the current path, when the session has one.
+    const std::optional<std::filesystem::path>& path() const;
+    /// Returns the source of the current document.
+    PresetSource source() const;
+    /// Returns the message-thread revision of the current session replacement.
+    std::uint64_t revision() const;
+    /// Returns the last saved bytes. The result is empty when New has not been saved.
+    const std::optional<std::string>& savedBytes() const;
+    /// Returns whether current bytes differ from the saved bytes.
+    bool unsaved() const;
+    /// Returns whether the version and source allow document edits.
+    bool editable() const;
+    /// Returns whether Save can write the current document.
+    bool canSave() const;
+    /// Returns whether Save As can create a supported editable copy.
+    bool canSaveAs() const;
+
+    /// Replaces the current document with an unsaved New document.
+    PresetSessionResult newDocument();
+    /// Opens a file as editable or play-only. Parse errors leave the session unchanged.
+    PresetSessionResult open(const std::filesystem::path& file);
+    /// Saves to the current path. A pathless draft returns need-path.
+    PresetSessionResult save();
+    /// Saves a pathless draft to file. Existing files need replaceExisting.
+    PresetSessionResult save(const std::filesystem::path& file, bool replaceExisting = false);
+    /// Writes a new UUID copy and makes it current after publication succeeds.
+    PresetSessionResult saveAs(const std::filesystem::path& file, bool replaceExisting = false);
+
+    /// Plans one parameter edit after checking session revision and editability.
+    preset::PlanResult planParamValue(
+        std::uint64_t revision, const std::string& id, std::string replacement) const;
+    /// Applies a plan for the current session revision and leaves failures unchanged.
+    PresetSessionResult applyEdit(std::uint64_t revision, const preset::EditPlan& plan);
+    /// Applies a successful plan result and leaves planning failures unchanged.
+    PresetSessionResult applyEdit(std::uint64_t revision, const preset::PlanResult& plan);
+
+private:
+    std::shared_ptr<const preset::PresetDocument> document_;
+    std::optional<std::filesystem::path> path_;
+    PresetSource source_ = PresetSource::Draft;
+    std::optional<std::string> savedBytes_;
+    std::filesystem::path factoryRoot_;
+    std::uint64_t revision_ = 0;
+
+    void loadInitialDocument();
+};
+
+} // namespace solstice::app

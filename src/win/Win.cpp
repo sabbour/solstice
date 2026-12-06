@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <sstream>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -232,6 +233,41 @@ ReparseResult hasReparsePoint(const std::filesystem::path& path)
             return { { true, 0, {} }, true };
     }
     return { { true, 0, {} }, false };
+}
+
+PathResult resolveFinalPath(const std::filesystem::path& path)
+{
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES)
+        return { resultFromError(GetLastError()), {} };
+
+    const DWORD flags = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0
+        ? FILE_FLAG_BACKUP_SEMANTICS
+        : FILE_ATTRIBUTE_NORMAL;
+    const HANDLE handle = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        flags, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        return { resultFromError(GetLastError()), {} };
+
+    std::array<wchar_t, 4096> buffer {};
+    const DWORD size = GetFinalPathNameByHandleW(
+        handle, buffer.data(), static_cast<DWORD>(buffer.size()), VOLUME_NAME_DOS);
+    if (size == 0 || size >= buffer.size()) {
+        const DWORD error = GetLastError();
+        CloseHandle(handle);
+        return { failedMessage(error, "The system did not resolve the final path."), {} };
+    }
+    CloseHandle(handle);
+
+    std::wstring resolved(buffer.data(), size);
+    constexpr std::wstring_view extended(LR"(\\?\)");
+    constexpr std::wstring_view extendedUnc(LR"(\\?\UNC\)");
+    if (resolved.rfind(extendedUnc, 0) == 0)
+        resolved.replace(0, extendedUnc.size(), LR"(\\)");
+    else if (resolved.rfind(extended, 0) == 0)
+        resolved.erase(0, extended.size());
+    return { { true, 0, {} }, std::move(resolved) };
 }
 
 PathResult writeTempFile(const std::filesystem::path& target,

@@ -60,6 +60,10 @@ HashResult sha256File(const std::filesystem::path& path);
 // Examines each existing path component. The caller owns the result. Any thread
 // can call. Failure reports that inspection stopped and makes no changes.
 ReparseResult hasReparsePoint(const std::filesystem::path& path);
+// Resolves an existing file or directory through all reparse points. The caller
+// owns the path. Code on any thread can call. Failure returns an empty path and
+// does not change the filesystem.
+PathResult resolveFinalPath(const std::filesystem::path& path);
 
 // Creates a flushed `.solstice-*.tmp` in the target directory. The caller owns the
 // returned temp and must publish or remove it. Code on any thread can call. Failure removes

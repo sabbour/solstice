@@ -80,6 +80,28 @@ TEST_CASE("reparse detection walks every path component")
     std::filesystem::remove_all(directory);
 }
 
+TEST_CASE("final paths resolve directory junctions")
+{
+    const auto directory = tempDirectory("final-path");
+    const auto target = directory / "target";
+    const auto junction = directory / "junction";
+    REQUIRE(std::filesystem::create_directory(target));
+    const std::wstring command = L"cmd.exe /d /c mklink /J \"" + junction.wstring() +
+                                 L"\" \"" + target.wstring() + L"\" >nul 2>&1";
+    if (_wsystem(command.c_str()) != 0) {
+        WARN("The test skipped the junction check because the system did not create one.");
+        std::filesystem::remove_all(directory);
+        return;
+    }
+
+    const auto child = junction / "child";
+    REQUIRE(std::filesystem::create_directory(child));
+    const auto result = solstice::win::resolveFinalPath(child);
+    REQUIRE(result.status.ok);
+    CHECK(result.path == target / "child");
+    std::filesystem::remove_all(directory);
+}
+
 TEST_CASE("replaceFile classifies a running copied image as busy")
 {
     const auto directory = tempDirectory("busy");
