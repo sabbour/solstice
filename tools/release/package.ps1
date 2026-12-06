@@ -75,6 +75,60 @@ Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'LICENSE') `
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'THIRD_PARTY_NOTICES.md') `
     -Destination (Join-Path $stagePath 'THIRD_PARTY_NOTICES.md')
 
+$juceSourcePath = Join-Path $BuildDirectory '_deps\juce-src'
+$licensesPath = Join-Path $stagePath 'licenses'
+New-Item -ItemType Directory -Path $licensesPath | Out-Null
+
+$licenseCopies = @(
+    @{
+        Source = Join-Path $RepositoryRoot 'licenses\AGPL-3.0.txt'
+        Name = 'AGPL-3.0.txt'
+    }
+    @{
+        Source = Join-Path $RepositoryRoot 'licenses\GPL-3.0.txt'
+        Name = 'GPL-3.0.txt'
+    }
+    @{
+        Source = Join-Path $RepositoryRoot 'assets\fonts\RedHatDisplay\OFL.txt'
+        Name = 'Red-Hat-Display-OFL.txt'
+    }
+    @{
+        Source = Join-Path $juceSourcePath 'LICENSE.md'
+        Name = 'JUCE-LICENSE.md'
+    }
+    @{
+        Source = Join-Path $juceSourcePath 'modules\juce_audio_processors\format_types\VST3_SDK\LICENSE.txt'
+        Name = 'JUCE-VST3-SDK-LICENSE.txt'
+    }
+    @{
+        Source = Join-Path $juceSourcePath 'modules\juce_graphics\image_formats\jpglib\README'
+        Name = 'JUCE-IJG-README.txt'
+    }
+    @{
+        Source = Join-Path $juceSourcePath 'modules\juce_graphics\image_formats\pnglib\LICENSE'
+        Name = 'JUCE-libpng-LICENSE.txt'
+    }
+    @{
+        Source = Join-Path $juceSourcePath 'modules\juce_core\zip\zlib\LICENSE'
+        Name = 'JUCE-zlib-LICENSE.txt'
+    }
+    @{
+        Source = Join-Path $juceSourcePath 'modules\juce_graphics\fonts\harfbuzz\COPYING'
+        Name = 'JUCE-HarfBuzz-COPYING.txt'
+    }
+    @{
+        Source = Join-Path $juceSourcePath 'modules\juce_graphics\unicode\sheenbidi\LICENSE'
+        Name = 'JUCE-SheenBidi-LICENSE.txt'
+    }
+)
+foreach ($licenseCopy in $licenseCopies) {
+    if (-not (Test-Path -LiteralPath $licenseCopy.Source -PathType Leaf)) {
+        throw "Required license text was not found: $($licenseCopy.Source)"
+    }
+    Copy-Item -LiteralPath $licenseCopy.Source `
+        -Destination (Join-Path $licensesPath $licenseCopy.Name)
+}
+
 $startGuide = @'
 Extract the files to one folder.
 Keep Solstice.exe and solstice-setup-helper.exe in the same folder.
@@ -91,10 +145,22 @@ $expectedFiles = @(
     'Solstice.exe'
     'START-HERE.txt'
     'THIRD_PARTY_NOTICES.md'
+    'licenses/AGPL-3.0.txt'
+    'licenses/GPL-3.0.txt'
+    'licenses/JUCE-HarfBuzz-COPYING.txt'
+    'licenses/JUCE-IJG-README.txt'
+    'licenses/JUCE-LICENSE.md'
+    'licenses/JUCE-SheenBidi-LICENSE.txt'
+    'licenses/JUCE-VST3-SDK-LICENSE.txt'
+    'licenses/JUCE-libpng-LICENSE.txt'
+    'licenses/JUCE-zlib-LICENSE.txt'
+    'licenses/Red-Hat-Display-OFL.txt'
     'solstice-setup-helper.exe'
 )
-$actualFiles = @((Get-ChildItem -LiteralPath $stagePath -File |
-    Select-Object -ExpandProperty Name) | Sort-Object)
+$actualFiles = @((Get-ChildItem -LiteralPath $stagePath -Recurse -File |
+    ForEach-Object {
+        [IO.Path]::GetRelativePath($stagePath, $_.FullName).Replace('\', '/')
+    }) | Sort-Object)
 $fileDifference = Compare-Object -ReferenceObject $expectedFiles `
     -DifferenceObject $actualFiles
 if ($fileDifference) {
@@ -185,7 +251,6 @@ function Add-GitSource([string] $SourcePath, [string] $DestinationPath) {
     return [string] $commit
 }
 
-$juceSourcePath = Join-Path $BuildDirectory '_deps\juce-src'
 $doctestSourcePath = Join-Path $BuildDirectory '_deps\doctest-src'
 $juceCommit = Add-GitSource $juceSourcePath `
     (Join-Path $sourceStagePath '_deps\juce-src')
@@ -198,7 +263,8 @@ This archive contains the Solstice source for version $version.
 It includes the pinned JUCE source at $juceCommit and doctest source at $doctestCommit.
 The base Solstice commit is $solsticeCommit.
 
-Install Visual Studio 2022 Build Tools with the C++ workload and Node.js 22.
+Install Visual Studio 2022 Build Tools with the C++ workload, Node.js 22, and Python 3.
+Put Python 3 on PATH.
 Run these commands from the archive root:
 
 npm ci --registry=https://registry.npmjs.org
