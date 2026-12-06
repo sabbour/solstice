@@ -741,102 +741,189 @@
     },
     {
       "id": "Source 1 Enabled",
-      "kind": "observed-decimal",
+      "kind": "boolean",
       "rawDefault": "1.0",
       "range": null,
-      "enum": null,
-      "owned": false,
-      "evidence": [
-        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+      "enum": [
+        {
+          "raw": "0.0",
+          "label": "Off"
+        },
+        {
+          "raw": "1.0",
+          "label": "On"
+        }
       ],
-      "editability": "read-only",
-      "displayTransform": null,
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/02-source-1-enabled-off.equatorpreset"
+      ],
+      "editability": "editable",
+      "displayTransform": {
+        "formula": "choice",
+        "parameters": {}
+      },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
-      }
+      },
+      "step": 1.0,
+      "unit": ""
     },
     {
       "id": "Source 1 Level",
-      "kind": "observed-decimal",
+      "kind": "float",
       "rawDefault": "0.6596946120262146",
-      "range": null,
+      "range": {
+        "rawMin": 0.0,
+        "rawMax": 1.0
+      },
       "enum": null,
-      "owned": false,
+      "owned": true,
       "evidence": [
-        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+        "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/03-source-1-level-max.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/04-source-1-level-min.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/05-source-1-level-high.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/06-source-1-level-low.equatorpreset"
       ],
-      "editability": "read-only",
-      "displayTransform": null,
+      "editability": "editable",
+      "displayTransform": {
+        "formula": "gainDb",
+        "parameters": {
+          "curveExponent": 0.6,
+          "gainMultiplier": 1.0
+        }
+      },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
+      },
+      "unit": "dB",
+      "rangeTokens": {
+        "rawMin": "0.0",
+        "rawMax": "1.0"
       }
     },
     {
       "id": "Source 1 Pan",
-      "kind": "observed-decimal",
+      "kind": "float",
       "rawDefault": "0.0",
-      "range": null,
+      "range": {
+        "rawMin": -1.0,
+        "rawMax": 1.0
+      },
       "enum": null,
-      "owned": false,
+      "owned": true,
       "evidence": [
-        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+        "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/15-source-1-pan-max.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/16-source-1-pan-min.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/17-source-1-pan-high.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/18-source-1-pan-low.equatorpreset"
       ],
-      "editability": "read-only",
-      "displayTransform": null,
+      "editability": "editable",
+      "displayTransform": {
+        "formula": "linear",
+        "parameters": {
+          "scale": 100.0
+        }
+      },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
+      },
+      "unit": "%",
+      "rangeTokens": {
+        "rawMin": "-1.0",
+        "rawMax": "1.0"
       }
     },
     {
       "id": "Source 1 Coarse",
-      "kind": "observed-decimal",
+      "kind": "float",
       "rawDefault": "0.0",
-      "range": null,
+      "range": {
+        "rawMin": -1.0,
+        "rawMax": 1.0
+      },
       "enum": null,
-      "owned": false,
+      "owned": true,
       "evidence": [
-        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+        "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/07-source-1-coarse-max.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/08-source-1-coarse-min.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/09-source-1-coarse-high.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/10-source-1-coarse-low.equatorpreset"
       ],
-      "editability": "read-only",
-      "displayTransform": null,
+      "editability": "editable",
+      "displayTransform": {
+        "formula": "clampedLinear",
+        "parameters": {
+          "scale": 48.0,
+          "minimum": -48.0,
+          "maximum": 48.0
+        }
+      },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
+      },
+      "step": 0.020833333333333332,
+      "unit": "semitones",
+      "rangeTokens": {
+        "rawMin": "-1.0",
+        "rawMax": "1.0"
       }
     },
     {
       "id": "Source 1 Fine",
-      "kind": "observed-decimal",
+      "kind": "float",
       "rawDefault": "0.0",
-      "range": null,
+      "range": {
+        "rawMin": -1.0,
+        "rawMax": 1.0
+      },
       "enum": null,
-      "owned": false,
+      "owned": true,
       "evidence": [
-        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+        "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/11-source-1-fine-max.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/12-source-1-fine-min.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/13-source-1-fine-high.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-source-1/14-source-1-fine-low.equatorpreset"
       ],
-      "editability": "read-only",
-      "displayTransform": null,
+      "editability": "editable",
+      "displayTransform": {
+        "formula": "cubic",
+        "parameters": {
+          "scale": 99.0
+        }
+      },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
+      },
+      "unit": "cents",
+      "rangeTokens": {
+        "rawMin": "-1.0",
+        "rawMax": "1.0"
       }
     },
     {
@@ -1161,62 +1248,175 @@
     },
     {
       "id": "Filter 1 Type",
-      "kind": "observed-decimal",
+      "kind": "enum",
       "rawDefault": "0.0",
       "range": null,
-      "enum": null,
-      "owned": false,
-      "evidence": [
-        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+      "enum": [
+        {
+          "raw": "0.0",
+          "label": "LP12"
+        },
+        {
+          "raw": "1.0",
+          "label": "LP24"
+        },
+        {
+          "raw": "2.0",
+          "label": "BP"
+        },
+        {
+          "raw": "3.0",
+          "label": "NOTCH"
+        },
+        {
+          "raw": "4.0",
+          "label": "HP12"
+        },
+        {
+          "raw": "5.0",
+          "label": "HP24"
+        },
+        {
+          "raw": "6.0",
+          "label": "COMB"
+        },
+        {
+          "raw": "7.0",
+          "label": "SV LP12"
+        },
+        {
+          "raw": "8.0",
+          "label": "SV BP12"
+        },
+        {
+          "raw": "9.0",
+          "label": "SV HP12"
+        },
+        {
+          "raw": "10.0",
+          "label": "SV LP24"
+        },
+        {
+          "raw": "11.0",
+          "label": "SV BP24"
+        },
+        {
+          "raw": "12.0",
+          "label": "SV HP24"
+        },
+        {
+          "raw": "13.0",
+          "label": "SATURATION"
+        },
+        {
+          "raw": "14.0",
+          "label": "WAVEFOLDER"
+        }
       ],
-      "editability": "read-only",
-      "displayTransform": null,
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/mpe-init-filter-1/02-filter-1-enabled-on.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/06-filter-1-type-lp24.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/07-filter-1-type-sv-lp12.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/08-filter-1-type-sv-lp24.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/09-filter-1-type-hp12.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/10-filter-1-type-hp24.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/11-filter-1-type-sv-hp12.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/12-filter-1-type-sv-hp24.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/13-filter-1-type-bp.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/14-filter-1-type-sv-bp12.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/15-filter-1-type-sv-bp24.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/16-filter-1-type-notch.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/17-filter-1-type-comb.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/18-filter-1-type-saturation.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/19-filter-1-type-wavefolder.equatorpreset"
+      ],
+      "editability": "editable",
+      "displayTransform": {
+        "formula": "choice",
+        "parameters": {}
+      },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
-      }
+      },
+      "step": 1.0,
+      "unit": ""
     },
     {
       "id": "Filter 1 Enabled",
-      "kind": "observed-decimal",
+      "kind": "boolean",
       "rawDefault": "0.0",
       "range": null,
-      "enum": null,
-      "owned": false,
-      "evidence": [
-        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+      "enum": [
+        {
+          "raw": "0.0",
+          "label": "Off"
+        },
+        {
+          "raw": "1.0",
+          "label": "On"
+        }
       ],
-      "editability": "read-only",
-      "displayTransform": null,
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-filter-1/02-filter-1-enabled-on.equatorpreset"
+      ],
+      "editability": "editable",
+      "displayTransform": {
+        "formula": "choice",
+        "parameters": {}
+      },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
-      }
+      },
+      "step": 1.0,
+      "unit": ""
     },
     {
       "id": "Filter 1 Cutoff",
-      "kind": "observed-decimal",
+      "kind": "float",
       "rawDefault": "0.591397849462366",
-      "range": null,
+      "range": {
+        "rawMin": 0.0,
+        "rawMax": 1.0
+      },
       "enum": null,
-      "owned": false,
+      "owned": true,
       "evidence": [
-        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+        "test-data/equator2-2.0.11/evidence/mpe-init-filter-1/02-filter-1-enabled-on.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/02-filter-1-cutoff-max.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/03-filter-1-cutoff-min.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/04-filter-1-cutoff-low.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/05-filter-1-cutoff-high.equatorpreset"
       ],
-      "editability": "read-only",
-      "displayTransform": null,
+      "editability": "editable",
+      "displayTransform": {
+        "formula": "exponential",
+        "parameters": {
+          "scale": 20.0,
+          "base": 750.0
+        }
+      },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
+      },
+      "unit": "Hz",
+      "rangeTokens": {
+        "rawMin": "0.0",
+        "rawMax": "1.0"
       }
     },
     {
@@ -1901,22 +2101,36 @@
     },
     {
       "id": "Amp Envelope Attack",
-      "kind": "observed-decimal",
+      "kind": "float",
       "rawDefault": "0.0",
-      "range": null,
+      "range": {
+        "rawMin": 0.0,
+        "rawMax": 1.0
+      },
       "enum": null,
-      "owned": false,
+      "owned": true,
       "evidence": [
-        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+        "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/02-amp-env-attack-max.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/03-amp-env-attack-low.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/04-amp-env-attack-high.equatorpreset"
       ],
-      "editability": "read-only",
-      "displayTransform": null,
+      "editability": "editable",
+      "displayTransform": {
+        "formula": "raw",
+        "parameters": {}
+      },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
+      },
+      "unit": "",
+      "rangeTokens": {
+        "rawMin": "0.0",
+        "rawMax": "1.0"
       }
     },
     {
@@ -1941,22 +2155,37 @@
     },
     {
       "id": "Amp Envelope Decay",
-      "kind": "observed-decimal",
+      "kind": "float",
       "rawDefault": "0.3064283728599548",
-      "range": null,
+      "range": {
+        "rawMin": 0.0,
+        "rawMax": 1.0
+      },
       "enum": null,
-      "owned": false,
+      "owned": true,
       "evidence": [
-        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+        "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/05-amp-env-decay-max.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/06-amp-env-decay-min.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/07-amp-env-decay-high.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/08-amp-env-decay-low.equatorpreset"
       ],
-      "editability": "read-only",
-      "displayTransform": null,
+      "editability": "editable",
+      "displayTransform": {
+        "formula": "raw",
+        "parameters": {}
+      },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
+      },
+      "unit": "",
+      "rangeTokens": {
+        "rawMin": "0.0",
+        "rawMax": "1.0"
       }
     },
     {
@@ -1981,42 +2210,77 @@
     },
     {
       "id": "Amp Envelope Sustain",
-      "kind": "observed-decimal",
+      "kind": "float",
       "rawDefault": "0.95",
-      "range": null,
+      "range": {
+        "rawMin": 0.0,
+        "rawMax": 1.0
+      },
       "enum": null,
-      "owned": false,
+      "owned": true,
       "evidence": [
-        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+        "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/09-amp-env-sustain-max.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/10-amp-env-sustain-min.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/11-amp-env-sustain-low.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/12-amp-env-sustain-high.equatorpreset"
       ],
-      "editability": "read-only",
-      "displayTransform": null,
+      "editability": "editable",
+      "displayTransform": {
+        "formula": "linear",
+        "parameters": {
+          "scale": 100.0
+        }
+      },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
+      },
+      "unit": "%",
+      "rangeTokens": {
+        "rawMin": "0.0",
+        "rawMax": "1.0"
       }
     },
     {
       "id": "Amp Envelope Release",
-      "kind": "observed-decimal",
+      "kind": "float",
       "rawDefault": "0.009058605879545212",
-      "range": null,
+      "range": {
+        "rawMin": 0.0,
+        "rawMax": 1.0
+      },
       "enum": null,
-      "owned": false,
+      "owned": true,
       "evidence": [
-        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+        "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/13-amp-env-release-max.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/14-amp-env-release-min.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/15-amp-env-release-low.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/16-amp-env-release-high.equatorpreset"
       ],
-      "editability": "read-only",
-      "displayTransform": null,
+      "editability": "editable",
+      "displayTransform": {
+        "formula": "square",
+        "parameters": {
+          "offset": 0.005,
+          "scale": 31.995
+        }
+      },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
+      },
+      "unit": "s",
+      "rangeTokens": {
+        "rawMin": "0.0",
+        "rawMax": "1.0"
       }
     },
     {
@@ -2981,23 +3245,63 @@
     },
     {
       "id": "LFO 1 Wave Shape",
-      "kind": "observed-decimal",
+      "kind": "enum",
       "rawDefault": "3.0",
       "range": null,
-      "enum": null,
-      "owned": false,
-      "evidence": [
-        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+      "enum": [
+        {
+          "raw": "0.0",
+          "label": "Square"
+        },
+        {
+          "raw": "1.0",
+          "label": "Rising Sawtooth"
+        },
+        {
+          "raw": "2.0",
+          "label": "Falling Sawtooth"
+        },
+        {
+          "raw": "3.0",
+          "label": "Sine"
+        },
+        {
+          "raw": "4.0",
+          "label": "Triangle"
+        },
+        {
+          "raw": "5.0",
+          "label": "Random"
+        },
+        {
+          "raw": "6.0",
+          "label": "Random SH"
+        }
       ],
-      "editability": "read-only",
-      "displayTransform": null,
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/06-lfo-1-wave-shape-square.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/07-lfo-1-wave-shape-rising-sawtooth.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/08-lfo-1-wave-shape-falling-sawtooth.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/09-lfo-1-wave-shape-triangle.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/10-lfo-1-wave-shape-random.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/11-lfo-1-wave-shape-random-sh.equatorpreset"
+      ],
+      "editability": "editable",
+      "displayTransform": {
+        "formula": "choice",
+        "parameters": {}
+      },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
-      }
+      },
+      "step": 1.0,
+      "unit": ""
     },
     {
       "id": "LFO 1 Level",
@@ -3021,22 +3325,39 @@
     },
     {
       "id": "LFO 1 Frequency",
-      "kind": "observed-decimal",
+      "kind": "float",
       "rawDefault": "0.09999999403953552",
-      "range": null,
+      "range": {
+        "rawMin": 0.0,
+        "rawMax": 1.0
+      },
       "enum": null,
-      "owned": false,
+      "owned": true,
       "evidence": [
-        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+        "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/02-lfo-1-frequency-max.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/03-lfo-1-frequency-min.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/04-lfo-1-frequency-high.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/05-lfo-1-frequency-low.equatorpreset"
       ],
-      "editability": "read-only",
-      "displayTransform": null,
+      "editability": "editable",
+      "displayTransform": {
+        "formula": "linear",
+        "parameters": {
+          "scale": 40.0
+        }
+      },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
+      },
+      "unit": "Hz",
+      "rangeTokens": {
+        "rawMin": "0.0",
+        "rawMax": "1.0"
       }
     },
     {
@@ -9277,8 +9598,8 @@
     "MULTI_MOD"
   ],
   "implementationState": {
-    "editableFields": 0,
-    "readOnlyFields": 458,
+    "editableFields": 14,
+    "readOnlyFields": 444,
     "outOfScopeFields": 0,
     "hostAcceptance": {
       "equator2": null,

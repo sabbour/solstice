@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Test evidence generation failures and read-only fallback."""
+
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import compile_controls
+import compile_schema
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def fixture_bytes():
+    return b"confirmed export\n"
+
+
+def fact_for(path, digest):
+    return {
+        "version": "2.0.11",
+        "facts": [{
+            "fieldId": "Source 1 Level",
+            "property": "range",
+            "default": "0.5",
+            "rawMin": "0.0",
+            "rawMax": "1.0",
+            "fixtures": [{"path": path, "sha256": digest}],
+            "changes": [],
+            "hosts": ["equator2"],
+        }],
+    }
+
+
+class CompileSchemaTests(unittest.TestCase):
+    def make_fixture_set(self, bad_hash=False):
+        temporary = tempfile.TemporaryDirectory(
+            prefix=".schema-test-", dir=ROOT / "test-data"
+        )
+        repo = Path(temporary.name)
+        evidence = repo / "evidence" / "batch"
+        evidence.mkdir(parents=True)
+        export_path = "export.equatorpreset"
+        (repo / export_path).write_bytes(fixture_bytes())
+        digest = hashlib.sha256(fixture_bytes()).hexdigest()
+        if bad_hash:
+            digest = "0" * 64
+        (evidence / "confirmed.json").write_text(
+            json.dumps(fact_for(export_path, digest)), encoding="utf-8"
+        )
+        schema = {
+            "sourceEvidence": {"path": export_path},
+            "paramCount": 2,
+            "fields": [
+                {
+                    "id": "Source 1 Level",
+                    "kind": "observed-decimal",
+                    "rawDefault": "0.5",
+                },
+                {
+                    "id": "Y",
+                    "kind": "observed-decimal",
+                    "rawDefault": "0.25",
+                },
+            ],
+            "implementationState": {},
+        }
+        matrix = (
+            "# Test\n\n"
+            "**Observed numeric parameters:** 2\n\n"
+            "## Global\n\n"
+            "Parameters: 2\n\n"
+            "| Native parameter ID | Initial raw value |\n"
+            "| --- | --- |\n"
+            "| `Source 1 Level` | `0.5` |\n"
+            "| `Y` | `0.25` |\n\n"
+            "## Structural controls\n\n"
+            "- None\n"
+        )
+        schema_path = repo / "schema.json"
+        matrix_path = repo / "matrix.md"
+        schema_path.write_text(json.dumps(schema), encoding="utf-8")
+        matrix_path.write_text(matrix, encoding="utf-8")
+        return temporary, repo, schema_path, matrix_path, evidence
+
+    def test_bad_hash_fails(self):
+        temporary, repo, schema_path, matrix_path, evidence = self.make_fixture_set(
+            bad_hash=True
+        )
+        with temporary:
+            with self.assertRaisesRegex(SystemExit, "SHA-256 mismatch"):
+                compile_schema.generate(
+                    schema_path, matrix_path, evidence.parent, repo
+                )
+
+    def test_field_without_evidence_stays_read_only(self):
+        temporary, repo, schema_path, matrix_path, evidence = self.make_fixture_set()
+        with temporary:
+            schema_text, _ = compile_schema.generate(
+                schema_path, matrix_path, evidence.parent, repo
+            )
+            schema = json.loads(schema_text)
+            fields = {field["id"]: field for field in schema["fields"]}
+            self.assertEqual(fields["Source 1 Level"]["editability"], "editable")
+            self.assertEqual(fields["Y"]["editability"], "read-only")
+            self.assertIsNone(fields["Y"]["writer"])
+
+    def test_compile_controls_rejects_editable_field_without_evidence(self):
+        temporary, repo, schema_path, matrix_path, evidence = self.make_fixture_set()
+        with temporary:
+            schema_text, matrix_text = compile_schema.generate(
+                schema_path, matrix_path, evidence.parent, repo
+            )
+            schema = json.loads(schema_text)
+            schema["fields"][0]["evidence"] = []
+            schema_path.write_text(json.dumps(schema), encoding="utf-8")
+            matrix_path.write_text(matrix_text, encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "no confirming evidence"):
+                compile_controls.compile_controls(
+                    schema_path, matrix_path, repo / "ControlCatalog.cpp"
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

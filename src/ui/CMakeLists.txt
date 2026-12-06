@@ -115,10 +115,12 @@ add_library(solstice_ui STATIC
     panels/SourceCard.cpp
     panels/SynthPage.cpp
     panels/WavetableSlots.cpp
+    schema/ControlValue.cpp
     "${ui_control_catalog_source}"
 )
 target_include_directories(solstice_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(solstice_ui
     PRIVATE solstice_juce_headers solstice_ui_fonts solstice_ui_icons
+    PUBLIC solstice_preset
     INTERFACE solstice_juce
 )

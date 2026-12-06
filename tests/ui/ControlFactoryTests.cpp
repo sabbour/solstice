@@ -64,10 +64,9 @@ TEST_CASE("The model helper maps a catalog spec")
     const auto* sustain = findControl("Amp Envelope Sustain");
     REQUIRE(sustain != nullptr);
     REQUIRE(sustain->kind == ControlKind::Knob);
-    REQUIRE_FALSE(sustain->rangeKnown);
-    CHECK(makeControlModel(*sustain, sustain->fixtureValue).valueText == "0.95");
-    // A changed value has no raw fixture text.
-    CHECK(makeControlModel(*sustain, 0.5).valueText.isEmpty());
+    REQUIRE(sustain->rangeKnown);
+    CHECK(makeControlModel(*sustain, sustain->fixtureValue).valueText == "95%");
+    CHECK(makeControlModel(*sustain, 0.5).valueText == "50%");
 }
 
 TEST_CASE("A raw knob value with many decimals shows rounded and keeps the exact text")
@@ -89,7 +88,7 @@ TEST_CASE("A raw knob value with many decimals shows rounded and keeps the exact
     // A short raw text keeps its bytes, so "0.95" does not change.
     const auto* sustain = findControl("Amp Envelope Sustain");
     REQUIRE(sustain != nullptr);
-    CHECK(makeControlModel(*sustain, sustain->fixtureValue).valueText == "0.95");
+    CHECK(makeControlModel(*sustain, sustain->fixtureValue).valueText == "95%");
 
     auto knob = makeControl(*level, model, {});
     auto* client = dynamic_cast<juce::SettableTooltipClient*>(knob.get());

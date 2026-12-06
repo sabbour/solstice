@@ -55,7 +55,7 @@ EDITABILITY = {
 
 SECTION = re.compile(r"^## (.+)$")
 COUNT = re.compile(r"^Parameters: (\d+)$")
-ROW = re.compile(r"^\| `([^`]+)` \| `([^`]+)` \|$")
+ROW = re.compile(r"^\| `([^`]+)` \| `([^`]+)` \|")
 
 
 def parse_matrix(path):
@@ -164,6 +164,62 @@ def cpp_string(value):
     return json.dumps(value, ensure_ascii=True)
 
 
+DISPLAY_ENUM = {
+    "raw": "Raw",
+    "choice": "Choice",
+    "linear": "Linear",
+    "clampedLinear": "ClampedLinear",
+    "cubic": "Cubic",
+    "exponential": "Exponential",
+    "square": "Square",
+    "gainDb": "GainDb",
+}
+
+
+def enum_json(field):
+    return field.get("enum") or []
+
+
+def descriptor_range(field, schema_id, fallback):
+    choices = enum_json(field)
+    if field.get("range"):
+        return (
+            field["range"]["rawMin"],
+            field["range"]["rawMax"],
+            True,
+            field.get("rangeTokens", {}).get("rawMin", ""),
+            field.get("rangeTokens", {}).get("rawMax", ""),
+        )
+    if choices:
+        values = [float(choice["raw"]) for choice in choices]
+        return min(values), max(values), True, "", ""
+    return fallback[0], fallback[1], fallback[2], "", ""
+
+
+def display_initializer(field):
+    transform = field.get("displayTransform")
+    if not transform:
+        return "DisplayTransform{}"
+    formula = DISPLAY_ENUM.get(transform["formula"])
+    if formula is None:
+        raise SystemExit(
+            f'unknown display formula {transform["formula"]!r} for "{field["id"]}"'
+        )
+    parameters = transform.get("parameters", {})
+    scale = parameters.get("scale", parameters.get("curveExponent", 1.0))
+    offset = parameters.get("offset", 0.0)
+    base = parameters.get("base", 0.0)
+    minimum = parameters.get("minimum", 0.0)
+    maximum = parameters.get("maximum", 0.0)
+    gain_multiplier = parameters.get("gainMultiplier", 1.0)
+    return (
+        "{DisplayFormula::"
+        + formula
+        + f", {scale}, {offset}, {base}, {minimum}, {maximum}, {gain_multiplier}"
+        + "}"
+    )
+
+
 def compile_controls(schema_path, matrix_path, output_path):
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     sections = parse_matrix(matrix_path)
@@ -190,6 +246,15 @@ def compile_controls(schema_path, matrix_path, output_path):
         raw = matrix_fields[schema_id]
         value = float(raw)
         kind, minimum, maximum, range_known = classify(schema_id)
+        minimum, maximum, range_known, minimum_text, maximum_text = descriptor_range(
+            field, schema_id, (minimum, maximum, range_known)
+        )
+        range_known = bool(field.get("range") or field.get("enum"))
+        choices = enum_json(field)
+        if field["kind"] == "boolean":
+            kind = "Toggle"
+        elif field["kind"] == "enum":
+            kind = "Stepper"
         if not minimum <= value <= maximum:
             raise SystemExit(
                 f'fixture value {raw!r} for "{schema_id}" is outside '
@@ -207,12 +272,34 @@ def compile_controls(schema_path, matrix_path, output_path):
             raise SystemExit(
                 f'unknown schema editability {field["editability"]!r} for "{schema_id}"'
             )
+        evidence = field.get("evidence", [])
+        if editability == "Editable" and not evidence:
+            raise SystemExit(
+                f'editable descriptor "{schema_id}" has no confirming evidence'
+            )
+        if editability == "Editable" and not (
+            field.get("range") or field.get("enum")
+        ):
+            raise SystemExit(
+                f'editable descriptor "{schema_id}" has no range or enum'
+            )
+        choice_text = "{" + ", ".join(
+            "{"
+            + f"{cpp_string(choice['raw'])}, {cpp_string(choice['label'])}"
+            + "}"
+            for choice in choices
+        ) + "}"
+        evidence_text = "{" + ", ".join(cpp_string(path) for path in evidence) + "}"
         lines.append(
             "    {"
             f"{cpp_string(schema_id)}, {cpp_string(section)}, {cpp_string(label)}, "
             f"ControlKind::{kind}, ControlPlacement::{placement(schema_id)}, "
             f"Editability::{editability}, {minimum}, {maximum}, "
-            f"{str(range_known).lower()}, {value}, {cpp_string(raw)}"
+            f"{str(range_known).lower()}, {field.get('step') or 0.0}, "
+            f"{cpp_string(minimum_text)}, {cpp_string(maximum_text)}, "
+            f"{choice_text}, {cpp_string(field.get('unit', ''))}, "
+            f"{display_initializer(field)}, {evidence_text}, "
+            f"{value}, {cpp_string(raw)}"
             "},"
         )
     lines.extend([

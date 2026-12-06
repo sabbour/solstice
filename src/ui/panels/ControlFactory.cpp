@@ -3,6 +3,7 @@
 #include "components/Knob.h"
 #include "components/Stepper.h"
 #include "components/Toggle.h"
+#include "schema/ControlValue.h"
 
 namespace solstice::ui
 {
@@ -46,6 +47,11 @@ ControlModel makeControlModel(const ControlSpec& spec, double value)
     model.maximum = spec.maximum;
     model.defaultValue = spec.fixtureValue;
 
+    if (spec.rangeKnown)
+    {
+        model.valueText = text(formatDisplayValue(spec, value));
+        model.exactText = model.valueText;
+    }
     // A Knob without a known range shows the raw fixture bytes. A Stepper shows the integer and a Toggle shows On or Off.
     // A changed value has no raw text, so the primitive formats it.
     if (!spec.rangeKnown && spec.kind == ControlKind::Knob && value == spec.fixtureValue)

@@ -1,7 +1,11 @@
 #include "schema/ControlCatalog.h"
+#include "schema/ControlValue.h"
 
 #include <doctest/doctest.h>
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <ostream> // Doctest needs the stream operator to print std::string_view.
 #include <set>
 #include <string_view>
@@ -14,6 +18,21 @@ bool endsWith(std::string_view value, std::string_view suffix)
 {
     return value.size() >= suffix.size()
         && value.substr(value.size() - suffix.size()) == suffix;
+}
+
+std::string readFile(const std::filesystem::path& path)
+{
+    std::ifstream stream(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+}
+
+const solstice::preset::ParameterRecord* findParameter(
+    const solstice::preset::PresetDocument& document, std::string_view id)
+{
+    for (const auto& parameter : document.parameters())
+        if (parameter.id == id)
+            return &parameter;
+    return nullptr;
 }
 } // namespace
 
@@ -54,21 +73,15 @@ TEST_CASE("Control catalog keeps fixture values inside each range")
     }
 }
 
-TEST_CASE("Control catalog marks only toggle ranges as known")
+TEST_CASE("Control catalog marks only confirmed ranges and enums as known")
 {
     for (const auto& spec : controlCatalog())
     {
         CAPTURE(spec.schemaId);
-        if (spec.kind == ControlKind::Toggle)
-        {
-            CHECK(spec.minimum == 0.0);
-            CHECK(spec.maximum == 1.0);
-            CHECK(spec.rangeKnown);
-        }
-        else
-        {
+        if (spec.editability == Editability::ReadOnly)
             CHECK_FALSE(spec.rangeKnown);
-        }
+        else
+            CHECK(spec.rangeKnown);
     }
 }
 
@@ -121,4 +134,178 @@ TEST_CASE("Control catalog labels fields from their matrix section")
     REQUIRE(control != nullptr);
     CHECK(control->section == "Global");
     CHECK(control->label == "Filter Routing Type");
+}
+
+TEST_CASE("control conversion uses confirmed field formulas")
+{
+    const auto* cutoff = findControl("Filter 1 Cutoff");
+    REQUIRE(cutoff != nullptr);
+    CHECK(rawToDisplay(*cutoff, 0.0) == doctest::Approx(20.0));
+    CHECK(rawToDisplay(*cutoff, 1.0) == doctest::Approx(15000.0));
+    CHECK(displayToRaw(*cutoff, 15000.0).value() == doctest::Approx(1.0));
+    CHECK(formatDisplayValue(*cutoff, 0.0) == "20 Hz");
+    CHECK(formatDisplayValue(*cutoff, 1.0) == "15.0 kHz");
+
+    const auto* coarse = findControl("Source 1 Coarse");
+    REQUIRE(coarse != nullptr);
+    CHECK(rawToDisplay(*coarse, 1.0 / 48.0) == doctest::Approx(1.0));
+    CHECK(displayToRaw(*coarse, 1.0).value() == doctest::Approx(1.0 / 48.0));
+    CHECK(formatDisplayValue(*coarse, 1.0 / 48.0) == "1");
+
+    const auto* release = findControl("Amp Envelope Release");
+    REQUIRE(release != nullptr);
+    CHECK(rawToDisplay(*release, 0.0) == doctest::Approx(0.005));
+    CHECK(rawToDisplay(*release, 1.0) == doctest::Approx(32.0));
+    CHECK(formatDisplayValue(*release, 0.0) == "5 ms");
+    CHECK(formatDisplayValue(*release, 1.0) == "32.00 s");
+
+    const auto* level = findControl("Source 1 Level");
+    REQUIRE(level != nullptr);
+    CHECK(formatDisplayValue(*level, 0.0) == "-INF dB");
+    CHECK(formatDisplayValue(*level, 1.0) == "0.0 dB");
+}
+
+TEST_CASE("control writer accepts confirmed range and enum values")
+{
+    const auto parsed = solstice::preset::parse(
+        readFile(std::filesystem::path(SOLSTICE_SOURCE_DIR)
+            / "test-data/equator2-2.0.11/init-mpe.equatorpreset"));
+    REQUIRE(parsed.valid());
+
+    for (const auto& spec : controlCatalog())
+    {
+        if (spec.editability != Editability::Editable)
+            continue;
+        CAPTURE(spec.schemaId);
+        if (!spec.choices.empty())
+        {
+            for (const auto& choice : spec.choices)
+            {
+                const double raw = std::stod(std::string(choice.raw));
+                const auto plan = planControlRawValue(*parsed.document, spec, raw);
+                REQUIRE(plan.valid());
+                REQUIRE(plan.plan.edits.size() == 1);
+                CHECK(solstice::preset::apply(*parsed.document, plan.plan).valid());
+            }
+            CHECK_FALSE(planControlRawValue(
+                *parsed.document, spec, spec.maximum + 1.0).valid());
+        }
+        else
+        {
+            for (const double raw : {spec.minimum, spec.maximum})
+            {
+                const auto plan = planControlRawValue(*parsed.document, spec, raw);
+                REQUIRE(plan.valid());
+                CHECK(solstice::preset::apply(*parsed.document, plan.plan).valid());
+            }
+            CHECK_FALSE(planControlRawValue(
+                *parsed.document, spec, spec.minimum - 0.1).valid());
+            CHECK_FALSE(planControlRawValue(
+                *parsed.document, spec, spec.maximum + 0.1).valid());
+        }
+    }
+}
+
+TEST_CASE("equal control value preserves the original decimal token")
+{
+    const auto parsed = solstice::preset::parse(
+        readFile(std::filesystem::path(SOLSTICE_SOURCE_DIR)
+            / "test-data/equator2-2.0.11/init-mpe.equatorpreset"));
+    REQUIRE(parsed.valid());
+    const auto* enabled = findControl("Source 1 Enabled");
+    REQUIRE(enabled != nullptr);
+
+    const auto plan = planControlRawValue(*parsed.document, *enabled, 1.0);
+    REQUIRE(plan.valid());
+    REQUIRE(plan.plan.edits.size() == 1);
+    CHECK(plan.plan.edits[0].replacement == "1.0");
+    const auto applied = solstice::preset::apply(*parsed.document, plan.plan);
+    REQUIRE(applied.valid());
+    CHECK(*applied.document->bytes() == *parsed.document->bytes());
+}
+
+TEST_CASE("confirmed exports match exact scalar writer output")
+{
+    const auto initPath = std::filesystem::path(SOLSTICE_SOURCE_DIR)
+        / "test-data/equator2-2.0.11/init-mpe.equatorpreset";
+    const auto initBytes = readFile(initPath);
+    const auto init = solstice::preset::parse(initBytes);
+    REQUIRE(init.valid());
+    const auto evidence = std::filesystem::path(SOLSTICE_SOURCE_DIR)
+        / "test-data/equator2-2.0.11/evidence";
+    std::size_t checked = 0;
+
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(evidence))
+    {
+        if (!entry.is_regular_file() || entry.path().extension() != ".equatorpreset")
+            continue;
+        const auto filename = entry.path().filename().string();
+        if (filename == "00-baseline.equatorpreset"
+            || filename == "01-repeat.equatorpreset")
+            continue;
+
+        const auto exported = solstice::preset::parse(readFile(entry.path()));
+        REQUIRE(exported.valid());
+        solstice::preset::EditPlan combined{init.document->revision(), {}};
+        std::set<std::string> changed;
+        for (const auto& parameter : exported.document->parameters())
+        {
+            const auto* original = findParameter(*init.document, parameter.id);
+            REQUIRE(original != nullptr);
+            if (original->value.value == parameter.value.value)
+                continue;
+            if (entry.path().string().find("amp-env-attack") != std::string::npos
+                && parameter.id == "Amp Envelope Decay")
+                continue;
+            const auto* spec = findControl(parameter.id);
+            REQUIRE(spec != nullptr);
+            const auto plan = planControlRawValue(
+                *init.document, *spec, std::stod(parameter.value.value));
+            CAPTURE(entry.path().string());
+            CAPTURE(parameter.id);
+            if (!plan.diagnostics.empty())
+                CAPTURE(plan.diagnostics.front().code);
+            REQUIRE(plan.valid());
+            combined.edits.push_back(plan.plan.edits.front());
+            changed.insert(parameter.id);
+        }
+        if (changed.empty())
+            continue;
+
+        const auto applied = solstice::preset::apply(*init.document, combined);
+        REQUIRE(applied.valid());
+
+        std::string expected = *exported.document->bytes();
+        auto ignored = std::vector<std::pair<std::size_t, std::string>>{
+            {exported.document->uuid().valueSpan.start, init.document->uuid().value},
+        };
+        if (entry.path().string().find("amp-env-attack") != std::string::npos)
+        {
+            const auto* exportDecay = findParameter(
+                *exported.document, "Amp Envelope Decay");
+            const auto* initialDecay = findParameter(
+                *init.document, "Amp Envelope Decay");
+            REQUIRE(exportDecay != nullptr);
+            REQUIRE(initialDecay != nullptr);
+            ignored.push_back({
+                exportDecay->value.valueSpan.start,
+                initialDecay->value.value,
+            });
+        }
+        std::sort(ignored.begin(), ignored.end(), [](const auto& left, const auto& right) {
+            return left.first > right.first;
+        });
+        for (const auto& replacement : ignored)
+        {
+            const auto size = replacement.first
+                == exported.document->uuid().valueSpan.start
+                ? exported.document->uuid().value.size()
+                : findParameter(*exported.document, "Amp Envelope Decay")
+                    ->value.value.size();
+            expected.replace(replacement.first, size, replacement.second);
+        }
+        CHECK(*applied.document->bytes() == expected);
+        ++checked;
+    }
+    CHECK(checked == 61);
 }
