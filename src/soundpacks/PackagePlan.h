@@ -120,7 +120,8 @@ BatchPlanResult planPackageBatch(
 
 /// Rechecks frozen file digests and target identities before installation.
 /// A background thread must call. Results use PreviewChanged when a pinned
-/// asset or approved target no longer matches the snapshot.
+/// asset or approved target no longer matches the snapshot. Unchanged plans
+/// return no result.
 std::vector<PackResult> validateInstallSnapshot(
     const InstallSnapshot& snapshot,
     const std::filesystem::path& installRoot,

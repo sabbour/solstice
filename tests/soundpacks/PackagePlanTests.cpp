@@ -160,8 +160,9 @@ PackDraft addPack(DraftStore& store, const std::filesystem::path& directory,
 {
     auto created = store.create(name);
     REQUIRE(created.ok());
-    const auto preset = directory / (name + ".equatorpreset");
-    const auto image = directory / (name + ".bmp");
+    const auto preset = directory
+        / std::filesystem::u8path(name + ".equatorpreset");
+    const auto image = directory / std::filesystem::u8path(name + ".bmp");
     write(preset, readBytes(sourceRoot() / "init-mpe.equatorpreset"));
     write(image, bmp(8, 5));
     auto withPreset = store.copyPreset(created.value.workspaceId, preset);
@@ -263,6 +264,33 @@ TEST_CASE("cover output uses the fixed JPEG dimensions")
     REQUIRE(output.ok);
     CHECK(jpegSize(output.main) == std::make_pair(1024, 1024));
     CHECK(jpegSize(output.thumbnail) == std::make_pair(100, 100));
+}
+
+TEST_CASE("manifest and package plan preserve UTF-8 names")
+{
+    const std::string cjk = "\xe9\x9b\xaa\xe5\x8c\x85";
+    const std::string snow = "Snow \xe2\x98\x83";
+    const auto manifest = solstice::soundpacks::writeManifest({
+        cjk, "1.2.3", "com.example.snow", "Synthetic", "Synthetic",
+        {{ snow, "Equator2/Presets/MPE/Snow \xe2\x98\x83.equatorpreset",
+           "0123456789abcdef0123456789abcdef" }}
+    });
+    REQUIRE(manifest.ok);
+    const auto text = manifestString(manifest);
+    CHECK(text.find(cjk) != std::string::npos);
+    CHECK(text.find(snow) != std::string::npos);
+
+    TestDirectory test;
+    auto store = open(test.path / "workspace");
+    auto draft = addPack(*store, test.path / "source", cjk, "com.example.cjk");
+    draft.presets[0].displayName = snow;
+    const auto updated = store->update(draft);
+    REQUIRE(updated.ok());
+    const auto batch = solstice::soundpacks::planPackageBatch(
+        { pin(*store, updated.value) }, test.path / "install", test.path / "holding");
+    CHECK(batch.valid());
+    REQUIRE(batch.snapshot.plans.size() == 1);
+    CHECK(batch.snapshot.plans[0].relativeTargetPath.u8string() == cjk);
 }
 
 TEST_CASE("type edit changes only the last tag span")
@@ -386,6 +414,87 @@ TEST_CASE("package plan finds batch and installed collisions")
     CHECK(uuidErrors == 2);
 }
 
+TEST_CASE("factory-like installed manifests do not block unrelated packs")
+{
+    TestDirectory test;
+    const auto installed = test.path / "install" / "Factory Pack";
+    std::filesystem::create_directories(installed);
+    write(installed / "Factory Pack.manifest",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<SoundPack name=\"Factory Pack\" publicId=\"com.example.factory\">\n"
+        "<Preview><Sample path=\"synthetic.wav\"/>"
+        "<Preset engine=\"Equator2\" uuid=\"848d262d8ecb4782b64c0cf785589366\"/>"
+        "</Preview>\n"
+        "<CoverArt><Crop x=\"0\" y=\"0\" size=\"100\"/></CoverArt>\n"
+        "<File path=\"data.bin\"/>\n"
+        "<Preset engine=\"Other\" uuid=\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"/>\n"
+        "<Preset engine=\"Equator2\" name=\"Factory\" uuid=\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"/>\n"
+        "</SoundPack>");
+    const auto broken = test.path / "install" / "Broken Pack";
+    std::filesystem::create_directories(broken);
+    write(broken / "Broken Pack.manifest", "<SoundPack");
+    auto store = open(test.path / "workspace");
+    const auto draft = addPack(
+        *store, test.path / "source", "New Pack", "com.example.new");
+    const auto batch = solstice::soundpacks::planPackageBatch(
+        { pin(*store, draft) }, test.path / "install", test.path / "holding");
+    CHECK(batch.valid());
+
+    const auto brokenDraft = addPack(
+        *store, test.path / "broken-source", "Broken Pack", "com.example.broken");
+    const auto brokenBatch = solstice::soundpacks::planPackageBatch(
+        { pin(*store, brokenDraft) }, test.path / "install", test.path / "holding");
+    CHECK(!brokenBatch.valid());
+    bool manifestError = false;
+    for (const auto& detail : brokenBatch.results[0].details)
+        manifestError = manifestError || detail.code == "installed-manifest";
+    CHECK(manifestError);
+}
+
+TEST_CASE("Unicode case aliases use Windows invariant folding")
+{
+    TestDirectory test;
+    auto store = open(test.path / "workspace");
+    const std::string upper = "\xc3\x84pfel";
+    const std::string lower = "\xc3\xa4pfel";
+    const auto first = addPack(
+        *store, test.path / "source-a", upper, "com.example.upper");
+    const auto second = addPack(
+        *store, test.path / "source-b", lower, "com.example.lower");
+    const auto batch = solstice::soundpacks::planPackageBatch(
+        { pin(*store, first), pin(*store, second) },
+        test.path / "install", test.path / "holding");
+    CHECK(!batch.valid());
+    bool aliasError = false;
+    for (const auto& result : batch.results)
+        for (const auto& detail : result.details)
+            aliasError = aliasError || detail.code == "name-alias";
+    CHECK(aliasError);
+
+    auto replacement = addPack(
+        *store, test.path / "source-c", lower, "com.example.replace");
+    replacement.collisionPolicy = solstice::soundpacks::CollisionPolicy::Replace;
+    const auto updated = store->update(replacement);
+    REQUIRE(updated.ok());
+    const auto installed = test.path / "installed"
+        / std::filesystem::u8path(upper);
+    std::filesystem::create_directories(installed);
+    const auto installedManifest = solstice::soundpacks::writeManifest({
+        upper, "1.0.0", updated.value.manifestId, "Synthetic", "Synthetic",
+        {{ "Same preset",
+           "Equator2/Presets/MPE/Same.equatorpreset",
+           updated.value.presets[0].uuid }}
+    });
+    REQUIRE(installedManifest.ok);
+    write(installed / std::filesystem::u8path(upper + ".manifest"),
+          installedManifest.bytes);
+    const auto replaceBatch = solstice::soundpacks::planPackageBatch(
+        { pin(*store, updated.value) }, test.path / "installed", test.path / "holding");
+    CHECK(replaceBatch.valid());
+    REQUIRE(replaceBatch.snapshot.plans.size() == 1);
+    CHECK(replaceBatch.snapshot.plans[0].expectedTargetIdentity.has_value());
+}
+
 TEST_CASE("package plan validates aliases missing assets and installed UUIDs")
 {
     TestDirectory test;
@@ -493,6 +602,40 @@ TEST_CASE("draft import publishes one complete pack")
     CHECK(listed.value.size() == 1);
 }
 
+TEST_CASE("prepared import resolves a UTF-8 cover file name")
+{
+    TestDirectory test;
+    const std::string name = "Caf\xc3\xa9";
+    const auto root = test.path / "cafe";
+    std::filesystem::create_directories(
+        root / "CoverArt");
+    std::filesystem::create_directories(
+        root / "Equator2" / "Presets" / "MPE");
+    write(root / "Equator2" / "Presets" / "MPE" / "Lead.equatorpreset",
+          readBytes(sourceRoot() / "init-mpe.equatorpreset"));
+    const auto source = root / "source.bmp";
+    write(source, bmp(8, 8));
+    const auto cover = solstice::soundpacks::renderCover(source, std::nullopt);
+    REQUIRE(cover.ok);
+    write(root / "CoverArt" / std::filesystem::u8path(name + ".jpg"),
+          cover.main);
+    write(root / std::filesystem::u8path(name + ".manifest"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<SoundPack name=\"Caf\xc3\xa9\" version=\"1.0.0\" "
+        "id=\"com.example.cafe\" publicId=\"com.example.cafe\">"
+        "<CoverArt/>"
+        "<Author>Synthetic</Author>"
+        "<Description lang=\"en\">Synthetic</Description>"
+        "<Preset engine=\"Equator2\" name=\"Lead\" "
+        "path=\"Equator2/Presets/MPE/Lead.equatorpreset\" "
+        "uuid=\"848d262d8ecb4782b64c0cf785589366\"/>"
+        "</SoundPack>");
+    const auto prepared = solstice::soundpacks::prepareImport(root);
+    INFO(prepared.message);
+    REQUIRE(prepared.ok);
+    CHECK(prepared.value->name == name);
+}
+
 TEST_CASE("frozen snapshot rejects changed input and target")
 {
     TestDirectory test;
@@ -504,16 +647,58 @@ TEST_CASE("frozen snapshot rejects changed input and target")
     const auto batch = solstice::soundpacks::planPackageBatch(
         { pinned }, test.path / "install", test.path / "holding");
     REQUIRE(batch.valid());
+    const auto unchanged = solstice::soundpacks::validateInstallSnapshot(
+        batch.snapshot, test.path / "install", test.path / "holding");
+    CHECK(unchanged.empty());
+    const auto original = readBytes(pinned.pins[0].path());
     write(pinned.pins[0].path(), "changed");
     auto changedInput = solstice::soundpacks::validateInstallSnapshot(
         batch.snapshot, test.path / "install", test.path / "holding");
     REQUIRE(changedInput.size() == 1);
     CHECK(changedInput[0].status == solstice::soundpacks::PackStatus::PreviewChanged);
     CHECK(changedInput[0].details[0].code == "digest-changed");
+    write(pinned.pins[0].path(), original);
+    const auto freshPinned = pin(*store, draft);
+    const auto freshBatch = solstice::soundpacks::planPackageBatch(
+        { freshPinned }, test.path / "install", test.path / "holding");
+    REQUIRE(freshBatch.valid());
     std::filesystem::create_directories(test.path / "install" / "Snapshot Pack");
     auto changedTarget = solstice::soundpacks::validateInstallSnapshot(
-        batch.snapshot, test.path / "install", test.path / "holding");
+        freshBatch.snapshot, test.path / "install", test.path / "holding");
+    REQUIRE(changedTarget.size() == 1);
     CHECK(changedTarget[0].status == solstice::soundpacks::PackStatus::PreviewChanged);
+    CHECK(changedTarget[0].details[0].code == "target-created");
+}
+
+TEST_CASE("snapshot rejects a changed replacement target")
+{
+    TestDirectory test;
+    auto store = open(test.path / "workspace");
+    auto draft = addPack(
+        *store, test.path / "source", "Replace Pack", "com.example.replace");
+    draft.collisionPolicy = solstice::soundpacks::CollisionPolicy::Replace;
+    const auto updated = store->update(draft);
+    REQUIRE(updated.ok());
+    const auto install = test.path / "install";
+    const auto target = install / "Replace Pack";
+    std::filesystem::create_directories(target);
+    const auto manifest = solstice::soundpacks::writeManifest({
+        "Replace Pack", "1.0.0", updated.value.manifestId, "Synthetic", "Synthetic",
+        {{ "Old", "Equator2/Presets/MPE/Old.equatorpreset",
+           updated.value.presets[0].uuid }}
+    });
+    REQUIRE(manifest.ok);
+    write(target / "Replace Pack.manifest", manifest.bytes);
+    const auto pinned = pin(*store, updated.value);
+    const auto batch = solstice::soundpacks::planPackageBatch(
+        { pinned }, install, test.path / "holding");
+    REQUIRE(batch.valid());
+    write(target / "changed.txt", "changed");
+    const auto changed = solstice::soundpacks::validateInstallSnapshot(
+        batch.snapshot, install, test.path / "holding");
+    REQUIRE(changed.size() == 1);
+    REQUIRE(changed[0].details.size() == 1);
+    CHECK(changed[0].details[0].code == "target-changed");
 }
 
 TEST_CASE("changing preset type publishes a new typed asset")
