@@ -4,7 +4,7 @@ Issue: #2. Product behavior: [PRESET_EDITING.md](../specs/PRESET_EDITING.md). Fo
 
 ## What this phase delivers
 
-Solstice can read an Equator2 2.0.11 preset, change a supported value, and preserve all other bytes. It can also make a new preset from the canonical baseline. A console probe loads presets into the patched ROLI Studio Player VST3 and renders a fixed MIDI sequence. This work gave the editor a preset core and showed that the plugin can play its output.
+Solstice can read a format 2.0.11 preset, change a supported value, and preserve all other bytes. It can also make a new preset from the canonical baseline. A console probe loads presets into the patched ROLI Studio Player VST3 and renders a fixed MIDI sequence. This work gave the editor a preset core and showed that the plugin can play its output.
 
 ## Starting point
 
@@ -35,7 +35,7 @@ An imported preset must keep details that a standard XML writer cannot preserve.
 
 `parse(bytes) -> ParseResult` returns an immutable `PresetDocument` that shares the original bytes. The document holds a revision and diagnostics with byte offsets. It stores root attribute value spans, `PARAM` ID and value spans, and the sequence of top-level blocks and their spans. For each `MODMATRIX` connection, it stores `source`, `dest`, and `weight` spans. Each node in the connection has `x`, `y`, and `coef` spans.
 
-The parser validates the structure before an edit. Edits require version `2.0.11` and a UUID that matches `^[0-9a-f]{32}$`. `PARAM` IDs must be unique and numeric tokens must match the observed decimal form. The top-level blocks required by the schema must exist and stay balanced.
+The parser validates the structure before an edit. Edits require preset format `2.0.11` and a UUID that matches `^[0-9a-f]{32}$`. `PARAM` IDs must be unique and numeric tokens must match the observed decimal form. The top-level blocks required by the schema must exist and stay balanced.
 
 An edit identifies the bytes it owns instead of reserializing the document. The revision and expected bytes tie a plan to the document it came from:
 
@@ -51,7 +51,7 @@ The planners own `PARAM` values, `MODMATRIX` weights and node values, and root `
 
 An import has original bytes to preserve. New needs a complete document with the right blocks and layout. At build time, `tools/schema/compile_baseline.py` compares the fixture SHA-256 with `sourceEvidence.sha256`. It then writes C++ data to the build tree. A provenance manifest records the fixture hash and the emitted baseline hash.
 
-The generated data includes root defaults, ordered `PARAM` IDs and default tokens, and required opaque block text. It also records CRLF, indentation, and the wrapped root `description` line. `emitCanonical(baseline, uuid)` uses the typed data to write exact 2.0.11 text. The runtime gets the baseline from the build and never reads the fixture.
+The generated data includes root defaults, ordered `PARAM` IDs and default tokens, and required opaque block text. It also records CRLF, indentation, and the wrapped root `description` line. `emitCanonical(baseline, uuid)` uses the typed data to write exact preset format 2.0.11 text. The runtime gets the baseline from the build and never reads the fixture.
 
 `newPresetUuid(RandomSource&)` returns 32 lowercase hexadecimal characters and uses `std::random_device` by default. New emits the canonical baseline with a new UUID. Save As plans a replacement of the root `uuid`, while normal Save preserves it.
 

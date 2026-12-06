@@ -4,7 +4,7 @@ Issue: [#66](https://github.com/sabbour/solstice/issues/66). Spec: [Editor inter
 
 ## What this phase delivers
 
-You can find each sound control in the same place and operate it the same way as in Equator2 2.0.11. On `SYNTH`, you see six compact source rows and the controls for one source in the center. When you turn on the analyzer, it takes that same space. The lower workspace keeps your selected modulator and its controls in view as you move between `SYNTH`, `ROUTING`, and `EFFECTS`.
+You can find each sound control in the same place and operate it the same way as in Equator2 2.5.1. On `SYNTH`, you see six compact source rows and the controls for one source in the center. When you turn on the analyzer, it takes that same space. The lower workspace keeps your selected modulator and its controls in view as you move between `SYNTH`, `ROUTING`, and `EFFECTS`.
 
 The replica uses Solstice colors, type, icons, and native controls. [Phase 4](phase-4-preset-wiring.md) still owns exact document edits and live audition. The preset library [#57](https://github.com/sabbour/solstice/issues/57) supplies library data and file actions for the browser and `SAVE AS`.
 

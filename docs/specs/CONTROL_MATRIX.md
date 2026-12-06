@@ -1,6 +1,6 @@
 # Solstice Control Matrix
 
-The control matrix lists the native ID and initial raw value of every `<PARAM>` in the Equator2 2.0.11 `init MPE` fixture. The matrix and [`2.0.11.document.json`](../../preset-schema/2.0.11.document.json) are two generated views of the same source. The matrix groups the raw values for readers. The schema describes the fields and document structure for Solstice.
+The control matrix lists the native ID and initial raw value of every `<PARAM>` in the preset format 2.0.11 `init MPE` fixture. The matrix and [`2.0.11.document.json`](../../preset-schema/2.0.11.document.json) are two generated views of the same source. The matrix groups the raw values for readers. The schema describes the fields and document structure for Solstice.
 
 Phase 2 generates one visible or advanced control for each schema-owned field. The modulation matrix, curves, slots, and Keytracking use separate controls in their own panels. [Preset editing](PRESET_EDITING.md) explains how the schema controls which fields you can edit.
 

@@ -38,8 +38,8 @@ Help identifies the reason a control is read-only or disabled and gives the next
 
 | State | What help tells you |
 | --- | --- |
-| Factory preset, version 2.0.11 | The original stays read-only. Use **Save As** to open an editable copy. |
-| Preset in another version | The preset is play-only. Open a 2.0.11 preset to edit. |
+| Factory preset in preset format 2.0.11 | The original stays read-only. Use **Save As** to open an editable copy. |
+| Preset in another format | The preset is play-only. Open a format 2.0.11 preset to edit. |
 | Field that Solstice does not edit yet | Solstice keeps the stored setting. You can still edit the supported fields in an editable preset. |
 | Disabled control | The text names the condition that blocks it. For example, wait for `VST3 Ready` to use a live macro during loading. |
 | Invalid entry | The text explains the error and what value the control accepts, when that range or choice is known. |
@@ -80,7 +80,7 @@ Help uses the exact Equator2 labels and terms from the [editor interface spec](E
 
 Parameter help takes numeric facts and choice labels from the same schema that supplies the editor. That schema uses the facts documented in [Field values](FIELD_VALUES.md). One description file holds the short explanations for each control family and field. It does not define a second set of labels or numeric facts.
 
-For an [open fact](FIELD_VALUES.md#open-facts), help shows the parts that are known. If the schema supplies a stored value but no display conversion, help labels it as a stored value. It omits unconfirmed units, display ranges, and endpoint meanings. Help uses the 2.0.11 range and display formula for 2.0.11 presets.
+For an [open fact](FIELD_VALUES.md#open-facts), help shows the parts that are known. If the schema supplies a stored value but no display conversion, help labels it as a stored value. It omits unconfirmed units, display ranges, and endpoint meanings. Help uses the preset format 2.0.11 range and display formula for format 2.0.11 presets.
 
 Reading help does not edit a preset, start an audio reload, or run the action it describes.
 
@@ -92,7 +92,7 @@ These results cover the same help from a pointer, the keyboard, and a screen rea
 2. Where the tooltip has room, hover over the cutoff control, then reach it with Tab. In both cases the tooltip appears after 700 ms. It shows the editor value and unit, the range, and the effect at each end. Change from low-pass to high-pass. The explanation changes to match.
 3. Start a drag while a tooltip is visible. The tooltip hides, the strip keeps the same topic, and the gesture completes normally. The tooltip stays hidden until a new delay ends.
 4. Use **Help** and F1 at normal and narrow window sizes. With a dialog open, Tab and Shift+Tab reach the strip and the dialog controls without reaching the page behind them. Close the dialog. Focus returns to the control that opened it.
-5. Compare a 2.0.11 factory preset with a factory preset in another version. Then compare a read-only field with a disabled live macro. Each gives its own reason and the actions that apply.
+5. Compare a preset format 2.0.11 factory preset with a factory preset in another format. Then compare a read-only field with a disabled live macro. Each gives its own reason and the actions that apply.
 6. Compare a known value and an advanced value with an unknown display conversion. The first matches the editor. The second shows a labeled stored value without a display unit or range.
 7. Read help for the five piano gestures, the library, **Save As**, the unsaved marker, the VST3 badge, and onboarding. A screen reader conveys the same meanings. Showing the help leaves the preset, its unsaved state, and the audition unchanged.
 8. Compare a topic title and a related control name with the captured Equator2 labels. Then compare a choice label with Field values. Each label matches exactly. Compare a frequency value and a value without a suffix. Each value uses the documented format.

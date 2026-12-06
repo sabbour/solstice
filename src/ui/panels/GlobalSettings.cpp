@@ -15,7 +15,7 @@ struct GroupRule
 };
 
 // The first rule with a word in the label takes the control. Order matters: "Effect Routing Type" goes to Routing.
-// Tempo and sync has no Global field in 2.0.11. The group shows when #6 adds one.
+// Tempo and sync has no Global field in preset format 2.0.11. The group shows when #6 adds one.
 const std::vector<GroupRule>& groupRules()
 {
     static const std::vector<GroupRule> rules {

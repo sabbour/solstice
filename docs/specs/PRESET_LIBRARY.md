@@ -15,7 +15,7 @@ Solstice uses the My presets folder as its own preset folder. **New** and **Save
 
 Each source sorts its presets into folders. The factory presets are in one folder for each collection, and most collections have `MPE` and `Standard` subfolders. My presets has `MPE` and `Standard` subfolders, and presets can also sit at its top level.
 
-The presets do not all have the same format version. On the development machine, the Factory Library holds 1,835 presets with `EQUATOR_PRESET` versions from 1.9.0 to 2.0.9, and the 13 presets in My presets are all version 2.0.11. Solstice edits only version 2.0.11, as [Preset editing](PRESET_EDITING.md) explains. Solstice sends each preset to the hosted plugin through the [VST3 state contract](PRESET_FORMAT.md#vst3-state-contract), and the adapter does not check the version. Thus the library sends presets that Solstice cannot edit to the plugin as well. The acceptance tests prove that the plugin plays each factory version.
+The presets do not all have the same format version. On the development machine, the Factory Library holds 1,835 presets with `EQUATOR_PRESET` versions from 1.9.0 to 2.0.9, and the 13 presets in My presets use preset format 2.0.11. Solstice edits only preset format 2.0.11, as [Preset editing](PRESET_EDITING.md) explains. Solstice sends each preset to the hosted plugin through the [VST3 state contract](PRESET_FORMAT.md#vst3-state-contract), and the adapter does not check the version. Thus the library sends presets that Solstice cannot edit to the plugin as well. The acceptance tests prove that the plugin plays each factory version.
 
 Installed Soundpacks and Equator 1 presets are outside the library. Equator 1 presets need the older Equator engine, and Solstice loads every preset into the Equator2 engine of the plugin. The [Soundpack workspace](SOUNDPACKS.md) handles Soundpack content.
 
@@ -45,13 +45,13 @@ What you can do with a preset depends on where it is and on its version:
 
 | Preset | Controls | **Save** | **Save As** |
 | --- | --- | --- | --- |
-| Version 2.0.11 in My presets or in another folder that you open | Editable | Writes the same file | Writes a copy in My presets |
-| Version 2.0.11 in the Equator2 Factory Library | Read-only | Not available | Writes a copy in My presets and opens the copy |
-| A version other than 2.0.11 | Read-only | Not available | Not available |
+| Preset format 2.0.11 in My presets or in another folder that you open | Editable | Writes the same file | Writes a copy in My presets |
+| Preset format 2.0.11 in the Equator2 Factory Library | Read-only | Not available | Writes a copy in My presets and opens the copy |
+| A format other than 2.0.11 | Read-only | Not available | Not available |
 
-A factory preset belongs to the ROLI installation, so its controls are read-only. To change a 2.0.11 factory preset, use **Save As**. Solstice writes a copy in My presets and opens that copy, and you then edit the copy.
+A factory preset belongs to the ROLI installation, so its controls are read-only. To change a preset format 2.0.11 factory preset, use **Save As**. Solstice writes a copy in My presets and opens that copy, and you then edit the copy.
 
-A preset with a version other than 2.0.11 is play-only. Its controls show the values in a read-only state, and the library row shows the version. Solstice cannot save it, because Solstice writes only the exact 2.0.11 format and does not convert between versions. This rule applies in each folder, also to a file that you open from another folder.
+A preset with a format other than 2.0.11 is play-only. Its controls show the values in a read-only state, and the library row shows the format. Solstice cannot save it, because Solstice writes only the exact preset format 2.0.11 and does not convert between formats. This rule applies in each folder, also to a file that you open from another folder.
 
 **Save As** asks for a preset name and for the type, `MPE` or `Standard`. The type of the source preset is the default. If the source has no type, `MPE` is the default. **New** starts from `init MPE`, so its first save also uses `MPE`. Solstice writes the file into the matching subfolder of My presets. If a file with the same name exists, Solstice asks before it replaces it. If you cancel, the existing file stays as it is. The UUID rules for **New**, **Save**, and **Save As** stay as [Preset editing](PRESET_EDITING.md#save-or-make-a-copy) defines them.
 
@@ -65,14 +65,14 @@ Solstice never replaces unsaved changes without a question. Selecting another pr
 
 ## Acceptance
 
-The library must meet these results with the Factory Library and a My presets folder that holds 2.0.11 presets:
+The library must meet these results with the Factory Library and a My presets folder that holds preset format 2.0.11 presets:
 
 1. The library lists every `.equatorpreset` file under both folders. The count in each group equals the file count of its folder.
 2. For each distinct `EQUATOR_PRESET` version in the Factory Library, select one preset of that version. The plugin readback holds its uuid, and a fixed-MIDI render is not silent.
 3. Select a factory preset. Its controls are read-only, and **Save** is not available. After the test, the SHA-256 of each file in the Factory Library folder stays the same.
-4. Select a 2.0.11 preset in My presets and use **Save As**. The copy opens with editable controls and a new UUID.
-5. Select a preset with a version other than 2.0.11. The library row shows its version, its controls are read-only, and **Save** and **Save As** are not available.
-6. Open a file with a version other than 2.0.11 from another folder. **Save** and **Save As** are not available, and the SHA-256 of the file stays the same.
+4. Select a format 2.0.11 preset in My presets and use **Save As**. The copy opens with editable controls and a new UUID.
+5. Select a preset with a format other than 2.0.11. The library row shows its format, its controls are read-only, and **Save** and **Save As** are not available.
+6. Open a file with a format other than 2.0.11 from another folder. **Save** and **Save As** are not available, and the SHA-256 of the file stays the same.
 7. Use **New**, then **Save As**. The file appears in the `MPE` subfolder of My presets. After **Refresh**, the library lists it. Equator2 lists it too.
 8. Use **Save As** with the name of an existing preset and cancel the replacement. The existing file has the same SHA-256.
 9. Change a control. Then select another preset, use **New**, and use **Open**, and choose **Cancel** each time. The first preset and its change stay after each action.

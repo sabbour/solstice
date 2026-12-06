@@ -1,6 +1,6 @@
-# Equator2 2.0.11 Field Values
+# Preset format 2.0.11 field values
 
-This spec explains what each stored `PARAM` value means and how Equator2 shows it. It covers the 458 schema IDs and describes observed Equator2 2.0.11 parameter behavior. The facts guide the schema generator and editor controls in [Phase 4](../design/phase-4-preset-wiring.md).
+This spec explains what each stored `PARAM` value means and how Equator2 shows it. It covers the 458 schema IDs and describes observed preset format 2.0.11 parameter behavior. The facts guide the schema generator and editor controls in [Phase 4](../design/phase-4-preset-wiring.md).
 
 ## Value model
 

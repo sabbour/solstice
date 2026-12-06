@@ -42,7 +42,7 @@ Issue: #6. Specs: [Preset editing](../specs/PRESET_EDITING.md), [MPE piano](../s
 
 ## What this phase delivers
 
-You can open a 2.0.11 preset or start with `init MPE`, change its sound, and save it as an Equator2 preset. A committed edit changes the preset bytes and reloads the sound in the same plugin instance. The macro knobs and X/Y pad change the sound as you move them. The Keytracking piano plays and shows the five MPE gestures, including gestures from an external MIDI instrument.
+You can open a format 2.0.11 preset or start with `init MPE`, change its sound, and save it as an Equator2 preset. A committed edit changes the preset bytes and reloads the sound in the same plugin instance. The macro knobs and X/Y pad change the sound as you move them. The Keytracking piano plays and shows the five MPE gestures, including gestures from an external MIDI instrument.
 
 Solstice keeps the input file intact until you save. Its editor shows the actual preset values even if the plugin cannot load. The [preset library](../specs/PRESET_LIBRARY.md) (#57) will use the same document session to find, audition, and save presets.
 
@@ -50,7 +50,7 @@ Solstice keeps the input file intact until you save. Its editor shows the actual
 
 `src/preset/Preset.h` provides `parse`, `planParamValue`, `planRootUuid`, `planModMatrix*`, and `apply`. A document holds its original bytes and the spans for known values. `emitCanonical` and `newPresetUuid` give the app a native starting preset. The scalar planners validate decimal syntax. They do not give a field a range or a meaning.
 
-The 2.0.11 schema lists 458 `observed-decimal` fields. Every field is `read-only`, and none has a range, enum, unit, or display transform. `tools/schema/compile_controls.py` reads that schema and the matrix and generates `ControlCatalog.cpp`. The catalog carries editability, but its current control kinds and ranges come from name rules. Those rules gave Phase 2 controls something to show and cannot define what the writer accepts.
+The preset format 2.0.11 schema lists 458 `observed-decimal` fields. Every field is `read-only`, and none has a range, enum, unit, or display transform. `tools/schema/compile_controls.py` reads that schema and the matrix and generates `ControlCatalog.cpp`. The catalog carries editability, but its current control kinds and ranges come from name rules. Those rules gave Phase 2 controls something to show and cannot define what the writer accepts.
 
 `Main.cpp` sends the page events to `EditorViewState`. That state holds fixture values and sets the unsaved marker on commit. `MacroPad` has knobs and an X/Y gesture. `PianoKeyboard` sends note presses and releases to `PianoKeytracking`, and `SynthPage` highlights the held keys. The keyboard uses one pointer at a time, and a drag across keys starts new notes.
 
@@ -62,9 +62,9 @@ A decimal token identifies a stored value but does not tell us what a player can
 
 ### Confirm the field facts in Equator2
 
-A confirmation agent runs Equator2 2.0.11 on this machine through Windows UI automation. If the automation cannot finish a step, the user completes it. The operator follows the [Controlled Mutation Protocol](../specs/PRESET_FORMAT.md#controlled-mutation-protocol): start from a baseline, change one control, and export the result. This makes the action responsible for each changed span clear.
+A confirmation agent runs Equator2 2.5.1 on this machine through Windows UI automation. If the automation cannot finish a step, the user completes it. The operator follows the [Controlled Mutation Protocol](../specs/PRESET_FORMAT.md#controlled-mutation-protocol): start from a baseline, change one control, and export the result. This makes the action responsible for each changed span clear.
 
-The existing 13 user exports and 66 local 2.0.11 Soundpack presets show which tokens and block layouts occur in saved presets. The Soundpack presets live under `%PUBLIC%\Documents\ROLI\Soundpacks\*\Equator2\Presets`. These exports give the operator examples of source types and slot layouts. The controlled exports establish the accepted values and what each control changes.
+The existing 13 user exports and 66 local format 2.0.11 Soundpack presets show which tokens and block layouts occur in saved presets. The Soundpack presets live under `%PUBLIC%\Documents\ROLI\Soundpacks\*\Equator2\Presets`. These exports give the operator examples of source types and slot layouts. The controlled exports establish the accepted values and what each control changes.
 
 Each batch groups controls that share one starting preset and mode. The operator exports that baseline and one unchanged re-export. The second export identifies differences that occur without a control change. The operator reloads the baseline before each mutation and exports one file per changed setting. The batch shares the baseline across fields, but each changed export isolates one action. If the action needs a block change, the editor keeps that control read-only.
 
@@ -108,14 +108,14 @@ The generator reads the baseline inventory and takes field facts from the confir
 
 The session takes paths from its caller instead of opening dialogs. In Phase 4, `Main.cpp` uses native file dialogs and starts them in the onboarding preset folder. Issue #57 can pass paths and source information from library selection or name entry. It can use the byte-based host adapter to audition older files without routing them through the editing parser.
 
-The session derives editability from the resolved source path and version. A 2.0.11 document inside the resolved Equator2 Factory Library root is read-only. The app blocks edit planning and Save for that document. Save As writes an editable copy outside the Factory Library and makes it current. Phase 4 rejects an Open request for another version and keeps the current document. Issue #57 adds play-only access for those versions.
+The session derives editability from the resolved source path and format. A preset format 2.0.11 document inside the resolved Equator2 Factory Library root is read-only. The app blocks edit planning and Save for that document. Save As writes an editable copy outside the Factory Library and makes it current. Phase 4 rejects an Open request for another format and keeps the current document. Issue #57 adds play-only access for those formats.
 
 These four actions change the session or write its bytes:
 
 | Action | Document and file result |
 | --- | --- |
 | **New** | Emit `init MPE` with `emitCanonical` and one `newPresetUuid`. Parse it as a new, pathless draft. |
-| **Open** | Read the file in binary mode and parse the original bytes. A valid 2.0.11 preset becomes current with its original path and UUID. A parse error leaves the current preset in place. |
+| **Open** | Read the file in binary mode and parse the original bytes. A valid format 2.0.11 preset becomes current with its original path and UUID. A parse error leaves the current preset in place. |
 | **Save** | Write an editable preset to its current path. For a draft, ask for the first path and keep the UUID from **New**. |
 | **Save As** | Choose a different path. Apply `planRootUuid` with one new UUID to a snapshot. Write that snapshot, then make the copy current with its new path and UUID. |
 
@@ -224,7 +224,7 @@ Branch `app/phase-4-session`. Add the session and file actions on the message th
 
 The app tests cover byte-identical Open and Save and a new UUID for New. Save a changed snapshot and reopen it from disk. The declared span changes, and the UUID and untouched bytes match the source. For a write error, the original file and unsaved draft stay intact.
 
-The factory tests open a 2.0.11 preset through a directory alias. Editing and Save stay blocked. Save As to a user folder writes a copy that differs in the UUID and becomes editable. A destination through a junction into the Factory Library fails, but redirected Documents outside that root accepts the save. An unsupported version fails to open and leaves the current document intact.
+The factory tests open a format 2.0.11 preset through a directory alias. Editing and Save stay blocked. Save As to a user folder writes a copy that differs in the UUID and becomes editable. A destination through a junction into the Factory Library fails, but redirected Documents outside that root accepts the save. An unsupported format fails to open and leaves the current document intact.
 
 ### Slice D: Editor controls and document actions
 
@@ -252,7 +252,7 @@ Branch `app/phase-4-wiring`. Connect the session, page actions, reload driver, a
 
 The app tests send many previews and one commit, then count one edit and one reload. An unchanged commit sends no reload. While a reload is active, two more commits leave one pending reload with both edits. A failed reload keeps the document available to save. A live macro drag leaves the bytes and unsaved flag intact. For an Open during a drag, the late release must not change the new preset's live macro value.
 
-The acceptance preset uses Wavetable, Filter, Envelope, Modulation, and FX edits. Reopen it in Solstice and compare its saved values and untouched bytes. Load it in Equator2 2.0.11, patched Studio Player EXE, and patched Studio Player VST3. If automation cannot finish the Equator2 load and save-back check, the user completes it.
+The acceptance preset uses Wavetable, Filter, Envelope, Modulation, and FX edits. Reopen it in Solstice and compare its saved values and untouched bytes. Load it in Equator2 2.5.1, patched Studio Player EXE, and patched Studio Player VST3. If automation cannot finish the Equator2 load and save-back check, the user completes it.
 
 Use the on-screen keyboard for the live piano check. Send synthetic lower-zone MPE messages through the `LiveAudio` input path and check that the piano shows all five gestures.
 

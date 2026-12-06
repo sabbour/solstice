@@ -4,7 +4,7 @@ You can open an Equator2 preset or start with `init MPE`, change its sound, and 
 
 ## Background
 
-Equator2 2.0.11 stores presets in `.equatorpreset` files. The line-oriented format looks like XML, but it contains names such as `<MacroDescription:0 .../>` and `<WAVETABlE>`. It also contains sections that the hosts require and that Solstice preserves as bytes. A standard XML round trip does not preserve this format. [Preset format](PRESET_FORMAT.md) defines the grammar and the byte ranges that Solstice can change.
+Preset format 2.0.11 stores presets in `.equatorpreset` files. The line-oriented format looks like XML, but it contains names such as `<MacroDescription:0 .../>` and `<WAVETABlE>`. It also contains sections that the hosts require and that Solstice preserves as bytes. A standard XML round trip does not preserve this format. [Preset format](PRESET_FORMAT.md) defines the grammar and the byte ranges that Solstice can change.
 
 The starting sound comes from a user-created `init MPE` export with 458 `<PARAM>` records. Its SHA-256 identifies the export that defines the baseline. Solstice generates the baseline from the documented format and schema at build time. Thus **New** does not need the export file on your computer.
 
@@ -14,13 +14,13 @@ The starting sound comes from a user-created `init MPE` export with 458 `<PARAM>
 
 **Open** reads an Equator2 `.equatorpreset` file and keeps its original bytes, including the UUID. If the `EQUATOR_PRESET` version is not `2.0.11`, Solstice rejects the file for editing. The [preset library](PRESET_LIBRARY.md) lists the presets in the Equator2 folders, plays presets of every version, and defines where **New** and **Save As** write.
 
-**New** starts from the canonical `init MPE` baseline and assigns one unique UUID of 32 lowercase hexadecimal characters. The new file uses the same native Equator2 2.0.11 format as an imported file.
+**New** starts from the canonical `init MPE` baseline and assigns one unique UUID of 32 lowercase hexadecimal characters. The new file uses the same native preset format 2.0.11 as an imported file.
 
 ### Edit the sound
 
 In V1, you can use the built-in Wavetable and Noise types for Source 1 through Source 6. You can shape those sources with Filter 1 and Filter 2, Routing, and FX 1 and FX 2. You can also edit supported fields for Macros, Envelopes, LFOs, Keytracking, and Global settings. V1 does not support Sampler, Granular, or external audio assets.
 
-The schema classifies every 2.0.11 field. The classification determines what happens to a field in the editor:
+The schema classifies every preset format 2.0.11 field. The classification determines what happens to a field in the editor:
 
 | Classification | What the editor does |
 | --- | --- |
@@ -38,7 +38,7 @@ If you open and save a preset without changes, the output is byte-identical to t
 
 ## Rules
 
-Solstice writes the exact Equator2 2.0.11 format. It uses no private preset format or translation layer. Equator2 2.0.11 must accept every field, tag, value, block, and sequence that Solstice writes.
+Solstice writes the exact preset format 2.0.11. It uses no private preset format or translation layer. Equator2 2.5.1 and patched Studio Player 1.4.1 must accept every field, tag, value, block, and sequence that Solstice writes.
 
 Solstice can change supported parameters, modulation connections, and the root metadata `uuid`, `tags`, and `description`. It preserves unknown tags and opaque sections byte for byte without assigning meaning to their contents. An edit does not rewrite the rest of the file. The [edit plan](PRESET_FORMAT.md#editplan) defines which bytes belong to each change.
 
@@ -65,7 +65,7 @@ Phase 0 establishes the file contract. Phase 4 uses it to connect the editor con
 
 | Phase | Issue | Design | What it adds |
 | --- | --- | --- | --- |
-| 0: Exact-Format and Host Feasibility | [#2](https://github.com/sabbour/solstice/issues/2) | [Exact preset core](../design/phase-0-preset-core.md) | Parses `init MPE` without XML normalization. Defines the schema and the edit boundary for owned fields. Records two deterministic preset fixtures. Generates the canonical 2.0.11 baseline from documented constants and schema data. |
+| 0: Exact-Format and Host Feasibility | [#2](https://github.com/sabbour/solstice/issues/2) | [Exact preset core](../design/phase-0-preset-core.md) | Parses `init MPE` without XML normalization. Defines the schema and the edit boundary for owned fields. Records two deterministic preset fixtures. Generates the canonical preset format 2.0.11 baseline from documented constants and schema data. |
 | 4: Preset Control Wiring | [#6](https://github.com/sabbour/solstice/issues/6) | Not written | Maps controls to preset fields and applies the changes to the hosted sound. |
 
 ## Related documents

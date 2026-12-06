@@ -16,7 +16,7 @@ Solstice is a Windows desktop application with MIT code and JUCE 8 binaries unde
 
 [Preset editing](PRESET_EDITING.md) describes how you create, open, edit, and save Equator2 presets. It owns the editing boundary that keeps the rest of each file intact.
 
-[Preset library](PRESET_LIBRARY.md) describes how you find and play the Equator2 factory presets and your own presets. It owns the save folder for Solstice presets and the play-only rule for presets with a version other than 2.0.11.
+[Preset library](PRESET_LIBRARY.md) describes how you find and play the Equator2 factory presets and your own presets. It owns the save folder for Solstice presets and the play-only rule for presets with a format other than 2.0.11.
 
 [PRISM](PRISM.md) describes how you mark a synth sound in a song and match it with a new Equator2 preset. The PRISM panel compares the sounds and explains the changes. You can refine the match in the editor before you save it to **My presets**.
 
@@ -24,13 +24,13 @@ Solstice is a Windows desktop application with MIT code and JUCE 8 binaries unde
 
 ## File formats and field inventory
 
-[Preset format](PRESET_FORMAT.md) owns the exact Equator2 2.0.11 file format and the [VST3 state contract](PRESET_FORMAT.md#vst3-state-contract).
+[Preset format](PRESET_FORMAT.md) owns the exact preset format 2.0.11 file format and the [VST3 state contract](PRESET_FORMAT.md#vst3-state-contract).
 
 [Soundpack format](SOUNDPACK_FORMAT.md) owns the manifest grammar and the layout that ROLI Studio Player uses to discover a pack.
 
-[Control matrix](CONTROL_MATRIX.md) lists the observed fields in the 2.0.11 preset schema and groups them by control section.
+[Control matrix](CONTROL_MATRIX.md) lists the observed fields in the preset format 2.0.11 schema and groups them by control section.
 
-[Field values](FIELD_VALUES.md) explains what the 2.0.11 parameters store and how Equator2 shows them.
+[Field values](FIELD_VALUES.md) explains what the preset format 2.0.11 parameters store and how Equator2 shows them.
 
 ## Delivery
 
@@ -56,7 +56,7 @@ The owner of a decision depends on what the decision controls:
 | Decision | Owner |
 | --- | --- |
 | Native C++ patch helper and manual PowerShell fallback | [Patch implementation boundary](../ARCHITECTURE.md#patch-implementation-boundary) |
-| Exact Equator2 2.0.11 format, lossless import, and canonical generation | [Preset format](PRESET_FORMAT.md) |
+| Exact preset format 2.0.11, lossless import, and canonical generation | [Preset format](PRESET_FORMAT.md) |
 | Patched ROLI Studio Player VST3 as the sound engine | [VST3 auditioning](VST3_HOST.md) |
 | Native JUCE controls and SVG for icons and static art | [Reusable UI component structure](../ARCHITECTURE.md#reusable-ui-component-structure) |
 | Persistent multi-Soundpack workspace with install status per pack | [Soundpack installation](SOUNDPACKS.md) |

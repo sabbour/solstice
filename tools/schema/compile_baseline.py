@@ -48,7 +48,7 @@ def compile_baseline(schema_path, fixture_path, output_path, manifest_path):
         raise SystemExit("fixture does not use the documented XML declaration and blank line")
     root_match = ROOT.match(fixture, len(prefix))
     if not root_match:
-        raise SystemExit("fixture root layout does not match the 2.0.11 observation")
+        raise SystemExit("fixture root layout does not match the preset format 2.0.11 observation")
     version, fixture_uuid, tags, description = root_match.groups()
     close = b"</EQUATOR_PRESET>\r\n"
     if not fixture.endswith(close):

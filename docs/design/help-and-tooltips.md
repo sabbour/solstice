@@ -119,7 +119,7 @@ Update `.impeccable/mocks/01-synth.png` for the cutoff topic and `02-routing.png
 
 Branch `app/help-integration`. Map the current preset, audition state, and unavailable reasons to help notices in the app. Connect the Help toggle to app settings. A Claude Opus 5.5 agent connects the piano and preset library UI targets and updates their mock states. Add a Changeset.
 
-The app tests open a factory 2.0.11 preset, make an editable copy, and open a play-only version. The descriptions change with the action availability. Moving a macro leaves preset bytes and the unsaved state intact. Help interactions also leave the host state and gesture actions unchanged. Repeat UI coverage with the library rows, Save As, and the piano. On Windows, use Narrator to read a value, a disabled reason, and a page topic, then return to editing.
+The app tests open a factory format 2.0.11 preset, make an editable copy, and open a play-only version. The descriptions change with the action availability. Moving a macro leaves preset bytes and the unsaved state intact. Help interactions also leave the host state and gesture actions unchanged. Repeat UI coverage with the library rows, Save As, and the piano. On Windows, use Narrator to read a value, a disabled reason, and a page topic, then return to editing.
 
 A settings test starts without a saved choice and checks that the strip is closed. It toggles help open, recreates the app with the same settings, and checks that the strip opens. Then it repeats the test with help closed.
 

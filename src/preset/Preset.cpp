@@ -112,7 +112,7 @@ namespace
 {
 
 constexpr std::array<const char*, 34> requiredBlocks = {
-    // Exact case is part of the 2.0.11 document contract.
+    // Exact case is part of the preset format 2.0.11 document contract.
     "MODMATRIX",
     "KEYTRACKING1",
     "KEYTRACKING2",
@@ -286,7 +286,7 @@ const AttributeValue* findAttribute(const Tag& tag, const std::string& name)
 
 bool validNumber(std::string_view token)
 {
-    // The 2.0.11 schema observes decimal text with an optional minus and fraction, but no plus or exponent.
+    // The preset format 2.0.11 schema observes decimal text with an optional minus and fraction, but no plus or exponent.
     if (token.empty())
         return false;
     std::size_t cursor = token.front() == '-' ? 1 : 0;
@@ -489,7 +489,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
     for (const StackEntry& entry : stack)
         addDiagnostic(*data, "unclosed-tag", std::string("Tag ") + entry.name + " is not closed.", entry.start);
     if (data->version.value != "2.0.11")
-        addDiagnostic(*data, "invalid-version", "Preset version must be 2.0.11.", data->version.valueSpan.start);
+        addDiagnostic(*data, "invalid-version", "Preset format must be 2.0.11.", data->version.valueSpan.start);
     if (!validUuid(data->uuid.value))
         addDiagnostic(*data, "invalid-uuid", "Preset UUID must be 32 lowercase hexadecimal characters.", data->uuid.valueSpan.start);
     // Presence is separate from nesting balance because required blocks can be empty or self-closing.

@@ -5,7 +5,7 @@
 
 Solstice is a planned Windows desktop editor, Soundpack installer, and ROLI Studio Player patcher for Equator2 presets. The app will implement patching in C++; the retained PowerShell script is a manual fallback and reference tool. The project starts at `0.1.0` and uses Changesets for versioning and release notes. It hosts the patched `ROLI Studio Player.vst3` for audio output instead of implementing a separate synth engine.
 
-Solstice is designed to read, edit, and generate the exact Equator2 2.0.11 `.equatorpreset` format. Imported files are edited through byte-range patches so unknown content stays unchanged. New files use a canonical 2.0.11 emitter and are considered compatible only after Equator2, Studio Player EXE, and Studio Player VST3 accept them and preserve the expected state.
+Solstice is designed to read, edit, and generate the exact preset format 2.0.11 `.equatorpreset` format. Imported files are edited through byte-range patches so unknown content stays unchanged. New files use a canonical preset format 2.0.11 emitter and are considered compatible only after Equator2, Studio Player EXE, and Studio Player VST3 accept them and preserve the expected state.
 
 ## Project documents
 
@@ -17,7 +17,7 @@ Solstice is designed to read, edit, and generate the exact Equator2 2.0.11 `.equ
 - [`docs/specs`](docs/specs/README.md) — feature specs: onboarding, editor UI, VST3 host, MPE piano, preset editing, and Soundpacks
 - [`docs/specs/PRESET_FORMAT.md`](docs/specs/PRESET_FORMAT.md) — exact-format parser, emitter, field ownership, and compatibility tests
 - [`docs/design`](docs/design) — implementation design for each phase issue
-- [`preset-schema/2.0.11.document.json`](preset-schema/2.0.11.document.json) — observed 2.0.11 field and document schema
+- [`preset-schema/2.0.11.document.json`](preset-schema/2.0.11.document.json) — observed preset format 2.0.11 field and document schema
 - [`.impeccable/mocks`](.impeccable/mocks) — current Solstice UI mocks
 
 ## Implementation order
@@ -82,7 +82,7 @@ CTest skips tests labeled `realhost` unless `SOLSTICE_REAL_HOST=1`. A real-host 
 
 ## Direct presets
 
-Put valid Equator2 2.0.11 `.equatorpreset` files in:
+Put valid preset format 2.0.11 `.equatorpreset` files in:
 
 ```powershell
 $presetPath = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'ROLI\Equator2\Presets'
