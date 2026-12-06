@@ -95,8 +95,8 @@ private:
     PresetSession& session_;
     EditorViewState& editorState_;
     PresetWiringHost host_;
-    std::array<bool, ui::liveMacroCount> macroActive_ {};
-    std::array<bool, ui::liveMacroCount> macroBlocked_ {};
+    std::array<std::uint64_t, ui::liveMacroCount> macroActive_ {};
+    std::array<std::uint64_t, ui::liveMacroCount> macroBlocked_ {};
     std::array<MacroGesture, ui::liveMacroCount> macroTags_ {};
 };
 

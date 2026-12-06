@@ -8,6 +8,11 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+namespace juce
+{
+class MidiMessageCollector;
+}
+
 namespace solstice::host
 {
 inline constexpr int mpeMasterChannel = 1;
@@ -77,6 +82,15 @@ struct HostMidiCommandResult
     bool accepted = false;
     std::string error;
 };
+
+/**
+ * Queues one owned MIDI buffer in the player collector. The caller keeps both
+ * objects alive for the call. A MIDI input or message thread can call it.
+ * Allocation in the collector can throw an exception.
+ */
+void queueMidiMessages(
+    const juce::MidiBuffer& messages,
+    juce::MidiMessageCollector& collector);
 
 /**
  * Routes local and physical MIDI and stores copyable MPE feedback.

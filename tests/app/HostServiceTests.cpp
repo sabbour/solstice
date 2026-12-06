@@ -621,15 +621,107 @@ TEST_CASE("failed reload leaves the edited document available to save")
     CHECK_FALSE(std::filesystem::file_size(saved) == 0);
 }
 
+TEST_CASE("a pending reload failure keeps its error")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    std::vector<solstice::ui::HostStatusModel> statuses;
+    int setStateCount = 0;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&)
+    { return std::string(); };
+    hooks.load = [](std::uint64_t,
+                    const std::filesystem::path&, bool) {};
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState =
+        [&](const solstice::host::PluginStateBlob& state)
+        {
+            if (++setStateCount == 3)
+                return solstice::host::HostResult {
+                    "Pending reload failed."
+                };
+            currentState = state;
+            return solstice::host::HostResult {};
+        };
+    hooks.readParameter =
+        [](const solstice::host::PerformanceParameter&)
+        { return solstice::host::ParameterValueResult {{}, 0.0F}; };
+    hooks.setParameter =
+        [](const solstice::host::PerformanceParameter&, float)
+        { return solstice::host::HostResult {}; };
+    hooks.openAudio = [] { return solstice::host::HostResult {}; };
+
+    app::PresetSession session;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    service.setStatusCallback(
+        [&statuses](const solstice::ui::HostStatusModel& status)
+        { statuses.push_back(status); });
+    REQUIRE(service.setDocument(session.document()).ok());
+    service.loadBundle("C:\\Current.vst3", false);
+    pumpMessages();
+    const auto revision = service.generation();
+    service.reloadActionForTesting(
+        revision,
+        { solstice::host::PresetReloadAction::Kind::Done,
+          revision, currentState, {} });
+    REQUIRE(service.pianoReady());
+
+    REQUIRE(service.reloadDocument(
+        session.document(), {}, true).ok());
+    REQUIRE(service.reloadDocument(
+        session.document(), {}, true).ok());
+    CHECK(setStateCount == 2);
+    service.reloadActionForTesting(
+        revision,
+        { solstice::host::PresetReloadAction::Kind::Done,
+          revision, currentState, {} });
+
+    REQUIRE_FALSE(statuses.empty());
+    CHECK(statuses.back().state
+          == solstice::ui::HostState::Error);
+    CHECK(statuses.back().detail
+          == juce::String("Pending reload failed."));
+}
+
 TEST_CASE("UI piano gestures map to one local MPE voice")
 {
     juce::ScopedJuceInitialiser_GUI initializer;
     TestSettings testSettings;
+    auto currentState = playerState();
     std::vector<solstice::host::HostMidiCommand> commands;
     app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&)
+    { return std::string(); };
+    hooks.load = [](std::uint64_t,
+                    const std::filesystem::path&, bool) {};
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState =
+        [&currentState](
+            const solstice::host::PluginStateBlob& state)
+        {
+            currentState = state;
+            return solstice::host::HostResult {};
+        };
+    hooks.readParameter =
+        [](const solstice::host::PerformanceParameter&)
+        { return solstice::host::ParameterValueResult {{}, 0.0F}; };
+    hooks.setParameter =
+        [](const solstice::host::PerformanceParameter&, float)
+        { return solstice::host::HostResult {}; };
+    hooks.openAudio = [] { return solstice::host::HostResult {}; };
     hooks.midi =
         [&commands](const solstice::host::HostMidiCommand& command)
         {
+            if (command.kind
+                    == solstice::host::HostMidiCommand::Kind::NoteStart
+                && command.note == 61)
+                return solstice::host::HostMidiCommandResult {
+                    {}, false, "All member channels are busy."
+                };
             commands.push_back(command);
             return solstice::host::HostMidiCommandResult {
                 {}, true, {}
@@ -637,6 +729,20 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
         };
     app::HostService service(testSettings.get(), std::move(hooks));
 
+    CHECK_FALSE(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::Start,
+        0, 60, 100, 0, 0.0, 64, 64
+    }).accepted);
+    CHECK(commands.empty());
+
+    service.loadBundle("C:\\Current.vst3", false);
+    pumpMessages();
+    service.reloadActionForTesting(
+        service.generation(),
+        { solstice::host::PresetReloadAction::Kind::Done,
+          service.generation(), currentState, {} });
+    REQUIRE(service.pianoReady());
     REQUIRE(service.pianoGesture({
         "Keytracking Piano",
         solstice::ui::PianoGesturePhase::Start,
@@ -662,4 +768,52 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
           == 10240);
     for (const auto& command : commands)
         CHECK(command.voiceId == commands.front().voiceId);
+
+    CHECK_FALSE(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::Update,
+        0, 60, 100, 127, 24.0, 127, 64
+    }).accepted);
+    CHECK(commands.size() == 5);
+
+    REQUIRE(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::Start,
+        2, 62, 100, 0, 0.0, 64, 64
+    }).accepted);
+    const auto afterReloadStart = service.pianoReady();
+    CHECK(afterReloadStart);
+    app::PresetSession session;
+    REQUIRE(service.reloadDocument(
+        session.document(), {}, true).ok());
+    CHECK_FALSE(service.pianoReady());
+    CHECK(commands.size() == 6);
+    CHECK_FALSE(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::Update,
+        2, 62, 100, 127, 24.0, 127, 64
+    }).accepted);
+    CHECK_FALSE(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::End,
+        2, 62, 100, 127, 24.0, 127, 64
+    }).accepted);
+    CHECK(commands.size() == 6);
+
+    CHECK_FALSE(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::Start,
+        1, 61, 100, 0, 0.0, 64, 64
+    }).accepted);
+    CHECK_FALSE(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::Update,
+        1, 61, 100, 127, 24.0, 127, 64
+    }).accepted);
+    CHECK_FALSE(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::End,
+        1, 61, 100, 127, 24.0, 127, 64
+    }).accepted);
+    CHECK(commands.size() == 6);
 }

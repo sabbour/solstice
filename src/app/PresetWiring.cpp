@@ -147,25 +147,26 @@ PresetWiringResult PresetWiring::macro(
 
     const auto index =
         static_cast<std::size_t>(action.macro);
-    const auto starts =
-        ! macroActive_[index]
-        && action.gesture == ui::ControlGesture::Preview;
-    if (starts)
+    const auto terminal =
+        action.gesture != ui::ControlGesture::Preview;
+    if (action.gestureId != 0
+        && macroBlocked_[index] == action.gestureId)
     {
-        macroActive_[index] = true;
+        if (terminal)
+            macroBlocked_[index] = 0;
+        return {};
+    }
+
+    if (action.gestureId != 0
+        && macroActive_[index] != action.gestureId)
+    {
+        macroActive_[index] = action.gestureId;
         macroTags_[index] = {
             session_.revision(),
             host_.generation ? host_.generation() : 0
         };
-        macroBlocked_[index] = false;
     }
-
-    if (macroBlocked_[index]
-        && action.gesture != ui::ControlGesture::Reset
-        && action.gesture != ui::ControlGesture::Preview)
-        return { false, "The macro release belongs to an older preset." };
-
-    if (! macroActive_[index])
+    else if (action.gestureId == 0)
     {
         macroTags_[index] = {
             session_.revision(),
@@ -174,8 +175,11 @@ PresetWiringResult PresetWiring::macro(
     }
     if (! macroTagsCurrent(macroTags_[index]))
     {
-        macroActive_[index] = false;
-        return { false, "The macro gesture belongs to an older preset." };
+        macroBlocked_[index] = action.gestureId;
+        macroActive_[index] = 0;
+        if (terminal)
+            macroBlocked_[index] = 0;
+        return {};
     }
 
     host::HostResult result;
@@ -184,8 +188,8 @@ PresetWiringResult PresetWiring::macro(
     else
         result.error = "The host is not available.";
 
-    if (action.gesture != ui::ControlGesture::Preview)
-        macroActive_[index] = false;
+    if (terminal && action.gestureId != 0)
+        macroActive_[index] = 0;
     return { result.ok(), result.error };
 }
 
@@ -196,8 +200,12 @@ void PresetWiring::documentReplaced(const bool preserveLiveValues)
         for (std::size_t index = 0;
              index < macroActive_.size(); ++index)
             if (macroActive_[index])
+            {
                 macroTags_[index].sessionRevision =
                     session_.revision();
+                macroTags_[index].hostGeneration =
+                    host_.generation ? host_.generation() : 0;
+            }
     }
     else
         clearMacroGestures();
@@ -219,8 +227,11 @@ void PresetWiring::clearMacroGestures()
 {
     for (std::size_t index = 0;
          index < macroActive_.size(); ++index)
-        macroBlocked_[index] = macroActive_[index];
-    macroActive_.fill(false);
+    {
+        if (macroActive_[index] != 0)
+            macroBlocked_[index] = macroActive_[index];
+        macroActive_[index] = 0;
+    }
 }
 
 PianoFeedbackMapper::PianoFeedbackMapper(

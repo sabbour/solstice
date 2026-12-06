@@ -1,5 +1,6 @@
 #include "HostMidi.h"
 
+#include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
@@ -42,6 +43,14 @@ bool validMidi7Bit (const int value)
     return value >= 0 && value <= 127;
 }
 } // namespace
+
+void queueMidiMessages(
+    const juce::MidiBuffer& messages,
+    juce::MidiMessageCollector& collector)
+{
+    for (const auto event : messages)
+        collector.addMessageToQueue(event.getMessage());
+}
 
 class HostMidiRouter::Impl
 {

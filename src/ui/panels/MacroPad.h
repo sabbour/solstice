@@ -9,6 +9,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <variant>
@@ -58,14 +59,16 @@ struct LiveMacros
  * value is 0 to 1. Preview comes during a drag. Commit comes on release or
  * from a key or wheel step. Cancel gives the value at the start of the
  * gesture. Reset gives 0. A live action never edits the preset document.
- * The tile sends it on the JUCE message thread. The action is a copy. The
- * receiver can keep it.
+ * gestureId stays fixed during one drag. A zero ID marks a key or wheel
+ * action. The tile sends it on the JUCE message thread. The action is a copy.
+ * The receiver can keep it.
  */
 struct MacroAction
 {
     int macro { 0 };
     ControlGesture gesture { ControlGesture::Commit };
     double value { 0.0 };
+    std::uint64_t gestureId { 0 }; // one drag ID. Zero marks a single wheel or key commit.
 };
 
 /** Receives each live macro action. The callback must not delete the sender. */
@@ -166,6 +169,8 @@ private:
     MacroPadModel model_;
     MacroPadCallback callback_;
     std::array<double, liveMacroCount> shown_ {};
+    std::array<std::uint64_t, liveMacroCount> liveGestureIds_ {};
+    std::uint64_t nextLiveGestureId_ { 1 };
     XyPad pad_;
     std::unique_ptr<LiveKnobs> live_;
     std::unique_ptr<SchemaControlGrid> header_;

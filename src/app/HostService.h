@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -200,6 +201,8 @@ public:
      */
     [[nodiscard]] host::HostMidiCommandResult pianoGesture(
         const ui::PianoGestureAction& action);
+    /** Returns true when new local piano notes can start. */
+    [[nodiscard]] bool pianoReady() const noexcept;
     /** Returns an independent copy of current host MIDI feedback. It cannot fail. */
     [[nodiscard]] host::HostMidiFeedbackSnapshot feedback() const;
     /**
@@ -292,8 +295,11 @@ private:
     std::vector<host::PresetReadbackField> pendingExpectedFields_;
     std::shared_ptr<const solstice::preset::PresetDocument> pendingDocument_;
     std::array<double, ui::liveMacroCount> liveMacroValues_ {};
+    std::set<std::uint64_t> activePianoVoices_;
+    std::set<std::uint64_t> ignoredPianoVoices_;
     bool reloadActive_ = false;
     bool audioOpen_ = false;
+    bool pianoReady_ = false;
     bool activePreservesLiveValues_ = false;
     bool pendingPreservesLiveValues_ = true;
     std::shared_ptr<int> lifetime_ { std::make_shared<int>(0) };

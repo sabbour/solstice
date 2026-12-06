@@ -351,9 +351,20 @@ void MacroPad::sendLive(int macro, ControlGesture gesture, double value)
         return;
 
     // The knob and the pad axis of a macro follow each live value at once. The owner can replace it with a new model.
-    shown_[static_cast<std::size_t>(macro)] = juce::jlimit(0.0, 1.0, value);
+    const auto index = static_cast<std::size_t>(macro);
+    shown_[index] = juce::jlimit(0.0, 1.0, value);
     showLive();
-    send(MacroAction { macro, gesture, shown_[static_cast<std::size_t>(macro)] });
+    auto gestureId = liveGestureIds_[index];
+    if (gesture == ControlGesture::Preview && gestureId == 0)
+    {
+        gestureId = nextLiveGestureId_++;
+        if (nextLiveGestureId_ == 0)
+            nextLiveGestureId_ = 1;
+        liveGestureIds_[index] = gestureId;
+    }
+    if (gesture != ControlGesture::Preview)
+        liveGestureIds_[index] = 0;
+    send(MacroAction { macro, gesture, shown_[index], gestureId });
 }
 
 void MacroPad::resized()

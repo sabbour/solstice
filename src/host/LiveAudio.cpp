@@ -204,9 +204,9 @@ HostMidiCommandResult LiveAudio::sendLocalMidi (
     auto result = impl->router.send (command);
     if (! result.accepted)
         return result;
-    for (const auto event : result.messages)
-        impl->player.getMidiMessageCollector().addMessageToQueue (
-            event.getMessage());
+    queueMidiMessages(
+        result.messages,
+        impl->player.getMidiMessageCollector());
     return result;
 }
 
@@ -232,27 +232,9 @@ void LiveAudio::releaseLocalNotes()
     auto releases = impl->router.releaseLocalNotes();
     if (releases.isEmpty())
         return;
-
-    try
-    {
-        auto* processor = impl->session->audioProcessor();
-        if (processor == nullptr)
-            return;
-        juce::AudioBuffer<float> buffer (
-            std::max (
-                1,
-                std::max (
-                    processor->getTotalNumInputChannels(),
-                    processor->getTotalNumOutputChannels())),
-            HostSession::blockSize);
-        buffer.clear();
-        const juce::ScopedLock callbackLock (
-            processor->getCallbackLock());
-        processor->processBlock (buffer, releases);
-    }
-    catch (...)
-    {
-    }
+    queueMidiMessages(
+        releases,
+        impl->player.getMidiMessageCollector());
 }
 
 int LiveAudio::pitchBendRange() const noexcept

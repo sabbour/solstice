@@ -310,8 +310,10 @@ TEST_CASE("A macro gesture sends live macro actions and no document action")
     REQUIRE(sent.size() == 2);
     CHECK(sent[0].macro == 0);
     CHECK(sent[0].gesture == ControlGesture::Preview);
+    CHECK(sent[0].gestureId != 0);
     CHECK(sent[0].value == doctest::Approx(0.3));
     CHECK(sent[1].gesture == ControlGesture::Commit);
+    CHECK(sent[1].gestureId == sent[0].gestureId);
     CHECK(sent[1].value == doctest::Approx(0.3));
 
     // A pad step sends Macro X and Macro Y. The X and Y knobs follow the pad.
@@ -320,6 +322,7 @@ TEST_CASE("A macro gesture sends live macro actions and no document action")
     sent = live();
     REQUIRE(sent.size() == 2);
     CHECK(sent[0].macro == 3);
+    CHECK(sent[0].gestureId == 0);
     CHECK(sent[0].value == doctest::Approx(0.35));
     CHECK(sent[1].macro == 4);
     CHECK(sent[1].value == doctest::Approx(0.6));

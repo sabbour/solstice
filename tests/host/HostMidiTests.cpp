@@ -162,8 +162,7 @@ TEST_CASE("local MIDI timestamps reach the next collector block")
 
     juce::MidiMessageCollector collector;
     collector.reset (48000.0);
-    for (const auto event : result.messages)
-        collector.addMessageToQueue (event.getMessage());
+    solstice::host::queueMidiMessages (result.messages, collector);
     std::this_thread::sleep_for (std::chrono::milliseconds (2));
 
     juce::MidiBuffer block;
@@ -184,6 +183,28 @@ TEST_CASE("local MIDI timestamps reach the next collector block")
     CHECK((*std::next (iterator, 1)).getMessage().isChannelPressure());
     CHECK((*std::next (iterator, 2)).getMessage().isControllerOfType (74));
     CHECK((*std::next (iterator, 3)).getMessage().isNoteOn());
+}
+
+TEST_CASE("local release messages are queued in the next MIDI block")
+{
+    HostMidiRouter router;
+    REQUIRE(router.send (
+                {HostMidiCommand::Kind::NoteStart, 1, 60, 100})
+                .accepted);
+    const auto releases = router.releaseLocalNotes();
+
+    juce::MidiMessageCollector collector;
+    collector.reset (48000.0);
+    solstice::host::queueMidiMessages (releases, collector);
+    std::this_thread::sleep_for (
+        std::chrono::milliseconds (2));
+
+    juce::MidiBuffer block;
+    collector.removeNextBlockOfMessages (block, 512);
+    REQUIRE(messageCount (block) == 1);
+    const auto iterator = block.cbegin();
+    CHECK((*iterator).getMessage().isNoteOff());
+    CHECK((*iterator).getMessage().getNoteNumber() == 60);
 }
 
 TEST_CASE("external MIDI feedback uses one bounded source channel slot")

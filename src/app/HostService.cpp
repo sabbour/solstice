@@ -343,6 +343,15 @@ host::HostMidiCommandResult HostService::pianoGesture(
         return next.accepted;
     };
     const auto voiceId = pianoVoice(action.pointer);
+    if (action.phase == ui::PianoGesturePhase::Start
+        && ! pianoReady_)
+    {
+        ignoredPianoVoices_.insert(voiceId);
+        return result;
+    }
+    if (action.phase != ui::PianoGesturePhase::Start
+        && ignoredPianoVoices_.count(voiceId) != 0)
+        return result;
     if (action.note < 0 || action.note > 127)
     {
         result.error = "The piano note is invalid.";
@@ -353,13 +362,24 @@ host::HostMidiCommandResult HostService::pianoGesture(
     {
         if (! send({host::HostMidiCommand::Kind::NoteStart,
                     voiceId, action.note, action.strike}))
+        {
+            ignoredPianoVoices_.insert(voiceId);
             return result;
+        }
+        ignoredPianoVoices_.erase(voiceId);
+        activePianoVoices_.insert(voiceId);
     }
     else if (action.phase == ui::PianoGesturePhase::End)
     {
         if (! send({host::HostMidiCommand::Kind::NoteEnd,
                     voiceId, action.note, action.lift}))
+        {
+            activePianoVoices_.erase(voiceId);
+            ignoredPianoVoices_.insert(voiceId);
             return result;
+        }
+        activePianoVoices_.erase(voiceId);
+        ignoredPianoVoices_.insert(voiceId);
         result.accepted = true;
         return result;
     }
@@ -367,18 +387,30 @@ host::HostMidiCommandResult HostService::pianoGesture(
     if (action.press != 0
         && ! send({host::HostMidiCommand::Kind::Pressure,
                    voiceId, action.note, action.press}))
+    {
+        activePianoVoices_.erase(voiceId);
+        ignoredPianoVoices_.insert(voiceId);
         return result;
+    }
     if (action.glide != 0.0
         && ! send({host::HostMidiCommand::Kind::PitchBend,
                    voiceId, action.note,
                    pitchBendValue(
                        action.glide,
                        liveAudio_->pitchBendRange())}))
+    {
+        activePianoVoices_.erase(voiceId);
+        ignoredPianoVoices_.insert(voiceId);
         return result;
+    }
     if (action.slide != 64
         && ! send({host::HostMidiCommand::Kind::Slide,
                    voiceId, action.note, action.slide}))
+    {
+        activePianoVoices_.erase(voiceId);
+        ignoredPianoVoices_.insert(voiceId);
         return result;
+    }
     result.accepted = true;
     return result;
 }
@@ -388,6 +420,11 @@ host::HostMidiFeedbackSnapshot HostService::feedback() const
     return feedbackStep_
         ? feedbackStep_()
         : liveAudio_->feedback();
+}
+
+bool HostService::pianoReady() const noexcept
+{
+    return pianoReady_;
 }
 
 void HostService::receiveExternalMidi(
@@ -621,7 +658,7 @@ void HostService::runReloadAction(
         }
 
         finishReload();
-        if (reloadActive_)
+        if (reloadActive_ || ! hasSession())
             return;
 
         if (! audioOpen_)
@@ -634,6 +671,7 @@ void HostService::runReloadAction(
             }
             audioOpen_ = true;
         }
+        pianoReady_ = true;
 
         if (saveSelection)
         {
@@ -688,6 +726,10 @@ void HostService::stepTimer(const std::uint64_t revision)
 void HostService::stopAndClose()
 {
     stopTimer();
+    ignoredPianoVoices_.insert(
+        activePianoVoices_.begin(),
+        activePianoVoices_.end());
+    activePianoVoices_.clear();
     liveAudio_->close();
     session_.reset();
     testSessionLoaded_ = false;
@@ -697,6 +739,7 @@ void HostService::stopAndClose()
     pendingExpectedFields_.clear();
     performanceParameters_.reset();
     audioOpen_ = false;
+    pianoReady_ = false;
 }
 
 void HostService::startReload(
@@ -708,6 +751,11 @@ void HostService::startReload(
     if (document == nullptr || ! hasSession())
         return;
 
+    ignoredPianoVoices_.insert(
+        activePianoVoices_.begin(),
+        activePianoVoices_.end());
+    activePianoVoices_.clear();
+    pianoReady_ = false;
     liveAudio_->releaseLocalNotes();
     const auto currentState = readState();
     if (! currentState.ok())
