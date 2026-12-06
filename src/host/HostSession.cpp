@@ -30,7 +30,7 @@ PluginStateBlob errorBlob (std::string error)
 
 std::string pathText (const std::filesystem::path& path)
 {
-    return path.generic_u8string();
+    return path.u8string();
 }
 
 std::string exceptionMessage (const std::string& operation)
