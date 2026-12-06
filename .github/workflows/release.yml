@@ -1,0 +1,179 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "release-test-*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build release artifacts without publication
+        required: true
+        default: true
+        type: boolean
+      stop_case:
+        description: Failure condition to exercise
+        required: true
+        default: none
+        type: choice
+        options:
+          - none
+          - tag-mismatch
+          - missing-changelog
+          - extra-file
+
+permissions:
+  contents: read
+
+jobs:
+  build-release:
+    runs-on: windows-2022
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked release tools
+        shell: pwsh
+        run: npm ci --registry=https://registry.npmjs.org
+
+      - name: Apply bootstrap version for dry run
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/release-test-')
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch" `
+              -and "${{ inputs.dry_run }}" -ne "true") {
+            throw "A workflow dispatch must set dry_run."
+          }
+          $package = Get-Content package.json -Raw | ConvertFrom-Json
+          if ($package.version -eq "0.0.0") {
+            npm run version:apply
+            if ($LASTEXITCODE -ne 0) {
+              throw "Changesets did not apply the bootstrap release."
+            }
+            npm install --package-lock-only --registry=https://registry.npmjs.org
+          }
+
+      - name: Set release version
+        id: release
+        shell: pwsh
+        env:
+          STOP_CASE: ${{ inputs.stop_case }}
+        run: |
+          $package = Get-Content package.json -Raw | ConvertFrom-Json
+          $version = [string] $package.version
+          $isReleaseTag = $env:GITHUB_REF_NAME.StartsWith("v")
+          $tag = if ($env:GITHUB_EVENT_NAME -eq "push" -and $isReleaseTag) {
+            $env:GITHUB_REF_NAME
+          } else {
+            "v$version"
+          }
+          $stopCase = $env:STOP_CASE
+          if ($env:GITHUB_REF_NAME.StartsWith("release-test-")) {
+            $stopCase = $env:GITHUB_REF_NAME.Substring("release-test-".Length)
+          }
+          $changelogPath = Join-Path $env:GITHUB_WORKSPACE "CHANGELOG.md"
+          if ($stopCase -eq "tag-mismatch") {
+            $tag = "v999.999.999"
+          }
+          if ($stopCase -eq "missing-changelog") {
+            $changelogPath = Join-Path $env:GITHUB_WORKSPACE "missing-changelog.md"
+            Set-Content -LiteralPath $changelogPath -Value "# Missing release section" -Encoding utf8
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "stop_case=$stopCase" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "changelog_path=$changelogPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Check release tag and changelog
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          CHANGELOG_PATH: ${{ steps.release.outputs.changelog_path }}
+        run: |
+          ./tools/release/validate.ps1 `
+            -ReleaseTag $env:RELEASE_TAG `
+            -ChangelogPath $env:CHANGELOG_PATH
+
+      - name: Check tag source
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor "$env:GITHUB_SHA" origin/main
+          if ($LASTEXITCODE -ne 0) {
+            throw "The release tag does not point to a commit on main."
+          }
+
+      - name: Check SVG assets
+        shell: pwsh
+        run: python tools/repo/validate_assets.py
+
+      - name: Build and test x64 release
+        shell: pwsh
+        run: ./tools/dev.ps1 all -Preset x64-release
+
+      - name: Package release artifacts
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          CHANGELOG_PATH: ${{ steps.release.outputs.changelog_path }}
+          STOP_CASE: ${{ steps.release.outputs.stop_case }}
+        run: |
+          $extraFile = @{}
+          if ($env:STOP_CASE -eq "extra-file") {
+            $extraFile.InjectExtraFile = $true
+          }
+          ./tools/release/package.ps1 `
+            -BuildDirectory build/x64-release `
+            -ReleaseTag $env:RELEASE_TAG `
+            -ChangelogPath $env:CHANGELOG_PATH `
+            -OutputDirectory release `
+            @extraFile
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v5
+        with:
+          name: solstice-${{ steps.release.outputs.version }}
+          path: release
+          if-no-files-found: error
+
+  publish-release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build-release
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v5
+        with:
+          name: solstice-${{ needs.build-release.outputs.version }}
+          path: release
+
+      - name: Publish GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build-release.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.build-release.outputs.version }}
+        run: |
+          gh release create $env:RELEASE_TAG `
+            --repo "$env:GITHUB_REPOSITORY" `
+            --verify-tag `
+            --title "Solstice $env:RELEASE_VERSION" `
+            --notes-file "release/Solstice-$env:RELEASE_VERSION-release-notes.md" `
+            "release/Solstice-$env:RELEASE_VERSION-windows-x64.zip" `
+            "release/Solstice-$env:RELEASE_VERSION-windows-x64.zip.sha256" `
+            "release/Solstice-$env:RELEASE_VERSION-source.zip"

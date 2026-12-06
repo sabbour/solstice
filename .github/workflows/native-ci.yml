@@ -15,11 +15,11 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Restore dependency sources
         id: dependency-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             build/x64-debug/_deps/juce-src
@@ -52,7 +52,7 @@ jobs:
 
       - name: Upload gallery snapshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: gallery-snapshots
           path: |
