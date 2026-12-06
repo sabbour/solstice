@@ -120,6 +120,7 @@ using CropCallback = std::function<void(const CropSquare&)>;
  * - The arrow keys move the square by 1 % of the short source side. Shift
  *   moves it by 1 source pixel.
  * - + and - change the zoom by cropZoom::stepPercent and keep the centre.
+ *   If the step rounds to the same size, the size changes by 1 source pixel.
  *
  * Each handle is a Tab stop in cropCorners order. The keys work from each
  * handle. Each change sends one callback with a square inside the source. The

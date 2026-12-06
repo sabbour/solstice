@@ -96,6 +96,20 @@ bool isZoomOut(const juce::KeyPress& key)
     const auto text = key.getTextCharacter();
     return text == '-' || text == '_' || key.isKeyCode(juce::KeyPress::numberPadSubtract);
 }
+
+// Direction 1 zooms in and -1 zooms out by one key step.
+CropSquare stepZoom(const CropSquare& crop, int direction, int sourceWidth, int sourceHeight) noexcept
+{
+    const auto percent = cropZoomPercent(crop, sourceWidth, sourceHeight) + direction * cropZoom::stepPercent;
+    const auto next = zoomCrop(crop, percent, sourceWidth, sourceHeight);
+    if (next.size != crop.size)
+        return next;
+
+    // On a small source, the step rounds back to the same size. The key then changes the size by one pixel.
+    const auto size = crop.size - direction;
+    return limitCrop({ (crop.x * 2 + crop.size - size) / 2, (crop.y * 2 + crop.size - size) / 2, size }, sourceWidth,
+                     sourceHeight);
+}
 } // namespace
 
 CropSquare largestCentredCrop(int sourceWidth, int sourceHeight) noexcept
@@ -435,9 +449,9 @@ bool CropEditor::keyPressed(const juce::KeyPress& key)
     else if (key.isKeyCode(juce::KeyPress::downKey))
         send(moveCrop(model_.crop, 0, step, width, height));
     else if (isZoomIn(key))
-        send(zoomCrop(model_.crop, cropZoomPercent(model_.crop, width, height) + cropZoom::stepPercent, width, height));
+        send(stepZoom(model_.crop, 1, width, height));
     else if (isZoomOut(key))
-        send(zoomCrop(model_.crop, cropZoomPercent(model_.crop, width, height) - cropZoom::stepPercent, width, height));
+        send(stepZoom(model_.crop, -1, width, height));
     else
         return false;
 

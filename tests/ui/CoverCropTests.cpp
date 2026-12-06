@@ -257,6 +257,51 @@ TEST_CASE("Handles, drag, arrows, zoom, and Reset Crop keep the crop square insi
     CHECK(editor.squareBounds().getWidth() == doctest::Approx(editor.imageBounds().getHeight()));
 }
 
+TEST_CASE("The zoom keys change the size of a crop on a small source")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+
+    for (const auto side : { 3, 4, 5, 20, 25 })
+    {
+        CAPTURE(side);
+        CropEditor editor;
+        editor.setCropCallback([&](const CropSquare& crop)
+        {
+            auto next = editor.model();
+            next.crop = crop;
+            editor.setModel(next);
+        });
+
+        CropEditorModel model;
+        model.image = juce::Image(juce::Image::ARGB, side, side, true, juce::SoftwareImageType());
+        model.sourceWidth = side;
+        model.sourceHeight = side;
+        editor.setModel(model);
+        editor.setSize(200, 200);
+
+        // Each + makes the square smaller until it reaches the smallest size.
+        while (editor.model().crop.size > minimumCropSize(side, side))
+        {
+            const auto before = editor.model().crop.size;
+            CHECK(editor.keyPressed(key('=', juce::ModifierKeys::shiftModifier, '+')));
+            REQUIRE(editor.model().crop.size < before);
+            checkInside(editor.model().crop, side, side);
+        }
+        // The size is a whole pixel count, so the smallest square can give less than the maximum zoom.
+        CHECK(cropZoomPercent(editor.model().crop, side, side) <= cropZoom::maximumPercent);
+
+        // Each - makes the square larger until it fills the short side.
+        while (editor.model().crop.size < side)
+        {
+            const auto before = editor.model().crop.size;
+            CHECK(editor.keyPressed(key('-', {}, '-')));
+            REQUIRE(editor.model().crop.size > before);
+            checkInside(editor.model().crop, side, side);
+        }
+        CHECK(cropZoomPercent(editor.model().crop, side, side) == cropZoom::minimumPercent);
+    }
+}
+
 TEST_CASE("Escape during a Zoom drag restores the crop from the start of the drag")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
