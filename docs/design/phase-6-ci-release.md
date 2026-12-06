@@ -12,7 +12,7 @@ Contributors get a Windows x64 build and test result for each pull request. Main
 
 CTest registers the native module tests, a gallery snapshot test, and the Python schema tests. Two executables use the `realhost` label and return skip code 77 by default. The gallery already draws into a JUCE software image and compares it with committed PNGs. The repository has no GitHub Actions workflows.
 
-Changesets records release notes and updates the private `package.json`. CMake and `SolsticeApplication::getApplicationVersion()` each have a separate `0.1.0` literal. The JUCE app gets its default resource version from CMake. The build places `solstice-setup-helper.exe` next to `Solstice.exe`, but it has no distribution target.
+Changesets records release notes and updates the private `package.json`. CMake, Solstice, and the Component Gallery each have a separate `0.1.0` literal. Both JUCE apps get their default resource version from CMake. The build places `solstice-setup-helper.exe` next to `Solstice.exe`, but it has no distribution target.
 
 ## Build and test on Windows x64
 
@@ -20,13 +20,14 @@ The developer command can succeed on a machine with existing build files or depe
 
 The build cache stores the fetched JUCE source tree, including its VST3 SDK, and the fetched doctest source tree. The key includes the runner image label, x64, and the dependency declarations. An exact cache hit supplies the source paths to CMake through `FETCHCONTENT_SOURCE_DIR_JUCE` and `FETCHCONTENT_SOURCE_DIR_DOCTEST`. The wrapper passes those arguments to configure. A miss uses the existing CMake fetch path. The tagged release starts with fresh sources and a fresh build directory.
 
-CI clears `SOLSTICE_REAL_HOST` and runs the full CTest preset with output on failure. Each portable test must pass. The `realhost` entries must report a skip. The table shows how the existing tests divide between CI and local acceptance:
+CI clears `SOLSTICE_REAL_HOST` and runs the full CTest preset with output on failure. Each portable test must pass. The `realhost` entries must report a skip. The table shows how the tests divide between CI and local acceptance:
 
 | CTest entry | Where it runs |
 | --- | --- |
 | `solstice_tests_app`, `solstice_tests_host`, `solstice_tests_preset`, `solstice_tests_setup`, `solstice_tests_ui`, `solstice_tests_win` | CI. These tests use stubs, fixtures, or Windows services that do not require ROLI. |
 | `schema_generator` | CI. This test exercises schema and control generation contracts. |
 | `solstice_tests_ui_gallery` | CI. This test compares the editor pages and gallery sections with the committed PNGs. |
+| `solstice_native_version` (new) | CI. This test compares the full app versions and the Windows resource versions with `package.json`. |
 | `solstice_tests_host_realhost` | Local acceptance. This test uses patched Studio Player VST3, an Equator2 VST3 for the rejection case, and a working audio output for live cases. |
 | `solstice_tests_setup_realhost` | Local acceptance. This test copies the original Studio Player backups and checks the patch results against the compatibility hashes. |
 
@@ -42,11 +43,13 @@ The portable tests exercise Solstice logic. Host acceptance shows that a ROLI ho
 
 `tools/host-acceptance.ps1` builds the selected preset and runs CTest with `-L "^realhost$"`, `--no-tests=error`, and `--output-junit`. The script uses the documented Studio Player 1.4.1 patch state and the Equator2 2.0.11 installation. Before the run, the script checks for the supported patched VST3, the two original backups, and the Equator2 apps. It sets `SOLSTICE_REAL_HOST=1` for the test process. The report distinguishes a pass, a failure, and an incomplete run. A missing prerequisite or a skipped test makes the run incomplete.
 
-The script keeps the full CTest log for the compatibility hashes and fixed MIDI render results. The VST3 test loads A, B, and A in one instance. It expects readback to match each load and the final render to match the first. The scalar readback test currently writes to tracked `host-vst3.json`. The script directs its output into the report directory so acceptance leaves the checkout unchanged.
+The script keeps the full CTest log for the compatibility hashes and fixed MIDI render results. The VST3 test loads A, B, and A in one instance. It expects readback to match each load and the final render to match the first.
+
+The scalar readback test in `tests/host/RealHost.cpp` currently overwrites the tracked `host-vst3.json`. The script sets `SOLSTICE_HOST_EVIDENCE_OUTPUT` to the absolute path of `host-vst3.json` in the report directory. The test writes the JSON to that path. If the variable is unset, the test checks the readback without writing a file. The script requires a clean tracked checkout and runs `git status --porcelain --untracked-files=no` before and after acceptance. A change to a tracked file fails the run.
 
 The script also prompts for the two desktop app results. Equator2 must load and play the edited preset, then save it with all owned values and required opaque sections intact. Patched Studio Player EXE must list, load, and play that preset. The operator records the result for each check. A missing result keeps the report incomplete.
 
-The report goes under `build/<preset>/host-acceptance/` with the test log. It lists the date, Git commit, working tree status, app version, architecture, host versions, and the result of each check. The report records measurements and error details. For release, the maintainer runs acceptance from a clean checkout of the candidate commit with `x64-release`. The release notes can cite the date, commit, and result without publishing the local log.
+The report goes under `build/<preset>/host-acceptance/` with the test log. It lists the date, Git commit, working tree status, app version, architecture, host versions, and the result of each check. The report records measurements and error details. Before submitting a host-affecting change, the contributor runs acceptance on the local candidate. The report stays local.
 
 ## Keep generated files, assets, and prose in sync
 
@@ -56,19 +59,21 @@ The contributor guide calls for SVG validation but gives no command. A small Pyt
 
 The prose scanner in `CONTRIBUTING.md` lives in a local Copilot skill. A hosted runner does not have that path. The repository will hold `cya_scan.py` and its MIT notice so local and hosted runs use the same scanner. The workflow uses the PR merge base to find changed Markdown prose. It skips code blocks and the generated control matrix. It scans the prose in a Changeset entry, not the metadata. The job reports the file and line for each hit.
 
-Git paths alone cannot tell whether a change affects users. The PR author adds `User-visible change: yes` to the description to request the Changesets check. The existing PR review catches a missing declaration. The workflow runs on changes to the PR description as well as commits. For a declared change, it uses the locked Changesets CLI to read the release plan since the PR merge base. The job fails if the plan has no new entry for `solstice`. A docs or maintenance change with no user impact does not need an entry. The current npm lockfile points to one Azure Artifacts mirror. If a clean hosted runner cannot read that mirror, the slice moves the lockfile to the public npm registry and keeps the dependency versions fixed.
+Git paths alone cannot tell whether a change affects users. Contributors add a Changeset for user-visible changes as described in `CONTRIBUTING.md`. The PR reviewer checks the diff for user impact and looks for the Changeset. The prose scan covers the text of an entry.
 
 ## Give native builds one version source
 
 The version from `package.json` currently changes without a corresponding change in the executable. The CMake configure step reads the version with `string(JSON ...)` and adds `package.json` to the list of configure inputs. A change to the package version then triggers a new configure step. A malformed version stops the build before CMake configures JUCE.
 
-CMake takes the numeric `major.minor.patch` part for `project(VERSION ...)` and the JUCE app resource. JUCE 8.0.10 writes the resource version into both text and numeric fields. It cannot put an alpha suffix in the numeric fields. `getApplicationVersion()` uses a compile definition with the full package version. The ZIP name uses that same full string. A stable release tag is `v` plus the package version. The `-alpha.N` form remains available for local builds and ZIPs.
+CMake generates one `SolsticeVersion.h` in the build directory with the full package version. Every native app uses this header for `getApplicationVersion()`, including the Component Gallery. CMake uses the numeric `major.minor.patch` part for `project(VERSION ...)` and the JUCE app resources. JUCE 8.0.10 writes that version into both text and numeric fields. The ZIP name uses the full package version. A stable release tag is `v` plus the package version.
 
-[`VERSIONING.md`](../VERSIONING.md) owns this mapping and the release tag rule. A portable CTest check compares the built executable resource with the numeric part of the package version. This catches a stale or wrong executable in both CI and release builds.
+The portable CTest check reads `package.json` independently of the generated header. It starts each app with `--version-file <path>` to write the value from `getApplicationVersion()` and exit before it opens a window. The check compares that value with the full package string, including an alpha suffix. It also reads each executable resource and compares the numeric fields with the package version core. This catches a stale executable or a suffix that the app loses. [`VERSIONING.md`](../VERSIONING.md) owns the mapping and the release tag rule.
 
 ## Build and publish the release
 
-The package and changelog already start at `0.1.0`, but pending minor Changesets would advance the package to `0.2.0`. The first release keeps the documented `0.1.0` version. Its preparation commit incorporates the pending entries into the existing changelog section and removes those entries. Later releases use `npm run version:apply` before tagging. The package lock metadata must agree with `package.json`.
+The package and placeholder changelog already say `0.1.0`. From that version, the pending minor Changesets would advance the package to `0.2.0`. For the first release, the maintainer sets the bootstrap package version to `0.0.0` and removes the placeholder section. `npm run version:apply` then creates `0.1.0`, writes the changelog section, and consumes the pending entries. The maintainer tags the resulting release commit `v0.1.0`. Later releases use the same command from the last release version.
+
+The npm lockfile currently points to an Azure Artifacts mirror. The release slice regenerates it against `registry.npmjs.org` and refreshes the package version in the lockfile after `version:apply`. The release workflow uses `actions/setup-node` and `npm ci` to install the locked tools on a fresh runner.
 
 The tag starts the release workflow on Windows x64. The tag must point to a commit on `main` and match the stable package version. The changelog must have a section for that version. The workflow builds `x64-release` and runs the portable CTest suite and the asset check.
 
@@ -78,17 +83,18 @@ The release workflow produces `Solstice-<version>-windows-x64.zip`, its SHA-256 
 
 ## Put commands in the contributor guide
 
-[`CONTRIBUTING.md`](../../CONTRIBUTING.md) gains the local commands as each slice adds them. It explains which checks CI runs, how to inspect snapshot failure images, and how to mark a user-visible change. It also gives the path to the host acceptance report. It links to [`VERSIONING.md`](../VERSIONING.md) for the release steps. [`AGENTS.md`](../../AGENTS.md) already directs agents to the contributor guide and owns their rules. `.github/copilot-instructions.md` remains a pointer to `AGENTS.md`.
+[`CONTRIBUTING.md`](../../CONTRIBUTING.md) gains the local commands as each slice adds them. It explains which checks CI runs and how to inspect snapshot failure images. It gives the command and report path for local host acceptance before a host-affecting change. It links to [`VERSIONING.md`](../VERSIONING.md) for the release steps. [`AGENTS.md`](../../AGENTS.md) already directs agents to the contributor guide and owns their rules. `.github/copilot-instructions.md` remains a pointer to `AGENTS.md`.
 
 ## Build order
 
-Slices A, B, C, and D start together. They own the native CI workflow, local acceptance, version wiring, and repository checks, respectively. Slice E uses the x64 CI baseline from A and the acceptance report from B. It also uses the native version check from C and the asset check from D. Each slice has its own branch, worktree, and pull request.
+Slices A, B, C, and D start together. Slice E uses the x64 CI baseline from A, the native version check from C, and the asset check from D. Slice B serves contributors who change host behavior. It has no release dependency. Each slice has its own branch, worktree, and pull request.
 
 ```text
 A Native CI          ──┐
-B Host acceptance    ──┤
 C Native version     ──┼──> E Release ZIP and workflow
 D Repository checks  ──┘
+
+B Local host acceptance
 ```
 
 ### Slice A: Native CI
@@ -101,25 +107,25 @@ Tests: Run the debug job from an empty cache, then from an exact cache hit. Both
 
 Branch `host/phase-6-acceptance`. Owner: Host maintainer with the supported local installs. Dependencies: None. Add the script, report, and local instructions in `CONTRIBUTING.md`.
 
-Tests: Run with a missing prerequisite and inspect the incomplete report. On the supported installs, run both real-host tests and record the two desktop app results. Compare the tracked files before and after the run. A skipped test or unrecorded app result keeps the report incomplete.
+Tests: Run with a missing prerequisite and inspect the incomplete report. On the supported installs, run both real-host tests and record the desktop app results. The report directory gets the scalar evidence and the tracked checkout stays clean. Run the scalar test with the output variable unset. It must leave the tracked evidence unchanged. A skipped test or unrecorded app result keeps the report incomplete.
 
 ### Slice C: Native version
 
-Branch `build/phase-6-version`. Owner: Native build maintainer. Dependencies: None. Read `package.json` at configure time and use its version in the app and Windows resource. Register the executable resource check in CTest.
+Branch `build/phase-6-version`. Owner: Native build maintainer. Dependencies: None. Generate one version header from `package.json` for all native apps. Register the full version and resource checks in CTest.
 
-Tests: Change the version in a test checkout, then build in the same build directory. Inspect the app version and the executable resource after the new configure. Run this test with a stable version and with `-alpha.N`. A malformed version stops configure.
+Tests: Run the CTest check with `0.1.0`, then change the test checkout to `0.1.0-alpha.1`. Rebuild in the same build directory. CTest expects the alpha suffix from both apps and `0.1.0.0` in both Windows resources. A malformed version stops configure.
 
 ### Slice D: Repository checks
 
-Branch `ci/phase-6-repo-checks`. Owner: Repository maintainer. Dependencies: None. Add the asset and prose commands and the PR Changesets job. Keep these checks separate from the native build so a PR description edit does not rebuild the application.
+Branch `ci/phase-6-repo-checks`. Owner: Repository maintainer. Dependencies: None. Add the asset and prose checks. Keep these checks separate from the native build so a prose check does not wait for compilation.
 
-Tests: A stale generated view fails the existing schema target. An invalid SVG and a scanner phrase in changed prose fail the new checks. A PR with `User-visible change: yes` fails without a new Changeset and passes with one. A docs PR with no user impact passes without an entry.
+Tests: A stale generated view fails the existing schema target. An invalid SVG and a scanner phrase in changed prose fail the new checks. A phrase in a new Changeset entry also fails the prose check.
 
 ### Slice E: Release ZIP and workflow
 
-Branch `release/phase-6-zip`. Owner: Release maintainer. Dependencies: A, B, C, and D. Package the native release and publish its checksum and corresponding source. Add the release commands to `VERSIONING.md` and a Changeset for the ZIP.
+Branch `release/phase-6-zip`. Owner: Release maintainer. Dependencies: A, C, and D. Regenerate the npm lockfile against `registry.npmjs.org`. Package the native release and publish its checksum and corresponding source. Add the release commands to `VERSIONING.md` and a Changeset for the ZIP.
 
-Tests: A dry run from a matching tag produces the allowlisted ZIP, checksum, and corresponding source. A mismatched tag, missing changelog section, or extra file in the ZIP stops publication. Extract the ZIP on Windows x64 without a ROLI install and start Solstice. The app opens onboarding and keeps the setup helper next to the app.
+Tests: On a fresh runner, `npm ci` uses the public registry and the lockfile lists no Azure mirror URLs. In a test checkout, apply the bootstrap release and inspect the `0.1.0` version and changelog. A dry run from a matching tag produces the allowlisted ZIP, checksum, and corresponding source. A mismatched tag, missing changelog section, or extra file in the ZIP stops publication. Extract the ZIP on Windows x64 without a ROLI install and start Solstice. The app opens onboarding and keeps the setup helper next to the app.
 
 ## Not in this phase
 
