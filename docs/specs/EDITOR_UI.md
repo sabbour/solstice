@@ -25,12 +25,23 @@ Equator2 2.0.11 defines the screens, section order, control order, labels, value
 | `SAVE AS` | Button | Open the form for a name, description, and tags. |
 | `NEW` | Button | Start a preset from a blank preset or a template. |
 | Undo arrow, redo arrow | Buttons | Undo or redo a preset edit. Undo becomes available after an edit. Redo becomes available after an undo. |
-| Waveform icon | Toggle | Show the waveform and spectrum analyzer in the main display. |
+| Waveform icon | Toggle | Replace the expanded source in the `SYNTH` center panel with the waveform and spectrum analyzer. |
 | `MASTER` | Knob | Set the app output level. Solstice stores this setting outside the preset. |
 | Diamond icon | Button | Send a MIDI reset to stop held notes. |
 | Menu icon | Button | Open app commands for audio and MIDI settings, the manual, support, and animation. Solstice also keeps an `Open` command for a file outside the library. |
 
 The preset name gains a trailing `*` after a preset edit. Playback, live macro moves, and a change to `MASTER` do not add the marker. Solstice keeps its `INSTALL` entry and the VST3 status and recovery action separate from the reference controls.
+
+The top bar opens four related surfaces. Their control groups are in this order:
+
+| Surface | Controls in order | Types and actions |
+| --- | --- | --- |
+| `ABOUT SOLSTICE` | Version, `LICENSE`, `CREDITS`, `THIRD-PARTY LICENSES`, `Manual`, `Close` | The version and credits are text. Use the license links to read the Solstice license and third-party notices. `Manual` opens the manual. `Close` returns focus to the wordmark. |
+| App menu | `Open…`, `Audio and MIDI Settings…`, `Animation`, `Manual`, `Support` | The first two items open a file chooser and the settings modal. `Animation` toggles interface motion. `Manual` and `Support` open in the browser. |
+| Audio and MIDI settings | `AUDIO OUTPUT`: driver, device, sample rate, buffer size, `Play Test Tone`, meter. `MIDI INPUTS`: checkbox and `MPE` or `Standard` badge for each input. Then `Reset to Defaults` and `Done`. | Select the output settings and play a tone to see its level. Use the checkboxes to enable inputs. A dot shows incoming notes. `Done` closes the modal. |
+| New preset | `Blank preset`, `TEMPLATES`, unsaved note, `Cancel`, `Create` | `Blank preset` is selected first and uses `init MPE`. A template row shows its type. `Create` asks before it replaces unsaved edits. `Cancel` keeps the current preset. |
+
+The app menu opens under its icon without a scrim. The settings and New preset modals stay over the active page.
 
 ### Gestures and feedback
 
@@ -50,7 +61,18 @@ The editor distinguishes a dimmed module from a disabled, read-only, or invalid 
 
 ### SYNTH
 
-The top panel has three columns. Sources `1` to `3` sit at the left. The center holds the selected source or the waveform and spectrum analyzer. Sources `4` to `6` sit at the right. `FILTER 1` and `FILTER 2` run below the three columns.
+The top panel has three columns. Sources `1` to `3` sit at the left. The center holds the selected source or the waveform and spectrum analyzer. Sources `4` to `6` sit at the right. `FILTER 1` and `FILTER 2` run below the three columns. At narrow widths, the left source column, center panel, and right source column stack in that order.
+
+On first entry to `SYNTH`, Source 1 is expanded and the analyzer is off.
+
+The analyzer uses the same center panel as the expanded source. It shows two graphs in order:
+
+| Label | Type | Content |
+| --- | --- | --- |
+| `WAVEFORM` | Read-only graph | Shows the output signal over time. |
+| `SPECTRUM` | Read-only graph | Shows signal level in dB and frequency in Hz or kHz. |
+
+The source rows, filters, and lower workspace stay in place while the analyzer is open. The expanded source accent returns when the analyzer closes.
 
 #### Source rows
 
@@ -77,7 +99,12 @@ The center panel shows controls for one source at a time. The rows in the table 
 | `RING MOD` | Ring mod source, `Amount` | The selector shows a source name, such as `Source 1`. The amount knob sets depth. The ring mod signal has its own routing sends. |
 | `FILTER` | Power, response graph with type selector, `Cut`, `Res`, `Drive`, `Key`, `TONE` power, `<-`, `->`, `HPF`, `LPF` | Power and `TONE` are toggles. The arrows choose tone position. The knobs shape the response. An off filter is dimmed. |
 
-The type-specific panel keeps the source row in view. The content selector takes the place of a permanent wavetable slot list above the sources.
+At normal width, the type-specific panel keeps the source row in view. The content selector takes the place of a permanent wavetable slot list above the sources. The expanded state also has a layout for Noise and for unsupported source types:
+
+| Source type | Controls in order | Types and actions |
+| --- | --- | --- |
+| `NOISE` | Noise graph, noise type, `Width`, `Density`, `FILTER` | The graph shows the source signal. A selector chooses the noise type. Two knobs set its width and density. The source filter uses the same controls as the wavetable source filter. |
+| `SAMPLER`, `GRANULAR` | Type and content name, `READ-ONLY` badge, reason, source controls | The type and content stay visible. The controls use the read-only state. The reason names the V1 source boundary. |
 
 #### Shared filter strips
 
@@ -93,7 +120,7 @@ The two filter strips use the same controls. `FILTER 1` sits to the left of `FIL
 
 ### ROUTING
 
-The top panel puts Sources `1` to `3` on the left and Sources `4` to `6` on the right. The center shows filter topology above ring modulation. The last row shows filter sends and output gains. The [lower workspace](#lower-workspace) stays below this panel, as it does in Equator2.
+The top panel puts Sources `1` to `3` on the left and Sources `4` to `6` on the right. The center shows filter topology above ring modulation. The last row shows filter sends and output gains. At narrow widths, the left sources, center panel, and right sources stack in that order. The [lower workspace](#lower-workspace) stays below this panel, as it does in Equator2.
 
 The source rows reuse the [source header](#source-rows) without its expansion control. A source number identifies the row. The rows omit the sound graph and pitch controls. Noise still uses its noise type selector in place of content and arrows.
 
@@ -139,6 +166,21 @@ One lower workspace stays under `SYNTH`, `ROUTING`, and `EFFECTS`. It keeps the 
 | `MOD MATRIX` | Source, destination, amount, and curve for each connection | Select a source or destination and adjust its amount. The matrix and the destination pop-up show the same connections. |
 | Math and Random tabs | `MATH 1`, `MATH 2`, `MATH 3`, `MATH 4`, `RANDOM` | Click a tab to show its controls. The dot identifies a modulation source. |
 | Math controls | Operation selector, `Source 1`, `Source 2`, `Scale Factor` | Choose the operation, such as `Add`. Turn the three knobs to set the two inputs and the output scale. |
+| Random controls | `RANDOM 1`, `RANDOM 2`, `RANDOM 3`, `RANDOM 4`, `FLIP FLOP` | Each source has a source dot and a polarity selector. The choices are `Bipolar` and `Unipolar`. |
+
+The fader layout replaces the five macro knobs with vertical faders. Each fader shows its value above the control. The X/Y pad stays in the same control group.
+
+The `STANDARD` curves use neutral colors. The curve groups read `VELOCITY`, `PITCHBEND`, `MOD WHEEL`, `PRESSURE`, and `NOTE OFF`. They use the same control types and order as the MPE curves.
+
+The gear opens `NOTE CONFIGURATION`. The panel has these controls:
+
+| Label | Type |
+| --- | --- |
+| `MPE`, `STANDARD` | Mode tabs |
+| `GLOBAL CHANNEL`, `NUMBER OF CHANNELS`, `PER NOTE PITCHBEND RANGE`, `GLOBAL PITCHBEND RANGE` | Selectors in the `MPE` tab |
+| Close | Icon button |
+
+The expanded expression view covers the first and second rows of the lower workspace. It keeps the modulation tabs, mode tabs, gear, and curve controls. Larger graphs take the place of the small graphs. A collapse button takes the place of the expand button. The footer stays visible.
 
 Select a modulation source with its dot or handle. Then drag the outer ring of a destination control to set the amount. The dot marks the active source. [Field values](FIELD_VALUES.md#macros-math-and-random) defines Math choices and macro and Random values. The five macros respond to MIDI CC 107, 109, 111, 113, and 114 in order. The pad and `Macro X` and `Macro Y` show the same live positions.
 
@@ -152,8 +194,11 @@ The envelope group is on the left, and the LFO and Multi-mod group is on the rig
 | Envelope controls | Mode selector, `SYNC`, `A`, `D`, `S`, `R`, `Level`, envelope graph | Choose `ADS-R`, `ADR`, `ADADR`, or `ADS-PR`. Toggle between time and beat divisions. Drag a knob or graph point to change the envelope. |
 | LFO and Multi-mod tabs | `LFO 1`, `LFO 2`, `LFO 3`, `LFO 4`, `LFO 5`, `MULTI-MOD 1`, `MULTI-MOD 2`, expand icon | Select an instance or open its larger view. The colored dot selects a modulation source. |
 | LFO controls | Wave selector, `SYNC`, `TRIGGER`, `POLARITY` with `UNI` and `BI`, `Fade`, `Freq`, `Level`, waveform graph | Click to open the wave menu. `SYNC` selects rate in time or beat divisions. `TRIGGER` restarts the LFO for each new note. `UNI` and `BI` select the output polarity. The three knobs set fade, rate, and level. |
+| Multi-mod controls | Mode selector, `SYNC`, `TRIGGER`, `RELEASE`, `POLARITY` with `UNI` and `BI`, `Freq`, `Level`, node graph, `LOOP START`, `SUSTAIN`, `LOOP END` | The three switches set sync, trigger, and release. The polarity buttons set the output polarity. The knobs set frequency and level. The graph has handles for the three named positions. |
 
-The wave menu shows seven waveform buttons in [wave order](FIELD_VALUES.md#lfos-and-multi-mod), with the selected wave marked. The waveform graph shows the selected shape. Each Multi-mod tab shows its own controls rather than the LFO wave selector. [Field values](FIELD_VALUES.md#envelopes) defines envelope display units and mode values.
+The wave menu shows seven waveform buttons in [wave order](FIELD_VALUES.md#lfos-and-multi-mod), with the selected wave marked. The waveform graph shows the selected shape. [Field values](FIELD_VALUES.md#envelopes) defines envelope display units and mode values.
+
+`ENVELOPES 1-5` shows all five envelopes in the expanded view. Each shows its name and source dot, mode selector, `SYNC`, graph, and `A`, `D`, `S`, `R`, and `Level` knobs. The expanded LFO group has tabs for `LFOS 1-5`, `MULTI-MOD 1`, and `MULTI-MOD 2`. The first tab shows the controls for all five LFOs without their graphs. Each Multi-mod tab shows one larger node graph beside its controls. Both groups have a collapse button. The footer stays visible.
 
 #### Footer
 
@@ -285,6 +330,8 @@ The square always stays inside the source image. Escape closes the modal and kee
 
 Solstice generates schema-owned controls from `preset-schema/2.0.11.document.json`. The [control matrix](CONTROL_MATRIX.md) is the reader view of the same data. Both appearances of a control use the same field and preset state. Routing a source or editing a modulator must not create a second copy of its value.
 
+A read-only selector keeps its selector shape and shows the known choice label. The editor and Help use that label even when the user cannot change the choice. If the preset contains a value with no known choice, Solstice shows its stored value. If the field is absent, Solstice does not show a choice.
+
 Solstice uses native JUCE controls for hit testing, focus, and accessibility. SVG is for fixed icons and static art, as [DESIGN.md](../../DESIGN.md#native-control-rule) specifies. Reusable controls receive typed view models and send typed actions. Services own files, plugin calls, and install jobs. This lets the editor and gallery run with fixture data.
 
 ## Acceptance
@@ -305,6 +352,7 @@ Phase 2 supplies native controls, fixture pages, and the gallery. Phase 4 connec
 | --- | --- | --- |
 | Phase 2 [#4](https://github.com/sabbour/solstice/issues/4) | [Reusable JUCE UI](../design/phase-2-editor-ui.md) | Native controls, fixture views, and gallery |
 | Phase 4 [#6](https://github.com/sabbour/solstice/issues/6) | [Preset control wiring](../design/phase-4-preset-wiring.md) | Value states, document actions, and live performance |
+| [#66](https://github.com/sabbour/solstice/issues/66) | [Equator2 layout replica](../design/equator2-replica.md) | Replica layout, controls, and editor gestures |
 | [#48](https://github.com/sabbour/solstice/issues/48) | [Lower workspace](#lower-workspace) | Equator2 shows the workspace on `ROUTING`. Solstice uses the same workspace there and on `SYNTH` and `EFFECTS`. |
 | [#57](https://github.com/sabbour/solstice/issues/57) | [Preset library](PRESET_LIBRARY.md) | Folder scan, audition, read-only presets, and saves into My presets |
 
