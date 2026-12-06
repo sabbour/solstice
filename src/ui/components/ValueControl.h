@@ -36,7 +36,7 @@ public:
 
     /** Returns true if the model is enabled, not read-only, and not busy. */
     bool acceptsInput() const noexcept;
-    /** Limits a value to the model range. */
+    /** Limits a value to the model range and moves it to the nearest step of a model with a step. */
     double clamp(double value) const noexcept;
 
     /** Starts a drag gesture at a value. If the primitive refuses input, the call does nothing. */
@@ -99,10 +99,17 @@ juce::String formatValue(double value, int maximumDecimals);
 
 /**
  * Returns the arrow-key step for a continuous model: the power of ten at or
- * below 1/100 of the range. The fine step is 1/10 of this step. If the range
- * is empty, it returns 1. Any thread can call it. It cannot fail.
+ * below 1/100 of the range. If the range is empty, it returns 1. For a model
+ * with a step, the result is a whole count of steps and at least one step.
+ * Any thread can call it. It cannot fail.
  */
 double coarseStep(const ControlModel& model);
+
+/**
+ * Returns the Shift step: 1/10 of coarseStep, as a whole count of steps and at
+ * least one step for a model with a step. Any thread can call it. It cannot fail.
+ */
+double fineStep(const ControlModel& model);
 
 /**
  * Makes an accessibility handler for a custom value primitive. It reads the

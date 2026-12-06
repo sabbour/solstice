@@ -9,6 +9,12 @@ int rowHeight(const ControlModel& model)
     return model.compact ? tokens::size::compactControlHeight : tokens::size::controlHeight;
 }
 
+// A model without a value grid steps by whole units, for example a choice index.
+double stepSize(const ControlModel& model)
+{
+    return model.step > 0.0 ? model.step : 1.0;
+}
+
 void drawSign(juce::Graphics& graphics, juce::Rectangle<float> area, bool plus, juce::Colour ink)
 {
     const auto length = static_cast<float>(tokens::space::md) * 0.5f;
@@ -38,10 +44,10 @@ public:
         }
 
         decrease_.onClick = [this] {
-            owner_.stepBy(-owner_.model().step);
+            owner_.stepBy(-stepSize(owner_.model()));
         };
         increase_.onClick = [this] {
-            owner_.stepBy(owner_.model().step);
+            owner_.stepBy(stepSize(owner_.model()));
         };
     }
 
@@ -100,7 +106,7 @@ public:
             *this,
             owner_.control_,
             [this] { return owner_.valueText(); },
-            owner_.model().step);
+            stepSize(owner_.model()));
     }
 
 private:
@@ -181,7 +187,7 @@ void Stepper::resized()
 
 bool Stepper::keyPressed(const juce::KeyPress& key)
 {
-    if (!control_.handleKey(key, model().step, model().step))
+    if (!control_.handleKey(key, stepSize(model()), stepSize(model())))
         return false;
 
     sync();

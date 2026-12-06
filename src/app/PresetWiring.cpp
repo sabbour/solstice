@@ -105,8 +105,9 @@ PresetWiringResult PresetWiring::control(
     if (spec == nullptr)
         return { false, "The control is not a preset field." };
 
+    // A Knob gives continuous values. The schema accepts only values on the step grid.
     const auto plan = ui::planControlRawValue(
-        *session_.document(), *spec, event.value);
+        *session_.document(), *spec, ui::snapControlRawValue(*spec, event.value));
     if (! plan.valid())
         return { false, planError(plan) };
     if (noOp(plan))

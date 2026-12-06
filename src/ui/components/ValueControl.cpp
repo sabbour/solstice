@@ -41,7 +41,10 @@ bool ValueControl::acceptsInput() const noexcept
 
 double ValueControl::clamp(double value) const noexcept
 {
-    return juce::jlimit(model_.minimum, juce::jmax(model_.minimum, model_.maximum), value);
+    const auto maximum = juce::jmax(model_.minimum, model_.maximum);
+    if (model_.step > 0.0)
+        value = model_.minimum + std::round((value - model_.minimum) / model_.step) * model_.step;
+    return juce::jlimit(model_.minimum, maximum, value);
 }
 
 // A gesture is open from beginGesture until Cancel, Reset, or Commit closes it.
@@ -191,6 +194,15 @@ juce::String formatValue(double value, int maximumDecimals)
     return text == "-0" ? juce::String("0") : text;
 }
 
+namespace
+{
+// A step on a value grid moves a whole count of grid steps, so it cannot round back to the same value.
+double onGrid(const ControlModel& model, double step)
+{
+    return model.step > 0.0 ? juce::jmax(model.step, std::round(step / model.step) * model.step) : step;
+}
+} // namespace
+
 double coarseStep(const ControlModel& model)
 {
     const auto range = model.maximum - model.minimum;
@@ -201,7 +213,12 @@ double coarseStep(const ControlModel& model)
 
     // The step is the power of ten at or below 1/100 of the range.
     // A range of 0 to 1 steps by 0.01. A range of 20 to 300 steps by 1.
-    return std::pow(10.0, std::floor(std::log10(range / 100.0)));
+    return onGrid(model, std::pow(10.0, std::floor(std::log10(range / 100.0))));
+}
+
+double fineStep(const ControlModel& model)
+{
+    return onGrid(model, coarseStep(model) / 10.0);
 }
 
 namespace
@@ -363,7 +380,8 @@ void SliderBinding::sync()
     const auto& model = control_.model();
     // juce::Slider needs a range with a positive size.
     const auto maximum = model.maximum > model.minimum ? model.maximum : model.minimum + 1.0;
-    slider_.setRange(model.minimum, maximum, 0.0);
+    // A slider interval puts each drag value on the step grid of the model.
+    slider_.setRange(model.minimum, maximum, model.step > 0.0 ? model.step : 0.0);
 
     // During a drag the slider keeps the dragged value.
     // If the owner follows the previews, the thumb must not jump back.
@@ -380,9 +398,7 @@ double SliderBinding::shownValue() const
 
 bool SliderBinding::handleKey(const juce::KeyPress& key)
 {
-    const auto step = coarseStep(control_.model());
-
-    if (!control_.handleKey(key, step, step / 10.0))
+    if (!control_.handleKey(key, coarseStep(control_.model()), fineStep(control_.model())))
         return false;
 
     // After Escape the drag continues until release. The thumb stays at the value that closed the gesture.

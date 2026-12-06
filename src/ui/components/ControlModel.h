@@ -20,7 +20,7 @@ struct ControlModel
     double minimum { 0.0 };
     double maximum { 1.0 };
     double defaultValue { 0.0 };
-    double step { 1.0 };
+    double step { 0.0 };    // raw value grid. Zero gives a continuous value. A Stepper uses 1 for zero.
     juce::String valueText; // text for the value. Empty text gives a formatted value.
     juce::String exactText; // full value text for the tooltip and the accessible value. Empty text uses the shown text.
     // Text for a value that has no valueText, for example the live value of a drag. It includes the unit.

@@ -4,6 +4,8 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <iomanip>
 #include <limits>
 #include <sstream>
@@ -252,6 +254,18 @@ std::optional<double> stepControlRawValue(
         spec.maximum);
     return matches(next, raw) ? std::optional<double>(raw)
                              : std::optional<double>(next);
+}
+
+double snapControlRawValue(const ControlSpec& spec, const double raw)
+{
+    if (!spec.choices.empty() || spec.step <= 0.0 || !std::isfinite(raw))
+        return raw;
+    const double snapped = spec.minimum
+        + std::round((raw - spec.minimum) / spec.step) * spec.step;
+    // Fifteen significant digits remove the binary error of the sum, so 145 steps of 0.01 from -1 give 0.45.
+    std::array<char, 32> buffer {};
+    std::snprintf(buffer.data(), buffer.size(), "%.15g", snapped);
+    return std::strtod(buffer.data(), nullptr);
 }
 
 std::string formatDisplayValue(const ControlSpec& spec, double raw)
