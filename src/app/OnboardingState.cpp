@@ -96,6 +96,14 @@ bool canEnterEditor(const ui::OnboardingViewModel& viewModel)
     return ui::deriveControls(viewModel).continueEnabled;
 }
 
+setup::SetupPaths applyStoredFolders(setup::SetupPaths paths, const juce::PropertySet& settings)
+{
+    const auto presets = settings.getValue("setup.userPresets");
+    if (presets.isNotEmpty())
+        paths.userPresets = std::filesystem::path(presets.toWideCharPointer());
+    return paths;
+}
+
 std::vector<ui::PatchBadge> makePatchBadges(const ui::OnboardingViewModel& viewModel)
 {
     const auto badge = [](const char* label, const ui::OnboardingTargetViewModel& target)
