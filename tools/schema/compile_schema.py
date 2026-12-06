@@ -190,6 +190,50 @@ def field_dependencies(field):
     ]
 
 
+def proof_passed(field_proof):
+    checks = field_proof.get("checks", {})
+    return (
+        field_proof.get("pass") is True
+        and checks.get("readback") is True
+        and checks.get("clamp") is True
+        and checks.get("render") is True
+    )
+
+
+def written_values(field_proof, prefix):
+    values = set()
+    for value in field_proof.get("values", []):
+        if value.get("check", "").startswith(prefix):
+            try:
+                values.add(float(value["written"]))
+            except (KeyError, ValueError):
+                pass
+    return values
+
+
+def proof_matches_facts(field_proof, field_value):
+    """Returns True when the proof wrote the range or choices of the current facts."""
+    if field_value["enum"] is not None:
+        choices = {float(index) for index in range(len(field_value["enum"]))}
+        return written_values(field_proof, "choice ") == choices
+    if field_value["rawMin"] is None or field_value["rawMax"] is None:
+        return False
+    return (
+        written_values(field_proof, "minimum") == {float(field_value["rawMin"])}
+        and written_values(field_proof, "maximum") == {float(field_value["rawMax"])}
+    )
+
+
+def vst3_proven(field_id, field_value, proof):
+    field_proof = proof.get(field_id, {})
+    if not proof_passed(field_proof) or not proof_matches_facts(field_proof, field_value):
+        return False
+    # An inherited render result counts only while the direct render of the template still passes.
+    if field_proof.get("renderProof") == "inherited":
+        return proof_passed(proof.get(field_proof.get("renderSource"), {}))
+    return True
+
+
 def apply_field(field, field_value, proof, confirmed_fields):
     field_id = field["id"]
     transform, unit = display_transform(field_id, field_value)
@@ -200,14 +244,7 @@ def apply_field(field, field_value, proof, confirmed_fields):
         or re.fullmatch(r"Effect [0-9]+ Type", field_id)
         or field_id in ("Filter Routing Type", "Effect Routing Type")
     )
-    field_proof = proof.get(field_id, {})
-    checks = field_proof.get("checks", {})
-    vst3 = (
-        field_proof.get("pass") is True
-        and checks.get("readback") is True
-        and checks.get("clamp") is True
-        and checks.get("render") is True
-    )
+    vst3 = vst3_proven(field_id, field_value, proof)
     editable = (
         field_value["type"] is not None
         and ((field_value["rawMin"] is not None

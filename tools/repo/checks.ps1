@@ -9,6 +9,7 @@ try {
     python tools/schema/compile_schema.py --check `
         --schema preset-schema/2.0.11.document.json `
         --matrix docs/specs/CONTROL_MATRIX.md `
+        --field-values preset-schema/2.0.11.field-values.json `
         --evidence test-data/equator2-2.0.11/evidence `
         --repo .
     if ($LASTEXITCODE -ne 0) {

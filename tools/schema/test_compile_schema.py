@@ -42,6 +42,22 @@ def fact_for(path, digest):
     }
 
 
+def proof_record(field, passed=True, minimum="0.0", maximum="1.0", **extra):
+    record = {
+        "field": field,
+        "values": [
+            {"check": "minimum", "written": minimum, "read": minimum},
+            {"check": "maximum", "written": maximum, "read": maximum},
+        ],
+        "renderProof": "direct",
+        "renderSource": field,
+        "pass": passed,
+        "checks": {"readback": True, "clamp": True, "render": passed},
+    }
+    record.update(extra)
+    return record
+
+
 class CompileSchemaTests(unittest.TestCase):
     def make_fixture_set(self, bad_hash=False):
         temporary = tempfile.TemporaryDirectory(
@@ -59,17 +75,7 @@ class CompileSchemaTests(unittest.TestCase):
             json.dumps(fact_for(export_path, digest)), encoding="utf-8"
         )
         (repo / "evidence" / "host-vst3.json").write_text(
-            json.dumps({
-                "fields": [{
-                    "field": "Source 1 Level",
-                    "pass": True,
-                    "checks": {
-                        "readback": True,
-                        "clamp": True,
-                        "render": True,
-                    },
-                }],
-            }),
+            json.dumps({"fields": [proof_record("Source 1 Level")]}),
             encoding="utf-8",
         )
         field_values_path = repo / "field-values.json"
@@ -225,6 +231,47 @@ class CompileSchemaTests(unittest.TestCase):
             )
             field = json.loads(schema_text)["fields"][0]
             self.assertEqual(field["editability"], "read-only")
+
+    def level_editability(self, records):
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        (evidence.parent / "host-vst3.json").write_text(
+            json.dumps({"fields": records}), encoding="utf-8"
+        )
+        with temporary:
+            schema_text, _ = compile_schema.generate(
+                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            )
+            return json.loads(schema_text)["fields"][0]["editability"]
+
+    def test_inherited_render_needs_a_passing_direct_render(self):
+        inherited = proof_record(
+            "Source 1 Level",
+            renderProof="inherited",
+            renderSource="Source 2 Level",
+        )
+        self.assertEqual(
+            self.level_editability([inherited, proof_record("Source 2 Level")]),
+            "editable",
+        )
+        # A later run of the template failed the direct field, so the old inherited pass is stale.
+        self.assertEqual(
+            self.level_editability([
+                inherited,
+                proof_record("Source 2 Level", passed=False),
+            ]),
+            "read-only",
+        )
+        self.assertEqual(self.level_editability([inherited]), "read-only")
+
+    def test_proof_of_another_range_keeps_field_read_only(self):
+        self.assertEqual(
+            self.level_editability([proof_record("Source 1 Level", maximum="0.5")]),
+            "read-only",
+        )
+        self.assertEqual(
+            self.level_editability([proof_record("Source 1 Level", minimum="-1.0")]),
+            "read-only",
+        )
 
     def test_export_range_mismatch_fails(self):
         temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()

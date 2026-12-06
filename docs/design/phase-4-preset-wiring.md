@@ -30,7 +30,7 @@ The proof writes `test-data/equator2-2.0.11/evidence/host-vst3.json`. The file h
 
 ### Pass proven facts to the generator
 
-`compile_schema.py` reads the field facts and the proof report. A field becomes `editable` when it has a range or choices in the facts and passes the readback, clamp, and render checks in the report. Its schema entry gets the type, range, default, step, choices, unit, display transform, dependencies, and `hostEvidence.studioPlayerVst3 = true`. A field that fails a check stays `read-only` and shows the raw token. The generator also writes the `CONTROL_MATRIX.md` tables from the same input.
+`compile_schema.py` reads the field facts and the proof report. A field becomes `editable` when it has a range or choices in the facts and passes the readback, clamp, and render checks in the report. The minimum, maximum, and choices in the report must be those of the current facts, so a change to the facts needs a new proof. An inherited render result counts only while the report shows a pass for the direct field of the template, because a later `--fields` run can fail that field and leave the other records unchanged. Its schema entry gets the type, range, default, step, choices, unit, display transform, dependencies, and `hostEvidence.studioPlayerVst3 = true`. A field that fails a check stays `read-only` and shows the raw token. The generator also writes the `CONTROL_MATRIX.md` tables from the same input.
 
 Equator2 export batches under `test-data/equator2-2.0.11/evidence/` stay in the repository. The generator takes display text with units from them where a batch records it, and it checks that their values match the facts. The Studio Player EXE load of the acceptance preset stays a manual check in Slice G.
 
