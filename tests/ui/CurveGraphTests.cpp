@@ -60,6 +60,46 @@ bool near(GraphPoint a, GraphPoint b)
 }
 } // namespace
 
+TEST_CASE("A read-only node takes the selection and no move, and a hidden node draws nothing")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    CurveGraph graph;
+    Recorder recorder;
+    auto model = threeNodes();
+    model.nodes[1].readOnly = true;
+    model.nodes[2].hidden = true;
+    graph.setModel(model);
+    graph.setEventCallback(recorder.callback());
+    graph.setSize(240, graph.preferredHeight());
+
+    // A press on the read-only node selects it and starts no drag.
+    const auto middle = graph.toLocal({ 0.5, 0.5 });
+    graph.mouseDown(mouseEvent(graph, middle, middle));
+    graph.mouseDrag(mouseEvent(graph, middle.translated(20.0f, -20.0f), middle));
+    graph.mouseUp(mouseEvent(graph, middle.translated(20.0f, -20.0f), middle));
+    CHECK(graph.selectedNode() == 1);
+    CHECK(graph.draggedNode() == -1);
+    CHECK(graph.keyPressed(key(juce::KeyPress::upKey)));
+    CHECK(graph.selectedNodeText().endsWith("read-only"));
+
+    // The hidden node takes no press and no selection. Tab stops at the last shown node.
+    const auto high = graph.toLocal({ 1.0, 0.8 });
+    graph.mouseDown(mouseEvent(graph, high, high));
+    CHECK(graph.selectedNode() == 1);
+    CHECK_FALSE(graph.keyPressed(key(juce::KeyPress::tabKey)));
+    graph.selectNode(2);
+    CHECK(graph.selectedNode() == -1);
+    graph.beginDrag(2);
+    CHECK(graph.draggedNode() == -1);
+    CHECK(recorder.events.empty());
+
+    // The editable node still moves.
+    graph.selectNode(0);
+    CHECK(graph.keyPressed(key(juce::KeyPress::upKey)));
+    REQUIRE(recorder.events.size() == 1);
+    CHECK(recorder.events[0].node == 0);
+}
+
 TEST_CASE("A node drag sends previews and one commit on release")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

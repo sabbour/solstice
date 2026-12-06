@@ -314,6 +314,38 @@ TEST_CASE("A routing cell without a route takes the selection and sends no event
     CHECK(events.empty());
 }
 
+TEST_CASE("A read-only routing cell takes the selection and refuses the mouse and the keys")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    RoutingGraph graph;
+    std::vector<RoutingEvent> events;
+    auto model = routingModel();
+    model.cells[1].readOnly = true;
+    graph.setModel(model);
+    graph.setEventCallback([&events](const RoutingEvent& event) { events.push_back(event); });
+    graph.setSize(graph.preferredWidth(), graph.preferredHeight());
+
+    // A click and a drag on the read-only cell send nothing.
+    const auto centre = graph.cellBounds({ 0, 1 }).getCentre();
+    click(graph, centre);
+    graph.mouseDown(mouseEvent(graph, centre, centre));
+    graph.mouseDrag(mouseEvent(graph, centre.translated(0.0f, -24.0f), centre, true));
+    graph.mouseUp(mouseEvent(graph, centre.translated(0.0f, -24.0f), centre, true));
+    CHECK(graph.selectedCell() == RoutingIndex { 0, 1 });
+    CHECK(graph.announcement() == "Env 1 to Osc 2, 0.45, read-only");
+
+    // The edit keys are used and send nothing.
+    CHECK(graph.keyPressed(key(juce::KeyPress::spaceKey)));
+    CHECK(graph.keyPressed(key('=', {}, '+')));
+    CHECK(events.empty());
+
+    // The editable cell in the same grid still sends its Commit.
+    click(graph, graph.cellBounds({ 0, 0 }).getCentre());
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].source == 0);
+    CHECK(events[0].destination == 0);
+}
+
 TEST_CASE("XY arrow keys move the point and commit")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

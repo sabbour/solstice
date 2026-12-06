@@ -95,10 +95,12 @@ struct DocumentModel
  * badge. The menu has the Open command. The shell sends the tab that the user
  * selects to the tab callback and each file action to the document callback.
  * The app changes the page and the document. Below the narrow breakpoint, the
- * buttons use the compact height. If the top bar items do not fit in one row,
- * the preset name and the file buttons move to a second row, so each action
- * stays visible. If the first row does not fit with the wordmark, the shell
- * hides the wordmark.
+ * buttons use the compact height. If the top bar items and the wordmark do
+ * not fit in one row, the preset name and the file buttons move to a second
+ * row, so each action stays visible. The row count reserves space for SAVE,
+ * so an edit does not move the page. A host error adds Select VST3 and can
+ * add the second row. If the first row still does not fit with the wordmark,
+ * the shell hides the wordmark.
  *
  * Keyboard: Left and Right move between the tabs and select them. Tab moves
  * from the selected tab into the page, then to GLOBAL, SAVE, SAVE AS, NEW,
@@ -131,6 +133,8 @@ public:
     juce::Rectangle<int> pageBounds() const;
     /** Returns the top bar height at a shell width: one row, or two rows if the navigation does not fit in one row. */
     int topBarHeight(int width) const;
+    /** Returns true if the top bar shows the wordmark after the last layout. */
+    bool isWordmarkVisible() const noexcept { return wordmarkVisible_; }
 
     /** Shows or hides the tabs, GLOBAL, the preset items, the VST3 status, and the menu. Hiding also closes the modal. */
     void setNavigationVisible(bool visible);

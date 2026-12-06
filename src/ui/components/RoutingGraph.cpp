@@ -99,6 +99,12 @@ bool RoutingGraph::acceptsInput() const noexcept
     return model_.enabled && !model_.readOnly;
 }
 
+bool RoutingGraph::cellAcceptsInput(RoutingIndex index) const
+{
+    const auto cell = model_.cell(index.source, index.destination);
+    return acceptsInput() && index.isValid() && cell.available && !cell.readOnly;
+}
+
 bool RoutingGraph::isEmpty() const noexcept
 {
     return model_.sources.isEmpty() || model_.destinations.isEmpty();
@@ -180,9 +186,11 @@ RoutingCell RoutingGraph::shownCell(RoutingIndex index) const
 juce::String RoutingGraph::cellText(RoutingIndex index) const
 {
     const auto cell = shownCell(index);
-    const auto state = !cell.available ? juce::String("no route")
-                     : cell.active     ? juce::String(cell.amount, 2)
-                                       : juce::String("off");
+    auto state = !cell.available ? juce::String("no route")
+               : cell.active     ? juce::String(cell.amount, 2)
+                                 : juce::String("off");
+    if (cell.available && cell.readOnly)
+        state << ", read-only";
     return model_.sources[index.source] + " to " + model_.destinations[index.destination] + ", " + state;
 }
 
@@ -261,13 +269,16 @@ void RoutingGraph::paint(juce::Graphics& graphics)
                 continue;
             }
 
-            const auto hovered = index == hovered_ && acceptsInput();
+            const auto hovered = index == hovered_ && cellAcceptsInput(index);
             // A disabled grid drops the hues, so the color does not suggest an active route.
-            const auto hue = enabled ? colour(dimensionColour(cell.dimension)) : disabledInk;
+            // A read-only cell uses the read-only palette: a control well body and a caption fill.
+            const auto hue = !enabled      ? disabledInk
+                           : cell.readOnly ? colour(tokens::colour::caption)
+                                           : colour(dimensionColour(cell.dimension));
 
-            graphics.setColour(colour(!enabled ? tokens::colour::controlWell
-                                      : hovered ? tokens::colour::activeTrack
-                                                : tokens::colour::raisedControl));
+            graphics.setColour(colour(!enabled || cell.readOnly ? tokens::colour::controlWell
+                                      : hovered                 ? tokens::colour::activeTrack
+                                                                : tokens::colour::raisedControl));
             graphics.fillRoundedRectangle(square, tokens::size::controlRadius);
 
             if (cell.active)
@@ -310,7 +321,9 @@ void RoutingGraph::paint(juce::Graphics& graphics)
 
 void RoutingGraph::mouseMove(const juce::MouseEvent& event)
 {
-    const auto next = acceptsInput() ? cellAt(event.position) : RoutingIndex {};
+    auto next = cellAt(event.position);
+    if (!cellAcceptsInput(next))
+        next = {};
 
     if (next != hovered_)
     {
@@ -334,7 +347,7 @@ void RoutingGraph::mouseDown(const juce::MouseEvent& event)
 
     setSelectedCell(index);
 
-    if (!acceptsInput() || !model_.cell(index.source, index.destination).available)
+    if (!cellAcceptsInput(index))
         return;
 
     clearPress();
@@ -439,8 +452,9 @@ bool RoutingGraph::keyPressed(const juce::KeyPress& key)
     if (pressed_.isValid())
         return editKey;
 
-    // A cell without a route uses the edit keys, so they do not reach the parent. It sends nothing.
-    if (editKey && !model_.cell(selected_.source, selected_.destination).available)
+    // A cell without a route or with a read-only field uses the edit keys, so they do not reach the parent.
+    // It sends nothing.
+    if (editKey && !cellAcceptsInput(selected_))
         return true;
 
     if (code == juce::KeyPress::spaceKey || code == juce::KeyPress::returnKey)
@@ -480,7 +494,7 @@ std::unique_ptr<juce::AccessibilityHandler> RoutingGraph::createAccessibilityHan
 
 void RoutingGraph::send(ControlGesture gesture, RoutingIndex index, bool active, double amount)
 {
-    if (!acceptsInput() || !callback_)
+    if (!cellAcceptsInput(index) || !callback_)
         return;
 
     callback_({ model_.id, gesture, index.source, index.destination, active, amount });

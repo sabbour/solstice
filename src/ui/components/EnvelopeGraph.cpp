@@ -75,13 +75,32 @@ CurveModel envelopeCurve(const EnvelopeModel& model)
     curve.trace.push_back(c.sustainEnd);
     addSegment(curve.trace, c.sustainEnd, c.releaseEnd, model.releaseSlope);
 
+    const auto editable = [](EnvelopeAccess access) { return access == EnvelopeAccess::Editable; };
+    const auto attack = editable(model.attackAccess);
+    const auto decay = editable(model.decayAccess);
+    const auto sustain = editable(model.sustainAccess);
+    const auto release = editable(model.releaseAccess);
+
     // Each node can move only inside its own stage, so the stages keep their order.
     curve.nodes = {
         node("Attack", c.peak, { 0.0, 1.0 }, { stageWidth, 1.0 }, true, false),
-        node("Decay", c.decayEnd, { c.peak.x, 0.0 }, { c.peak.x + stageWidth, 1.0 }, true, true),
+        node("Decay", c.decayEnd, { c.peak.x, 0.0 }, { c.peak.x + stageWidth, 1.0 }, decay, sustain),
         node("Sustain", c.sustainEnd, { c.sustainEnd.x, 0.0 }, { c.sustainEnd.x, 1.0 }, false, true),
         node("Release", c.releaseEnd, { c.sustainEnd.x, 0.0 }, { c.sustainEnd.x + stageWidth, 0.0 }, true, false),
     };
+    curve.nodes[static_cast<std::size_t>(EnvelopeNode::Attack)].readOnly = !attack;
+    curve.nodes[static_cast<std::size_t>(EnvelopeNode::Decay)].readOnly = !decay && !sustain;
+    curve.nodes[static_cast<std::size_t>(EnvelopeNode::Sustain)].readOnly = !sustain;
+    curve.nodes[static_cast<std::size_t>(EnvelopeNode::Release)].readOnly = !release;
+
+    if (!model.complete)
+    {
+        // Each node position depends on the earlier stages, so a missing value leaves no true shape to draw.
+        curve.trace.clear();
+        curve.xLabels.clear();
+        for (auto& item : curve.nodes)
+            item.hidden = true;
+    }
 
     // Each stage letter is at the centre of its segment.
     curve.xLabels = { { c.peak.x * 0.5, "A" },

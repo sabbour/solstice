@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "components/ActionButton.h"
 #include "shell/AppShell.h"
 
 #include <algorithm>
@@ -279,8 +280,39 @@ TEST_CASE("The top bar items do not overlap at the normal and minimum widths")
     }
 
     // The normal width keeps one row. The minimum width moves the preset name and the file buttons to a second row.
+    shell.setHostStatus({ HostState::Ready, "VST3 Ready", {} });
     CHECK(shell.topBarHeight(1024) == tokens::size::topBarHeight);
     CHECK(shell.topBarHeight(tokens::size::editorMinWidth) == tokens::size::topBarHeight * 2);
+}
+
+TEST_CASE("The wordmark shows at 1024 px with unsaved edits, and a host error uses a second row first")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+    shell.setHostStatus({ HostState::Ready, "VST3 Ready", {} });
+    shell.setDocument({ "init MPE", true, true });
+    shell.setSize(1024, 600);
+
+    REQUIRE(shell.saveButton().isVisible());
+    CHECK(shell.isWordmarkVisible());
+    CHECK(shell.topBarHeight(1024) == tokens::size::topBarHeight);
+    CHECK(shell.presetName().getWidth() >= tokens::size::controlColumn);
+    // The tabs and the file buttons use md padding at the normal width.
+    const auto& tab = shell.tabButton(EditorTab::Synth);
+    CHECK(tab.getWidth() == tab.preferredWidth(tokens::space::md));
+    CHECK(shell.saveAsButton().getWidth() == dynamic_cast<ActionButton&>(shell.saveAsButton()).preferredWidth(tokens::space::md));
+
+    // Select VST3 does not fit in one row beside the wordmark. The file actions move to a second row and the wordmark stays.
+    shell.setHostStatus({ HostState::Error, "VST3 Error", {} });
+    CHECK(shell.topBarHeight(1024) == tokens::size::topBarHeight * 2);
+    CHECK(shell.isWordmarkVisible());
+    CHECK(shell.saveButton().getY() >= tokens::size::topBarHeight);
+    CHECK(shell.pageBounds().getY() == tokens::size::topBarHeight * 2);
+
+    shell.setHostStatus({ HostState::Ready, "VST3 Ready", {} });
+    CHECK(shell.topBarHeight(1024) == tokens::size::topBarHeight);
+    CHECK(shell.isWordmarkVisible());
 }
 
 TEST_CASE("SAVE shows only while the preset has edits and supports Save")

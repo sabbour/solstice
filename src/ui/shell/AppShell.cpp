@@ -36,6 +36,28 @@ int buttonWidth(const juce::String& label, bool compact, int padding)
     return static_cast<int>(std::ceil(textWidth(label, role))) + padding * 2;
 }
 
+// The tabs and the top bar buttons use md padding at the normal width, so the full bar fits beside the wordmark at
+// 1024 px. The compact bar uses sm for the buttons.
+constexpr int tabPadding { tokens::space::md };
+
+int buttonPadding(bool compact)
+{
+    return compact ? tokens::space::sm : tokens::space::md;
+}
+
+// The gap between the preset group and the VST3 badge.
+int groupGap(bool compact)
+{
+    return compact ? tokens::space::sm : tokens::space::lg;
+}
+
+// The wordmark and the space after it.
+int wordmarkSpan(bool compact)
+{
+    return static_cast<int>(std::ceil(textWidth("SOLSTICE", tokens::type::wordmark)))
+         + (compact ? tokens::space::lg : tokens::space::xl);
+}
+
 // Moves the view the smallest distance that shows the control and a gutter around it.
 // A control larger than the view aligns with the top or left edge.
 void scrollIntoView(juce::Viewport& viewport, juce::Component& control)
@@ -477,18 +499,21 @@ bool AppShell::fitsOneRow(int width) const
         return true;
 
     // The widths come from the labels at this width, so the row count does not depend on the last layout.
-    // Select VST3 always counts, so a host error does not move the page.
+    // SAVE always counts, so an edit does not move the page. The wordmark counts, so the shell uses a second row
+    // before it hides the wordmark.
     const auto compact = width < tokens::size::editorNarrowWidth;
-    const auto padding = compact ? tokens::space::sm : tokens::space::lg;
-    auto used = 0;
+    const auto padding = buttonPadding(compact);
+    auto used = wordmarkSpan(compact);
     for (const auto tab : editorTabs)
-        used += buttonWidth(editorTabName(tab), compact, compact ? tokens::space::md : tokens::space::lg);
+        used += buttonWidth(editorTabName(tab), compact, tabPadding);
 
-    for (const auto* label : { "GLOBAL", "SAVE", "SAVE AS", "NEW", "Select VST3" })
+    for (const auto* label : { "GLOBAL", "SAVE", "SAVE AS", "NEW" })
         used += tokens::space::sm + buttonWidth(label, compact, padding);
 
     used += tokens::space::sm + presetNameMinWidth;
-    used += padding + hostBadge_.preferredWidth();
+    used += groupGap(compact) + hostBadge_.preferredWidth();
+    if (hostStatus_.state == HostState::Error)
+        used += tokens::space::sm + buttonWidth("Select VST3", compact, padding);
     used += tokens::space::sm + (compact ? tokens::size::compactControlHeight : tokens::size::controlHeight);
     return used <= width - tokens::space::lg * 2;
 }
@@ -520,7 +545,7 @@ void AppShell::resized()
     auto bar = getLocalBounds().removeFromTop(rowHeight).reduced(tokens::space::lg, 0);
     const auto height = compact ? tokens::size::compactControlHeight : tokens::size::controlHeight;
     const auto controlTop = (rowHeight - height) / 2;
-    const auto padding = compact ? tokens::space::sm : tokens::space::lg;
+    const auto padding = buttonPadding(compact);
 
     // The right side fills from the right edge: the menu, Select VST3, then the VST3 badge.
     const auto menuSize = menu_.preferredSize();
@@ -534,14 +559,10 @@ void AppShell::resized()
     }
     const auto badgeWidth = hostBadge_.preferredWidth();
     hostBadge_.setBounds(bar.removeFromRight(badgeWidth).withSizeKeepingCentre(badgeWidth, tokens::type::detail.lineHeight));
-    bar.removeFromRight(padding);
+    bar.removeFromRight(groupGap(compact));
 
     // The file buttons fill from the right of their row: NEW, SAVE AS, then SAVE. The preset name takes the rest.
     auto fileRow = oneRow ? bar : getLocalBounds().withTrimmedTop(rowHeight).removeFromTop(rowHeight).reduced(tokens::space::lg, 0);
-    // The space for SAVE stays in the wordmark test while SAVE is hidden, so an edit does not move the tabs.
-    const auto fileBlock = save_.preferredWidth(padding) + saveAs_.preferredWidth(padding) + new_.preferredWidth(padding)
-                         + tokens::space::sm * 3;
-    const auto leftLimit = oneRow ? fileRow.getRight() - fileBlock - presetNameMinWidth - tokens::space::sm : bar.getRight();
     const auto fileTop = fileRow.getY() + controlTop;
     for (auto* button : { &new_, &saveAs_, &save_ })
     {
@@ -557,23 +578,25 @@ void AppShell::resized()
     for (const auto tab : editorTabs)
     {
         auto& button = tabButton(tab);
-        button.setBounds(tabsWidth, 0, button.preferredWidth(), height);
-        tabsWidth += button.preferredWidth();
+        const auto width = button.preferredWidth(tabPadding);
+        button.setBounds(tabsWidth, 0, width, height);
+        tabsWidth += width;
     }
     const auto globalWidth = global_.preferredWidth(padding);
 
-    // If the navigation does not fit beside the wordmark, the shell hides the wordmark. The navigation then starts at the left margin.
-    const auto wordmarkWidth = static_cast<int>(std::ceil(textWidth("SOLSTICE", tokens::type::wordmark)))
-                             + (compact ? tokens::space::lg : tokens::space::xl);
-    wordmarkVisible_ = !navigationVisible_ || bar.getX() + wordmarkWidth + tabsWidth + tokens::space::sm + globalWidth <= leftLimit;
+    // fitsOneRow counts the wordmark. In two rows, the shell hides the wordmark only if the first row does not fit
+    // beside it. The navigation then starts at the left margin.
+    wordmarkVisible_ = !navigationVisible_ || oneRow
+                    || bar.getX() + wordmarkSpan(compact) + tabsWidth + tokens::space::sm + globalWidth <= bar.getRight();
 
-    tabs_.setBounds(bar.getX() + (wordmarkVisible_ ? wordmarkWidth : 0), controlTop, tabsWidth, height);
+    tabs_.setBounds(bar.getX() + (wordmarkVisible_ ? wordmarkSpan(compact) : 0), controlTop, tabsWidth, height);
     global_.setBounds(tabs_.getRight() + tokens::space::sm, controlTop, globalWidth, height);
 
     const auto nameLeft = oneRow ? global_.getRight() + tokens::space::sm : fileRow.getX();
     const auto nameArea = juce::Rectangle<int>(nameLeft, fileRow.getY(), juce::jmax(0, fileRow.getRight() - nameLeft), rowHeight);
     presetName_->setBounds(nameArea.withSizeKeepingCentre(nameArea.getWidth(), tokens::type::itemTitle.lineHeight));
 }
+
 std::unique_ptr<juce::ComponentTraverser> AppShell::createKeyboardFocusTraverser()
 {
     return std::make_unique<Traverser>(*this);

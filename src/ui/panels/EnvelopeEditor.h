@@ -14,7 +14,9 @@ namespace solstice::ui
  * node move becomes one ControlEvent for each schema field of the node,
  * with the same gesture. The Attack node sends Attack. The Decay node sends
  * Decay and Sustain. The Sustain node sends Sustain. The Release node sends
- * Release.
+ * Release. A node moves only for editable fields that the preset has, and it
+ * sends an event only for those fields. A read-only node takes no move. If
+ * the preset lacks a value of the shape, the graph draws no shape and no node.
  *
  * The parent owns the editor. The editor owns its tile, controls, and graph.
  * Construct, update, and use it on the JUCE message thread. It does not store

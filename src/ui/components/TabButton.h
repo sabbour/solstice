@@ -36,6 +36,8 @@ public:
     int preferredHeight() const;
     /** Returns the width that fits the label with the token padding. */
     int preferredWidth() const;
+    /** Returns the width that fits the label with a padding on each side. The label stays centred. */
+    int preferredWidth(int horizontalPadding) const;
 
     /** Sends Select if the model is enabled. */
     void select();

@@ -242,18 +242,84 @@ TEST_CASE("Envelope controls and graph nodes send events with the schema ID")
     CHECK(events[0].id == "Amp Envelope Sustain");
     CHECK(events[0].gesture == ControlGesture::Commit);
 
+    // The Amp Envelope fields are editable, so the Decay node sends Decay and Sustain.
     actions.clear();
-    editor.selectInstance(1);
     auto& graph = editor.graph().graph();
-    CHECK(graph.getComponentID() == "Envelope 2");
+    CHECK(graph.getComponentID() == "Amp Envelope");
     graph.selectNode(static_cast<int>(EnvelopeNode::Decay));
     CHECK(graph.moveSelected(0.0, -0.1));
     events = controlEvents(actions);
     REQUIRE(events.size() == 2);
-    CHECK(events[0].id == "Envelope 2 Decay");
-    CHECK(events[1].id == "Envelope 2 Sustain");
+    CHECK(events[0].id == "Amp Envelope Decay");
+    CHECK(events[1].id == "Amp Envelope Sustain");
     CHECK(events[1].gesture == ControlGesture::Commit);
-    CHECK(events[1].value == doctest::Approx(0.85));
+
+    // The Envelope 2 fields are read-only. Each node is read-only and sends no event.
+    actions.clear();
+    editor.selectInstance(1);
+    CHECK(graph.getComponentID() == "Envelope 2");
+    for (const auto& node : graph.model().nodes)
+        CHECK(node.readOnly);
+    graph.selectNode(static_cast<int>(EnvelopeNode::Decay));
+    CHECK(graph.moveSelected(0.0, -0.1));
+    graph.beginDrag(static_cast<int>(EnvelopeNode::Release));
+    CHECK(graph.draggedNode() == -1);
+    CHECK(controlEvents(actions).empty());
+}
+
+TEST_CASE("An envelope node moves only on the axis of an editable field and hides when a field is missing")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    EnvelopeEditor editor;
+    editor.setSize(1024, editor.heightForWidth(1024));
+    std::vector<EditorAction> actions;
+    editor.setActionCallback([&actions](const EditorAction& action) { actions.push_back(action); });
+    auto& graph = editor.graph().graph();
+
+    // A field whose dependency does not hold is not editable. The Decay node then moves only on Y for Sustain.
+    PanelModel model;
+    FieldValue inactive { 0.5 };
+    inactive.dependenciesHold = false;
+    model.values["Amp Envelope Decay"] = inactive;
+    editor.setModel(model);
+    const auto& decay = graph.model().nodes[static_cast<std::size_t>(EnvelopeNode::Decay)];
+    CHECK_FALSE(decay.readOnly);
+    CHECK_FALSE(decay.movesX);
+    CHECK(decay.movesY);
+    graph.selectNode(static_cast<int>(EnvelopeNode::Decay));
+    CHECK(graph.moveSelected(0.0, -0.1));
+    auto events = controlEvents(actions);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].id == "Amp Envelope Sustain");
+
+    // A missing field leaves no shape: the graph draws no trace and no node, and a node takes no move.
+    actions.clear();
+    FieldValue missing;
+    missing.present = false;
+    model.values["Amp Envelope Decay"] = missing;
+    editor.setModel(model);
+    CHECK(graph.model().trace.empty());
+    for (const auto& node : graph.model().nodes)
+        CHECK(node.hidden);
+    CHECK(graph.selectedNode() == -1);
+    graph.beginDrag(static_cast<int>(EnvelopeNode::Attack));
+    CHECK(graph.draggedNode() == -1);
+    CHECK(controlEvents(actions).empty());
+}
+
+TEST_CASE("The LFO graph draws no shape for a missing Wave Shape field")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    LfoEditor editor;
+    CHECK_FALSE(editor.graph().model().trace.empty());
+
+    PanelModel model;
+    FieldValue missing;
+    missing.present = false;
+    model.values["LFO 1 Wave Shape"] = missing;
+    editor.setModel(model);
+    CHECK(editor.graph().model().trace.empty());
+    CHECK(editor.graph().model().nodes.empty());
 }
 
 TEST_CASE("The modified marker follows the values")

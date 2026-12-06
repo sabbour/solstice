@@ -208,10 +208,13 @@ RoutingGraphModel RoutingMatrix::graphModel() const
             continue;
         }
 
-        const auto value = controlValue(model_.values, *spec);
-        const auto active = value > spec->minimum;
+        const auto field = fieldValue(model_.values, *spec);
+        const auto active = field.present && field.raw > spec->minimum;
         // An off cell keeps amount 1, so a click turns the route on at full gain and not at zero gain.
-        graph.cells.push_back({ active ? normalised(*spec, value) : 1.0, active, MpeDimension::None, true });
+        // A field that the preset does not have shows no route and no substitute gain.
+        RoutingCell cell { active ? normalised(*spec, field.raw) : 1.0, active, MpeDimension::None, field.present };
+        cell.readOnly = !fieldEditable(*spec, field);
+        graph.cells.push_back(cell);
     }
 
     return graph;
@@ -226,7 +229,7 @@ void RoutingMatrix::send(const ControlEvent& event) const
 void RoutingMatrix::sendRoute(const RoutingEvent& event) const
 {
     const auto* spec = cellSpec({ event.source, event.destination });
-    if (spec == nullptr)
+    if (spec == nullptr || !fieldEditable(*spec, fieldValue(model_.values, *spec)))
         return;
 
     // An inactive cell is gain zero. An active cell maps its 0 to 1 amount onto the rule range of the gain.

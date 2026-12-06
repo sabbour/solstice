@@ -28,8 +28,11 @@ bool operator!=(const GraphPoint& a, const GraphPoint& b) noexcept;
 
 /**
  * One node that the user can move. The bounds limit the node in graph space.
- * If an axis does not move, the node keeps its value on that axis. It is plain
- * data. Any thread can make or copy it. It cannot fail.
+ * If an axis does not move, the node keeps its value on that axis. A read-only
+ * node shows in the read-only colors, can get the selection, and takes no
+ * move. A hidden node keeps its index for NodeEvent, draws nothing, and takes
+ * no selection or move. It is plain data. Any thread can make or copy it. It
+ * cannot fail.
  */
 struct CurveNode
 {
@@ -39,6 +42,8 @@ struct CurveNode
     GraphPoint maximum { 1.0, 1.0 };
     bool movesX { true };
     bool movesY { true };
+    bool readOnly { false };
+    bool hidden { false };
 };
 
 /**
@@ -109,7 +114,8 @@ GraphPoint limitNode(const CurveNode& node, GraphPoint position);
  * sends Cancel with the start position. Tab selects the next node and Shift+Tab
  * selects the previous node. At the last node, Tab moves the focus to the next
  * control. An arrow key moves the selected node by 1/100 of the graph and sends
- * Commit. Shift gives 1/1000. A disabled or read-only model sends no event.
+ * Commit. Shift gives 1/1000. A disabled or read-only model sends no event. A
+ * read-only or hidden node sends no event.
  *
  * The graph does not store a committed position. The owner sends a new model.
  * The selected node is view state, the same as focus. Its parent owns it.
@@ -140,14 +146,16 @@ public:
 
     /** Returns true if the model is enabled and not read-only. */
     bool acceptsInput() const noexcept;
+    /** Returns true if the graph accepts input and the node exists, is not read-only, and is not hidden. */
+    bool nodeAcceptsInput(int node) const noexcept;
     /** Returns the selected node index, or -1. */
     int selectedNode() const noexcept { return selected_; }
-    /** Selects a node. An index outside the nodes clears the selection. */
+    /** Selects a node. An index outside the nodes or of a hidden node clears the selection. */
     void selectNode(int node);
     /** Returns the dragged node index, or -1. */
     int draggedNode() const noexcept { return drag_.node; }
 
-    /** Starts a drag of a node and selects it. If the graph refuses input or the node does not exist, it does nothing. */
+    /** Starts a drag of a node and selects it. If the node does not accept input, it does nothing. */
     void beginDrag(int node);
     /** Moves the dragged node to a limited position and sends Preview if the position changes. */
     void dragTo(GraphPoint position);
@@ -155,7 +163,11 @@ public:
     void endDrag();
     /** Sends Cancel with the start position and closes the drag. Returns false if no drag is open. */
     bool cancelDrag();
-    /** Moves the selected node by a delta and sends Commit if the limited position changes. Returns false if no node is selected. */
+    /**
+     * Moves the selected node by a delta and sends Commit if the limited
+     * position changes. A node that does not accept input does not move.
+     * Returns false if no node is selected.
+     */
     bool moveSelected(double dx, double dy);
 
     /** Returns the plot area in local coordinates. Node centres are inside it. */
@@ -198,6 +210,7 @@ private:
 
     CurveModel shownModel() const;
     int nodeAt(juce::Point<float> position) const;
+    int nextShownNode(int from, int direction) const;
     void send(int node, ControlGesture gesture, GraphPoint position);
     void sync();
     void announce();
