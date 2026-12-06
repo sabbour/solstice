@@ -133,6 +133,8 @@ The non-production `solstice-component-gallery` target renders normal, hover, fo
 
 ## Testing and CI
 
+Windows x64 CI runs the build and the tests that use project fixtures. The `realhost` tests use local ROLI installations and record acceptance on that machine. The [Phase 6 design](design/phase-6-ci-release.md#record-host-acceptance-locally) describes the two test paths.
+
 - Preset: byte-identical no-op, one-span edits, deterministic generation, invalid input, UUID lifecycle, structural transitions.
 - UI: descriptor coverage, component gallery snapshots, keyboard and pointer tests, narrow layout checks.
 - Host: fake-adapter unit tests, same-instance state reload, fixed offline MIDI render, failure-state behavior.

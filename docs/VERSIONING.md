@@ -4,21 +4,24 @@ The application package version starts at `0.1.0`.
 
 ## Source of truth
 
-Changesets updates `package.json`. The CMake configure step reads `package.json` as JSON and passes the parsed semantic version to the JUCE application as `PROJECT_VERSION`, CMake `project(VERSION ...)`, Windows `VERSIONINFO`, and release artifact names.
+Changesets updates `package.json`. The app and ZIP name use the full package version. CMake and the Windows executable resource use its numeric `major.minor.patch` part. The [Phase 6 design](design/phase-6-ci-release.md#give-native-builds-one-version-source) adds this connection.
 
 ## Validation
 
 - `version:plan` lists pending Changesets.
-- `version:apply` updates `package.json`, `CHANGELOG.md`, and the native release metadata at configure time.
-- CI fails if the package version does not match the configured native version.
-- Release tags use `v<major>.<minor>.<patch>`.
+- `version:apply` updates `package.json` and `CHANGELOG.md`. CMake reads the updated package version at configure time.
+- The release commit includes the matching package version in `package-lock.json`.
+- The native CTest suite compares the executable resource with the numeric part of the package version.
+- Stable release tags use `v<major>.<minor>.<patch>` and match `package.json`.
 - Closing the `0.1.0` milestone requires one tag, one changelog section, and all milestone issues closed.
 
+## First stable release
 
+The package and changelog start at `0.1.0`. For the first release, add the pending Changeset notes to that existing changelog section. Remove the entries that the commit includes. Apply later version changes with `npm run version:apply`.
 
 ## Prerelease versions
 
-Keep all initial work under the GitHub `0.1.0` milestone. The application can report sequential prerelease versions in release metadata and installer filenames:
+Keep all initial work under the GitHub `0.1.0` milestone. The app and ZIP name can show sequential prerelease versions:
 
 - `0.1.0-alpha.1`: onboarding and native EXE/VST3 patching.
 - `0.1.0-alpha.2`: exact preset core and reusable unwired UI controls.
