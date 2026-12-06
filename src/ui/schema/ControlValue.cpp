@@ -14,11 +14,53 @@ namespace
 {
 constexpr double comparisonTolerance = 1e-12;
 
-double gain(double raw, double exponent)
+double gainCurve(double raw, double exponent)
 {
     const double minimumGain = std::pow(10.0, -exponent);
     return (std::pow(10.0, -exponent * (1.0 - raw)) - minimumGain)
         / (1.0 - minimumGain);
+}
+
+double sampledGain(double raw)
+{
+    constexpr std::size_t sampleCount = 128;
+    static const std::array<double, sampleCount> table = []
+    {
+        std::array<double, sampleCount> result {};
+        for (std::size_t index = 0; index < sampleCount; ++index)
+            result[index] = gainCurve(
+                static_cast<double>(index) / static_cast<double>(sampleCount - 1),
+                0.6);
+        return result;
+    }();
+    const double position = std::clamp(raw, 0.0, 1.0)
+        * static_cast<double>(sampleCount - 1);
+    const auto lower = static_cast<std::size_t>(position);
+    const auto upper = std::min(lower + 1, sampleCount - 1);
+    const double fraction = position - static_cast<double>(lower);
+    return table[lower] + (table[upper] - table[lower]) * fraction;
+}
+
+double inverseSampledGain(double target, double exponent)
+{
+    constexpr std::size_t sampleCount = 128;
+    std::array<double, sampleCount> table {};
+    for (std::size_t index = 0; index < sampleCount; ++index)
+        table[index] = gainCurve(
+            static_cast<double>(index) / static_cast<double>(sampleCount - 1),
+            exponent);
+    const auto upper = std::lower_bound(table.begin(), table.end(), target);
+    if (upper == table.begin())
+        return 0.0;
+    if (upper == table.end())
+        return 1.0;
+    const auto lower = upper - 1;
+    const double fraction = (*upper - *lower) == 0.0
+        ? 0.0
+        : (target - *lower) / (*upper - *lower);
+    const double lowerRaw = static_cast<double>(lower - table.begin())
+        / static_cast<double>(sampleCount - 1);
+    return lowerRaw + fraction / static_cast<double>(sampleCount - 1);
 }
 
 std::string number(double value, int precision)
@@ -44,6 +86,25 @@ const EnumChoice* findChoice(const ControlSpec& spec, double raw)
             return &choice;
     }
     return nullptr;
+}
+
+bool dependenciesHold(
+    const solstice::preset::PresetDocument& document,
+    const ControlSpec& spec)
+{
+    for (const auto& dependency : spec.dependencies)
+    {
+        const auto found = std::find_if(
+            document.parameters().begin(),
+            document.parameters().end(),
+            [&dependency](const auto& parameter) {
+                return parameter.id == dependency.fieldId;
+            });
+        if (found == document.parameters().end()
+            || found->value.value != dependency.raw)
+            return false;
+    }
+    return true;
 }
 
 solstice::preset::PlanResult planningError(std::string code, std::string message)
@@ -76,10 +137,11 @@ double rawToDisplay(const ControlSpec& spec, double raw)
             return transform.offset + transform.scale * raw * raw;
         case DisplayFormula::GainDb:
         {
-            const double linear = gain(raw, transform.scale) * transform.gainMultiplier;
-            return linear > 0.0
-                ? 20.0 * std::log10(linear)
-                : -std::numeric_limits<double>::infinity();
+            const double linear = sampledGain(raw)
+                * transform.gainMultiplier;
+            if (linear <= 0.0)
+                return -std::numeric_limits<double>::infinity();
+            return std::max(-100.0, 20.0 * std::log10(linear));
         }
     }
     return raw;
@@ -103,25 +165,44 @@ std::optional<double> displayToRaw(const ControlSpec& spec, double display)
             return display;
         case DisplayFormula::Linear:
         case DisplayFormula::ClampedLinear:
-            return (display - transform.offset) / transform.scale;
+        {
+            if (transform.scale == 0.0)
+                return std::nullopt;
+            const double raw = (display - transform.offset) / transform.scale;
+            return std::isfinite(raw) ? std::optional<double>(raw) : std::nullopt;
+        }
         case DisplayFormula::Cubic:
-            return std::cbrt(display / transform.scale);
+        {
+            if (transform.scale == 0.0)
+                return std::nullopt;
+            const double raw = std::cbrt(display / transform.scale);
+            return std::isfinite(raw) ? std::optional<double>(raw) : std::nullopt;
+        }
         case DisplayFormula::Exponential:
-            return std::log(display / transform.scale) / std::log(transform.base);
+        {
+            if (transform.scale <= 0.0 || display / transform.scale <= 0.0
+                || transform.base <= 0.0 || transform.base == 1.0)
+                return std::nullopt;
+            const double raw = std::log(display / transform.scale)
+                / std::log(transform.base);
+            return std::isfinite(raw) ? std::optional<double>(raw) : std::nullopt;
+        }
         case DisplayFormula::Square:
         {
             const double squared = (display - transform.offset) / transform.scale;
             if (squared < 0.0)
                 return std::nullopt;
-            return std::sqrt(squared);
+            const double raw = std::sqrt(squared);
+            return std::isfinite(raw) ? std::optional<double>(raw) : std::nullopt;
         }
         case DisplayFormula::GainDb:
         {
-            const double minimumGain = std::pow(10.0, -transform.scale);
+            if (transform.gainMultiplier <= 0.0)
+                return std::nullopt;
             const double linear = std::pow(10.0, display / 20.0)
                 / transform.gainMultiplier;
-            return 1.0 + std::log10(minimumGain + linear * (1.0 - minimumGain))
-                / transform.scale;
+            const double raw = inverseSampledGain(linear, transform.scale);
+            return std::isfinite(raw) ? std::optional<double>(raw) : std::nullopt;
         }
     }
     return std::nullopt;
@@ -138,7 +219,7 @@ std::string formatRawToken(const ControlSpec& spec, double raw)
 
     std::array<char, 64> buffer {};
     const auto result = std::to_chars(
-        buffer.data(), buffer.data() + buffer.size(), raw, std::chars_format::general);
+        buffer.data(), buffer.data() + buffer.size(), raw, std::chars_format::fixed);
     if (result.ec != std::errc())
         return {};
     std::string token(buffer.data(), result.ptr);
@@ -180,12 +261,22 @@ std::string formatDisplayValue(const ControlSpec& spec, double raw)
         return number(display, precision) + " Hz";
     }
     if (formula == DisplayFormula::Linear && spec.unit == "%")
-        return number(std::round(display), 0) + "%";
+        return std::to_string(static_cast<long long>(std::round(display))) + "%";
     if (formula == DisplayFormula::ClampedLinear)
-        return number(std::round(display), 0);
+        return std::to_string(static_cast<long long>(std::round(display)));
     if (formula == DisplayFormula::Cubic)
         return number(display, 1);
     return formatRawToken(spec, display);
+}
+
+std::string formatDisplayValue(
+    const solstice::preset::PresetDocument& document,
+    const ControlSpec& spec,
+    double raw)
+{
+    return dependenciesHold(document, spec)
+        ? formatDisplayValue(spec, raw)
+        : formatRawToken(spec, raw);
 }
 
 solstice::preset::PlanResult planControlRawValue(
@@ -197,6 +288,8 @@ solstice::preset::PlanResult planControlRawValue(
         return planningError("read-only", "The control is read-only.");
     if (spec.evidence.empty())
         return planningError("missing-evidence", "The editable control has no evidence.");
+    if (!dependenciesHold(document, spec))
+        return planningError("dependency", "A control dependency is not active.");
     if (!std::isfinite(raw))
         return planningError("invalid-value", "The raw value must be finite.");
     if (!spec.choices.empty() && !findChoice(spec, raw))

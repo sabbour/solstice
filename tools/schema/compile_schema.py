@@ -103,6 +103,12 @@ def display_transform(field_id):
     raise SystemExit(f"no display transform is defined for confirmed field {field_id!r}")
 
 
+def field_dependencies(field_id):
+    if field_id == "LFO 1 Frequency":
+        return [{"fieldId": "LFO 1 BPM Sync Enabled", "raw": "0.0"}]
+    return []
+
+
 def step_for(field_id, fact):
     if fact["property"] in ("enum", "boolean") or field_id.endswith(" Enabled"):
         return 1.0
@@ -111,10 +117,24 @@ def step_for(field_id, fact):
     return None
 
 
-def apply_fact(field, fact):
-    field["owned"] = True
-    field["writer"] = "replace-param-value"
-    field["editability"] = "editable"
+def apply_fact(field, fact, vst3_paths):
+    equator2 = "equator2" in fact.get("hosts", [])
+    vst3 = bool(fact.get("changes"))
+    for change in fact.get("changes", []):
+        target = next(
+            span for span in change["changedSpans"]
+            if span["span"] == f"PARAM.{field['id']}.value"
+        )
+        result = vst3_paths.get(change["export"])
+        vst3 = vst3 and result is not None
+        vst3 = vst3 and result.get("field") == field["id"]
+        vst3 = vst3 and result.get("value") == target["after"]["raw"]
+    editable = equator2 and vst3
+    field["owned"] = editable
+    field["writer"] = "replace-param-value" if editable else None
+    field["editability"] = (
+        "editable" if editable else "read-only"
+    )
     field["rawDefault"] = fact["default"]
     field["evidence"] = list(
         dict.fromkeys(fixture["path"] for fixture in fact["fixtures"])
@@ -155,12 +175,12 @@ def apply_fact(field, fact):
             f"field {field['id']!r} has unsupported property {fact['property']!r}"
         )
 
-    hosts = set(fact.get("hosts", []))
     field["hostEvidence"] = {
-        "equator2": "equator2" in hosts,
-        "studioPlayerExe": "studio-player-exe" in hosts,
-        "studioPlayerVst3": "studio-player-vst3" in hosts,
+        "equator2": equator2,
+        "studioPlayerExe": False,
+        "studioPlayerVst3": vst3,
     }
+    field["dependencies"] = field_dependencies(field["id"])
 
 
 def parse_sections(matrix_text):
@@ -196,6 +216,7 @@ def update_matrix(matrix_text, schema):
         "",
         "The generator keeps confirmed scalar fields editable. Other scalar fields stay read-only.",
         "Equator2 rewrites the Amp Envelope Decay token when Attack changes. Solstice changes only the Attack span.",
+        "Studio Player VST3 readback controls editability. Slice G checks Studio Player EXE.",
     ]
     for section, old_rows in sections:
         output.extend(["", f"## {section}", "", f"Parameters: {len(old_rows)}", ""])
@@ -242,10 +263,20 @@ def generate(schema_path, matrix_path, evidence_root, repo):
         raise SystemExit("schema contains a duplicate field ID")
 
     facts = load_evidence(repo, evidence_root, fields)
+    host_path = evidence_root / "host-vst3.json"
+    vst3_paths = {}
+    if host_path.is_file():
+        host_record = json.loads(host_path.read_text(encoding="utf-8"))
+        for result in host_record.get("hostResults", []):
+            if result.get("pass") is not True:
+                continue
+            vst3_paths[result["export"]] = result
+    else:
+        host_record = {"hostResults": []}
     baseline_evidence = schema["sourceEvidence"]["path"]
     for field in schema["fields"]:
         if field["id"] in facts:
-            apply_fact(field, facts[field["id"]])
+            apply_fact(field, facts[field["id"]], vst3_paths)
             continue
         field["kind"] = "observed-decimal"
         field["range"] = None
@@ -254,6 +285,7 @@ def generate(schema_path, matrix_path, evidence_root, repo):
         field.pop("step", None)
         field.pop("unit", None)
         field["displayTransform"] = None
+        field["dependencies"] = []
         field["editability"] = "read-only"
         field["writer"] = None
         field["owned"] = False

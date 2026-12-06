@@ -769,7 +769,7 @@
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "step": 1.0,
       "unit": ""
@@ -804,7 +804,7 @@
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "dB",
       "rangeTokens": {
@@ -841,7 +841,7 @@
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "%",
       "rangeTokens": {
@@ -880,7 +880,7 @@
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "step": 0.020833333333333332,
       "unit": "semitones",
@@ -918,7 +918,7 @@
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "cents",
       "rangeTokens": {
@@ -1341,7 +1341,7 @@
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "step": 1.0,
       "unit": ""
@@ -1376,7 +1376,7 @@
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "step": 1.0,
       "unit": ""
@@ -1411,7 +1411,7 @@
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "Hz",
       "rangeTokens": {
@@ -2125,7 +2125,7 @@
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "",
       "rangeTokens": {
@@ -2180,7 +2180,7 @@
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "",
       "rangeTokens": {
@@ -2237,7 +2237,7 @@
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "%",
       "rangeTokens": {
@@ -2275,7 +2275,7 @@
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "s",
       "rangeTokens": {
@@ -3298,7 +3298,7 @@
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "step": 1.0,
       "unit": ""
@@ -3347,12 +3347,17 @@
           "scale": 40.0
         }
       },
-      "dependencies": [],
+      "dependencies": [
+        {
+          "fieldId": "LFO 1 BPM Sync Enabled",
+          "raw": "0.0"
+        }
+      ],
       "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "unit": "Hz",
       "rangeTokens": {

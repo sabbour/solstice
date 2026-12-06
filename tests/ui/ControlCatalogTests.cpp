@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <ostream> // Doctest needs the stream operator to print std::string_view.
 #include <set>
 #include <string_view>
@@ -163,6 +164,75 @@ TEST_CASE("control conversion uses confirmed field formulas")
     REQUIRE(level != nullptr);
     CHECK(formatDisplayValue(*level, 0.0) == "-INF dB");
     CHECK(formatDisplayValue(*level, 1.0) == "0.0 dB");
+    CHECK(formatDisplayValue(*level, 0.25) == "-17.2 dB");
+    CHECK(formatDisplayValue(*level, 0.00002) == "-100.0 dB");
+}
+
+TEST_CASE("control formatting keeps fixed decimal syntax")
+{
+    const auto parsed = solstice::preset::parse(
+        readFile(std::filesystem::path(SOLSTICE_SOURCE_DIR)
+            / "test-data/equator2-2.0.11/init-mpe.equatorpreset"));
+    REQUIRE(parsed.valid());
+    const auto* attack = findControl("Amp Envelope Attack");
+    REQUIRE(attack != nullptr);
+    const auto plan = planControlRawValue(*parsed.document, *attack, 0.00005);
+    REQUIRE(plan.valid());
+    CHECK(plan.plan.edits.front().replacement == "0.00005");
+    CHECK(solstice::preset::apply(*parsed.document, plan.plan).valid());
+
+    const auto* level = findControl("Source 1 Level");
+    REQUIRE(level != nullptr);
+    const auto raw = displayToRaw(*level, -90.0);
+    REQUIRE(raw);
+    CHECK(std::isfinite(*raw));
+    const auto levelPlan = planControlRawValue(*parsed.document, *level, *raw);
+    REQUIRE(levelPlan.valid());
+    CHECK(solstice::preset::apply(*parsed.document, levelPlan.plan).valid());
+}
+
+TEST_CASE("display conversion rejects non-finite inverse values")
+{
+    const auto* cutoff = findControl("Filter 1 Cutoff");
+    REQUIRE(cutoff != nullptr);
+    CHECK_FALSE(displayToRaw(*cutoff, 0.0));
+    CHECK_FALSE(displayToRaw(
+        *cutoff, std::numeric_limits<double>::infinity()));
+    CHECK_FALSE(displayToRaw(
+        *cutoff, std::numeric_limits<double>::quiet_NaN()));
+}
+
+TEST_CASE("integer display values do not print negative zero")
+{
+    const auto* pan = findControl("Source 1 Pan");
+    REQUIRE(pan != nullptr);
+    CHECK(formatDisplayValue(*pan, -0.003) == "0%");
+    const auto* coarse = findControl("Source 1 Coarse");
+    REQUIRE(coarse != nullptr);
+    CHECK(formatDisplayValue(*coarse, -0.001) == "0");
+}
+
+TEST_CASE("LFO frequency requires Sync off")
+{
+    const auto parsed = solstice::preset::parse(
+        readFile(std::filesystem::path(SOLSTICE_SOURCE_DIR)
+            / "test-data/equator2-2.0.11/init-mpe.equatorpreset"));
+    REQUIRE(parsed.valid());
+    const auto* frequency = findControl("LFO 1 Frequency");
+    REQUIRE(frequency != nullptr);
+    CHECK(formatDisplayValue(
+        *parsed.document, *frequency, frequency->fixtureValue) == "4.00 Hz");
+
+    const auto sync = solstice::preset::planParamValue(
+        *parsed.document, "LFO 1 BPM Sync Enabled", "1.0");
+    REQUIRE(sync.valid());
+    const auto synced = solstice::preset::apply(*parsed.document, sync.plan);
+    REQUIRE(synced.valid());
+    CHECK(formatDisplayValue(
+        *synced.document, *frequency, frequency->fixtureValue)
+        == frequency->fixtureText);
+    CHECK_FALSE(planControlRawValue(
+        *synced.document, *frequency, 0.5).valid());
 }
 
 TEST_CASE("control writer accepts confirmed range and enum values")

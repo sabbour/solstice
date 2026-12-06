@@ -220,6 +220,14 @@ def display_initializer(field):
     )
 
 
+def dependency_initializer(field):
+    return "{" + ", ".join(
+        "{" + cpp_string(dependency["fieldId"])
+        + ", " + cpp_string(dependency["raw"]) + "}"
+        for dependency in field.get("dependencies", [])
+    ) + "}"
+
+
 def compile_controls(schema_path, matrix_path, output_path):
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     sections = parse_matrix(matrix_path)
@@ -283,6 +291,14 @@ def compile_controls(schema_path, matrix_path, output_path):
             raise SystemExit(
                 f'editable descriptor "{schema_id}" has no range or enum'
             )
+        host_evidence = field.get("hostEvidence", {})
+        if editability == "Editable" and not (
+            host_evidence.get("equator2")
+            and host_evidence.get("studioPlayerVst3")
+        ):
+            raise SystemExit(
+                f'editable descriptor "{schema_id}" lacks Equator2 and VST3 host evidence'
+            )
         choice_text = "{" + ", ".join(
             "{"
             + f"{cpp_string(choice['raw'])}, {cpp_string(choice['label'])}"
@@ -298,7 +314,8 @@ def compile_controls(schema_path, matrix_path, output_path):
             f"{str(range_known).lower()}, {field.get('step') or 0.0}, "
             f"{cpp_string(minimum_text)}, {cpp_string(maximum_text)}, "
             f"{choice_text}, {cpp_string(field.get('unit', ''))}, "
-            f"{display_initializer(field)}, {evidence_text}, "
+            f"{display_initializer(field)}, {dependency_initializer(field)}, "
+            f"{evidence_text}, "
             f"{value}, {cpp_string(raw)}"
             "},"
         )

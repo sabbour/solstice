@@ -8,6 +8,7 @@ Phase 2 generates one visible or advanced control for each schema-owned field. T
 
 The generator keeps confirmed scalar fields editable. Other scalar fields stay read-only.
 Equator2 rewrites the Amp Envelope Decay token when Attack changes. Solstice changes only the Attack span.
+Studio Player VST3 readback controls editability. Slice G checks Studio Player EXE.
 
 ## Global
 

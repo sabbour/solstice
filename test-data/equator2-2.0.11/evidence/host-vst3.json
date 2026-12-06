@@ -1,0 +1,432 @@
+{
+  "plugin": "ROLI Studio Player.vst3",
+  "hostResults": [
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/02-filter-1-cutoff-max.equatorpreset",
+      "field": "Filter 1 Cutoff",
+      "value": "1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/03-filter-1-cutoff-min.equatorpreset",
+      "field": "Filter 1 Cutoff",
+      "value": "0.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/04-filter-1-cutoff-low.equatorpreset",
+      "field": "Filter 1 Cutoff",
+      "value": "0.4277614653110504",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/05-filter-1-cutoff-high.equatorpreset",
+      "field": "Filter 1 Cutoff",
+      "value": "0.7459432482719421",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/06-filter-1-type-lp24.equatorpreset",
+      "field": "Filter 1 Type",
+      "value": "1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/07-filter-1-type-sv-lp12.equatorpreset",
+      "field": "Filter 1 Type",
+      "value": "7.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/08-filter-1-type-sv-lp24.equatorpreset",
+      "field": "Filter 1 Type",
+      "value": "10.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/09-filter-1-type-hp12.equatorpreset",
+      "field": "Filter 1 Type",
+      "value": "4.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/10-filter-1-type-hp24.equatorpreset",
+      "field": "Filter 1 Type",
+      "value": "5.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/11-filter-1-type-sv-hp12.equatorpreset",
+      "field": "Filter 1 Type",
+      "value": "9.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/12-filter-1-type-sv-hp24.equatorpreset",
+      "field": "Filter 1 Type",
+      "value": "12.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/13-filter-1-type-bp.equatorpreset",
+      "field": "Filter 1 Type",
+      "value": "2.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/14-filter-1-type-sv-bp12.equatorpreset",
+      "field": "Filter 1 Type",
+      "value": "8.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/15-filter-1-type-sv-bp24.equatorpreset",
+      "field": "Filter 1 Type",
+      "value": "11.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/16-filter-1-type-notch.equatorpreset",
+      "field": "Filter 1 Type",
+      "value": "3.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/17-filter-1-type-comb.equatorpreset",
+      "field": "Filter 1 Type",
+      "value": "6.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/18-filter-1-type-saturation.equatorpreset",
+      "field": "Filter 1 Type",
+      "value": "13.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-filter-1-on",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-filter-1-on/19-filter-1-type-wavefolder.equatorpreset",
+      "field": "Filter 1 Type",
+      "value": "14.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-amp-env",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/02-amp-env-attack-max.equatorpreset",
+      "field": "Amp Envelope Attack",
+      "value": "1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-amp-env",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/03-amp-env-attack-low.equatorpreset",
+      "field": "Amp Envelope Attack",
+      "value": "0.009389459155499935",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-amp-env",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/04-amp-env-attack-high.equatorpreset",
+      "field": "Amp Envelope Attack",
+      "value": "0.1011928990483284",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-amp-env",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/05-amp-env-decay-max.equatorpreset",
+      "field": "Amp Envelope Decay",
+      "value": "1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-amp-env",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/06-amp-env-decay-min.equatorpreset",
+      "field": "Amp Envelope Decay",
+      "value": "0.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-amp-env",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/07-amp-env-decay-high.equatorpreset",
+      "field": "Amp Envelope Decay",
+      "value": "0.5332141518592834",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-amp-env",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/08-amp-env-decay-low.equatorpreset",
+      "field": "Amp Envelope Decay",
+      "value": "0.1430669575929642",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-amp-env",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/09-amp-env-sustain-max.equatorpreset",
+      "field": "Amp Envelope Sustain",
+      "value": "1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-amp-env",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/10-amp-env-sustain-min.equatorpreset",
+      "field": "Amp Envelope Sustain",
+      "value": "0.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-amp-env",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/11-amp-env-sustain-low.equatorpreset",
+      "field": "Amp Envelope Sustain",
+      "value": "0.4681818187236786",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-amp-env",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/12-amp-env-sustain-high.equatorpreset",
+      "field": "Amp Envelope Sustain",
+      "value": "0.8227272629737854",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-amp-env",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/13-amp-env-release-max.equatorpreset",
+      "field": "Amp Envelope Release",
+      "value": "1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-amp-env",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/14-amp-env-release-min.equatorpreset",
+      "field": "Amp Envelope Release",
+      "value": "0.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-amp-env",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/15-amp-env-release-low.equatorpreset",
+      "field": "Amp Envelope Release",
+      "value": "0.05217401310801506",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-amp-env",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-amp-env/16-amp-env-release-high.equatorpreset",
+      "field": "Amp Envelope Release",
+      "value": "0.3089038133621216",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-filter-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-filter-1/02-filter-1-enabled-on.equatorpreset",
+      "field": "Filter 1 Enabled",
+      "value": "1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-lfo-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/02-lfo-1-frequency-max.equatorpreset",
+      "field": "LFO 1 Frequency",
+      "value": "1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-lfo-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/03-lfo-1-frequency-min.equatorpreset",
+      "field": "LFO 1 Frequency",
+      "value": "0.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-lfo-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/04-lfo-1-frequency-high.equatorpreset",
+      "field": "LFO 1 Frequency",
+      "value": "0.230269581079483",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-lfo-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/05-lfo-1-frequency-low.equatorpreset",
+      "field": "LFO 1 Frequency",
+      "value": "0.07832392305135727",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-lfo-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/06-lfo-1-wave-shape-square.equatorpreset",
+      "field": "LFO 1 Wave Shape",
+      "value": "0.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-lfo-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/07-lfo-1-wave-shape-rising-sawtooth.equatorpreset",
+      "field": "LFO 1 Wave Shape",
+      "value": "1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-lfo-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/08-lfo-1-wave-shape-falling-sawtooth.equatorpreset",
+      "field": "LFO 1 Wave Shape",
+      "value": "2.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-lfo-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/09-lfo-1-wave-shape-triangle.equatorpreset",
+      "field": "LFO 1 Wave Shape",
+      "value": "4.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-lfo-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/10-lfo-1-wave-shape-random.equatorpreset",
+      "field": "LFO 1 Wave Shape",
+      "value": "5.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-lfo-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-lfo-1/11-lfo-1-wave-shape-random-sh.equatorpreset",
+      "field": "LFO 1 Wave Shape",
+      "value": "6.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/02-source-1-enabled-off.equatorpreset",
+      "field": "Source 1 Enabled",
+      "value": "0.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/03-source-1-level-max.equatorpreset",
+      "field": "Source 1 Level",
+      "value": "1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/04-source-1-level-min.equatorpreset",
+      "field": "Source 1 Level",
+      "value": "0.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/05-source-1-level-high.equatorpreset",
+      "field": "Source 1 Level",
+      "value": "0.7506036758422852",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/06-source-1-level-low.equatorpreset",
+      "field": "Source 1 Level",
+      "value": "0.4233309626579285",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/07-source-1-coarse-max.equatorpreset",
+      "field": "Source 1 Coarse",
+      "value": "1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/08-source-1-coarse-min.equatorpreset",
+      "field": "Source 1 Coarse",
+      "value": "-1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/09-source-1-coarse-high.equatorpreset",
+      "field": "Source 1 Coarse",
+      "value": "0.1875",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/10-source-1-coarse-low.equatorpreset",
+      "field": "Source 1 Coarse",
+      "value": "-0.6458333134651184",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/11-source-1-fine-max.equatorpreset",
+      "field": "Source 1 Fine",
+      "value": "1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/12-source-1-fine-min.equatorpreset",
+      "field": "Source 1 Fine",
+      "value": "-1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/13-source-1-fine-high.equatorpreset",
+      "field": "Source 1 Fine",
+      "value": "0.3272727727890015",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/14-source-1-fine-low.equatorpreset",
+      "field": "Source 1 Fine",
+      "value": "-0.4727272987365723",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/15-source-1-pan-max.equatorpreset",
+      "field": "Source 1 Pan",
+      "value": "1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/16-source-1-pan-min.equatorpreset",
+      "field": "Source 1 Pan",
+      "value": "-1.0",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/17-source-1-pan-high.equatorpreset",
+      "field": "Source 1 Pan",
+      "value": "0.4727272987365723",
+      "pass": true
+    },
+    {
+      "batch": "mpe-init-source-1",
+      "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/18-source-1-pan-low.equatorpreset",
+      "field": "Source 1 Pan",
+      "value": "-0.9636363387107849",
+      "pass": true
+    }
+  ]
+}
