@@ -52,6 +52,8 @@ struct Journal {
     std::string backupIdentity;
     std::optional<path> backupPath;
     std::string state;
+    std::optional<path> cleanupPath;
+    std::string cleanupOutcome;
     path journalPath;
 };
 
@@ -146,18 +148,27 @@ bool decodedPath(std::string_view text, path& output)
     return true;
 }
 
-std::wstring lowerWide(std::wstring value)
+std::optional<std::wstring> foldWide(std::wstring_view value)
 {
-    std::transform(value.begin(), value.end(), value.begin(),
-                   [](wchar_t character) { return static_cast<wchar_t>(std::towlower(character)); });
-    return value;
+    const int length = LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_UPPERCASE,
+                                     value.data(), static_cast<int>(value.size()),
+                                     nullptr, 0, nullptr, nullptr, 0);
+    if (length == 0)
+        return std::nullopt;
+    std::wstring output(static_cast<std::size_t>(length), L'\0');
+    if (LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_UPPERCASE,
+                      value.data(), static_cast<int>(value.size()),
+                      output.data(), static_cast<int>(output.size()),
+                      nullptr, nullptr, 0) == 0)
+        return std::nullopt;
+    return output;
 }
 
 std::wstring pathKey(const path& value)
 {
     std::wstring normalized = value.lexically_normal().wstring();
     std::replace(normalized.begin(), normalized.end(), L'/', L'\\');
-    return lowerWide(std::move(normalized));
+    return foldWide(normalized).value_or(std::move(normalized));
 }
 
 bool samePath(const path& left, const path& right)
@@ -219,10 +230,10 @@ bool safeComponent(std::wstring_view value)
     const auto dot = base.find(L'.');
     if (dot != std::wstring::npos)
         base.resize(dot);
-    base = lowerWide(std::move(base));
-    if (base == L"con" || base == L"prn" || base == L"aux" || base == L"nul")
+    base = foldWide(base).value_or(std::move(base));
+    if (base == L"CON" || base == L"PRN" || base == L"AUX" || base == L"NUL")
         return false;
-    return !((base.rfind(L"com", 0) == 0 || base.rfind(L"lpt", 0) == 0) &&
+    return !((base.rfind(L"COM", 0) == 0 || base.rfind(L"LPT", 0) == 0) &&
              base.size() == 4 && base[3] >= L'1' && base[3] <= L'9');
 }
 
@@ -359,7 +370,7 @@ TreeIdentityResult treeIdentity(const path& directory)
         return { false, static_cast<unsigned long>(error.value()), error.message(), std::nullopt };
     std::sort(files.begin(), files.end(),
               [](const path& left, const path& right) {
-                  return lowerWide(left.wstring()) < lowerWide(right.wstring());
+                  return pathKey(left) < pathKey(right);
               });
 
     Sha256 hash;
@@ -379,6 +390,22 @@ TreeIdentityResult treeIdentity(const path& directory)
     if (!digest)
         return { false, ERROR_FUNCTION_FAILED, "Solstice did not hash the pack tree.", std::nullopt };
     return { true, 0, {}, TargetIdentity { *id + ";" + *digest } };
+}
+
+std::optional<std::size_t> regularFileCount(const path& directory)
+{
+    std::error_code error;
+    std::size_t count = 0;
+    for (std::filesystem::recursive_directory_iterator iterator(directory, error), end;
+         iterator != end; iterator.increment(error)) {
+        if (error)
+            return std::nullopt;
+        if (iterator->is_regular_file(error) && !error)
+            ++count;
+        if (error)
+            return std::nullopt;
+    }
+    return error ? std::optional<std::size_t>{} : count;
 }
 
 std::optional<std::string> fileDigest(const path& file)
@@ -476,6 +503,9 @@ std::string journalText(const Journal& journal)
            << "old-identity=" << journal.oldIdentity << '\n'
            << "backup-identity=" << journal.backupIdentity << '\n'
            << "state=" << journal.state << '\n';
+    if (journal.cleanupPath)
+        output << "cleanup=" << encodedPath(*journal.cleanupPath) << '\n'
+               << "cleanup-outcome=" << journal.cleanupOutcome << '\n';
     if (journal.backupPath)
         output << "backup=" << encodedPath(*journal.backupPath) << '\n';
     return output.str();
@@ -564,10 +594,24 @@ bool parseJournal(const path& file, Journal& journal)
             return false;
         journal.backupPath = std::move(backup);
     }
+    if (values.count("cleanup") != 0) {
+        path cleanup;
+        if (!decodedPath(values["cleanup"], cleanup))
+            return false;
+        journal.cleanupPath = std::move(cleanup);
+        journal.cleanupOutcome = values["cleanup-outcome"];
+        if (journal.cleanupOutcome != "stage-error" &&
+            journal.cleanupOutcome != "rolled-back")
+            return false;
+    }
     if (journal.stageDirectoryId.empty() ||
         (journal.state != "staging" && journal.state != "backup-intent" &&
          journal.state != "publish-intent" && journal.state != "committed" &&
-         journal.state != "restore-intent"))
+         journal.state != "restore-intent" && journal.state != "cleanup-intent" &&
+         journal.state != "cleanup"))
+        return false;
+    if ((journal.state == "cleanup-intent" || journal.state == "cleanup") !=
+        journal.cleanupPath.has_value())
         return false;
     journal.journalPath = file;
     return true;
@@ -643,12 +687,15 @@ bool journalPathsValid(const Journal& journal, const SoundpackInstallPaths& path
            flatSafePath(journal.stagePath.filename()) &&
            (!journal.backupPath ||
             (inside(*journal.backupPath, paths.holdingRoot / "backups") &&
-             flatSafePath(journal.backupPath->filename())));
+             flatSafePath(journal.backupPath->filename()))) &&
+           (!journal.cleanupPath ||
+            (inside(*journal.cleanupPath, paths.holdingRoot / "stages") &&
+             flatSafePath(journal.cleanupPath->filename())));
 }
 
 bool validFrozenFile(const FrozenFile& file)
 {
-    if (!safeRelativePath(path(file.relativePath)) ||
+    if (!safeRelativePath(std::filesystem::u8path(file.relativePath)) ||
         file.relativePath.find('\\') != std::string::npos || file.digest.empty())
         return false;
     return file.generatedBytes.has_value() != file.pinnedAsset.valid();
@@ -682,29 +729,36 @@ PackResult validatePlan(const SoundpackInstallPaths& paths, const FrozenPackPlan
     for (const auto& file : plan.files) {
         if (!validFrozenFile(file)) {
             return makeResult(plan, PackStatus::InvalidInput, {
-                errorDetail("invalid-file", "A frozen file is not valid.", path(file.relativePath),
+                errorDetail("invalid-file", "A frozen file is not valid.",
+                            std::filesystem::u8path(file.relativePath),
                        file.relativePath)
             });
         }
-        const auto key = lowerWide(path(file.relativePath).generic_wstring());
-        if (!names.insert(key).second)
+        const auto relativePath = std::filesystem::u8path(file.relativePath);
+        const auto key = foldWide(relativePath.generic_wstring());
+        if (!key || !names.insert(*key).second)
             return makeResult(plan, PackStatus::InvalidInput, {
                 errorDetail("path-alias", "Two frozen files use the same Windows path.",
-                       path(file.relativePath), file.relativePath)
+                       relativePath, file.relativePath)
             });
         path componentPath;
-        for (const auto& component : path(file.relativePath)) {
+        for (const auto& component : relativePath) {
             componentPath /= component;
             const std::wstring spelling = componentPath.generic_wstring();
-            const std::wstring canonical = lowerWide(spelling);
-            const auto existing = componentSpellings.find(canonical);
+            const auto canonical = foldWide(spelling);
+            if (!canonical)
+                return makeResult(plan, PackStatus::InvalidInput, {
+                    errorDetail("path-fold", "Solstice did not compare the frozen path.",
+                                componentPath, file.relativePath)
+                });
+            const auto existing = componentSpellings.find(*canonical);
             if (existing != componentSpellings.end() && existing->second != spelling)
                 return makeResult(plan, PackStatus::InvalidInput, {
                     errorDetail("path-alias",
                                 "Frozen paths use different case for one Windows component.",
                                 componentPath, file.relativePath)
                 });
-            componentSpellings.emplace(canonical, spelling);
+            componentSpellings.emplace(*canonical, spelling);
         }
     }
 
@@ -760,7 +814,8 @@ PackResult stagePack(const FrozenPackPlan& plan,
         });
 
     for (const auto& file : plan.files) {
-        const path destination = journal.stagePath / path(file.relativePath);
+        const path destination = journal.stagePath /
+            std::filesystem::u8path(file.relativePath);
         const auto parents = createDirectories(destination.parent_path());
         if (!parents.ok)
             return makeResult(plan, PackStatus::StageError, {
@@ -791,33 +846,112 @@ PackResult stagePack(const FrozenPackPlan& plan,
         return makeResult(plan, PackStatus::StageError, {
             errorDetail("stage-identity", identity.message, journal.stagePath)
         });
+    const auto fileCount = regularFileCount(journal.stagePath);
+    if (!fileCount || *fileCount != plan.files.size())
+        return makeResult(plan, PackStatus::StageError, {
+            errorDetail("stage-count", "The staged file count differs from the frozen plan.",
+                   journal.stagePath)
+        });
     journal.stageIdentity = identity.identity->value;
     return {};
 }
 
-bool prepareStageCleanup(const SoundpackInstallPaths&, Journal& journal)
+enum class CleanupResult {
+    Complete,
+    Interrupted,
+    Failed
+};
+
+CleanupResult prepareStageCleanup(Journal& journal,
+                                  PackStatus outcome, const InstallFaultHook& hook)
 {
-    if (pathExists(journal.stagePath)) {
+    if (journal.state != "cleanup-intent" && journal.state != "cleanup") {
+        if (!pathExists(journal.stagePath))
+            return CleanupResult::Complete;
         const auto currentId = directoryFileId(journal.stagePath);
         if (!currentId || *currentId != journal.stageDirectoryId)
-            return false;
+            return CleanupResult::Failed;
         if (!journal.stageIdentity.empty() &&
             !identityMatches(journal.stagePath, journal.stageIdentity))
-            return false;
-        std::error_code error;
-        std::filesystem::remove_all(journal.stagePath, error);
-        return !error;
+            return CleanupResult::Failed;
+        journal.cleanupPath = journal.stagePath.parent_path() /
+            (journal.stagePath.filename().wstring() + L".cleanup");
+        journal.cleanupOutcome = outcome == PackStatus::RolledBack
+            ? "rolled-back" : "stage-error";
+        journal.state = "cleanup-intent";
+        if (!writeJournal(journal).ok)
+            return CleanupResult::Failed;
     }
-    return true;
+
+    if (!journal.cleanupPath)
+        return CleanupResult::Failed;
+    if (journal.state == "cleanup-intent") {
+        const bool stagePresent = pathExists(journal.stagePath);
+        const bool cleanupPresent = pathExists(*journal.cleanupPath);
+        if (stagePresent && cleanupPresent)
+            return CleanupResult::Failed;
+        if (stagePresent) {
+            const auto currentId = directoryFileId(journal.stagePath);
+            if (!currentId || *currentId != journal.stageDirectoryId ||
+                (!journal.stageIdentity.empty() &&
+                 !identityMatches(journal.stagePath, journal.stageIdentity)))
+                return CleanupResult::Failed;
+            if (!moveDirectory(journal.stagePath, *journal.cleanupPath).ok)
+                return CleanupResult::Failed;
+        }
+        if (cleanupPresent || pathExists(*journal.cleanupPath)) {
+            const auto cleanupId = directoryFileId(*journal.cleanupPath);
+            if (!cleanupId || *cleanupId != journal.stageDirectoryId)
+                return CleanupResult::Failed;
+        }
+        journal.state = "cleanup";
+        if (!writeJournal(journal).ok)
+            return CleanupResult::Failed;
+    }
+
+    if (fault(hook, InstallFault::AfterStageCleanupMove))
+        return CleanupResult::Interrupted;
+    if (pathExists(*journal.cleanupPath)) {
+        const auto cleanupId = directoryFileId(*journal.cleanupPath);
+        if (!cleanupId || *cleanupId != journal.stageDirectoryId)
+            return CleanupResult::Failed;
+        std::error_code error;
+        std::filesystem::remove_all(*journal.cleanupPath, error);
+        if (error)
+            return CleanupResult::Failed;
+    }
+    return CleanupResult::Complete;
+}
+
+PackResult finishStageCleanup(Journal& journal, PackStatus outcome,
+                              const InstallFaultHook& hook)
+{
+    const auto cleanup = prepareStageCleanup(journal, outcome, hook);
+    if (cleanup != CleanupResult::Complete)
+        return makeJournalResult(journal, PackStatus::RecoveryRequired, {
+            errorDetail(cleanup == CleanupResult::Interrupted ? "cleanup-fault" : "cleanup",
+                        "The staged pack cleanup did not finish.",
+                        journal.cleanupPath ? *journal.cleanupPath : journal.stagePath)
+        });
+    const auto removed = removeJournal(journal);
+    return removed.ok
+        ? makeJournalResult(journal, outcome)
+        : makeJournalResult(journal, PackStatus::RecoveryRequired, {
+            errorDetail("journal-remove", "Solstice did not clear the pack journal.",
+                        journal.journalPath)
+        });
 }
 
 PackResult cleanUnmoved(const FrozenPackPlan& plan, Journal& journal, PackStatus status,
+                        const InstallFaultHook& hook,
                         std::vector<PackErrorDetail> details = {})
 {
-    if (!prepareStageCleanup({}, journal))
+    const auto cleanup = prepareStageCleanup(journal, status, hook);
+    if (cleanup != CleanupResult::Complete)
         return makeResult(plan, PackStatus::RecoveryRequired, {
-            errorDetail("stage-changed", "The staged pack no longer matches its journal.",
-                   journal.stagePath)
+            errorDetail(cleanup == CleanupResult::Interrupted ? "cleanup-fault" : "cleanup",
+                        "The staged pack cleanup did not finish.",
+                        journal.cleanupPath ? *journal.cleanupPath : journal.stagePath)
         });
     const auto removed = removeJournal(journal);
     if (!removed.ok)
@@ -863,18 +997,7 @@ PackResult restoreAfterFailure(const FrozenPackPlan& plan, Journal& journal,
             errorDetail("restore-identity", "The restored pack does not match its journal.",
                    target)
         });
-    if (!prepareStageCleanup({}, journal))
-        return makeResult(plan, PackStatus::RecoveryRequired, {
-            errorDetail("stage-changed", "The stage no longer matches its journal.",
-                   journal.stagePath)
-        });
-    const auto removed = removeJournal(journal);
-    if (!removed.ok)
-        return makeResult(plan, PackStatus::RecoveryRequired, {
-            errorDetail("journal-remove", "Solstice did not clear the pack journal.",
-                   journal.journalPath)
-        });
-    return makeResult(plan, PackStatus::RolledBack);
+    return cleanUnmoved(plan, journal, PackStatus::RolledBack, hook);
 }
 
 PackResult installOne(const SoundpackInstallPaths& paths, const FrozenPackPlan& plan,
@@ -934,25 +1057,25 @@ PackResult installOne(const SoundpackInstallPaths& paths, const FrozenPackPlan& 
 
     const auto stageFailure = stagePack(plan, journal);
     if (!stageFailure.details.empty())
-        return cleanUnmoved(plan, journal, stageFailure.status, stageFailure.details);
+        return cleanUnmoved(plan, journal, stageFailure.status, hook, stageFailure.details);
 
     if (plan.expectedTargetIdentity) {
         if (!identityMatches(target, plan.expectedTargetIdentity->value))
-            return cleanUnmoved(plan, journal, PackStatus::PreviewChanged, {
+            return cleanUnmoved(plan, journal, PackStatus::PreviewChanged, hook, {
                 errorDetail("target-changed", "The install target changed during staging.",
                             target)
             });
         journal.state = "backup-intent";
         journal.oldIdentity = plan.expectedTargetIdentity->value;
         if (!writeJournal(journal).ok)
-            return cleanUnmoved(plan, journal, PackStatus::StageError);
+            return cleanUnmoved(plan, journal, PackStatus::StageError, hook);
         if (fault(hook, InstallFault::BeforeBackupMove))
             return makeResult(plan, PackStatus::StageError, {
                 errorDetail("fault", "The install stopped before the backup move.", target)
             });
         const auto backedUp = moveDirectory(target, *journal.backupPath);
         if (!backedUp.ok)
-            return cleanUnmoved(plan, journal, PackStatus::StageError, {
+            return cleanUnmoved(plan, journal, PackStatus::StageError, hook, {
                 errorDetail(backedUp.busy() ? "busy" : "backup",
                             "Solstice did not move the old pack to backup.", target)
             });
@@ -983,7 +1106,7 @@ PackResult installOne(const SoundpackInstallPaths& paths, const FrozenPackPlan& 
     if (!writeJournal(journal).ok) {
         if (journal.backupPath)
             return restoreAfterFailure(plan, journal, target, hook);
-        return cleanUnmoved(plan, journal, PackStatus::StageError, {
+        return cleanUnmoved(plan, journal, PackStatus::StageError, hook, {
             errorDetail("journal-write", "Solstice did not save publish intent.",
                         journal.journalPath)
         });
@@ -991,7 +1114,7 @@ PackResult installOne(const SoundpackInstallPaths& paths, const FrozenPackPlan& 
     if (pathExists(target) || !identityMatches(journal.stagePath, journal.stageIdentity)) {
         if (journal.backupPath)
             return restoreAfterFailure(plan, journal, target, hook);
-        return cleanUnmoved(plan, journal, PackStatus::PreviewChanged, {
+        return cleanUnmoved(plan, journal, PackStatus::PreviewChanged, hook, {
             errorDetail("target-created", "The target changed before publication.", target)
         });
     }
@@ -1003,7 +1126,7 @@ PackResult installOne(const SoundpackInstallPaths& paths, const FrozenPackPlan& 
     if (!published.ok) {
         if (journal.backupPath)
             return restoreAfterFailure(plan, journal, target, hook);
-        return cleanUnmoved(plan, journal, PackStatus::StageError, {
+        return cleanUnmoved(plan, journal, PackStatus::StageError, hook, {
             errorDetail(published.busy() ? "busy" : "publish",
                         "Solstice did not publish the staged pack.", target)
         });
@@ -1044,36 +1167,20 @@ PackResult recoverJournal(const SoundpackInstallPaths& paths, Journal journal,
     const bool stagePresent = directoryExists(journal.stagePath);
     const bool backupPresent = journal.backupPath && directoryExists(*journal.backupPath);
 
+    if (journal.state == "cleanup-intent" || journal.state == "cleanup") {
+        const PackStatus outcome = journal.cleanupOutcome == "rolled-back"
+            ? PackStatus::RolledBack : PackStatus::StageError;
+        return finishStageCleanup(journal, outcome, hook);
+    }
+
     if (journal.state == "staging") {
-        if (!prepareStageCleanup(paths, journal))
-            return makeJournalResult(journal, PackStatus::RecoveryRequired, {
-                errorDetail("stage-changed", "The stage no longer matches its journal.",
-                       journal.stagePath)
-            });
-        const auto cleared = removeJournal(journal);
-        return cleared.ok
-            ? makeJournalResult(journal, PackStatus::StageError)
-            : makeJournalResult(journal, PackStatus::RecoveryRequired, {
-                errorDetail("journal-remove", "Solstice did not clear the pack journal.",
-                       journal.journalPath)
-            });
+        return finishStageCleanup(journal, PackStatus::StageError, hook);
     }
 
     if (journal.state == "backup-intent") {
         if (targetPresent && !backupPresent &&
             identityMatches(target, journal.oldIdentity)) {
-            if (!prepareStageCleanup(paths, journal))
-                return makeJournalResult(journal, PackStatus::RecoveryRequired, {
-                    errorDetail("stage-changed", "The stage no longer matches its journal.",
-                           journal.stagePath)
-                });
-            const auto cleared = removeJournal(journal);
-            return cleared.ok
-                ? makeJournalResult(journal, PackStatus::RolledBack)
-                : makeJournalResult(journal, PackStatus::RecoveryRequired, {
-                    errorDetail("journal-remove", "Solstice did not clear the pack journal.",
-                           journal.journalPath)
-                });
+            return finishStageCleanup(journal, PackStatus::RolledBack, hook);
         }
         if (!targetPresent && backupPresent &&
             identityMatches(*journal.backupPath, journal.oldIdentity)) {
@@ -1131,19 +1238,7 @@ PackResult recoverJournal(const SoundpackInstallPaths& paths, Journal journal,
 
         if (!journal.backupPath && !targetPresent && stagePresent &&
             identityMatches(journal.stagePath, journal.stageIdentity)) {
-            journal.state = "staging";
-            if (!prepareStageCleanup(paths, journal))
-                return makeJournalResult(journal, PackStatus::RecoveryRequired, {
-                    errorDetail("stage-changed", "The stage no longer matches its journal.",
-                           journal.stagePath)
-                });
-            const auto cleared = removeJournal(journal);
-            return cleared.ok
-                ? makeJournalResult(journal, PackStatus::StageError)
-                : makeJournalResult(journal, PackStatus::RecoveryRequired, {
-                    errorDetail("journal-remove", "Solstice did not clear the pack journal.",
-                           journal.journalPath)
-                });
+            return finishStageCleanup(journal, PackStatus::StageError, hook);
         }
         return makeJournalResult(journal, PackStatus::RecoveryRequired, {
             errorDetail("unexpected-state", "The published or backup tree is unexpected.", target)
@@ -1153,18 +1248,7 @@ PackResult recoverJournal(const SoundpackInstallPaths& paths, Journal journal,
     if (journal.state == "restore-intent") {
         if (targetPresent && !backupPresent &&
             identityMatches(target, journal.backupIdentity)) {
-            if (stagePresent && !prepareStageCleanup(paths, journal))
-                return makeJournalResult(journal, PackStatus::RecoveryRequired, {
-                    errorDetail("stage-changed", "The stage no longer matches its journal.",
-                           journal.stagePath)
-                });
-            const auto cleared = removeJournal(journal);
-            return cleared.ok
-                ? makeJournalResult(journal, PackStatus::RolledBack)
-                : makeJournalResult(journal, PackStatus::RecoveryRequired, {
-                    errorDetail("journal-remove", "Solstice did not clear the pack journal.",
-                           journal.journalPath)
-                });
+            return finishStageCleanup(journal, PackStatus::RolledBack, hook);
         }
         if (targetPresent || !backupPresent || !journal.backupPath ||
             !identityMatches(*journal.backupPath, journal.backupIdentity))
@@ -1189,18 +1273,7 @@ PackResult recoverJournal(const SoundpackInstallPaths& paths, Journal journal,
             return makeJournalResult(journal, PackStatus::RecoveryRequired, {
                 errorDetail("restore-identity", "The restored pack differs from its journal.", target)
             });
-        if (stagePresent && !prepareStageCleanup(paths, journal))
-            return makeJournalResult(journal, PackStatus::RecoveryRequired, {
-                errorDetail("stage-changed", "The stage no longer matches its journal.",
-                       journal.stagePath)
-            });
-        const auto cleared = removeJournal(journal);
-        return cleared.ok
-            ? makeJournalResult(journal, PackStatus::RolledBack)
-            : makeJournalResult(journal, PackStatus::RecoveryRequired, {
-                errorDetail("journal-remove", "Solstice did not clear the pack journal.",
-                       journal.journalPath)
-            });
+        return finishStageCleanup(journal, PackStatus::RolledBack, hook);
     }
 
     return makeJournalResult(journal, PackStatus::RecoveryRequired, {

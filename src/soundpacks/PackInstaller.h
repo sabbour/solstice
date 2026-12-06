@@ -35,7 +35,8 @@ enum class InstallFault {
     BeforePublishMove,
     AfterPublishMove,
     BeforeRestoreMove,
-    AfterRestoreMove
+    AfterRestoreMove,
+    AfterStageCleanupMove
 };
 
 using InstallFaultHook = std::function<bool(InstallFault)>;
