@@ -375,6 +375,26 @@ private:
             startTimerHz(30);
         else
             stopTimer();
+        layoutHiddenPagesOnce();
+    }
+
+    // A page lays out when its bounds change. The first ROUTING layout takes about 28 ms in Release under x64 emulation.
+    // The hidden pages get the page bounds once after the editor opens, so the first switch to them does less work.
+    void layoutHiddenPagesOnce()
+    {
+        if (hiddenPagesLaidOut_)
+            return;
+        hiddenPagesLaidOut_ = true;
+        const auto safe = juce::Component::SafePointer<MainWindow>(this);
+        juce::Timer::callAfterDelay(1000, [safe]
+        {
+            if (safe == nullptr)
+                return;
+            for (auto* page : std::initializer_list<juce::Component*> {
+                     &safe->synthPage_, &safe->routingPage_, &safe->effectsPage_, &safe->installPage_ })
+                if (page->getParentComponent() == nullptr)
+                    page->setBounds(safe->shell_.pageBounds());
+        });
     }
 
     void completeInspection(const setup::SetupReport& report,
@@ -698,6 +718,7 @@ private:
     ui::RoutingPage routingPage_;
     ui::EffectsPage effectsPage_;
     ui::InstallPage installPage_;
+    bool hiddenPagesLaidOut_ { false };
     ui::GlobalPanel globalPanel_;
     ui::CoverCropPanel cropPanel_;
     ui::InstallConfirmation confirmPanel_;
