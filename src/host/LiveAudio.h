@@ -41,12 +41,12 @@ public:
     [[nodiscard]] HostMidiCommandResult sendLocalMidi (
         const HostMidiCommand& command);
 
-    // MIDI callback thread. Forwards and records synthetic physical input.
-    // This function does not reject messages.
+    // MIDI callback thread. Records synthetic physical input at any time.
+    // It forwards input only while live audio is open. It does not reject messages.
     void receiveExternalMidi (std::string_view sourceId,
                               const juce::MidiMessage& message);
 
-    // Any thread. Returns one independent feedback copy.
+    // Message thread. Returns one independent feedback copy.
     [[nodiscard]] HostMidiFeedbackSnapshot feedback() const;
 
     // Any thread. Returns the configured per-note bend range.
