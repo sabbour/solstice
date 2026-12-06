@@ -1,0 +1,5803 @@
+{
+  "version": "2.0.11",
+  "contexts": [
+    {
+      "id": "Octave Shift",
+      "field": "Octave Shift",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Type",
+      "field": "Source 1 Type",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Effect N Type",
+      "field": "Effect 1 Type",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "4.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "5.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "16.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Enabled",
+      "field": "Source 1 Enabled",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Level",
+      "field": "Source 1 Level",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Pan",
+      "field": "Source 1 Pan",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Coarse",
+      "field": "Source 1 Coarse",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Fine",
+      "field": "Source 1 Fine",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Wavetable Pulse Width",
+      "field": "Source 1 Wavetable Pulse Width",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 1 Wavetable Morph",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 1 Wavetable Position",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 1 Wavetable Position",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Noise Type",
+      "field": "Source 6 Noise Type",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 6 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 6 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 6 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 6 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Noise Width",
+      "field": "Source 6 Noise Width",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 6 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 6 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 6 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 6 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter N Type",
+      "field": "Filter 1 Type",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter N Enabled",
+      "field": "Filter 1 Enabled",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter N Cutoff",
+      "field": "Filter 1 Cutoff",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter N Resonance",
+      "field": "Filter 1 Resonance",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Filter 1 Cutoff",
+              "raw": "0.3"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter N Comb Delay",
+      "field": "Filter 1 Comb Delay",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Filter 1 Type",
+              "raw": "6.0"
+            },
+            {
+              "id": "Filter 1 Comb Mix",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter N Comb Mix",
+      "field": "Filter 1 Comb Mix",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Filter 1 Type",
+              "raw": "6.0"
+            },
+            {
+              "id": "Filter 1 Comb Mix",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter N Comb Feedback",
+      "field": "Filter 1 Comb Feedback",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Filter 1 Type",
+              "raw": "6.0"
+            },
+            {
+              "id": "Filter 1 Comb Mix",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Filter Type",
+      "field": "Source 1 Filter Type",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Filter Enabled",
+      "field": "Source 1 Filter Enabled",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Filter Cutoff",
+      "field": "Source 1 Filter Cutoff",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Filter Resonance",
+      "field": "Source 1 Filter Resonance",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Filter Cutoff",
+              "raw": "0.3"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Filter Comb Delay",
+      "field": "Source 1 Filter Comb Delay",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Filter Type",
+              "raw": "6.0"
+            },
+            {
+              "id": "Source 1 Filter Comb Mix",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Filter Comb Mix",
+      "field": "Source 1 Filter Comb Mix",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Filter Type",
+              "raw": "6.0"
+            },
+            {
+              "id": "Source 1 Filter Comb Mix",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Filter Comb Feedback",
+      "field": "Source 1 Filter Comb Feedback",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Filter Type",
+              "raw": "6.0"
+            },
+            {
+              "id": "Source 1 Filter Comb Mix",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Amp Envelope Repeat Type",
+      "field": "Amp Envelope Repeat Type",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Amp Envelope Level",
+      "field": "Amp Envelope Level",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Amp Envelope Attack",
+      "field": "Amp Envelope Attack",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Amp Envelope Attack Slope",
+      "field": "Amp Envelope Attack Slope",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Amp Envelope Decay",
+      "field": "Amp Envelope Decay",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Amp Envelope Decay Slope",
+      "field": "Amp Envelope Decay Slope",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Amp Envelope Sustain",
+      "field": "Amp Envelope Sustain",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Amp Envelope Release",
+      "field": "Amp Envelope Release",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Amp Envelope Release Slope",
+      "field": "Amp Envelope Release Slope",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Amp Envelope Pluck Off Level",
+      "field": "Amp Envelope Pluck Off Level",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Amp Envelope Pluck Off Width",
+      "field": "Amp Envelope Pluck Off Width",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Envelope N Repeat Type",
+      "field": "Envelope 2 Repeat Type",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Envelope N Level",
+      "field": "Envelope 2 Level",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Envelope N Attack",
+      "field": "Envelope 2 Attack",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Envelope N Attack Slope",
+      "field": "Envelope 2 Attack Slope",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Envelope N Decay",
+      "field": "Envelope 2 Decay",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Envelope N Decay Slope",
+      "field": "Envelope 2 Decay Slope",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Envelope N Sustain",
+      "field": "Envelope 2 Sustain",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Envelope N Release",
+      "field": "Envelope 2 Release",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Envelope N Release Slope",
+      "field": "Envelope 2 Release Slope",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Envelope N Pluck Off Level",
+      "field": "Envelope 2 Pluck Off Level",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Envelope N Pluck Off Width",
+      "field": "Envelope 2 Pluck Off Width",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "LFO N Polarity",
+      "field": "LFO 1 Polarity",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "LFO 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "LFO 1 Frequency",
+              "raw": "0.3"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "LFO 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "LFO N Wave Shape",
+      "field": "LFO 1 Wave Shape",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "LFO 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "LFO 1 Frequency",
+              "raw": "0.3"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "LFO 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "LFO N Level",
+      "field": "LFO 1 Level",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "LFO 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "LFO 1 Frequency",
+              "raw": "0.3"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "LFO 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "LFO N Frequency",
+      "field": "LFO 1 Frequency",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "LFO 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "LFO 1 Frequency",
+              "raw": "0.3"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "LFO 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "LFO N Trigger",
+      "field": "LFO 1 Trigger",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "LFO 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "LFO 1 Frequency",
+              "raw": "0.3"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "LFO 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "LFO N Fade",
+      "field": "LFO 1 Fade",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "LFO 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "LFO 1 Frequency",
+              "raw": "0.3"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "LFO 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Input N to FX N Mixer Gain",
+      "field": "Input 1 to FX 1 Mixer Gain",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "4.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "5.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "16.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Input N to Dry Mixer Gain",
+      "field": "Input 1 to Dry Mixer Gain",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Output to FX N Mixer Gain",
+      "field": "Output to FX 1 Mixer Gain",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "4.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "5.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "16.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Output to Dry Mixer Gain",
+      "field": "Output to Dry Mixer Gain",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N to Filter N Mixer Gain",
+      "field": "Source 1 to Filter 1 Mixer Gain",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N to FX N Mixer Gain",
+      "field": "Source 1 to FX 1 Mixer Gain",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "4.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "5.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "16.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N to Dry Mixer Gain",
+      "field": "Source 1 to Dry Mixer Gain",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Ring Mod to Filter N Mixer Gain",
+      "field": "Ring Mod to Filter 1 Mixer Gain",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Ring Mod Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Source",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Amount",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 to Filter 1 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 2 to Filter 2 Mixer Gain",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Ring Mod Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Source",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Amount",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 to Filter 1 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 2 to Filter 2 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Ring Mod to FX N Mixer Gain",
+      "field": "Ring Mod to FX 1 Mixer Gain",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Ring Mod Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Source",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Amount",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 to Filter 1 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 2 to Filter 2 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Ring Mod Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Source",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Amount",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 to Filter 1 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 2 to Filter 2 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "4.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Ring Mod Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Source",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Amount",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 to Filter 1 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 2 to Filter 2 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "16.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Ring Mod to Dry Mixer Gain",
+      "field": "Ring Mod to Dry Mixer Gain",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Ring Mod Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Source",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Amount",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 to Filter 1 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 2 to Filter 2 Mixer Gain",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Ring Mod Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Source",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Amount",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 to Filter 1 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 2 to Filter 2 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Effect N Enabled",
+      "field": "Effect 1 Enabled",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Type",
+              "raw": "4.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Type",
+              "raw": "5.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Type",
+              "raw": "16.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter Routing Type",
+      "field": "Filter Routing Type",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Filter 2 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Filter 1 Cutoff",
+              "raw": "0.3"
+            },
+            {
+              "id": "Filter 2 Type",
+              "raw": "4.0"
+            },
+            {
+              "id": "Filter 2 Cutoff",
+              "raw": "0.7"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Modulation Legacy Mode",
+      "field": "Modulation Legacy Mode",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Preset Level",
+      "field": "Preset Level",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Sampler Normalisation Gain",
+      "field": "Source 4 Sampler Normalisation Gain",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Source N Wavetable Detune",
+      "field": "Source 1 Wavetable Detune",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 1 Wavetable Unison",
+              "raw": "0.4444444477558136"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Wavetable Symmetry",
+      "field": "Source 1 Wavetable Symmetry",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Wavetable Morph",
+      "field": "Source 1 Wavetable Morph",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Noise Density",
+      "field": "Source 6 Noise Density",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 6 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 6 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 6 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 6 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "LFO N BPM Sync Enabled",
+      "field": "LFO 1 BPM Sync Enabled",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "LFO 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "LFO 1 Frequency",
+              "raw": "0.3"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "LFO 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Wavetable Stereo Spread",
+      "field": "Source 1 Wavetable Stereo Spread",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 1 Wavetable Unison",
+              "raw": "0.4444444477558136"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Wavetable Unison",
+      "field": "Source 1 Wavetable Unison",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Math N Quantise Resolution",
+      "field": "Math 1 Quantise Resolution",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Math 1 Source 1 Amount",
+              "raw": "1.0"
+            },
+            {
+              "id": "Math 1 Mode",
+              "raw": "2.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Math 1:0",
+              "dest": "Source 1:1"
+            },
+            {
+              "index": 3,
+              "source": "Strike 1:0",
+              "dest": "Math 1:0"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter N Keytracking",
+      "field": "Filter 1 Keytracking",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 1,
+              "number": 84,
+              "value": 100
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 1,
+              "number": 84,
+              "value": 0
+            }
+          ]
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Filter Keytracking",
+      "field": "Source 1 Filter Keytracking",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 1,
+              "number": 84,
+              "value": 100
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 1,
+              "number": 84,
+              "value": 0
+            }
+          ]
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Slide Absolute To Relative Mode Enabled",
+      "field": "Slide Absolute To Relative Mode Enabled",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Slide 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "controller",
+              "channel": 2,
+              "number": 74,
+              "value": 64
+            },
+            {
+              "frame": 512,
+              "kind": "noteOn",
+              "channel": 2,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 12000,
+              "kind": "controller",
+              "channel": 2,
+              "number": 74,
+              "value": 120
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 2,
+              "number": 60,
+              "value": 0
+            }
+          ]
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Transpose",
+      "field": "Transpose",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Fine Tune",
+      "field": "Fine Tune",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Effect Modulation Mode",
+      "field": "Effect Modulation Mode",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 2,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 2,
+              "number": 60,
+              "value": 0
+            },
+            {
+              "frame": 12000,
+              "kind": "noteOn",
+              "channel": 3,
+              "number": 64,
+              "value": 100
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 3,
+              "number": 64,
+              "value": 0
+            }
+          ]
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "4.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 2,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 2,
+              "number": 60,
+              "value": 0
+            },
+            {
+              "frame": 12000,
+              "kind": "noteOn",
+              "channel": 3,
+              "number": 64,
+              "value": 100
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 3,
+              "number": 64,
+              "value": 0
+            }
+          ]
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "5.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 2,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 2,
+              "number": 60,
+              "value": 0
+            },
+            {
+              "frame": 12000,
+              "kind": "noteOn",
+              "channel": 3,
+              "number": 64,
+              "value": 100
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 3,
+              "number": 64,
+              "value": 0
+            }
+          ]
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "16.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 2,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 2,
+              "number": 60,
+              "value": 0
+            },
+            {
+              "frame": 12000,
+              "kind": "noteOn",
+              "channel": 3,
+              "number": 64,
+              "value": 100
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 3,
+              "number": 64,
+              "value": 0
+            }
+          ]
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Voice Mode",
+      "field": "Voice Mode",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 2,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 2,
+              "number": 60,
+              "value": 0
+            },
+            {
+              "frame": 12000,
+              "kind": "noteOn",
+              "channel": 3,
+              "number": 64,
+              "value": 100
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 3,
+              "number": 64,
+              "value": 0
+            }
+          ]
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Portamento Duration",
+      "field": "Portamento Duration",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Portamento Duration",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 2,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 30000,
+              "kind": "noteOff",
+              "channel": 2,
+              "number": 60,
+              "value": 0
+            },
+            {
+              "frame": 12000,
+              "kind": "noteOn",
+              "channel": 3,
+              "number": 72,
+              "value": 100
+            },
+            {
+              "frame": 60000,
+              "kind": "noteOff",
+              "channel": 3,
+              "number": 72,
+              "value": 0
+            }
+          ]
+        },
+        {
+          "writes": [
+            {
+              "id": "Portamento Duration",
+              "raw": "0.5"
+            },
+            {
+              "id": "Voice Mode",
+              "raw": "2.0"
+            }
+          ],
+          "connections": [],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 2,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 30000,
+              "kind": "noteOff",
+              "channel": 2,
+              "number": 60,
+              "value": 0
+            },
+            {
+              "frame": 12000,
+              "kind": "noteOn",
+              "channel": 3,
+              "number": 72,
+              "value": 100
+            },
+            {
+              "frame": 60000,
+              "kind": "noteOff",
+              "channel": 3,
+              "number": 72,
+              "value": 0
+            }
+          ]
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Portamento Sync",
+      "field": "Portamento Sync",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Portamento Duration",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 2,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 30000,
+              "kind": "noteOff",
+              "channel": 2,
+              "number": 60,
+              "value": 0
+            },
+            {
+              "frame": 12000,
+              "kind": "noteOn",
+              "channel": 3,
+              "number": 72,
+              "value": 100
+            },
+            {
+              "frame": 60000,
+              "kind": "noteOff",
+              "channel": 3,
+              "number": 72,
+              "value": 0
+            }
+          ]
+        },
+        {
+          "writes": [
+            {
+              "id": "Portamento Duration",
+              "raw": "0.5"
+            },
+            {
+              "id": "Voice Mode",
+              "raw": "2.0"
+            }
+          ],
+          "connections": [],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 2,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 30000,
+              "kind": "noteOff",
+              "channel": 2,
+              "number": 60,
+              "value": 0
+            },
+            {
+              "frame": 12000,
+              "kind": "noteOn",
+              "channel": 3,
+              "number": 72,
+              "value": 100
+            },
+            {
+              "frame": 60000,
+              "kind": "noteOff",
+              "channel": 3,
+              "number": 72,
+              "value": 0
+            }
+          ]
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Effect Routing Type",
+      "field": "Effect Routing Type",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "4.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "5.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "16.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Effect Routing Feedback",
+      "field": "Effect Routing Feedback",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "4.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "5.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "16.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter N Drive",
+      "field": "Filter 1 Drive",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Filter 1 Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Filter 1 Drive",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Filter 1 Type",
+              "raw": "14.0"
+            },
+            {
+              "id": "Filter 1 Drive",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter N Waveshaper Bias",
+      "field": "Filter 1 Waveshaper Bias",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Filter 1 Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Filter 1 Drive",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Filter 1 Type",
+              "raw": "14.0"
+            },
+            {
+              "id": "Filter 1 Drive",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter N Waveshaper Level",
+      "field": "Filter 1 Waveshaper Level",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Filter 1 Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Filter 1 Drive",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Filter 1 Type",
+              "raw": "14.0"
+            },
+            {
+              "id": "Filter 1 Drive",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter N Tone Enabled",
+      "field": "Filter 1 Tone Enabled",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter N Tone Post Mode Enabled",
+      "field": "Filter 1 Tone Post Mode Enabled",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Filter 1 Tone Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter N Tone HPF",
+      "field": "Filter 1 Tone HPF",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Filter 1 Tone Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Filter N Tone LPF",
+      "field": "Filter 1 Tone LPF",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Filter 1 Tone Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Filter Drive",
+      "field": "Source 1 Filter Drive",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Filter Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Source 1 Filter Drive",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Filter Type",
+              "raw": "14.0"
+            },
+            {
+              "id": "Source 1 Filter Drive",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Filter Waveshaper Bias",
+      "field": "Source 1 Filter Waveshaper Bias",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Filter Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Source 1 Filter Drive",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Filter Type",
+              "raw": "14.0"
+            },
+            {
+              "id": "Source 1 Filter Drive",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Filter Waveshaper Level",
+      "field": "Source 1 Filter Waveshaper Level",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Filter Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Source 1 Filter Drive",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Filter Type",
+              "raw": "14.0"
+            },
+            {
+              "id": "Source 1 Filter Drive",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Filter Tone Enabled",
+      "field": "Source 1 Filter Tone Enabled",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Filter Tone Post Mode Enabled",
+      "field": "Source 1 Filter Tone Post Mode Enabled",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Filter Tone Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Filter Tone HPF",
+      "field": "Source 1 Filter Tone HPF",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Filter Tone Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Filter Tone LPF",
+      "field": "Source 1 Filter Tone LPF",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 1 Filter Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Filter Tone Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Mute",
+      "field": "Source 1 Mute",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Solo",
+      "field": "Source 1 Solo",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 2 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 Coarse",
+              "raw": "0.25"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Pitch Keytracking Enabled",
+      "field": "Source 1 Pitch Keytracking Enabled",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [],
+          "connections": [],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 1,
+              "number": 72,
+              "value": 100
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 1,
+              "number": 72,
+              "value": 0
+            }
+          ]
+        },
+        {
+          "writes": [],
+          "connections": [],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 1,
+              "number": 84,
+              "value": 100
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 1,
+              "number": 84,
+              "value": 0
+            }
+          ]
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Wavetable Position",
+      "field": "Source 1 Wavetable Position",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N FM Modulator N",
+      "field": "Source 1 FM Modulator 1",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "FMEnabled",
+              "raw": "1"
+            },
+            {
+              "id": "Source 1 FM Source Amount 1",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 6 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 6 to Filter 1 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 6 to Filter 2 Mixer Gain",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "FMEnabled",
+              "raw": "1"
+            },
+            {
+              "id": "Source 1 FM Source Amount 1",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 6 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 6 to Filter 1 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 6 to Filter 2 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 6 Type",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N FM Source Amount N",
+      "field": "Source 1 FM Source Amount 1",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "FMEnabled",
+              "raw": "1"
+            },
+            {
+              "id": "Source 1 FM Modulator 1",
+              "raw": "2.0"
+            },
+            {
+              "id": "Source 2 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 to Filter 1 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 2 to Filter 2 Mixer Gain",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Ring Mod Source",
+      "field": "Source 1 Ring Mod Source",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Ring Mod Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Amount",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 6 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 6 to Filter 1 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 6 to Filter 2 Mixer Gain",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Ring Mod Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Amount",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 6 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 6 to Filter 1 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 6 to Filter 2 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 6 Type",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Ring Mod Amount",
+      "field": "Source 1 Ring Mod Amount",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Ring Mod Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Source",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Amount",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 to Filter 1 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 2 to Filter 2 Mixer Gain",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Ring Mod Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Source",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Ring Mod Amount",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 2 to Filter 1 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 2 to Filter 2 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Filter 1 Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Source N Granular BPM Sync Enabled",
+      "field": "Source 3 Granular BPM Sync Enabled",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Source N Granular Rate",
+      "field": "Source 3 Granular Rate",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Source N Granular Position",
+      "field": "Source 3 Granular Position",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Source N Granular Grain Size",
+      "field": "Source 3 Granular Grain Size",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Source N Granular Grain Tilt",
+      "field": "Source 3 Granular Grain Tilt",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Source N Granular Grain Shape",
+      "field": "Source 3 Granular Grain Shape",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Source N Granular Pitch Random Depth",
+      "field": "Source 3 Granular Pitch Random Depth",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Source N Granular Start Position Random Depth",
+      "field": "Source 3 Granular Start Position Random Depth",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Source N Granular Stereo Width",
+      "field": "Source 3 Granular Stereo Width",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Source N Granular Sampler Index",
+      "field": "Source 3 Granular Sampler Index",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Source N Granular Note or Index",
+      "field": "Source 3 Granular Note or Index",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Source N Granular Update Grain Pitch",
+      "field": "Source 3 Granular Update Grain Pitch",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Source N Granular Scan Rate",
+      "field": "Source 3 Granular Scan Rate",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Source N Granular Grain Direction",
+      "field": "Source 3 Granular Grain Direction",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Source N Sampler Start Offset",
+      "field": "Source 4 Sampler Start Offset",
+      "variants": [],
+      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+    },
+    {
+      "id": "Amp Envelope BPM Sync Enabled",
+      "field": "Amp Envelope BPM Sync Enabled",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Amp Envelope Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Amp Envelope Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Envelope N BPM Sync Enabled",
+      "field": "Envelope 2 BPM Sync Enabled",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Amp Envelope Release",
+              "raw": "0.5"
+            },
+            {
+              "id": "Envelope 2 Attack",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Decay",
+              "raw": "0.3"
+            },
+            {
+              "id": "Envelope 2 Sustain",
+              "raw": "0.2"
+            },
+            {
+              "id": "Envelope 2 Repeat Type",
+              "raw": "3.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Envelope 2:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Math N Mode",
+      "field": "Math 1 Mode",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Math 1 Source 1 Amount",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Math 1:0",
+              "dest": "Source 1:1"
+            },
+            {
+              "index": 3,
+              "source": "Strike 1:0",
+              "dest": "Math 1:0"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Math N Source N Amount",
+      "field": "Math 1 Source 1 Amount",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Math 1 Source 1 Amount",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Math 1:0",
+              "dest": "Source 1:1"
+            },
+            {
+              "index": 3,
+              "source": "Strike 1:0",
+              "dest": "Math 1:0"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Math N Scale Factor",
+      "field": "Math 1 Scale Factor",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Math 1 Source 1 Amount",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Math 1:0",
+              "dest": "Source 1:1"
+            },
+            {
+              "index": 3,
+              "source": "Strike 1:0",
+              "dest": "Math 1:0"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Math N Lag Amount",
+      "field": "Math 1 Lag Amount",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Math 1 Source 1 Amount",
+              "raw": "1.0"
+            },
+            {
+              "id": "Math 1 Mode",
+              "raw": "5.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Math 1:0",
+              "dest": "Source 1:1"
+            },
+            {
+              "index": 3,
+              "source": "Strike 1:0",
+              "dest": "Math 1:0"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Multi-mod N Mode",
+      "field": "Multi-mod 1 Mode",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Multi-mod 1 Mode",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Multi-mod N Trigger Enabled",
+      "field": "Multi-mod 1 Trigger Enabled",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Multi-mod 1 Mode",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Multi-mod N Release Enabled",
+      "field": "Multi-mod 1 Release Enabled",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Multi-mod 1 Mode",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Multi-mod N Level",
+      "field": "Multi-mod 1 Level",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Multi-mod 1 Mode",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Multi-mod N BPM Sync Enabled",
+      "field": "Multi-mod 1 BPM Sync Enabled",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Multi-mod 1 Mode",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Multi-mod N Polarity",
+      "field": "Multi-mod 1 Polarity",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Multi-mod 1 Mode",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Multi-mod N Frequency",
+      "field": "Multi-mod 1 Frequency",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Multi-mod 1 Mode",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Multi-mod N Loop Start Position",
+      "field": "Multi-mod 1 Loop Start Position",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Multi-mod 1 Mode",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Multi-mod N Loop End Position",
+      "field": "Multi-mod 1 Loop End Position",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Multi-mod 1 Mode",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Multi-mod N Sustain Position",
+      "field": "Multi-mod 1 Sustain Position",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Multi-mod 1 Mode",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Multi-mod 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Macro N",
+      "field": "Macro 1",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Macro:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Flip Flop N",
+      "field": "Flip Flop 1",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Note On Flip Flop 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Randomise N",
+      "field": "Randomise 1",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Note On Randomise 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": []
+        }
+      ],
+      "reason": ""
+    },
+    {
+      "id": "Effects Bypass",
+      "field": "Effects Bypass",
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "13.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "4.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "5.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "16.0"
+            },
+            {
+              "id": "Source 1 to FX 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
+    }
+  ]
+}
