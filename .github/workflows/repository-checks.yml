@@ -1,0 +1,68 @@
+name: Repository checks
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - ci/phase-6-repo-checks
+
+permissions:
+  contents: read
+
+jobs:
+  generated-views:
+    name: Generated views
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Check generated schema views
+        run: >-
+          python tools/schema/compile_schema.py --check
+          --schema preset-schema/2.0.11.document.json
+          --matrix docs/specs/CONTROL_MATRIX.md
+          --evidence test-data/equator2-2.0.11/evidence
+          --repo .
+
+  assets:
+    name: Assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Check SVG assets
+        run: python tools/repo/validate_assets.py
+
+  prose:
+    name: Changed prose
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Scan changed prose
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          head="${GITHUB_SHA}"
+          if [[ "${EVENT_NAME}" == "pull_request" ]]; then
+            base="${PR_BASE}"
+            head="${PR_HEAD}"
+          elif [[ -n "${PUSH_BEFORE}" && ! "${PUSH_BEFORE}" =~ ^0+$ ]]; then
+            base="${PUSH_BEFORE}"
+          else
+            base="$(git merge-base origin/main "${head}")"
+          fi
+          python tools/repo/check_changed_prose.py --base "${base}" --head "${head}"
