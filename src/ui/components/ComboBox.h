@@ -54,6 +54,8 @@ private:
     juce::ComboBox box_;
     KeyForwarder keys_ { box_, *this };
 
+    HoverRepaint hover_ { *this };
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ComboBox)
 };
 } // namespace solstice::ui

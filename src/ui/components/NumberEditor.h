@@ -74,6 +74,8 @@ private:
     std::unique_ptr<Field> field_;
     std::unique_ptr<KeyForwarder> keys_;
 
+    HoverRepaint hover_ { *this };
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(NumberEditor)
 };
 } // namespace solstice::ui

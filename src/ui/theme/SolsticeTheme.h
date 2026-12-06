@@ -92,6 +92,28 @@ ControlState controlState(const juce::Component& component);
 /** Writes the model flags as component properties. Call it on the message thread. It cannot fail. */
 void setControlFlags(juce::Component& component, bool readOnly, bool invalid, bool busy, bool compact);
 
+/**
+ * Repaints a control when the mouse enters or leaves it or one of its
+ * children. JUCE sends enter and exit only to the component under the mouse,
+ * so a control that draws hover from controlState or primitiveState needs
+ * this helper. The control owns the helper as a member. Construct and
+ * destroy it on the message thread. It cannot fail.
+ */
+class HoverRepaint final : private juce::MouseListener
+{
+public:
+    explicit HoverRepaint(juce::Component& owner) : owner_(owner) { owner_.addMouseListener(this, true); }
+    ~HoverRepaint() override { owner_.removeMouseListener(this); }
+
+private:
+    void mouseEnter(const juce::MouseEvent&) override { owner_.repaint(); }
+    void mouseExit(const juce::MouseEvent&) override { owner_.repaint(); }
+
+    juce::Component& owner_;
+
+    JUCE_DECLARE_NON_COPYABLE(HoverRepaint)
+};
+
 /** Token colors for one control state. DESIGN.md "Value control states" gives the rules. */
 struct ControlPalette
 {

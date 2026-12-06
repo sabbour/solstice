@@ -80,6 +80,8 @@ private:
     FieldEditor editor_;
     std::vector<std::unique_ptr<Chip>> chips_;
 
+    HoverRepaint hover_ { *this };
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TagInput)
 };
 } // namespace solstice::ui

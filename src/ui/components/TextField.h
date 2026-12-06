@@ -90,6 +90,8 @@ private:
     juce::String startText_;
     juce::String lastPreview_;
 
+    HoverRepaint hover_ { *this };
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TextField)
 };
 } // namespace solstice::ui
