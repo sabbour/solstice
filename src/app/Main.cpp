@@ -95,21 +95,18 @@ public:
     void start()
     {
         const auto safe = juce::Component::SafePointer<MainWindow>(this);
-        const auto storedPresets = storedFolder("setup.userPresets");
+        // The job reads a copy, because the settings object belongs to the message thread.
+        juce::PropertySet stored;
+        stored.addAllPropertiesFrom(*settings_.getUserSettings());
         setBusy("Inspecting ROLI Studio Player.");
 
         // Disk work stays in the job. State updates return to the JUCE message thread.
         // A one-job pool serializes startup and follow-up setup operations.
-        threadPool_.addJob([this, safe, storedPresets]
+        threadPool_.addJob([this, safe, stored]
         {
             auto resolved = service_.resolvePaths();
             if (resolved.ok)
-            {
-                // A saved preset folder replaces the Known Folder default before inspection.
-                // Solstice always resolves the Soundpacks root and ignores the old setup.soundpacks value.
-                if (storedPresets)
-                    resolved.paths.userPresets = *storedPresets;
-            }
+                resolved.paths = app::applyStoredFolders(resolved.paths, stored);
 
             const auto report = resolved.ok ? service_.inspect(resolved.paths) : setup::SetupReport {};
             juce::MessageManager::callAsync(
@@ -156,14 +153,6 @@ private:
         options.folderName = "Solstice";
         options.commonToAllUsers = false;
         settings_.setStorageParameters(options);
-    }
-
-    std::optional<std::filesystem::path> storedFolder(const char* key)
-    {
-        const auto value = settings_.getUserSettings()->getValue(key);
-        if (value.isEmpty())
-            return {};
-        return std::filesystem::path(value.toWideCharPointer());
     }
 
     void setBusy(juce::String text)

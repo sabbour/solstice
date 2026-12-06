@@ -24,6 +24,15 @@ ui::OnboardingViewModel makeOnboardingViewModel(const setup::SetupReport& report
 bool canEnterEditor(const ui::OnboardingViewModel& viewModel);
 
 /**
+ * Returns the startup setup paths after the saved folder choices. A saved
+ * setup.userPresets value replaces the preset folder. Solstice always uses the
+ * resolved Soundpacks root, so a saved setup.soundpacks value from an older
+ * version has no effect. The caller owns the copied settings. Any thread can
+ * call this pure function. Allocation exceptions propagate.
+ */
+setup::SetupPaths applyStoredFolders(setup::SetupPaths paths, const juce::PropertySet& settings);
+
+/**
  * Returns the read-only INSTALL patch badges for the EXE and the VST3, for
  * example "Studio Player EXE 1.4.1 patched". Any thread can call this pure
  * function. Allocation exceptions propagate.

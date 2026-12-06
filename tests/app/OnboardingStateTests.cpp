@@ -1,4 +1,5 @@
 #include "OnboardingState.h"
+#include "PackInstaller.h"
 
 #include <doctest/doctest.h>
 
@@ -101,4 +102,20 @@ TEST_CASE("setup report maps to the INSTALL patch badges and Soundpacks root err
     CHECK_FALSE(app::soundpackRootError(result).empty());
     result.folders[0].state = ui::FolderState::Ready;
     CHECK(app::soundpackRootError(result).empty());
+}
+TEST_CASE("startup paths keep the resolved Soundpacks root and use the saved preset folder")
+{
+    setup::SetupPaths resolved;
+    resolved.userPresets = "C:\\Users\\Solstice\\Documents\\ROLI\\Equator2\\Presets";
+    resolved.soundpacks = "C:\\Users\\Public\\Documents\\ROLI\\Soundpacks";
+    juce::PropertySet settings;
+    settings.setValue("setup.userPresets", "D:\\Presets");
+    // An older version saved this value. Solstice must not install there.
+    settings.setValue("setup.soundpacks", "D:\\Old Soundpacks");
+
+    const auto paths = app::applyStoredFolders(resolved, settings);
+    CHECK(paths.userPresets == std::filesystem::path("D:\\Presets"));
+    CHECK(paths.soundpacks == resolved.soundpacks);
+    CHECK(solstice::soundpacks::installPaths(paths.soundpacks).installRoot == resolved.soundpacks);
+    CHECK(app::applyStoredFolders(resolved, juce::PropertySet {}).userPresets == resolved.userPresets);
 }
