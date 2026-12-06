@@ -1,4 +1,37 @@
 # Phase 4 design: Preset control wiring
+Sampler, Granular, and external audio assets remain outside V1. Phase 4 preserves their data.
+## Give each editable field evidence
+
+A decimal token identifies a stored value but does not tell us what a player can enter. [`FIELD_VALUES.md`](../specs/FIELD_VALUES.md) records the range, default, choice labels, unit, and display formula of 424 of the 458 fields. It also lists the facts that are still open. The editor needs proof that the plugin accepts each value before it lets a user write that value.
+
+The first plan used controlled Equator2 exports as that proof. Equator2 exports need Windows UI automation, which is slow and often fails, and only four batches finished. The hosted VST3 runs the same engine and can check each field automatically. Thus the gate is automatic VST3 proof for every field. Equator2 exports remain useful for display text with units, but they no longer gate editability.
+
+### Field facts as data
+
+The generator cannot read field facts from prose tables. `preset-schema/2.0.11.field-values.json` holds the facts of `FIELD_VALUES.md` as data: for each field ID, the type, range, default, step, choice labels, unit, display formula, and dependencies. A test checks that the JSON and the tables in `FIELD_VALUES.md` agree, so the two files cannot drift.
+
+### Prove each field in the VST3
+
+`tools/vst3-probe` gets a field proof mode. For each field with a range or choices, it starts from `init MPE` and runs these checks:
+
+1. Write the minimum, the maximum, and one interior value into the preset with the scalar writer. For a choice field, write each choice.
+2. Load each preset with `reloadBlocking` and read the state back. The readback must hold each written value.
+3. Write a value past the range, for example the maximum plus one step. The readback must hold the clamped value. This proves that the range in the facts is the range of the engine.
+4. Render fixed MIDI at the minimum and the maximum. The renders must differ from each other.
+
+Some fields change the sound only when their module is on. `Filter 2 Cutoff` is silent while `Filter 2 Enabled` is off, and Sources 2 to 6 are off in `init MPE`. For the render check, the proof first turns on the owning module with its scalar enable field, as the dependencies in the facts name it. A field that no scalar context can make audible, for example an LFO rate without a modulation connection, passes the readback and clamp checks but fails the render check. That field stays read-only, and the proof report lists it.
+
+The proof writes `test-data/equator2-2.0.11/evidence/host-vst3.json`: for each field, the values written, the values read back, the clamp result, the render difference, the context used, and pass or fail. A full run loads each field several times, so it runs as a tool and not in every CTest run. A `realhost` CTest target proves a fixed sample of fields on each run, so a regression in the writer or the host shows up early.
+
+### Pass proven facts to the generator
+
+`compile_schema.py` reads the field facts and the proof report. A field becomes `editable` when it has a range or choices in the facts and passes all four checks in the report. Its schema entry gets the type, range, default, step, choices, unit, display transform, dependencies, and `hostEvidence.studioPlayerVst3 = true`. A field that fails a check stays `read-only` and shows the raw token. The generator also writes the `CONTROL_MATRIX.md` tables from the same input.
+
+Equator2 export batches under `test-data/equator2-2.0.11/evidence/` stay in the repository. The generator takes display text with units from them where a batch records it, and it checks that their values match the facts. The Studio Player EXE load of the acceptance preset stays a manual check in Slice G.
+
+`compile_controls.py` generates descriptors from the schema and fails for an editable descriptor without VST3 proof. The view and the edit path use these descriptors for display and validation.
+
+# Phase 4 design: Preset control wiring
 
 Issue: #6. Specs: [Preset editing](../specs/PRESET_EDITING.md), [MPE piano](../specs/MPE_PIANO.md), and [VST3 auditioning](../specs/VST3_HOST.md). Architecture: [Preset editing and host contracts](../ARCHITECTURE.md#shared-contracts). Visual contract: [Mock gallery](../../.impeccable/mocks/README.md#synth).
 
@@ -156,19 +189,23 @@ Update `01-synth.png` to show the gesture marks on two keys in the workspace. Up
 ## Build order
 
 ```text
-A field evidence ──> B schema and writers ──> D editor controls ──┐
-C document session ─────────────────────────────────────────────┤
-E host audition and MIDI ────────────────────────────────────────┼──> G app wiring
-F piano UI ──────────────────────────────────────────────────────┘
+A export batches ──> B schema and writers ──> H VST3 field proof ──> D editor controls ──┐
+C document session ─────────────────────────────────────────────────────────────────────┤
+E host audition and MIDI ───────────────────────────────────────────────────────────────┼──> G app wiring
+F piano UI ─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Slices A, C, E, and F start together. Slice B can build generation and writer tests from the baseline while the confirmation records arrive. Slice D uses its generated descriptors. Slices E and F use separate host and UI types, with no shared header. Slice G maps between those types and connects the session, controls, and host. Each slice has its own worktree, branch, and pull request.
+Slices A, C, E, and F started together. Slice H replaces the export gate of Slice B with VST3 proof for every field. Slice D reads the generated descriptors, so it shows more editable fields after H merges. Slices E and F use separate host and UI types, with no shared header. Slice G maps between those types and connects the session, controls, and host. Each slice has its own worktree, branch, and pull request.
 
 ### Slice A: Field evidence
 
-Branch `schema/phase-4-evidence`. The confirmation agent groups Equator2 actions by starting context and captures the exports through Windows UI automation. If a step cannot run through automation, the user completes it. The agent passes the confirmed facts, fixture references, span differences, and host results to Slice B.
+Branch `schema/phase-4-evidence`. The confirmation agent captured four Equator2 export batches through Windows UI automation (#65). These batches now supply display text and a cross-check of the facts. They do not gate editability. More batches can follow when the user records value text in Equator2.
 
-The evidence tests identify the changed scalar tokens against the baseline. Load the changed exports in all three hosts. For hosts that save back, compare owned values and hashes of required opaque blocks.
+### Slice H: VST3 field proof
+
+Branch `schema/vst3-field-proof`. Add `preset-schema/2.0.11.field-values.json` with its agreement test against `FIELD_VALUES.md`. Add the field proof mode to `tools/vst3-probe`, run it for every field with a range or choices, and commit `host-vst3.json`. Change `compile_schema.py` and `compile_controls.py` so that VST3 proof gates editability. Add the `realhost` sample test.
+
+The tests check that the JSON and the tables agree, that a field without proof stays read-only, that a field with a failed check stays read-only, and that the sample fields pass the four checks on each `realhost` run.
 
 ### Slice B: Schema and exact writers
 

@@ -239,9 +239,9 @@ Equator2 defines more parameters than the `init MPE` schema contains. This table
 
 ## Related documents
 
-A field becomes editable in Solstice after a controlled export confirms its facts and its writer passes the host round trip. These documents define how a field moves from the preset inventory to the editor:
+A field becomes editable in Solstice after the hosted VST3 proves its facts: the plugin keeps the minimum, the maximum, and an interior value, clamps a value past the range, and sounds different at the two ends. These documents define how a field moves from the preset inventory to the editor:
 
 - [Preset format: Field schema](PRESET_FORMAT.md#field-schema): The machine-readable field contract
 - [Control matrix](CONTROL_MATRIX.md): The native IDs and exact `init MPE` values
 - [Preset editing](PRESET_EDITING.md): The editing workflow and the rules that keep other preset bytes intact
-- [Phase 4: Give each editable field evidence](../design/phase-4-preset-wiring.md#give-each-editable-field-evidence): The controlled exports and host tests for an edit.
+- [Phase 4: Give each editable field evidence](../design/phase-4-preset-wiring.md#give-each-editable-field-evidence): The VST3 field proof and the generator that makes a field editable.
