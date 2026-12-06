@@ -96,6 +96,7 @@ add_library(solstice_ui STATIC
     panels/FilterCard.cpp
     panels/GlobalPanel.cpp
     panels/GlobalSettings.cpp
+    panels/InstallConfirmation.cpp
     panels/InstallPage.cpp
     panels/InstallTarget.cpp
     panels/InstanceEditor.cpp

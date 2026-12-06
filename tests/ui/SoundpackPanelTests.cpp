@@ -1,13 +1,20 @@
 #include <doctest/doctest.h>
 
+#include "components/Checkbox.h"
+#include "components/ComboBox.h"
 #include "components/IconButton.h"
 #include "components/ListRow.h"
+#include "components/PathField.h"
 #include "components/SegmentedSelector.h"
+#include "components/TextField.h"
+#include "panels/InstallConfirmation.h"
 #include "panels/InstallTarget.h"
 #include "panels/PackDetails.h"
 #include "panels/PresetList.h"
 #include "panels/SoundpackLibrary.h"
+#include "shell/AppShell.h"
 
+#include <stdexcept>
 #include <vector>
 
 namespace
@@ -96,6 +103,91 @@ struct Recorder
         return [this](const Event& event) { events.push_back(event); };
     }
 };
+
+template <typename Type>
+int count(juce::Component& root)
+{
+    auto total = dynamic_cast<Type*>(&root) != nullptr ? 1 : 0;
+
+    for (auto* child : root.getChildren())
+        total += count<Type>(*child);
+
+    return total;
+}
+
+FieldEditor& editorOf(TextField& field)
+{
+    for (auto* child : field.getChildren())
+        if (auto* editor = dynamic_cast<FieldEditor*>(child))
+            return *editor;
+
+    FAIL("The text field has no editor.");
+    throw std::logic_error("unreachable");
+}
+
+// The editor is not on the desktop in a test, so the test calls the focus handlers directly.
+void type(FieldEditor& editor, const juce::String& text)
+{
+    if (!editor.isReadOnly())
+        editor.focusGained(juce::Component::focusChangedByTabKey);
+
+    for (const auto character : text)
+        editor.keyPressed(juce::KeyPress(static_cast<int>(character), {}, character));
+}
+
+// Returns the Tab position of a component or of its first focusable child. -1 means no Tab stop.
+int focusPosition(const std::vector<juce::Component*>& order, juce::Component& component)
+{
+    for (std::size_t index = 0; index < order.size(); ++index)
+        if (order[index] == &component || component.isParentOf(order[index]))
+            return static_cast<int>(index);
+
+    return -1;
+}
+
+PackDetailsModel detailsModel()
+{
+    PackDetailsModel model;
+    model.id = "details";
+    model.packId = "starter";
+    model.draftRevision = 7;
+    model.name = "Solstice Starter";
+    model.manifestId = "com.solstice.starter";
+    model.version = "1.0.0";
+    model.author = "Solstice";
+    model.description = "Ambient sounds";
+    model.canSave = true;
+    return model;
+}
+
+PlannedPack plannedPack(const char* id, const char* name, PlannedAction action)
+{
+    PlannedPack pack;
+    pack.packId = id;
+    pack.revision = 3;
+    pack.name = name;
+    pack.mpeCount = 3;
+    pack.standardCount = 2;
+    pack.manifestId = juce::String("com.solstice.") + id;
+    pack.version = "1.1.0";
+    pack.action = action;
+    pack.installPath = juce::String("Soundpacks\\") + name;
+    pack.installedVersion = "1.0.0";
+    pack.backupPath = juce::String("C:\\Users\\Public\\Documents\\ROLI\\.solstice-soundpacks\\backups\\") + name;
+    return pack;
+}
+
+InstallConfirmationModel confirmationModel()
+{
+    InstallConfirmationModel model;
+    model.id = "confirm";
+    model.previewId = "preview-1";
+    model.target = "C:\\Users\\Public\\Documents\\ROLI\\Soundpacks";
+    model.packs = { plannedPack("starter", "Solstice Starter", PlannedAction::New),
+                    plannedPack("night", "Night Keys", PlannedAction::Replace) };
+    model.validation = { "batch", StatusTone::Success, "2 packs valid", {}, "OK", false };
+    return model;
+}
 } // namespace
 
 TEST_CASE("Preset search matches each word in the name or the type")
@@ -345,12 +437,12 @@ TEST_CASE("Install Selected is enabled only for a ready target and gives the nex
     CHECK(installReadiness(warning).enabled);
 
     auto badPath = readyTarget();
-    badPath.destinationError = "The folder does not exist.";
-    CHECK(installReadiness(badPath).text == "Correct the target folder.");
+    badPath.destinationError = "Recovery required for Night Keys.";
+    CHECK(installReadiness(badPath).text == "Solve the problem with the target folder.");
 
     auto noPath = readyTarget();
     noPath.destination = "  ";
-    CHECK(installReadiness(noPath).text == "Enter a target folder.");
+    CHECK(installReadiness(noPath).text == "Solstice cannot find the Soundpacks folder.");
 
     auto none = readyTarget();
     none.selectedPackIds.clear();
@@ -379,21 +471,19 @@ TEST_CASE("Install Selected sends the selected pack IDs and the target only whil
     REQUIRE(recorder.events.size() == 1);
     CHECK(recorder.events[0].action == InstallAction::InstallSelected);
     CHECK(recorder.events[0].packIds == juce::StringArray { "starter", "night" });
-    CHECK(recorder.events[0].text == "C:\\Users\\Public\\Documents\\ROLI\\Soundpacks");
     CHECK(recorder.events[0].policy == CollisionPolicy::BackUpAndReplace);
 
     auto blocked = readyTarget();
-    blocked.destinationError = "The folder does not exist.";
+    blocked.destinationError = "Recovery required for Night Keys.";
     target.setModel(blocked);
     CHECK_FALSE(button.isEnabled());
-    CHECK(target.readiness().text == "Correct the target folder.");
+    CHECK(target.readiness().text == "Solve the problem with the target folder.");
     target.installSelected();
     CHECK(recorder.events.size() == 1);
 
     auto installing = readyTarget();
     installing.installing = true;
     target.setModel(installing);
-    require<PathField>(target, "target.destination").requestBrowse();
     target.installSelected();
     CHECK(recorder.events.size() == 1);
 }
@@ -449,4 +539,394 @@ TEST_CASE("Pack details send Select Image and Crop with the pack ID")
     details.setModel(model);
     details.requestSelectImage();
     CHECK(recorder.events.size() == 2);
+}
+
+TEST_CASE("Target shows the resolved root as read-only text and offers no edit or browse action")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    InstallTarget target;
+    Recorder<InstallTargetEvent> recorder;
+    target.setEventCallback(recorder.callback());
+    target.setModel(readyTarget());
+    target.setSize(360, target.preferredHeight());
+
+    auto& field = require<TextField>(target, "target.destination");
+    CHECK(field.model().label == "Target");
+    CHECK(field.model().readOnly);
+    CHECK(field.text() == "C:\\Users\\Public\\Documents\\ROLI\\Soundpacks");
+    CHECK(count<PathField>(target) == 0);
+    CHECK(count<IconButton>(target) == count<IconButton>(field));
+
+    // Typing and a commit change nothing and send no event.
+    auto& editor = editorOf(field);
+    CHECK(editor.isReadOnly());
+    type(editor, "X");
+    field.commitEdit();
+    field.clear();
+    CHECK(field.text() == "C:\\Users\\Public\\Documents\\ROLI\\Soundpacks");
+    CHECK(recorder.events.empty());
+
+    // A root error shows under Target and blocks Install Selected.
+    auto blocked = readyTarget();
+    blocked.destinationError = "Recovery required for Night Keys.";
+    target.setModel(blocked);
+    CHECK(field.model().invalid);
+    CHECK(field.model().errorText == "Recovery required for Night Keys.");
+}
+
+TEST_CASE("Each pack details field sends its action with the workspace ID and the draft revision")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PackDetails details;
+    Recorder<PackDetailsEvent> recorder;
+    details.setEventCallback(recorder.callback());
+    details.setModel(detailsModel());
+    details.setSize(360, details.preferredHeight());
+
+    struct Field
+    {
+        const char* id;
+        const char* typed;
+        PackDetailsAction action;
+        const char* text;
+    };
+
+    const std::vector<Field> fields { { "details.name", " Two", PackDetailsAction::Rename, "Solstice Starter Two" },
+                                      { "details.manifestId", ".two", PackDetailsAction::SetManifestId, "com.solstice.starter.two" },
+                                      { "details.version", ".1", PackDetailsAction::SetVersion, "1.0.0.1" },
+                                      { "details.author", " Lab", PackDetailsAction::SetAuthor, "Solstice Lab" } };
+
+    for (const auto& field : fields)
+    {
+        CAPTURE(field.id);
+        auto& editor = editorOf(require<TextField>(details, field.id));
+        type(editor, field.typed);
+        CHECK(editor.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+        REQUIRE_FALSE(recorder.events.empty());
+        CHECK(recorder.events.back().action == field.action);
+        CHECK(recorder.events.back().text == field.text);
+        CHECK(recorder.events.back().packId == "starter");
+        CHECK(recorder.events.back().revision == 7);
+    }
+
+    CHECK(recorder.events.size() == fields.size());
+}
+
+TEST_CASE("Pack ID and Version show their field errors at the field")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PackDetails details;
+    auto model = detailsModel();
+    model.manifestIdError = "Another pack uses this ID.";
+    model.versionError = "Use numbers and dots, for example 1.0.0.";
+    details.setModel(model);
+
+    CHECK(require<TextField>(details, "details.manifestId").model().invalid);
+    CHECK(require<TextField>(details, "details.manifestId").model().errorText == "Another pack uses this ID.");
+    CHECK(require<TextField>(details, "details.version").model().invalid);
+    CHECK(require<TextField>(details, "details.version").model().errorText == "Use numbers and dots, for example 1.0.0.");
+    CHECK_FALSE(require<TextField>(details, "details.name").model().invalid);
+    CHECK_FALSE(require<TextField>(details, "details.author").model().invalid);
+}
+
+TEST_CASE("Author shows the next active pack after a switch")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PackDetails details;
+    Recorder<PackDetailsEvent> recorder;
+    details.setEventCallback(recorder.callback());
+    details.setModel(detailsModel());
+
+    auto next = detailsModel();
+    next.packId = "night";
+    next.name = "Night Keys";
+    next.author = "Night Studio";
+    details.setModel(next);
+    CHECK(require<TextField>(details, "details.author").text() == "Night Studio");
+
+    auto& editor = editorOf(require<TextField>(details, "details.author"));
+    type(editor, "s");
+    editor.focusLost(juce::Component::focusChangedDirectly);
+    REQUIRE(recorder.events.size() == 1);
+    CHECK(recorder.events[0].packId == "night");
+    CHECK(recorder.events[0].text == "Night Studios");
+}
+
+TEST_CASE("Description is a multiline field and sends its line breaks")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PackDetails details;
+    Recorder<PackDetailsEvent> recorder;
+    details.setEventCallback(recorder.callback());
+    details.setModel(detailsModel());
+    details.setSize(360, details.preferredHeight());
+
+    auto& field = require<TextField>(details, "details.description");
+    CHECK(field.style() == TextField::Style::Multiline);
+    CHECK(field.wellBounds().getHeight() > require<TextField>(details, "details.name").wellBounds().getHeight());
+
+    auto& editor = editorOf(field);
+    type(editor, " for keys");
+    // Return adds a line break and sends nothing.
+    CHECK(editor.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    CHECK(recorder.events.empty());
+    type(editor, "Second line");
+    editor.focusLost(juce::Component::focusChangedDirectly);
+
+    REQUIRE(recorder.events.size() == 1);
+    CHECK(recorder.events[0].action == PackDetailsAction::SetDescription);
+    CHECK(recorder.events[0].text == "Ambient sounds for keys\nSecond line");
+    CHECK(recorder.events[0].packId == "starter");
+}
+
+TEST_CASE("Save Pack sends one action for the active revision and is disabled with nothing to save")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PackDetails details;
+    Recorder<PackDetailsEvent> recorder;
+    details.setEventCallback(recorder.callback());
+    details.setModel(detailsModel());
+
+    auto& save = require<juce::Button>(details, "details.save");
+    CHECK(save.getButtonText() == "Save Pack");
+    REQUIRE(save.isEnabled());
+    save.onClick();
+    REQUIRE(recorder.events.size() == 1);
+    CHECK(recorder.events[0].action == PackDetailsAction::SavePack);
+    CHECK(recorder.events[0].packId == "starter");
+    CHECK(recorder.events[0].revision == 7);
+
+    auto saved = detailsModel();
+    saved.canSave = false;
+    details.setModel(saved);
+    CHECK_FALSE(save.isEnabled());
+    details.savePack();
+
+    auto none = detailsModel();
+    none.packId.clear();
+    details.setModel(none);
+    CHECK_FALSE(save.isEnabled());
+    details.savePack();
+    CHECK(recorder.events.size() == 1);
+}
+
+TEST_CASE("Tab moves through the pack details and the install target in display order")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PackDetails details;
+    auto withCover = detailsModel();
+    withCover.coverArt = juce::Image(juce::Image::ARGB, 4, 4, true);
+    details.setModel(withCover);
+    details.setSize(360, details.preferredHeight());
+
+    const auto detailsOrder = juce::KeyboardFocusTraverser().getAllComponents(&details);
+    std::vector<int> positions;
+    for (const auto* id : { "details.name", "details.manifestId", "details.version", "details.author",
+                            "details.description", "details.selectImage", "details.crop", "details.save" })
+        positions.push_back(focusPosition(detailsOrder, require<juce::Component>(details, id)));
+
+    CAPTURE(positions);
+    CHECK(positions.front() == 0);
+    for (std::size_t index = 1; index < positions.size(); ++index)
+        CHECK(positions[index - 1] < positions[index]);
+
+    InstallTarget target;
+    auto model = readyTarget();
+    model.progress = { { "starter", "Solstice Starter", PackInstallState::Installed, 1.0, {} } };
+    target.setModel(model);
+    target.setSize(360, target.preferredHeight());
+
+    const auto targetOrder = juce::KeyboardFocusTraverser().getAllComponents(&target);
+    const auto destination = focusPosition(targetOrder, require<TextField>(target, "target.destination"));
+    const auto policy = focusPosition(targetOrder, require<ComboBox>(target, "target.policy"));
+    const auto install = focusPosition(targetOrder, require<juce::Button>(target, "target.install"));
+    CHECK(destination == 0);
+    CHECK(destination < policy);
+    CHECK(policy < install);
+    // The progress rows show results. They take no focus.
+    CHECK(focusPosition(targetOrder, require<juce::Component>(target, "target.progress.starter")) == -1);
+}
+
+TEST_CASE("Progress rows show the running state, the error result, and the recovery result of each pack")
+{
+    CHECK(packInstallStateText(PackInstallState::RecoveryRequired) == "Recovery required");
+    CHECK(packInstallStateTone(PackInstallState::RecoveryRequired) == StatusTone::Error);
+    CHECK(packInstallStateTone(PackInstallState::StageFailed) == StatusTone::Error);
+    CHECK(packInstallStateTone(PackInstallState::RolledBack) == StatusTone::Warning);
+    CHECK(packInstallStateTone(PackInstallState::Installed) == StatusTone::Success);
+    CHECK(isRunningState(PackInstallState::Waiting));
+    CHECK(isRunningState(PackInstallState::BackingUp));
+    CHECK_FALSE(isRunningState(PackInstallState::RecoveryRequired));
+
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    InstallTarget target;
+    auto model = readyTarget();
+    model.installing = true;
+    model.progress = { { "starter", "Solstice Starter", PackInstallState::Installing, 0.6, {} },
+                       { "night", "Night Keys", PackInstallState::Waiting, 0.0, {} } };
+    target.setModel(model);
+    target.setSize(360, target.preferredHeight());
+
+    auto& running = require<juce::Component>(target, "target.progress.starter");
+    CHECK(running.getTitle() == "Solstice Starter");
+    CHECK(running.getDescription() == "Installing, 60%");
+    CHECK(count<ProgressBar>(running) == 1);
+    CHECK(running.getChildComponent(1)->isVisible());
+    CHECK(require<juce::Component>(target, "target.progress.night").getDescription() == "Waiting");
+    CHECK_FALSE(require<juce::Button>(target, "target.install").isEnabled());
+
+    const juce::String busy { "Night Keys.manifest is in use. Close ROLI Studio Player and restart Solstice." };
+    model.installing = false;
+    model.progress = { { "starter", "Solstice Starter", PackInstallState::StageFailed, 0.0,
+                         "Staging failed. The installed pack did not change." },
+                       { "night", "Night Keys", PackInstallState::RecoveryRequired, 0.0, busy } };
+    target.setModel(model);
+
+    auto& recovery = require<juce::Component>(target, "target.progress.night");
+    CHECK(recovery.getDescription() == "Recovery required. " + busy);
+    CHECK_FALSE(recovery.getChildComponent(1)->isVisible());
+    CHECK(require<juce::Component>(target, "target.progress.starter").getDescription()
+          == "Stage error. Staging failed. The installed pack did not change.");
+
+    // A shorter job hides the surplus row.
+    model.progress.resize(1);
+    target.setModel(model);
+    CHECK_FALSE(recovery.isVisible());
+}
+
+TEST_CASE("The confirmation needs an approval for each replacement and something to install")
+{
+    auto model = confirmationModel();
+    auto readiness = confirmationReadiness(model);
+    CHECK_FALSE(readiness.enabled);
+    CHECK(readiness.installCount == 2);
+    CHECK(readiness.buttonText == "Install 2 Packs");
+    CHECK(readiness.text == "Approve the replacement of Night Keys to continue.");
+
+    model.packs[0].action = PlannedAction::Replace;
+    CHECK(confirmationReadiness(model).text == "Approve each replacement to continue.");
+    model.packs[0].approved = true;
+    CHECK_FALSE(confirmationReadiness(model).enabled);
+    model.packs[1].approved = true;
+    CHECK(confirmationReadiness(model).enabled);
+
+    auto skips = confirmationModel();
+    skips.packs[0].action = PlannedAction::Skip;
+    skips.packs[1].action = PlannedAction::Skip;
+    readiness = confirmationReadiness(skips);
+    CHECK_FALSE(readiness.enabled);
+    CHECK(readiness.installCount == 0);
+    CHECK(readiness.text == "All selected packs skip an installed pack. Solstice has nothing to install.");
+
+    // A skip next to a new pack still installs the new pack.
+    skips.packs[0].action = PlannedAction::New;
+    readiness = confirmationReadiness(skips);
+    CHECK(readiness.enabled);
+    CHECK(readiness.buttonText == "Install 1 Pack");
+
+    auto blocked = confirmationModel();
+    blocked.packs[1].approved = true;
+    blocked.packs[0].action = PlannedAction::Blocked;
+    blocked.packs[0].errorText = "Recovery required at Soundpacks\\Solstice Starter.";
+    CHECK_FALSE(confirmationReadiness(blocked).enabled);
+    CHECK(confirmationReadiness(blocked).text == "Cancel and correct the packs that cannot install.");
+}
+
+TEST_CASE("The confirmation sends approvals, Install with the approved packs, and Cancel")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    InstallConfirmation panel;
+    Recorder<ConfirmationEvent> recorder;
+    panel.setEventCallback(recorder.callback());
+    panel.setModel(confirmationModel());
+    panel.setSize(1024, panel.naturalHeight(1024));
+
+    // Only a replacement has an approval checkbox.
+    CHECK_FALSE(require<Checkbox>(panel, "confirm.approve.starter").isVisible());
+    auto& approve = require<Checkbox>(panel, "confirm.approve.night");
+    CHECK(approve.model().label == "Replace Night Keys and keep the backup");
+    CHECK(require<juce::Component>(panel, "confirm.pack.night").getDescription().contains(
+        "C:\\Users\\Public\\Documents\\ROLI\\.solstice-soundpacks\\backups\\Night Keys"));
+
+    auto& install = panel.installButton();
+    CHECK(install.getButtonText() == "Install 2 Packs");
+    CHECK_FALSE(install.isEnabled());
+    panel.install();
+    CHECK(recorder.events.empty());
+
+    CHECK(approve.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    REQUIRE(recorder.events.size() == 1);
+    CHECK(recorder.events[0].action == ConfirmationAction::Approve);
+    CHECK(recorder.events[0].packId == "night");
+    CHECK(recorder.events[0].previewId == "preview-1");
+    CHECK(recorder.events[0].approved);
+
+    auto approved = confirmationModel();
+    approved.packs[1].approved = true;
+    panel.setModel(approved);
+    REQUIRE(install.isEnabled());
+    install.onClick();
+    REQUIRE(recorder.events.size() == 2);
+    CHECK(recorder.events[1].action == ConfirmationAction::Install);
+    CHECK(recorder.events[1].previewId == "preview-1");
+    CHECK(recorder.events[1].approvedPackIds == juce::StringArray { "night" });
+
+    CHECK(panel.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+    panel.cancelButton().onClick();
+    REQUIRE(recorder.events.size() == 4);
+    CHECK(recorder.events[2].action == ConfirmationAction::Cancel);
+    CHECK(recorder.events[3].action == ConfirmationAction::Cancel);
+
+    // A blocked row shows its reason and keeps the install button disabled.
+    auto blocked = approved;
+    blocked.packs[0].action = PlannedAction::Blocked;
+    blocked.packs[0].errorText = "Recovery required at Soundpacks\\Solstice Starter.";
+    panel.setModel(blocked);
+    CHECK_FALSE(install.isEnabled());
+    CHECK(require<juce::Component>(panel, "confirm.pack.starter").getDescription().contains(
+        "Cannot install. 3 MPE"));
+    CHECK(require<juce::Component>(panel, "confirm.pack.starter").getDescription().endsWith(
+        "Recovery required at Soundpacks\\Solstice Starter."));
+}
+
+TEST_CASE("The confirmation takes the focus at the approval, keeps Tab in the card, and Escape returns the focus")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    AppShell shell;
+    InstallTarget target;
+    InstallConfirmation panel;
+    target.setModel(readyTarget());
+    panel.setModel(confirmationModel());
+    panel.setEventCallback([&shell](const ConfirmationEvent& event)
+    {
+        if (event.action == ConfirmationAction::Cancel)
+            shell.closeModal();
+    });
+    target.setEventCallback([&](const InstallTargetEvent&) { shell.showModal(&panel, nullptr); });
+    shell.setPage(&target, "INSTALL");
+    shell.setBounds(0, 0, 1024, 700);
+    shell.addToDesktop(0);
+    shell.setVisible(true);
+
+    auto& opener = require<juce::Button>(target, "target.install");
+    opener.grabKeyboardFocus();
+    target.installSelected();
+    REQUIRE(shell.modal() == &panel);
+    CHECK(juce::Component::getCurrentlyFocusedComponent() != nullptr);
+    CHECK(require<Checkbox>(panel, "confirm.approve.night").isParentOf(juce::Component::getCurrentlyFocusedComponent()));
+
+    const auto order = juce::Component::getCurrentlyFocusedComponent()->createKeyboardFocusTraverser()->getAllComponents(&panel);
+    for (auto* component : order)
+        CHECK(panel.isParentOf(component));
+    const auto approve = focusPosition(order, require<Checkbox>(panel, "confirm.approve.night"));
+    const auto cancel = focusPosition(order, panel.cancelButton());
+    CHECK(approve < cancel);
+    // The disabled install button takes no focus until the user approves the replacement.
+    CHECK(focusPosition(order, panel.installButton()) == -1);
+
+    REQUIRE(shell.getPeer() != nullptr);
+    CHECK(shell.getPeer()->handleKeyPress(juce::KeyPress(juce::KeyPress::escapeKey)));
+    CHECK(shell.modal() == nullptr);
+    CHECK(juce::Component::getCurrentlyFocusedComponent() == &opener);
+    shell.removeFromDesktop();
 }

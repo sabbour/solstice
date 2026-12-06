@@ -20,6 +20,12 @@ namespace solstice::ui
 struct FixturePack
 {
     PackItem item;
+    juce::String manifestId;
+    juce::String version;
+    juce::String author;
+    juce::String description;
+    std::uint64_t revision { 1 };      // each accepted edit adds one
+    std::uint64_t savedRevision { 1 }; // the revision that Save Pack marked as saved
     std::vector<PresetItem> presets;
     juce::Image coverArt; // a null image means no cover art
     juce::String coverArtDetail;
@@ -35,7 +41,7 @@ struct SoundpackWorkspace
     std::vector<FixturePack> packs; // library order
     juce::String activePackId;      // empty means no active pack
     juce::String presetSearch;
-    juce::String destination;
+    juce::String destination; // resolved Soundpacks root. The user cannot change it.
     CollisionPolicy policy { CollisionPolicy::BackUpAndReplace };
 };
 
@@ -58,7 +64,9 @@ struct InstallPageModel
 /**
  * Makes the INSTALL view models from a workspace. The pack counts come from
  * the preset types. The validation checks the UUIDs and the names of the
- * checked packs. Any thread can call it. Allocation can throw an exception.
+ * checked packs. Save Pack is enabled when the active pack revision is not
+ * the saved revision. Any thread can call it. Allocation can throw an
+ * exception.
  */
 InstallPageModel makeInstallPageModel(const SoundpackWorkspace& workspace);
 

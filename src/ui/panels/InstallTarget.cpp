@@ -4,6 +4,8 @@
 
 #include "components/Icons.h"
 
+#include <cmath>
+
 namespace solstice::ui
 {
 namespace
@@ -11,6 +13,7 @@ namespace
 constexpr int treeRowHeight { tokens::type::detail.lineHeight + tokens::space::xs };
 constexpr int treeIndent { tokens::space::lg };
 constexpr int groupTitleHeight { tokens::type::sectionTitle.lineHeight + tokens::space::sm };
+constexpr int progressRowHeight { tokens::type::itemTitle.lineHeight + tokens::space::xs + tokens::type::detail.lineHeight };
 
 int treeHeight(std::size_t nodes)
 {
@@ -132,18 +135,100 @@ private:
     std::vector<PackageNode> nodes_;
 };
 
+/**
+ * One pack of the install job: the name and the state badge, then a progress
+ * bar while the job works on the pack, or the detail of its result. It takes
+ * no input and no focus.
+ */
+class InstallTarget::ProgressRow final : public juce::Component
+{
+public:
+    ProgressRow()
+    {
+        setInterceptsMouseClicks(false, false);
+        addAndMakeVisible(status_);
+        addChildComponent(bar_);
+    }
+
+    void setItem(const PackProgressItem& item, const juce::String& ownerId)
+    {
+        item_ = item;
+        setComponentID(ownerId + ".progress." + item_.packId);
+        setTitle(item_.name);
+        status_.setStatus(packInstallStateText(item_.state), packInstallStateTone(item_.state));
+        bar_.setVisible(isRunningState(item_.state));
+        bar_.setValue(item_.progress);
+        bar_.setTitle(item_.name + " progress");
+
+        auto description = status_.text();
+        if (showsPercent())
+            description << ", " << percentText();
+        if (item_.detail.isNotEmpty())
+            description << ". " << item_.detail;
+        setDescription(description);
+        resized();
+        repaint();
+    }
+
+    const PackProgressItem& item() const noexcept { return item_; }
+
+    void paint(juce::Graphics& graphics) override
+    {
+        auto area = getLocalBounds();
+        auto title = area.removeFromTop(tokens::type::itemTitle.lineHeight);
+        title.removeFromRight(status_.getWidth() + tokens::space::sm);
+        drawText(graphics, item_.name, title, tokens::type::itemTitle);
+
+        area.removeFromTop(tokens::space::xs);
+        const auto line = area.removeFromTop(tokens::type::detail.lineHeight);
+
+        if (showsPercent())
+            drawText(graphics, percentText(), line.withLeft(bar_.getRight() + tokens::space::sm), tokens::type::detail,
+                     juce::Justification::centredRight);
+        else if (!bar_.isVisible())
+            drawText(graphics, item_.detail, line, tokens::type::detail,
+                     colour(packInstallStateTone(item_.state) == StatusTone::Error ? tokens::colour::error
+                                                                                   : tokens::colour::secondaryInk));
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds();
+        const auto title = area.removeFromTop(tokens::type::itemTitle.lineHeight);
+        const auto width = juce::jmin(title.getWidth(), status_.preferredWidth());
+        status_.setBounds(title.withLeft(title.getRight() - width));
+
+        area.removeFromTop(tokens::space::xs);
+        auto line = area.removeFromTop(tokens::type::detail.lineHeight);
+        // The percent column keeps the same bar length for each running row.
+        line.removeFromRight(static_cast<int>(std::ceil(textWidth("100%", tokens::type::detail))) + tokens::space::sm);
+        bar_.setBounds(line.withSizeKeepingCentre(line.getWidth(), tokens::space::sm));
+    }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::group);
+    }
+
+private:
+    bool showsPercent() const
+    {
+        return isRunningState(item_.state) && item_.state != PackInstallState::Waiting;
+    }
+
+    juce::String percentText() const
+    {
+        return juce::String(juce::roundToInt(juce::jlimit(0.0, 1.0, item_.progress) * 100.0)) + "%";
+    }
+
+    PackProgressItem item_;
+    StatusBadge status_;
+    ProgressBar bar_;
+};
+
 InstallTarget::InstallTarget()
     : SectionTile("Install"), tree_(std::make_unique<PackageTree>())
 {
-    destination_.setEventCallback([this](const TextEvent& event)
-    {
-        if (event.gesture == TextGesture::Commit)
-            send({ InstallAction::SetDestination, event.text, model_.policy, {} });
-    });
-    destination_.setBrowseCallback([this](const BrowseRequested& request)
-    {
-        send({ InstallAction::BrowseDestination, request.path, model_.policy, {} });
-    });
     policy_.setOptions({ collisionPolicyText(CollisionPolicy::BackUpAndReplace), collisionPolicyText(CollisionPolicy::Skip) });
     policy_.setEventCallback([this](const ControlEvent& event)
     {
@@ -154,14 +239,13 @@ InstallTarget::InstallTarget()
         const auto policy = juce::roundToInt(event.value) == 0 ? CollisionPolicy::BackUpAndReplace : CollisionPolicy::Skip;
 
         if (policy != model_.policy)
-            send({ InstallAction::SetPolicy, {}, policy, {} });
+            send({ InstallAction::SetPolicy, policy, {} });
     });
     install_.onClick = [this] { installSelected(); };
 
     addAndMakeVisible(destination_);
     addAndMakeVisible(policy_);
     addAndMakeVisible(*tree_);
-    addChildComponent(progress_);
     addAndMakeVisible(install_);
     setModel({});
 }
@@ -177,20 +261,21 @@ void InstallTarget::setModel(InstallTargetModel model)
     readiness_ = installReadiness(model_);
     setComponentID(model_.id);
 
+    // Solstice resolves the root. The field is read-only, so it sends no edit and shows no clear or browse button.
     TextModel destination;
     destination.id = model_.id + ".destination";
     destination.label = "Target";
     destination.text = model_.destination;
-    destination.placeholder = "Select the Soundpacks folder";
+    destination.placeholder = "Soundpacks folder not found";
     destination.detail = "ROLI Studio Player reads packs from this folder.";
-    destination.enabled = !model_.installing;
+    destination.readOnly = true;
     destination.invalid = model_.destinationError.isNotEmpty();
     destination.errorText = model_.destinationError;
     destination_.setModel(destination);
 
     ControlModel policy;
     policy.id = model_.id + ".policy";
-    policy.label = "On collision";
+    policy.label = "On Collision";
     policy.value = model_.policy == CollisionPolicy::BackUpAndReplace ? 0.0 : 1.0;
     policy.maximum = 1.0;
     policy.enabled = !model_.installing;
@@ -212,10 +297,23 @@ void InstallTarget::setModel(InstallTargetModel model)
             messages_[index]->setModel(model_.validation[index]);
     }
 
+    while (rows_.size() < model_.progress.size())
+    {
+        auto row = std::make_unique<ProgressRow>();
+        addChildComponent(*row);
+        rows_.push_back(std::move(row));
+    }
+
+    for (std::size_t index = 0; index < rows_.size(); ++index)
+    {
+        const auto shown = index < model_.progress.size();
+        rows_[index]->setVisible(shown);
+
+        if (shown)
+            rows_[index]->setItem(model_.progress[index], model_.id);
+    }
+
     tree_->setNodes(model_.preview);
-    progress_.setVisible(model_.installing);
-    progress_.setValue(model_.progress);
-    progress_.setTitle("Install progress");
 
     const auto count = model_.selectedPackIds.size();
     install_.setButtonText(count > 0 ? "Install Selected (" + juce::String(count) + ")" : juce::String("Install Selected"));
@@ -233,7 +331,7 @@ void InstallTarget::setEventCallback(InstallTargetCallback callback)
 
 void InstallTarget::send(InstallTargetEvent event)
 {
-    // The install job owns the target and the policy until it ends.
+    // The install job owns the policy until it ends.
     if (!model_.installing && callback_)
         callback_(event);
 }
@@ -241,7 +339,7 @@ void InstallTarget::send(InstallTargetEvent event)
 void InstallTarget::installSelected()
 {
     if (readiness_.enabled)
-        send({ InstallAction::InstallSelected, model_.destination, model_.policy, model_.selectedPackIds });
+        send({ InstallAction::InstallSelected, model_.policy, model_.selectedPackIds });
 }
 
 int InstallTarget::validationHeight() const
@@ -259,10 +357,11 @@ int InstallTarget::validationHeight() const
 
 int InstallTarget::progressHeight() const
 {
-    if (!model_.installing)
+    if (model_.progress.empty())
         return 0;
 
-    return tokens::type::detail.lineHeight + tokens::space::xs + tokens::space::sm + tokens::space::lg;
+    const auto rows = static_cast<int>(model_.progress.size());
+    return groupTitleHeight + rows * progressRowHeight + (rows - 1) * tokens::space::sm + tokens::space::lg;
 }
 
 int InstallTarget::preferredHeight() const
@@ -287,8 +386,9 @@ void InstallTarget::paint(juce::Graphics& graphics)
                  validationTitle_.translated(0, groupTitleHeight).withHeight(tokens::type::detail.lineHeight),
                  tokens::type::caption);
 
-    if (model_.installing)
-        drawText(graphics, model_.progressText, progressText_, tokens::type::detail);
+    if (!model_.progress.empty())
+        drawText(graphics, "PROGRESS", progressTitle_.withHeight(tokens::type::sectionTitle.lineHeight),
+                 tokens::type::sectionTitle);
 
     // An enabled button gets a secondary-ink note. A disabled button gets the caption ink, as its next step.
     drawText(graphics, readiness_.text, reasonText_, tokens::type::detail,
@@ -320,11 +420,18 @@ void InstallTarget::resized()
     tree_->setBounds(content.removeFromTop(treeHeight(model_.preview.size())));
     content.removeFromTop(tokens::space::lg);
 
-    if (model_.installing)
+    if (!model_.progress.empty())
     {
-        progressText_ = content.removeFromTop(tokens::type::detail.lineHeight);
-        content.removeFromTop(tokens::space::xs);
-        progress_.setBounds(content.removeFromTop(tokens::space::sm));
+        progressTitle_ = content.removeFromTop(groupTitleHeight);
+
+        for (std::size_t index = 0; index < model_.progress.size(); ++index)
+        {
+            if (index > 0)
+                content.removeFromTop(tokens::space::sm);
+
+            rows_[index]->setBounds(content.removeFromTop(progressRowHeight));
+        }
+
         content.removeFromTop(tokens::space::lg);
     }
 

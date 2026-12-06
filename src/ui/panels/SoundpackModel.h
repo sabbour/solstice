@@ -6,12 +6,14 @@
 #include <juce_graphics/juce_graphics.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <vector>
 
 /**
  * Fixture view models, typed actions, and pure rules for the Soundpack
- * composites: PresetList, SoundpackLibrary, PackDetails, and InstallTarget.
+ * composites: PresetList, SoundpackLibrary, PackDetails, InstallTarget, and\r
+ * InstallConfirmation.
  *
  * Each model is plain data. The owner makes a copy for each update and sends
  * it with setModel. The composite keeps its copy until the next update. Any
@@ -134,28 +136,42 @@ using LibraryCallback = std::function<void(const LibraryEvent&)>;
 struct PackDetailsModel
 {
     juce::String id;     // automation ID of the composite
-    juce::String packId; // empty means no active pack. The controls are then disabled.
+    juce::String packId; // workspace ID of the active pack. Empty means no active pack. The controls are then disabled.
+    std::uint64_t draftRevision { 0 }; // revision of the draft that the fields show. Each event carries it.
     juce::String name;
-    juce::String nameError;      // text under the name field. Empty means the name is valid.
+    juce::String nameError;       // text under the Name field. Empty means the name is valid.
+    juce::String manifestId;      // Pack ID in the manifest. It is not the workspace ID.
+    juce::String manifestIdError; // text under the Pack ID field. Empty means the ID is valid.
+    juce::String version;
+    juce::String versionError; // text under the Version field. Empty means the version is valid.
+    juce::String author;
+    juce::String description;    // can contain line breaks
     juce::Image coverArt;        // in-memory fixture image. A null image means no cover art.
     juce::String coverArtDetail; // caption under the well, for example "1024 x 1024 PNG"
+    bool canSave { false };      // true when the draft revision has changes that Save Pack did not mark as saved
     bool enabled { true };       // false during an install
 };
 
 /** Kind of action in a PackDetailsEvent. */
 enum class PackDetailsAction
 {
-    Rename,      // PackDetailsEvent::text has the committed name
-    SelectImage, // ask the owner to select an image. The composite opens no dialog.
-    Crop         // ask the owner to crop the cover art
+    Rename,         // PackDetailsEvent::text has the committed name
+    SetManifestId,  // PackDetailsEvent::text has the committed Pack ID
+    SetVersion,     // PackDetailsEvent::text has the committed version
+    SetAuthor,      // PackDetailsEvent::text has the committed author
+    SetDescription, // PackDetailsEvent::text has the committed description with its line breaks
+    SelectImage,    // ask the owner to select an image. The composite opens no dialog.
+    Crop,           // ask the owner to crop the cover art
+    SavePack        // mark PackDetailsEvent::revision of the pack as saved
 };
 
-/** One action from PackDetails. */
+/** One action from PackDetails. packId is the workspace ID and revision is the model draftRevision. */
 struct PackDetailsEvent
 {
     PackDetailsAction action { PackDetailsAction::Rename };
     juce::String packId;
     juce::String text;
+    std::uint64_t revision { 0 };
 };
 
 /** Receives each PackDetails event. */
@@ -176,35 +192,58 @@ struct PackageNode
     bool folder { false };
 };
 
+/** State of one pack in an install job. The first five states are running states. The others are results. */
+enum class PackInstallState
+{
+    Waiting,          // the job installs an earlier pack first
+    Staging,          // the job writes the pack to its stage folder
+    BackingUp,        // the job moves the installed pack to its backup
+    Installing,       // the job moves the staged pack to the target
+    RollingBack,      // the job moves the backup back to the target
+    Installed,        // the pack is in place
+    Skipped,          // the Skip policy kept the installed pack
+    Invalid,          // the frozen pack failed validation. No file changed.
+    PreviewChanged,   // the pack or its target changed after the preview. No file changed.
+    StageFailed,      // staging failed. The installed pack did not change.
+    RolledBack,       // the old pack is back in place
+    RecoveryRequired  // Solstice kept the journal and the copies. The detail gives the path and the error.
+};
+
+/** Progress or result of one pack in an install job. */
+struct PackProgressItem
+{
+    juce::String packId; // workspace ID
+    juce::String name;
+    PackInstallState state { PackInstallState::Waiting };
+    double progress { 0.0 }; // 0 to 1. Only a running state shows it.
+    juce::String detail;     // operation, path, and reason of a result. Empty shows no detail line.
+};
+
 /** View model for InstallTarget. */
 struct InstallTargetModel
 {
     juce::String id;               // automation ID of the composite
-    juce::String destination;      // Soundpacks folder
-    juce::String destinationError; // text under the path field. Empty means the path is valid.
+    juce::String destination;      // resolved Soundpacks root. The user cannot edit it.
+    juce::String destinationError; // text under the Target text. Empty means the root is available.
     CollisionPolicy policy { CollisionPolicy::BackUpAndReplace };
     std::vector<ValidationModel> validation; // results for the selected packs
     std::vector<PackageNode> preview;        // package of the active pack. Use packagePreview.
     juce::StringArray selectedPackIds;       // checked packs, in library order
     bool installing { false };
-    double progress { 0.0 }; // 0 to 1 while installing
-    juce::String progressText;
+    std::vector<PackProgressItem> progress; // one row for each pack of the current or last job, in job order
 };
 
 /** Kind of action in an InstallTargetEvent. */
 enum class InstallAction
 {
-    SetDestination,    // InstallTargetEvent::text has the committed path
-    BrowseDestination, // ask the owner to select a folder. The composite opens no dialog.
-    SetPolicy,         // InstallTargetEvent::policy has the new policy
-    InstallSelected    // ask the owner to validate and install packIds
+    SetPolicy,      // InstallTargetEvent::policy has the new policy for the active pack
+    InstallSelected // ask the owner to validate packIds and show the confirmation
 };
 
-/** One action from InstallTarget. */
+/** One action from InstallTarget. The owner uses its resolved root as the target. */
 struct InstallTargetEvent
 {
     InstallAction action { InstallAction::InstallSelected };
-    juce::String text;
     CollisionPolicy policy { CollisionPolicy::BackUpAndReplace };
     juce::StringArray packIds;
 };
@@ -217,6 +256,74 @@ struct InstallReadiness
 {
     bool enabled { false };
     juce::String text;
+};
+
+/** What the install job will do with one pack of the confirmed batch. */
+enum class PlannedAction
+{
+    New,     // no pack is at the target
+    Replace, // the installed pack moves to a backup. The user must approve it.
+    Skip,    // the Skip policy keeps the installed pack
+    Blocked  // the target cannot take the pack. errorText gives the path and the reason.
+};
+
+/** One pack in the batch confirmation. */
+struct PlannedPack
+{
+    juce::String packId;        // workspace ID
+    std::uint64_t revision { 0 }; // draft revision of the preview
+    juce::String name;
+    juce::Image coverArt; // a null image shows an empty well
+    int mpeCount { 0 };
+    int standardCount { 0 };
+    juce::String manifestId;
+    juce::String version;
+    PlannedAction action { PlannedAction::New };
+    juce::String installPath;      // target folder relative to the Soundpacks parent, for example "Soundpacks\Night Keys"
+    juce::String installedVersion; // version of the installed pack for Replace and Skip
+    juce::String backupPath;       // planned backup folder for Replace
+    juce::String errorText;        // reason for Blocked
+    bool approved { false };       // the user approved the replacement
+};
+
+/** View model for InstallConfirmation. */
+struct InstallConfirmationModel
+{
+    juce::String id;        // automation ID of the panel
+    juce::String previewId; // preview that made the plan. Each event carries it.
+    juce::String target;    // resolved Soundpacks root
+    std::vector<PlannedPack> packs; // library order
+    ValidationModel validation;     // batch validation summary
+};
+
+/** Kind of action in a ConfirmationEvent. */
+enum class ConfirmationAction
+{
+    Approve, // ConfirmationEvent::approved has the new approval of packId
+    Cancel,  // close the confirmation and release the preview
+    Install  // start the job. approvedPackIds has each approved replacement.
+};
+
+/** One action from InstallConfirmation. */
+struct ConfirmationEvent
+{
+    ConfirmationAction action { ConfirmationAction::Cancel };
+    juce::String previewId;
+    juce::String packId;
+    bool approved { false };
+    juce::StringArray approvedPackIds;
+};
+
+/** Receives each InstallConfirmation event. */
+using ConfirmationCallback = std::function<void(const ConfirmationEvent&)>;
+
+/** Enabled state and text of the confirmation install button. */
+struct ConfirmationReadiness
+{
+    bool enabled { false };
+    int installCount { 0 }; // packs that the job will install: New and Replace
+    juce::String buttonText; // for example "Install 2 Packs"
+    juce::String text;       // the next step or the result of the install
 };
 
 /** Returns "MPE" or "Standard". */
@@ -257,4 +364,26 @@ juce::String collisionPolicyText(CollisionPolicy policy);
 
 /** Returns the enabled state of Install Selected and the reason text under it. */
 InstallReadiness installReadiness(const InstallTargetModel& model);
+
+/** Returns the badge text of an install state, for example "Recovery required". */
+juce::String packInstallStateText(PackInstallState state);
+
+/** Returns the badge tone of an install state. */
+StatusTone packInstallStateTone(PackInstallState state);
+
+/** Returns true for a state of a pack that the job still works on. Its row shows a progress bar. */
+bool isRunningState(PackInstallState state);
+
+/** Returns the status text of a planned action, for example "Replaces installed pack". */
+juce::String plannedActionText(PlannedAction action);
+
+/** Returns the status tone of a planned action. */
+StatusTone plannedActionTone(PlannedAction action);
+
+/**
+ * Returns the state of the confirmation install button. A blocked pack, a
+ * replacement without approval, or a batch with no pack to install disables
+ * it. The text gives the first reason, so the user sees the next step.
+ */
+ConfirmationReadiness confirmationReadiness(const InstallConfirmationModel& model);
 } // namespace solstice::ui

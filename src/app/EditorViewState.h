@@ -57,9 +57,10 @@ EditResult applySynthAction(EditorViewState& state, const ui::SynthPageAction& a
 
 /**
  * Applies an INSTALL page action to the in-memory workspace. Import and
- * Duplicate add fixture copies. Add From File, Select Image, Crop, Browse,
- * and Install Selected change nothing in Phase 2. Call it on the JUCE message
- * thread. Allocation can throw an exception.
+ * Duplicate add fixture copies. A metadata edit adds one draft revision, and
+ * Save Pack marks the current revision as saved. Add From File, Select
+ * Image, Crop, and Install Selected change nothing in the fixture. Call it on
+ * the JUCE message thread. Allocation can throw an exception.
  */
 EditResult applyInstallAction(EditorViewState& state, const ui::InstallPageAction& action);
 } // namespace solstice::app

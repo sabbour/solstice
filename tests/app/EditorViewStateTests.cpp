@@ -114,6 +114,43 @@ TEST_CASE("Soundpack actions change only the in-memory workspace")
     CHECK_FALSE(state.unsaved);
 }
 
+TEST_CASE("Pack metadata edits add a draft revision and Save Pack marks the current revision as saved")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    auto state = app::makeEditorViewState();
+    auto& starter = state.workspace.packs[1];
+    REQUIRE(starter.item.id == "starter");
+    const auto revision = starter.revision;
+    REQUIRE(ui::makeInstallPageModel(state.workspace).details.canSave);
+
+    const auto edit = [&state](ui::PackDetailsAction action, const juce::String& text)
+    { return app::applyInstallAction(state, ui::PackDetailsEvent { action, "starter", text, 0 }); };
+
+    CHECK(edit(ui::PackDetailsAction::SetManifestId, "com.solstice.starter2") == app::EditResult::Changed);
+    CHECK(edit(ui::PackDetailsAction::SetVersion, "1.2.0") == app::EditResult::Changed);
+    CHECK(edit(ui::PackDetailsAction::SetAuthor, "Solstice Lab") == app::EditResult::Changed);
+    CHECK(edit(ui::PackDetailsAction::SetDescription, "Line one\nLine two") == app::EditResult::Changed);
+    CHECK(edit(ui::PackDetailsAction::Rename, "  ") == app::EditResult::Ignored);
+    CHECK(starter.revision == revision + 4);
+    CHECK(starter.item.id == "starter");
+
+    const auto model = ui::makeInstallPageModel(state.workspace);
+    CHECK(model.details.packId == "starter");
+    CHECK(model.details.manifestId == "com.solstice.starter2");
+    CHECK(model.details.version == "1.2.0");
+    CHECK(model.details.author == "Solstice Lab");
+    CHECK(model.details.description == "Line one\nLine two");
+    CHECK(model.details.draftRevision == starter.revision);
+
+    // A Save Pack for an old revision changes nothing.
+    CHECK(app::applyInstallAction(state, ui::PackDetailsEvent { ui::PackDetailsAction::SavePack, "starter", {}, revision })
+          == app::EditResult::Ignored);
+    CHECK(ui::makeInstallPageModel(state.workspace).details.canSave);
+    CHECK(app::applyInstallAction(state,
+                                  ui::PackDetailsEvent { ui::PackDetailsAction::SavePack, "starter", {}, starter.revision })
+          == app::EditResult::Changed);
+    CHECK_FALSE(ui::makeInstallPageModel(state.workspace).details.canSave);
+}
 TEST_CASE("The editor gate opens only when both targets are patched and both folders are ready")
 {
     const auto ready = readyReport();

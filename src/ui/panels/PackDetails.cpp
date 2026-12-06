@@ -4,6 +4,12 @@
 
 namespace solstice::ui
 {
+namespace
+{
+constexpr int fieldGap { tokens::space::xs };
+constexpr int groupTitleHeight { tokens::type::sectionTitle.lineHeight + tokens::space::sm };
+} // namespace
+
 /** Display well for the cover art. It draws the model image or a caption. It takes no input. */
 class PackDetails::CoverWell final : public juce::Component
 {
@@ -50,18 +56,20 @@ private:
 PackDetails::PackDetails()
     : SectionTile("Pack details"), well_(std::make_unique<CoverWell>())
 {
-    name_.setEventCallback([this](const TextEvent& event)
-    {
-        if (event.gesture == TextGesture::Commit)
-            send(PackDetailsAction::Rename, event.text);
-    });
+    bind(name_, PackDetailsAction::Rename);
+    bind(manifestId_, PackDetailsAction::SetManifestId);
+    bind(version_, PackDetailsAction::SetVersion);
+    bind(author_, PackDetailsAction::SetAuthor);
+    bind(description_, PackDetailsAction::SetDescription);
     selectImage_.onClick = [this] { requestSelectImage(); };
     crop_.onClick = [this] { requestCrop(); };
+    save_.onClick = [this] { savePack(); };
+    save_.setDescription("Mark the current draft of this pack as saved.");
 
-    addAndMakeVisible(name_);
     addAndMakeVisible(*well_);
     addAndMakeVisible(selectImage_);
     addAndMakeVisible(crop_);
+    addAndMakeVisible(save_);
     setModel({});
 }
 
@@ -69,6 +77,17 @@ PackDetails::~PackDetails()
 {
     selectImage_.onClick = nullptr;
     crop_.onClick = nullptr;
+    save_.onClick = nullptr;
+}
+
+void PackDetails::bind(TextField& field, PackDetailsAction action)
+{
+    field.setEventCallback([this, action](const TextEvent& event)
+    {
+        if (event.gesture == TextGesture::Commit)
+            send(action, event.text);
+    });
+    addAndMakeVisible(field);
 }
 
 bool PackDetails::acceptsInput() const noexcept
@@ -76,29 +95,50 @@ bool PackDetails::acceptsInput() const noexcept
     return model_.enabled && model_.packId.isNotEmpty();
 }
 
+TextModel PackDetails::fieldModel(const char* suffix, const char* label, const juce::String& text,
+                                  const juce::String& error) const
+{
+    TextModel field;
+    field.id = model_.id + "." + suffix;
+    field.label = label;
+    field.text = text;
+    field.enabled = acceptsInput();
+    field.invalid = error.isNotEmpty();
+    field.errorText = error;
+    return field;
+}
+
 void PackDetails::setModel(PackDetailsModel model)
 {
     model_ = std::move(model);
     setComponentID(model_.id);
 
-    TextModel name;
-    name.id = model_.id + ".name";
-    name.label = "Name";
-    name.text = model_.name;
+    auto name = fieldModel("name", "Name", model_.name, model_.nameError);
     // With no active pack, the placeholder tells the user why the field is disabled.
     name.placeholder = model_.packId.isEmpty() ? "No pack selected" : "Enter a pack name";
     name.detail = "The pack folder and the manifest use this name.";
-    name.enabled = acceptsInput();
-    name.invalid = model_.nameError.isNotEmpty();
-    name.errorText = model_.nameError;
     name_.setModel(name);
+
+    auto manifestId = fieldModel("manifestId", "Pack ID", model_.manifestId, model_.manifestIdError);
+    manifestId.placeholder = model_.packId.isEmpty() ? juce::String() : "com.example.pack";
+    manifestId.detail = "ROLI Studio Player uses this ID to identify the pack.";
+    manifestId_.setModel(manifestId);
+
+    auto version = fieldModel("version", "Version", model_.version, model_.versionError);
+    version.placeholder = model_.packId.isEmpty() ? juce::String() : "1.0.0";
+    version_.setModel(version);
+
+    author_.setModel(fieldModel("author", "Author", model_.author, {}));
+    description_.setModel(fieldModel("description", "Description", model_.description, {}));
 
     well_->setImage(model_.coverArt, model_.name);
     selectImage_.setComponentID(model_.id + ".selectImage");
     crop_.setComponentID(model_.id + ".crop");
+    save_.setComponentID(model_.id + ".save");
     selectImage_.setEnabled(acceptsInput());
     // Crop needs an image. Select Image stays enabled, so the user can add the first image.
     crop_.setEnabled(acceptsInput() && model_.coverArt.isValid());
+    save_.setEnabled(acceptsInput() && model_.canSave);
     resized();
     repaint();
 }
@@ -111,7 +151,7 @@ void PackDetails::setEventCallback(PackDetailsCallback callback)
 void PackDetails::send(PackDetailsAction action, const juce::String& text)
 {
     if (acceptsInput() && callback_)
-        callback_({ action, model_.packId, text });
+        callback_({ action, model_.packId, text, model_.draftRevision });
 }
 
 void PackDetails::requestSelectImage()
@@ -125,24 +165,37 @@ void PackDetails::requestCrop()
         send(PackDetailsAction::Crop);
 }
 
-int PackDetails::preferredHeight() const
+void PackDetails::savePack()
 {
-    return heightForContent(name_.preferredHeight() + tokens::space::md + tokens::type::controlLabel.lineHeight
-                            + tokens::space::xs + tokens::size::coverArt);
+    if (model_.canSave)
+        send(PackDetailsAction::SavePack);
 }
 
-juce::Rectangle<int> PackDetails::coverLabelBounds() const
+int PackDetails::fieldsHeight() const
+{
+    return name_.preferredHeight() + fieldGap + manifestId_.preferredHeight() + fieldGap + version_.preferredHeight()
+         + fieldGap + author_.preferredHeight() + fieldGap + description_.preferredHeight();
+}
+
+int PackDetails::preferredHeight() const
+{
+    return heightForContent(fieldsHeight() + tokens::space::md + groupTitleHeight + tokens::size::coverArt
+                            + tokens::space::lg + tokens::size::controlHeight);
+}
+
+juce::Rectangle<int> PackDetails::coverTitleBounds() const
 {
     return contentBounds()
-        .withTrimmedTop(name_.preferredHeight() + tokens::space::md)
-        .withHeight(tokens::type::controlLabel.lineHeight);
+        .withTrimmedTop(fieldsHeight() + tokens::space::md)
+        .withHeight(tokens::type::sectionTitle.lineHeight);
 }
 
 void PackDetails::paint(juce::Graphics& graphics)
 {
     SectionTile::paint(graphics);
-    drawText(graphics, "Cover art", coverLabelBounds(), tokens::type::controlLabel,
-             colour(acceptsInput() ? tokens::colour::secondaryInk : tokens::colour::disabledInk));
+    // COVER ART is a group title, like VALIDATION in the install target.
+    drawText(graphics, "COVER ART", coverTitleBounds(), tokens::type::sectionTitle,
+             colour(acceptsInput() ? tokens::colour::primaryInk : tokens::colour::disabledInk));
 
     // The caption goes under the buttons, at the right of the well.
     const auto caption = juce::Rectangle<int>(selectImage_.getX(),
@@ -155,10 +208,17 @@ void PackDetails::paint(juce::Graphics& graphics)
 void PackDetails::resized()
 {
     auto content = contentBounds();
-    name_.setBounds(content.removeFromTop(name_.preferredHeight()));
 
-    auto cover = content.withTrimmedTop(tokens::space::md + tokens::type::controlLabel.lineHeight + tokens::space::xs)
-                     .withHeight(tokens::size::coverArt);
+    for (auto* field : { &name_, &manifestId_, &version_, &author_, &description_ })
+    {
+        if (field != &name_)
+            content.removeFromTop(fieldGap);
+
+        field->setBounds(content.removeFromTop(field->preferredHeight()));
+    }
+
+    content.removeFromTop(tokens::space::md + groupTitleHeight);
+    auto cover = content.removeFromTop(tokens::size::coverArt);
     well_->setBounds(cover.removeFromLeft(tokens::size::coverArt));
     cover.removeFromLeft(tokens::space::md);
 
@@ -169,5 +229,8 @@ void PackDetails::resized()
     selectImage_.setBounds(column.removeFromTop(tokens::size::controlHeight));
     column.removeFromTop(tokens::space::sm);
     crop_.setBounds(column.removeFromTop(tokens::size::controlHeight));
+
+    content.removeFromTop(tokens::space::lg);
+    save_.setBounds(content.removeFromTop(tokens::size::controlHeight));
 }
 } // namespace solstice::ui
