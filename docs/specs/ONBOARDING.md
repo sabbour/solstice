@@ -14,7 +14,7 @@ Solstice reads presets from `ROLI\Equator2\Presets` in your Documents folder. Wi
 
 At startup, Solstice checks the two target hashes without changing either file. It also checks the preset and Soundpack folders. If setup is incomplete on the first launch or either target needs the patch, Solstice opens **Onboarding**.
 
-Onboarding shows the actual path of each target next to its state: `missing`, `original`, `patched`, `unsupported`, or `busy`. You can also confirm the preset and Soundpack folders here. If a folder is missing, Onboarding lets you create it. You can choose another folder for presets or Soundpacks. Solstice saves that choice and uses it on later launches.
+Onboarding shows the actual path of each target next to its state: `missing`, `original`, `patched`, `unsupported`, or `busy`. You can also confirm the preset and Soundpack folders here. If a folder is missing, Onboarding lets you create it. You can choose another folder for presets. Solstice saves that choice and uses it on later launches. The Soundpack folder chooser accepts the [Public Documents Soundpacks root](SOUNDPACK_FORMAT.md#pack-layout).
 
 ### Patch both targets
 
