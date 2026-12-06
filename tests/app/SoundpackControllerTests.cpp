@@ -1,5 +1,6 @@
 #include "SoundpackController.h"
 
+#include "DefaultCovers.h"
 #include "Preset.h"
 #include "Win.h"
 
@@ -15,6 +16,7 @@
 #include <iterator>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 
 namespace
@@ -220,6 +222,8 @@ struct Harness
     std::vector<std::string> messages;
     std::optional<sp::InstallFault> stopAt;
     app::InstallJobHook jobHook;
+    std::optional<std::uint32_t> coverSeed { 7 };
+    sp::WorkspaceFaultHook storeFault;
     std::unique_ptr<app::SoundpackController> controller;
 
     Harness()
@@ -238,7 +242,9 @@ struct Harness
     void open()
     {
         app::SoundpackOptions options;
-        options.openStore = [workspace = workspace] { return sp::DraftStore::open(workspace); };
+        options.openStore = [this] { return sp::DraftStore::open(workspace, [this](sp::WorkspaceFault point)
+                                                                 { return storeFault && storeFault(point); }); };
+        options.coverSeed = coverSeed;
         options.dispatch = [queue = queue](std::function<void()> result) { queue->push(std::move(result)); };
         options.installFault = [this](sp::InstallFault point) { return stopAt && *stopAt == point; };
         options.jobHook = [this](app::InstallJobPoint point, const sp::InstallSnapshot& snapshot)
@@ -477,6 +483,8 @@ TEST_CASE("a chooser result goes to the pack that opened the chooser")
     CHECK(harness.active() == second);
 
     // A chooser that ends after its pack is gone changes no pack.
+    const auto firstCover = harness.draft(first).cover;
+    REQUIRE(firstCover.has_value());
     harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::SelectImage, second, {}, 0 });
     REQUIRE(harness.choosers.size() == 2);
     harness.act(ui::LibraryEvent { ui::LibraryAction::Delete, second, false });
@@ -484,7 +492,7 @@ TEST_CASE("a chooser result goes to the pack that opened the chooser")
     harness.settle();
     CHECK_FALSE(harness.hasDraft(second));
     CHECK_FALSE(harness.messages.empty());
-    CHECK_FALSE(harness.draft(first).cover.has_value());
+    CHECK(harness.draft(first).cover->digest == firstCover->digest);
 }
 
 TEST_CASE("Save Pack saves the edits that wait on the workspace worker")
@@ -827,4 +835,153 @@ TEST_CASE("a paused install keeps the pinned assets of a deleted draft until it 
 
     harness.restart();
     CHECK_FALSE(harness.hasDraft(id));
+}
+
+TEST_CASE("the default covers fit the budget and render as Soundpack covers")
+{
+    const auto& covers = app::defaultCovers();
+    REQUIRE(covers.size() == 12);
+    std::size_t total = 0;
+    std::set<std::string> fileNames;
+    const auto directory = path(SOLSTICE_SOURCE_DIR) / "build" / "t" / solstice::preset::newPresetUuid().substr(0, 8);
+    for (const auto& cover : covers)
+    {
+        INFO(cover.fileName);
+        fileNames.insert(cover.fileName);
+        total += cover.size;
+        const auto image = juce::ImageFileFormat::loadFrom(cover.data, cover.size);
+        CHECK(image.getWidth() == 1024);
+        CHECK(image.getHeight() == 1024);
+        const auto file = directory / std::filesystem::u8path(cover.fileName);
+        const auto bytes = cover.bytes();
+        writeText(file, std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+        CHECK(sp::renderCover(file, std::nullopt).ok);
+    }
+    std::error_code ignored;
+    std::filesystem::remove_all(directory, ignored);
+    CHECK(fileNames.size() == covers.size());
+    CHECK(std::is_sorted(covers.begin(), covers.end(), [](const app::DefaultCover& left, const app::DefaultCover& right)
+    {
+        return left.fileName < right.fileName;
+    }));
+    // docs/design/default-covers.md sets this budget for the executable size and the build time.
+    CHECK(total <= 1677721);
+}
+
+TEST_CASE("New copies a default cover that a fixed seed selects")
+{
+    const auto newCover = []
+    {
+        Harness harness;
+        harness.open();
+        harness.act(ui::LibraryEvent { ui::LibraryAction::New, {}, false });
+        const auto id = harness.active();
+        const auto draft = harness.draft(id);
+        REQUIRE(draft.cover.has_value());
+        CHECK(draft.draftRevision == 1);
+        CHECK(harness.model().details.coverArt.isValid());
+        return draft.cover->displayName;
+    };
+    const auto first = newCover();
+    CHECK(newCover() == first);
+
+    const auto& covers = app::defaultCovers();
+    const auto found = std::find_if(covers.begin(), covers.end(),
+                                    [&first](const app::DefaultCover& cover) { return cover.fileName == first; });
+    CHECK(found != covers.end());
+}
+
+TEST_CASE("the default cover copy survives a restart")
+{
+    Harness harness;
+    harness.open();
+    harness.act(ui::LibraryEvent { ui::LibraryAction::New, {}, false });
+    const auto id = harness.active();
+    const auto before = harness.draft(id);
+    REQUIRE(before.cover.has_value());
+
+    harness.coverSeed = 99;
+    harness.restart();
+    const auto after = harness.draft(id);
+    REQUIRE(after.cover.has_value());
+    CHECK(after.cover->displayName == before.cover->displayName);
+    CHECK(after.cover->digest == before.cover->digest);
+    const auto& covers = app::defaultCovers();
+    const auto embedded = std::find_if(covers.begin(), covers.end(), [&after](const app::DefaultCover& cover)
+    {
+        return cover.fileName == after.cover->displayName;
+    });
+    REQUIRE(embedded != covers.end());
+    const auto bytes = embedded->bytes();
+    CHECK(readText(harness.workspace / "packs" / id.toStdString() / std::filesystem::u8path(after.cover->relativePath))
+          == std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+}
+
+TEST_CASE("a failed default cover copy adds no pack")
+{
+    for (const auto point : { sp::WorkspaceFault::AfterAssetPublish, sp::WorkspaceFault::BeforeRecordPublish })
+    {
+        Harness harness;
+        harness.open();
+        harness.storeFault = [point](sp::WorkspaceFault reached) { return reached == point; };
+        harness.act(ui::LibraryEvent { ui::LibraryAction::New, {}, false });
+        CHECK_FALSE(harness.messages.empty());
+        CHECK(harness.controller->drafts().empty());
+        CHECK(names(harness.workspace / "packs").empty());
+
+        harness.storeFault = {};
+        harness.restart();
+        CHECK(harness.controller->drafts().empty());
+    }
+}
+
+TEST_CASE("Select Image and Crop replace the default cover")
+{
+    Harness harness;
+    harness.open();
+    harness.act(ui::LibraryEvent { ui::LibraryAction::New, {}, false });
+    const auto id = harness.active();
+    const auto before = harness.draft(id);
+
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::Crop, id, {}, before.draftRevision });
+    REQUIRE(harness.controller->cropModel().has_value());
+    CHECK(harness.controller->cropModel()->sourceWidth == 1024);
+    CHECK(harness.controller->cropModel()->sourceHeight == 1024);
+    const auto crop = *harness.controller->cropModel();
+    harness.controller->handle(ui::CoverCropEvent { ui::CoverCropAction::Apply, crop.packId, crop.sourceRevision, { 100, 200, 512 } });
+    harness.settle();
+    REQUIRE(harness.draft(id).cover->crop.has_value());
+    CHECK(harness.draft(id).cover->crop->size == 512);
+
+    harness.controller->imageChosen({ app::ChooserKind::CoverImage, id.toStdString() }, harness.writeImage("Mine"));
+    harness.settle();
+    const auto after = harness.draft(id);
+    REQUIRE(after.cover.has_value());
+    CHECK(after.cover->displayName == "Mine.bmp");
+    CHECK(after.cover->digest != before.cover->digest);
+    CHECK_FALSE(after.cover->crop.has_value());
+}
+
+TEST_CASE("a new pack installs with its default cover")
+{
+    Harness harness;
+    harness.open();
+    harness.act(ui::LibraryEvent { ui::LibraryAction::New, {}, false });
+    const auto id = harness.active();
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::Rename, id, "Solstice Test Default", 0 });
+    harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::SetManifestId, id, "com.solstice.test.default", 0 });
+    harness.controller->presetFilesChosen({ app::ChooserKind::PresetFiles, id.toStdString() },
+                                          { harness.writePreset("Default Lead") });
+    harness.settle();
+    harness.check(id);
+    harness.installSelected();
+    harness.confirm();
+    harness.settle();
+
+    CHECK(harness.progress(id).state == ui::PackInstallState::Installed);
+    const auto pack = harness.root / "Solstice Test Default";
+    const auto main = juce::ImageFileFormat::loadFrom(juce::File(juce::String((pack / "CoverArt" / "Solstice Test Default.jpg").wstring().c_str())));
+    CHECK(main.getWidth() == 1024);
+    CHECK(std::filesystem::exists(pack / "CoverArt" / "Solstice Test Default Thumbnail.jpg"));
+    CHECK(readText(pack / "Solstice Test Default.manifest").find("<CoverArt") != std::string::npos);
 }

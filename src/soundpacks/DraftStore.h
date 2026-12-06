@@ -2,6 +2,7 @@
 
 #include "SoundpackTypes.h"
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -156,6 +157,13 @@ public:
     WorkspaceResult<std::vector<DraftLoadEntry>> list() const;
     /// Creates an empty draft with a stable workspace identity.
     WorkspaceResult<PackDraft> create(std::string name);
+    /// Creates a draft whose cover is a copy of coverBytes. coverName is the
+    /// cover display name, and its extension names the copy. The store writes
+    /// the cover before the draft record. A failure removes the new pack
+    /// folder, so no draft and no asset stay on disk.
+    WorkspaceResult<PackDraft> createWithCover(std::string name,
+                                               std::string coverName,
+                                               const std::vector<std::byte>& coverBytes);
     /// Copies one draft and all assets, then gives all identities new values.
     WorkspaceResult<PackDraft> duplicate(const WorkspaceId& source);
     /// Copies and validates one preset format 2.0.11 preset, then publishes a selected entry.

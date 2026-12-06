@@ -100,6 +100,8 @@ Each pack has a stable workspace ID independent of display name. Batch install f
 
 `app/SoundpackController` connects `INSTALL`, the crop modal, and the batch confirmation to the module. It owns two worker threads. The workspace worker owns the `DraftStore`, the draft writes, the My presets scan, image reads, and batch planning. The install worker runs startup recovery and install jobs. Thus a draft edit can run while an install job runs. Each worker releases the asset pins that it holds. Setup readiness, folder creation, install, and recovery use the same resolved root, `%PUBLIC%\Documents\ROLI\Soundpacks`.
 
+`app` also embeds the default Soundpack covers from `assets/soundpack-covers/` as private binary data. **New** selects one cover on the message thread and passes its bytes to `DraftStore::createWithCover`, so `soundpacks` stays free of JUCE.
+
 ## Reusable UI component structure
 
 **App shell and tokens.** Every screen is a page inside `src/ui/shell/AppShell`. The shell draws the top bar, the focus ring, and later the status bar. A page does not draw window chrome. A form page such as onboarding uses `PageHeader` and `pageBodyBounds` from `src/ui/components/PageLayout.h` for its title and content column. Panels and components read colors, type roles, spacing, radii, and control sizes only from `src/ui/theme/Tokens.h`. They contain no raw colors and no fixed pixel values. `Tokens.h` and `DESIGN.md` hold the same values.

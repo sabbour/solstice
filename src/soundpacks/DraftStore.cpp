@@ -878,6 +878,65 @@ WorkspaceResult<PackDraft> DraftStore::create(std::string name)
     return impl_->publish(draft);
 }
 
+WorkspaceResult<PackDraft> DraftStore::createWithCover(std::string name,
+                                                       std::string coverName,
+                                                       const std::vector<std::byte>& coverBytes)
+{
+    const WorkspaceId workspaceId = newId();
+    const path directory = impl_->packDirectory(workspaceId);
+    bool keep = false;
+    struct CreateCleanup {
+        const path& directory;
+        bool& keep;
+        ~CreateCleanup()
+        {
+            if (!keep) {
+                std::error_code ignored;
+                std::filesystem::remove_all(directory, ignored);
+            }
+        }
+    } cleanup { directory, keep };
+    try {
+        std::error_code error;
+        if (!std::filesystem::create_directories(directory / "presets", error) || error)
+            return failed<PackDraft>(WorkspaceError::Io, error.message());
+        if (!std::filesystem::create_directories(directory / "cover", error) || error)
+            return failed<PackDraft>(WorkspaceError::Io, error.message());
+
+        const auto relative = path("cover")
+            / (newId() + pathFromUtf8(coverName).extension().generic_u8string());
+        const auto target = directory / relative;
+        const auto temp = win::writeTempFile(target, coverBytes);
+        if (!temp.status.ok)
+            return failed<PackDraft>(WorkspaceError::Io, temp.status.message);
+        const auto published = win::publishNewFile(temp.path, target);
+        if (!published.ok) {
+            win::removeCreatedTemp(temp.path);
+            return failed<PackDraft>(WorkspaceError::Io, published.message);
+        }
+        if (impl_->fault(WorkspaceFault::AfterAssetPublish))
+            return faultResult();
+        const auto hash = win::sha256File(target);
+        if (!hash.status.ok)
+            return failed<PackDraft>(WorkspaceError::Io, hash.status.message);
+
+        PackDraft draft;
+        draft.workspaceId = workspaceId;
+        draft.draftRevision = 1;
+        draft.name = std::move(name);
+        draft.manifestId = newId();
+        draft.version = "1.0.0";
+        draft.collisionPolicy = CollisionPolicy::Replace;
+        draft.cover = CoverAsset { std::move(coverName), pathText(relative), hash.sha256, std::nullopt };
+        const auto result = impl_->publish(draft);
+        if (result.ok())
+            keep = true;
+        return result;
+    } catch (const std::exception& exception) {
+        return failed<PackDraft>(WorkspaceError::Io, exception.what());
+    }
+}
+
 WorkspaceResult<PackDraft> DraftStore::copyPreset(const WorkspaceId& workspaceId,
                                                   const path& source)
 {
