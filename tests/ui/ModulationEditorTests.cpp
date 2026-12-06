@@ -254,17 +254,18 @@ TEST_CASE("Envelope controls and graph nodes send events with the schema ID")
     CHECK(events[1].id == "Amp Envelope Sustain");
     CHECK(events[1].gesture == ControlGesture::Commit);
 
-    // The Envelope 2 fields are read-only. Each node is read-only and sends no event.
+    // The VST3 proof covers Envelope 2, so its Decay node also sends Decay and Sustain.
     actions.clear();
     editor.selectInstance(1);
     CHECK(graph.getComponentID() == "Envelope 2");
     for (const auto& node : graph.model().nodes)
-        CHECK(node.readOnly);
+        CHECK_FALSE(node.readOnly);
     graph.selectNode(static_cast<int>(EnvelopeNode::Decay));
     CHECK(graph.moveSelected(0.0, -0.1));
-    graph.beginDrag(static_cast<int>(EnvelopeNode::Release));
-    CHECK(graph.draggedNode() == -1);
-    CHECK(controlEvents(actions).empty());
+    events = controlEvents(actions);
+    REQUIRE(events.size() == 2);
+    CHECK(events[0].id == "Envelope 2 Decay");
+    CHECK(events[1].id == "Envelope 2 Sustain");
 }
 
 TEST_CASE("An envelope node moves only on the axis of an editable field and hides when a field is missing")
