@@ -12,7 +12,10 @@ add_test(NAME solstice_native_version
         -ExecutionPolicy Bypass
         -File "${CMAKE_CURRENT_SOURCE_DIR}/NativeVersion.ps1"
         -PackageJson "${PROJECT_SOURCE_DIR}/package.json"
+        -SourceDirectory "${PROJECT_SOURCE_DIR}"
+        -BuildDirectory "${PROJECT_BINARY_DIR}"
+        -CMake "${CMAKE_COMMAND}"
         -OutputDirectory "${CMAKE_CURRENT_BINARY_DIR}/native-version"
         -Solstice "$<TARGET_FILE:Solstice>"
         -Gallery "$<TARGET_FILE:solstice-component-gallery>")
-set_tests_properties(solstice_native_version PROPERTIES TIMEOUT 60)
+set_tests_properties(solstice_native_version PROPERTIES TIMEOUT 600)

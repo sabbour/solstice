@@ -12,6 +12,7 @@ The About Solstice window shows the full version and the seven-character Git com
 
 - `version:plan` lists pending Changesets.
 - `version:apply` updates `package.json` and `CHANGELOG.md`. CMake reads the updated package version at configure time.
+- A version change removes the stale JUCE resource files. The next build writes the numeric version in both Windows apps.
 - The release commit includes the matching package version in `package-lock.json`.
 - CTest compares each native app version with the full package version and its executable resource with the numeric part.
 - Stable release tags use `v<major>.<minor>.<patch>` and match `package.json`.
