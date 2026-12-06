@@ -203,6 +203,34 @@ TEST_CASE("install detail paths keep UTF-8 across restart")
             "C:/Users/M\xc3\xbcller/\xe6\x97\xa5\xe6\x9c\xac/backup"));
 }
 
+TEST_CASE("a recorded install result keeps the draft and saved revisions")
+{
+    TestDirectory test;
+    auto opened = open(test.path / "workspace");
+    auto created = opened.store->create("Recorded");
+    REQUIRE(created.ok());
+    const auto saved = opened.store->save(created.value.workspaceId, created.value.draftRevision);
+    REQUIRE(saved.ok());
+
+    const auto recorded = opened.store->recordInstallResult({
+        created.value.workspaceId, created.value.draftRevision,
+        solstice::soundpacks::PackStatus::Installed, {} });
+    REQUIRE(recorded.ok());
+    CHECK(recorded.value.draftRevision == saved.value.draftRevision);
+    CHECK(recorded.value.savedRevision == saved.value.savedRevision);
+
+    const auto restored = onlyDraft(opened.store->list());
+    REQUIRE(restored.lastInstallResult.has_value());
+    CHECK(restored.lastInstallResult->status == solstice::soundpacks::PackStatus::Installed);
+    CHECK(restored.draftRevision == saved.value.draftRevision);
+
+    REQUIRE(opened.store->remove(created.value.workspaceId).ok());
+    const auto missing = opened.store->recordInstallResult({
+        created.value.workspaceId, created.value.draftRevision,
+        solstice::soundpacks::PackStatus::Installed, {} });
+    CHECK(missing.error == solstice::soundpacks::WorkspaceError::NotFound);
+}
+
 TEST_CASE("failed asset publication preserves the prior complete revision")
 {
     TestDirectory test;

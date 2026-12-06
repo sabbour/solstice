@@ -894,6 +894,7 @@ namespace {
 struct InstalledPack {
     path directory;
     std::string id;
+    std::string version;
     std::vector<std::string> uuids;
     std::string manifestError;
 };
@@ -930,7 +931,7 @@ std::optional<std::string> rawAttribute(std::string_view tag, std::string_view n
 
 InstalledPack scanInstalledManifest(const path& file, path directory)
 {
-    InstalledPack result { std::move(directory), {}, {}, {} };
+    InstalledPack result { std::move(directory), {}, {}, {}, {} };
     const auto text = readFileText(file);
     if (text.find("<!DOCTYPE") != std::string::npos
         || text.find("<!ENTITY") != std::string::npos)
@@ -982,6 +983,7 @@ InstalledPack scanInstalledManifest(const path& file, path directory)
             if (!id)
                 throw std::invalid_argument("The installed manifest has no publicId.");
             result.id = *id;
+            result.version = rawAttribute(tag, "version").value_or(std::string());
         } else if (rootSeen && depth == 1 && tagName == "Preset") {
             const auto engine = rawAttribute(tag, "engine");
             const auto uuid = rawAttribute(tag, "uuid");
@@ -1070,7 +1072,7 @@ std::vector<InstalledPack> installedPacks(const path& root,
             continue;
         const auto reparse = win::hasReparsePoint(item.path());
         if (!reparse.status.ok || reparse.present) {
-            InstalledPack installed { item.path(), {}, {},
+            InstalledPack installed { item.path(), {}, {}, {},
                 "The installed pack uses an unreadable path or a reparse point." };
             if (!reparse.status.ok)
                 installed.manifestError = reparse.status.message;
@@ -1085,13 +1087,13 @@ std::vector<InstalledPack> installedPacks(const path& root,
                         file.path().extension(), path(".manifest")))
                     manifests.push_back(file.path());
             if (manifests.size() != 1) {
-                packs.push_back({item.path(), {}, {},
+                packs.push_back({item.path(), {}, {}, {},
                     "The installed pack must contain one manifest."});
                 continue;
             }
             packs.push_back(scanInstalledManifest(manifests[0], item.path()));
         } catch (const std::exception& exception) {
-            packs.push_back({item.path(), {}, {}, exception.what()});
+            packs.push_back({item.path(), {}, {}, {}, exception.what()});
         }
     }
     if (filesystemError)
@@ -1509,6 +1511,45 @@ std::vector<PackResult> validateInstallSnapshot(const InstallSnapshot& snapshot,
                 PackStatus::PreviewChanged, std::move(problems)});
     }
     return results;
+}
+
+InstalledPackSummary inspectInstalledPack(const path& directory)
+{
+    InstalledPackSummary summary;
+    try {
+        std::error_code filesystemError;
+        summary.exists = std::filesystem::exists(directory, filesystemError);
+        if (filesystemError) {
+            summary.exists = true;
+            summary.message = filesystemError.message();
+            return summary;
+        }
+        if (!summary.exists)
+            return summary;
+        const auto reparse = win::hasReparsePoint(directory);
+        if (!reparse.status.ok || reparse.present) {
+            summary.message = reparse.status.ok
+                ? "The installed pack uses a reparse point." : reparse.status.message;
+            return summary;
+        }
+        std::vector<path> manifests;
+        for (const auto& file : std::filesystem::directory_iterator(directory))
+            if (file.is_regular_file()
+                && detail::sameSoundpackPath(file.path().extension(), path(".manifest")))
+                manifests.push_back(file.path());
+        if (manifests.size() != 1) {
+            summary.message = "The installed pack must contain one manifest.";
+            return summary;
+        }
+        const auto installed = scanInstalledManifest(manifests[0], directory);
+        summary.readable = true;
+        summary.manifestId = installed.id;
+        summary.version = installed.version;
+    } catch (const std::exception& exception) {
+        summary.readable = false;
+        summary.message = exception.what();
+    }
+    return summary;
 }
 
 } // namespace solstice::soundpacks
