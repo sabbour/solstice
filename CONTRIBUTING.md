@@ -163,7 +163,7 @@ The prose check scans added Markdown and Changeset text. It skips fenced and ind
 ### Mock fidelity
 
 1. **Layout contract.** Generate a test from the control tables in [EDITOR_UI.md](docs/specs/EDITOR_UI.md). Include the panel tables that list controls in [PRISM.md](docs/specs/PRISM.md) and [HELP.md](docs/specs/HELP.md). The test compares each live page's component tree with the expected labels, letter case, order, and control types. A missing, extra, or misordered control fails the build.
-2. **Gallery snapshots.** Capture each screen and state at 1024 and 600 logical pixels. List both snapshot names in [SCREENS.md](.impeccable/mocks/SCREENS.md). The gallery test fails on pixel drift beyond its tolerance.
+2. **Gallery snapshots.** Capture each editor screen and state at its canvas size and at 75% scale. Capture workflow surfaces at 1024 and 600 logical px. List both snapshot names in [SCREENS.md](.impeccable/mocks/SCREENS.md). The gallery test fails on pixel drift beyond its tolerance.
 3. **Pull request comparison.** For each changed screen, show the gallery snapshot next to its mock in the UI pull request. Link both with full-commit-SHA blob URLs. Compare the two images region by region in one review pass. Fix each difference or record it in [SCREENS.md](.impeccable/mocks/SCREENS.md) with the reason.
 4. **Tokens.** Use colors and sizes from [Tokens.h](src/ui/theme/Tokens.h). A mock color that differs from the token does not count as a difference.
 5. **Verified status.** After the contract test, both snapshots, and the mock comparison pass, mark the screen **Verified** in [SCREENS.md](.impeccable/mocks/SCREENS.md).

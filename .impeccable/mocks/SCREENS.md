@@ -4,7 +4,16 @@ Use this inventory to find the mock, spec, and gallery snapshots for a Solstice 
 
 **Mocked** means a visual reference exists. **Building** means implementation is in progress. **Built** means the named slice merged. On a Built row, a follow-up issue tracks the new layout or behavior. **Verified** means the layout contract, snapshots, and mock comparison pass. **Mock missing** means the spec defines a distinct view or state that the gallery does not show.
 
-Snapshot names omit `.png`. Each pair covers 1024 and 600 logical pixels. **Planned** marks names that do not exist in the gallery yet. For an issue without a slice design, the table names the work that the issue tracks.
+Snapshot names omit `.png`. For #66 editor rows, replace the legacy `-1024` and `-600` suffixes with `-canvas` and `-75` when the slice adds fixed-canvas snapshots. Workflow rows keep their 1024 and 600 logical px pairs. **Planned** marks names that do not exist in the gallery yet.
+
+**Obsolete** marks a retained image that no longer defines the editor. These rows record where the fixed canvas replaces the old layouts:
+
+| Mock | Affected screen rows | Status |
+| --- | --- | --- |
+| [15-synth-narrow.png](15-synth-narrow.png) | SYNTH source rows and editor top bar | **Obsolete** |
+| [16-routing-narrow.png](16-routing-narrow.png) | ROUTING sends, filter configuration, and ring mod | **Obsolete** |
+| [17-effects-narrow.png](17-effects-narrow.png) | EFFECTS chain and loaded Bitcrusher inspector | **Obsolete** |
+| [24-vst3-states.png](24-vst3-states.png) | VST3 Loading, Ready, Error, and error tooltip | **Obsolete** two-row examples. The badge and error states stay in use. |
 
 | Screen | Mock file | Spec section | Issue | Implementing slice | Gallery snapshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |

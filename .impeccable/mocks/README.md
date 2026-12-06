@@ -217,7 +217,7 @@ The sheet shows two `SYNTH` top panels. In the upper panel, Source 6 is on and e
 The chain header shows `EFFECTS BYPASS` off and `CONFIGURATION` set to `Mixed`. Slot 1 holds `Bitcrusher` and is selected. Slot 2 holds `Room Reverb` and is on. Slot 7 holds `Chorus` and its power toggle is off. The other slots show `EMPTY`. The selected slot panel shows the power toggle, the `Bitcrusher` type selector, `Load...`, and the save icon. Its six knobs `Drive`, `Reduce`, `Crush`, `Tone`, `Level`, and `Dry / Wet` are in three staggered rows. The lower workspace is the same as on `SYNTH`.
 
 <a id="synth-narrow"></a>
-## Synth workspace, narrow
+## Synth workspace, narrow (obsolete)
 
 ![Synth workspace, narrow](15-synth-narrow.png)
 
@@ -230,7 +230,7 @@ The chain header shows `EFFECTS BYPASS` off and `CONFIGURATION` set to `Mixed`. 
 The window is 600 logical px wide, below the 960 px breakpoint. The image shows it at 1.5x. The top bar keeps every control in the same order on two rows. The tabs are compact, with each icon above its name, and `SYNTH` is selected. The tiles stack in one column in reading order: Sources 1 to 3, the expanded source, then Sources 4 to 6, the two filters, and the lower workspace. The page scrolls, and Source 4 starts at the bottom edge.
 
 <a id="routing-narrow"></a>
-## Routing workspace, narrow
+## Routing workspace, narrow (obsolete)
 
 ![Routing workspace, narrow](16-routing-narrow.png)
 
@@ -243,7 +243,7 @@ The window is 600 logical px wide, below the 960 px breakpoint. The image shows 
 Each source tile keeps its header and its five sends `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, and `Dry` in one row. The Source 1 `Filter 1` knob shows `-9.5 dB` in place of its label during hover. The four `FILTER CONFIGURATION` tiles stay in one row, and `SERIAL` is selected. `RING MOD` follows, then Sources 4 to 6, the filter outputs, and the lower workspace.
 
 <a id="effects-narrow"></a>
-## Effects workspace, narrow
+## Effects workspace, narrow (obsolete)
 
 ![Effects workspace, narrow](17-effects-narrow.png)
 
@@ -320,7 +320,7 @@ The modal opens over the current page with a scrim. `Play Test Tone` sends a sho
 - **Regions:** top bar, INSTALL, VST3 status, Select VST3, error tooltip, narrow two-row top bar
 - **States:** loading, ready, error, focus on Select VST3, tooltip shown, narrow
 
-The status sits under `INSTALL` at the right of the top bar. `VST3 Loading` uses the information color and a spinner. `VST3 Ready` uses the success color. `VST3 Error` uses the error color and adds `Select VST3`, and the preset field gives up width for the button. The tooltip names the error and points to `Select VST3`. At the narrow width the top bar wraps into two rows, as in the narrow synth mock. `INSTALL`, the status, and `Select VST3` stay visible.
+The status sits under `INSTALL` at the right of the top bar. `VST3 Loading` uses the information color and a spinner. `VST3 Ready` uses the success color. `VST3 Error` uses the error color and adds `Select VST3`. The tooltip names the error and points to `Select VST3`. The two-row examples in this image are obsolete. The fixed canvas scales one top bar row, with the status and recovery button still visible.
 
 <a id="prism-empty"></a>
 ## PRISM panel: choose a source

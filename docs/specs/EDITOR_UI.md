@@ -10,6 +10,12 @@ Equator2 2.5.1 defines the screens, section order, control order, labels, value 
 
 ## Behavior
 
+### Editor canvas
+
+The editor shows one fixed canvas with the top bar, active page, lower workspace, and open overlay. Resize scales the whole canvas. The top bar stays on one row. The panels keep their positions and sizes relative to each other. The page has no scrollbars. A list can scroll inside its own panel.
+
+At the smallest window size, all editor controls remain visible. Pointer and keyboard actions work at each scale. Closing an overlay returns focus to the control that opened it.
+
 ### Top bar
 
 `ONBOARDING` opens on first launch for [setup and patching](ONBOARDING.md). After setup, the same top bar stays above each editor page and the preset browser. Its reference controls are in this order from left to right:
@@ -73,9 +79,44 @@ Double-click on an editable Solstice knob resets the value. A focus ring shows t
 
 The editor distinguishes a dimmed module from a disabled, read-only, or invalid control. If a field has a stored value and no display transform, Solstice identifies the value as stored. If a field is absent from the preset, the editor does not show a substitute value. [Tooltips and context help](HELP.md) explains the state and the control.
 
+### Equator2 interaction record
+
+The table records actions on Equator2 2.5.1. The [gesture rules](#gestures-and-feedback) describe Solstice behavior. They do not supply missing observations. No preset was saved.
+
+`Not recorded` means that the action did not give an observable result or that the session did not reach it. For every control in the table, hover and drag cursor shape, hover and press visuals, and the mouse wheel step are not recorded. The pointer mark in the capture belongs to the tool. Drag direction, full-range travel, fine modifier and ratio, and the placement and hiding of drag values are also not recorded.
+
+For every control in the table, double-click, Ctrl+click, Alt+click, keyboard focus and arrow steps, and right-click menu items are not recorded. The rows call out the selection and drag results that need separate evidence.
+
+| Control | Gesture | Observed result |
+| --- | --- | --- |
+| Knob | Right-click Source 1 `Coarse` | Not recorded. The tool sent a click, but no menu result was available. |
+| Knob | Drag or reset | Not recorded |
+| Fader | Use the macro mode button, then drag a fader | Not recorded. The tool sent clicks to the mode button, but the captured end state showed dials. |
+| Stepper or arrow selector | Click an octave arrow | Not recorded. The `GLOBAL` card showed the two arrows and `+0 Oct`. |
+| Toggle | Click the waveform button | The center showed the waveform and spectrum display. |
+| Toggle | Click a source power or a sync toggle | Not recorded |
+| Dropdown | Click `Poly` in `GLOBAL` | The list opened under the field. `Poly` had a highlight above `Mono Retrigger` and `Mono Legato`. |
+| Dropdown | Reselect `Poly` | The list closed and the field stayed at `Poly`. |
+| X/Y pad | Drag the handle | Not recorded |
+| Wavetable content row | Click | Not recorded |
+| Wavetable content row | Double-click, Enter, or drag to reorder | Not recorded |
+| Mod Matrix row | Click | Not recorded |
+| Mod Matrix row | Double-click, Enter, or drag to assign | Not recorded |
+| Preset browser row | Click, double-click, or Enter | Not recorded. The browser opener accepted a click, but the tool could not read the browser state. |
+| Tabs | Click `ROUTING`, `EFFECTS`, or `SYNTH` | The chosen tab and its top panel appeared in the next observation. Frame timing is not recorded. |
+| Curve node | Press or drag | Not recorded |
+| Envelope node | Press or drag | Not recorded |
+| Routing cell or diagram | Click or drag | Not recorded. The routing page showed send knobs and filter configuration diagrams. |
+| Piano or Keytracking note strip | Click or drag a note | Not recorded |
+| Button | Click `GLOBAL` or its close icon | `GLOBAL` opened its card over the editor. The close button removed the card. |
+| Button | Click the top bar menu and `Preferences` | The menu opened at the right edge. `Preferences` replaced the menu contents and showed a Zoom field at `100%`. |
+| Effect slot | Drag and drop to reorder | Not recorded |
+
+Hardware MPE behavior needs a separate test with a compatible controller. These desktop actions do not give hardware evidence.
+
 ### SYNTH
 
-The top panel has three columns. Sources `1` to `3` sit at the left. The center holds the selected source or the waveform and spectrum analyzer. Sources `4` to `6` sit at the right. `FILTER 1` and `FILTER 2` run below the three columns. At narrow widths, the left source column, center panel, and right source column stack in that order.
+The top panel has three columns. Sources `1` to `3` sit at the left. The center holds the selected source or the waveform and spectrum analyzer. Sources `4` to `6` sit at the right. `FILTER 1` and `FILTER 2` run below the three columns.
 
 On first entry to `SYNTH`, Source 1 is expanded and the analyzer is off.
 
@@ -117,7 +158,7 @@ The center panel shows controls for one source at a time. The rows in the table 
 | `RING MOD` | Ring mod source, `Amount` | The selector shows a source name, such as `Source 1`. The amount knob sets depth. The ring mod signal has its own routing sends. |
 | `FILTER` | Power, response graph with type selector, `Cut`, `Res`, `Drive`, `Key`, `TONE` power, `<-`, `->`, `HPF`, `LPF` | Power and `TONE` are toggles. The arrows choose tone position. The knobs shape the response. An off filter is dimmed. |
 
-At normal width, the type-specific panel keeps the source row in view. The content selector takes the place of a permanent wavetable slot list above the sources. The expanded state also has a layout for Noise and for unsupported source types:
+The type-specific panel keeps the source row in view. The content selector takes the place of a permanent wavetable slot list above the sources. The expanded state also has a layout for Noise and for unsupported source types:
 
 | Source type | Controls in order | Types and actions |
 | --- | --- | --- |
@@ -138,7 +179,7 @@ The two filter strips use the same controls. `FILTER 1` sits to the left of `FIL
 
 ### ROUTING
 
-The top panel puts Sources `1` to `3` on the left and Sources `4` to `6` on the right. The center shows filter topology above ring modulation. The last row shows filter sends and output gains. At narrow widths, the left sources, center panel, and right sources stack in that order. The [lower workspace](#lower-workspace) stays below this panel, as it does in Equator2.
+The top panel puts Sources `1` to `3` on the left and Sources `4` to `6` on the right. The center shows filter topology above ring modulation. The last row shows filter sends and output gains. The [lower workspace](#lower-workspace) stays below this panel, as it does in Equator2.
 
 The source rows reuse the [source header](#source-rows) without its expansion control. A source number identifies the row. The rows omit the sound graph and pitch controls. Noise still uses its noise type selector in place of content and arrows.
 
@@ -265,7 +306,7 @@ If `AUTO DETECT` is on, the notes you play select the `MPE` or `Standard` filter
 
 One click on a preset row loads it into the hosted plugin and shows its values in the editor. If the current preset has edits, the [unsaved dialog](#unsaved-dialog) opens before the load. The heart adds or removes a favorite without a load.
 
-The browser shows three Soundpack tiles per row at normal width. The details show dates in day, abbreviated month, and year order, for example `05 DEC 2026`. A `C-2` to `C8` piano spans the bottom. You can audition with the piano or an external MIDI controller.
+The browser shows three Soundpack tiles per row. The details show dates in day, abbreviated month, and year order, for example `05 DEC 2026`. A `C-2` to `C8` piano spans the bottom. You can audition with the piano or an external MIDI controller.
 
 The [preset library](PRESET_LIBRARY.md) defines which files Solstice can list, play, or edit. An unavailable engine or library source does not become playable because the browser shows its filter. Solstice keeps its keyboard audition path: Up and Down audition a highlight, Enter keeps it, and Escape restores the prior preset. An audition that replaces an edited preset first opens the unsaved dialog.
 
@@ -342,6 +383,123 @@ The page shows a package preview for the active pack and validation across the c
 
 The square always stays inside the source image. Escape closes the modal and keeps the draft crop. When the modal closes, `Crop` gets the focus again.
 
+## Cross-panel interactions
+
+The table separates live observations from requirements. The last column states the result that Solstice must give. A requirement with no live observation is a Solstice rule, not evidence of Equator2 parity.
+
+| ID | Trigger | Affected panel | Equator2 2.5.1 result | Solstice result |
+| --- | --- | --- | --- | --- |
+| CP01 | Select a source row | SYNTH center and source stack | Source 1 lit its row badge. The center replaced the analyzer with source controls. Source 3 and the other source types are not recorded. | Show the selected source and its type controls in the center. Mark its row. |
+| CP02 | Turn on the analyzer | SYNTH center | Waveform and spectrum controls replaced the expanded source. The surrounding panels stayed visible. Turning it off again is not recorded. | Replace the center contents without moving its frame. Restore the selected source on close. |
+| CP03 | Select a filter or filter type | Shared filter and SYNTH center | Not recorded | Update the selected filter response and type. Keep the expanded source in the center. |
+| CP04 | Select an envelope tab | Envelope group | Not recorded | Show the selected envelope values and graph. Keep the rest of the page in place. |
+| CP05 | Select an LFO or Multi-mod tab | LFO and Multi-mod group | Not recorded | Show the selected instance and its graph. Keep the rest of the page in place. |
+| CP06 | Select a macro source dot or an expression source | Source indicators and destination knobs | Destination highlights and activation order are not recorded. | Mark the active source and highlight its known destinations. Keep each destination value unchanged. |
+| CP07 | Choose a wavetable from the source content browser | Source row and SYNTH center | Not recorded | Update its content name, preview, and expanded source panel. |
+| CP08 | Expand or collapse expression, envelopes, or LFOs | First and second lower rows | Not recorded | The expanded view replaces the lower rows. Collapse restores their tabs and selections. The footer stays in place. |
+| CP09 | Point to or focus a control | Footer help and mode readout | The footer showed a tab help sentence in one capture. The return to mode text was visible in a later capture. Focus and timing are not recorded. | Show control help. Restore the voice and slide readout after the control loses pointer and focus. |
+| CP10 | Assign modulation by drag | Destination knob ring and matrix | Not recorded. On-screen help says to select a source and drag the destination ring. | A selected source and destination ring set the amount in the shared connection model. Direct source-to-knob drag parity needs evidence. |
+| CP11 | Open a target context menu and edit a connection | Modulation pop-up, matrix, and ring | Not recorded | Show the target connections and update the matrix and ring from the same committed edits. |
+| CP12 | Move a macro fader or the X/Y pad | Macro controls and destination feedback | Not recorded | Keep the paired X/Y values in step and send live modulation without editing preset bytes. |
+| CP13 | Edit Keytracking or play a note | Keytracking curve and piano | The capture showed one aligned note strip. Playable piano and curve edits are not recorded. | Share the note axis. A curve edit changes the preset. A piano action sends a note. |
+| CP14 | Switch between SYNTH and ROUTING | Source controls, center and lower workspace | ROUTING replaced the top panel with sends. The lower workspace stayed in place. Send edits and source selection after the round trip are not recorded. | Keep the same source values and the remembered SYNTH selection. |
+| CP15 | Switch to EFFECTS and back | Top panel and lower workspace | The Effects lanes and inspector replaced the top panel. The normal lower workspace stayed visible. Other selection states are not recorded. | Keep shared tab, curve, modulator, and macro state. Restore the page selection and valid focus. |
+| CP16 | Select an effect slot | Effect inspector | Not recorded | Show that slot in the inspector. Keep the other slots and the lower workspace in place. |
+| CP17 | Open or close GLOBAL | Overlay and underlying editor | The card and scrim covered the editor. Close removed the card. Focus return is not recorded. | Keep the underlying state. Restore focus to `GLOBAL` on close. |
+
+### Editor state
+
+`SYNTH` owns a selected source ID and a center choice of source or analyzer. `ROUTING` uses the same source IDs to show sends and retains the selected SYNTH source. `EFFECTS` has a selected slot ID. None of these selections writes a preset field.
+
+The lower workspace owns the selected envelope, LFO or Multi-mod, expression bank and curve, Math or Random tab, active modulation source, and expanded panel. The three editor pages share these selections. The browser owns its own selection and piano. Opening the browser keeps the editor selections and releases notes from the editor piano.
+
+The shell tracks the active page, the focused control by stable ID, and an overlay opener. A page switch retains valid focus in shared panels. If a control leaves the view, focus goes to the selected page tab. An overlay keeps focus until close and gives it back to its opener.
+
+## Equator2 geometry
+
+The Windows standalone app reported version 2.5.1 and Zoom 100%. The client rectangle was `(80, 78, 2192, 1458)` in Windows screen px. The capture showed a single top bar, all editor bands, and no page scrollbar at that size. Maximize was unavailable. The resize drag did not complete. The native logical dimensions, resize behavior and limits, and reflow during resize are **not recorded**.
+
+The tables use `(x, y, width, height)`. The origin is the top left of the client area, below the Windows title bar. The Solstice canvas uses a 1.5 divisor to normalize the capture. The divisor is not a claim about Windows DPI. For accessibility bounds, subtract the client origin and divide each edge by 1.5. Then round the edges and subtract them to get each size.
+
+Rows marked **Image** use visible edges from the capture and the same normalization. The capture shows 1536 image px across the 2192 screen px client width. Image estimates guide the mock comparison. The ±2 canvas px bound check applies to rows marked **Bounds**. Rows marked **Not recorded** need a measured rectangle before the slice adds a parity check.
+
+### SYNTH and shell
+
+| State | Panel | Canvas bounds | Evidence |
+| --- | --- | --- | --- |
+| All | Client canvas | `(0, 0, 1461, 972)` | Bounds |
+| All | Top bar | `(0, 0, 1461, 30)` | Bounds |
+| All | Reference tab group, preset group, monitor group | `(0, 0, 493, 30)`, `(493, 0, 474, 30)`, `(968, 0, 493, 30)` | Bounds |
+| Analyzer | All six source rows and center | `(0, 30, 1461, 339)` | Bounds |
+| Analyzer | Sources 1–3 stack | `(0, 30, 493, 339)` | Bounds |
+| Analyzer | Source 1, Source 2, Source 3 | `(0, 30, 492, 112)`, `(0, 143, 492, 112)`, `(0, 256, 492, 112)` | Bounds |
+| Analyzer | Sources 4–6 stack | `(968, 30, 493, 339)` | Bounds |
+| Analyzer | Source 4, Source 5, Source 6 | `(968, 30, 492, 112)`, `(968, 143, 492, 112)`, `(968, 256, 492, 112)` | Bounds |
+| Analyzer | Center | `(493, 30, 474, 338)` | Bounds |
+| Analyzer | Analyzer tabs, upper graph, lower graph | `(493, 30, 474, 22)`, `(493, 56, 474, 140)`, `(493, 196, 474, 142)` | Bounds |
+| Source 1 expanded | Center | `(493, 30, 474, 338)` | Bounds |
+| Source expanded | Wavetable, FM, Ring Mod, local Filter | Not recorded | — |
+| Noise, Sampler, Granular expanded | Center panels and sub-panels | Not recorded | — |
+| Analyzer | Filter 1 | `(0, 369, 730, 114)` | Bounds |
+| Analyzer | Filter 2 | `(731, 369, 730, 114)` | Image |
+| Analyzer | Response wells, knob groups, and tone strips | Not recorded | — |
+
+### ROUTING
+
+| State | Panel | Canvas bounds | Evidence |
+| --- | --- | --- | --- |
+| Routing | Top panel | `(0, 30, 1461, 452)` | Bounds |
+| Routing | Left stack | `(0, 30, 493, 339)` | Bounds |
+| Routing | Center | `(493, 30, 474, 334)` | Bounds |
+| Routing | Filter configuration tiles | `(497, 57, 110, 168)`, `(616, 57, 110, 168)`, `(733, 57, 110, 168)`, `(852, 57, 111, 168)` | Bounds |
+| Routing | Ring Mod sends | `(493, 254, 474, 110)` | Bounds |
+| Routing | Filter 1 output | `(0, 369, 492, 114)` | Bounds |
+| Routing | Individual source row and send group bounds, right stack, Outputs and Filter 2 output | Not recorded | — |
+
+### EFFECTS
+
+| State | Panel | Canvas bounds | Evidence |
+| --- | --- | --- | --- |
+| All slots empty | Top panel | `(0, 30, 1461, 452)` | Bounds |
+| All slots empty | Chain and lanes | `(0, 30, 1139, 452)` | Bounds |
+| All slots empty | Chain header controls | `(219, 58, 705, 22)` | Image |
+| All slots empty | Input rail | `(14, 111, 85, 359)` | Image |
+| All slots empty | Slots 1–6 lane | `(192, 127, 913, 123)` | Image |
+| All slots empty | Slots 7–12 lane | `(192, 283, 913, 124)` | Image |
+| All slots empty | Inspector and inspector header | `(1140, 30, 321, 452)`, `(1140, 30, 321, 22)` | Bounds |
+| Empty and loaded | Each slot card, loaded type controls, Bitcrusher layout | Not recorded | — |
+
+### Shared lower workspace
+
+| State | Panel | Canvas bounds | Evidence |
+| --- | --- | --- | --- |
+| MPE with dials | Macros | `(4, 486, 350, 205)` | Bounds |
+| MPE with dials | X/Y pad track | `(142, 607, 75, 74)` | Image |
+| MPE with dials | Mod Panels | `(357, 486, 747, 205)` | Image |
+| MPE with dials | Strike, Glide, Slide, Press, Lift panels | `(363, 535, 142, 155)`, `(510, 535, 145, 155)`, `(659, 535, 145, 155)`, `(808, 535, 145, 155)`, `(956, 535, 146, 155)` | Image |
+| Math 1 | Math and Random panel | `(1107, 486, 350, 205)` | Bounds |
+| AMP ENV, LFO 1 | Envelope and LFO groups | `(4, 695, 724, 192)`, `(732, 695, 725, 192)` | Bounds |
+| AMP ENV, LFO 1 | Envelope graph and LFO graph | `(332, 719, 394, 166)`, `(1059, 728, 384, 148)` | Bounds |
+| Shared | Info and Keytracking panels | `(4, 890, 247, 79)`, `(255, 890, 1202, 79)` | Image |
+| Shared | Keytracking note strip | `(368, 902, 1078, 61)` | Image |
+| Shared | Playable piano key bounds | Not recorded | — |
+| Faders, Standard, Random, Mod Matrix, expanded expression | Main panels and sub-panels for each state | Not recorded | — |
+| ENV 2–5, LFO 2–5, Multi-mod 1–2, expanded envelopes and LFOs | Instance controls and graph bounds | Not recorded | — |
+
+### Browser and overlays
+
+| State | Panel | Canvas bounds | Evidence |
+| --- | --- | --- | --- |
+| GLOBAL Poly | Visible card and title strip | `(493, 30, 474, 338)`, `(493, 30, 474, 20)` | Bounds |
+| GLOBAL Poly | Clock and tempo row | `(493, 51, 474, 66)` | Bounds |
+| GLOBAL Poly | Octave and preset adjustments row | `(493, 118, 474, 66)` | Bounds |
+| GLOBAL Poly | Mode row and portamento row | `(493, 185, 474, 116)`, `(493, 302, 474, 66)` | Bounds for modes, Image for portamento |
+| About | Visible card | `(489, 316, 480, 340)` | Bounds |
+| App menu | Menu body | `(1259, 24, 197, 210)` | Bounds |
+| Preferences | Menu body | `(1276, 24, 180, 372)` | Bounds |
+| GLOBAL mono, note configuration, modulation pop-up, selectors | Cards and internal panels | Not recorded | — |
+| Browser, playlists, Save As, New, Unsaved, Audio and MIDI Settings | Page or card and internal panels | Not recorded | — |
+
 ## Layout contract
 
 The tables specify the controls that the layout test compares. Each row gives one control in its panel. The order of rows within a panel is the order of its controls. A slash in a region name separates a panel from a group inside that panel.
@@ -354,7 +512,7 @@ Text in backticks gives the visible label with exact case. For a control without
 
 ### Shell and shell overlays
 
-At normal width the shell reads in table order. At 600 px, row 1 contains the wordmark, editor tabs, `GLOBAL`, menu, `INSTALL`, and VST3 status. Row 2 contains the remaining controls in the order in the table. `Dirty` shows `SAVE` for a preset that supports Save. `Host error` shows `Select VST3`.
+The shell reads in table order at every scale. `Dirty` shows `SAVE` for a preset that supports Save. `Host error` shows `Select VST3`.
 
 | Page | State | Region | Side | Occurrence | Label | Type |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -996,7 +1154,7 @@ Solstice uses native JUCE controls for hit testing, focus, and accessibility. SV
 3. Expand a wavetable source, adjust one of its sends on `ROUTING`, and return to `SYNTH`. The source remains selected, and both pages use the same source state.
 4. Open a knob's modulation pop-up, add a connection, adjust its amount, then delete it. The matrix and destination ring show each change.
 5. Click a browser result once to load it. If the current preset has edits, the dialog offers `Save`, `Discard`, and `Cancel`. Check that `Cancel` and a failed save keep the current edits. Check that `Save` writes the edits before the load and that `Discard` loads without a write. Save a copy and check that its name has no `*`.
-6. At full scale and at the 75% floor, reach the controls with the keyboard and see visible focus. The editor canvas does not reflow or scroll. Closing a modal returns focus to its opener.
+6. At full scale and at the 75% floor, panels keep the same canvas bounds. The editor canvas does not reflow or scroll. Reach the same controls in the same order with visible focus. Closing a modal returns focus to its opener.
 7. The component gallery and its tests cover normal, hover, focus, disabled, read-only, invalid, compact, and loading states.
 8. Choose an effect type, change a setting, and move the effect with the pointer and keyboard. The selected effect and focus follow the move at both scales.
 9. Switch a source type and choose a wavetable. The source row and center panel agree. Add, move, and remove a Keytracking point using the pointer and keyboard. Playing the piano leaves the curve unchanged.
