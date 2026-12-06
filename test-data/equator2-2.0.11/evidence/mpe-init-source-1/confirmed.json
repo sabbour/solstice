@@ -1,0 +1,804 @@
+{
+  "version": "2.0.11",
+  "presetType": "MPE",
+  "startingPreset": "init MPE",
+  "baseline": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+  "facts": [
+    {
+      "fieldId": "Source 1 Enabled",
+      "property": "boolean",
+      "default": "1.0",
+      "observed": {
+        "on": "1.0",
+        "off": "0.0"
+      },
+      "uiAction": {
+        "action": "Click the Source 1 power button.",
+        "visible": "Fully enable or disable the source module: on -> off"
+      },
+      "fixtures": [
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "sha256": "0a2637d9c8bc2543db08664022a1f5b152a7eea5be26009ae90060ba3d19c07f"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/02-source-1-enabled-off.equatorpreset",
+          "sha256": "5932be1659b414b67d76d3244af8667b62441c0306798e4441969f14191f41c7"
+        }
+      ],
+      "changes": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/02-source-1-enabled-off.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Enabled.value",
+              "before": {
+                "start": 4988,
+                "end": 4991,
+                "raw": "1.0"
+              },
+              "after": {
+                "start": 4988,
+                "end": 4991,
+                "raw": "0.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "b1aea363cbd0441fab97d3682e7a0fad"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        }
+      ],
+      "hosts": [
+        "equator2"
+      ]
+    },
+    {
+      "fieldId": "Source 1 Level",
+      "property": "range",
+      "default": "0.6596946120262146",
+      "rawMin": "0.0",
+      "rawMax": "1.0",
+      "points": [
+        {
+          "setting": "max",
+          "raw": "1.0"
+        },
+        {
+          "setting": "min",
+          "raw": "0.0"
+        },
+        {
+          "setting": "interior",
+          "raw": "0.7506036758422852"
+        },
+        {
+          "setting": "interior",
+          "raw": "0.4233309626579285"
+        }
+      ],
+      "uiAction": {
+        "action": "Drag the Source 1 Level knob.",
+        "visible": "Accessibility slider value equals the raw token. The knob shows no value text."
+      },
+      "fixtures": [
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "sha256": "0a2637d9c8bc2543db08664022a1f5b152a7eea5be26009ae90060ba3d19c07f"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/03-source-1-level-max.equatorpreset",
+          "sha256": "c0bfa25000ea96407a28460045ba92ef9e6afb6b5809009ae3b030f5a9c2ddaf"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/04-source-1-level-min.equatorpreset",
+          "sha256": "2c867ad8b175c25e1d76d19bec25985068d5e6e000e400e4bdb8f1adfb2c5635"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/05-source-1-level-high.equatorpreset",
+          "sha256": "80f473c366cd058f3a6997069bc986abca2e3378e8976168ce7ad4680768f652"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/06-source-1-level-low.equatorpreset",
+          "sha256": "97496e860966330f646a41e1b60fe7eeeb5509c4d036c288924fbcd275a954f2"
+        }
+      ],
+      "changes": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/03-source-1-level-max.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Level.value",
+              "before": {
+                "start": 5032,
+                "end": 5050,
+                "raw": "0.6596946120262146"
+              },
+              "after": {
+                "start": 5032,
+                "end": 5035,
+                "raw": "1.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "065a492adcae48529903f5c91d12bdb6"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/04-source-1-level-min.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Level.value",
+              "before": {
+                "start": 5032,
+                "end": 5050,
+                "raw": "0.6596946120262146"
+              },
+              "after": {
+                "start": 5032,
+                "end": 5035,
+                "raw": "0.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "68e53558f06c40038e6fda1b5b4fb198"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/05-source-1-level-high.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Level.value",
+              "before": {
+                "start": 5032,
+                "end": 5050,
+                "raw": "0.6596946120262146"
+              },
+              "after": {
+                "start": 5032,
+                "end": 5050,
+                "raw": "0.7506036758422852"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "fbe5e1150ee44551b638054291350fd5"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/06-source-1-level-low.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Level.value",
+              "before": {
+                "start": 5032,
+                "end": 5050,
+                "raw": "0.6596946120262146"
+              },
+              "after": {
+                "start": 5032,
+                "end": 5050,
+                "raw": "0.4233309626579285"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "2a5ebd50184f4673a5648ad1e50397fa"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        }
+      ],
+      "hosts": [
+        "equator2"
+      ]
+    },
+    {
+      "fieldId": "Source 1 Coarse",
+      "property": "range",
+      "default": "0.0",
+      "rawMin": "-1.0",
+      "rawMax": "1.0",
+      "points": [
+        {
+          "setting": "max",
+          "raw": "1.0"
+        },
+        {
+          "setting": "min",
+          "raw": "-1.0"
+        },
+        {
+          "setting": "interior",
+          "raw": "0.1875"
+        },
+        {
+          "setting": "interior",
+          "raw": "-0.6458333134651184"
+        }
+      ],
+      "uiAction": {
+        "action": "Drag the Source 1 Coarse knob.",
+        "visible": "Accessibility slider value equals the raw token. The knob shows no value text."
+      },
+      "fixtures": [
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "sha256": "0a2637d9c8bc2543db08664022a1f5b152a7eea5be26009ae90060ba3d19c07f"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/07-source-1-coarse-max.equatorpreset",
+          "sha256": "435042aa9f46c4031bcf39e0539dd7bcf6b0a9671d11ee197ab2a46ec093108c"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/08-source-1-coarse-min.equatorpreset",
+          "sha256": "0c14888abb166f680006cf50066f03d6a64f1d0ebe322fb9a19a78da2e1bf236"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/09-source-1-coarse-high.equatorpreset",
+          "sha256": "2a2b398b043e93b4e7ea979b9379be0932befd9e17de29ccbb217199e173ddd0"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/10-source-1-coarse-low.equatorpreset",
+          "sha256": "cb271e007b0bfad454e7d919c9211d17b21e8d103cb9492720cff84c946cf46a"
+        }
+      ],
+      "changes": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/07-source-1-coarse-max.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Coarse.value",
+              "before": {
+                "start": 5134,
+                "end": 5137,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 5134,
+                "end": 5137,
+                "raw": "1.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "1f9bb7f5b3654394bc70ff06d97fe0e7"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/08-source-1-coarse-min.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Coarse.value",
+              "before": {
+                "start": 5134,
+                "end": 5137,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 5134,
+                "end": 5138,
+                "raw": "-1.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "9304b8ac459647c1a48e9c3f77bc8a75"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/09-source-1-coarse-high.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Coarse.value",
+              "before": {
+                "start": 5134,
+                "end": 5137,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 5134,
+                "end": 5140,
+                "raw": "0.1875"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "c69ac498f9314e4eb6e8b644d2374f73"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/10-source-1-coarse-low.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Coarse.value",
+              "before": {
+                "start": 5134,
+                "end": 5137,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 5134,
+                "end": 5153,
+                "raw": "-0.6458333134651184"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "70ad2cb9da8e42e5ab7d5477bec1ce4e"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        }
+      ],
+      "hosts": [
+        "equator2"
+      ]
+    },
+    {
+      "fieldId": "Source 1 Fine",
+      "property": "range",
+      "default": "0.0",
+      "rawMin": "-1.0",
+      "rawMax": "1.0",
+      "points": [
+        {
+          "setting": "max",
+          "raw": "1.0"
+        },
+        {
+          "setting": "min",
+          "raw": "-1.0"
+        },
+        {
+          "setting": "interior",
+          "raw": "0.3272727727890015"
+        },
+        {
+          "setting": "interior",
+          "raw": "-0.4727272987365723"
+        }
+      ],
+      "uiAction": {
+        "action": "Drag the Source 1 Fine knob.",
+        "visible": "Accessibility slider value equals the raw token. The knob shows no value text."
+      },
+      "fixtures": [
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "sha256": "0a2637d9c8bc2543db08664022a1f5b152a7eea5be26009ae90060ba3d19c07f"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/11-source-1-fine-max.equatorpreset",
+          "sha256": "38b7003a262333bc00d230f2e2aaed84650d74aecdd0c4abbdd1645099e6eadb"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/12-source-1-fine-min.equatorpreset",
+          "sha256": "0f0a543ffb611eb15b58b5c7b9335281b069f7a3957bd6b8d4d305b117e90fc4"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/13-source-1-fine-high.equatorpreset",
+          "sha256": "1d32c869a86f9af1f6b558b334d6daaa2fa7bbcbd959efdcc5cb226141aac22b"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/14-source-1-fine-low.equatorpreset",
+          "sha256": "db830aa53a7d8600765b39019db9e1f73a0b9b1cac0c6cbaf4c495acc1f881b6"
+        }
+      ],
+      "changes": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/11-source-1-fine-max.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Fine.value",
+              "before": {
+                "start": 5177,
+                "end": 5180,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 5177,
+                "end": 5180,
+                "raw": "1.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "db457463cf034849a1c928f9059c3808"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/12-source-1-fine-min.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Fine.value",
+              "before": {
+                "start": 5177,
+                "end": 5180,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 5177,
+                "end": 5181,
+                "raw": "-1.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "2e33f7d416cd46a2b539902b1d046cd5"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/13-source-1-fine-high.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Fine.value",
+              "before": {
+                "start": 5177,
+                "end": 5180,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 5177,
+                "end": 5195,
+                "raw": "0.3272727727890015"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "38887685dfed4434bfcdd1ed738d49c8"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/14-source-1-fine-low.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Fine.value",
+              "before": {
+                "start": 5177,
+                "end": 5180,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 5177,
+                "end": 5196,
+                "raw": "-0.4727272987365723"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "4d65d68a7f0040ceabdcbaf4e6dab57c"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        }
+      ],
+      "hosts": [
+        "equator2"
+      ]
+    },
+    {
+      "fieldId": "Source 1 Pan",
+      "property": "range",
+      "default": "0.0",
+      "rawMin": "-1.0",
+      "rawMax": "1.0",
+      "points": [
+        {
+          "setting": "max",
+          "raw": "1.0"
+        },
+        {
+          "setting": "min",
+          "raw": "-1.0"
+        },
+        {
+          "setting": "interior",
+          "raw": "0.4727272987365723"
+        },
+        {
+          "setting": "interior",
+          "raw": "-0.9636363387107849"
+        }
+      ],
+      "uiAction": {
+        "action": "Drag the Source 1 Pan knob.",
+        "visible": "Accessibility slider value equals the raw token. The knob shows no value text."
+      },
+      "fixtures": [
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "sha256": "0a2637d9c8bc2543db08664022a1f5b152a7eea5be26009ae90060ba3d19c07f"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/15-source-1-pan-max.equatorpreset",
+          "sha256": "e4b0b094e5d55419cb5f392b6cc9ef45b0bd30d957a79fa34f8d91f306b05b33"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/16-source-1-pan-min.equatorpreset",
+          "sha256": "e6cf441df9108986d7242c15f599ca068233dd6b8accafeb0ac1368ac6857b68"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/17-source-1-pan-high.equatorpreset",
+          "sha256": "dee34779267aefdee6a1090b55ff7d313944ecafde0a03eeb0a8ec844c3a8698"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/18-source-1-pan-low.equatorpreset",
+          "sha256": "08d78640836ee3946b16cbda51d5c489000d156fa03506dddd98cb92a57ef4b0"
+        }
+      ],
+      "changes": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/15-source-1-pan-max.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Pan.value",
+              "before": {
+                "start": 5089,
+                "end": 5092,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 5089,
+                "end": 5092,
+                "raw": "1.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "c284cced526b41d2a1f1a71f6dfba77c"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/16-source-1-pan-min.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Pan.value",
+              "before": {
+                "start": 5089,
+                "end": 5092,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 5089,
+                "end": 5093,
+                "raw": "-1.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "bc3b4b3dc1ae4ac7a3691e845b0e7570"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/17-source-1-pan-high.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Pan.value",
+              "before": {
+                "start": 5089,
+                "end": 5092,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 5089,
+                "end": 5107,
+                "raw": "0.4727272987365723"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "17f49952532a4252b8000c8edc78640e"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-source-1/18-source-1-pan-low.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Pan.value",
+              "before": {
+                "start": 5089,
+                "end": 5092,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 5089,
+                "end": 5108,
+                "raw": "-0.9636363387107849"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "664be40f7ea9440fb9f8f3ef92909073"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        }
+      ],
+      "hosts": [
+        "equator2"
+      ]
+    }
+  ]
+}

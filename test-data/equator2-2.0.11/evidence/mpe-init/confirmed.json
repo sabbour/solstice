@@ -1,0 +1,51 @@
+{
+  "version": "2.0.11",
+  "presetType": "MPE",
+  "startingPreset": "init MPE",
+  "baseline": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+  "facts": [
+    {
+      "fieldId": "root.uuid",
+      "property": "unchanged-re-export",
+      "observed": "Only root.uuid changes when the same state is saved again.",
+      "uiAction": {
+        "action": "Load init MPE. Save As with a new name. Make no control change.",
+        "visible": null
+      },
+      "fixtures": [
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "sha256": "0a2637d9c8bc2543db08664022a1f5b152a7eea5be26009ae90060ba3d19c07f"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/01-repeat.equatorpreset",
+          "sha256": "13b0099f8971068c15b0d6cd7a81296c93bc0d740c884d4f2d35cc68ad37d4ce"
+        }
+      ],
+      "changes": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init/01-repeat.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "ab6a84bc015c4e18b246878632db60ff"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        }
+      ],
+      "hosts": [
+        "equator2"
+      ]
+    }
+  ]
+}
