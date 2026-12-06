@@ -179,6 +179,45 @@ The effect fields select a type for each of the 12 slots and control whether eff
 | `Effects Bypass` | Toggle `0..1` | 1 | 0 | Off, On |
 | `Effect Modulation Mode` | Enum `0..3` | 1 | 0 | Most Recent Note, Lowest Note, Highest Note, Average |
 
+### Observed effect settings
+
+The [survey](PRESET_FORMAT.md#survey-results) identifies candidate settings by the active type in each slot. Each setting is a root `PARAM` with an ID of the form `Effect N <name>`. For example, a first-slot Bitcrusher uses `Effect 1 Bitcrusher Drive`. The count gives distinct names per type across all slots. The range gives the smallest and largest observed tokens, rounded to four decimal places. A single number means all observations for that field agree to that precision.
+
+| Type index and label | Loaded slots | Settings | Stored names and observed ranges in 2.0.11 |
+| --- | ---: | ---: | --- |
+| 1 Bitcrusher | 6 | 6 | `Bitcrusher` prefix: `Drive` 0..0.1233, `Reduce` 0, `Crush` 0, `Tone` 1, `Level` 1, `Dry / Wet` 0.1700..1 |
+| 2 Simple Dist | 6 | 7 | `Simple Distortion` prefix: `Bass` 0.5..0.9630, `Bite` 0..0.2, `Drive` 0.2..0.3418, `Dry / Wet` 0..0.1435, `Fuzz` 0.1482..0.75, `Level` 0.9262..1, `Tone` 0.9900..1 |
+| 3 EQ | 21 | 15 | `EQ` prefix: `Frequency 1` to `5`: 0.1649..0.6315, 0.2659..0.5317, 0.4087..0.5238, 0.6310..0.9524, 0.7698..0.8876. `Gain 1` to `5`: -0.4853..0, -0.3616..0.2347, -0.4173..0, -0.3977..0, -0.3739..0. `Q 1` to `5`: 0.0281..0.2845, 0.1104..0.2602, 0.15..0.2486, 0.2..0.3086, 0.2..0.3043. |
+| 4 Chorus | 45 | 4 | `Chorus` prefix: `Depth` 0.255..0.785, `Dry / Wet` 0..0.32, `Speed` 0.033..0.3979, `Stereo Width` 0.2042..1 |
+| 5 Simple Delay | 4 | 8 | `Simple Delay` prefix: `Left Feedback` 0.1583..0.7267, `Left Wet` 0..0.4056, `Right Feedback` 0.1505..0.7256, `Right Wet` 0..0.1293. Shared: `Delay BPM Sync Enabled` 1, `Delay Left Length` 0.2463..0.4687, `Delay Right Length` 0.3491..0.5217, `LR Delay Link Enabled` 0. |
+| 6 Model Delay | 30 | 16 | `Model Delay` prefix: `Crossover` 0..0.6137, `Drive` 0..0.1231, `Dry / Wet` 0..0.4279, `Feedback` 0.1..0.6284, `HPF Frequency` 0..0.3923, `Input Gain` 0, `LPF Frequency` 0.7052..1, `Model` 0..1, `Ping Pong Enabled` 0..1, `Slew` 0.5..0.5587, `Tone` 0.1463..1, `Width` 0.4517..1. Shared: `Delay BPM Sync Enabled` 0..1, `Delay Left Length` and `Delay Right Length` both 0.2442..0.6458, `LR Delay Link Enabled` 0..1. |
+| 7 Grain Delay | 21 | 12 | `Grain Delay` prefix: `Density` 0.1636..0.8902, `Detune` 0, `Dry` 0.5662..1, `Feedback` 0.15..0.4921, `Pitch` 0..1, `Rate` 0.2..0.6285, `Spread` 0.3066..1, `Tilt` 0..0.8218, `Time` 0.2389..0.8185, `Wet` 0..0.8349, `Width` 0.7063..1. Shared: `Delay BPM Sync Enabled` 0..1. |
+| 8 Room Reverb | 2 | 4 | `Room Reverb` prefix: `Damping` 0.4083, `Delay` 0.0613, `Dry / Wet` 0.0972, `Size` 0.6881 |
+| 9 Big Reverb | 56 | 20 | `Big Reverb` prefix: `Damping Frequency` 0.4370..1, `Damping Gain` 0.3662..1, `Decay` 0.3925..0.9485, `Density` 0.1184..1, `Dry / Wet` 0..0.7933, `Early Gain` 0.1102..1, `Late Gain` 0.3317..1, `Pre Delay` 0.1306..0.5222, `Room Size` 0.2519..1, `Stereo Width` 0.5471..1. Other prefix: `Reverb2` (see next paragraph). |
+| 10 Filter | 0 | 0 | See format 2.0.9 candidates. |
+| 11 Compressor | 16 | 7 | `Compressor` prefix: `Attack` 0.0576..0.2001, `Dry / Wet` 1, `In Gain` 0.2857..0.4929, `Out Gain` 0.2504..0.3575, `Ratio` 0.1843..0.4260, `Release` 0.5921..0.6957, `Threshold` 0.6724..0.8 |
+| 12 Model Dist | 0 | 0 | See format 2.0.9 candidates. |
+| 13 Flanger | 6 | 8 | `Flanger` prefix: `Depth` 0.5623..0.6278, `Dry / Wet` 0, `Feedback` 0.65..0.7708, `Mode` 0..1, `Phase` 0, `Position` 0.3..0.5306, `Rate` 0.0940..0.2170, `Stereo Width` 0.4961..1 |
+| 14 Phaser | 7 | 10 | `Phaser` prefix: `Depth` 0.5324..0.5857, `Dry / Wet` 0, `Feedback` 0, `Mix` 0.43, `Phase Offset` 0, `Pitch` 0.5487..0.5663, `Rate` 0.0194..0.0873, `Resonance` 0.3..0.6328, `Stages` 2, `Sync` 1 |
+| 15 Noise Gate | 0 | 0 | See format 2.0.9 candidates. |
+| 16 Utility Gain | 51 | 6 | `Utility` prefix: `Gain` 0.5..0.5529, `Output Config` 0, `Pan` 0, `Phase Shift L` 0, `Phase Shift R` 0, `Width` 0.2463..0.5 |
+
+The 1,445 empty slots include four dormant Chorus settings. Some Big Reverb slots use the `Reverb2` prefix. Those observations give `Damping Frequency` 0.5656, `Damping Gain` 0, `Decay` 0.6..0.76, `Density` 0.2898, and `Early Gain` 0.8442. They also give `Late Gain` 1, `Mix` 0.19, `Pre Delay` 0.8331, `Room Size` 0.4126, and `Stereo Width` 0.2791. Controlled exports and the VST3 proof must identify the active fields before Solstice edits either form.
+
+The older survey results give these candidate fields for types that do not occur in the 2.0.11 sample. A new 2.0.11 fixture must establish their names and values for V1.
+
+| Type | Loaded slots in 2.0.9 | Settings | Stored names and observed ranges in 2.0.9 |
+| --- | ---: | ---: | --- |
+| 10 Filter | 123 | 13 | `Filter` prefix: `Comb Delay` 0.0275..0.6055, `Comb Feedback` -0.3574..0.9896, `Comb Mix` -0.9091..0.9291, `Cutoff` 0..1, `Drive` 0..0.3003, `Dry / Wet` 0..1, `Resonance` 0..0.7942, `Tone Enabled` 0..1, `Tone HPF` 0..0.6051, `Tone LPF` 0.7471..1, `Type` 0..14, `Waveshaper Bias` 0..0.2376, `Waveshaper Level` 1 |
+| 12 Model Dist | 185 | 7 | `Model Distortion` prefix: `Drive` 0..1, `Dry / Wet` 0..1, `High Cut` 0..0.4820, `Input Gain` 0.1988..1, `Kind` 0..21, `Low Cut` 0.2953..1, `Output Gain` 0.2834..1 |
+| 15 Noise Gate | 4 | 8 | `Noise Gate` prefix: `Attack` 0.5, `Dry / Wet` 1, `High Pass` 0.5, `Hold` 0.5, `Hysteresis` 0.4909, `Low Pass` 0.5, `Release` 0.5182, `Threshold` 0.4909 |
+
+### Display and write permission
+
+The [Bitcrusher inspector](EDITOR_UI.md#effects) shows `Drive`, `Reduce`, `Crush`, `Tone`, `Level`, and `Dry / Wet` in that order. For each effect, use the Equator2 control labels, units, choice text, and display transform from controlled observations. Before those facts exist, a read-only value shows the stored decimal without a unit. A range from the survey is not the permitted range of a control.
+
+Each setting needs a default, a permitted range or enum, a step, and display facts. The [field proof](../design/structural-editing.md#prove-each-effect-setting) tests the written values, clamping, and audible effect in the VST3. The generator keeps a setting read-only until its current facts match a passing proof.
+
 ## Global
 
 The global fields control tuning, voice mode, glide, and the preset output level.
