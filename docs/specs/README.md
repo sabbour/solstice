@@ -24,7 +24,7 @@ Solstice is a Windows desktop application with MIT code and JUCE 8 binaries unde
 
 ## File formats and field inventory
 
-[Preset format](PRESET_FORMAT.md) owns the exact preset format 2.0.11 file format and the [VST3 state contract](PRESET_FORMAT.md#vst3-state-contract).
+[Preset format](PRESET_FORMAT.md) owns preset format 2.0.11 and the [VST3 state contract](PRESET_FORMAT.md#vst3-state-contract).
 
 [Soundpack format](SOUNDPACK_FORMAT.md) owns the manifest grammar and the layout that ROLI Studio Player uses to discover a pack.
 
