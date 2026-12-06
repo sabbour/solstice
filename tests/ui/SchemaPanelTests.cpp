@@ -189,23 +189,18 @@ TEST_CASE("Routing cells show the fixture gains and take no edit for a read-only
             const auto* spec = findControl(id.toStdString());
             REQUIRE(spec != nullptr);
             CHECK(cell.active == (spec->fixtureValue > spec->minimum));
-            // No Mixer Gain field has confirmed facts, so each route is read-only.
-            CHECK(spec->editability == Editability::ReadOnly);
-            CHECK(cell.readOnly);
+            // A route is read-only when the VST3 proof did not pass for its gain field.
+            CHECK(cell.readOnly == (spec->editability == Editability::ReadOnly));
         }
     CHECK(routes == 14);
 
-    // A read-only route takes the edit keys and sends no event.
-    const auto ringToFilter = findCell(matrix, "Ring Mod", "Filter 2");
-    REQUIRE(model.cell(ringToFilter.source, ringToFilter.destination).active);
-    graph.setSelectedCell(ringToFilter);
+    // Output to Dry Mixer Gain failed its render check, so its route takes the edit keys and sends no event.
+    const auto outputToDry = findCell(matrix, "Output", "Dry");
+    REQUIRE(model.cell(outputToDry.source, outputToDry.destination).readOnly);
+    graph.setSelectedCell(outputToDry);
     CHECK(graph.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
     CHECK(graph.keyPressed(juce::KeyPress('+', {}, '+')));
     CHECK(graph.announcement().endsWith("read-only"));
-
-    const auto inputToFx2 = findCell(matrix, "Input 1", "FX 2");
-    graph.setSelectedCell(inputToFx2);
-    CHECK(graph.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
 
     // A cell without a route sends nothing.
     graph.setSelectedCell(findCell(matrix, "Input 1", "Filter 1"));
@@ -213,6 +208,8 @@ TEST_CASE("Routing cells show the fixture gains and take no edit for a read-only
     CHECK(actions.empty());
 
     // A gain field that the preset does not have shows no route.
+    const auto ringToFilter = findCell(matrix, "Ring Mod", "Filter 2");
+    const auto inputToFx2 = findCell(matrix, "Input 1", "FX 2");
     RoutingMatrixModel absent;
     FieldValue missing;
     missing.present = false;

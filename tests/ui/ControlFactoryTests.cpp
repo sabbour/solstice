@@ -146,18 +146,18 @@ TEST_CASE("The model helper maps a catalog spec")
 TEST_CASE("A raw knob value with many decimals shows rounded and keeps the exact text")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    const auto* level = findControl("Preset Level");
+    const auto* level = findControl("Source 3 Granular Grain Size");
     REQUIRE(level != nullptr);
     REQUIRE(level->kind == ControlKind::Knob);
     REQUIRE_FALSE(level->rangeKnown);
 
     const auto model = makeControlModel(*level, level->fixtureValue);
-    CHECK(model.valueText == "0.662");
-    CHECK(model.exactText == "0.6615158319473267");
+    CHECK(model.valueText == "0.497");
+    CHECK(model.exactText == "0.4968553781509399");
 
-    const auto* detune = findControl("Source 1 Wavetable Detune");
-    REQUIRE(detune != nullptr);
-    CHECK(makeControlModel(*detune, detune->fixtureValue).valueText == "0.1");
+    const auto* depth = findControl("Source 3 Granular Start Position Random Depth");
+    REQUIRE(depth != nullptr);
+    CHECK(makeControlModel(*depth, depth->fixtureValue).valueText == "0.1");
 
     // A short raw text keeps its bytes, so "0.95" does not change.
     const auto* sustain = findControl("Amp Envelope Sustain");
@@ -167,10 +167,10 @@ TEST_CASE("A raw knob value with many decimals shows rounded and keeps the exact
     auto knob = makeControl(*level, model, {});
     auto* client = dynamic_cast<juce::SettableTooltipClient*>(knob.get());
     REQUIRE(client != nullptr);
-    CHECK(client->getTooltip().contains("0.6615158319473267"));
+    CHECK(client->getTooltip().contains("0.4968553781509399"));
     auto* slider = dynamic_cast<juce::Slider*>(knob->getChildComponent(0));
     REQUIRE(slider != nullptr);
-    CHECK(slider->getTextFromValue(slider->getValue()) == "0.6615158319473267");
+    CHECK(slider->getTextFromValue(slider->getValue()) == "0.4968553781509399");
 }
 
 TEST_CASE("A factory control sends events with the schema ID and keeps the ID on update")
@@ -215,7 +215,7 @@ TEST_CASE("A document field gets the editable, read-only, or absent control stat
     CHECK(values.size() == controlCatalog().size());
 
     const auto* cutoff = findControl("Filter 1 Cutoff");
-    const auto* level = findControl("Preset Level");
+    const auto* level = findControl("Source 3 Granular Grain Size");
     const auto* attack = findControl("Amp Envelope Attack");
     REQUIRE(cutoff != nullptr);
     REQUIRE(level != nullptr);
@@ -244,12 +244,12 @@ TEST_CASE("A document field gets the editable, read-only, or absent control stat
     CHECK(recorder.events[0].id == "Filter 1 Cutoff");
 
     // A read-only field shows the exact raw token in the read-only state and sends no event.
-    auto* readOnly = grid.control("Preset Level");
+    auto* readOnly = grid.control("Source 3 Granular Grain Size");
     REQUIRE(readOnly != nullptr);
     const auto& levelModel = *controlModel(*readOnly);
     CHECK(levelModel.readOnly);
-    CHECK(levelModel.exactText == "0.6615158319473267");
-    CHECK(levelModel.valueText == "0.662");
+    CHECK(levelModel.exactText == "0.4968553781509399");
+    CHECK(levelModel.valueText == "0.497");
     readOnly->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
     CHECK(recorder.events.size() == 1);
 
@@ -401,7 +401,7 @@ TEST_CASE("The arrow keys and the wheel step an editable knob and commit each st
     CHECK(recorder.events.size() == 4);
 
     // A read-only field takes no step.
-    const auto* level = findControl("Preset Level");
+    const auto* level = findControl("Source 3 Granular Grain Size");
     REQUIRE(level != nullptr);
     auto readOnly = makeControl(*level, makeControlModel(*level, level->fixtureValue), recorder.callback());
     readOnly->setSize(120, controlPreferredHeight(*readOnly));
