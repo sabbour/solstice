@@ -1,0 +1,471 @@
+{
+  "version": "2.0.11",
+  "presetType": "MPE",
+  "host": "Equator2 2.5.1",
+  "startingPreset": "init MPE",
+  "pairs": [
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-dangling-routes/r01-slot1-slot2-chorus-routes.equatorpreset",
+        "sha256": "525b05df5d329ef17eb9850152854c8b0b81777755b66b7f84290edbb319f974"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-dangling-routes/r02-slot1-chorus-to-bitcrusher.equatorpreset",
+        "sha256": "348090d456276dc65f173d100ff755b414d8d3b32666e9c85f322a2532237ac7"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 1 card. In SELECT EFFECT TYPE, click BITCRUSHER. Slot 1 had Chorus with a route from LFO 1 to Depth.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "77678db22d0847b5a3167a47c0400a34"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "9075b265c6244e29b667183351a4f7bb"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4396,
+            "end": 4439,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"4.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4396,
+            "end": 4439,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20505,
+            "end": 20562,
+            "records": [
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"4\" modified=\"1\"/>"
+            ]
+          },
+          "after": {
+            "start": 20505,
+            "end": 20562,
+            "records": [
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"1\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 33078,
+            "end": 33322,
+            "records": [
+              "<PARAM id=\"Effect 1 Chorus Depth\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 1 Chorus Speed\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 1 Chorus Stereo Width\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 1 Chorus Dry / Wet\" value=\"0.25\"/>"
+            ]
+          },
+          "after": {
+            "start": 33078,
+            "end": 33078,
+            "records": []
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 33566,
+            "end": 33566,
+            "records": []
+          },
+          "after": {
+            "start": 33322,
+            "end": 33656,
+            "records": [
+              "<PARAM id=\"Effect 1 Bitcrusher Drive\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Crush\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Reduce\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Tone\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Dry / Wet\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Level\" value=\"1.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 1 Bitcrusher Drive": "0.0",
+        "Effect 1 Bitcrusher Crush": "0.0",
+        "Effect 1 Bitcrusher Reduce": "0.0",
+        "Effect 1 Bitcrusher Tone": "1.0",
+        "Effect 1 Bitcrusher Dry / Wet": "1.0",
+        "Effect 1 Bitcrusher Level": "1.0"
+      },
+      "removedParams": {
+        "Effect 1 Chorus Depth": "0.300000011920929",
+        "Effect 1 Chorus Speed": "0.300000011920929",
+        "Effect 1 Chorus Stereo Width": "0.5",
+        "Effect 1 Chorus Dry / Wet": "0.25"
+      },
+      "nativeDefaults": {
+        "Effect 1 Bitcrusher Drive": "0.0",
+        "Effect 1 Bitcrusher Crush": "0.0",
+        "Effect 1 Bitcrusher Reduce": "0.0",
+        "Effect 1 Bitcrusher Tone": "1.0",
+        "Effect 1 Bitcrusher Dry / Wet": "1.0",
+        "Effect 1 Bitcrusher Level": "1.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-dangling-routes/r02-slot1-chorus-to-bitcrusher.equatorpreset",
+        "sha256": "348090d456276dc65f173d100ff755b414d8d3b32666e9c85f322a2532237ac7"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-dangling-routes/r03-slot2-chorus-to-empty.equatorpreset",
+        "sha256": "d297e29d5403c140e10ecd7743dd1eea3c388cd9660d4373882609c399667c4d"
+      },
+      "kind": "effect-empty",
+      "gesture": "On EFFECTS, click the type selector on the slot 2 card. In SELECT EFFECT TYPE, click EMPTY. Slot 2 had Chorus with a route from LFO 1 to Depth.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "9075b265c6244e29b667183351a4f7bb"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "3139cabe0b584d668fe945a954bcf70c"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4439,
+            "end": 4482,
+            "records": [
+              "<PARAM id=\"Effect 2 Type\" value=\"4.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4439,
+            "end": 4482,
+            "records": [
+              "<PARAM id=\"Effect 2 Type\" value=\"0.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14432,
+            "end": 14478,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14432,
+            "end": 14478,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"0.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20562,
+            "end": 20619,
+            "records": [
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"4\" modified=\"1\"/>"
+            ]
+          },
+          "after": {
+            "start": 20562,
+            "end": 20619,
+            "records": [
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"0\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 33078,
+            "end": 33322,
+            "records": [
+              "<PARAM id=\"Effect 2 Chorus Depth\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 2 Chorus Speed\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 2 Chorus Stereo Width\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 2 Chorus Dry / Wet\" value=\"0.25\"/>"
+            ]
+          },
+          "after": {
+            "start": 33078,
+            "end": 33078,
+            "records": []
+          }
+        }
+      ],
+      "addedParams": {},
+      "removedParams": {
+        "Effect 2 Chorus Depth": "0.300000011920929",
+        "Effect 2 Chorus Speed": "0.300000011920929",
+        "Effect 2 Chorus Stereo Width": "0.5",
+        "Effect 2 Chorus Dry / Wet": "0.25"
+      },
+      "nativeDefaults": {},
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-dangling-routes/r03-slot2-chorus-to-empty.equatorpreset",
+        "sha256": "d297e29d5403c140e10ecd7743dd1eea3c388cd9660d4373882609c399667c4d"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-dangling-routes/r04-route-add-lfo1-source1-wavetable-position.equatorpreset",
+        "sha256": "d62605f96bf7b76b9bf59b5d416b675001b4ed291d66d0d7c850fc179a758599"
+      },
+      "kind": "route-add",
+      "gesture": "On SYNTH, click the Source 1 wavetable display to show its settings. Right-click WT Pos. In the modulation pop-up, choose LFO > LFO 1 in SOURCE and click ADD NEW CONNECTION. Close the pop-up.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "3139cabe0b584d668fe945a954bcf70c"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "25d4bf4c61624b52ad56f3a4c51bfa7e"
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 650,
+            "end": 650,
+            "records": []
+          },
+          "after": {
+            "start": 650,
+            "end": 866,
+            "records": [
+              "<CONNECTION source=\"LFO 1:0\" dest=\"Source 1:4\" weight=\"1.0\"> <CURVE_STATE> <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/> <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/> </CURVE_STATE> </CONNECTION>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {},
+      "removedParams": {},
+      "nativeDefaults": {
+        "weight": "1.0",
+        "curve": [
+          {
+            "x": "0.0",
+            "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "1.0",
+            "y": "1.0",
+            "coef": "0.0"
+          }
+        ]
+      },
+      "affectedRoutes": [
+        {
+          "source": "LFO 1:0",
+          "dest": "Source 1:4",
+          "weight": "1.0",
+          "curve": [
+            {
+              "x": "0.0",
+              "y": "0.0",
+              "coef": "0.0"
+            },
+            {
+              "x": "1.0",
+              "y": "1.0",
+              "coef": "0.0"
+            }
+          ],
+          "change": "added",
+          "index": 2
+        }
+      ]
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-dangling-routes/r04-route-add-lfo1-source1-wavetable-position.equatorpreset",
+        "sha256": "d62605f96bf7b76b9bf59b5d416b675001b4ed291d66d0d7c850fc179a758599"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-dangling-routes/r05-source1-wavetable-to-noise.equatorpreset",
+        "sha256": "a05bf309c22fb70f02dd296e491bd5b2855d7833b69805076c6b2686db3d7643"
+      },
+      "kind": "source-type",
+      "gesture": "On SYNTH, click the Source 1 type selector (WAVETABLE). In SELECT ENGINE TYPE, click NOISE.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "25d4bf4c61624b52ad56f3a4c51bfa7e"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "b2fa8b89c58a41808f5dba92c571b873"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4354,
+            "end": 4397,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4354,
+            "end": 4397,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"2.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 5836,
+            "end": 5897,
+            "records": [
+              "<PARAM id=\"Source 1 Wavetable Pulse Width\" value=\"0.25\"/>"
+            ]
+          },
+          "after": {
+            "start": 5836,
+            "end": 5836,
+            "records": []
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 18372,
+            "end": 18553,
+            "records": [
+              "<PARAM id=\"Source 1 Wavetable Detune\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Source 1 Wavetable Symmetry\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Morph\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 18311,
+            "end": 18311,
+            "records": []
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 19790,
+            "end": 19907,
+            "records": [
+              "<PARAM id=\"Source 1 Wavetable Stereo Spread\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Unison\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 19548,
+            "end": 19548,
+            "records": []
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 26580,
+            "end": 26980,
+            "records": [
+              "<PARAM id=\"Source 1 Wavetable Position\" value=\"0.6624744534492493\"/>",
+              "<PARAM id=\"Source 1 FM Modulator 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Source Amount 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Modulator 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Source Amount 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Ring Mod Source\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Ring Mod Amount\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 26221,
+            "end": 26221,
+            "records": []
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 33628,
+            "end": 33628,
+            "records": []
+          },
+          "after": {
+            "start": 32869,
+            "end": 33020,
+            "records": [
+              "<PARAM id=\"Source 1 Noise Type\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Noise Density\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Noise Width\" value=\"0.5\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Source 1 Noise Type": "1.0",
+        "Source 1 Noise Density": "1.0",
+        "Source 1 Noise Width": "0.5"
+      },
+      "removedParams": {
+        "Source 1 Wavetable Pulse Width": "0.25",
+        "Source 1 Wavetable Detune": "0.1000000014901161",
+        "Source 1 Wavetable Symmetry": "0.0",
+        "Source 1 Wavetable Morph": "1.0",
+        "Source 1 Wavetable Stereo Spread": "0.0",
+        "Source 1 Wavetable Unison": "0.0",
+        "Source 1 Wavetable Position": "0.6624744534492493",
+        "Source 1 FM Modulator 1": "0.0",
+        "Source 1 FM Source Amount 1": "0.0",
+        "Source 1 FM Modulator 2": "0.0",
+        "Source 1 FM Source Amount 2": "0.0",
+        "Source 1 Ring Mod Source": "0.0",
+        "Source 1 Ring Mod Amount": "0.0"
+      },
+      "nativeDefaults": {
+        "Source 1 Noise Type": "1.0",
+        "Source 1 Noise Density": "1.0",
+        "Source 1 Noise Width": "0.5"
+      },
+      "affectedRoutes": []
+    }
+  ]
+}
