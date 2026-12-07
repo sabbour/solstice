@@ -660,6 +660,111 @@ TEST_CASE("Description is a multiline field and sends its line breaks")
     CHECK(recorder.events[0].packId == "starter");
 }
 
+TEST_CASE("An assistive tool sets each pack details field and the field commits like typed text")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PackDetails details;
+    Recorder<PackDetailsEvent> recorder;
+    details.setEventCallback(recorder.callback());
+    details.setModel(detailsModel());
+    details.setSize(360, details.preferredHeight());
+
+    struct Field
+    {
+        const char* id;
+        const char* before;
+        const char* value;
+        PackDetailsAction action;
+        const char* text;
+    };
+
+    // An assistive tool sends Windows line breaks. Description keeps them as typed line breaks.
+    const std::vector<Field> fields {
+        { "details.name", "Solstice Starter", "Night Keys", PackDetailsAction::Rename, "Night Keys" },
+        { "details.manifestId", "com.solstice.starter", "com.solstice.night", PackDetailsAction::SetManifestId, "com.solstice.night" },
+        { "details.version", "1.0.0", "2.0.0", PackDetailsAction::SetVersion, "2.0.0" },
+        { "details.author", "Solstice", "Night Studio", PackDetailsAction::SetAuthor, "Night Studio" },
+        { "details.description", "Ambient sounds", "Dark keys\r\nSecond line", PackDetailsAction::SetDescription, "Dark keys\nSecond line" }
+    };
+
+    for (const auto& field : fields)
+    {
+        CAPTURE(field.id);
+        auto& textField = require<TextField>(details, field.id);
+        const auto handler = editorOf(textField).createAccessibilityHandler();
+        REQUIRE(handler != nullptr);
+        CHECK(handler->getRole() == juce::AccessibilityRole::editableText);
+        auto* value = handler->getValueInterface();
+        REQUIRE(value != nullptr);
+        CHECK_FALSE(value->isReadOnly());
+        CHECK(value->getCurrentValueAsString() == field.before);
+
+        const auto count = recorder.events.size();
+        value->setValueAsString(field.value);
+        REQUIRE(recorder.events.size() == count + 1);
+        CHECK(recorder.events.back().action == field.action);
+        CHECK(recorder.events.back().text == field.text);
+        CHECK(recorder.events.back().packId == "starter");
+        CHECK(recorder.events.back().revision == 7);
+        CHECK(value->getCurrentValueAsString() == field.text);
+        CHECK_FALSE(textField.isDirty());
+
+        // The same value again is not a change, so it sends nothing.
+        value->setValueAsString(field.value);
+        CHECK(recorder.events.size() == count + 1);
+    }
+
+    // The text interface uses the same commit path.
+    const auto name = editorOf(require<TextField>(details, "details.name")).createAccessibilityHandler();
+    REQUIRE(name->getTextInterface() != nullptr);
+    name->getTextInterface()->setText("Glass Keys");
+    REQUIRE(recorder.events.size() == fields.size() + 1);
+    CHECK(recorder.events.back().action == PackDetailsAction::Rename);
+    CHECK(recorder.events.back().text == "Glass Keys");
+
+    // A committed value leaves no open edit, so a pack switch and Save Pack send no second commit.
+    auto next = detailsModel();
+    next.packId = "night";
+    details.setModel(next);
+    details.savePack();
+    REQUIRE(recorder.events.size() == fields.size() + 2);
+    CHECK(recorder.events.back().action == PackDetailsAction::SavePack);
+    CHECK(recorder.events.back().packId == "night");
+}
+
+TEST_CASE("An assistive tool cannot set a read-only or disabled field")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    InstallTarget target;
+    Recorder<InstallTargetEvent> targetEvents;
+    target.setEventCallback(targetEvents.callback());
+    target.setModel(readyTarget());
+
+    auto& destination = require<TextField>(target, "target.destination");
+    const auto handler = editorOf(destination).createAccessibilityHandler();
+    CHECK(handler->getRole() == juce::AccessibilityRole::staticText);
+    auto* value = handler->getValueInterface();
+    REQUIRE(value != nullptr);
+    CHECK(value->isReadOnly());
+    CHECK(handler->getTextInterface()->isReadOnly());
+    value->setValueAsString("D:\\Other");
+    handler->getTextInterface()->setText("D:\\Other");
+    CHECK(destination.text() == "C:\\Users\\Public\\Documents\\ROLI\\Soundpacks");
+    CHECK(value->getCurrentValueAsString() == "C:\\Users\\Public\\Documents\\ROLI\\Soundpacks");
+    CHECK(targetEvents.events.empty());
+
+    // With no pack, each pack details field is disabled and read-only.
+    PackDetails details;
+    Recorder<PackDetailsEvent> detailEvents;
+    details.setEventCallback(detailEvents.callback());
+    details.setModel({});
+    const auto name = editorOf(require<TextField>(details, ".name")).createAccessibilityHandler();
+    CHECK(name->getValueInterface()->isReadOnly());
+    name->getValueInterface()->setValueAsString("Night Keys");
+    CHECK(require<TextField>(details, ".name").text().isEmpty());
+    CHECK(detailEvents.events.empty());
+}
+
 TEST_CASE("Save Pack sends one action for the active revision and is disabled with nothing to save")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

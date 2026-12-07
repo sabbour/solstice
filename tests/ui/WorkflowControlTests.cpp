@@ -190,6 +190,58 @@ TEST_CASE("A search field previews each edit and the clear button commits empty 
     CHECK(recorder.events[5].text == "");
 }
 
+TEST_CASE("An assistive tool click gives a text field keyboard focus and a new value replaces an open edit")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    juce::Component window;
+    TextField first;
+    SearchField second;
+    Recorder<TextEvent> recorder;
+    first.setModel(textModel("Lead"));
+    first.setEventCallback(recorder.callback());
+    second.setModel(textModel({}));
+    second.setEventCallback(recorder.callback());
+    window.addAndMakeVisible(first);
+    window.addAndMakeVisible(second);
+    first.setBounds(0, 0, 240, first.preferredHeight());
+    second.setBounds(0, first.getBottom(), 240, second.preferredHeight());
+    window.setBounds(0, 0, 240, second.getBottom());
+    window.addToDesktop(0);
+    window.setVisible(true);
+
+    // UI Automation sends Invoke as Press and SetFocus as Focus.
+    auto& firstEditor = editorOf(first);
+    auto* firstHandler = firstEditor.getAccessibilityHandler();
+    REQUIRE(firstHandler != nullptr);
+    REQUIRE(firstHandler->getActions().invoke(juce::AccessibilityActionType::press));
+    CHECK(firstEditor.hasKeyboardFocus(false));
+
+    auto& secondEditor = editorOf(second);
+    auto* secondHandler = secondEditor.getAccessibilityHandler();
+    REQUIRE(secondHandler != nullptr);
+    REQUIRE(secondHandler->getActions().invoke(juce::AccessibilityActionType::focus));
+    CHECK(secondEditor.hasKeyboardFocus(false));
+
+    // A search value sends the Preview of typed text and then the Commit of Return.
+    secondHandler->getValueInterface()->setValueAsString("pad");
+    REQUIRE(recorder.events.size() == 2);
+    CHECK(recorder.events[0].gesture == TextGesture::Preview);
+    CHECK(recorder.events[0].text == "pad");
+    CHECK(recorder.events[1].gesture == TextGesture::Commit);
+    CHECK(recorder.events[1].text == "pad");
+
+    // A value replaces typed text that is not committed. A single-line field gets a space for a line break.
+    type(firstEditor, "s");
+    firstHandler->getValueInterface()->setValueAsString("Bass\r\nLine");
+    REQUIRE(recorder.events.size() == 3);
+    CHECK(recorder.events[2].id == "preset.name");
+    CHECK(recorder.events[2].gesture == TextGesture::Commit);
+    CHECK(recorder.events[2].text == "Bass Line");
+    CHECK_FALSE(first.isDirty());
+
+    window.removeFromDesktop();
+}
+
 TEST_CASE("A tag input adds tags on Return and comma and removes them with Backspace or the remove button")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

@@ -49,6 +49,16 @@ TextField::TextField(Style style) : style_(style)
         else
             commitEdit();
     };
+    // A value from an assistive tool acts like typed text and then Return.
+    editor_.accessibleSet = [this](const juce::String& value)
+    {
+        if (!acceptsInput())
+            return;
+
+        editor_.setText(value, false);
+        edited();
+        commitEdit();
+    };
 
     // The clear button does not take focus. A focus change would commit the old text before the clear.
     clearButton_.setWantsKeyboardFocus(false);
@@ -65,6 +75,7 @@ TextField::~TextField()
     editor_.returnKey = nullptr;
     editor_.escapeKey = nullptr;
     editor_.focusChange = nullptr;
+    editor_.accessibleSet = nullptr;
 }
 
 void TextField::setModel(TextModel model)
