@@ -386,3 +386,38 @@ TEST_CASE("LiveAudio lower-zone input maps all five gestures to the piano")
     CHECK(notes[0].released);
     CHECK(notes[0].lift == 55);
 }
+
+TEST_CASE("Piano feedback shows no Lift for notes released while the piano was hidden")
+{
+    host::LiveAudio live;
+    double clock = 1000.0;
+    app::PianoFeedbackMapper mapper([&clock] { return clock; });
+    const auto tick = [&]
+    {
+        return mapper.map(
+            live.feedback(),
+            host::HostMidiRouter::pitchBendRange());
+    };
+
+    // SYNTH shows two held notes.
+    live.receiveExternalMidi(
+        "keyboard",
+        juce::MidiMessage::noteOn(2, 60, 100.0F / 127.0F));
+    live.receiveExternalMidi(
+        "keyboard",
+        juce::MidiMessage::noteOn(3, 64, 90.0F / 127.0F));
+    REQUIRE(tick().size() == 2);
+
+    // Another page shows, so no tick reads the feedback. The user releases one note.
+    clock += 5000.0;
+    live.receiveExternalMidi(
+        "keyboard",
+        juce::MidiMessage::noteOff(3, 64, 40.0F / 127.0F));
+
+    // SYNTH shows again.
+    mapper.resume([&live] { return live.feedback(); });
+    const auto first = tick();
+    REQUIRE(first.size() == 1);
+    CHECK(first[0].note == 60);
+    CHECK_FALSE(first[0].released);
+}

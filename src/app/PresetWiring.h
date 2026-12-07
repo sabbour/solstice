@@ -117,6 +117,15 @@ public:
         int bendRange);
     /** Clears retained Lift marks. */
     void clear();
+    /**
+     * Starts the feedback again after the piano was hidden. It calls read
+     * once and discards the snapshot, so the source drops the notes that
+     * ended while the piano was hidden. It also clears the retained Lift
+     * marks. The next map call shows only the notes that are still held.
+     * Call it on the message thread. An exception from read passes to the
+     * caller.
+     */
+    void resume(const std::function<host::HostMidiFeedbackSnapshot()>& read);
 
 private:
     struct ReleasedNote
