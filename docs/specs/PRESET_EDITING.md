@@ -32,19 +32,21 @@ Each control maps to one native field or a small group of fields that the schema
 
 ### Change the preset structure
 
-On `EFFECTS`, you can choose a supported type for any of the 12 slots, edit its settings, or select `Empty` to remove the effect. A new type starts with its own defaults. Solstice preserves imported effects that Equator2 2.5.1 does not offer and shows them as read-only.
+The values of a preset are only part of its sound. The structure of the preset decides which effects it has and which modulation routes connect its controls. It also decides which type each source uses and which wavetable each source plays. Solstice lets you change this structure as well as the values. The audition plays each change when you release the control.
 
-You can move an effect to a different position in either lane. A drop on an occupied slot swaps the two effects. The settings, power state, and routes to retained settings move with each effect. If a type change removes a routed setting, Solstice shows the affected routes before you apply the change.
+On `EFFECTS`, each of the 12 slots can hold one effect. Choose a type for a slot to load that effect with its own default settings. Then edit its settings in the inspector. Choose `Empty` to remove the effect. An imported preset can use an effect that Equator2 2.5.1 does not offer. Solstice keeps that effect in the file and shows it as read-only.
 
-In the destination pop-up or `MOD MATRIX`, you can add a route between a supported source and destination or remove an existing route. The new route starts with the native default amount and curve. The matrix, pop-up, and destination ring show the same change. Adding the same source and destination again selects the existing route.
+You can drag an effect to another slot in either lane. A drop on an empty slot moves the effect. A drop on a loaded slot swaps the two effects. Each effect takes its settings, its power state, and the routes to its settings with it. A type change can remove a setting that a route uses. In that case, Solstice shows the affected routes before you apply the change, because the change removes those routes too.
 
-On `SYNTH`, you can change a Wavetable source to Noise or a Noise source to Wavetable. The switch keeps common controls and routing. It preserves existing settings for the inactive type, so you can switch back. Imported Sampler and Granular sources keep their type, content, and settings.
+A route makes a modulation source move a destination control, for example LFO 1 moving the filter cutoff. In the destination pop-up or `MOD MATRIX`, you can add a route between a supported source and destination. You can also remove a route. A new route starts with the native default amount and curve. The matrix, the pop-up, and the ring on the destination knob show the same change. No surveyed preset repeats a source and destination pair, so an add of an existing pair selects the existing route.
 
-The wavetable browser offers wavetables from the base library and installed Soundpacks. A missing reference stays in the preset until you choose a replacement.
+On `SYNTH`, you can switch a source from Wavetable to Noise or from Noise to Wavetable. The switch keeps the common controls and the routing. It also keeps the settings of the type that you leave, so a switch back restores them. Imported Sampler and Granular sources keep their type, content, and settings.
 
-In `KEYTRACKING`, you can add, move, or remove interior points in each of the four curves. The curve uses the same note axis as the piano. The end points keep their pitch positions and can change amount. A point stays between its neighbors during a move. The piano plays notes and leaves the curve intact.
+The wavetable browser lists the wavetables of the base library and of your installed Soundpacks. A preset can refer to a wavetable that is not on your computer. Solstice keeps that reference until you choose a replacement.
 
-Each completed structural change is one undo step, including a move or a type change that affects routes. A canceled or unchanged gesture leaves the preset, the unsaved marker, and the audition unchanged. If Solstice cannot preserve data it does not own, it leaves the preset unchanged and explains why the edit is unavailable.
+A Keytracking curve changes a value across the range of notes. In `KEYTRACKING`, you can add, move, or remove interior points on each of the four curves. The curve uses the same note axis as the piano. The two end points keep their pitch positions, but you can change their amount. A point stays between its neighbors while you move it. A key press on the piano plays a note, and the curve stays the same.
+
+Each completed structural change is one undo step. This includes a move and a type change that removes routes. A canceled gesture or a gesture with no change leaves the preset, the unsaved marker, and the audition as they were. Some edits cannot keep the data that Solstice does not understand. For such an edit, Solstice leaves the preset as it is and tells you why the edit is not available.
 
 ### Save or make a copy
 

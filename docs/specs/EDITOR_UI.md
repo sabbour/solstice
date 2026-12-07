@@ -166,9 +166,9 @@ The type selector shows `WAVETABLE`, `SAMPLER`, `NOISE`, or `GRANULAR` in its cl
 
 Sampler and granular sources keep their type and content visible. The [V1 source boundary](../../PRODUCT.md#capabilities-and-constraints) still applies to edits and external audio assets.
 
-For a Wavetable or Noise source, the type selector can switch between those two types. The source row and the center panel use the new type together. The selected source stays selected.
+For a Wavetable or Noise source, the type selector switches the source between those two types. The source row and the center panel change to the new type at the same time. The source stays selected.
 
-The content browser lists wavetables from the base library and installed Soundpacks. Choose a wavetable in the browser or step with `<` and `>`. The choice updates the content name and waveform together. The one-click choice keeps the content browser open. A reference for missing content shows its stored name or a missing-content message.
+The content browser lists the wavetables of the base library and of the installed Soundpacks. Choose a wavetable in the browser, or step through the list with `<` and `>`. The content name and the waveform change together. One click chooses a wavetable, and the browser stays open for the next choice. If the preset refers to missing content, the row shows the stored name or a missing-content message.
 
 #### Expanded wavetable source
 
@@ -231,9 +231,11 @@ The top panel puts chain settings along the top, lane inputs on the left, slots 
 
 The Bitcrusher knobs form three staggered rows on the right. Other types show their own controls in the same slot panel. [Field values](FIELD_VALUES.md#effects) gives the effect type order. The [routing table](FIELD_VALUES.md#routing) gives the chain choices, including the two feedback modes.
 
-Drag a loaded slot to another position in either lane. The drop highlight shows the destination. A drop on an empty slot moves the effect. A drop on a loaded slot swaps the two effects. The slot menu offers the same move by keyboard. The selected effect and its keyboard focus follow the move. The selected slot stays in place when you change its type. If that change removes routed settings, the inspector names the affected routes and offers **Apply** and **Cancel**.
+To change the order of the effects, drag a loaded slot to another position in either lane. The drop highlight shows the destination. A drop on an empty slot moves the effect. A drop on a loaded slot swaps the two effects. The slot menu gives the same move from the keyboard. After the move, the selection and the keyboard focus follow the effect.
 
-The lane grid and the inspector keep their fixed positions on the [#66 canvas](https://github.com/sabbour/solstice/pull/102). A type choice replaces the inspector controls, not the surrounding panels. The editor keeps the same arrangement at full scale and at the 75% floor. The type menu, route pop-up, and curve gestures use the same canvas coordinates as their controls.
+When you change the type of the selected slot, the slot stays selected. The new type can remove settings that routes use. In that case, the inspector names the affected routes and offers **Apply** and **Cancel**.
+
+The lane grid and the inspector keep their fixed positions on the [#66 canvas](https://github.com/sabbour/solstice/pull/102). A type choice replaces only the inspector controls. The surrounding panels do not move. The editor keeps the same arrangement at full scale and at the 75% floor. The type menu, the route pop-up, and the curve gestures use the same canvas coordinates as their controls.
 
 ### Lower workspace
 
@@ -297,7 +299,9 @@ The left footer tells you which voice and slide modes are active. The right foot
 
 The [MPE piano](MPE_PIANO.md) defines note input and feedback. Its notes and gesture marks stay available in a read-only preset. A curve edit is separate from a piano gesture.
 
-The curve and piano share the note axis but have separate hit areas. Double-click the curve to add a point. Drag a point to move it. With keyboard focus in the graph, `Insert` adds a point and the arrow keys move the selected point. `Delete` removes the selected interior point. The graph shows focus, pitch, and amount for the selected point. Escape cancels a drag. The piano sends notes without editing the curve.
+The curve and the piano share the note axis, but each has its own hit area. Thus a key press plays a note, and a gesture on the curve edits the curve. Double-click the curve to add a point. Drag a point to move it. Escape cancels a drag.
+
+When the graph has keyboard focus, `Insert` adds a point and the arrow keys move the selected point. `Delete` removes the selected interior point. The graph shows the focus, the pitch, and the amount of the selected point.
 
 ### GLOBAL PRESET SETTINGS
 
