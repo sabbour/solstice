@@ -1,6 +1,6 @@
 # PRISM design
 
-Issue: [#68](https://github.com/sabbour/solstice/issues/68). Release: 1.2.0. Spec: [PRISM](../specs/PRISM.md). Architecture: [runtime threading](../ARCHITECTURE.md#runtime-threading). Visual contract: [mock gallery](../../.impeccable/mocks/README.md), PRISM mocks 30–34.
+Issue: [#68](https://github.com/sabbour/solstice/issues/68). Release: 0.2.0. Spec: [PRISM](../specs/PRISM.md). Architecture: [runtime threading](../ARCHITECTURE.md#runtime-threading). Visual contract: [mock gallery](../../.impeccable/mocks/README.md), PRISM mocks 30–34.
 
 ## What this phase delivers
 
@@ -304,4 +304,4 @@ Tests: Mark clips to start the full job sequence. Change the stem during analysi
 
 ## Not in this release
 
-PRISM 1.2.0 matches short clips with built-in Wavetable and Noise sources. A later phase can add Sampler and Granular sources, external assets, and expression capture. Neural preset prediction, full-song separation, cloud processing, and an in-app YouTube browser are outside this release.
+PRISM 0.2.0 matches short clips with built-in Wavetable and Noise sources. A later phase can add Sampler and Granular sources, external assets, and expression capture. Neural preset prediction, full-song separation, cloud processing, and an in-app YouTube browser are outside this release.
