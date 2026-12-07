@@ -14,7 +14,7 @@ The browser, the unsaved dialog, and the **SAVE AS** panel are #66 surfaces, bui
 
 `app::PresetSession` from Phase 4 owns the current document, its path, its source, and the last saved bytes. It already marks a document in the Factory Library as read-only and blocks **Save** for it. `canSaveAs` already requires preset format 2.0.11. `saveAs` writes a copy with a new UUID and refuses a path in the Factory Library. These rules match the spec, so this phase keeps them.
 
-Two checks stop an older preset today. `PresetSession::open` rejects a file when `preset::parse` reports a diagnostic, and the parser reports `invalid-version` for each version other than 2.0.11. `HostService::setDocument` also rejects a document that is not valid. The plugin path itself does not need these checks. `PresetStateAdapter::build` reads the preset bytes with the JUCE XML reader, and `PresetReload` waits for the root UUID in the plugin readback.
+Two checks stop an older preset today. `PresetSession::open` rejects a file when `preset::parse` reports a diagnostic, and the parser reports `invalid-version` for each version other than 2.0.11. `HostService` also rejects a document that is not valid, in `setDocument` and again in `finishPluginLoad`. The plugin path itself does not need these checks. `PresetStateAdapter::build` reads the preset bytes with the JUCE XML reader, and `PresetReload` waits for the root UUID in the plugin readback.
 
 `Main.cpp` opens and saves through native file choosers that start in the My presets folder. `continueAfterUnsaved` asks with `Save`, `Discard`, and `Cancel` before **New** and **Open**. `SoundpackController` already scans My presets for `INSTALL`. That scan keeps only valid 2.0.11 files for the Soundpack workspace. The library needs every file, so it has its own scan.
 
@@ -33,28 +33,30 @@ The development machine has this Factory Library under `%PUBLIC%\Documents\ROLI\
 | `Rozz3r` | `MPE`, `Standard` | 248 | 2.0.6 and 2.0.9 |
 | `Yuli Yolo` | `MPE`, `Standard` | 70 | 2.0.9 |
 
-Three facts from these files drive the design. First, no factory preset uses preset format 2.0.11, so each factory preset on this machine is play-only. Second, no factory root tag has a `description` attribute, so the parser also reports `missing-root-attribute` for each of them. Third, the last root tag of each preset in an `MPE` folder is `5D`, and in a `Standard` folder it is `2D`. The 360 presets in `equator1` have neither tag. The files average 43 KB, the largest is 94 KB, and the total is 80 MB.
+Three facts from these files drive the design. First, no factory preset uses preset format 2.0.11, so each factory preset on this machine is play-only. Second, the 154 presets in `equator1\RISE` have no `description` attribute, so the parser also reports `missing-root-attribute` for them. Third, the last root tag of each preset in an `MPE` folder is `5D`, and in a `Standard` folder it is `2D`. The 360 presets in `equator1` have neither tag. The files average 43 KB, the largest is 94 KB, and the total is 80 MB.
+
+My presets on this machine holds 18 files. In 10 of them, the description holds the escaped character `&#x27;`. The parser keeps attribute text as raw bytes, and `planRootDescription` rejects `&`. Thus a save must not plan a description that the user did not change.
 
 ## Decide what a file allows
 
 The library, the session, and the host must use one rule. Otherwise the list can offer a row that the load then rejects. `preset` gets one pure function next to `parse`:
 
 ```cpp
-enum class FormatSupport { Edit, PlayOnly, None };
-
 /// Any thread can call it. It reads the document only and cannot fail.
-FormatSupport formatSupport(const PresetDocument& document);
+bool playable(const PresetDocument& document);
 ```
 
-`Edit` means that the document is valid, and a valid document has version 2.0.11. `PlayOnly` means that the version is not 2.0.11, the root has a version and a UUID, and the structure is complete. A complete structure has no `missing-root`, `duplicate-root`, `unbalanced-root`, or `unclosed-tag` diagnostic. Other diagnostics, such as `missing-root-attribute` and `missing-block`, do not stop play, because older formats differ in those places. Each other file is `None`.
+A valid document is playable, and a valid document has version 2.0.11. An invalid document is playable when its version is not 2.0.11, its root has a version and a UUID, and its structure is complete. A complete structure has no `missing-root`, `duplicate-root`, `unbalanced-root`, or `unclosed-tag` diagnostic. Other diagnostics, such as `missing-root-attribute` and `missing-block`, do not stop play, because older formats differ in those places.
 
-A preset format 2.0.11 file with a diagnostic stays `None`. Phase 4 rejects it on **Open** today, and the plugin path has no proof for a damaged 2.0.11 file. The source rule stays in `PresetSession`, because the Factory Library path is a Windows path, and `preset` must not know it.
+This gives three cases. A valid document is editable. A playable document that is not valid is play-only. Each other file is unreadable. A preset format 2.0.11 file with a diagnostic stays unreadable. Phase 4 rejects it on **Open** today, and the plugin path has no proof for a damaged 2.0.11 file.
+
+The Factory Library rule needs the source path. That path is a Windows path, and `preset` must not know it. Thus one app function, `presetAccess(document, source)`, joins the two rules. It gives `Editable`, `ReadOnly`, `PlayOnly`, or `Unreadable`. `PresetSession` uses it for `editable`, and the scan uses it for each row, so the two cannot disagree.
 
 ## Play a preset that Solstice cannot edit
 
-`PresetSession::open` accepts a `PlayOnly` document. It sets the path, the source, and the saved bytes as it does for a 2.0.11 file. The existing `editable`, `canSave`, and `canSaveAs` rules then give read-only controls, no **Save**, and no **Save As**. A play-only document never gets unsaved bytes, because every edit plan stops at `editable`.
+`PresetSession::open` accepts a play-only document. It sets the path, the source, and the saved bytes as it does for a 2.0.11 file. The existing `canSave` and `canSaveAs` rules then give read-only controls, no **Save**, and no **Save As**. A play-only document never gets unsaved bytes, because every edit plan stops at `editable`.
 
-`HostService::setDocument` accepts each document with a `formatSupport` other than `None`. The reload then sends the original bytes to the adapter and waits for the root UUID in the readback, as it does for a 2.0.11 preset. If the adapter cannot read the bytes, the status shows `VST3 Error` with the adapter message. The editor keeps the values of the file.
+`HostService` checks the document in two places: `setDocument` and `finishPluginLoad`. The second check runs when a plugin load ends, for example after **Select VST3** or when you open a preset during `VST3 Loading`. Both checks change from `valid` to `playable`. The reload then sends the original bytes to the adapter and waits for the root UUID in the readback, as it does for a 2.0.11 preset. If the adapter cannot read the bytes, the status shows `VST3 Error` with the adapter message. The editor keeps the values of the file.
 
 `PresetWiring::sync` already sends read-only control values when the session is not editable. An older preset can lack fields that the 2.0.11 schema lists. Those controls show no value, as the [editor rules](../specs/EDITOR_UI.md#rules) define for an absent field.
 
@@ -73,15 +75,17 @@ LibraryScan scanLibrary(const std::filesystem::path& factoryPresets,
 
 The factory root is `PresetSession::factoryRoot() / "Presets"`, so the read-only rule and the scan use the same folder. The My presets root is `SetupPaths::userPresets`, which includes a folder that you choose in onboarding. The scan resolves each root once with `win::resolveFinalPath`. Each row path then has the same form as the path that `PresetSession::open` stores, so the app can find the loaded row by its path.
 
-For each `.equatorpreset` file, the scan reads the bytes, calls `parse` and `formatSupport`, and keeps only the row data. A row holds the path, the file name without its extension, the location, the collection, the version, the tags, the type, the last write time, the format support, and an error. It does not keep the document. The collection of a factory row is its first folder under the root. The collection of a My presets row is its folder relative to the root, and a file at the top level has no collection.
+For each `.equatorpreset` file, the scan reads the bytes, calls `parse` and `presetAccess`, and keeps only the row data. A row holds the path, the file name without its extension, the location, the collection, the version, the tags, the type, the last write time, the access, and an error. It does not keep the document. The collection of a factory row is its first folder under the root. The collection of a My presets row is its folder relative to the root, and a file at the top level has no collection.
 
 The type comes from the last root tag: `5D` gives MPE and `2D` gives Standard. Studio Player marks the type from that tag and ignores the folder, as the [Soundpack format](../specs/SOUNDPACK_FORMAT.md#preset-type) records. `SoundpackController` uses the same rule through `preset::rootPresetType`. On this machine the folder and the tag agree in each factory preset, so the list looks the same with both rules. The spec said that the type comes from the folder, and this phase corrects that sentence.
 
-A file that the scan cannot use becomes a row with `None` and a short reason. The reasons are these: the file did not open, the file is empty, the file is larger than 1 MB, the file is not an Equator2 preset, or the preset structure is damaged. A 2.0.11 file with another diagnostic shows the first diagnostic message. A missing or unreadable root folder does not stop the scan of the other root. The scan result records the state of each root, and the browser footer shows it.
+A file that the scan cannot use becomes an `Unreadable` row with a short reason. The reasons are these: the file did not open, the file is empty, the file is larger than 1 MB, the file is not an Equator2 preset, or the preset structure is damaged. A 2.0.11 file with another diagnostic shows the first diagnostic message. A missing or unreadable root folder does not stop the scan of the other root. The scan result records the state of each root, and the browser footer shows it.
 
 A full parse of 80 MB takes time, but it runs on the worker, and the editor stays usable. The parse gives the same answer that a load gives. A reader of the root tag alone is faster, but it adds a second reader of the format, and it can offer a damaged file. The scan slice records the scan time on the development machine in its pull request.
 
-`PresetLibrary` owns one worker and a scan generation. The app starts a scan when the editor opens, on **Refresh**, after a successful save into My presets, and after a preset folder change in onboarding. A result with an older generation does not replace a newer one. The result returns to the message thread through `MessageManager::callAsync` with a lifetime guard, as in `SoundpackController`.
+`PresetLibrary` owns one worker and a scan generation. The app starts a scan when the editor opens, on **Refresh**, after a successful save into My presets, and after a preset folder change in onboarding. Slice F adds these triggers, because nothing reads the result before the browser exists. A result with an older generation does not replace a newer one. The result returns to the message thread through `MessageManager::callAsync` with a lifetime guard, as in `SoundpackController`.
+
+`SoundpackController` keeps its own scan of My presets for `INSTALL`. That scan runs when you open `INSTALL`, keeps only valid 2.0.11 files, and feeds the Soundpack workspace. A shared scan couples `INSTALL` to the library state and changes a finished Phase 5 path for no user result.
 
 ## Give the browser one model
 
@@ -117,9 +121,7 @@ The app holds the query, not the page. The top bar `<` and `>` buttons need the 
 
 The filter rules are simple, and the spec now states them. The search matches the preset name without regard to case. Within one chip group, a row matches any selected chip. Across groups, a row must match each group that has a selection. The `TYPE` chips use the row type. `LOCATION` has `Factory` and `User` rows, and `Soundpacks` matches no row. In `ENGINE`, `Equator2` matches each row, because Solstice plays each library preset in the Equator2 engine. `Equator` matches no row. The tag chips match the root tags of the row. The default sort is by name in natural order, and the sort control switches to the last modified date.
 
-The pack tiles show the factory collections with the Solstice default cover art. A click on a tile sets a collection filter in the query. The browser reads no ROLI art.
-
-`PresetAccess` joins the format support and the source. A `PlayOnly` row is `PlayOnly`. An `Edit` row in the Factory Library is `ReadOnly`, and an `Edit` row in My presets is `Editable`. The page uses the access for the row icon and the details. The rule is the same as the session rule, and a test checks both rules on the same files.
+The pack tiles show the factory collections with the Solstice default cover art. A click on a tile sets a collection filter in the query. The browser reads no ROLI art. The page uses the row access for the row icon and the details.
 
 ## Load a preset from the library
 
@@ -140,15 +142,15 @@ The spec asked for an audition highlight that Enter keeps and Escape undoes. The
 <My presets>\Standard\<name>.equatorpreset
 ```
 
-The name must be a valid Windows file name. `soundpacks` already has this check twice, in `PackagePlan.cpp` and in `PackInstaller.cpp`. This phase moves the wide-text version from `PackInstaller.cpp` to `win::validFileName` and uses it in `PackInstaller` and in the library. An invalid name keeps the save action unavailable, and the panel shows the reason. Solstice creates a missing type folder. If the My presets folder itself is missing, the save fails, and the message points to onboarding.
+The name must be a valid Windows file name. `PackInstaller.cpp` already has this check for Soundpack install names. This phase declares that function in `SoundpackPaths.h` and calls it from the library, so the library adds no second copy. An invalid name keeps the save action unavailable, and the panel shows the reason. Solstice creates a missing type folder. If the My presets folder itself is missing, the save fails, and the message points to onboarding.
 
-The panel shows `Update` when a file exists at the target. Windows compares file names without regard to case, so the check finds `foo` for `Foo`. `Update` asks before it replaces the file, and `Cancel` keeps the existing file. If the target is the open file, `Update` is a **Save**: it writes the metadata edits and keeps the UUID. Without this rule, a user who saves a preset under its own name gets a new UUID or the Phase 4 error `Save As needs a different path`.
+The panel shows `Update` when a file exists at the target. Windows compares file names without regard to case, so the check finds `foo` for `Foo`. `Update` always asks before it replaces the file, and `Cancel` keeps the existing file. If the target is the open file, `Update` writes the metadata edits and keeps the UUID, as **Save** does. Without this rule, a user who saves a preset under its own name gets a new UUID or the Phase 4 error `Save As needs a different path`.
 
-The copy gets the new UUID, the tags, and the description in one edit plan, so the file has no other changed bytes. The tags attribute holds the chosen tags in panel order, with `5D` or `2D` last. Studio Player reads the type from that last tag, so a copy in the `Standard` folder also plays as Standard. Tags that the panel does not show stay in the list in their original order. `PresetSession::saveAs` gets an optional `PresetMetadata` argument for these plans. `planRootTags` and `planRootDescription` already reject characters that the format cannot hold, and the panel shows that error.
+The copy gets the new UUID in an edit plan. The tags and the description join that plan only when the panel value differs from the source, so an unchanged field keeps its exact bytes. This matters for the 10 descriptions with `&#x27;`, which `planRootDescription` cannot write. The tags attribute holds the chosen tags in panel order, with `5D` or `2D` last. Studio Player reads the type from that last tag, so a copy in the `Standard` folder also plays as Standard. Tags that the panel does not show stay in the list in their original order. `PresetSession::saveAs` gets an optional `PresetMetadata` argument for these plans. If you change a field to text that the format cannot hold, the planner rejects it, and the panel shows the error.
 
 A draft from **New** has no path. Its **Save** opens the **SAVE AS** panel with the name `init MPE` and the type MPE. The unsaved dialog uses the same path. `Save` on a draft opens the panel, and the pending action continues after the write succeeds. If you cancel the panel or the write fails, the preset and its edits stay open, and Solstice drops the pending action.
 
-**Save** must not write over a file that changed outside Solstice. Before `PresetSession::save` writes, it reads the file and compares it with the saved bytes. If they differ, the save fails with `The file changed outside Solstice. Use SAVE AS to keep both versions.` Your edits stay open. **SAVE AS** with `Update` can still replace the file after its own question. A missing file is not a change, so **Save** writes the file again. The check reads one small file on the message thread, which is the same cost as **Open**.
+**Save** must not write over a file that changed outside Solstice. Before `PresetSession::save` writes, it reads the file and compares it with the saved bytes. If they differ, the save fails with `The file changed outside Solstice. Use SAVE AS to replace it or to keep both versions.` Your edits stay open. In **SAVE AS**, `Update` asks before it replaces the file, and that answer is the permission to write over the outside change. `PresetSession::save` gets a `replaceChangedFile` argument for that case. A missing file is not a change, so **Save** writes the file again. The check reads one small file on the message thread, which is the same cost as **Open**.
 
 After a successful save into My presets, the app starts a new scan. The browser then lists the new file and highlights it.
 
@@ -160,31 +162,31 @@ No #66 slice owns this banner, so this phase owns it. The shell document model g
 
 ## Build order
 
-The core slices do not wait for #66. A and G start at once. B, C, and D start when A merges, and they run in parallel. E waits for the #66 canvas and top bar. F waits for the #66 browser, dialog, and **SAVE AS** slices. G must pass before F merges, because F offers each factory version in the browser.
+The core slices do not wait for #66. A and G start at once and run in parallel. C and D start when A merges, and they run in parallel. E waits for A and the #66 canvas and top bar. F waits for the #66 browser, dialog, and **SAVE AS** slices. G must pass before F merges, because F offers each factory version in the browser.
 
 ```text
-A Format support ──┬─> B Play-only open and host
-                   ├─> C Scan and browser model
-                   └─> D Save into My presets
-G Factory version proof ──────────────────────> F
-B + #66 B/C ──────────────────────────────────> E Read-only banner
-B + C + D + G + #66 K/L/M ────────────────────> F Browser and SAVE AS wiring
+A Play-only presets ──┬─> C Scan and browser model
+                      └─> D Save into My presets
+G Factory version proof (parallel with A) ───> F
+A + #66 B/C ─────────────────────────────────> E Read-only banner
+C + D + G + #66 K/L/M ───────────────────────> F Browser and SAVE AS wiring
 ```
 
-MAI Code 2 owns the core slices A, B, C, D, F, and G. Claude Opus 5.5 owns the UI slice E. Each slice has its own branch, worktree, and pull request.
+MAI Code 2 owns the core slices A, C, D, F, and G. Claude Opus 5.5 owns the UI slice E. Each slice has its own branch, worktree, and pull request.
 
-### Slice A: Format support
+### Slice A: Play-only presets
 
-Branch `preset/format-support`. Owner: MAI Code 2. Parallel group 1. This slice adds `FormatSupport` and `formatSupport` to `preset`. The target is `solstice_tests_preset`.
+Branch `app/play-only-presets`. Owner: MAI Code 2. Parallel group 1. This slice adds `preset::playable` and the app function `presetAccess`. It lets `PresetSession::open`, `HostService::setDocument`, and `HostService::finishPluginLoad` accept play-only documents. **Open** in the app menu then plays an older preset with read-only controls. The slice has two commits, one for `preset` and one for `app`. It adds a Changeset. The targets are `solstice_tests_preset` and `solstice_tests_app`.
 
 Tests use synthetic bytes, not ROLI files:
 
-- A valid 2.0.11 preset gives `Edit`.
-- A 2.0.9 preset with no `description` and a missing block gives `PlayOnly`.
-- A 1.9.0 preset with no type tag gives `PlayOnly`.
-- An empty file, a file with no root, and an unclosed root give `None`.
-- A 2.0.11 preset with a duplicate `PARAM` gives `None`.
-- An older preset with an empty UUID gives `None`.
+- A valid 2.0.11 preset is playable and editable.
+- A 2.0.9 preset with no `description` and a missing block is playable. A 1.9.0 preset with no type tag is playable.
+- An empty file, a file with no root, an unclosed root, a 2.0.11 preset with a duplicate `PARAM`, and an older preset with an empty UUID are not playable.
+- Open a 2.0.9 file. `editable`, `canSave`, `canSaveAs`, and `unsaved` are false. An edit plan fails with `read-only`, and the file hash stays the same.
+- `presetAccess` gives `ReadOnly` for a 2.0.11 file under the factory root and `Editable` for the same bytes in another folder.
+- `HostService` with test hooks accepts the play-only document and starts a reload with its original bytes. A plugin load that ends after the open also loads it.
+- An unreadable file leaves the session and its revision unchanged.
 
 ### Slice G: Factory version proof
 
@@ -195,20 +197,9 @@ Tests:
 - Each version from 1.9.0 to 2.0.9 on the machine plays and reads back its UUID.
 - The hash of each factory file is the same after the test.
 
-### Slice B: Play-only open and host
-
-Branch `app/play-only-presets`. Owner: MAI Code 2. Parallel group 2. This slice lets `PresetSession::open` and `HostService::setDocument` accept `PlayOnly` documents. **Open** in the app menu then plays an older preset with read-only controls. It adds a Changeset. The target is `solstice_tests_app`.
-
-Tests:
-
-- Open a synthetic 2.0.9 file. `editable`, `canSave`, `canSaveAs`, and `unsaved` are false.
-- An edit plan for that document fails with `read-only`, and the file hash stays the same.
-- `HostService` with test hooks accepts the document and starts a reload with its original bytes.
-- A `None` file leaves the session and its revision unchanged.
-
 ### Slice C: Scan and browser model
 
-Branch `app/library-scan`. Owner: MAI Code 2. Parallel group 2. This slice adds `app/PresetLibrary`, `PresetSession::factoryRoot`, `ui/panels/PresetBrowserModel.h`, and the scan triggers in `Main.cpp`. The target is `solstice_tests_app`.
+Branch `app/library-scan`. Owner: MAI Code 2. Parallel group 2. This slice adds `app/PresetLibrary`, `PresetSession::factoryRoot`, and `ui/panels/PresetBrowserModel.h`. The target is `solstice_tests_app`.
 
 Tests use a synthetic tree in the test output folder:
 
@@ -219,22 +210,21 @@ Tests use a synthetic tree in the test output folder:
 - `adjacent` skips unreadable rows. It gives the first or last row when the loaded preset is not visible.
 - A scan result with an older generation does not replace a newer one.
 - The loaded row matches a session path that differs only in letter case.
-- `PresetAccess` for each row equals the session rule for the same file.
 
 ### Slice D: Save into My presets
 
-Branch `app/library-save`. Owner: MAI Code 2. Parallel group 2. This slice adds `ui/panels/SaveAsModel.h`, the target and name rules, the metadata argument of `saveAs`, `Update` on the open file, and the changed-file check in `save`. It moves the file name check to `win::validFileName`. It adds a Changeset for the changed-file check. The targets are `solstice_tests_app`, `solstice_tests_win`, and `solstice_tests_soundpacks`.
+Branch `app/library-save`. Owner: MAI Code 2. Parallel group 2. This slice adds `ui/panels/SaveAsModel.h`, the target and name rules, the metadata argument of `saveAs`, `Update` on the open file, and the changed-file check in `save`. It declares the Soundpack file name check in `SoundpackPaths.h`. It adds a Changeset for the changed-file check. The target is `solstice_tests_app`.
 
 Tests:
 
 - **Save As** with the MPE type and with the Standard type writes into the matching folder. It creates a missing type folder.
-- The copy has a new UUID, the chosen tags with the type tag last, and the description. All other bytes match the source.
+- The copy has a new UUID and the chosen tags with the type tag last. All other bytes match the source.
+- A source description with `&#x27;` saves with its exact bytes when the panel keeps that description.
 - A name with `:`, a name with a trailing dot, and `CON` are invalid, each with its reason.
 - An existing target gives `Update`. A canceled replacement keeps the SHA-256 of the existing file.
-- `Update` on the open file keeps the UUID.
+- `Update` on the open file keeps the UUID. After an outside change, `Update` replaces the file only after its question.
 - **Save As** of a play-only document and a write into the Factory Library fail, and no file changes.
 - **Save** after an outside change to the file fails, and the session keeps its edits. **Save** after the file is removed writes the file.
-- The Soundpack install name tests pass with `win::validFileName`.
 
 ### Slice E: Read-only banner
 
@@ -248,7 +238,7 @@ Tests:
 
 ### Slice F: Browser and SAVE AS wiring
 
-Branch `app/library-browser`. Owner: MAI Code 2. Parallel group 4. This slice connects `PresetLibrary` and the save rules to the #66 browser, top bar, unsaved dialog, and **SAVE AS** registration files. It connects the reveal button to the file manager. It replaces the native choosers for **Save** of a draft and for **Save As**. **Open** keeps its chooser for files outside the two folders. It adds a Changeset.
+Branch `app/library-browser`. Owner: MAI Code 2. Parallel group 4. This slice connects `PresetLibrary` and the save rules to the #66 browser, top bar, unsaved dialog, and **SAVE AS** registration files. It adds the scan triggers in `Main.cpp` and connects the reveal button to the file manager. It replaces the native choosers for **Save** of a draft and for **Save As**. **Open** keeps its chooser for files outside the two folders. It adds a Changeset.
 
 Tests drive the app with the `HostService` test hooks and the synthetic tree. They cover the spec acceptance items that do not need the real plugin:
 

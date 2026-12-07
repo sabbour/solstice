@@ -59,7 +59,7 @@ A preset with a format other than 2.0.11 is play-only. Its controls show the val
 
 If a file with the same name exists in the target folder, Solstice asks before it replaces it. If you cancel, the existing file stays as it is. If the target is the open file, **Update** saves that file and keeps its UUID. The UUID rules for **New**, **Save**, and **Save As** stay as [Preset editing](PRESET_EDITING.md#save-or-make-a-copy) defines them.
 
-If another app changed the open file after Solstice read it, **Save** does not write. Solstice keeps your edits and tells you to use **Save As**. If the file is gone, **Save** writes it again.
+If another app changed the open file after Solstice read it, **Save** does not write. Solstice keeps your edits and tells you to use **Save As**. There, **Update** asks first and then replaces the file, or a new name keeps both versions. If the file is gone, **Save** writes it again.
 
 ## Rules
 
@@ -75,17 +75,17 @@ Solstice never replaces unsaved changes without a question. Selecting another pr
 
 The library must meet these results with the Factory Library and a My presets folder that holds preset format 2.0.11 presets:
 
-1. The library lists every `.equatorpreset` file under both folders. The count in each group equals the file count of its folder.
+1. The library lists every `.equatorpreset` file under both folders. With the `Factory` location chip, the count equals the file count of the Factory Library. With the `User` chip, it equals the file count of My presets.
 2. For each distinct `EQUATOR_PRESET` version in the Factory Library, select one preset of that version. The plugin readback holds its uuid, and a fixed-MIDI render is not silent.
 3. Select a factory preset. Its controls are read-only, and **Save** is not available. After the test, the SHA-256 of each file in the Factory Library folder stays the same.
 4. Select a format 2.0.11 preset in My presets and use **Save As**. The copy opens with editable controls and a new UUID.
 5. Select a preset with a format other than 2.0.11. The library row shows its format, its controls are read-only, and **Save** and **Save As** are not available.
 6. Open a file with a format other than 2.0.11 from another folder. **Save** and **Save As** are not available, and the SHA-256 of the file stays the same.
-7. Use **New**, then **Save As**. The file appears in the `MPE` subfolder of My presets. After **Refresh**, the library lists it. Equator2 lists it too.
+7. Use **New**, then **Save As**. The file appears in the `MPE` subfolder of My presets, and the library lists it. Equator2 lists it too.
 8. Use **Save As** with the name of an existing preset and cancel the replacement. The existing file has the same SHA-256.
 9. Change a control. Then select another preset, use **New**, and use **Open**, and choose **Cancel** each time. The first preset and its change stay after each action.
 10. Change a control, select another preset, and choose to save. Make the save fail, for example with a read-only file. Solstice keeps the first preset and its change.
-11. Choose another preset folder in onboarding. The **My presets** group lists the presets in that folder.
+11. Choose another preset folder in onboarding. With the `User` location chip, the library lists the presets in that folder.
 12. Open the browser and press Down three times. The plugin readback holds the uuid of each loaded preset in turn. Press Escape. The browser closes, and the readback still holds the uuid of the third preset.
 13. Use **Save As** with the `Standard` type on an `MPE` preset. The copy is in the `Standard` subfolder of My presets, and its last root tag is `2D`.
 14. Open a preset from My presets and change a control. Change the file in another app, then use **Save**. The file keeps the change from the other app, and the edit stays open in Solstice.
