@@ -97,4 +97,3 @@ using PresetPlaylistAction =
                  RemovePlaylistEntry>;
 
 } // namespace solstice::ui
-

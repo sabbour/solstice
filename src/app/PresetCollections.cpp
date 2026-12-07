@@ -637,4 +637,3 @@ PresetPlaylistWriteResult PresetCollections::deletePlaylist(
 }
 
 } // namespace solstice::app
-
