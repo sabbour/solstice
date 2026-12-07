@@ -54,7 +54,7 @@ struct TopLevelBlock
     ByteSpan span;
 };
 
-/// One modulation curve node. coef is absent because the last preset format 2.0.11 curve node omits it.
+/// One modulation curve node. The coef attribute is optional because a CURVE_STATE outside MODMATRIX omits it on the last node.
 struct ModMatrixNode
 {
     AttributeValue x;
