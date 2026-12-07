@@ -236,7 +236,7 @@ The corpus must include presets that a user created in the Equator2 UI for the t
 
 | Part of the preset | Transitions |
 | --- | --- |
-| Sources | Wavetable to Noise and back, with retained type-specific settings and references |
+| Sources | Wavetable to Noise and back, with reset type-specific settings and retained wavetable references |
 | Filters | Changes to the filter route topology and to enabled or disabled state |
 | Effects | Empty to each effect type that Equator2 2.5.1 offers, loaded to another type, and loaded to Empty. Capture controlled exports for moves within and between lanes. Include empty and occupied destinations, a powered-off effect, and a route to an effect setting. Record the order of the slot, `PARAM`, and route records. |
 | Routing | Gain combinations |
@@ -245,13 +245,19 @@ The corpus must include presets that a user created in the Equator2 UI for the t
 | Keytracking | Add, move, and remove an interior point. Record the boundaries, the point order, and the stored values that correspond to notes on the piano. |
 | Preset type | The last root tag, `5D` for MPE and `2D` for Standard, and other differences between the two types. Studio Player marks the type from this tag. See [Soundpack format](SOUNDPACK_FORMAT.md#preset-type). |
 
+### Source type reset
+
+Equator2 does not retain the settings of an inactive Wavetable or Noise source. A switch from Wavetable to Noise removes all 13 Wavetable settings. A switch back removes the Noise settings and adds the 13 Wavetable settings at their native defaults. The wavetable slot keeps its ID and name in both directions.
+
+The source type plan carries a `settings-reset` warning. The warning lists every setting that the plan removes or adds at a default value. The editor must show this warning before it applies the plan. The result keeps the Equator2 behavior, so hidden settings cannot return with old values.
+
 The [structural fixture batches](../../test-data/equator2-2.0.11/evidence/README.md#structural-fixtures) record the first results from Equator2 2.5.1. Equator2 adds new `PARAM` records after the last record of the root. It does not put them next to related records. A new effect type, a moved effect, and a new source type each add their settings there. A type change, a change to Empty, a move, and a source type switch remove the settings of the old slot or type. A source switch and a switch back reset the settings of the first type to their defaults.
 
-A route to an effect setting uses `Effect N:<index>` as its destination. A move or a swap changes `N` and keeps the weight and the curve. Equator2 does not add a new route at the end of `MODMATRIX`. It keeps the connections in destination order. A drop on an occupied slot swaps the two effects with their settings, power states, and routes.
+A route to an effect setting uses `Effect N:<index>` as its destination. A move or a swap changes `N` and keeps the weight and the curve. Only Bitcrusher Drive at index 0 and Chorus Depth at index 13 are proven. A plan refuses an unproven effect index. Equator2 does not add a new route at the end of `MODMATRIX`. It keeps the connections in destination order. A new route for the same destination goes after the existing routes for that destination. A drop on an occupied slot swaps the two effects with their settings, power states, and routes.
 
 A route to a source setting uses `Source N:<index>`. WT Pos, the `Source N Wavetable Position` record, has index 4. A new route to `Source 1:4` goes after the route to `Source 1:1` and before the route to `Source 2:1`, so the destination order also holds inside the sources.
 
-A type change can remove the setting that a route points to. Equator2 keeps that route with the same bytes at the same position. This is true for an effect type change, a change to Empty, and a switch from Wavetable to Noise. Equator2 does not remove the route and does not map it to a setting of the new type. Thus a saved preset can contain a route whose destination index does not exist for the current type. The [dangling route fixtures](../../test-data/equator2-2.0.11/evidence/mpe-init-dangling-routes/README.md) show each case.
+A type change can remove the setting that a route points to. Equator2 keeps that route with the same bytes at the same position. This is true for an effect type change, a change to Empty, and a switch from Wavetable to Noise. Equator2 does not remove the route and does not map it to a setting of the new type. Thus a saved preset can contain a route whose destination index does not exist for the current type. The plan carries a `missing-destination` warning that lists these routes. The [dangling route fixtures](../../test-data/equator2-2.0.11/evidence/mpe-init-dangling-routes/README.md) show each case.
 
 The Studio Player VST3 keeps the other structures as the file gives them. The [VST3 structure readback](../../test-data/equator2-2.0.11/evidence/host-vst3-structure/README.md) shows this for three structures. A wavetable slot keeps its `id` and `name`. The `id` selects the wavetable, and the `name` does not change the sound. A missing `name` reads back as an empty `name`, and an unknown `id` makes the source silent. A Keytracking curve keeps its points in file order with their tokens, so the host does not sort the points by pitch or clamp `amount` to `0..1`. `MODMATRIX` keeps its `CONNECTION` order. The host does not sort the routes by destination, and two routes to the same destination keep their file order. Thus Solstice must write each of these structures in its final form, because the host does not correct it.
 

@@ -25,6 +25,10 @@ struct PresetDocument::Data
     std::vector<ParameterRecord> parameters;
     std::vector<TopLevelBlock> blocks;
     std::vector<ModMatrixConnection> connections;
+    std::vector<EffectSlot> effectSlots;
+    std::optional<EffectChain> effectChain;
+    std::vector<KeytrackingPoint> keytrackingPoints;
+    std::vector<WavetableSlot> wavetableSlots;
     std::vector<Diagnostic> diagnostics;
 };
 
@@ -78,6 +82,26 @@ const std::vector<ModMatrixConnection>& PresetDocument::connections() const
     return data_->connections;
 }
 
+const std::vector<EffectSlot>& PresetDocument::effectSlots() const
+{
+    return data_->effectSlots;
+}
+
+const std::optional<EffectChain>& PresetDocument::effectChain() const
+{
+    return data_->effectChain;
+}
+
+const std::vector<KeytrackingPoint>& PresetDocument::keytrackingPoints() const
+{
+    return data_->keytrackingPoints;
+}
+
+const std::vector<WavetableSlot>& PresetDocument::wavetableSlots() const
+{
+    return data_->wavetableSlots;
+}
+
 const std::vector<Diagnostic>& PresetDocument::diagnostics() const
 {
     return data_->diagnostics;
@@ -111,7 +135,7 @@ public:
 namespace
 {
 
-constexpr std::array<const char*, 34> requiredBlocks = {
+constexpr std::array<const char*, 33> requiredBlocks = {
     // Exact case is part of the preset format 2.0.11 document contract.
     "MODMATRIX",
     "KEYTRACKING1",
@@ -141,7 +165,6 @@ constexpr std::array<const char*, 34> requiredBlocks = {
     "LIFT1",
     "LIFT2",
     "LIFT3",
-    "SAMPLER",
     "WAVETABlE",
     "EFFECT_CHAIN",
     "MM_INSTANCE1",
@@ -165,6 +188,7 @@ struct StackEntry
     std::size_t start = 0;
     std::optional<std::size_t> topLevelIndex;
     std::optional<std::size_t> connectionIndex;
+    std::optional<std::size_t> keytrackingCurve;
 };
 
 void addDiagnostic(PresetDocument::Data& data, std::string_view code, std::string_view message, std::size_t offset)
@@ -339,6 +363,33 @@ bool insideModMatrix(const std::vector<StackEntry>& stack)
     });
 }
 
+ByteSpan lineSpan(const std::string& bytes, std::size_t tagStart, std::size_t tagEnd)
+{
+    std::size_t start = tagStart;
+    while (start > 0 && bytes[start - 1] != '\r' && bytes[start - 1] != '\n')
+        --start;
+    std::size_t end = tagEnd;
+    if (end < bytes.size() && bytes[end] == '\r')
+        ++end;
+    if (end < bytes.size() && bytes[end] == '\n')
+        ++end;
+    return {start, end};
+}
+
+std::optional<std::size_t> namedIndex(std::string_view name, std::string_view prefix)
+{
+    if (name.size() <= prefix.size() || name.substr(0, prefix.size()) != prefix)
+        return std::nullopt;
+    std::size_t value = 0;
+    for (const char character : name.substr(prefix.size()))
+    {
+        if (character < '0' || character > '9')
+            return std::nullopt;
+        value = value * 10 + static_cast<std::size_t>(character - '0');
+    }
+    return value;
+}
+
 std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint64_t revision)
 {
     auto data = std::make_shared<PresetDocument::Data>();
@@ -383,6 +434,9 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             // Pair-tag block spans end only after a matching close tag arrives.
             if (entry.topLevelIndex)
                 data->blocks[*entry.topLevelIndex].span.end = tag.end;
+            if (entry.connectionIndex)
+                data->connections[*entry.connectionIndex].span =
+                    lineSpan(*data->bytes, entry.start, tag.end);
             if (tag.name == "EQUATOR_PRESET")
                 rootClosed = true;
             continue;
@@ -430,7 +484,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                 addDiagnostic(*data, "invalid-param", "PARAM requires id and value attributes.", tag.start);
             else
             {
-                data->parameters.push_back({id->value, *value});
+                data->parameters.push_back({id->value, *value, lineSpan(*data->bytes, tag.start, tag.end)});
                 // The parser keeps a duplicate record for diagnostics and still rejects the document.
                 validateAttributeNumber(*data, *value, id->value);
                 if (!parameterIds.insert(id->value).second)
@@ -449,7 +503,9 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             else
             {
                 connectionIndex = data->connections.size();
-                data->connections.push_back({source->value, destination->value, *weight, {}});
+                data->connections.push_back({
+                    source->value, destination->value, *source, *destination, *weight, {}, {tag.start, tag.end},
+                });
                 validateAttributeNumber(*data, *weight, "MODMATRIX weight");
             }
         }
@@ -478,8 +534,73 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             }
         }
 
+        if (tag.name == "EFFECT_CHAIN" && !tag.closing)
+        {
+            data->effectChain = EffectChain{
+                {tag.start, tag.end},
+                findAttribute(tag, "modified")
+                    ? std::optional<AttributeValue>(*findAttribute(tag, "modified"))
+                    : std::nullopt,
+            };
+        }
+        else if (const auto slot = namedIndex(tag.name, "EFFECT_SLOT"))
+        {
+            const AttributeValue* categoryId = findAttribute(tag, "categoryId");
+            const AttributeValue* modified = findAttribute(tag, "modified");
+            if (!categoryId || !modified)
+                addDiagnostic(*data, "invalid-effect-slot", "EFFECT_SLOT requires categoryId and modified.", tag.start);
+            else
+                data->effectSlots.push_back({*slot, *categoryId, *modified, lineSpan(*data->bytes, tag.start, tag.end)});
+        }
+        else if (const auto curve = namedIndex(tag.name, "KEYTRACKING"))
+        {
+            if (!tag.selfClosing)
+                stack.push_back({tag.name, tag.start, topLevelIndex, std::nullopt, curve});
+            continue;
+        }
+        else if (tag.name == "NODE" && !insideModMatrix(stack))
+        {
+            const auto keytracking = std::find_if(stack.rbegin(), stack.rend(), [](const StackEntry& entry) {
+                return entry.keytrackingCurve.has_value();
+            });
+            if (keytracking != stack.rend())
+            {
+                const AttributeValue* pitch = findAttribute(tag, "pitch");
+                const AttributeValue* amount = findAttribute(tag, "amount");
+                if (!pitch || !amount)
+                    addDiagnostic(*data, "invalid-keytracking-node",
+                        "KEYTRACKING NODE requires pitch and amount.", tag.start);
+                else
+                    data->keytrackingPoints.push_back({
+                        *keytracking->keytrackingCurve, *pitch, *amount,
+                        lineSpan(*data->bytes, tag.start, tag.end),
+                    });
+            }
+        }
+        else if (const auto source = namedIndex(tag.name, "SLOT"))
+        {
+            const bool inWavetable = std::any_of(stack.begin(), stack.end(), [](const StackEntry& entry) {
+                return entry.name == "WAVETABlE";
+            });
+            if (inWavetable)
+            {
+                const AttributeValue* id = findAttribute(tag, "id");
+                const AttributeValue* name = findAttribute(tag, "name");
+                if (!id)
+                    addDiagnostic(*data, "invalid-wavetable-slot", "WAVETABlE SLOT requires id.", tag.start);
+                else
+                    data->wavetableSlots.push_back({
+                        *source, *id,
+                        name ? std::optional<AttributeValue>(*name) : std::nullopt,
+                        lineSpan(*data->bytes, tag.start, tag.end),
+                    });
+            }
+        }
+
         if (!tag.selfClosing)
-            stack.push_back({tag.name, tag.start, topLevelIndex, connectionIndex});
+        {
+            stack.push_back({tag.name, tag.start, topLevelIndex, connectionIndex, std::nullopt});
+        }
     }
 
     if (!sawRoot)
@@ -737,7 +858,9 @@ ApplyResult apply(const PresetDocument& document, EditPlan plan)
 
     // The sort gives overlap checks and reverse splices one stable byte-offset order.
     std::sort(plan.edits.begin(), plan.edits.end(), [](const Edit& left, const Edit& right) {
-        return left.start < right.start;
+        if (left.start != right.start)
+            return left.start < right.start;
+        return left.end < right.end;
     });
     for (std::size_t index = 0; index < plan.edits.size(); ++index)
     {
@@ -746,7 +869,9 @@ ApplyResult apply(const PresetDocument& document, EditPlan plan)
             return {{}, {diagnostic("invalid-span", "The edit span is outside the document.", edit.start)}};
         if (document.bytes()->substr(edit.start, edit.end - edit.start) != edit.expectedOriginal)
             return {{}, {diagnostic("expected-original", "The source bytes do not match the edit plan.", edit.start)}};
-        if (index > 0 && edit.start < plan.edits[index - 1].end)
+        if (index > 0
+            && (edit.start < plan.edits[index - 1].end
+                || edit.start == plan.edits[index - 1].start))
             return {{}, {diagnostic("overlap", "The edit spans overlap.", edit.start)}};
     }
 
