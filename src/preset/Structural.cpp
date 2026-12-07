@@ -1,0 +1,945 @@
+#include "Preset.h"
+
+#include <algorithm>
+#include <tuple>
+#include <cmath>
+#include <cstdlib>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <optional>
+#include <set>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace solstice::preset
+{
+namespace
+{
+
+#include "StructuralDefaults.inc"
+
+Diagnostic blocked(std::string message, std::size_t offset = 0)
+{
+    return {"blocked-plan", std::move(message), offset};
+}
+
+Diagnostic missing(std::string message, std::size_t offset = 0)
+{
+    return {"missing-field", std::move(message), offset};
+}
+
+bool validNumber(std::string_view token)
+{
+    if (token.empty())
+        return false;
+    std::size_t cursor = token.front() == '-' ? 1 : 0;
+    if (cursor == token.size())
+        return false;
+    bool integer = false;
+    while (cursor < token.size() && token[cursor] >= '0' && token[cursor] <= '9')
+    {
+        integer = true;
+        ++cursor;
+    }
+    if (cursor < token.size() && token[cursor] == '.')
+    {
+        ++cursor;
+        const std::size_t fraction = cursor;
+        while (cursor < token.size() && token[cursor] >= '0' && token[cursor] <= '9')
+            ++cursor;
+        if (cursor == fraction)
+            return false;
+    }
+    return integer && cursor == token.size();
+}
+
+std::optional<long double> number(std::string_view token)
+{
+    if (!validNumber(token))
+        return std::nullopt;
+    char* end = nullptr;
+    std::string copy(token);
+    const long double value = std::strtold(copy.c_str(), &end);
+    if (end != copy.c_str() + copy.size() || !std::isfinite(value))
+        return std::nullopt;
+    return value;
+}
+
+bool validText(const std::string& text)
+{
+    return text.find_first_of("\"&<\r\n") == std::string::npos;
+}
+
+Edit replacement(const PresetDocument& document, ByteSpan span, std::string value, std::string field)
+{
+    return {
+        span.start,
+        span.end,
+        std::move(value),
+        std::move(field),
+        document.bytes()->substr(span.start, span.end - span.start),
+    };
+}
+
+Edit attributeReplacement(const PresetDocument& document, const AttributeValue& value,
+    std::string replacementValue, std::string field)
+{
+    return replacement(document, value.valueSpan, std::move(replacementValue), std::move(field));
+}
+
+PlanResult plan(const PresetDocument& document, std::vector<Edit> edits,
+    std::vector<PlanResult::Warning> warnings = {})
+{
+    std::sort(edits.begin(), edits.end(), [](const Edit& left, const Edit& right) {
+        if (left.start != right.start)
+            return left.start < right.start;
+        return left.end < right.end;
+    });
+    return {{document.revision(), std::move(edits)}, {}, std::move(warnings)};
+}
+
+const ParameterRecord* parameter(const PresetDocument& document, const std::string& id)
+{
+    const auto found = std::find_if(document.parameters().begin(), document.parameters().end(),
+        [&id](const ParameterRecord& item) { return item.id == id; });
+    return found == document.parameters().end() ? nullptr : &*found;
+}
+
+std::vector<const ParameterRecord*> parametersWithPrefix(
+    const PresetDocument& document, const std::string& prefix)
+{
+    std::vector<const ParameterRecord*> result;
+    for (const auto& item : document.parameters())
+        if (item.id.compare(0, prefix.size(), prefix) == 0)
+            result.push_back(&item);
+    return result;
+}
+
+std::string raw(const PresetDocument& document, ByteSpan span)
+{
+    return document.bytes()->substr(span.start, span.end - span.start);
+}
+
+bool ownedLineRecord(std::string_view line, std::string_view tag)
+{
+    const std::size_t start = line.find(tag);
+    const std::size_t end = line.rfind('>');
+    if (start == std::string_view::npos || end == std::string_view::npos
+        || line.substr(0, start).find_first_not_of(" \t\r\n") != std::string_view::npos
+        || line.substr(end + 1).find_first_not_of(" \t\r\n") != std::string_view::npos)
+        return false;
+    return line.find('<', start + 1) == std::string_view::npos
+        && line.find('\n') != std::string_view::npos
+        && (tag != "<PARAM" || std::count(line.begin(), line.end(), '=') == 2)
+        && (tag != "<NODE" || std::count(line.begin(), line.end(), '=') == 2);
+}
+
+std::string newline(const std::string& bytes, std::size_t offset)
+{
+    const std::size_t cr = bytes.find("\r\n", offset);
+    const std::size_t lf = bytes.find('\n', offset);
+    if (cr != std::string::npos && (lf == std::string::npos || cr == lf - 1))
+        return "\r\n";
+    return "\n";
+}
+
+std::size_t rootInsertion(const std::string& bytes)
+{
+    const std::size_t close = bytes.rfind("</EQUATOR_PRESET>");
+    if (close == std::string::npos)
+        return std::string::npos;
+    std::size_t line = close;
+    while (line > 0 && bytes[line - 1] != '\r' && bytes[line - 1] != '\n')
+        --line;
+    return line;
+}
+
+std::string parameterIndent(const PresetDocument& document)
+{
+    const std::size_t insertion = rootInsertion(*document.bytes());
+    if (insertion == std::string::npos)
+        return "  ";
+    std::size_t lineEnd = insertion;
+    while (lineEnd > 0 && ((*document.bytes())[lineEnd - 1] == '\r'
+        || (*document.bytes())[lineEnd - 1] == '\n'))
+        --lineEnd;
+    std::size_t lineStart = lineEnd;
+    while (lineStart > 0 && (*document.bytes())[lineStart - 1] != '\r'
+        && (*document.bytes())[lineStart - 1] != '\n')
+        --lineStart;
+    const std::size_t tag = document.bytes()->find('<', lineStart);
+    return tag == std::string::npos || tag >= lineEnd
+        ? std::string("  ")
+        : document.bytes()->substr(lineStart, tag - lineStart);
+}
+
+std::string parameterLines(const PresetDocument& document, const std::string& prefix,
+    const ParameterDefault* defaults, std::size_t count)
+{
+    const std::string lineIndent = parameterIndent(document);
+    const std::string lineEnd = newline(*document.bytes(), rootInsertion(*document.bytes()));
+    std::string output;
+    for (std::size_t index = 0; index < count; ++index)
+        output += lineIndent + "<PARAM id=\"" + prefix + defaults[index].name
+            + "\" value=\"" + defaults[index].value + "\"/>" + lineEnd;
+    return output;
+}
+
+std::pair<const ParameterDefault*, std::size_t> effectDefaults(EffectType type)
+{
+    switch (type)
+    {
+    case EffectType::Bitcrusher: return {effectDefaults1, std::size(effectDefaults1)};
+    case EffectType::SimpleDist: return {effectDefaults2, std::size(effectDefaults2)};
+    case EffectType::Eq: return {effectDefaults3, std::size(effectDefaults3)};
+    case EffectType::Chorus: return {effectDefaults4, std::size(effectDefaults4)};
+    case EffectType::SimpleDelay: return {effectDefaults5, std::size(effectDefaults5)};
+    case EffectType::ModelDelay: return {effectDefaults6, std::size(effectDefaults6)};
+    case EffectType::GrainDelay: return {effectDefaults7, std::size(effectDefaults7)};
+    case EffectType::RoomReverb: return {effectDefaults8, std::size(effectDefaults8)};
+    case EffectType::BigReverb: return {effectDefaults9, std::size(effectDefaults9)};
+    case EffectType::Filter: return {effectDefaults10, std::size(effectDefaults10)};
+    case EffectType::Compressor: return {effectDefaults11, std::size(effectDefaults11)};
+    case EffectType::ModelDist: return {effectDefaults12, std::size(effectDefaults12)};
+    case EffectType::Flanger: return {effectDefaults13, std::size(effectDefaults13)};
+    case EffectType::Phaser: return {effectDefaults14, std::size(effectDefaults14)};
+    case EffectType::NoiseGate: return {effectDefaults15, std::size(effectDefaults15)};
+    case EffectType::UtilityGain: return {effectDefaults16, std::size(effectDefaults16)};
+    case EffectType::Empty:
+        return {nullptr, 0};
+    }
+    return {nullptr, 0};
+}
+
+std::string effectPrefix(std::size_t slot)
+{
+    return "Effect " + std::to_string(slot) + " ";
+}
+
+std::optional<EffectType> parsedEffectType(const PresetDocument& document, std::size_t slot)
+{
+    const auto* type = parameter(document, effectPrefix(slot) + "Type");
+    if (!type)
+        return std::nullopt;
+    const auto value = number(type->value.value);
+    if (!value || *value < 0 || *value > 16 || std::floor(*value) != *value)
+        return std::nullopt;
+    return static_cast<EffectType>(static_cast<int>(*value));
+}
+
+bool effectSetting(std::size_t slot, EffectType type,
+    const ParameterRecord& record)
+{
+    const auto [defaults, count] = effectDefaults(type);
+    const std::string prefix = effectPrefix(slot);
+    for (std::size_t index = 0; index < count; ++index)
+        if (record.id == prefix + defaults[index].name)
+            return true;
+    return false;
+}
+
+void appendAttributeEdit(std::vector<Edit>& edits, const PresetDocument& document,
+    const AttributeValue& value, std::string replacement, std::string field)
+{
+    if (value.value != replacement)
+        edits.push_back(attributeReplacement(document, value, std::move(replacement), std::move(field)));
+}
+
+void appendEffectChainModified(std::vector<Edit>& edits, const PresetDocument& document)
+{
+    if (document.effectChain()->modified)
+    {
+        appendAttributeEdit(edits, document, *document.effectChain()->modified, "1",
+            "EFFECT_CHAIN.modified");
+        return;
+    }
+    const std::string opening = raw(document, document.effectChain()->span);
+    std::string replacementText = opening;
+    replacementText.insert(replacementText.size() - 1, " modified=\"1\"");
+    edits.push_back(replacement(document, document.effectChain()->span,
+        std::move(replacementText), "EFFECT_CHAIN.modified"));
+}
+
+using DestinationRank = std::tuple<std::size_t, std::size_t, std::size_t>;
+
+std::optional<DestinationRank> destinationRank(std::string_view destination)
+{
+    const auto colon = destination.find(':');
+    if (colon == std::string_view::npos)
+        return std::nullopt;
+    const auto indexValue = number(destination.substr(colon + 1));
+    if (!indexValue
+        || *indexValue < 0 || std::floor(*indexValue) != *indexValue)
+        return std::nullopt;
+    const std::size_t index = static_cast<std::size_t>(*indexValue);
+    const std::string_view group = destination.substr(0, colon);
+    if (group == "Amp Envelope")
+        return std::tuple<std::size_t, std::size_t, std::size_t>{0, 0, index};
+    if (group.compare(0, 7, "Source ") == 0)
+    {
+        const auto source = number(group.substr(7));
+        if (source && *source >= 1 && *source <= 6 && std::floor(*source) == *source)
+            return std::tuple<std::size_t, std::size_t, std::size_t>{
+                1, static_cast<std::size_t>(*source), index};
+        return std::nullopt;
+    }
+    if (group.compare(0, 7, "Effect ") == 0)
+    {
+        const auto slot = number(group.substr(7));
+        if (slot && *slot >= 1 && *slot <= 12 && std::floor(*slot) == *slot)
+            return std::tuple<std::size_t, std::size_t, std::size_t>{
+                2, static_cast<std::size_t>(*slot), index};
+        return std::nullopt;
+    }
+    if (group == "Output Mixer Gain")
+        return std::tuple<std::size_t, std::size_t, std::size_t>{3, 0, index};
+    return std::nullopt;
+}
+
+bool routePairExists(const PresetDocument& document, const std::string& source,
+    const std::string& destination)
+{
+    return std::any_of(document.connections().begin(), document.connections().end(),
+        [&](const ModMatrixConnection& connection) {
+            return connection.source == source && connection.destination == destination;
+        });
+}
+
+PlanResult::Warning missingDestinationWarning(
+    const PresetDocument& document, std::function<bool(const ModMatrixConnection&)> missing)
+{
+    std::vector<std::string> routes;
+    for (const auto& connection : document.connections())
+        if (missing(connection))
+            routes.push_back(connection.source + " -> " + connection.destination);
+    return {
+        "missing-destination",
+        "The change leaves routes without an existing destination setting.",
+        std::move(routes),
+    };
+}
+
+bool knownConnection(const PresetDocument& document, const ModMatrixConnection& connection)
+{
+    const std::string text = raw(document, connection.span);
+    const std::size_t openStart = text.find('<');
+    const std::size_t openEnd = text.find('>');
+    if (openStart == std::string::npos || openEnd == std::string::npos
+        || text.substr(0, openStart).find_first_not_of(" \t\r\n") != std::string::npos
+        || text.compare(openStart, std::string("<CONNECTION").size(), "<CONNECTION") != 0)
+        return false;
+    const std::string_view openTag(text.data(), openEnd + 1);
+    if (std::count(openTag.begin(), openTag.end(), '=') != 3
+        || openTag.find(" source=\"") == std::string_view::npos
+        || openTag.find(" dest=\"") == std::string_view::npos
+        || openTag.find(" weight=\"") == std::string_view::npos)
+        return false;
+    std::size_t cursor = openEnd + 1;
+    std::size_t nodeCount = 0;
+    std::size_t curveOpen = 0;
+    std::size_t curveClose = 0;
+    while (cursor < text.size())
+    {
+        const std::size_t start = text.find('<', cursor);
+        if (start == std::string::npos)
+            break;
+        const std::size_t end = text.find('>', start);
+        if (end == std::string::npos)
+            return false;
+        if (text.substr(cursor, start - cursor).find_first_not_of(" \t\r\n")
+            != std::string::npos)
+            return false;
+        const std::string_view tag(text.data() + start, end - start + 1);
+        std::size_t nameStart = 1;
+        const bool closing = nameStart < tag.size() && tag[nameStart] == '/';
+        if (closing)
+            ++nameStart;
+        std::size_t nameEnd = nameStart;
+        while (nameEnd < tag.size() && tag[nameEnd] != ' ' && tag[nameEnd] != '/' && tag[nameEnd] != '>')
+            ++nameEnd;
+        const std::string_view name = tag.substr(nameStart, nameEnd - nameStart);
+        const std::size_t attributes = static_cast<std::size_t>(
+            std::count(tag.begin(), tag.end(), '='));
+        if (name == "CURVE_STATE")
+        {
+            if (closing)
+                ++curveClose;
+            else
+                ++curveOpen;
+            if (attributes != 0)
+                return false;
+        }
+        else if (name == "NODE" && !closing)
+        {
+            ++nodeCount;
+            if ((attributes != 2 && attributes != 3)
+                || tag.find(" x=\"") == std::string_view::npos
+                || tag.find(" y=\"") == std::string_view::npos
+                || (attributes == 3 && tag.find(" coef=\"") == std::string_view::npos))
+                return false;
+        }
+        else if (name != "CONNECTION" || !closing)
+            return false;
+        cursor = end + 1;
+    }
+    return text.substr(cursor).find_first_not_of(" \t\r\n") == std::string::npos
+        && ((curveOpen == 1 && curveClose == 1 && nodeCount == 2)
+            || (curveOpen == 1 && nodeCount == 0 && text.find("<CURVE_STATE/>") != std::string::npos));
+}
+
+std::string withDestination(const PresetDocument& document,
+    const ModMatrixConnection& connection, const std::string& destination)
+{
+    std::string result = raw(document, connection.span);
+    const std::size_t start = connection.destinationAttribute.valueSpan.start - connection.span.start;
+    result.replace(start, connection.destination.size(), destination);
+    return result;
+}
+
+std::size_t modMatrixClose(const PresetDocument& document)
+{
+    const auto block = std::find_if(document.blocks().begin(), document.blocks().end(),
+        [](const TopLevelBlock& item) { return item.name == "MODMATRIX"; });
+    if (block == document.blocks().end())
+        return std::string::npos;
+    const std::size_t close = document.bytes()->rfind("</MODMATRIX>", block->span.end);
+    if (close == std::string::npos)
+        return std::string::npos;
+    std::size_t line = close;
+    while (line > 0 && (*document.bytes())[line - 1] != '\r' && (*document.bytes())[line - 1] != '\n')
+        --line;
+    return line;
+}
+
+std::size_t routeInsertionPoint(const PresetDocument& document,
+    DestinationRank rank,
+    const std::set<const ModMatrixConnection*>& removed = {})
+{
+    std::size_t afterSame = std::string::npos;
+    for (const auto& connection : document.connections())
+    {
+        if (removed.find(&connection) != removed.end())
+            continue;
+        const auto current = destinationRank(connection.destination);
+        if (!current)
+            return std::string::npos;
+        if (*current > rank)
+            return connection.span.start;
+        if (*current == rank)
+            afterSame = connection.span.end;
+    }
+    return afterSame != std::string::npos ? afterSame : modMatrixClose(document);
+}
+
+std::string nativeRoute(const PresetDocument& document, const std::string& source,
+    const std::string& destination)
+{
+    const std::string lineEnd = newline(*document.bytes(), document.connections().empty()
+        ? 0
+        : document.connections().front().span.start);
+    std::string outer = "    ";
+    std::string inner = "      ";
+    std::string nodeIndent = "        ";
+    if (!document.connections().empty())
+    {
+        const std::string sample = raw(document, document.connections().front().span);
+        const std::size_t open = sample.find("<CONNECTION");
+        outer = sample.substr(0, open);
+        std::istringstream lines(sample);
+        std::string line;
+        while (std::getline(lines, line))
+        {
+            if (line.find("<CURVE_STATE") != std::string::npos)
+                inner = line.substr(0, line.find('<'));
+            if (line.find("<NODE") != std::string::npos)
+                nodeIndent = line.substr(0, line.find('<'));
+        }
+    }
+    return outer + "<CONNECTION source=\"" + source + "\" dest=\"" + destination
+        + "\" weight=\"1.0\">" + lineEnd
+        + inner + "<CURVE_STATE>" + lineEnd
+        + nodeIndent + "<NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>" + lineEnd
+        + nodeIndent + "<NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>" + lineEnd
+        + inner + "</CURVE_STATE>" + lineEnd
+        + outer + "</CONNECTION>" + lineEnd;
+}
+
+std::optional<Diagnostic> appendRouteMoves(std::vector<Edit>& edits, const PresetDocument& document,
+    const std::map<std::size_t, std::size_t>& slotMap)
+{
+    std::set<const ModMatrixConnection*> moved;
+    std::vector<std::pair<DestinationRank,
+        std::pair<std::size_t, std::string>>> insertions;
+    for (const auto& connection : document.connections())
+    {
+        const auto colon = connection.destination.find(':');
+        if (connection.destination.compare(0, 7, "Effect ") != 0
+            || colon == std::string::npos)
+            continue;
+        const auto slotValue = number(std::string_view(connection.destination).substr(7, colon - 7));
+        if (!slotValue || std::floor(*slotValue) != *slotValue)
+            continue;
+        const auto mapped = slotMap.find(static_cast<std::size_t>(*slotValue));
+        if (mapped == slotMap.end())
+            continue;
+        const auto type = parsedEffectType(document, static_cast<std::size_t>(*slotValue));
+        const std::string index = connection.destination.substr(colon + 1);
+        const bool proven = (type == EffectType::Bitcrusher && index == "0")
+            || (type == EffectType::Chorus && index == "13");
+        if (!proven)
+            return blocked("A moved effect has a route with an unproven setting index.");
+        const std::string destination = "Effect " + std::to_string(mapped->second)
+            + connection.destination.substr(colon);
+        moved.insert(&connection);
+        insertions.push_back({
+            *destinationRank(destination),
+            {connection.span.start, withDestination(document, connection, destination)},
+        });
+        edits.push_back(replacement(document, connection.span, "",
+            "MODMATRIX.effect." + std::to_string(static_cast<std::size_t>(*slotValue)) + ".move"));
+    }
+    std::sort(insertions.begin(), insertions.end(), [](const auto& left, const auto& right) {
+        if (left.first != right.first)
+            return left.first < right.first;
+        return left.second.first < right.second.first;
+    });
+    std::map<std::size_t, std::vector<std::string>> groups;
+    for (const auto& insertion : insertions)
+    {
+        const std::size_t offset = routeInsertionPoint(document, insertion.first, moved);
+        if (offset == std::string::npos)
+            return blocked("The route order contains an unproven destination.");
+        groups[offset].push_back(insertion.second.second);
+    }
+    for (auto& [offset, records] : groups)
+    {
+        std::string text;
+        for (const auto& record : records)
+            text += record;
+        edits.push_back(replacement(document, {offset, offset}, std::move(text), "MODMATRIX.effect-route.move"));
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+PlanResult planEffectType(const PresetDocument& document, std::size_t slot, EffectType type)
+{
+    if (slot < 1 || slot > 12 || document.effectSlots().size() != 12 || !document.effectChain())
+        return {{}, {blocked("Effect slot or EFFECT_CHAIN data is not in the supported grammar.")}};
+    const auto current = parsedEffectType(document, slot);
+    const auto* typeParam = parameter(document, effectPrefix(slot) + "Type");
+    const auto* enabled = parameter(document, effectPrefix(slot) + "Enabled");
+    if (!current || !typeParam || !enabled)
+        return {{}, {missing("The effect type or power record is missing.")}};
+    if (*current == type)
+        return plan(document, {});
+
+    std::vector<Edit> edits;
+    appendAttributeEdit(edits, document, typeParam->value,
+        std::to_string(static_cast<int>(type)) + ".0", "Effect." + std::to_string(slot) + ".type");
+    appendAttributeEdit(edits, document, enabled->value,
+        type == EffectType::Empty ? "0.0" : "1.0", "Effect." + std::to_string(slot) + ".enabled");
+
+    const auto slotRecord = std::find_if(document.effectSlots().begin(), document.effectSlots().end(),
+        [slot](const EffectSlot& item) { return item.index == slot - 1; });
+    if (slotRecord == document.effectSlots().end())
+        return {{}, {missing("The effect slot tag is missing.")}};
+    appendAttributeEdit(edits, document, slotRecord->categoryId,
+        std::to_string(static_cast<int>(type)), "Effect." + std::to_string(slot) + ".category");
+    appendAttributeEdit(edits, document, slotRecord->modified, "1",
+        "Effect." + std::to_string(slot) + ".modified");
+    appendEffectChainModified(edits, document);
+
+    const std::string prefix = effectPrefix(slot);
+    for (const auto& record : document.parameters())
+    {
+        if (record.id == prefix + "Type" || record.id == prefix + "Enabled")
+            continue;
+        if (effectSetting(slot, *current, record))
+        {
+            if (!ownedLineRecord(raw(document, record.span), "<PARAM"))
+                return {{}, {blocked("An old effect setting shares its line with unknown bytes.")}};
+            edits.push_back(replacement(document, record.span, "",
+                "PARAM." + record.id + ".remove"));
+        }
+    }
+    const std::string routePrefix = "Effect " + std::to_string(slot) + ":";
+    PlanResult::Warning routeWarning = missingDestinationWarning(document,
+        [&routePrefix](const ModMatrixConnection& connection) {
+            return connection.destination.compare(0, routePrefix.size(), routePrefix) == 0;
+        });
+
+    if (type != EffectType::Empty)
+    {
+        const auto [defaults, count] = effectDefaults(type);
+        const std::size_t insertion = rootInsertion(*document.bytes());
+        if (insertion == std::string::npos)
+            return {{}, {blocked("The root close tag is missing.")}};
+        edits.push_back(replacement(document, {insertion, insertion},
+            parameterLines(document, prefix, defaults, count), "PARAM.effect.defaults"));
+    }
+    std::vector<PlanResult::Warning> warnings;
+    if (!routeWarning.fields.empty())
+        warnings.push_back(std::move(routeWarning));
+    return plan(document, std::move(edits), std::move(warnings));
+}
+
+PlanResult planEffectMove(const PresetDocument& document, std::size_t fromSlot, std::size_t toSlot)
+{
+    if (fromSlot < 1 || fromSlot > 12 || toSlot < 1 || toSlot > 12
+        || document.effectSlots().size() != 12)
+        return {{}, {blocked("Effect slot numbers must be from 1 to 12.")}};
+    if (fromSlot == toSlot)
+        return plan(document, {});
+    const auto fromType = parsedEffectType(document, fromSlot);
+    const auto toType = parsedEffectType(document, toSlot);
+    const auto* fromEnabled = parameter(document, effectPrefix(fromSlot) + "Enabled");
+    const auto* toEnabled = parameter(document, effectPrefix(toSlot) + "Enabled");
+    if (!fromType || !toType || !fromEnabled || !toEnabled || *fromType == EffectType::Empty)
+        return {{}, {missing("The move requires two valid slots and a loaded source effect.")}};
+    const auto fromSlotRecord = std::find_if(document.effectSlots().begin(), document.effectSlots().end(),
+        [fromSlot](const EffectSlot& item) { return item.index == fromSlot - 1; });
+    const auto toSlotRecord = std::find_if(document.effectSlots().begin(), document.effectSlots().end(),
+        [toSlot](const EffectSlot& item) { return item.index == toSlot - 1; });
+    if (fromSlotRecord == document.effectSlots().end() || toSlotRecord == document.effectSlots().end())
+        return {{}, {missing("The effect slot tag is missing.")}};
+
+    std::vector<Edit> edits;
+    const auto* fromTypeRecord = parameter(document, effectPrefix(fromSlot) + "Type");
+    const auto* toTypeRecord = parameter(document, effectPrefix(toSlot) + "Type");
+    if (!fromTypeRecord || !toTypeRecord)
+        return {{}, {missing("The effect type record is missing.")}};
+    appendAttributeEdit(edits, document, fromTypeRecord->value, toTypeRecord->value.value,
+        "Effect." + std::to_string(fromSlot) + ".type");
+    appendAttributeEdit(edits, document, toTypeRecord->value, fromTypeRecord->value.value,
+        "Effect." + std::to_string(toSlot) + ".type");
+    appendAttributeEdit(edits, document, fromEnabled->value, toEnabled->value.value,
+        "Effect." + std::to_string(fromSlot) + ".enabled");
+    appendAttributeEdit(edits, document, toEnabled->value, fromEnabled->value.value,
+        "Effect." + std::to_string(toSlot) + ".enabled");
+    appendAttributeEdit(edits, document, fromSlotRecord->categoryId, toSlotRecord->categoryId.value,
+        "Effect." + std::to_string(fromSlot) + ".category");
+    appendAttributeEdit(edits, document, toSlotRecord->categoryId, fromSlotRecord->categoryId.value,
+        "Effect." + std::to_string(toSlot) + ".category");
+    appendAttributeEdit(edits, document, fromSlotRecord->modified,
+        toType == EffectType::Empty ? "0" : toSlotRecord->modified.value,
+        "Effect." + std::to_string(fromSlot) + ".modified");
+    appendAttributeEdit(edits, document, toSlotRecord->modified, "1",
+        "Effect." + std::to_string(toSlot) + ".modified");
+    if (!document.effectChain())
+        return {{}, {missing("The EFFECT_CHAIN tag is missing.")}};
+    appendEffectChainModified(edits, document);
+
+    const std::map<std::size_t, std::size_t> slotMap = {{fromSlot, toSlot}, {toSlot, fromSlot}};
+    std::map<std::size_t, std::vector<const ParameterRecord*>> settings;
+    for (std::size_t source : {fromSlot, toSlot})
+    {
+        for (const auto* record : parametersWithPrefix(document, effectPrefix(source)))
+        {
+            if (record->id == effectPrefix(source) + "Type"
+                || record->id == effectPrefix(source) + "Enabled")
+                continue;
+            const auto type = parsedEffectType(document, source);
+            if (!type || !effectSetting(source, *type, *record))
+                continue;
+            if (!ownedLineRecord(raw(document, record->span), "<PARAM"))
+                return {{}, {blocked("An effect setting shares its line with unknown bytes.")}};
+            settings[slotMap.at(source)].push_back(record);
+            edits.push_back(replacement(document, record->span, "", "PARAM.effect.move"));
+        }
+    }
+    std::string appended;
+    for (const auto& [target, records] : settings)
+    {
+        for (const auto* record : records)
+        {
+            std::string text = raw(document, record->span);
+            const std::string oldPrefix = "Effect " + std::to_string(slotMap.at(target)) + " ";
+            const std::size_t prefixOffset = text.find(oldPrefix);
+            if (prefixOffset == std::string::npos)
+                return {{}, {blocked("An effect setting ID cannot be moved without changing unknown bytes.")}};
+            text.replace(prefixOffset, oldPrefix.size(), effectPrefix(target));
+            appended += text;
+        }
+    }
+    if (!appended.empty())
+    {
+        const std::size_t insertion = rootInsertion(*document.bytes());
+        if (insertion == std::string::npos)
+            return {{}, {blocked("The root close tag is missing.")}};
+        edits.push_back(replacement(document, {insertion, insertion}, std::move(appended),
+            "PARAM.effect.move.append"));
+    }
+    if (const auto routeError = appendRouteMoves(edits, document, slotMap))
+        return {{}, {*routeError}};
+    return plan(document, std::move(edits));
+}
+
+PlanResult planModMatrixAdd(const PresetDocument& document, std::string source, std::string destination)
+{
+    if (!validText(source) || !validText(destination) || source.find(':') == std::string::npos)
+        return {{}, {{"invalid-metadata", "Route source and destination use quoted route text."}}};
+    const auto rank = destinationRank(destination);
+    if (!rank)
+        return {{}, {blocked("The destination \"" + destination + "\" is not proven in structural fixtures.")}};
+    if (destination.compare(0, 7, "Effect ") == 0)
+    {
+        const std::size_t colon = destination.find(':');
+        const auto slotValue = number(std::string_view(destination).substr(7, colon - 7));
+        if (!slotValue || std::floor(*slotValue) != *slotValue)
+            return {{}, {blocked("The effect route slot is invalid.")}};
+        const std::size_t slot = static_cast<std::size_t>(*slotValue);
+        const auto type = parsedEffectType(document, slot);
+        const std::string index = destination.substr(colon + 1);
+        const bool proven = (type == EffectType::Bitcrusher && index == "0")
+            || (type == EffectType::Chorus && index == "13");
+        if (!proven)
+            return {{}, {blocked("Only Bitcrusher Drive (0) and Chorus Depth (13) have proven effect route indexes.")}};
+    }
+    if (routePairExists(document, source, destination))
+        return plan(document, {});
+    const std::size_t insertion = routeInsertionPoint(document, *rank);
+    if (insertion == std::string::npos)
+        return {{}, {blocked("The MODMATRIX insertion point is not available.")}};
+    std::vector<Edit> edits{replacement(document, {insertion, insertion},
+        nativeRoute(document, source, destination), "MODMATRIX.connection.add")};
+    if (destination.compare(0, 7, "Effect ") == 0)
+    {
+        const std::size_t colon = destination.find(':');
+        const std::size_t slot = static_cast<std::size_t>(
+            *number(std::string_view(destination).substr(7, colon - 7)));
+        const auto* enabled = parameter(document, effectPrefix(slot) + "Enabled");
+        if (!enabled)
+            return {{}, {missing("The routed effect power record is missing.")}};
+        appendAttributeEdit(edits, document, enabled->value, "1.0",
+            "Effect." + std::to_string(slot) + ".enabled");
+    }
+    return plan(document, std::move(edits));
+}
+
+PlanResult planModMatrixRemove(const PresetDocument& document, std::size_t connectionIndex)
+{
+    if (connectionIndex >= document.connections().size())
+        return {{}, {missing("The selected modulation connection is not present.")}};
+    const auto& connection = document.connections()[connectionIndex];
+    if (!knownConnection(document, connection))
+        return {{}, {blocked("The selected modulation connection contains an unsupported attribute or child.")}};
+    return plan(document, {replacement(document, connection.span, "",
+        "MODMATRIX.connection." + std::to_string(connectionIndex) + ".remove")});
+}
+
+PlanResult planSourceType(const PresetDocument& document, std::size_t source, SourceType type)
+{
+    if (source < 1 || source > 6)
+        return {{}, {blocked("Source numbers must be from 1 to 6.")}};
+    const std::string prefix = "Source " + std::to_string(source) + " ";
+    const auto* typeRecord = parameter(document, prefix + "Type");
+    if (!typeRecord)
+        return {{}, {missing("The source type record is missing.")}};
+    const auto currentValue = number(typeRecord->value.value);
+    if (!currentValue || std::floor(*currentValue) != *currentValue
+        || *currentValue != static_cast<int>(SourceType::Wavetable)
+            && *currentValue != static_cast<int>(SourceType::Noise))
+        return {{}, {blocked("Only Wavetable and Noise source transitions are proven.")}};
+    const auto current = static_cast<SourceType>(static_cast<int>(*currentValue));
+    if (current == type)
+        return plan(document, {});
+    if ((type != SourceType::Wavetable && type != SourceType::Noise)
+        || (current != SourceType::Wavetable && current != SourceType::Noise))
+        return {{}, {blocked("Sampler and Granular source transitions are not proven.")}};
+
+    std::vector<Edit> edits;
+    appendAttributeEdit(edits, document, typeRecord->value,
+        std::to_string(static_cast<int>(type)) + ".0", "Source." + std::to_string(source) + ".type");
+    const ParameterDefault* oldDefaults = current == SourceType::Wavetable
+        ? wavetableDefaults : noiseDefaults;
+    const std::size_t oldCount = current == SourceType::Wavetable
+        ? std::size(wavetableDefaults) : std::size(noiseDefaults);
+    const ParameterDefault* newDefaults = type == SourceType::Wavetable
+        ? wavetableDefaults : noiseDefaults;
+    const std::size_t newCount = type == SourceType::Wavetable
+        ? std::size(wavetableDefaults) : std::size(noiseDefaults);
+    std::vector<std::string> resetFields;
+    const std::string routeGroup = "Source " + std::to_string(source) + ":";
+    const PlanResult::Warning routeWarning = missingDestinationWarning(document,
+        [&routeGroup](const ModMatrixConnection& connection) {
+            if (connection.destination.compare(0, routeGroup.size(), routeGroup) != 0)
+                return false;
+            const auto index = number(connection.destination.substr(routeGroup.size()));
+            return !index || std::floor(*index) != *index || *index != 1;
+        });
+    for (std::size_t index = 0; index < oldCount; ++index)
+    {
+        const std::string id = prefix + oldDefaults[index].name;
+        if (const auto* record = parameter(document, id))
+        {
+            if (!ownedLineRecord(raw(document, record->span), "<PARAM"))
+                return {{}, {blocked("A source setting shares its line with unknown bytes.")}};
+            edits.push_back(replacement(document, record->span, "", "PARAM." + id + ".remove"));
+            resetFields.push_back(id);
+        }
+    }
+    const std::size_t insertion = rootInsertion(*document.bytes());
+    if (insertion == std::string::npos)
+        return {{}, {blocked("The root close tag is missing.")}};
+    edits.push_back(replacement(document, {insertion, insertion},
+        parameterLines(document, prefix, newDefaults, newCount), "PARAM.source.defaults"));
+    for (std::size_t index = 0; index < newCount; ++index)
+        resetFields.push_back(prefix + newDefaults[index].name);
+    std::vector<PlanResult::Warning> warnings{{
+        "settings-reset",
+        "The source type change resets Wavetable or Noise settings to native defaults.",
+        std::move(resetFields),
+    }};
+    if (!routeWarning.fields.empty())
+        warnings.push_back(routeWarning);
+    return plan(document, std::move(edits), std::move(warnings));
+}
+
+PlanResult planWavetableChoice(const PresetDocument& document, std::size_t source,
+    std::string id, std::optional<std::string> name)
+{
+    if (source < 1 || source > 6 || !validText(id) || (name && !validText(*name)))
+        return {{}, {{"invalid-metadata", "Wavetable ID and name use the observed quoted text form."}}};
+    const auto slot = std::find_if(document.wavetableSlots().begin(), document.wavetableSlots().end(),
+        [source](const WavetableSlot& item) { return item.source == source - 1; });
+    if (slot == document.wavetableSlots().end())
+        return {{}, {missing("The wavetable slot is missing.")}};
+    std::vector<Edit> edits;
+    appendAttributeEdit(edits, document, slot->id, id, "WAVETABLE.slot." + std::to_string(source) + ".id");
+    if (name && slot->name)
+        appendAttributeEdit(edits, document, *slot->name, *name,
+            "WAVETABLE.slot." + std::to_string(source) + ".name");
+    else if (name)
+    {
+        const std::string line = raw(document, slot->span);
+        const std::size_t close = line.rfind("/>");
+        if (close == std::string::npos)
+            return {{}, {blocked("The wavetable slot is not self-closing.")}};
+        edits.push_back(replacement(document,
+            {slot->span.start + close, slot->span.start + close},
+            " name=\"" + *name + "\"", "WAVETABLE.slot." + std::to_string(source) + ".name"));
+    }
+    else if (slot->name)
+    {
+        std::size_t start = slot->name->valueSpan.start;
+        while (start > slot->span.start && (*document.bytes())[start - 1] != ' '
+            && (*document.bytes())[start - 1] != '\t')
+            --start;
+        --start;
+        const std::size_t end = slot->name->valueSpan.end + 1;
+        edits.push_back(replacement(document, {start, end}, "",
+            "WAVETABLE.slot." + std::to_string(source) + ".name"));
+    }
+    return plan(document, std::move(edits));
+}
+
+std::vector<const KeytrackingPoint*> keytrackingCurve(
+    const PresetDocument& document, std::size_t curve)
+{
+    std::vector<const KeytrackingPoint*> result;
+    for (const auto& point : document.keytrackingPoints())
+        if (point.curve == curve)
+            result.push_back(&point);
+    return result;
+}
+
+bool orderedKeytracking(const std::vector<const KeytrackingPoint*>& points)
+{
+    std::optional<long double> previous;
+    for (const auto* point : points)
+    {
+        const auto value = number(point->pitch.value);
+        if (!value || (previous && *value <= *previous))
+            return false;
+        previous = value;
+    }
+    return true;
+}
+
+PlanResult planKeytrackingPointAdd(const PresetDocument& document, std::size_t curve,
+    std::string pitch, std::string amount)
+{
+    const auto pitchValue = number(pitch);
+    const auto amountValue = number(amount);
+    if (!pitchValue || !amountValue || curve < 1 || curve > 4)
+        return {{}, {{"invalid-number", "Keytracking point values and curve numbers are invalid."}}};
+    const auto points = keytrackingCurve(document, curve);
+    if (points.size() < 2)
+        return {{}, {missing("The Keytracking curve needs two boundary points.")}};
+    if (!orderedKeytracking(points))
+        return {{}, {blocked("The Keytracking points do not have a strictly increasing pitch order.")}};
+    if (std::any_of(points.begin(), points.end(), [&pitchValue](const KeytrackingPoint* point) {
+            return number(point->pitch.value) == pitchValue;
+        }))
+        return {{}, {blocked("A new Keytracking point needs a distinct pitch.")}};
+    auto destination = points.end();
+    for (auto point = points.begin(); point != points.end(); ++point)
+    {
+        const auto value = number((*point)->pitch.value);
+        if (!value)
+            return {{}, {{"invalid-number", "A stored Keytracking pitch is invalid."}}};
+        if (*pitchValue < *value)
+        {
+            destination = point;
+            break;
+        }
+    }
+    if (destination == points.begin() || destination == points.end())
+        return {{}, {blocked("A new Keytracking point must be between the boundary points.")}};
+    const auto& target = **destination;
+    const std::string targetLine = raw(document, target.span);
+    const std::string lineIndent = targetLine.substr(0, targetLine.find("<NODE"));
+    const std::string lineEnd = newline(*document.bytes(), target.span.start);
+    const std::string record = lineIndent + "<NODE pitch=\"" + pitch + "\" amount=\"" + amount
+        + "\"/>" + lineEnd;
+    return plan(document, {replacement(document, {target.span.start, target.span.start},
+        record, "KEYTRACKING." + std::to_string(curve) + ".point.add")});
+}
+
+PlanResult planKeytrackingPointMove(const PresetDocument& document, std::size_t curve,
+    std::size_t pointIndex, std::string pitch, std::string amount)
+{
+    const auto pitchValue = number(pitch);
+    const auto amountValue = number(amount);
+    if (!pitchValue || !amountValue)
+        return {{}, {{"invalid-number", "Keytracking point values must be decimal tokens."}}};
+    const auto points = keytrackingCurve(document, curve);
+    if (!orderedKeytracking(points))
+        return {{}, {blocked("The Keytracking points do not have a strictly increasing pitch order.")}};
+    if (pointIndex >= points.size() || pointIndex == 0 || pointIndex + 1 == points.size())
+        return {{}, {blocked("Only an interior Keytracking point can move.")}};
+    const auto previous = number(points[pointIndex - 1]->pitch.value);
+    const auto next = number(points[pointIndex + 1]->pitch.value);
+    if (!previous || !next || *previous >= *pitchValue || *pitchValue >= *next)
+        return {{}, {blocked("The moved Keytracking point must remain between its neighbors.")}};
+    std::vector<Edit> edits;
+    appendAttributeEdit(edits, document, points[pointIndex]->pitch, std::move(pitch),
+        "KEYTRACKING." + std::to_string(curve) + ".point." + std::to_string(pointIndex) + ".pitch");
+    appendAttributeEdit(edits, document, points[pointIndex]->amount, std::move(amount),
+        "KEYTRACKING." + std::to_string(curve) + ".point." + std::to_string(pointIndex) + ".amount");
+    return plan(document, std::move(edits));
+}
+
+PlanResult planKeytrackingPointRemove(const PresetDocument& document, std::size_t curve,
+    std::size_t pointIndex)
+{
+    const auto points = keytrackingCurve(document, curve);
+    if (!orderedKeytracking(points))
+        return {{}, {blocked("The Keytracking points do not have a strictly increasing pitch order.")}};
+    if (points.size() <= 2)
+        return {{}, {blocked("A Keytracking curve must keep its two boundary points.")}};
+    if (pointIndex >= points.size() || pointIndex == 0 || pointIndex + 1 == points.size())
+        return {{}, {blocked("Only an interior Keytracking point can be removed.")}};
+    if (!ownedLineRecord(raw(document, points[pointIndex]->span), "<NODE"))
+        return {{}, {blocked("The Keytracking point shares its line with unknown bytes.")}};
+    return plan(document, {replacement(document, points[pointIndex]->span, "",
+        "KEYTRACKING." + std::to_string(curve) + ".point.remove")});
+}
+
+} // namespace solstice::preset

@@ -60,7 +60,7 @@ An effect occupies three parts of the file. The slot tag in `EFFECT_CHAIN` holds
 
 The plan puts the default settings of the new type at the positions that the fixture shows. It removes the records of the old type where the fixture shows that Equator2 removes them. The other top-level records stay as they are.
 
-A route can point to a setting of the old type. After the change, that setting does not exist, so the route has no destination. The editor names those routes and asks the user before it removes them. If the user applies the change, the same plan removes the routes. Thus one undo restores the effect and its routes together.
+A route can point to a setting of the old type. After the change, that setting does not exist, so the route has no destination. Equator2 keeps the route bytes and its position. The plan keeps the route and returns a `missing-destination` warning that names it.
 
 ### Move or swap effects
 
@@ -82,7 +82,9 @@ To remove a route, the planner finds the connection by its position in the curre
 
 Each of the six sources has a `Source N Type` record, which selects Wavetable, Sampler, Noise, or Granular. A switch between Wavetable and Noise replaces that one value. The new type can need settings that the preset does not have. If the fixture shows those settings, the plan adds them with their defaults.
 
-The plan leaves the common fields, the settings of the inactive type, and the content references in place. Thus the user can switch back without loss of settings. Sampler and Granular bytes stay unchanged.
+Equator2 does not keep the inactive type settings. The plan removes all 13 Wavetable settings when the source changes to Noise. A change back removes the Noise settings and adds the Wavetable settings at their native defaults. The plan returns a `settings-reset` warning that lists each removed or newly defaulted setting. The editor shows that warning before it applies the change.
+
+The plan leaves common fields, content references, and routes in place. A route to an old type setting gets the `missing-destination` warning. Sampler and Granular bytes stay unchanged.
 
 ### Choose a wavetable
 

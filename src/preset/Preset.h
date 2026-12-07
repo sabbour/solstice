@@ -44,6 +44,7 @@ struct ParameterRecord
 {
     std::string id;
     AttributeValue value;
+    ByteSpan span;
 };
 
 /// One top-level element range. span is half-open.
@@ -67,8 +68,45 @@ struct ModMatrixConnection
 {
     std::string source;
     std::string destination;
+    AttributeValue sourceAttribute;
+    AttributeValue destinationAttribute;
     AttributeValue weight;
     std::vector<ModMatrixNode> nodes;
+    ByteSpan span;
+};
+
+/// One effect slot in EFFECT_CHAIN. The values and span share the source document lifetime.
+struct EffectSlot
+{
+    std::size_t index = 0;
+    AttributeValue categoryId;
+    AttributeValue modified;
+    ByteSpan span;
+};
+
+/// The opening EFFECT_CHAIN tag and its optional modified attribute.
+struct EffectChain
+{
+    ByteSpan span;
+    std::optional<AttributeValue> modified;
+};
+
+/// One direct NODE in one KEYTRACKING block.
+struct KeytrackingPoint
+{
+    std::size_t curve = 0;
+    AttributeValue pitch;
+    AttributeValue amount;
+    ByteSpan span;
+};
+
+/// One source slot in WAVETABlE.
+struct WavetableSlot
+{
+    std::size_t source = 0;
+    AttributeValue id;
+    std::optional<AttributeValue> name;
+    ByteSpan span;
 };
 
 /// An immutable parsed document that shares its exact source bytes.
@@ -98,6 +136,14 @@ public:
     const std::vector<TopLevelBlock>& blocks() const;
     /// Returns immutable modulation connections and curve nodes.
     const std::vector<ModMatrixConnection>& connections() const;
+    /// Returns the 12 effect slots in source order.
+    const std::vector<EffectSlot>& effectSlots() const;
+    /// Returns the parsed EFFECT_CHAIN opening tag.
+    const std::optional<EffectChain>& effectChain() const;
+    /// Returns all Keytracking points in curve and source order.
+    const std::vector<KeytrackingPoint>& keytrackingPoints() const;
+    /// Returns all six wavetable slots in source order.
+    const std::vector<WavetableSlot>& wavetableSlots() const;
     /// Returns all parser diagnostics.
     const std::vector<Diagnostic>& diagnostics() const;
     /// Returns true when the parser found no diagnostic.
@@ -154,8 +200,46 @@ struct PlanResult
 {
     EditPlan plan;
     std::vector<Diagnostic> diagnostics;
+    struct Warning
+    {
+        std::string code;
+        std::string message;
+        std::vector<std::string> fields;
+    };
+    std::vector<Warning> warnings;
     /// Returns true when diagnostics is empty.
     bool valid() const;
+};
+
+/// Native Equator2 effect type numbers. Empty is 0.
+enum class EffectType
+{
+    Empty = 0,
+    Bitcrusher = 1,
+    SimpleDist = 2,
+    Eq = 3,
+    Chorus = 4,
+    SimpleDelay = 5,
+    ModelDelay = 6,
+    GrainDelay = 7,
+    RoomReverb = 8,
+    BigReverb = 9,
+    Filter = 10,
+    Compressor = 11,
+    ModelDist = 12,
+    Flanger = 13,
+    Phaser = 14,
+    NoiseGate = 15,
+    UtilityGain = 16,
+};
+
+/// Native source engine type numbers.
+enum class SourceType
+{
+    Wavetable = 0,
+    Sampler = 1,
+    Noise = 2,
+    Granular = 3,
 };
 
 /// An apply result. Preflight failures leave document null and the source document unchanged.
@@ -203,6 +287,33 @@ PlanResult planModMatrixNodeY(const PresetDocument& document, std::size_t connec
 /// The planner returns missing-field or invalid-number diagnostics.
 PlanResult planModMatrixNodeCoef(const PresetDocument& document, std::size_t connectionIndex,
     std::size_t nodeIndex, std::string replacement);
+/// Plans one exact effect type change. Routes to removed settings stay in place.
+/// A missing-destination warning names those routes. Slot numbers are one-based.
+/// The plan owns all replacements and returns unsupported-format errors.
+PlanResult planEffectType(const PresetDocument& document, std::size_t slot, EffectType type);
+/// Moves an effect to an empty slot, or swaps it with an occupied slot.
+/// Slot numbers are one-based. The planner rejects unproven route destinations.
+PlanResult planEffectMove(const PresetDocument& document, std::size_t fromSlot, std::size_t toSlot);
+/// Adds a modulation route in native destination order. A duplicate pair returns an empty plan.
+/// The planner accepts proven destinations and returns blocked-plan for all other destinations.
+PlanResult planModMatrixAdd(const PresetDocument& document, std::string source, std::string destination);
+/// Removes one connection by its position in the source revision.
+PlanResult planModMatrixRemove(const PresetDocument& document, std::size_t connectionIndex);
+/// Changes one source between Wavetable and Noise. Routes to removed settings stay in place.
+/// Source numbers are one-based. Warnings use settings-reset for settings and missing-destination for routes.
+PlanResult planSourceType(const PresetDocument& document, std::size_t source, SourceType type);
+/// Plans one wavetable ID and optional name change for one source.
+PlanResult planWavetableChoice(const PresetDocument& document, std::size_t source,
+    std::string id, std::optional<std::string> name);
+/// Adds one Keytracking point at the position selected by pitch order.
+PlanResult planKeytrackingPointAdd(const PresetDocument& document, std::size_t curve,
+    std::string pitch, std::string amount);
+/// Moves one Keytracking point while it remains between its source neighbors.
+PlanResult planKeytrackingPointMove(const PresetDocument& document, std::size_t curve,
+    std::size_t point, std::string pitch, std::string amount);
+/// Removes one Keytracking point while at least two points remain.
+PlanResult planKeytrackingPointRemove(const PresetDocument& document, std::size_t curve,
+    std::size_t point);
 /// Plans a 32-character lowercase hexadecimal root UUID.
 /// The planner returns invalid-uuid for another form.
 PlanResult planRootUuid(const PresetDocument& document, std::string replacement);

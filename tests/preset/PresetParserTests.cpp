@@ -19,6 +19,24 @@ std::string readFixture()
     return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
 }
 
+std::string readEvidence(const std::string& path)
+{
+    std::ifstream stream(
+        std::string(SOLSTICE_SOURCE_DIR) + "/test-data/equator2-2.0.11/evidence/" + path,
+        std::ios::binary);
+    return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+}
+
+std::string withoutUuid(std::string text)
+{
+    const auto start = text.find("uuid=\"");
+    REQUIRE(start != std::string::npos);
+    const auto value = start + 6;
+    REQUIRE(text.size() >= value + 32);
+    text.replace(value, 32, 32, '0');
+    return text;
+}
+
 std::string replaceOnce(std::string text, const std::string& before, const std::string& after)
 {
     const auto offset = text.find(before);
@@ -41,6 +59,26 @@ bool hasDiagnostic(const solstice::preset::ApplyResult& result, const std::strin
         if (diagnostic.code == code)
             return true;
     return false;
+}
+
+bool hasDiagnostic(const solstice::preset::PlanResult& result, const std::string& code)
+{
+    for (const auto& diagnostic : result.diagnostics)
+        if (diagnostic.code == code)
+            return true;
+    return false;
+}
+
+solstice::preset::ApplyResult applyPlan(
+    const std::shared_ptr<const solstice::preset::PresetDocument>& document,
+    const solstice::preset::PlanResult& plan)
+{
+    std::string errors;
+    for (const auto& item : plan.diagnostics)
+        errors += item.code + ": " + item.message + "\n";
+    INFO(errors);
+    REQUIRE(plan.valid());
+    return solstice::preset::apply(*document, plan.plan);
 }
 
 void checkSingleSpanDiff(const std::string& before, const std::string& after, const solstice::preset::Edit& edit)
@@ -216,6 +254,15 @@ TEST_CASE("apply rejects stale mismatched and overlapping plans")
         overlap.edits.push_back(overlap.edits.front());
         CHECK(hasDiagnostic(solstice::preset::apply(*parsed.document, overlap), "overlap"));
     }
+    SUBCASE("two insertions at one offset")
+    {
+        const solstice::preset::Edit insertion{
+            0, 0, "", "test.first", "",
+        };
+        CHECK(hasDiagnostic(solstice::preset::apply(*parsed.document, {
+            parsed.document->revision(), {insertion, insertion},
+        }), "overlap"));
+    }
 }
 
 TEST_CASE("planners reject invalid values")
@@ -363,4 +410,398 @@ TEST_CASE("emitter rejects malformed uuid")
     CHECK_THROWS_WITH(
         solstice::preset::emitCanonical(solstice::preset::baseline(), "not-a-uuid"),
         "uuid must be 32 lowercase hexadecimal characters");
+}
+
+TEST_CASE("effect type planner matches native fixture bytes")
+{
+    const auto before = solstice::preset::parse(
+        readEvidence("mpe-init-effect-types/00-start.equatorpreset"));
+    REQUIRE(before.valid());
+    const auto plan = solstice::preset::planEffectType(
+        *before.document, 1, solstice::preset::EffectType::Bitcrusher);
+    const auto applied = applyPlan(before.document, plan);
+    REQUIRE(applied.valid());
+    CHECK(withoutUuid(*applied.document->bytes())
+        == withoutUuid(readEvidence("mpe-init-effect-types/a01-slot1-bitcrusher.equatorpreset")));
+
+    const auto loaded = solstice::preset::parse(
+        readEvidence("mpe-init-effect-types/a12-slot12-model-delay.equatorpreset"));
+    REQUIRE(loaded.valid());
+    const auto changed = applyPlan(loaded.document, solstice::preset::planEffectType(
+        *loaded.document, 1, solstice::preset::EffectType::GrainDelay));
+    REQUIRE(changed.valid());
+    CHECK(withoutUuid(*changed.document->bytes())
+        == withoutUuid(readEvidence(
+            "mpe-init-effect-types/a13-slot1-bitcrusher-to-grain-delay.equatorpreset")));
+}
+
+TEST_CASE("every proven effect type matches its native fixture bytes")
+{
+    struct Transition
+    {
+        const char* before;
+        const char* after;
+        std::size_t slot;
+        solstice::preset::EffectType type;
+    };
+    const std::vector<Transition> transitions = {
+        {"00-start", "a01-slot1-bitcrusher", 1, solstice::preset::EffectType::Bitcrusher},
+        {"a01-slot1-bitcrusher", "a02-slot2-compressor", 2, solstice::preset::EffectType::Compressor},
+        {"a02-slot2-compressor", "a03-slot3-noise-gate", 3, solstice::preset::EffectType::NoiseGate},
+        {"a03-slot3-noise-gate", "a04-slot4-simple-dist", 4, solstice::preset::EffectType::SimpleDist},
+        {"a04-slot4-simple-dist", "a05-slot5-model-dist", 5, solstice::preset::EffectType::ModelDist},
+        {"a05-slot5-model-dist", "a06-slot6-eq", 6, solstice::preset::EffectType::Eq},
+        {"a06-slot6-eq", "a07-slot7-filter", 7, solstice::preset::EffectType::Filter},
+        {"a07-slot7-filter", "a08-slot8-chorus", 8, solstice::preset::EffectType::Chorus},
+        {"a08-slot8-chorus", "a09-slot9-flanger", 9, solstice::preset::EffectType::Flanger},
+        {"a09-slot9-flanger", "a10-slot10-phaser", 10, solstice::preset::EffectType::Phaser},
+        {"a10-slot10-phaser", "a11-slot11-simple-delay", 11, solstice::preset::EffectType::SimpleDelay},
+        {"a11-slot11-simple-delay", "a12-slot12-model-delay", 12, solstice::preset::EffectType::ModelDelay},
+        {"00-start", "b00-slot5-bitcrusher", 5, solstice::preset::EffectType::Bitcrusher},
+        {"b00-slot5-bitcrusher", "b01-slot1-grain-delay", 1, solstice::preset::EffectType::GrainDelay},
+        {"b01-slot1-grain-delay", "b02-slot2-room-reverb", 2, solstice::preset::EffectType::RoomReverb},
+        {"b02-slot2-room-reverb", "b03-slot3-big-reverb", 3, solstice::preset::EffectType::BigReverb},
+        {"b03-slot3-big-reverb", "b04-slot4-utility-gain", 4, solstice::preset::EffectType::UtilityGain},
+        {"a13-slot1-bitcrusher-to-grain-delay", "a14-slot2-compressor-to-empty", 2,
+            solstice::preset::EffectType::Empty},
+        {"a14-slot2-compressor-to-empty", "a15-slot2-empty-to-compressor", 2,
+            solstice::preset::EffectType::Compressor},
+    };
+    for (const auto& transition : transitions)
+    {
+        const auto before = solstice::preset::parse(readEvidence(
+            "mpe-init-effect-types/" + std::string(transition.before) + ".equatorpreset"));
+        REQUIRE(before.valid());
+        const auto after = applyPlan(before.document, solstice::preset::planEffectType(
+            *before.document, transition.slot, transition.type));
+        REQUIRE(after.valid());
+        CHECK(withoutUuid(*after.document->bytes())
+            == withoutUuid(readEvidence(
+                "mpe-init-effect-types/" + std::string(transition.after) + ".equatorpreset")));
+    }
+}
+
+TEST_CASE("effect move and swap match native fixture bytes")
+{
+    const auto moveBefore = solstice::preset::parse(
+        readEvidence("mpe-init-effect-moves/m09-chorus-power-off.equatorpreset"));
+    REQUIRE(moveBefore.valid());
+    const auto moved = applyPlan(moveBefore.document,
+        solstice::preset::planEffectMove(*moveBefore.document, 1, 3));
+    REQUIRE(moved.valid());
+    CHECK(withoutUuid(*moved.document->bytes())
+        == withoutUuid(readEvidence(
+            "mpe-init-effect-moves/m10-move-slot1-to-empty-slot3.equatorpreset")));
+
+    const auto swapBefore = solstice::preset::parse(
+        readEvidence("mpe-init-effect-moves/m11-chorus-on-phaser-off.equatorpreset"));
+    REQUIRE(swapBefore.valid());
+    const auto swapped = applyPlan(swapBefore.document,
+        solstice::preset::planEffectMove(*swapBefore.document, 2, 7));
+    REQUIRE(swapped.valid());
+    CHECK(withoutUuid(*swapped.document->bytes())
+        == withoutUuid(readEvidence(
+            "mpe-init-effect-moves/m12-swap-slot2-with-slot7.equatorpreset")));
+
+    const std::string noChainModified = replaceOnce(
+        *swapBefore.document->bytes(), " modified=\"1\">", ">");
+    const auto parsedWithoutModified = solstice::preset::parse(noChainModified);
+    REQUIRE(parsedWithoutModified.valid());
+    const auto marked = applyPlan(parsedWithoutModified.document,
+        solstice::preset::planEffectMove(*parsedWithoutModified.document, 2, 7));
+    REQUIRE(marked.valid());
+    CHECK(marked.document->effectChain()->modified.has_value());
+    CHECK(marked.document->effectChain()->modified->value == "1");
+}
+
+TEST_CASE("route plans preserve native insertion order and first and last removal")
+{
+    const auto before = solstice::preset::parse(
+        readEvidence("mpe-init-effect-moves/m06-slot7-phaser.equatorpreset"));
+    REQUIRE(before.valid());
+    const auto added = applyPlan(before.document, solstice::preset::planModMatrixAdd(
+        *before.document, "LFO 1:0", "Effect 1:0"));
+    REQUIRE(added.valid());
+    CHECK(withoutUuid(*added.document->bytes())
+        == withoutUuid(readEvidence(
+            "mpe-init-effect-moves/m07-route-add-lfo1-bitcrusher-drive.equatorpreset")));
+
+    const auto second = solstice::preset::planModMatrixAdd(
+        *added.document, "LFO 2:0", "Effect 2:13");
+    const auto secondApplied = applyPlan(added.document, second);
+    REQUIRE(secondApplied.valid());
+    CHECK(withoutUuid(*secondApplied.document->bytes())
+        == withoutUuid(readEvidence(
+            "mpe-init-effect-moves/m08-route-add-lfo2-chorus-depth.equatorpreset")));
+
+    auto current = solstice::preset::parse(
+        readEvidence("mpe-init-effect-moves/m13-route-remove-lfo1-bitcrusher-drive.equatorpreset"));
+    REQUIRE(current.valid());
+    const auto firstRemoved = applyPlan(current.document,
+        solstice::preset::planModMatrixRemove(*current.document, 0));
+    REQUIRE(firstRemoved.valid());
+    const auto lastRemoved = applyPlan(firstRemoved.document,
+        solstice::preset::planModMatrixRemove(
+            *firstRemoved.document, firstRemoved.document->connections().size() - 1));
+    REQUIRE(lastRemoved.valid());
+    CHECK(lastRemoved.document->connections().size() + 2 == current.document->connections().size());
+}
+
+TEST_CASE("route planner blocks unproven destinations and settings")
+{
+    const auto parsed = solstice::preset::parse(
+        readEvidence("mpe-init-effect-moves/m06-slot7-phaser.equatorpreset"));
+    REQUIRE(parsed.valid());
+    CHECK_FALSE(solstice::preset::planModMatrixAdd(
+        *parsed.document, "LFO 1:0", "Filter 1 Cutoff:0").valid());
+    CHECK_FALSE(solstice::preset::planModMatrixAdd(
+        *parsed.document, "LFO 1:0", "Effect 1:1").valid());
+    CHECK(hasDiagnostic(solstice::preset::apply(*parsed.document,
+        {parsed.document->revision() + 1, {}}), "stale-revision"));
+}
+
+TEST_CASE("setting removal keeps routes and returns warnings")
+{
+    const auto effect = solstice::preset::parse(readEvidence(
+        "mpe-init-dangling-routes/r01-slot1-slot2-chorus-routes.equatorpreset"));
+    REQUIRE(effect.valid());
+    const auto type = solstice::preset::planEffectType(
+        *effect.document, 1, solstice::preset::EffectType::Bitcrusher);
+    REQUIRE(type.valid());
+    REQUIRE(type.warnings.size() == 1);
+    CHECK(type.warnings[0].code == "missing-destination");
+    CHECK(type.warnings[0].fields[0] == "LFO 1:0 -> Effect 1:13");
+    const auto changed = applyPlan(effect.document, type);
+    REQUIRE(changed.valid());
+    CHECK(withoutUuid(*changed.document->bytes())
+        == withoutUuid(readEvidence(
+            "mpe-init-dangling-routes/r02-slot1-chorus-to-bitcrusher.equatorpreset")));
+
+    const auto emptyPlan = solstice::preset::planEffectType(
+        *changed.document, 2, solstice::preset::EffectType::Empty);
+    REQUIRE(emptyPlan.valid());
+    REQUIRE(emptyPlan.warnings.size() == 1);
+    CHECK(emptyPlan.warnings[0].code == "missing-destination");
+    const auto empty = applyPlan(changed.document, emptyPlan);
+    REQUIRE(empty.valid());
+    CHECK(withoutUuid(*empty.document->bytes())
+        == withoutUuid(readEvidence(
+            "mpe-init-dangling-routes/r03-slot2-chorus-to-empty.equatorpreset")));
+
+    const auto routed = applyPlan(empty.document, solstice::preset::planModMatrixAdd(
+        *empty.document, "LFO 1:0", "Source 1:4"));
+    REQUIRE(routed.valid());
+    CHECK(withoutUuid(*routed.document->bytes())
+        == withoutUuid(readEvidence(
+            "mpe-init-dangling-routes/r04-route-add-lfo1-source1-wavetable-position.equatorpreset")));
+
+    const auto source = solstice::preset::parse(*routed.document->bytes());
+    REQUIRE(source.valid());
+    const auto sourceType = solstice::preset::planSourceType(
+        *source.document, 1, solstice::preset::SourceType::Noise);
+    REQUIRE(sourceType.valid());
+    REQUIRE(sourceType.warnings.size() == 2);
+    CHECK(sourceType.warnings[1].code == "missing-destination");
+    CHECK(sourceType.warnings[1].fields[0] == "LFO 1:0 -> Source 1:4");
+    const auto noise = applyPlan(source.document, sourceType);
+    REQUIRE(noise.valid());
+    CHECK(withoutUuid(*noise.document->bytes())
+        == withoutUuid(readEvidence(
+            "mpe-init-dangling-routes/r05-source1-wavetable-to-noise.equatorpreset")));
+
+    const std::string invalidIndexBytes = replaceOnce(readFixture(),
+        "dest=\"Source 1:1\"", "dest=\"Source 1:not-an-index\"");
+    const auto invalidIndex = solstice::preset::parse(invalidIndexBytes);
+    REQUIRE(invalidIndex.valid());
+    CHECK(solstice::preset::planSourceType(
+        *invalidIndex.document, 1, solstice::preset::SourceType::Noise).valid());
+}
+
+TEST_CASE("structural planners refuse unknown owned record attributes")
+{
+    const std::string file = readEvidence(
+        "mpe-init-effect-types/a01-slot1-bitcrusher.equatorpreset");
+    const auto unknownParam = solstice::preset::parse(replaceOnce(file,
+        "<PARAM id=\"Effect 1 Bitcrusher Drive\" value=\"0.0\"/>",
+        "<PARAM id=\"Effect 1 Bitcrusher Drive\" value=\"0.0\" opaque=\"keep\"/>"));
+    REQUIRE(unknownParam.valid());
+    CHECK_FALSE(solstice::preset::planEffectType(
+        *unknownParam.document, 1, solstice::preset::EffectType::Chorus).valid());
+
+    const std::string routeBytes = replaceOnce(readFixture(),
+        "<CONNECTION source=\"Strike 1:0\"",
+        "<CONNECTION source=\"Strike 1:0\" opaque=\"keep\"");
+    const auto unknownRoute = solstice::preset::parse(routeBytes);
+    REQUIRE(unknownRoute.valid());
+    CHECK_FALSE(solstice::preset::planModMatrixRemove(
+        *unknownRoute.document, 0).valid());
+}
+
+TEST_CASE("route add works at both MODMATRIX boundaries")
+{
+    const auto parsed = solstice::preset::parse(readFixture());
+    REQUIRE(parsed.valid());
+    const auto firstRemoved = applyPlan(parsed.document,
+        solstice::preset::planModMatrixRemove(*parsed.document, 0));
+    REQUIRE(firstRemoved.valid());
+    const auto firstAdded = applyPlan(firstRemoved.document, solstice::preset::planModMatrixAdd(
+        *firstRemoved.document, "LFO 1:0", "Amp Envelope:4"));
+    REQUIRE(firstAdded.valid());
+    CHECK(firstAdded.document->connections().front().destination == "Amp Envelope:4");
+
+    const auto lastAdded = applyPlan(parsed.document, solstice::preset::planModMatrixAdd(
+        *parsed.document, "LFO 1:0", "Output Mixer Gain:9"));
+    REQUIRE(lastAdded.valid());
+    CHECK(lastAdded.document->connections().back().destination == "Output Mixer Gain:9");
+}
+
+TEST_CASE("route removal refuses unknown connection bytes")
+{
+    const std::string before = readFixture();
+    const auto bytes = replaceOnce(before, "<CONNECTION source=\"Strike 1:0\"",
+        "<CONNECTION opaque=\"keep\" source=\"Strike 1:0\"");
+    const auto parsed = solstice::preset::parse(bytes);
+    REQUIRE(parsed.valid());
+    CHECK_FALSE(solstice::preset::planModMatrixRemove(*parsed.document, 0).valid());
+}
+
+TEST_CASE("source switch matches native defaults and returns reset warning")
+{
+    const auto wavetable = solstice::preset::parse(
+        readEvidence("mpe-init-sources/w01-source1-wavetable-choice.equatorpreset"));
+    REQUIRE(wavetable.valid());
+    const auto toNoisePlan = solstice::preset::planSourceType(
+        *wavetable.document, 1, solstice::preset::SourceType::Noise);
+    REQUIRE(toNoisePlan.valid());
+    REQUIRE(toNoisePlan.warnings.size() == 1);
+    CHECK(toNoisePlan.warnings[0].code == "settings-reset");
+    CHECK(std::find(toNoisePlan.warnings[0].fields.begin(), toNoisePlan.warnings[0].fields.end(),
+        "Source 1 Wavetable Position") != toNoisePlan.warnings[0].fields.end());
+    const auto noise = applyPlan(wavetable.document, toNoisePlan);
+    REQUIRE(noise.valid());
+    CHECK(withoutUuid(*noise.document->bytes())
+        == withoutUuid(readEvidence(
+            "mpe-init-sources/s01-source1-wavetable-to-noise.equatorpreset")));
+
+    const auto backPlan = solstice::preset::planSourceType(
+        *noise.document, 1, solstice::preset::SourceType::Wavetable);
+    const auto back = applyPlan(noise.document, backPlan);
+    REQUIRE(back.valid());
+    CHECK(withoutUuid(*back.document->bytes())
+        == withoutUuid(readEvidence(
+            "mpe-init-sources/s02-source1-noise-to-wavetable.equatorpreset")));
+}
+
+TEST_CASE("wavetable and Keytracking plans match native fixture bytes")
+{
+    const auto routeFile = solstice::preset::parse(
+        readEvidence("mpe-init-effect-moves/m13-route-remove-lfo1-bitcrusher-drive.equatorpreset"));
+    REQUIRE(routeFile.valid());
+    const auto wavetable = applyPlan(routeFile.document, solstice::preset::planWavetableChoice(
+        *routeFile.document, 1, "0b4c845e23f54619b4c94fee7c823a28", "Digi Wow"));
+    REQUIRE(wavetable.valid());
+    CHECK(withoutUuid(*wavetable.document->bytes())
+        == withoutUuid(readEvidence("mpe-init-sources/w01-source1-wavetable-choice.equatorpreset")));
+
+    const auto source = solstice::preset::parse(
+        readEvidence("mpe-init-sources/s02-source1-noise-to-wavetable.equatorpreset"));
+    REQUIRE(source.valid());
+    const auto added = applyPlan(source.document, solstice::preset::planKeytrackingPointAdd(
+        *source.document, 1, "0.460317462682724", "0.4745762646198273"));
+    REQUIRE(added.valid());
+    CHECK(withoutUuid(*added.document->bytes())
+        == withoutUuid(readEvidence("mpe-init-keytracking/k01-add-point.equatorpreset")));
+    const auto moved = applyPlan(added.document, solstice::preset::planKeytrackingPointMove(
+        *added.document, 1, 1, "0.4976657330989838", "0.7288135886192322"));
+    REQUIRE(moved.valid());
+    CHECK(withoutUuid(*moved.document->bytes())
+        == withoutUuid(readEvidence("mpe-init-keytracking/k02-move-point.equatorpreset")));
+}
+
+TEST_CASE("structural parsers preserve mixed and optional layout")
+{
+    auto bytes = readFixture();
+    bytes = replaceOnce(bytes, "<SAMPLER>", "<SAMPLER>");
+    bytes = replaceOnce(bytes,
+        "  <SAMPLER>\r\n",
+        "  <UNSUPPORTED bytes=\"keep > exactly\"/>\r\n  <SAMPLER>\r\n");
+    const auto parsed = solstice::preset::parse(std::move(bytes));
+    REQUIRE(parsed.valid());
+    const auto route = solstice::preset::planModMatrixAdd(
+        *parsed.document, "LFO 3:0", "Source 1:2");
+    REQUIRE(route.valid());
+    const auto edited = solstice::preset::apply(*parsed.document, route.plan);
+    REQUIRE(edited.valid());
+    CHECK(edited.document->bytes()->find(
+        "<UNSUPPORTED bytes=\"keep > exactly\"/>") != std::string::npos);
+
+    auto optional = solstice::preset::parse(readFixture());
+    REQUIRE(optional.valid());
+    const auto sampler = std::find_if(optional.document->blocks().begin(), optional.document->blocks().end(),
+        [](const solstice::preset::TopLevelBlock& block) { return block.name == "SAMPLER"; });
+    REQUIRE(sampler != optional.document->blocks().end());
+    const auto noSamplerText = readFixture().erase(
+        sampler->span.start, sampler->span.end - sampler->span.start);
+    const auto noSampler = solstice::preset::parse(noSamplerText);
+    REQUIRE(noSampler.valid());
+    const auto roundTrip = solstice::preset::apply(
+        *noSampler.document, {noSampler.document->revision(), {}});
+    REQUIRE(roundTrip.valid());
+    CHECK(*roundTrip.document->bytes() == noSamplerText);
+}
+
+TEST_CASE("structural grammar variants preserve no-edit bytes")
+{
+    struct Variant
+    {
+        const char* name;
+        std::string bytes;
+    };
+    const std::string fixture = readFixture();
+    const auto wavetableSlotName = fixture.find(" name=\"Digital\"");
+    REQUIRE(wavetableSlotName != std::string::npos);
+    std::string noWavetableName = fixture;
+    noWavetableName.erase(wavetableSlotName, std::string(" name=\"Digital\"").size());
+    std::string withEffectModified = replaceOnce(
+        fixture, "<EFFECT_CHAIN>", "<EFFECT_CHAIN modified=\"0\">");
+    const std::vector<Variant> variants = {
+        {"wavetable slot without name", std::move(noWavetableName)},
+        {"effect chain without modified", fixture},
+        {"effect chain with modified", std::move(withEffectModified)},
+    };
+    for (const auto& variant : variants)
+    {
+        INFO(variant.name);
+        const auto parsed = solstice::preset::parse(variant.bytes);
+        REQUIRE(parsed.valid());
+        const auto applied = solstice::preset::apply(
+            *parsed.document, {parsed.document->revision(), {}});
+        REQUIRE(applied.valid());
+        CHECK(*applied.document->bytes() == variant.bytes);
+    }
+}
+
+TEST_CASE("Keytracking add blocks a duplicate pitch")
+{
+    const auto parsed = solstice::preset::parse(readEvidence(
+        "mpe-init-sources/s02-source1-noise-to-wavetable.equatorpreset"));
+    REQUIRE(parsed.valid());
+    const auto plan = solstice::preset::planKeytrackingPointAdd(
+        *parsed.document, 1, "0.0", "0.5");
+    CHECK_FALSE(plan.valid());
+    CHECK(hasDiagnostic(plan, "blocked-plan"));
+}
+
+TEST_CASE("structural removal refuses records that share a line with unknown bytes")
+{
+    const std::string file = readEvidence(
+        "mpe-init-effect-types/a01-slot1-bitcrusher.equatorpreset");
+    const std::string mixed = replaceOnce(file,
+        "  <PARAM id=\"Effect 1 Bitcrusher Drive\" value=\"0.0\"/>\r\n",
+        "  <UNKNOWN/><PARAM id=\"Effect 1 Bitcrusher Drive\" value=\"0.0\"/>\r\n");
+    const auto parsed = solstice::preset::parse(mixed);
+    REQUIRE(parsed.valid());
+    const auto plan = solstice::preset::planEffectType(
+        *parsed.document, 1, solstice::preset::EffectType::Chorus);
+    CHECK_FALSE(plan.valid());
 }
