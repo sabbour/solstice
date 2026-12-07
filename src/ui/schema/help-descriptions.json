@@ -394,7 +394,7 @@
       "match": "* Wavetable Unison",
       "title": "Unison",
       "summary": "Sets how many stacked copies of the waveform this source plays for each note.",
-      "detail": "More voices give a thicker sound, and Detune and Spread set how the voices differ. Solstice keeps this field read-only."
+      "detail": "More voices give a thicker sound, and Detune and Spread set how the voices differ. The range is 1 to 10 voices."
     },
     {
       "match": "* Quantise Resolution",
