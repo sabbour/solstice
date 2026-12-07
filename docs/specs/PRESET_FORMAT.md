@@ -245,6 +245,10 @@ The corpus must include presets that a user created in the Equator2 UI for the t
 | Keytracking | Add, move, and remove an interior point. Record the boundaries, the point order, and the stored values that correspond to notes on the piano. |
 | Preset type | The last root tag, `5D` for MPE and `2D` for Standard, and other differences between the two types. Studio Player marks the type from this tag. See [Soundpack format](SOUNDPACK_FORMAT.md#preset-type). |
 
+The [structural fixture batches](../../test-data/equator2-2.0.11/evidence/README.md#structural-fixtures) record the first results from Equator2 2.5.1. Equator2 adds new `PARAM` records after the last record of the root. It does not put them next to related records. A new effect type, a moved effect, and a new source type each add their settings there. A type change, a change to Empty, a move, and a source type switch remove the settings of the old slot or type. A source switch and a switch back reset the settings of the first type to their defaults.
+
+A route to an effect setting uses `Effect N:<index>` as its destination. A move or a swap changes `N` and keeps the weight and the curve. Equator2 does not add a new route at the end of `MODMATRIX`. It keeps the connections in destination order. A drop on an occupied slot swaps the two effects with their settings, power states, and routes.
+
 ## Host-Proof Boundary
 
 Lexical and schema tests tell us whether the document follows the format. For generated files, compatibility also means that the supported hosts accept the document and preserve the expected state. The proof uses black-box host behavior in fresh processes. Each host shows compatibility in a different way:
