@@ -3,6 +3,7 @@ add_library(solstice_app STATIC
     DefaultCovers.cpp
     EditorViewState.cpp
     HostService.cpp
+    MainWindowSetup.cpp
     OnboardingState.cpp
     PresetWiring.cpp
     SetupService.cpp

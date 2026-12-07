@@ -14,6 +14,8 @@ Equator2 2.5.1 defines the screens, section order, control order, labels, value 
 
 The editor shows one fixed canvas with the top bar, active page, lower workspace, and open overlay. Resize scales the whole canvas, menus and tooltips included. The top bar stays on one row. The panels keep their positions and sizes relative to each other. The page has no scrollbars, except on a display too small for the 68% scale floor. There the window fills the work area and the canvas scrolls. A list can scroll inside its own panel.
 
+Solstice opens in the largest 1461 by 972 client-ratio window that fits the work area of the monitor where Windows opens the app. The native title bar and taskbar stay visible, and the Maximize button stays disabled because native maximize would change the ratio. The restored default uses 80% of the launch width and height, keeps the same client ratio, meets the minimum size, and centers the window on the monitor. This rule applies to Onboarding because it has no separate window size.
+
 At the smallest window size that the display allows, all editor controls remain visible or reachable by the canvas scroll. Pointer and keyboard actions work at each scale. Closing an overlay returns focus to the control that opened it.
 
 ### Top bar
