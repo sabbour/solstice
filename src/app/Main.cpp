@@ -372,9 +372,16 @@ private:
         hostService_.start(paths_.targets[1]);
         // Only SYNTH shows live feedback. Other pages need no feedback tick.
         if (tab == ui::EditorTab::Synth)
+        {
+            // Notes released while another page showed must not show a new Lift on the first tick.
+            if (! isTimerRunning())
+                pianoFeedback_.resume([this] { return hostService_.feedback(); });
             startTimerHz(30);
+        }
         else
+        {
             stopTimer();
+        }
         layoutHiddenPagesOnce();
     }
 

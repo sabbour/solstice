@@ -321,6 +321,14 @@ void PianoFeedbackMapper::clear()
     released_.clear();
 }
 
+void PianoFeedbackMapper::resume(
+    const std::function<host::HostMidiFeedbackSnapshot()>& read)
+{
+    // The router keeps a released note until one feedback read, so this read drops each note released while hidden.
+    (void) read();
+    clear();
+}
+
 double PianoFeedbackMapper::now() const
 {
     return clock_
