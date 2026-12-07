@@ -1,8 +1,8 @@
 # VST3 readback of structures
 
-This batch shows what the Studio Player VST3 keeps when it loads a preset with an unusual structure. Each case changes one structure in a fixture from this folder. The probe loads the case and reads back the `EQUATOR_PRESET` tree from the plugin state. `readback.json` gives the source fixture with its SHA-256, the edit, the input records, and the records that the host gives back.
+This batch shows what the Studio Player VST3 keeps when it loads a preset with an unusual structure. Each case changes one structure in a copy of an existing fixture. `source.path` in `readback.json` names that fixture. The case `w01` is the unchanged wavetable fixture, and the other wavetable cases are compared with it. The probe loads the case and reads back the `EQUATOR_PRESET` tree from the plugin state. `readback.json` gives the source fixture with its SHA-256, the edit, the input records, and the records that the host gives back.
 
-All cases load in one plugin instance after `init MPE`. Each case has a new root `uuid`, and each readback has that `uuid`. The readback root has `version="2.0.16"`.
+All cases except `b3-flag-off-unipolar` load in one plugin instance after `init MPE`. `b3-flag-off-unipolar` loads in a second instance after `init MPE`. Each case has a new root `uuid`, and each readback has that `uuid`. The readback root has `version="2.0.16"`.
 
 ## Wavetable reference
 
@@ -32,8 +32,9 @@ The cases start from `init MPE`. In this preset, `Slide Absolute To Relative Mod
 | --- | --- | --- |
 | `b3-flag-off` | Flag `0.0`. All four curves keep the init points. | Flag `0.0`. All four curves are `(0, 0)`, `(0.5, 0.5)`, `(1, 1)`. |
 | `b3-flag-on-unipolar` | Flag `1.0`. `SLIDE0` is `(0, 0)`, `(0.5, 0.5)`, `(1, 1)`. The other curves keep the init points. | Flag `1.0`. All four curves are `(-1, -1)`, `(0, 0)`, `(1, 1)`. |
+| `b3-flag-off-unipolar` | Flag `0.0`. `SLIDE0` is `(0, 0)`, `(0.5, 0.5)`, `(1, 1)`. The other curves keep the init points. | Flag `0.0`. All four curves are `(0, 0)`, `(0.5, 0.5)`, `(1, 1)`. |
 
-The host changes a Slide curve on load when the curve does not agree with the flag. A curve agrees with flag `1.0` when its first `x` is `-1`. For flag `0.0` and a curve that starts at `-1`, each `x` and `y` becomes `(v + 1) / 2`. For flag `1.0` and a curve that starts at `0`, each `x` and `y` becomes `2v - 1`. A curve that agrees with the flag keeps its points.
+The host changes a Slide curve on load when the curve does not agree with the flag. A curve agrees with flag `1.0` when its first `x` is `-1`, and with flag `0.0` when its first `x` is `0`. For flag `0.0` and a curve that starts at `-1`, each `x` and `y` becomes `(v + 1) / 2`. For flag `1.0` and a curve that starts at `0`, each `x` and `y` becomes `2v - 1`. A curve that agrees with the flag keeps its points.
 
 ## Route order
 

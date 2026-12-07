@@ -1,7 +1,7 @@
 {
   "plugin": "ROLI Studio Player.vst3",
   "tool": "solstice-vst3-probe --load-preset <case> --dump-state <state> [--render <wav>]",
-  "instance": "One plugin instance loads init MPE, then each case in the listed order.",
+  "instance": "One plugin instance loads init MPE, then each case in the listed order. b3-flag-off-unipolar loads in a second instance after init MPE.",
   "render": "Middle C, velocity 100, MIDI channel 1, 1 s note, 2 s render, 48000 Hz, 512-sample blocks.",
   "cases": [
     {
@@ -386,6 +386,115 @@
           {
             "x": "0.0",
             "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "1.0",
+            "y": "1.0"
+          }
+        ],
+        "uuidMatch": true
+      }
+    },
+    {
+      "case": "b3-flag-off-unipolar",
+      "check": "slide-migration",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edit": "Flag 0.0. SLIDE0 is (0, 0), (0.5, 0.5), (1, 1). SLIDE1 to SLIDE3 keep the init curve.",
+      "input": {
+        "Slide Absolute To Relative Mode Enabled": "0.0",
+        "SLIDE0": [
+          [
+            "0.0",
+            "0.0"
+          ],
+          [
+            "0.5",
+            "0.5"
+          ],
+          [
+            "1.0",
+            "1.0"
+          ]
+        ],
+        "SLIDE1..SLIDE3": [
+          [
+            "-1.0",
+            "-1.0"
+          ],
+          [
+            "0.0",
+            "0.0"
+          ],
+          [
+            "1.0",
+            "1.0"
+          ]
+        ]
+      },
+      "readback": {
+        "version": "2.0.16",
+        "flag": "0.0",
+        "SLIDE0": [
+          {
+            "x": "0.0",
+            "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "0.5",
+            "y": "0.5",
+            "coef": "0.0"
+          },
+          {
+            "x": "1.0",
+            "y": "1.0"
+          }
+        ],
+        "SLIDE1": [
+          {
+            "x": "0.0",
+            "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "0.5",
+            "y": "0.5",
+            "coef": "0.0"
+          },
+          {
+            "x": "1.0",
+            "y": "1.0"
+          }
+        ],
+        "SLIDE2": [
+          {
+            "x": "0.0",
+            "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "0.5",
+            "y": "0.5",
+            "coef": "0.0"
+          },
+          {
+            "x": "1.0",
+            "y": "1.0"
+          }
+        ],
+        "SLIDE3": [
+          {
+            "x": "0.0",
+            "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "0.5",
+            "y": "0.5",
             "coef": "0.0"
           },
           {
