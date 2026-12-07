@@ -496,8 +496,17 @@ def main():
     parser.add_argument("--out", type=Path, default=EVIDENCE / "vst3-effect-readback/readback.json")
     arguments = parser.parse_args()
 
-    dump = subprocess.run([str(arguments.probe), "--dump-params"], capture_output=True, text=True, cwd=ROOT, timeout=600)
-    names = [line.split("\t")[3] for line in dump.stdout.splitlines() if line.count("\t") >= 3]
+    try:
+        dump = subprocess.run([str(arguments.probe), "--dump-params"], capture_output=True, text=True, cwd=ROOT, timeout=600)
+        if dump.returncode != 0:
+            raise SystemExit(f"The parameter dump failed with exit code {dump.returncode}.")
+        output = dump.stdout
+    except subprocess.TimeoutExpired as error:
+        # The probe can stop in plugin teardown after it writes the full list.
+        output = error.stdout.decode("utf-8") if isinstance(error.stdout, bytes) else error.stdout or ""
+    names = [line.split("\t")[3] for line in output.splitlines() if line.count("\t") >= 3]
+    if not names:
+        raise SystemExit("The parameter dump gave no parameters.")
     version, settings, ends, spot, unknown = readback(arguments.probe, arguments.work)
     record = {
         "plugin": "ROLI Studio Player.vst3",

@@ -71,7 +71,7 @@ The VST3 has 2152 host parameters. None of them is an effect setting. Thus the h
 
 ## Render checks
 
-A render plays the note C4 for 1 second. Each check keeps one effect slot on, changes one setting, and compares the output with a reference render. Level values use the time from 0.3 to 0.95 seconds. These mappings from the stored value `v` agree with the renders:
+A render plays the note C4 for 1 second. Each check keeps one effect slot on, changes one setting, and compares the output with a reference render. A boost of 24 dB or more can clip, so the Utility Gain 1.0 check and the EQ gain 1.0 checks also turn on slot 1 as a Utility Gain at 0.25. Their reference renders use the same slot 1. Level values use the time from 0.3 to 0.95 seconds. These mappings from the stored value `v` agree with the renders:
 
 | Setting | Mapping | Check |
 | --- | --- | --- |
