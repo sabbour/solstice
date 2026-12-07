@@ -194,8 +194,8 @@ std::filesystem::path factoryLibraryPath()
     const auto documents =
         solstice::win::knownFolder (
             solstice::win::KnownFolder::PublicDocuments);
-    REQUIRE_MESSAGE (
-        documents.status.ok, documents.status.message);
+    if (! documents.status.ok)
+        return {};
     return documents.path / "ROLI" / "Equator2" / "Factory Library";
 }
 
@@ -246,10 +246,16 @@ std::map<std::filesystem::path, std::string> factoryLibraryHashes (
 
 TEST_CASE ("real host plays one factory preset of each version")
 {
-    juce::ScopedJuceInitialiser_GUI initializer;
     const auto factoryRoot = factoryLibraryPath();
     const auto presetsRoot = factoryRoot / "Presets";
-    REQUIRE(std::filesystem::is_directory (presetsRoot));
+    if (factoryRoot.empty()
+        || ! std::filesystem::is_directory (presetsRoot))
+    {
+        MESSAGE("The Factory Library is missing. This test case is skipped.");
+        return;
+    }
+
+    juce::ScopedJuceInitialiser_GUI initializer;
     const auto hashesBefore = factoryLibraryHashes (factoryRoot);
     REQUIRE_FALSE(hashesBefore.empty());
     std::cout << "Factory files hashed=" << hashesBefore.size()
