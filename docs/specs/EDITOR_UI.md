@@ -77,6 +77,8 @@ Controls accept the following gestures throughout the editor. Value text uses [F
 
 Alt+click on an editable Solstice knob resets the value to its default, as in Equator2. A double-click keeps the value. Equator2 knobs do not take keyboard focus. Solstice keeps keyboard focus and arrow steps on knobs for accessibility. A focus ring shows the control that gets the next action. A powered-off module stays visible and dim. The controls of a powered-off source still accept edits that the preset supports.
 
+An assistive tool, for example a screen reader, can read and set the text of each editable text field through the Windows UI Automation Value pattern. A new value acts like typed text and then Return, so the owner of the field gets the same commit. A read-only or disabled field reports a read-only value and keeps its text. A click from an assistive tool gives the field keyboard focus.
+
 The editor distinguishes a dimmed module from a disabled, read-only, or invalid control. If a field has a stored value and no display transform, Solstice identifies the value as stored. If a field is absent from the preset, the editor does not show a substitute value. [Tooltips and context help](HELP.md) explains the state and the control.
 
 ### Equator2 interaction record

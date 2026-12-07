@@ -52,6 +52,11 @@ juce::String fieldTooltip(const juce::String& label, const juce::String& text, b
  * listener callbacks for Return, Escape, and focus loss are asynchronous, so
  * the field uses these hooks instead. The parent owns the editor and must
  * clear the hooks before it destroys the editor. No hook can fail.
+ *
+ * Assistive tools see the editor as one element with the field label as its
+ * name. The element has a value and a text that an assistive tool can read
+ * and set, and Focus and Press actions that give the editor keyboard focus.
+ * A read-only editor reports a read-only value and refuses a new value.
  */
 class FieldEditor final : public juce::TextEditor
 {
@@ -69,11 +74,24 @@ public:
     std::function<void(bool)> focusChange;
     /** Called before the editor handles a key. Return true to use the key. */
     std::function<bool(const juce::KeyPress&)> keyFilter;
+    /**
+     * Called when an assistive tool sets the text. The argument has "\n" line
+     * breaks, and a single-line editor gets spaces for line breaks. If this
+     * hook is empty, the editor replaces its text and calls edited.
+     */
+    std::function<void(const juce::String&)> accessibleSet;
 
     /** Sets the text shown in the caption color when the editor is empty. */
     void setPlaceholder(juce::String text);
     /** Applies the token font and an ink color to all text. */
     void applyStyle(juce::Colour ink);
+    /**
+     * Applies a text from an assistive tool through accessibleSet. A
+     * read-only editor ignores the text.
+     */
+    void setAccessibleText(const juce::String& text);
+    /** Takes keyboard focus if the editor is showing and wants focus. */
+    void takeKeyboardFocus();
 
     /** Handles the hooks and then the JUCE editor keys. JUCE calls it on the message thread. */
     bool keyPressed(const juce::KeyPress& key) override;
@@ -85,6 +103,12 @@ public:
     void focusLost(FocusChangeType cause) override;
     /** Draws the placeholder. JUCE calls it on the message thread for painting. */
     void paintOverChildren(juce::Graphics&) override;
+    /**
+     * Returns the handler with the value and text interfaces and the Focus
+     * and Press actions. JUCE calls it on the message thread. The handler
+     * refers to this editor and JUCE destroys it before the editor.
+     */
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
     juce::String placeholder_;

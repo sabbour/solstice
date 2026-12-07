@@ -21,6 +21,12 @@ namespace solstice::ui
  * line break, and Ctrl+Return or focus loss sends Commit with the line
  * breaks.
  *
+ * An assistive tool can read and set the text through the value of the
+ * editor element. A new value replaces the text and acts like typed text and
+ * then Return: it sends one Commit if the text changed. A disabled,
+ * read-only, or busy field reports a read-only value. The Focus and Press
+ * actions of the element give the editor keyboard focus.
+ *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. A disabled, read-only, or busy model sends no event. During an
  * edit, a new model does not replace the typed text. It does not store the
