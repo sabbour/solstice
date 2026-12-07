@@ -1,5 +1,6 @@
 #include "EditorViewState.h"
 #include "HostService.h"
+#include "MainWindowSetup.h"
 #include "OnboardingState.h"
 #include "PackInstaller.h"
 #include "SetupService.h"
@@ -33,6 +34,42 @@ namespace preset = solstice::preset;
 namespace setup = solstice::setup;
 namespace soundpacks = solstice::soundpacks;
 namespace ui = solstice::ui;
+
+class MainWindowBoundsConstrainer final : public juce::ComponentBoundsConstrainer
+{
+public:
+    MainWindowBoundsConstrainer()
+    {
+        setSizeLimits(600, 640, 32768, 32768);
+        setFixedAspectRatio(app::editorCanvasAspectRatio);
+    }
+
+    void setFrame(const juce::BorderSize<int>& frame)
+    {
+        frame_ = frame;
+    }
+
+    void checkBounds(
+        juce::Rectangle<int>& bounds,
+        const juce::Rectangle<int>& previousBounds,
+        const juce::Rectangle<int>&,
+        bool isStretchingTop,
+        bool isStretchingLeft,
+        bool isStretchingBottom,
+        bool isStretchingRight) override
+    {
+        frame_.subtractFrom(bounds);
+        auto previousClient = previousBounds;
+        frame_.subtractFrom(previousClient);
+        bounds = app::constrainMainWindowResize(
+            bounds, previousClient, 600, 640, 32768, 32768,
+            isStretchingTop, isStretchingLeft, isStretchingBottom, isStretchingRight);
+        frame_.addTo(bounds);
+    }
+
+private:
+    juce::BorderSize<int> frame_;
+};
 
 std::filesystem::path executableSibling(const juce::String& fileName)
 {
@@ -78,18 +115,37 @@ public:
     MainWindow()
         : juce::DocumentWindow("Solstice",
                                ui::colour(ui::tokens::colour::chrome),
-                               juce::DocumentWindow::allButtons),
+                               juce::DocumentWindow::minimiseButton
+                                   | juce::DocumentWindow::closeButton),
           service_(executableSibling("solstice-setup-helper.exe"))
     {
         configureSettings();
         tooltipWindow_ = std::make_unique<juce::TooltipWindow>(this, 700);
         setUsingNativeTitleBar(true);
+        setResizable(true, false);
         setContentNonOwned(&shell_, true);
         onboarding_.setActionCallback([this](const ui::OnboardingActionEvent& event)
                                       { handleAction(event); });
         connectEditor();
-        // The window can get as narrow as the minimum editor page. A narrower page would scroll sideways.
-        setResizeLimits(ui::tokens::size::editorMinWidth, 640, 1600, 1200);
+    }
+
+    void showLargestFit()
+    {
+        setSize(1024, 768);
+        setVisible(true);
+
+        const auto* display = juce::Desktop::getInstance().getDisplays()
+                                  .getDisplayForRect(getScreenBounds());
+        const auto optionalFrame = getPeer()->getFrameSizeIfPresent();
+        const auto frame = optionalFrame ? *optionalFrame : juce::BorderSize<int>();
+        constrainer_.setFrame(frame);
+        setConstrainer(&constrainer_);
+        const auto setup = app::makeMainWindowSetup(
+            display->userArea,
+            frame,
+            ui::tokens::size::editorMinWidth,
+            640);
+        setBounds(setup.launchBounds);
     }
 
     void start()
@@ -716,6 +772,7 @@ private:
     }
 
     juce::ApplicationProperties settings_;
+    MainWindowBoundsConstrainer constrainer_;
     app::SetupService service_;
     ui::AppShell shell_;
     ui::OnboardingView onboarding_;
@@ -804,8 +861,7 @@ public:
         }
 
         window_ = std::make_unique<MainWindow>();
-        window_->centreWithSize(1024, 768);
-        window_->setVisible(true);
+        window_->showLargestFit();
         window_->start();
     }
 
