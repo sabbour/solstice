@@ -8,7 +8,7 @@ Phase 2 generates one visible or advanced control for each schema-owned field. T
 
 The generator keeps confirmed scalar fields editable. Other scalar fields stay read-only.
 Equator2 rewrites the Amp Envelope Decay token when Attack changes. Solstice changes only the Attack span.
-Studio Player VST3 readback controls editability. Slice G checks Studio Player EXE.
+Studio Player VST3 readback and Equator2 save-back control editability. Slice G checks Studio Player EXE.
 
 ## Global
 
@@ -116,7 +116,7 @@ Parameters: 42
 | `Source 1 Wavetable Symmetry` | `0.0` | `editable` | `float` | -1.0 to 1.0 |  | % | linear |
 | `Source 1 Wavetable Morph` | `1.0` | `editable` | `boolean` | 0: Off, 1: On | 1.0 |  | choice |
 | `Source 1 Wavetable Stereo Spread` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
-| `Source 1 Wavetable Unison` | `0.0` | `read-only` | `float` | 0.0 to 1.0 |  |  | linear |
+| `Source 1 Wavetable Unison` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  |  | linear |
 | `Source 1 Filter Keytracking` | `0.0` | `editable` | `float` | -1.0 to 1.0 | 0.01 | % | linear |
 | `Source 1 Filter Enabled` | `0.0` | `editable` | `boolean` | 0: Off, 1: On | 1.0 |  | choice |
 | `Source 1 Filter Type` | `0.0` | `editable` | `enum` | 0: LP12, 1: LP24, 2: BP, 3: NOTCH, 4: HP12, 5: HP24, 6: COMB, 7: SV LP12, 8: SV BP12, 9: SV HP12, 10: SV LP24, 11: SV BP24, 12: SV HP24, 13: SATURATION, 14: WAVEFOLDER | 1.0 |  | choice |
@@ -166,7 +166,7 @@ Parameters: 42
 | `Source 2 Wavetable Morph` | `1.0` | `editable` | `boolean` | 0: Off, 1: On | 1.0 |  | choice |
 | `Source 2 Filter Enabled` | `0.0` | `editable` | `boolean` | 0: Off, 1: On | 1.0 |  | choice |
 | `Source 2 Wavetable Stereo Spread` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
-| `Source 2 Wavetable Unison` | `0.0` | `read-only` | `float` | 0.0 to 1.0 |  |  | linear |
+| `Source 2 Wavetable Unison` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  |  | linear |
 | `Source 2 Filter Keytracking` | `0.0` | `editable` | `float` | -1.0 to 1.0 | 0.01 | % | linear |
 | `Source 2 Filter Type` | `0.0` | `editable` | `enum` | 0: LP12, 1: LP24, 2: BP, 3: NOTCH, 4: HP12, 5: HP24, 6: COMB, 7: SV LP12, 8: SV BP12, 9: SV HP12, 10: SV LP24, 11: SV BP24, 12: SV HP24, 13: SATURATION, 14: WAVEFOLDER | 1.0 |  | choice |
 | `Source 2 Filter Cutoff` | `0.5990766882896423` | `editable` | `float` | 0.0 to 1.0 |  | Hz | exponential |

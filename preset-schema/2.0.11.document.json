@@ -99,7 +99,8 @@
         "studioPlayerExe": false,
         "studioPlayerVst3": false
       },
-      "default": null
+      "default": null,
+      "editProof": null
     },
     {
       "id": "Pressure Mapping Coef",
@@ -121,7 +122,8 @@
         "studioPlayerExe": false,
         "studioPlayerVst3": false
       },
-      "default": null
+      "default": null,
+      "editProof": null
     },
     {
       "id": "Strike Mapping Coef",
@@ -143,7 +145,8 @@
         "studioPlayerExe": false,
         "studioPlayerVst3": false
       },
-      "default": null
+      "default": null,
+      "editProof": null
     },
     {
       "id": "Pitch Bend Mapping Coef",
@@ -165,7 +168,8 @@
         "studioPlayerExe": false,
         "studioPlayerVst3": false
       },
-      "default": null
+      "default": null,
+      "editProof": null
     },
     {
       "id": "Octave Shift",
@@ -198,7 +202,8 @@
         "rawMin": "-3.0",
         "rawMax": "3.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Type",
@@ -240,7 +245,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Type",
@@ -282,7 +288,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Type",
@@ -324,7 +331,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Type",
@@ -366,7 +374,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Type",
@@ -408,7 +417,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Type",
@@ -450,7 +460,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 1 Type",
@@ -544,7 +555,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 2 Type",
@@ -638,7 +650,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 3 Type",
@@ -732,7 +745,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 4 Type",
@@ -826,7 +840,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 5 Type",
@@ -920,7 +935,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 6 Type",
@@ -1014,7 +1030,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 7 Type",
@@ -1108,7 +1125,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 8 Type",
@@ -1202,7 +1220,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 9 Type",
@@ -1296,7 +1315,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 10 Type",
@@ -1390,7 +1410,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 11 Type",
@@ -1484,7 +1505,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 12 Type",
@@ -1578,7 +1600,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Enabled",
@@ -1612,7 +1635,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Level",
@@ -1647,7 +1671,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.661516"
+      "default": "0.661516",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Pan",
@@ -1681,7 +1706,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Coarse",
@@ -1717,7 +1743,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Fine",
@@ -1750,7 +1777,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Enabled",
@@ -1784,7 +1812,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Level",
@@ -1819,7 +1848,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.661516"
+      "default": "0.661516",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Pan",
@@ -1853,7 +1883,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Coarse",
@@ -1889,7 +1920,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Fine",
@@ -1922,7 +1954,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Enabled",
@@ -1958,7 +1991,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Level",
@@ -1998,7 +2032,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.6596946120262146"
+      "default": "0.6596946120262146",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Pan",
@@ -2037,7 +2072,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Coarse",
@@ -2078,7 +2114,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Fine",
@@ -2116,7 +2153,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Wavetable Pulse Width",
@@ -2148,7 +2186,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.25"
+      "default": "0.25",
+      "editProof": null
     },
     {
       "id": "Source 2 Enabled",
@@ -2182,7 +2221,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Level",
@@ -2217,7 +2257,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.661516"
+      "default": "0.661516",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Pan",
@@ -2251,7 +2292,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Coarse",
@@ -2287,7 +2329,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Fine",
@@ -2320,7 +2363,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Wavetable Pulse Width",
@@ -2352,7 +2396,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.25"
+      "default": "0.25",
+      "editProof": null
     },
     {
       "id": "Source 3 Enabled",
@@ -2386,7 +2431,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Level",
@@ -2421,7 +2467,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.661516"
+      "default": "0.661516",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Pan",
@@ -2455,7 +2502,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Coarse",
@@ -2491,7 +2539,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Fine",
@@ -2524,7 +2573,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Enabled",
@@ -2558,7 +2608,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Level",
@@ -2593,7 +2644,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.661516"
+      "default": "0.661516",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Noise Type",
@@ -2631,7 +2683,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Noise Width",
@@ -2665,7 +2718,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 1 Type",
@@ -2766,7 +2820,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 1 Enabled",
@@ -2802,7 +2857,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 1 Cutoff",
@@ -2842,7 +2898,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5913978494623656"
+      "default": "0.5913978494623656",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 1 Resonance",
@@ -2876,7 +2933,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 1 Comb Delay",
@@ -2908,7 +2966,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 1 Comb Mix",
@@ -2942,7 +3001,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 1 Comb Feedback",
@@ -2976,7 +3036,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 2 Type",
@@ -3062,7 +3123,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 2 Enabled",
@@ -3096,7 +3158,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 2 Cutoff",
@@ -3131,7 +3194,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5913978494623656"
+      "default": "0.5913978494623656",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 2 Resonance",
@@ -3165,7 +3229,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 2 Comb Delay",
@@ -3197,7 +3262,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 2 Comb Mix",
@@ -3231,7 +3297,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 2 Comb Feedback",
@@ -3265,7 +3332,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Filter Type",
@@ -3351,7 +3419,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Filter Enabled",
@@ -3385,7 +3454,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Filter Cutoff",
@@ -3420,7 +3490,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5913978494623656"
+      "default": "0.5913978494623656",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Filter Resonance",
@@ -3454,7 +3525,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Filter Comb Delay",
@@ -3486,7 +3558,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Filter Comb Mix",
@@ -3520,7 +3593,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Filter Comb Feedback",
@@ -3554,7 +3628,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Filter Type",
@@ -3640,7 +3715,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Filter Enabled",
@@ -3674,7 +3750,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Filter Cutoff",
@@ -3709,7 +3786,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5913978494623656"
+      "default": "0.5913978494623656",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Filter Resonance",
@@ -3743,7 +3821,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Filter Comb Delay",
@@ -3775,7 +3854,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Filter Comb Mix",
@@ -3809,7 +3889,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Filter Comb Feedback",
@@ -3843,7 +3924,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Filter Type",
@@ -3929,7 +4011,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Filter Enabled",
@@ -3963,7 +4046,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Filter Cutoff",
@@ -3998,7 +4082,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5913978494623656"
+      "default": "0.5913978494623656",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Filter Resonance",
@@ -4032,7 +4117,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Filter Comb Delay",
@@ -4064,7 +4150,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Filter Comb Mix",
@@ -4098,7 +4185,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Filter Comb Feedback",
@@ -4132,7 +4220,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Amp Envelope Repeat Type",
@@ -4174,7 +4263,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Amp Envelope Level",
@@ -4208,7 +4298,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Amp Envelope Attack",
@@ -4244,7 +4335,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Amp Envelope Attack Slope",
@@ -4278,7 +4370,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Amp Envelope Decay",
@@ -4315,7 +4408,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.3064283728599548"
+      "default": "0.3064283728599548",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Amp Envelope Decay Slope",
@@ -4349,7 +4443,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Amp Envelope Sustain",
@@ -4388,7 +4483,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.95"
+      "default": "0.95",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Amp Envelope Release",
@@ -4428,7 +4524,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.009058605879545212"
+      "default": "0.009058605879545212",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Amp Envelope Release Slope",
@@ -4462,7 +4559,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Amp Envelope Pluck Off Level",
@@ -4496,7 +4594,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Amp Envelope Pluck Off Width",
@@ -4531,7 +4630,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 2 Repeat Type",
@@ -4573,7 +4673,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 2 Level",
@@ -4607,7 +4708,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 2 Attack",
@@ -4639,7 +4741,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 2 Attack Slope",
@@ -4673,7 +4776,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 2 Decay",
@@ -4705,7 +4809,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 2 Decay Slope",
@@ -4739,7 +4844,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 2 Sustain",
@@ -4773,7 +4879,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.95"
+      "default": "0.95",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 2 Release",
@@ -4808,7 +4915,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 2 Release Slope",
@@ -4842,7 +4950,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 2 Pluck Off Level",
@@ -4876,7 +4985,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 2 Pluck Off Width",
@@ -4911,7 +5021,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 3 Repeat Type",
@@ -4953,7 +5064,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 3 Level",
@@ -4987,7 +5099,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 3 Attack",
@@ -5019,7 +5132,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 3 Attack Slope",
@@ -5053,7 +5167,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 3 Decay",
@@ -5085,7 +5200,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 3 Decay Slope",
@@ -5119,7 +5235,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 3 Sustain",
@@ -5153,7 +5270,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.95"
+      "default": "0.95",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 3 Release",
@@ -5188,7 +5306,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 3 Release Slope",
@@ -5222,7 +5341,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 3 Pluck Off Level",
@@ -5256,7 +5376,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 3 Pluck Off Width",
@@ -5291,7 +5412,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 4 Repeat Type",
@@ -5333,7 +5455,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 4 Level",
@@ -5367,7 +5490,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 4 Attack",
@@ -5399,7 +5523,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 4 Attack Slope",
@@ -5433,7 +5558,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 4 Decay",
@@ -5465,7 +5591,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 4 Decay Slope",
@@ -5499,7 +5626,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 4 Sustain",
@@ -5533,7 +5661,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.95"
+      "default": "0.95",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 4 Release",
@@ -5568,7 +5697,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 4 Release Slope",
@@ -5602,7 +5732,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 4 Pluck Off Level",
@@ -5636,7 +5767,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 4 Pluck Off Width",
@@ -5671,7 +5803,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 5 Repeat Type",
@@ -5713,7 +5846,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 5 Level",
@@ -5747,7 +5881,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 5 Attack",
@@ -5779,7 +5914,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 5 Attack Slope",
@@ -5813,7 +5949,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 5 Decay",
@@ -5845,7 +5982,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 5 Decay Slope",
@@ -5879,7 +6017,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 5 Sustain",
@@ -5913,7 +6052,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.95"
+      "default": "0.95",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 5 Release",
@@ -5948,7 +6088,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 5 Release Slope",
@@ -5982,7 +6123,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 5 Pluck Off Level",
@@ -6016,7 +6158,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 5 Pluck Off Width",
@@ -6051,7 +6194,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 1 Polarity",
@@ -6085,7 +6229,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 1 Wave Shape",
@@ -6146,7 +6291,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "3"
+      "default": "3",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 1 Level",
@@ -6180,7 +6326,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 1 Frequency",
@@ -6224,7 +6371,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.09999999403953552"
+      "default": "0.09999999403953552",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 1 Trigger",
@@ -6258,7 +6406,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 1 Fade",
@@ -6293,7 +6442,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 2 Polarity",
@@ -6327,7 +6477,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 2 Wave Shape",
@@ -6381,7 +6532,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "3"
+      "default": "3",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 2 Level",
@@ -6415,7 +6567,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 2 Frequency",
@@ -6454,7 +6607,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 2 Trigger",
@@ -6488,7 +6642,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 2 Fade",
@@ -6523,7 +6678,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Input 1 to FX 1 Mixer Gain",
@@ -6558,7 +6714,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Input 1 to FX 2 Mixer Gain",
@@ -6593,7 +6750,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Input 1 to Dry Mixer Gain",
@@ -6628,7 +6786,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Input 2 to FX 1 Mixer Gain",
@@ -6663,7 +6822,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Input 2 to FX 2 Mixer Gain",
@@ -6698,7 +6858,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Output to FX 1 Mixer Gain",
@@ -6733,7 +6894,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Output to FX 2 Mixer Gain",
@@ -6768,7 +6930,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Output to Dry Mixer Gain",
@@ -6801,7 +6964,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": null
     },
     {
       "id": "Source 1 to Filter 1 Mixer Gain",
@@ -6836,7 +7000,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 to Filter 2 Mixer Gain",
@@ -6871,7 +7036,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 to FX 1 Mixer Gain",
@@ -6906,7 +7072,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 to FX 2 Mixer Gain",
@@ -6941,7 +7108,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 to Dry Mixer Gain",
@@ -6976,7 +7144,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 to Filter 1 Mixer Gain",
@@ -7011,7 +7180,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 to Filter 2 Mixer Gain",
@@ -7046,7 +7216,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 to FX 1 Mixer Gain",
@@ -7081,7 +7252,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 to FX 2 Mixer Gain",
@@ -7116,7 +7288,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 to Dry Mixer Gain",
@@ -7151,7 +7324,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 to Filter 1 Mixer Gain",
@@ -7186,7 +7360,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 to Filter 2 Mixer Gain",
@@ -7221,7 +7396,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 to FX 1 Mixer Gain",
@@ -7256,7 +7432,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 to FX 2 Mixer Gain",
@@ -7291,7 +7468,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 to Dry Mixer Gain",
@@ -7326,7 +7504,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 to Filter 1 Mixer Gain",
@@ -7361,7 +7540,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 to Filter 2 Mixer Gain",
@@ -7396,7 +7576,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 to FX 1 Mixer Gain",
@@ -7431,7 +7612,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 to FX 2 Mixer Gain",
@@ -7466,7 +7648,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 to Dry Mixer Gain",
@@ -7501,7 +7684,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 to Filter 1 Mixer Gain",
@@ -7536,7 +7720,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 to Filter 2 Mixer Gain",
@@ -7571,7 +7756,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 to FX 1 Mixer Gain",
@@ -7606,7 +7792,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 to FX 2 Mixer Gain",
@@ -7641,7 +7828,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 to Dry Mixer Gain",
@@ -7676,7 +7864,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 to Filter 1 Mixer Gain",
@@ -7711,7 +7900,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 to Filter 2 Mixer Gain",
@@ -7746,7 +7936,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 to FX 1 Mixer Gain",
@@ -7781,7 +7972,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 to FX 2 Mixer Gain",
@@ -7816,7 +8008,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 to Dry Mixer Gain",
@@ -7851,7 +8044,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Ring Mod to Filter 1 Mixer Gain",
@@ -7886,7 +8080,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Ring Mod to Filter 2 Mixer Gain",
@@ -7921,7 +8116,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Ring Mod to FX 1 Mixer Gain",
@@ -7956,7 +8152,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Ring Mod to FX 2 Mixer Gain",
@@ -7991,7 +8188,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Ring Mod to Dry Mixer Gain",
@@ -8026,7 +8224,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 2 Enabled",
@@ -8060,7 +8259,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 4 Enabled",
@@ -8094,7 +8294,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 7 Enabled",
@@ -8128,7 +8329,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 5 Enabled",
@@ -8162,7 +8364,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 3 Enabled",
@@ -8196,7 +8399,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Ring Mod Enabled",
@@ -8218,7 +8422,8 @@
         "studioPlayerExe": false,
         "studioPlayerVst3": false
       },
-      "default": null
+      "default": null,
+      "editProof": null
     },
     {
       "id": "Filter Routing Type",
@@ -8260,7 +8465,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Modulation Legacy Mode",
@@ -8292,7 +8498,8 @@
         "studioPlayerVst3": false
       },
       "step": 1.0,
-      "default": "1"
+      "default": "1",
+      "editProof": null
     },
     {
       "id": "Preset Level",
@@ -8327,7 +8534,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.661516"
+      "default": "0.661516",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Sampler Normalisation Gain",
@@ -8359,7 +8567,8 @@
         "studioPlayerVst3": false
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": null
     },
     {
       "id": "Source 5 Sampler Normalisation Gain",
@@ -8391,7 +8600,8 @@
         "studioPlayerVst3": false
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": null
     },
     {
       "id": "Source 1 Wavetable Detune",
@@ -8425,7 +8635,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Wavetable Symmetry",
@@ -8459,7 +8670,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Wavetable Morph",
@@ -8493,7 +8705,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Wavetable Detune",
@@ -8527,7 +8740,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Wavetable Symmetry",
@@ -8561,7 +8775,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Wavetable Morph",
@@ -8595,7 +8810,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Noise Density",
@@ -8629,7 +8845,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Filter Enabled",
@@ -8663,7 +8880,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Filter Enabled",
@@ -8697,7 +8915,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 3 Frequency",
@@ -8736,7 +8955,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 3 Wave Shape",
@@ -8790,7 +9010,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "3"
+      "default": "3",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 4 Frequency",
@@ -8829,7 +9050,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 4 Wave Shape",
@@ -8883,7 +9105,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "3"
+      "default": "3",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 5 Frequency",
@@ -8922,7 +9145,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 5 Wave Shape",
@@ -8976,7 +9200,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "3"
+      "default": "3",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 1 Enabled",
@@ -9010,7 +9235,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 11 Enabled",
@@ -9044,7 +9270,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 12 Enabled",
@@ -9078,7 +9305,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 3 Level",
@@ -9112,7 +9340,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 3 Polarity",
@@ -9146,7 +9375,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 4 BPM Sync Enabled",
@@ -9180,7 +9410,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 4 Level",
@@ -9214,7 +9445,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Wavetable Stereo Spread",
@@ -9248,7 +9480,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Wavetable Unison",
@@ -9259,8 +9492,9 @@
         "rawMax": 1.0
       },
       "enum": null,
-      "owned": false,
+      "owned": true,
       "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json",
         "test-data/equator2-2.0.11/evidence/mpe-init-unison/02-source-1-unison-max.equatorpreset",
         "test-data/equator2-2.0.11/evidence/mpe-init-unison/10-unison-max-input.equatorpreset",
         "test-data/equator2-2.0.11/evidence/mpe-init-unison/11-unison-max-saveback.equatorpreset",
@@ -9270,7 +9504,7 @@
         "test-data/equator2-2.0.11/evidence/mpe-init/01-repeat.equatorpreset",
         "test-data/equator2-2.0.11/init-mpe.equatorpreset"
       ],
-      "editability": "read-only",
+      "editability": "editable",
       "displayTransform": {
         "formula": "linear",
         "parameters": {
@@ -9279,7 +9513,7 @@
         }
       },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
@@ -9289,7 +9523,10 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "equator2-save-back",
+      "studioPlayerNote": "ROLI Studio Player plays a maximum of 5 unison voices.",
+      "studioPlayerReadScale": 0.4444444444444444
     },
     {
       "id": "Source 2 Wavetable Stereo Spread",
@@ -9323,7 +9560,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Wavetable Unison",
@@ -9334,8 +9572,9 @@
         "rawMax": 1.0
       },
       "enum": null,
-      "owned": false,
+      "owned": true,
       "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json",
         "test-data/equator2-2.0.11/evidence/mpe-init-unison/03-source-2-unison-max.equatorpreset",
         "test-data/equator2-2.0.11/evidence/mpe-init-unison/10-unison-max-input.equatorpreset",
         "test-data/equator2-2.0.11/evidence/mpe-init-unison/11-unison-max-saveback.equatorpreset",
@@ -9345,7 +9584,7 @@
         "test-data/equator2-2.0.11/evidence/mpe-init/01-repeat.equatorpreset",
         "test-data/equator2-2.0.11/init-mpe.equatorpreset"
       ],
-      "editability": "read-only",
+      "editability": "editable",
       "displayTransform": {
         "formula": "linear",
         "parameters": {
@@ -9354,7 +9593,7 @@
         }
       },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": true,
         "studioPlayerExe": false,
@@ -9364,7 +9603,10 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "equator2-save-back",
+      "studioPlayerNote": "ROLI Studio Player plays a maximum of 5 unison voices.",
+      "studioPlayerReadScale": 0.4444444444444444
     },
     {
       "id": "Math 1 Quantise Resolution",
@@ -9397,7 +9639,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.25"
+      "default": "0.25",
+      "editProof": null
     },
     {
       "id": "Math 2 Quantise Resolution",
@@ -9430,7 +9673,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.25"
+      "default": "0.25",
+      "editProof": null
     },
     {
       "id": "Math 3 Quantise Resolution",
@@ -9463,7 +9707,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.25"
+      "default": "0.25",
+      "editProof": null
     },
     {
       "id": "Math 4 Quantise Resolution",
@@ -9496,7 +9741,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.25"
+      "default": "0.25",
+      "editProof": null
     },
     {
       "id": "Filter 1 Keytracking",
@@ -9531,7 +9777,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 2 Keytracking",
@@ -9566,7 +9813,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Filter Keytracking",
@@ -9601,7 +9849,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Filter Keytracking",
@@ -9636,7 +9885,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Filter Keytracking",
@@ -9671,7 +9921,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Filter Keytracking",
@@ -9706,7 +9957,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Filter Keytracking",
@@ -9741,7 +9993,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Filter Keytracking",
@@ -9776,7 +10029,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Slide Absolute To Relative Mode Enabled",
@@ -9810,7 +10064,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Transpose",
@@ -9842,7 +10097,8 @@
         "rawMin": "-11.0",
         "rawMax": "11.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Fine Tune",
@@ -9874,7 +10130,8 @@
         "rawMin": "-99.0",
         "rawMax": "99.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect Modulation Mode",
@@ -9914,7 +10171,8 @@
         "studioPlayerVst3": false
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": null
     },
     {
       "id": "Voice Mode",
@@ -9952,7 +10210,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Voice Count",
@@ -9976,7 +10235,8 @@
       },
       "step": 1.0,
       "unit": "Voices",
-      "default": null
+      "default": null,
+      "editProof": null
     },
     {
       "id": "Portamento Duration",
@@ -10010,7 +10270,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Portamento Sync",
@@ -10044,7 +10305,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect Routing Type",
@@ -10086,7 +10348,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect Routing Feedback",
@@ -10120,7 +10383,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 6 Enabled",
@@ -10154,7 +10418,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 8 Enabled",
@@ -10188,7 +10453,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 9 Enabled",
@@ -10222,7 +10488,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effect 10 Enabled",
@@ -10256,7 +10523,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 1 Drive",
@@ -10290,7 +10558,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 1 Waveshaper Bias",
@@ -10324,7 +10593,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 1 Waveshaper Level",
@@ -10358,7 +10628,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 1 Tone Enabled",
@@ -10392,7 +10663,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 1 Tone Post Mode Enabled",
@@ -10426,7 +10698,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 1 Tone HPF",
@@ -10461,7 +10734,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 1 Tone LPF",
@@ -10496,7 +10770,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 2 Drive",
@@ -10530,7 +10805,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 2 Waveshaper Bias",
@@ -10564,7 +10840,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 2 Waveshaper Level",
@@ -10598,7 +10875,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 2 Tone Enabled",
@@ -10632,7 +10910,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 2 Tone Post Mode Enabled",
@@ -10666,7 +10945,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 2 Tone HPF",
@@ -10701,7 +10981,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Filter 2 Tone LPF",
@@ -10736,7 +11017,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Filter Enabled",
@@ -10770,7 +11052,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Filter Type",
@@ -10856,7 +11139,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Filter Cutoff",
@@ -10891,7 +11175,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5913978494623656"
+      "default": "0.5913978494623656",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Filter Resonance",
@@ -10925,7 +11210,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Filter Drive",
@@ -10959,7 +11245,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Filter Comb Delay",
@@ -10991,7 +11278,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Filter Comb Mix",
@@ -11025,7 +11313,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Filter Comb Feedback",
@@ -11059,7 +11348,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Filter Waveshaper Bias",
@@ -11093,7 +11383,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Filter Waveshaper Level",
@@ -11127,7 +11418,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Filter Tone Enabled",
@@ -11161,7 +11453,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Filter Tone Post Mode Enabled",
@@ -11195,7 +11488,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Filter Tone HPF",
@@ -11230,7 +11524,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Filter Tone LPF",
@@ -11265,7 +11560,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Filter Type",
@@ -11351,7 +11647,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Filter Cutoff",
@@ -11386,7 +11683,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5913978494623656"
+      "default": "0.5913978494623656",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Filter Resonance",
@@ -11420,7 +11718,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Filter Drive",
@@ -11454,7 +11753,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Filter Comb Delay",
@@ -11486,7 +11786,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Filter Comb Mix",
@@ -11520,7 +11821,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Filter Comb Feedback",
@@ -11554,7 +11856,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Filter Waveshaper Bias",
@@ -11588,7 +11891,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Filter Waveshaper Level",
@@ -11622,7 +11926,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Filter Tone Enabled",
@@ -11656,7 +11961,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Filter Tone Post Mode Enabled",
@@ -11690,7 +11996,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Filter Tone HPF",
@@ -11725,7 +12032,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Filter Tone LPF",
@@ -11760,7 +12068,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Filter Type",
@@ -11846,7 +12155,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Filter Cutoff",
@@ -11881,7 +12191,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5913978494623656"
+      "default": "0.5913978494623656",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Filter Resonance",
@@ -11915,7 +12226,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Filter Drive",
@@ -11949,7 +12261,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Filter Comb Delay",
@@ -11981,7 +12294,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Filter Comb Mix",
@@ -12015,7 +12329,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Filter Comb Feedback",
@@ -12049,7 +12364,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Filter Waveshaper Bias",
@@ -12083,7 +12399,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Filter Waveshaper Level",
@@ -12117,7 +12434,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Filter Tone Enabled",
@@ -12151,7 +12469,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Filter Tone Post Mode Enabled",
@@ -12185,7 +12504,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Filter Tone HPF",
@@ -12220,7 +12540,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Filter Tone LPF",
@@ -12255,7 +12576,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Filter Drive",
@@ -12289,7 +12611,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Filter Waveshaper Bias",
@@ -12323,7 +12646,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Filter Waveshaper Level",
@@ -12357,7 +12681,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Filter Tone Enabled",
@@ -12391,7 +12716,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Filter Tone Post Mode Enabled",
@@ -12425,7 +12751,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Filter Tone HPF",
@@ -12460,7 +12787,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Filter Tone LPF",
@@ -12495,7 +12823,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Filter Drive",
@@ -12529,7 +12858,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Filter Waveshaper Bias",
@@ -12563,7 +12893,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Filter Waveshaper Level",
@@ -12597,7 +12928,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Filter Tone Enabled",
@@ -12631,7 +12963,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Filter Tone Post Mode Enabled",
@@ -12665,7 +12998,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Filter Tone HPF",
@@ -12700,7 +13034,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Filter Tone LPF",
@@ -12735,7 +13070,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Filter Drive",
@@ -12769,7 +13105,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Filter Waveshaper Bias",
@@ -12803,7 +13140,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Filter Waveshaper Level",
@@ -12837,7 +13175,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Filter Tone Enabled",
@@ -12871,7 +13210,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Filter Tone Post Mode Enabled",
@@ -12905,7 +13245,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Filter Tone HPF",
@@ -12940,7 +13281,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Filter Tone LPF",
@@ -12975,7 +13317,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Input 2 to Dry Mixer Gain",
@@ -13010,7 +13353,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Mute",
@@ -13044,7 +13388,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Solo",
@@ -13078,7 +13423,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Pitch Keytracking Enabled",
@@ -13111,7 +13457,8 @@
         "studioPlayerExe": false,
         "studioPlayerVst3": true
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Wavetable Position",
@@ -13145,7 +13492,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 FM Modulator 1",
@@ -13199,7 +13547,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 FM Source Amount 1",
@@ -13233,7 +13582,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 FM Modulator 2",
@@ -13287,7 +13637,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 FM Source Amount 2",
@@ -13321,7 +13672,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Ring Mod Source",
@@ -13371,7 +13723,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 1 Ring Mod Amount",
@@ -13405,7 +13758,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Mute",
@@ -13439,7 +13793,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Solo",
@@ -13473,7 +13828,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Pitch Keytracking Enabled",
@@ -13506,7 +13862,8 @@
         "studioPlayerExe": false,
         "studioPlayerVst3": true
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Wavetable Position",
@@ -13540,7 +13897,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 FM Modulator 1",
@@ -13594,7 +13952,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 FM Source Amount 1",
@@ -13628,7 +13987,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 FM Modulator 2",
@@ -13682,7 +14042,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 FM Source Amount 2",
@@ -13716,7 +14077,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Ring Mod Source",
@@ -13766,7 +14128,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 2 Ring Mod Amount",
@@ -13800,7 +14163,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Mute",
@@ -13834,7 +14198,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Solo",
@@ -13868,7 +14233,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Pitch Keytracking Enabled",
@@ -13901,7 +14267,8 @@
         "studioPlayerExe": false,
         "studioPlayerVst3": true
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 3 Granular BPM Sync Enabled",
@@ -13933,7 +14300,8 @@
         "studioPlayerVst3": false
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": null
     },
     {
       "id": "Source 3 Granular Rate",
@@ -13962,7 +14330,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": null
+      "default": null,
+      "editProof": null
     },
     {
       "id": "Source 3 Granular Position",
@@ -13994,7 +14363,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": null
     },
     {
       "id": "Source 3 Granular Grain Size",
@@ -14023,7 +14393,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": null
+      "default": null,
+      "editProof": null
     },
     {
       "id": "Source 3 Granular Grain Tilt",
@@ -14055,7 +14426,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": null
     },
     {
       "id": "Source 3 Granular Grain Shape",
@@ -14087,7 +14459,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": null
     },
     {
       "id": "Source 3 Granular Pitch Random Depth",
@@ -14116,7 +14489,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.0041667"
+      "default": "0.0041667",
+      "editProof": null
     },
     {
       "id": "Source 3 Granular Start Position Random Depth",
@@ -14148,7 +14522,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.1"
+      "default": "0.1",
+      "editProof": null
     },
     {
       "id": "Source 3 Granular Stereo Width",
@@ -14180,7 +14555,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": null
     },
     {
       "id": "Source 3 Granular Sampler Index",
@@ -14212,7 +14588,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": null
     },
     {
       "id": "Source 3 Granular Note or Index",
@@ -14235,7 +14612,8 @@
         "studioPlayerVst3": false
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": null
     },
     {
       "id": "Source 3 Granular Update Grain Pitch",
@@ -14266,7 +14644,8 @@
         "studioPlayerExe": false,
         "studioPlayerVst3": false
       },
-      "default": "0"
+      "default": "0",
+      "editProof": null
     },
     {
       "id": "Source 3 Granular Scan Rate",
@@ -14295,7 +14674,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": null
     },
     {
       "id": "Source 3 Granular Grain Direction",
@@ -14324,7 +14704,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": null
     },
     {
       "id": "Source 4 Mute",
@@ -14358,7 +14739,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Solo",
@@ -14392,7 +14774,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Pitch Keytracking Enabled",
@@ -14425,7 +14808,8 @@
         "studioPlayerExe": false,
         "studioPlayerVst3": true
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 4 Sampler Start Offset",
@@ -14457,7 +14841,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": null
     },
     {
       "id": "Source 5 Mute",
@@ -14491,7 +14876,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Solo",
@@ -14525,7 +14911,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Pitch Keytracking Enabled",
@@ -14558,7 +14945,8 @@
         "studioPlayerExe": false,
         "studioPlayerVst3": true
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 5 Sampler Start Offset",
@@ -14590,7 +14978,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": null
     },
     {
       "id": "Source 6 Mute",
@@ -14624,7 +15013,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Solo",
@@ -14658,7 +15048,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Pan",
@@ -14692,7 +15083,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Coarse",
@@ -14728,7 +15120,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Fine",
@@ -14761,7 +15154,8 @@
         "rawMin": "-1.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Source 6 Pitch Keytracking Enabled",
@@ -14794,7 +15188,8 @@
         "studioPlayerExe": false,
         "studioPlayerVst3": true
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Amp Envelope BPM Sync Enabled",
@@ -14828,7 +15223,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 2 BPM Sync Enabled",
@@ -14862,7 +15258,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 3 BPM Sync Enabled",
@@ -14896,7 +15293,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 4 BPM Sync Enabled",
@@ -14930,7 +15328,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Envelope 5 BPM Sync Enabled",
@@ -14964,7 +15363,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 1 BPM Sync Enabled",
@@ -14998,7 +15398,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 2 BPM Sync Enabled",
@@ -15032,7 +15433,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 3 Trigger",
@@ -15066,7 +15468,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 3 Fade",
@@ -15101,7 +15504,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 3 BPM Sync Enabled",
@@ -15135,7 +15539,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 4 Polarity",
@@ -15169,7 +15574,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 4 Trigger",
@@ -15203,7 +15609,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 4 Fade",
@@ -15238,7 +15645,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 5 Polarity",
@@ -15272,7 +15680,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 5 Level",
@@ -15306,7 +15715,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 5 Trigger",
@@ -15340,7 +15750,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 5 Fade",
@@ -15375,7 +15786,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "LFO 5 BPM Sync Enabled",
@@ -15409,7 +15821,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 1 Mode",
@@ -15463,7 +15876,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 1 Source 1 Amount",
@@ -15497,7 +15911,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 1 Source 2 Amount",
@@ -15531,7 +15946,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 1 Scale Factor",
@@ -15565,7 +15981,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 1 Lag Amount",
@@ -15599,7 +16016,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.05"
+      "default": "0.05",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 2 Mode",
@@ -15653,7 +16071,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 2 Source 1 Amount",
@@ -15687,7 +16106,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 2 Source 2 Amount",
@@ -15721,7 +16141,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 2 Scale Factor",
@@ -15755,7 +16176,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 2 Lag Amount",
@@ -15789,7 +16211,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.05"
+      "default": "0.05",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 3 Mode",
@@ -15843,7 +16266,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 3 Source 1 Amount",
@@ -15877,7 +16301,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 3 Source 2 Amount",
@@ -15911,7 +16336,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 3 Scale Factor",
@@ -15945,7 +16371,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 3 Lag Amount",
@@ -15979,7 +16406,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.05"
+      "default": "0.05",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 4 Mode",
@@ -16033,7 +16461,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 4 Source 1 Amount",
@@ -16067,7 +16496,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 4 Source 2 Amount",
@@ -16101,7 +16531,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 4 Scale Factor",
@@ -16135,7 +16566,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Math 4 Lag Amount",
@@ -16169,7 +16601,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.05"
+      "default": "0.05",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 1 Mode",
@@ -16215,7 +16648,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "2"
+      "default": "2",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 1 Trigger Enabled",
@@ -16249,7 +16683,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 1 Release Enabled",
@@ -16283,7 +16718,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 1 Level",
@@ -16317,7 +16753,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 1 BPM Sync Enabled",
@@ -16351,7 +16788,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 1 Polarity",
@@ -16385,7 +16823,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 1 Frequency",
@@ -16424,7 +16863,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 1 Loop Start Position",
@@ -16453,7 +16893,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": null
     },
     {
       "id": "Multi-mod 1 Loop End Position",
@@ -16484,7 +16925,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 1 Sustain Position",
@@ -16515,7 +16957,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 2 Mode",
@@ -16561,7 +17004,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "2"
+      "default": "2",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 2 Trigger Enabled",
@@ -16595,7 +17039,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 2 Release Enabled",
@@ -16629,7 +17074,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 2 Level",
@@ -16663,7 +17109,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 2 BPM Sync Enabled",
@@ -16697,7 +17144,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 2 Polarity",
@@ -16731,7 +17179,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 2 Frequency",
@@ -16770,7 +17219,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 2 Loop Start Position",
@@ -16799,7 +17249,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": null
     },
     {
       "id": "Multi-mod 2 Loop End Position",
@@ -16830,7 +17281,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "1"
+      "default": "1",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Multi-mod 2 Sustain Position",
@@ -16861,7 +17313,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0.5"
+      "default": "0.5",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Macro 1",
@@ -16895,7 +17348,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Macro 2",
@@ -16929,7 +17383,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Macro 3",
@@ -16963,7 +17418,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Macro 4",
@@ -16997,7 +17453,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Macro 5",
@@ -17031,7 +17488,8 @@
         "rawMin": "0.0",
         "rawMax": "1.0"
       },
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Flip Flop 1",
@@ -17063,7 +17521,8 @@
         "studioPlayerVst3": false
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": null
     },
     {
       "id": "Randomise 1",
@@ -17097,7 +17556,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Randomise 2",
@@ -17131,7 +17591,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Randomise 3",
@@ -17165,7 +17626,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Randomise 4",
@@ -17199,7 +17661,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     },
     {
       "id": "Effects Bypass",
@@ -17233,7 +17696,8 @@
         "studioPlayerVst3": true
       },
       "step": 1.0,
-      "default": "0"
+      "default": "0",
+      "editProof": "studio-player-vst3"
     }
   ],
   "structuralSections": [
@@ -17273,8 +17737,8 @@
     "MULTI_MOD"
   ],
   "implementationState": {
-    "editableFields": 400,
-    "readOnlyFields": 58,
+    "editableFields": 402,
+    "readOnlyFields": 56,
     "outOfScopeFields": 0,
     "hostAcceptance": {
       "equator2": null,

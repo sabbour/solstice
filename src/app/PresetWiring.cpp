@@ -57,9 +57,15 @@ std::vector<host::PresetReadbackField> readbackFields(
                 edit.fieldId.size() - suffix.size(),
                 suffix.size(), suffix) != 0)
             continue;
+        const auto schemaId = std::string_view(
+            edit.fieldId).substr(
+                prefix.size(),
+                edit.fieldId.size() - prefix.size() - suffix.size());
+        const auto* spec = ui::findControl(schemaId);
         fields.push_back({
             edit.fieldId,
-            edit.replacement
+            edit.replacement,
+            spec == nullptr ? 1.0 : spec->studioPlayerReadScale
         });
     }
     return fields;

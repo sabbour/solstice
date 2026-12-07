@@ -120,6 +120,10 @@ struct ControlSpec
     DisplayTransform displayTransform;
     /** Fields and raw values that make display and editing available. */
     std::vector<ControlDependency> dependencies;
+    /** Host limit shown with the control value. */
+    std::string_view studioPlayerNote;
+    /** Scale from a written value to the Studio Player VST3 readback. */
+    double studioPlayerReadScale = 1.0;
     /** Confirming export paths. */
     std::vector<std::string_view> evidence;
     /** Parsed rawDefault value. */

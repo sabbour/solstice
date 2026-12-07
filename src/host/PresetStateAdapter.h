@@ -42,6 +42,7 @@ struct PresetReadbackField
 {
     std::string id;
     std::string rawValue;
+    double scale = 1.0;
 };
 
 /**

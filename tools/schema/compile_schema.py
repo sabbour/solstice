@@ -11,6 +11,7 @@ from pathlib import Path
 SECTION = re.compile(r"^## (.+)$")
 COUNT = re.compile(r"^Parameters: (\d+)$")
 ROW = re.compile(r"^\| `([^`]+)` \| `([^`]+)` \|")
+RAW_TOLERANCE = 1e-6
 
 
 def file_hash(path):
@@ -19,6 +20,7 @@ def file_hash(path):
 
 def load_evidence(repo, evidence_root, fields):
     confirmed_fields = {}
+    confirmed_facts = {}
     records = sorted(evidence_root.rglob("confirmed.json"))
     if not records:
         raise SystemExit(f"no confirmed.json files found under {evidence_root}")
@@ -49,6 +51,17 @@ def load_evidence(repo, evidence_root, fields):
                         f"{record_path}: changed export {change['export']} "
                         "is absent from fixtures"
                     )
+            fixture_paths = {
+                fixture["path"] for fixture in fact.get("fixtures", [])
+            }
+            for pair in fact.get("saveBack", []):
+                for key in ("loaded", "export", "reference"):
+                    path = pair.get(key)
+                    if path and path not in fixture_paths:
+                        raise SystemExit(
+                            f"{record_path}: save-back {key} {path} "
+                            "is absent from fixtures"
+                        )
             field_id = fact["fieldId"]
             if field_id == "root.uuid":
                 continue
@@ -103,7 +116,8 @@ def load_evidence(repo, evidence_root, fields):
             confirmed_fields.setdefault(field_id, set()).update(
                 fixture["path"] for fixture in fact.get("fixtures", [])
             )
-    return confirmed_fields
+            confirmed_facts.setdefault(field_id, []).append(fact)
+    return confirmed_fields, confirmed_facts
 
 
 def display_transform(field_id, field):
@@ -234,7 +248,148 @@ def vst3_proven(field_id, field_value, proof):
     return True
 
 
-def apply_field(field, field_value, proof, confirmed_fields):
+def same_raw(actual, expected):
+    return (
+        abs(actual - expected)
+        <= RAW_TOLERANCE * max(1.0, abs(actual), abs(expected))
+    )
+
+
+def bytes_without_root_uuid(path):
+    data = path.read_bytes()
+    root = data.find(b"<EQUATOR_PRESET ")
+    if root < 0:
+        raise SystemExit(f"{path}: preset root is missing")
+    marker = data.find(b'uuid="', root)
+    if marker < 0:
+        raise SystemExit(f"{path}: root uuid is missing")
+    start = marker + len(b'uuid="')
+    end = data.find(b'"', start)
+    if end < 0:
+        raise SystemExit(f"{path}: root uuid is unterminated")
+    return data[:start] + data[end:]
+
+
+def param_value(path, field_id):
+    marker = (
+        b'<PARAM id="' + field_id.encode("utf-8") + b'" value="'
+    )
+    data = path.read_bytes()
+    start = data.find(marker)
+    if start < 0 or data.find(marker, start + len(marker)) >= 0:
+        return None
+    start += len(marker)
+    end = data.find(b'"', start)
+    if end < 0:
+        return None
+    try:
+        return float(data[start:end].decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+
+
+def save_back_matches(repo, pair, field_id, written):
+    loaded = repo / pair.get("loaded", "")
+    export = repo / pair.get("export", "")
+    if not loaded.is_file() or not export.is_file():
+        return False
+    return (
+        bytes_without_root_uuid(loaded) == bytes_without_root_uuid(export)
+        and param_value(loaded, field_id) == written
+        and param_value(export, field_id) == written
+    )
+
+
+def export_keeps_maximum(repo, fact, field_id, maximum):
+    for change in fact.get("changes", []):
+        for span in change.get("changedSpans", []):
+            if span.get("span") != f"PARAM.{field_id}.value":
+                continue
+            try:
+                if (
+                    float(span["after"]["raw"]) == maximum
+                    and param_value(repo / change["export"], field_id) == maximum
+                ):
+                    return True
+            except (KeyError, ValueError, TypeError):
+                return False
+    return False
+
+
+def studio_player_uses_scale(field_id, scale, proof, minimum, maximum):
+    values = proof.get(field_id, {}).get("values", [])
+    if not values:
+        return False
+    try:
+        minimum_proven = any(
+            value.get("check") == "minimum"
+            and float(value["written"]) == minimum
+            for value in values
+        )
+        maximum_proven = any(
+            value.get("check") == "maximum"
+            and float(value["written"]) == maximum
+            for value in values
+        )
+        interior_proven = any(
+            value.get("check", "").startswith("interior")
+            and minimum < float(value["written"]) < maximum
+            for value in values
+        )
+        return minimum_proven and maximum_proven and interior_proven and all(
+            same_raw(
+                float(value["read"]),
+                float(value["written"]) * scale,
+            )
+            for value in values
+        )
+    except (KeyError, ValueError, TypeError):
+        return False
+
+
+def equator2_proven(field_id, field_value, proof, facts, repo):
+    minimum = float(field_value["rawMin"])
+    maximum = float(field_value["rawMax"])
+    for fact in facts:
+        save_back = fact.get("saveBack", [])
+        written = set()
+        complete = bool(save_back)
+        for pair in save_back:
+            value = None
+            try:
+                value = float(pair["written"][field_id])
+                written.add(value)
+            except (KeyError, TypeError, ValueError):
+                complete = False
+            if (
+                value is None
+                or not save_back_matches(repo, pair, field_id, value)
+            ):
+                complete = False
+        interior = any(value > minimum and value < maximum for value in written)
+        if not complete or not {minimum, maximum}.issubset(written) or not interior:
+            continue
+        if not export_keeps_maximum(repo, fact, field_id, maximum):
+            continue
+        note = field_value.get("studioPlayerNote")
+        if not isinstance(note, str) or not note:
+            raise SystemExit(
+                f"Equator2-proven field {field_id!r} has no studioPlayerNote"
+            )
+        scale = field_value.get("studioPlayerReadScale")
+        if not isinstance(scale, (int, float)):
+            return False
+        return studio_player_uses_scale(
+            field_id,
+            float(scale),
+            proof,
+            minimum,
+            maximum,
+        )
+    return False
+
+
+def apply_field(field, field_value, proof, confirmed_fields, confirmed_facts, repo):
     field_id = field["id"]
     transform, unit = display_transform(field_id, field_value)
     structural = (
@@ -245,14 +400,43 @@ def apply_field(field, field_value, proof, confirmed_fields):
         or field_id in ("Filter Routing Type", "Effect Routing Type")
     )
     vst3 = vst3_proven(field_id, field_value, proof)
+    equator2 = (
+        not vst3
+        and field_value["type"] not in ("enum", "bool")
+        and field_value["rawMin"] is not None
+        and field_value["rawMax"] is not None
+        and equator2_proven(
+            field_id,
+            field_value,
+            proof,
+            confirmed_facts.get(field_id, []),
+            repo,
+        )
+    )
+    edit_proof = (
+        "studio-player-vst3" if vst3
+        else "equator2-save-back" if equator2
+        else None
+    )
     editable = (
         field_value["type"] is not None
         and ((field_value["rawMin"] is not None
               and field_value["rawMax"] is not None)
              or field_value["enum"] is not None)
         and not structural
-        and vst3
+        and edit_proof is not None
     )
+    field["editProof"] = edit_proof
+    if "studioPlayerNote" in field_value:
+        field["studioPlayerNote"] = field_value["studioPlayerNote"]
+    else:
+        field.pop("studioPlayerNote", None)
+    if "studioPlayerReadScale" in field_value:
+        field["studioPlayerReadScale"] = float(
+            field_value["studioPlayerReadScale"]
+        )
+    else:
+        field.pop("studioPlayerReadScale", None)
     field["owned"] = editable
     field["writer"] = "replace-param-value" if editable else None
     field["editability"] = "editable" if editable else "read-only"
@@ -263,7 +447,7 @@ def apply_field(field, field_value, proof, confirmed_fields):
     )
     field["evidence"] = (
         ["test-data/equator2-2.0.11/evidence/host-vst3.json"]
-        if vst3
+        if edit_proof
         else []
     )
     if field_id in confirmed_fields:
@@ -349,7 +533,7 @@ def update_matrix(matrix_text, schema):
         "",
         "The generator keeps confirmed scalar fields editable. Other scalar fields stay read-only.",
         "Equator2 rewrites the Amp Envelope Decay token when Attack changes. Solstice changes only the Attack span.",
-        "Studio Player VST3 readback controls editability. Slice G checks Studio Player EXE.",
+        "Studio Player VST3 readback and Equator2 save-back control editability. Slice G checks Studio Player EXE.",
     ]
     for section, old_rows in sections:
         output.extend(["", f"## {section}", "", f"Parameters: {len(old_rows)}", ""])
@@ -415,7 +599,9 @@ def generate(schema_path, matrix_path, field_values_path, evidence_root, repo):
     for field_id, raw in fixture_values.items():
         fields[field_id]["rawDefault"] = raw
 
-    confirmed_fields = load_evidence(repo, evidence_root, field_values)
+    confirmed_fields, confirmed_facts = load_evidence(
+        repo, evidence_root, field_values
+    )
     host_path = evidence_root / "host-vst3.json"
     proof = {}
     if host_path.is_file():
@@ -431,6 +617,8 @@ def generate(schema_path, matrix_path, field_values_path, evidence_root, repo):
             field_values[field["id"]],
             proof,
             confirmed_fields,
+            confirmed_facts,
+            repo,
         )
 
     editable = sum(field["editability"] == "editable" for field in schema["fields"])
