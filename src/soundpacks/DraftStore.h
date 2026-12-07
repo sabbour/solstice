@@ -167,6 +167,7 @@ public:
     /// Copies one draft and all assets, then gives all identities new values.
     WorkspaceResult<PackDraft> duplicate(const WorkspaceId& source);
     /// Copies and validates one preset format 2.0.11 preset, then publishes a selected entry.
+    /// A preset UUID already in the draft leaves the draft unchanged.
     WorkspaceResult<PackDraft> copyPreset(const WorkspaceId& workspaceId,
                                          const std::filesystem::path& source);
     /// Copies one cover source into private draft storage.

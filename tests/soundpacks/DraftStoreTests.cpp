@@ -118,6 +118,10 @@ TEST_CASE("preset and cover copies stay independent from sources")
     REQUIRE(withPreset.ok());
     REQUIRE(withPreset.value.presets.size() == 1);
     CHECK(withPreset.value.presets[0].type == solstice::soundpacks::PresetType::Mpe);
+    const auto repeated = opened.store->copyPreset(created.value.workspaceId, presetSource);
+    REQUIRE(repeated.ok());
+    CHECK(repeated.value.presets.size() == 1);
+    CHECK(repeated.value.draftRevision == withPreset.value.draftRevision);
     auto withCover = opened.store->copyCover(created.value.workspaceId, coverSource);
     REQUIRE(withCover.ok());
     REQUIRE(withCover.value.cover.has_value());

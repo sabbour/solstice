@@ -572,6 +572,8 @@ void SoundpackController::copyPresets(const sp::WorkspaceId& id,
             }
             for (const auto& file : files)
             {
+                const auto current = state.drafts.find(id);
+                const auto presetCount = current == state.drafts.end() ? 0 : current->second.presets.size();
                 auto copied = state.remember(store->copyPreset(id, file));
                 if (!copied.ok())
                 {
@@ -579,7 +581,8 @@ void SoundpackController::copyPresets(const sp::WorkspaceId& id,
                     continue;
                 }
                 result.draft = copied.value;
-                if (type && copied.value.presets.back().type != *type)
+                if (type && copied.value.presets.size() > presetCount
+                    && copied.value.presets.back().type != *type)
                 {
                     auto changed = copied.value;
                     changed.presets.back().type = *type;

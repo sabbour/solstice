@@ -546,6 +546,39 @@ TEST_CASE("selection from My presets copies the saved file once and keeps the co
     CHECK(reselected.presets[0].selected);
 }
 
+TEST_CASE("a preset UUID that is already in the pack copies only once")
+{
+    Harness harness;
+    harness.writePreset("Lead");
+    harness.open();
+    harness.act(ui::LibraryEvent { ui::LibraryAction::New, {}, false });
+    const auto id = harness.active();
+
+    Gate gate;
+    harness.storeFault = [&gate](sp::WorkspaceFault point)
+    {
+        if (point == sp::WorkspaceFault::AfterAssetPublish)
+            gate.wait();
+        return false;
+    };
+    const auto sourceRow = fileRows(harness.model()).front();
+    const auto row = sourceRow.id;
+    const auto uuid = sourceRow.uuid.toStdString();
+    harness.controller->handle(ui::PresetListEvent {
+        ui::PresetAction::Check, id, { row }, true, ui::PresetType::Mpe, {} });
+    harness.waitUntil([&gate] { return gate.wasReached(); });
+    harness.controller->handle(ui::PresetListEvent {
+        ui::PresetAction::Check, id, { row }, true, ui::PresetType::Mpe, {} });
+    gate.release();
+    harness.settle();
+
+    const auto copied = harness.draft(id);
+    REQUIRE(copied.presets.size() == 1);
+    CHECK(copied.presets[0].selected);
+    CHECK(copied.presets[0].uuid == uuid);
+    CHECK(harness.messages.empty());
+}
+
 TEST_CASE("an older My presets scan does not replace a newer scan")
 {
     Harness harness;

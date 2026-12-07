@@ -21,6 +21,27 @@ namespace
 {
 using namespace solstice::ui;
 
+juce::MouseEvent click(juce::Component& component, juce::Component& eventComponent)
+{
+    const auto centre = component.getLocalBounds().getCentre().toFloat();
+    const auto now = juce::Time::getCurrentTime();
+    return { juce::Desktop::getInstance().getMainMouseSource(),
+             centre,
+             juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
+             juce::MouseInputSource::defaultPressure,
+             juce::MouseInputSource::defaultOrientation,
+             juce::MouseInputSource::defaultRotation,
+             juce::MouseInputSource::defaultTiltX,
+             juce::MouseInputSource::defaultTiltY,
+             &eventComponent,
+             &eventComponent,
+             now,
+             centre,
+             now,
+             1,
+             false };
+}
+
 template <typename Type>
 Type* find(juce::Component& root, const juce::String& id)
 {
@@ -269,6 +290,27 @@ TEST_CASE("Preset checks and batch buttons send the pack ID and the visible pres
     REQUIRE(recorder.events.size() == 5);
     CHECK(recorder.events[4].action == PresetAction::AddFromFile);
     CHECK(recorder.events[4].packId == "starter");
+}
+
+TEST_CASE("One checkbox click on a preset row sends one check action")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PresetList list;
+    Recorder<PresetListEvent> recorder;
+    list.setEventCallback(recorder.callback());
+    list.setModel(presetModel());
+    list.setSize(480, list.preferredHeight());
+
+    auto& row = require<ListRow>(list, "presets.preset.b");
+    auto* checkbox = dynamic_cast<juce::Button*>(row.getChildComponent(0));
+    REQUIRE(checkbox != nullptr);
+    checkbox->onClick();
+    row.mouseUp(click(row, *checkbox));
+
+    REQUIRE(recorder.events.size() == 1);
+    CHECK(recorder.events[0].action == PresetAction::Check);
+    CHECK(recorder.events[0].presetIds == juce::StringArray { "b" });
+    CHECK(recorder.events[0].checked);
 }
 
 TEST_CASE("The type selector of a row sends SetType with MPE or Standard")
