@@ -18,3 +18,24 @@ In every changed export, the changed bytes are the root `uuid` and the value tok
 The records give raw ranges, enum indexes, UI labels, and defaults. The records do not give the value text with a unit. Equator2 does not show that text in a form that the automation can read. The `hosts` list names only Equator2, which saved each export.
 
 FX 1, the global settings, and the modulation weight are not in these batches yet.
+
+## Structural fixtures
+
+A structural fixture is a pair of exports, one before and one after a single Equator2 gesture that adds, removes, or moves records. These batches are the Slice A evidence of the [structural editing design](../../../docs/design/structural-editing.md#slice-a-fixtures). Equator2 2.5.1 saved each export.
+
+| Batch | Start preset | Edits | Exports |
+| --- | --- | --- | --- |
+| [mpe-init-effect-types](mpe-init-effect-types/README.md) | `init MPE` | Each of the 16 effect types, a type change, a change to Empty, and a slot selection | 22 |
+| [mpe-init-effect-moves](mpe-init-effect-moves/README.md) | `mpe-init-effect-types/x01-select-slot3` | Route add and remove, a move to an empty slot, and a swap between lanes | 13 |
+| [mpe-init-sources](mpe-init-sources/README.md) | `mpe-init-effect-moves/m13-route-remove-lfo1-bitcrusher-drive` | Wavetable choice, Wavetable to Noise, and Noise to Wavetable | 3 |
+| [mpe-init-keytracking](mpe-init-keytracking/README.md) | `mpe-init-sources/s02-source1-noise-to-wavetable` | Add and move a Keytracking point | 2 |
+
+Each batch has a `structural.json` file. Each entry in `pairs` names the before and after exports with SHA-256, the edit `kind`, and the Equator2 `gesture`. `tools/schema/structural_fixtures.py --write` computes the other facts of each pair from the bytes:
+
+- `changedSpans` gives the byte range and the records of each change in the before and after export. A `CONNECTION` block is one record. The root `uuid` is a separate span.
+- `addedParams` and `removedParams` give the `PARAM` records that the gesture adds or removes. A record that only changes its value is in `changedSpans`.
+- `nativeDefaults` gives the values that Equator2 writes for a new effect type, a new source type, or a new route.
+- `affectedRoutes` gives each `CONNECTION` that the gesture adds, removes, or moves, with its position in `MODMATRIX`.
+
+`tools/repo/checks.ps1` runs `structural_fixtures.py --check`. The check fails if a fact is missing or does not match the export bytes. All bytes outside `changedSpans` are the same in each pair.
+

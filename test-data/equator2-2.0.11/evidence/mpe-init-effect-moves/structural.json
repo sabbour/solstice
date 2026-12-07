@@ -1,0 +1,1401 @@
+{
+  "version": "2.0.11",
+  "presetType": "MPE",
+  "host": "Equator2 2.5.1",
+  "startingPreset": "init MPE",
+  "pairs": [
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/x01-select-slot3.equatorpreset",
+        "sha256": "a4d25bd58e3272a3fbb5c4f797622554b58b95c3285f27a2558b5a079e05129b"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m01-slot1-bitcrusher.equatorpreset",
+        "sha256": "fa9c04066708ac6819369a583fc11c933ae7889f0c519d852b8e749e8e8c5caa"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 1 card. In SELECT EFFECT TYPE, click BITCRUSHER.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "f1f1cda0b59842a9a590a3b49c68d6a1"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "cf26adaf4e874934a7749961f80ff84e"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 3961,
+            "end": 4004,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3961,
+            "end": 4004,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 18821,
+            "end": 18867,
+            "records": [
+              "<PARAM id=\"Effect 1 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 18821,
+            "end": 18867,
+            "records": [
+              "<PARAM id=\"Effect 1 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20039,
+            "end": 20114,
+            "records": [
+              "<EFFECT_CHAIN>",
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20039,
+            "end": 20127,
+            "records": [
+              "<EFFECT_CHAIN modified=\"1\">",
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"1\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 32630,
+            "end": 32630,
+            "records": []
+          },
+          "after": {
+            "start": 32643,
+            "end": 32977,
+            "records": [
+              "<PARAM id=\"Effect 1 Bitcrusher Drive\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Crush\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Reduce\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Tone\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Dry / Wet\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Level\" value=\"1.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 1 Bitcrusher Drive": "0.0",
+        "Effect 1 Bitcrusher Crush": "0.0",
+        "Effect 1 Bitcrusher Reduce": "0.0",
+        "Effect 1 Bitcrusher Tone": "1.0",
+        "Effect 1 Bitcrusher Dry / Wet": "1.0",
+        "Effect 1 Bitcrusher Level": "1.0"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 1 Bitcrusher Drive": "0.0",
+        "Effect 1 Bitcrusher Crush": "0.0",
+        "Effect 1 Bitcrusher Reduce": "0.0",
+        "Effect 1 Bitcrusher Tone": "1.0",
+        "Effect 1 Bitcrusher Dry / Wet": "1.0",
+        "Effect 1 Bitcrusher Level": "1.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m01-slot1-bitcrusher.equatorpreset",
+        "sha256": "fa9c04066708ac6819369a583fc11c933ae7889f0c519d852b8e749e8e8c5caa"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m02-bitcrusher-drive.equatorpreset",
+        "sha256": "1d847f037df4a98ee576d38fbd79ce90c30a9b0f6e879e9b87f62c78dbcec9e7"
+      },
+      "kind": "value",
+      "gesture": "Set the slot 1 Bitcrusher Drive knob to 0.5 through its UI Automation range value.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "cf26adaf4e874934a7749961f80ff84e"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "bf4a0ee6adf5480694fa7dc2dafde565"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 32643,
+            "end": 32698,
+            "records": [
+              "<PARAM id=\"Effect 1 Bitcrusher Drive\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 32643,
+            "end": 32698,
+            "records": [
+              "<PARAM id=\"Effect 1 Bitcrusher Drive\" value=\"0.5\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {},
+      "removedParams": {},
+      "nativeDefaults": {},
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m02-bitcrusher-drive.equatorpreset",
+        "sha256": "1d847f037df4a98ee576d38fbd79ce90c30a9b0f6e879e9b87f62c78dbcec9e7"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m03-slot2-chorus.equatorpreset",
+        "sha256": "c6b505d871da8607b5489a27cd15c39b69cda00f18785e3c5676444db8cb79ff"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 2 card. In SELECT EFFECT TYPE, click CHORUS.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "bf4a0ee6adf5480694fa7dc2dafde565"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "5903c9d272554257ab491efe8b247a3e"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4004,
+            "end": 4047,
+            "records": [
+              "<PARAM id=\"Effect 2 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4004,
+            "end": 4047,
+            "records": [
+              "<PARAM id=\"Effect 2 Type\" value=\"4.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 13997,
+            "end": 14043,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 13997,
+            "end": 14043,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20127,
+            "end": 20184,
+            "records": [
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20127,
+            "end": 20184,
+            "records": [
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"4\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 32977,
+            "end": 32977,
+            "records": []
+          },
+          "after": {
+            "start": 32977,
+            "end": 33221,
+            "records": [
+              "<PARAM id=\"Effect 2 Chorus Depth\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 2 Chorus Speed\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 2 Chorus Stereo Width\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 2 Chorus Dry / Wet\" value=\"0.25\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 2 Chorus Depth": "0.300000011920929",
+        "Effect 2 Chorus Speed": "0.300000011920929",
+        "Effect 2 Chorus Stereo Width": "0.5",
+        "Effect 2 Chorus Dry / Wet": "0.25"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 2 Chorus Depth": "0.300000011920929",
+        "Effect 2 Chorus Speed": "0.300000011920929",
+        "Effect 2 Chorus Stereo Width": "0.5",
+        "Effect 2 Chorus Dry / Wet": "0.25"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m03-slot2-chorus.equatorpreset",
+        "sha256": "c6b505d871da8607b5489a27cd15c39b69cda00f18785e3c5676444db8cb79ff"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m04-chorus-depth.equatorpreset",
+        "sha256": "1cf6e99007d2d32c88cadc721168d116151c540372b736c97841077c75eee91d"
+      },
+      "kind": "value",
+      "gesture": "Set the slot 2 Chorus Depth knob to 0.7 through its UI Automation range value.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "5903c9d272554257ab491efe8b247a3e"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "d6e47e28249946e49ccbf4682d82f8dd"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 32977,
+            "end": 33042,
+            "records": [
+              "<PARAM id=\"Effect 2 Chorus Depth\" value=\"0.300000011920929\"/>"
+            ]
+          },
+          "after": {
+            "start": 32977,
+            "end": 33042,
+            "records": [
+              "<PARAM id=\"Effect 2 Chorus Depth\" value=\"0.699999988079071\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {},
+      "removedParams": {},
+      "nativeDefaults": {},
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m04-chorus-depth.equatorpreset",
+        "sha256": "1cf6e99007d2d32c88cadc721168d116151c540372b736c97841077c75eee91d"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m05-chorus-power-off.equatorpreset",
+        "sha256": "7df0d4380d6af4253fe94b7400fd778f64f950a5bce7d9495c5a29a0c5d0aaca"
+      },
+      "kind": "power",
+      "gesture": "Click the power button on the slot 2 card.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "d6e47e28249946e49ccbf4682d82f8dd"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "d881bb87c03b491a9b45d673836cc283"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 13997,
+            "end": 14043,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 13997,
+            "end": 14043,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"0.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {},
+      "removedParams": {},
+      "nativeDefaults": {},
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m05-chorus-power-off.equatorpreset",
+        "sha256": "7df0d4380d6af4253fe94b7400fd778f64f950a5bce7d9495c5a29a0c5d0aaca"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m06-slot7-phaser.equatorpreset",
+        "sha256": "69b15cc9a6d8c4d1c6be1cd8c7e1f9279f4f645a4683af6f278c4c05131a7671"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 7 card. In SELECT EFFECT TYPE, click PHASER.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "d881bb87c03b491a9b45d673836cc283"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "d558a1cd394c442ba90400669f18f19d"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4219,
+            "end": 4262,
+            "records": [
+              "<PARAM id=\"Effect 7 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4219,
+            "end": 4263,
+            "records": [
+              "<PARAM id=\"Effect 7 Type\" value=\"14.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14089,
+            "end": 14135,
+            "records": [
+              "<PARAM id=\"Effect 7 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14090,
+            "end": 14136,
+            "records": [
+              "<PARAM id=\"Effect 7 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20412,
+            "end": 20469,
+            "records": [
+              "<EFFECT_SLOT6 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20413,
+            "end": 20471,
+            "records": [
+              "<EFFECT_SLOT6 uuid=\"\" categoryId=\"14\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 33221,
+            "end": 33221,
+            "records": []
+          },
+          "after": {
+            "start": 33223,
+            "end": 33758,
+            "records": [
+              "<PARAM id=\"Effect 7 Phaser Pitch\" value=\"0.5663233399391174\"/>",
+              "<PARAM id=\"Effect 7 Phaser Resonance\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 7 Phaser Depth\" value=\"0.5208333134651184\"/>",
+              "<PARAM id=\"Effect 7 Phaser Rate\" value=\"0.3600000143051147\"/>",
+              "<PARAM id=\"Effect 7 Phaser Phase Offset\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Phaser Dry / Wet\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 7 Phaser Sync\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 7 Phaser Feedback\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Phaser Stages\" value=\"2.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 7 Phaser Pitch": "0.5663233399391174",
+        "Effect 7 Phaser Resonance": "0.300000011920929",
+        "Effect 7 Phaser Depth": "0.5208333134651184",
+        "Effect 7 Phaser Rate": "0.3600000143051147",
+        "Effect 7 Phaser Phase Offset": "0.0",
+        "Effect 7 Phaser Dry / Wet": "0.5",
+        "Effect 7 Phaser Sync": "1.0",
+        "Effect 7 Phaser Feedback": "0.0",
+        "Effect 7 Phaser Stages": "2.0"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 7 Phaser Pitch": "0.5663233399391174",
+        "Effect 7 Phaser Resonance": "0.300000011920929",
+        "Effect 7 Phaser Depth": "0.5208333134651184",
+        "Effect 7 Phaser Rate": "0.3600000143051147",
+        "Effect 7 Phaser Phase Offset": "0.0",
+        "Effect 7 Phaser Dry / Wet": "0.5",
+        "Effect 7 Phaser Sync": "1.0",
+        "Effect 7 Phaser Feedback": "0.0",
+        "Effect 7 Phaser Stages": "2.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m06-slot7-phaser.equatorpreset",
+        "sha256": "69b15cc9a6d8c4d1c6be1cd8c7e1f9279f4f645a4683af6f278c4c05131a7671"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m07-route-add-lfo1-bitcrusher-drive.equatorpreset",
+        "sha256": "6650cd98838c71fd5b86cb59be1916a77ef276d72a68986c92b067543409c621"
+      },
+      "kind": "route-add",
+      "gesture": "Select slot 1. Right-click the Drive knob in the inspector. In the modulation pop-up, choose LFO > LFO 1 in SOURCE and click ADD NEW CONNECTION. Close the pop-up.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "d558a1cd394c442ba90400669f18f19d"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "d7ef0ff2621a4c188f414080276f4957"
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 1774,
+            "end": 1774,
+            "records": []
+          },
+          "after": {
+            "start": 1774,
+            "end": 1990,
+            "records": [
+              "<CONNECTION source=\"LFO 1:0\" dest=\"Effect 1:0\" weight=\"1.0\"> <CURVE_STATE> <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/> <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/> </CURVE_STATE> </CONNECTION>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {},
+      "removedParams": {},
+      "nativeDefaults": {
+        "weight": "1.0",
+        "curve": [
+          {
+            "x": "0.0",
+            "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "1.0",
+            "y": "1.0",
+            "coef": "0.0"
+          }
+        ]
+      },
+      "affectedRoutes": [
+        {
+          "source": "LFO 1:0",
+          "dest": "Effect 1:0",
+          "weight": "1.0",
+          "curve": [
+            {
+              "x": "0.0",
+              "y": "0.0",
+              "coef": "0.0"
+            },
+            {
+              "x": "1.0",
+              "y": "1.0",
+              "coef": "0.0"
+            }
+          ],
+          "change": "added",
+          "index": 7
+        }
+      ]
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m07-route-add-lfo1-bitcrusher-drive.equatorpreset",
+        "sha256": "6650cd98838c71fd5b86cb59be1916a77ef276d72a68986c92b067543409c621"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m08-route-add-lfo2-chorus-depth.equatorpreset",
+        "sha256": "8e21871614675ad9f881b298ef46120a68ad603dc54663ba61bca07a18f47e3d"
+      },
+      "kind": "route-add",
+      "gesture": "Select slot 2, which is off. Right-click the Depth knob in the inspector. In the modulation pop-up, choose LFO > LFO 2 in SOURCE and click ADD NEW CONNECTION. Close the pop-up.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "d7ef0ff2621a4c188f414080276f4957"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "4296e4887e574c75b0471015cd0418ca"
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 1990,
+            "end": 1990,
+            "records": []
+          },
+          "after": {
+            "start": 1990,
+            "end": 2207,
+            "records": [
+              "<CONNECTION source=\"LFO 2:0\" dest=\"Effect 2:13\" weight=\"1.0\"> <CURVE_STATE> <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/> <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/> </CURVE_STATE> </CONNECTION>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14214,
+            "end": 14260,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14431,
+            "end": 14477,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {},
+      "removedParams": {},
+      "nativeDefaults": {
+        "weight": "1.0",
+        "curve": [
+          {
+            "x": "0.0",
+            "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "1.0",
+            "y": "1.0",
+            "coef": "0.0"
+          }
+        ]
+      },
+      "affectedRoutes": [
+        {
+          "source": "LFO 2:0",
+          "dest": "Effect 2:13",
+          "weight": "1.0",
+          "curve": [
+            {
+              "x": "0.0",
+              "y": "0.0",
+              "coef": "0.0"
+            },
+            {
+              "x": "1.0",
+              "y": "1.0",
+              "coef": "0.0"
+            }
+          ],
+          "change": "added",
+          "index": 8
+        }
+      ]
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m08-route-add-lfo2-chorus-depth.equatorpreset",
+        "sha256": "8e21871614675ad9f881b298ef46120a68ad603dc54663ba61bca07a18f47e3d"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m09-chorus-power-off.equatorpreset",
+        "sha256": "047c16611b98ee70560ffd0603f7b68f83638e73cc7967f5ea6afbf098c7dfc9"
+      },
+      "kind": "power",
+      "gesture": "Click the power button on the slot 2 card.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "4296e4887e574c75b0471015cd0418ca"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "60f5eeb3e22f42648489dd1cd515a812"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14431,
+            "end": 14477,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14431,
+            "end": 14477,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"0.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {},
+      "removedParams": {},
+      "nativeDefaults": {},
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m09-chorus-power-off.equatorpreset",
+        "sha256": "047c16611b98ee70560ffd0603f7b68f83638e73cc7967f5ea6afbf098c7dfc9"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m10-move-slot1-to-empty-slot3.equatorpreset",
+        "sha256": "9c231eedc5e22766497399bcb9efb3a5257b0e59b2c0ef1e1463a246c9bae176"
+      },
+      "kind": "effect-move",
+      "gesture": "Drag the slot 1 card (Bitcrusher, on, Drive 0.5, LFO 1 route) and drop it on the empty slot 3 card in the same lane.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "60f5eeb3e22f42648489dd1cd515a812"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "aa69c715273b46eda45ad041986067bf"
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 1774,
+            "end": 1990,
+            "records": [
+              "<CONNECTION source=\"LFO 1:0\" dest=\"Effect 1:0\" weight=\"1.0\"> <CURVE_STATE> <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/> <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/> </CURVE_STATE> </CONNECTION>"
+            ]
+          },
+          "after": {
+            "start": 1774,
+            "end": 1774,
+            "records": []
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 2207,
+            "end": 2207,
+            "records": []
+          },
+          "after": {
+            "start": 1991,
+            "end": 2207,
+            "records": [
+              "<CONNECTION source=\"LFO 1:0\" dest=\"Effect 3:0\" weight=\"1.0\"> <CURVE_STATE> <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/> <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/> </CURVE_STATE> </CONNECTION>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4394,
+            "end": 4437,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4394,
+            "end": 4437,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"0.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4480,
+            "end": 4523,
+            "records": [
+              "<PARAM id=\"Effect 3 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4480,
+            "end": 4523,
+            "records": [
+              "<PARAM id=\"Effect 3 Type\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14615,
+            "end": 14661,
+            "records": [
+              "<PARAM id=\"Effect 3 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14615,
+            "end": 14661,
+            "records": [
+              "<PARAM id=\"Effect 3 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 19255,
+            "end": 19301,
+            "records": [
+              "<PARAM id=\"Effect 1 Enabled\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 19255,
+            "end": 19301,
+            "records": [
+              "<PARAM id=\"Effect 1 Enabled\" value=\"0.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20504,
+            "end": 20561,
+            "records": [
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"1\" modified=\"1\"/>"
+            ]
+          },
+          "after": {
+            "start": 20504,
+            "end": 20561,
+            "records": [
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20618,
+            "end": 20675,
+            "records": [
+              "<EFFECT_SLOT2 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20618,
+            "end": 20675,
+            "records": [
+              "<EFFECT_SLOT2 uuid=\"\" categoryId=\"1\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 33078,
+            "end": 33412,
+            "records": [
+              "<PARAM id=\"Effect 1 Bitcrusher Drive\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Crush\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Reduce\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Tone\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Dry / Wet\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Level\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 33078,
+            "end": 33078,
+            "records": []
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 34191,
+            "end": 34191,
+            "records": []
+          },
+          "after": {
+            "start": 33857,
+            "end": 34191,
+            "records": [
+              "<PARAM id=\"Effect 3 Bitcrusher Drive\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 3 Bitcrusher Crush\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 3 Bitcrusher Reduce\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 3 Bitcrusher Tone\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 3 Bitcrusher Dry / Wet\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 3 Bitcrusher Level\" value=\"1.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 3 Bitcrusher Drive": "0.5",
+        "Effect 3 Bitcrusher Crush": "0.0",
+        "Effect 3 Bitcrusher Reduce": "0.0",
+        "Effect 3 Bitcrusher Tone": "1.0",
+        "Effect 3 Bitcrusher Dry / Wet": "1.0",
+        "Effect 3 Bitcrusher Level": "1.0"
+      },
+      "removedParams": {
+        "Effect 1 Bitcrusher Drive": "0.5",
+        "Effect 1 Bitcrusher Crush": "0.0",
+        "Effect 1 Bitcrusher Reduce": "0.0",
+        "Effect 1 Bitcrusher Tone": "1.0",
+        "Effect 1 Bitcrusher Dry / Wet": "1.0",
+        "Effect 1 Bitcrusher Level": "1.0"
+      },
+      "nativeDefaults": {},
+      "affectedRoutes": [
+        {
+          "source": "LFO 1:0",
+          "dest": "Effect 1:0",
+          "weight": "1.0",
+          "curve": [
+            {
+              "x": "0.0",
+              "y": "0.0",
+              "coef": "0.0"
+            },
+            {
+              "x": "1.0",
+              "y": "1.0",
+              "coef": "0.0"
+            }
+          ],
+          "change": "removed",
+          "index": 7
+        },
+        {
+          "source": "LFO 1:0",
+          "dest": "Effect 3:0",
+          "weight": "1.0",
+          "curve": [
+            {
+              "x": "0.0",
+              "y": "0.0",
+              "coef": "0.0"
+            },
+            {
+              "x": "1.0",
+              "y": "1.0",
+              "coef": "0.0"
+            }
+          ],
+          "change": "added",
+          "index": 8
+        }
+      ]
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m10-move-slot1-to-empty-slot3.equatorpreset",
+        "sha256": "9c231eedc5e22766497399bcb9efb3a5257b0e59b2c0ef1e1463a246c9bae176"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m11-chorus-on-phaser-off.equatorpreset",
+        "sha256": "99dcbabfa8af123177220f2016bdd9edda5ec5beb1e898e70efaaa8ef5704b60"
+      },
+      "kind": "power",
+      "gesture": "Press on the slot 2 card body (Chorus, off). The press turns Chorus on and does not start a move. Then click the power button on the slot 7 card (Phaser).",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "aa69c715273b46eda45ad041986067bf"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "d47a8d2033bc4156be6cbbbe86c413b2"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14431,
+            "end": 14477,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14431,
+            "end": 14477,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14523,
+            "end": 14569,
+            "records": [
+              "<PARAM id=\"Effect 7 Enabled\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14523,
+            "end": 14569,
+            "records": [
+              "<PARAM id=\"Effect 7 Enabled\" value=\"0.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {},
+      "removedParams": {},
+      "nativeDefaults": {},
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m11-chorus-on-phaser-off.equatorpreset",
+        "sha256": "99dcbabfa8af123177220f2016bdd9edda5ec5beb1e898e70efaaa8ef5704b60"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m12-swap-slot2-with-slot7.equatorpreset",
+        "sha256": "dee7b4a5bf712bf16033c98affda4f95e0591a91cafb57c92a0f555699e9c8b9"
+      },
+      "kind": "effect-swap",
+      "gesture": "Drag the slot 2 card (Chorus, on, Depth 0.7, LFO 2 route) and drop it on the slot 7 card (Phaser, off) in the other lane.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "d47a8d2033bc4156be6cbbbe86c413b2"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "4cd54a42105c43e992d8d7db9bc59be4"
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 1774,
+            "end": 1991,
+            "records": [
+              "<CONNECTION source=\"LFO 2:0\" dest=\"Effect 2:13\" weight=\"1.0\"> <CURVE_STATE> <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/> <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/> </CURVE_STATE> </CONNECTION>"
+            ]
+          },
+          "after": {
+            "start": 1774,
+            "end": 1774,
+            "records": []
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 2207,
+            "end": 2207,
+            "records": []
+          },
+          "after": {
+            "start": 1990,
+            "end": 2207,
+            "records": [
+              "<CONNECTION source=\"LFO 2:0\" dest=\"Effect 7:13\" weight=\"1.0\"> <CURVE_STATE> <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/> <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/> </CURVE_STATE> </CONNECTION>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4437,
+            "end": 4480,
+            "records": [
+              "<PARAM id=\"Effect 2 Type\" value=\"4.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4437,
+            "end": 4481,
+            "records": [
+              "<PARAM id=\"Effect 2 Type\" value=\"14.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4652,
+            "end": 4696,
+            "records": [
+              "<PARAM id=\"Effect 7 Type\" value=\"14.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4653,
+            "end": 4696,
+            "records": [
+              "<PARAM id=\"Effect 7 Type\" value=\"4.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14431,
+            "end": 14477,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14431,
+            "end": 14477,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"0.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14523,
+            "end": 14569,
+            "records": [
+              "<PARAM id=\"Effect 7 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14523,
+            "end": 14569,
+            "records": [
+              "<PARAM id=\"Effect 7 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20561,
+            "end": 20618,
+            "records": [
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"4\" modified=\"1\"/>"
+            ]
+          },
+          "after": {
+            "start": 20561,
+            "end": 20619,
+            "records": [
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"14\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20846,
+            "end": 20904,
+            "records": [
+              "<EFFECT_SLOT6 uuid=\"\" categoryId=\"14\" modified=\"1\"/>"
+            ]
+          },
+          "after": {
+            "start": 20847,
+            "end": 20904,
+            "records": [
+              "<EFFECT_SLOT6 uuid=\"\" categoryId=\"4\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 33078,
+            "end": 33857,
+            "records": [
+              "<PARAM id=\"Effect 2 Chorus Depth\" value=\"0.699999988079071\"/>",
+              "<PARAM id=\"Effect 2 Chorus Speed\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 2 Chorus Stereo Width\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 2 Chorus Dry / Wet\" value=\"0.25\"/>",
+              "<PARAM id=\"Effect 7 Phaser Pitch\" value=\"0.5663233399391174\"/>",
+              "<PARAM id=\"Effect 7 Phaser Resonance\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 7 Phaser Depth\" value=\"0.5208333134651184\"/>",
+              "<PARAM id=\"Effect 7 Phaser Rate\" value=\"0.3600000143051147\"/>",
+              "<PARAM id=\"Effect 7 Phaser Phase Offset\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Phaser Dry / Wet\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 7 Phaser Sync\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 7 Phaser Feedback\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Phaser Stages\" value=\"2.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 33078,
+            "end": 33078,
+            "records": []
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 34191,
+            "end": 34191,
+            "records": []
+          },
+          "after": {
+            "start": 33412,
+            "end": 34191,
+            "records": [
+              "<PARAM id=\"Effect 2 Phaser Pitch\" value=\"0.5663233399391174\"/>",
+              "<PARAM id=\"Effect 2 Phaser Resonance\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 2 Phaser Depth\" value=\"0.5208333134651184\"/>",
+              "<PARAM id=\"Effect 2 Phaser Rate\" value=\"0.3600000143051147\"/>",
+              "<PARAM id=\"Effect 2 Phaser Phase Offset\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 2 Phaser Dry / Wet\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 2 Phaser Sync\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 2 Phaser Feedback\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 2 Phaser Stages\" value=\"2.0\"/>",
+              "<PARAM id=\"Effect 7 Chorus Depth\" value=\"0.699999988079071\"/>",
+              "<PARAM id=\"Effect 7 Chorus Speed\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 7 Chorus Stereo Width\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 7 Chorus Dry / Wet\" value=\"0.25\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 2 Phaser Pitch": "0.5663233399391174",
+        "Effect 2 Phaser Resonance": "0.300000011920929",
+        "Effect 2 Phaser Depth": "0.5208333134651184",
+        "Effect 2 Phaser Rate": "0.3600000143051147",
+        "Effect 2 Phaser Phase Offset": "0.0",
+        "Effect 2 Phaser Dry / Wet": "0.5",
+        "Effect 2 Phaser Sync": "1.0",
+        "Effect 2 Phaser Feedback": "0.0",
+        "Effect 2 Phaser Stages": "2.0",
+        "Effect 7 Chorus Depth": "0.699999988079071",
+        "Effect 7 Chorus Speed": "0.300000011920929",
+        "Effect 7 Chorus Stereo Width": "0.5",
+        "Effect 7 Chorus Dry / Wet": "0.25"
+      },
+      "removedParams": {
+        "Effect 2 Chorus Depth": "0.699999988079071",
+        "Effect 2 Chorus Speed": "0.300000011920929",
+        "Effect 2 Chorus Stereo Width": "0.5",
+        "Effect 2 Chorus Dry / Wet": "0.25",
+        "Effect 7 Phaser Pitch": "0.5663233399391174",
+        "Effect 7 Phaser Resonance": "0.300000011920929",
+        "Effect 7 Phaser Depth": "0.5208333134651184",
+        "Effect 7 Phaser Rate": "0.3600000143051147",
+        "Effect 7 Phaser Phase Offset": "0.0",
+        "Effect 7 Phaser Dry / Wet": "0.5",
+        "Effect 7 Phaser Sync": "1.0",
+        "Effect 7 Phaser Feedback": "0.0",
+        "Effect 7 Phaser Stages": "2.0"
+      },
+      "nativeDefaults": {},
+      "affectedRoutes": [
+        {
+          "source": "LFO 2:0",
+          "dest": "Effect 2:13",
+          "weight": "1.0",
+          "curve": [
+            {
+              "x": "0.0",
+              "y": "0.0",
+              "coef": "0.0"
+            },
+            {
+              "x": "1.0",
+              "y": "1.0",
+              "coef": "0.0"
+            }
+          ],
+          "change": "removed",
+          "index": 7
+        },
+        {
+          "source": "LFO 2:0",
+          "dest": "Effect 7:13",
+          "weight": "1.0",
+          "curve": [
+            {
+              "x": "0.0",
+              "y": "0.0",
+              "coef": "0.0"
+            },
+            {
+              "x": "1.0",
+              "y": "1.0",
+              "coef": "0.0"
+            }
+          ],
+          "change": "added",
+          "index": 8
+        }
+      ]
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m12-swap-slot2-with-slot7.equatorpreset",
+        "sha256": "dee7b4a5bf712bf16033c98affda4f95e0591a91cafb57c92a0f555699e9c8b9"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m13-route-remove-lfo1-bitcrusher-drive.equatorpreset",
+        "sha256": "1bda46d62ddcdcdbddf280512499756be898a3f77f37326d22b4898ea52ce1de"
+      },
+      "kind": "route-remove",
+      "gesture": "Select slot 3. Right-click the Drive knob in the inspector. In the modulation pop-up, click DELETE on the LFO 1 row. Close the pop-up.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "4cd54a42105c43e992d8d7db9bc59be4"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "99ad16916e7143a38279cd7b70a90fff"
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 1774,
+            "end": 1990,
+            "records": [
+              "<CONNECTION source=\"LFO 1:0\" dest=\"Effect 3:0\" weight=\"1.0\"> <CURVE_STATE> <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/> <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/> </CURVE_STATE> </CONNECTION>"
+            ]
+          },
+          "after": {
+            "start": 1774,
+            "end": 1774,
+            "records": []
+          }
+        }
+      ],
+      "addedParams": {},
+      "removedParams": {},
+      "nativeDefaults": {},
+      "affectedRoutes": [
+        {
+          "source": "LFO 1:0",
+          "dest": "Effect 3:0",
+          "weight": "1.0",
+          "curve": [
+            {
+              "x": "0.0",
+              "y": "0.0",
+              "coef": "0.0"
+            },
+            {
+              "x": "1.0",
+              "y": "1.0",
+              "coef": "0.0"
+            }
+          ],
+          "change": "removed",
+          "index": 7
+        }
+      ]
+    }
+  ]
+}

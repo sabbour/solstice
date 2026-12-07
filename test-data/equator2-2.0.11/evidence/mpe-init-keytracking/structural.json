@@ -1,0 +1,102 @@
+{
+  "version": "2.0.11",
+  "presetType": "MPE",
+  "host": "Equator2 2.5.1",
+  "startingPreset": "init MPE",
+  "pairs": [
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/s02-source1-noise-to-wavetable.equatorpreset",
+        "sha256": "1f77c7cd832754376c231758734b27b4d0615fb910284258011017ca374528c1"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-keytracking/k01-add-point.equatorpreset",
+        "sha256": "969eeefda75bef7639f84c59eacb17c79dfb9eb3170165db48b35faa60faa852"
+      },
+      "kind": "keytracking-add",
+      "gesture": "Click the KEYTRACKING title to make the panel active. Double-click the curve near C3.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "ce863366cf514579b10c975821ad6d3e"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "cee4bbaf7c0143e1a5245c477ac85f72"
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 16771,
+            "end": 16771,
+            "records": []
+          },
+          "after": {
+            "start": 16771,
+            "end": 16838,
+            "records": [
+              "<NODE pitch=\"0.460317462682724\" amount=\"0.4745762646198273\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {},
+      "removedParams": {},
+      "nativeDefaults": {},
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-keytracking/k01-add-point.equatorpreset",
+        "sha256": "969eeefda75bef7639f84c59eacb17c79dfb9eb3170165db48b35faa60faa852"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-keytracking/k02-move-point.equatorpreset",
+        "sha256": "2c38f23ff5db3da189682d232554d9a8e904f3ae883a0c95421b7473eeb086c6"
+      },
+      "kind": "keytracking-move",
+      "gesture": "Drag the new point 40 canvas px to the right and 15 canvas px up.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "cee4bbaf7c0143e1a5245c477ac85f72"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "4d7896bacb04481490faf84445de203f"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 16771,
+            "end": 16838,
+            "records": [
+              "<NODE pitch=\"0.460317462682724\" amount=\"0.4745762646198273\"/>"
+            ]
+          },
+          "after": {
+            "start": 16771,
+            "end": 16839,
+            "records": [
+              "<NODE pitch=\"0.4976657330989838\" amount=\"0.7288135886192322\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {},
+      "removedParams": {},
+      "nativeDefaults": {},
+      "affectedRoutes": []
+    }
+  ]
+}

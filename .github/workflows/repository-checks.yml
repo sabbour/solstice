@@ -27,6 +27,13 @@ jobs:
           --field-values preset-schema/2.0.11.field-values.json
           --evidence test-data/equator2-2.0.11/evidence
           --repo .
+      - name: Check structural fixture facts
+        run: >-
+          python tools/schema/structural_fixtures.py --check
+          --evidence test-data/equator2-2.0.11/evidence
+          --repo .
+      - name: Test structural fixture facts
+        run: python tools/schema/test_structural_fixtures.py
 
   assets:
     name: Assets

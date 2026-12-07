@@ -1,0 +1,2539 @@
+{
+  "version": "2.0.11",
+  "presetType": "MPE",
+  "host": "Equator2 2.5.1",
+  "startingPreset": "init MPE",
+  "pairs": [
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/00-start.equatorpreset",
+        "sha256": "50c975d0550f42b09ce2c6cbba078606e1e8d14ee3e1219f5ba06809e76091b2"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a01-slot1-bitcrusher.equatorpreset",
+        "sha256": "fd79cc0b4f59e95835faf4906ec0f32264c14f662f37c59325614bbf2a68cb25"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector in the inspector of slot 1. In SELECT EFFECT TYPE, click BITCRUSHER.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "bc73763a41a2497c9ba6a66280691c4b"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "646392b69d794626b12c8f2bb415a515"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 3961,
+            "end": 4004,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3961,
+            "end": 4004,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 18821,
+            "end": 18867,
+            "records": [
+              "<PARAM id=\"Effect 1 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 18821,
+            "end": 18867,
+            "records": [
+              "<PARAM id=\"Effect 1 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20039,
+            "end": 20114,
+            "records": [
+              "<EFFECT_CHAIN>",
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20039,
+            "end": 20127,
+            "records": [
+              "<EFFECT_CHAIN modified=\"1\">",
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"1\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 32630,
+            "end": 32630,
+            "records": []
+          },
+          "after": {
+            "start": 32643,
+            "end": 32977,
+            "records": [
+              "<PARAM id=\"Effect 1 Bitcrusher Drive\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Crush\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Reduce\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Tone\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Dry / Wet\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Level\" value=\"1.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 1 Bitcrusher Drive": "0.0",
+        "Effect 1 Bitcrusher Crush": "0.0",
+        "Effect 1 Bitcrusher Reduce": "0.0",
+        "Effect 1 Bitcrusher Tone": "1.0",
+        "Effect 1 Bitcrusher Dry / Wet": "1.0",
+        "Effect 1 Bitcrusher Level": "1.0"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 1 Bitcrusher Drive": "0.0",
+        "Effect 1 Bitcrusher Crush": "0.0",
+        "Effect 1 Bitcrusher Reduce": "0.0",
+        "Effect 1 Bitcrusher Tone": "1.0",
+        "Effect 1 Bitcrusher Dry / Wet": "1.0",
+        "Effect 1 Bitcrusher Level": "1.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a01-slot1-bitcrusher.equatorpreset",
+        "sha256": "fd79cc0b4f59e95835faf4906ec0f32264c14f662f37c59325614bbf2a68cb25"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a02-slot2-compressor.equatorpreset",
+        "sha256": "59b373a9425b0a2c52cc2cdbc678d39b6e17a2ab31f89d00059924a33dcf1989"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 2 card. In SELECT EFFECT TYPE, click COMPRESSOR.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "646392b69d794626b12c8f2bb415a515"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "97808f4d52924023a0c6c7bc2f559999"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4004,
+            "end": 4047,
+            "records": [
+              "<PARAM id=\"Effect 2 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4004,
+            "end": 4048,
+            "records": [
+              "<PARAM id=\"Effect 2 Type\" value=\"11.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 13997,
+            "end": 14043,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 13998,
+            "end": 14044,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20127,
+            "end": 20184,
+            "records": [
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20128,
+            "end": 20186,
+            "records": [
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"11\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 32977,
+            "end": 32977,
+            "records": []
+          },
+          "after": {
+            "start": 32979,
+            "end": 33468,
+            "records": [
+              "<PARAM id=\"Effect 2 Compressor Attack\" value=\"0.2000666856765747\"/>",
+              "<PARAM id=\"Effect 2 Compressor Release\" value=\"0.695676326751709\"/>",
+              "<PARAM id=\"Effect 2 Compressor Ratio\" value=\"0.2168992012739182\"/>",
+              "<PARAM id=\"Effect 2 Compressor Threshold\" value=\"0.800000011920929\"/>",
+              "<PARAM id=\"Effect 2 Compressor Out Gain\" value=\"0.2857142984867096\"/>",
+              "<PARAM id=\"Effect 2 Compressor In Gain\" value=\"0.2857142984867096\"/>",
+              "<PARAM id=\"Effect 2 Compressor Dry / Wet\" value=\"1.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 2 Compressor Attack": "0.2000666856765747",
+        "Effect 2 Compressor Release": "0.695676326751709",
+        "Effect 2 Compressor Ratio": "0.2168992012739182",
+        "Effect 2 Compressor Threshold": "0.800000011920929",
+        "Effect 2 Compressor Out Gain": "0.2857142984867096",
+        "Effect 2 Compressor In Gain": "0.2857142984867096",
+        "Effect 2 Compressor Dry / Wet": "1.0"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 2 Compressor Attack": "0.2000666856765747",
+        "Effect 2 Compressor Release": "0.695676326751709",
+        "Effect 2 Compressor Ratio": "0.2168992012739182",
+        "Effect 2 Compressor Threshold": "0.800000011920929",
+        "Effect 2 Compressor Out Gain": "0.2857142984867096",
+        "Effect 2 Compressor In Gain": "0.2857142984867096",
+        "Effect 2 Compressor Dry / Wet": "1.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a02-slot2-compressor.equatorpreset",
+        "sha256": "59b373a9425b0a2c52cc2cdbc678d39b6e17a2ab31f89d00059924a33dcf1989"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a03-slot3-noise-gate.equatorpreset",
+        "sha256": "85a42e308f90955315e0d9594ec570d6f5efa1575d5d074a960238b9459a02fb"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 3 card. In SELECT EFFECT TYPE, click NOISE GATE.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "97808f4d52924023a0c6c7bc2f559999"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "e979de8bf7724356a223989f663fef40"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4048,
+            "end": 4091,
+            "records": [
+              "<PARAM id=\"Effect 3 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4048,
+            "end": 4092,
+            "records": [
+              "<PARAM id=\"Effect 3 Type\" value=\"15.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14182,
+            "end": 14228,
+            "records": [
+              "<PARAM id=\"Effect 3 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14183,
+            "end": 14229,
+            "records": [
+              "<PARAM id=\"Effect 3 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20186,
+            "end": 20243,
+            "records": [
+              "<EFFECT_SLOT2 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20187,
+            "end": 20245,
+            "records": [
+              "<EFFECT_SLOT2 uuid=\"\" categoryId=\"15\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 33468,
+            "end": 33468,
+            "records": []
+          },
+          "after": {
+            "start": 33470,
+            "end": 33963,
+            "records": [
+              "<PARAM id=\"Effect 3 Noise Gate Attack\" value=\"0.04500000178813934\"/>",
+              "<PARAM id=\"Effect 3 Noise Gate Hold\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 3 Noise Gate Release\" value=\"0.3149999976158142\"/>",
+              "<PARAM id=\"Effect 3 Noise Gate Threshold\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 3 Noise Gate Hysteresis\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 3 Noise Gate Dry / Wet\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 3 Noise Gate Low Pass\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 3 Noise Gate High Pass\" value=\"0.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 3 Noise Gate Attack": "0.04500000178813934",
+        "Effect 3 Noise Gate Hold": "0.0",
+        "Effect 3 Noise Gate Release": "0.3149999976158142",
+        "Effect 3 Noise Gate Threshold": "0.5",
+        "Effect 3 Noise Gate Hysteresis": "0.0",
+        "Effect 3 Noise Gate Dry / Wet": "0.5",
+        "Effect 3 Noise Gate Low Pass": "1.0",
+        "Effect 3 Noise Gate High Pass": "0.0"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 3 Noise Gate Attack": "0.04500000178813934",
+        "Effect 3 Noise Gate Hold": "0.0",
+        "Effect 3 Noise Gate Release": "0.3149999976158142",
+        "Effect 3 Noise Gate Threshold": "0.5",
+        "Effect 3 Noise Gate Hysteresis": "0.0",
+        "Effect 3 Noise Gate Dry / Wet": "0.5",
+        "Effect 3 Noise Gate Low Pass": "1.0",
+        "Effect 3 Noise Gate High Pass": "0.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a03-slot3-noise-gate.equatorpreset",
+        "sha256": "85a42e308f90955315e0d9594ec570d6f5efa1575d5d074a960238b9459a02fb"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a04-slot4-simple-dist.equatorpreset",
+        "sha256": "f7eab6b5ae39e6c1e0d6e82655ee2049bd8913bc660c93abed341387e7131beb"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 4 card. In SELECT EFFECT TYPE, click SIMPLE DIST.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "e979de8bf7724356a223989f663fef40"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "21bdb4db3ac5491394cf4a82cb37e34b"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4092,
+            "end": 4135,
+            "records": [
+              "<PARAM id=\"Effect 4 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4092,
+            "end": 4135,
+            "records": [
+              "<PARAM id=\"Effect 4 Type\" value=\"2.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14045,
+            "end": 14091,
+            "records": [
+              "<PARAM id=\"Effect 4 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14045,
+            "end": 14091,
+            "records": [
+              "<PARAM id=\"Effect 4 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20245,
+            "end": 20302,
+            "records": [
+              "<EFFECT_SLOT3 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20245,
+            "end": 20302,
+            "records": [
+              "<EFFECT_SLOT3 uuid=\"\" categoryId=\"2\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 33963,
+            "end": 33963,
+            "records": []
+          },
+          "after": {
+            "start": 33963,
+            "end": 34443,
+            "records": [
+              "<PARAM id=\"Effect 4 Simple Distortion Drive\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 4 Simple Distortion Bass\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 4 Simple Distortion Tone\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 4 Simple Distortion Fuzz\" value=\"0.75\"/>",
+              "<PARAM id=\"Effect 4 Simple Distortion Bite\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 4 Simple Distortion Dry / Wet\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 4 Simple Distortion Level\" value=\"0.4000000059604645\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 4 Simple Distortion Drive": "0.2000000029802322",
+        "Effect 4 Simple Distortion Bass": "0.5",
+        "Effect 4 Simple Distortion Tone": "1.0",
+        "Effect 4 Simple Distortion Fuzz": "0.75",
+        "Effect 4 Simple Distortion Bite": "0.2000000029802322",
+        "Effect 4 Simple Distortion Dry / Wet": "1.0",
+        "Effect 4 Simple Distortion Level": "0.4000000059604645"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 4 Simple Distortion Drive": "0.2000000029802322",
+        "Effect 4 Simple Distortion Bass": "0.5",
+        "Effect 4 Simple Distortion Tone": "1.0",
+        "Effect 4 Simple Distortion Fuzz": "0.75",
+        "Effect 4 Simple Distortion Bite": "0.2000000029802322",
+        "Effect 4 Simple Distortion Dry / Wet": "1.0",
+        "Effect 4 Simple Distortion Level": "0.4000000059604645"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a04-slot4-simple-dist.equatorpreset",
+        "sha256": "f7eab6b5ae39e6c1e0d6e82655ee2049bd8913bc660c93abed341387e7131beb"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a05-slot5-model-dist.equatorpreset",
+        "sha256": "9dc3af75650fad5f4c893810b7d42468ddca91860595822c69e396f1fd8f041f"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 5 card. In SELECT EFFECT TYPE, click MODEL DIST.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "21bdb4db3ac5491394cf4a82cb37e34b"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "dd31d15b09034909984b93a52736d891"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4135,
+            "end": 4178,
+            "records": [
+              "<PARAM id=\"Effect 5 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4135,
+            "end": 4179,
+            "records": [
+              "<PARAM id=\"Effect 5 Type\" value=\"12.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14137,
+            "end": 14183,
+            "records": [
+              "<PARAM id=\"Effect 5 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14138,
+            "end": 14184,
+            "records": [
+              "<PARAM id=\"Effect 5 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20302,
+            "end": 20359,
+            "records": [
+              "<EFFECT_SLOT4 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20303,
+            "end": 20361,
+            "records": [
+              "<EFFECT_SLOT4 uuid=\"\" categoryId=\"12\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 34443,
+            "end": 34443,
+            "records": []
+          },
+          "after": {
+            "start": 34445,
+            "end": 34935,
+            "records": [
+              "<PARAM id=\"Effect 5 Model Distortion Drive\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 5 Model Distortion Kind\" value=\"2.0\"/>",
+              "<PARAM id=\"Effect 5 Model Distortion Low Cut\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 5 Model Distortion High Cut\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 5 Model Distortion Input Gain\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 5 Model Distortion Output Gain\" value=\"0.8999999761581421\"/>",
+              "<PARAM id=\"Effect 5 Model Distortion Dry / Wet\" value=\"1.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 5 Model Distortion Drive": "0.2000000029802322",
+        "Effect 5 Model Distortion Kind": "2.0",
+        "Effect 5 Model Distortion Low Cut": "1.0",
+        "Effect 5 Model Distortion High Cut": "0.0",
+        "Effect 5 Model Distortion Input Gain": "0.300000011920929",
+        "Effect 5 Model Distortion Output Gain": "0.8999999761581421",
+        "Effect 5 Model Distortion Dry / Wet": "1.0"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 5 Model Distortion Drive": "0.2000000029802322",
+        "Effect 5 Model Distortion Kind": "2.0",
+        "Effect 5 Model Distortion Low Cut": "1.0",
+        "Effect 5 Model Distortion High Cut": "0.0",
+        "Effect 5 Model Distortion Input Gain": "0.300000011920929",
+        "Effect 5 Model Distortion Output Gain": "0.8999999761581421",
+        "Effect 5 Model Distortion Dry / Wet": "1.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a05-slot5-model-dist.equatorpreset",
+        "sha256": "9dc3af75650fad5f4c893810b7d42468ddca91860595822c69e396f1fd8f041f"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a06-slot6-eq.equatorpreset",
+        "sha256": "7c02ff72a0bed050cb6f9610f29c0f2c9d1c972af70ae519ab9b517713a4b601"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 6 card. In SELECT EFFECT TYPE, click EQ.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "dd31d15b09034909984b93a52736d891"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "2832b3d94dad4af188e69693ca9fec7f"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4179,
+            "end": 4222,
+            "records": [
+              "<PARAM id=\"Effect 6 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4179,
+            "end": 4222,
+            "records": [
+              "<PARAM id=\"Effect 6 Type\" value=\"3.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20361,
+            "end": 20418,
+            "records": [
+              "<EFFECT_SLOT5 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20361,
+            "end": 20418,
+            "records": [
+              "<EFFECT_SLOT5 uuid=\"\" categoryId=\"3\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 21258,
+            "end": 21304,
+            "records": [
+              "<PARAM id=\"Effect 6 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 21258,
+            "end": 21304,
+            "records": [
+              "<PARAM id=\"Effect 6 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 34935,
+            "end": 34935,
+            "records": []
+          },
+          "after": {
+            "start": 34935,
+            "end": 35800,
+            "records": [
+              "<PARAM id=\"Effect 6 EQ Frequency 1\" value=\"0.1666666716337204\"/>",
+              "<PARAM id=\"Effect 6 EQ Gain 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 6 EQ Q 1\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 6 EQ Frequency 2\" value=\"0.3333333432674408\"/>",
+              "<PARAM id=\"Effect 6 EQ Gain 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 6 EQ Q 2\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 6 EQ Frequency 3\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 6 EQ Gain 3\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 6 EQ Q 3\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 6 EQ Frequency 4\" value=\"0.6666666865348816\"/>",
+              "<PARAM id=\"Effect 6 EQ Gain 4\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 6 EQ Q 4\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 6 EQ Frequency 5\" value=\"0.8333333134651184\"/>",
+              "<PARAM id=\"Effect 6 EQ Gain 5\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 6 EQ Q 5\" value=\"0.2000000029802322\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 6 EQ Frequency 1": "0.1666666716337204",
+        "Effect 6 EQ Gain 1": "0.0",
+        "Effect 6 EQ Q 1": "0.2000000029802322",
+        "Effect 6 EQ Frequency 2": "0.3333333432674408",
+        "Effect 6 EQ Gain 2": "0.0",
+        "Effect 6 EQ Q 2": "0.2000000029802322",
+        "Effect 6 EQ Frequency 3": "0.5",
+        "Effect 6 EQ Gain 3": "0.0",
+        "Effect 6 EQ Q 3": "0.2000000029802322",
+        "Effect 6 EQ Frequency 4": "0.6666666865348816",
+        "Effect 6 EQ Gain 4": "0.0",
+        "Effect 6 EQ Q 4": "0.2000000029802322",
+        "Effect 6 EQ Frequency 5": "0.8333333134651184",
+        "Effect 6 EQ Gain 5": "0.0",
+        "Effect 6 EQ Q 5": "0.2000000029802322"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 6 EQ Frequency 1": "0.1666666716337204",
+        "Effect 6 EQ Gain 1": "0.0",
+        "Effect 6 EQ Q 1": "0.2000000029802322",
+        "Effect 6 EQ Frequency 2": "0.3333333432674408",
+        "Effect 6 EQ Gain 2": "0.0",
+        "Effect 6 EQ Q 2": "0.2000000029802322",
+        "Effect 6 EQ Frequency 3": "0.5",
+        "Effect 6 EQ Gain 3": "0.0",
+        "Effect 6 EQ Q 3": "0.2000000029802322",
+        "Effect 6 EQ Frequency 4": "0.6666666865348816",
+        "Effect 6 EQ Gain 4": "0.0",
+        "Effect 6 EQ Q 4": "0.2000000029802322",
+        "Effect 6 EQ Frequency 5": "0.8333333134651184",
+        "Effect 6 EQ Gain 5": "0.0",
+        "Effect 6 EQ Q 5": "0.2000000029802322"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a06-slot6-eq.equatorpreset",
+        "sha256": "7c02ff72a0bed050cb6f9610f29c0f2c9d1c972af70ae519ab9b517713a4b601"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a07-slot7-filter.equatorpreset",
+        "sha256": "010ee2d4bad5b4e903353f880f94ff37b88ad294d63d15435eb54f5b79a75233"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 7 card. In SELECT EFFECT TYPE, click FILTER.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "2832b3d94dad4af188e69693ca9fec7f"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "f8d10fd6f5134da8bea21464501e295e"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4222,
+            "end": 4265,
+            "records": [
+              "<PARAM id=\"Effect 7 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4222,
+            "end": 4266,
+            "records": [
+              "<PARAM id=\"Effect 7 Type\" value=\"10.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14092,
+            "end": 14138,
+            "records": [
+              "<PARAM id=\"Effect 7 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14093,
+            "end": 14139,
+            "records": [
+              "<PARAM id=\"Effect 7 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20418,
+            "end": 20475,
+            "records": [
+              "<EFFECT_SLOT6 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20419,
+            "end": 20477,
+            "records": [
+              "<EFFECT_SLOT6 uuid=\"\" categoryId=\"10\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 35800,
+            "end": 35800,
+            "records": []
+          },
+          "after": {
+            "start": 35802,
+            "end": 36591,
+            "records": [
+              "<PARAM id=\"Effect 7 Filter Type\" value=\"7.0\"/>",
+              "<PARAM id=\"Effect 7 Filter Cutoff\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 7 Filter Resonance\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Filter Drive\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Filter Comb Delay\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 7 Filter Comb Mix\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Filter Comb Feedback\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Filter Waveshaper Bias\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Filter Waveshaper Level\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 7 Filter Tone Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Filter Tone Post Mode Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Filter Tone HPF\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Filter Tone LPF\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 7 Filter Dry / Wet\" value=\"1.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 7 Filter Type": "7.0",
+        "Effect 7 Filter Cutoff": "1.0",
+        "Effect 7 Filter Resonance": "0.0",
+        "Effect 7 Filter Drive": "0.0",
+        "Effect 7 Filter Comb Delay": "0.5",
+        "Effect 7 Filter Comb Mix": "0.0",
+        "Effect 7 Filter Comb Feedback": "0.0",
+        "Effect 7 Filter Waveshaper Bias": "0.0",
+        "Effect 7 Filter Waveshaper Level": "1.0",
+        "Effect 7 Filter Tone Enabled": "0.0",
+        "Effect 7 Filter Tone Post Mode Enabled": "0.0",
+        "Effect 7 Filter Tone HPF": "0.0",
+        "Effect 7 Filter Tone LPF": "1.0",
+        "Effect 7 Filter Dry / Wet": "1.0"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 7 Filter Type": "7.0",
+        "Effect 7 Filter Cutoff": "1.0",
+        "Effect 7 Filter Resonance": "0.0",
+        "Effect 7 Filter Drive": "0.0",
+        "Effect 7 Filter Comb Delay": "0.5",
+        "Effect 7 Filter Comb Mix": "0.0",
+        "Effect 7 Filter Comb Feedback": "0.0",
+        "Effect 7 Filter Waveshaper Bias": "0.0",
+        "Effect 7 Filter Waveshaper Level": "1.0",
+        "Effect 7 Filter Tone Enabled": "0.0",
+        "Effect 7 Filter Tone Post Mode Enabled": "0.0",
+        "Effect 7 Filter Tone HPF": "0.0",
+        "Effect 7 Filter Tone LPF": "1.0",
+        "Effect 7 Filter Dry / Wet": "1.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a07-slot7-filter.equatorpreset",
+        "sha256": "010ee2d4bad5b4e903353f880f94ff37b88ad294d63d15435eb54f5b79a75233"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a08-slot8-chorus.equatorpreset",
+        "sha256": "a5ffdc80fb03be4e294a1659a477c786fa67901f8378f4bfb05eda0991279b40"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 8 card. In SELECT EFFECT TYPE, click CHORUS.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "f8d10fd6f5134da8bea21464501e295e"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "26c8b2e3266746e694f441fbb2f178b5"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4266,
+            "end": 4309,
+            "records": [
+              "<PARAM id=\"Effect 8 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4266,
+            "end": 4309,
+            "records": [
+              "<PARAM id=\"Effect 8 Type\" value=\"4.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20477,
+            "end": 20534,
+            "records": [
+              "<EFFECT_SLOT7 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20477,
+            "end": 20534,
+            "records": [
+              "<EFFECT_SLOT7 uuid=\"\" categoryId=\"4\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 21306,
+            "end": 21352,
+            "records": [
+              "<PARAM id=\"Effect 8 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 21306,
+            "end": 21352,
+            "records": [
+              "<PARAM id=\"Effect 8 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 36591,
+            "end": 36591,
+            "records": []
+          },
+          "after": {
+            "start": 36591,
+            "end": 36835,
+            "records": [
+              "<PARAM id=\"Effect 8 Chorus Depth\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 8 Chorus Speed\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 8 Chorus Stereo Width\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 8 Chorus Dry / Wet\" value=\"0.25\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 8 Chorus Depth": "0.300000011920929",
+        "Effect 8 Chorus Speed": "0.300000011920929",
+        "Effect 8 Chorus Stereo Width": "0.5",
+        "Effect 8 Chorus Dry / Wet": "0.25"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 8 Chorus Depth": "0.300000011920929",
+        "Effect 8 Chorus Speed": "0.300000011920929",
+        "Effect 8 Chorus Stereo Width": "0.5",
+        "Effect 8 Chorus Dry / Wet": "0.25"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a08-slot8-chorus.equatorpreset",
+        "sha256": "a5ffdc80fb03be4e294a1659a477c786fa67901f8378f4bfb05eda0991279b40"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a09-slot9-flanger.equatorpreset",
+        "sha256": "f37ac21229ad9f099c77092b629f52f3a3d88b0238d6fc3a869b63f27f55bf8c"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 9 card. In SELECT EFFECT TYPE, click FLANGER.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "26c8b2e3266746e694f441fbb2f178b5"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "b4b6b8792f8646299741cb08c589f580"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4309,
+            "end": 4352,
+            "records": [
+              "<PARAM id=\"Effect 9 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4309,
+            "end": 4353,
+            "records": [
+              "<PARAM id=\"Effect 9 Type\" value=\"13.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20534,
+            "end": 20591,
+            "records": [
+              "<EFFECT_SLOT8 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20535,
+            "end": 20593,
+            "records": [
+              "<EFFECT_SLOT8 uuid=\"\" categoryId=\"13\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 21352,
+            "end": 21398,
+            "records": [
+              "<PARAM id=\"Effect 9 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 21354,
+            "end": 21400,
+            "records": [
+              "<PARAM id=\"Effect 9 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 36835,
+            "end": 36835,
+            "records": []
+          },
+          "after": {
+            "start": 36837,
+            "end": 37313,
+            "records": [
+              "<PARAM id=\"Effect 9 Flanger Rate\" value=\"0.4099999964237213\"/>",
+              "<PARAM id=\"Effect 9 Flanger Depth\" value=\"0.25\"/>",
+              "<PARAM id=\"Effect 9 Flanger Position\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 9 Flanger Feedback\" value=\"0.6499999761581421\"/>",
+              "<PARAM id=\"Effect 9 Flanger Stereo Width\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 9 Flanger Phase\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 9 Flanger Mode\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 9 Flanger Dry / Wet\" value=\"0.5\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 9 Flanger Rate": "0.4099999964237213",
+        "Effect 9 Flanger Depth": "0.25",
+        "Effect 9 Flanger Position": "0.300000011920929",
+        "Effect 9 Flanger Feedback": "0.6499999761581421",
+        "Effect 9 Flanger Stereo Width": "1.0",
+        "Effect 9 Flanger Phase": "0.0",
+        "Effect 9 Flanger Mode": "0.0",
+        "Effect 9 Flanger Dry / Wet": "0.5"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 9 Flanger Rate": "0.4099999964237213",
+        "Effect 9 Flanger Depth": "0.25",
+        "Effect 9 Flanger Position": "0.300000011920929",
+        "Effect 9 Flanger Feedback": "0.6499999761581421",
+        "Effect 9 Flanger Stereo Width": "1.0",
+        "Effect 9 Flanger Phase": "0.0",
+        "Effect 9 Flanger Mode": "0.0",
+        "Effect 9 Flanger Dry / Wet": "0.5"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a09-slot9-flanger.equatorpreset",
+        "sha256": "f37ac21229ad9f099c77092b629f52f3a3d88b0238d6fc3a869b63f27f55bf8c"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a10-slot10-phaser.equatorpreset",
+        "sha256": "4a4d397f79a5b1cb66a60adafd1b43d49e03e397eb916c57d504c18a12392969"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 10 card. In SELECT EFFECT TYPE, click PHASER.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "b4b6b8792f8646299741cb08c589f580"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "83470e9b0fe141ee8dd3c182b434b454"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4353,
+            "end": 4397,
+            "records": [
+              "<PARAM id=\"Effect 10 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4353,
+            "end": 4398,
+            "records": [
+              "<PARAM id=\"Effect 10 Type\" value=\"14.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20593,
+            "end": 20650,
+            "records": [
+              "<EFFECT_SLOT9 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20594,
+            "end": 20652,
+            "records": [
+              "<EFFECT_SLOT9 uuid=\"\" categoryId=\"14\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 21400,
+            "end": 21447,
+            "records": [
+              "<PARAM id=\"Effect 10 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 21402,
+            "end": 21449,
+            "records": [
+              "<PARAM id=\"Effect 10 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 37313,
+            "end": 37313,
+            "records": []
+          },
+          "after": {
+            "start": 37315,
+            "end": 37859,
+            "records": [
+              "<PARAM id=\"Effect 10 Phaser Pitch\" value=\"0.5663233399391174\"/>",
+              "<PARAM id=\"Effect 10 Phaser Resonance\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 10 Phaser Depth\" value=\"0.5208333134651184\"/>",
+              "<PARAM id=\"Effect 10 Phaser Rate\" value=\"0.3600000143051147\"/>",
+              "<PARAM id=\"Effect 10 Phaser Phase Offset\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 10 Phaser Dry / Wet\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 10 Phaser Sync\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 10 Phaser Feedback\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 10 Phaser Stages\" value=\"2.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 10 Phaser Pitch": "0.5663233399391174",
+        "Effect 10 Phaser Resonance": "0.300000011920929",
+        "Effect 10 Phaser Depth": "0.5208333134651184",
+        "Effect 10 Phaser Rate": "0.3600000143051147",
+        "Effect 10 Phaser Phase Offset": "0.0",
+        "Effect 10 Phaser Dry / Wet": "0.5",
+        "Effect 10 Phaser Sync": "1.0",
+        "Effect 10 Phaser Feedback": "0.0",
+        "Effect 10 Phaser Stages": "2.0"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 10 Phaser Pitch": "0.5663233399391174",
+        "Effect 10 Phaser Resonance": "0.300000011920929",
+        "Effect 10 Phaser Depth": "0.5208333134651184",
+        "Effect 10 Phaser Rate": "0.3600000143051147",
+        "Effect 10 Phaser Phase Offset": "0.0",
+        "Effect 10 Phaser Dry / Wet": "0.5",
+        "Effect 10 Phaser Sync": "1.0",
+        "Effect 10 Phaser Feedback": "0.0",
+        "Effect 10 Phaser Stages": "2.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a10-slot10-phaser.equatorpreset",
+        "sha256": "4a4d397f79a5b1cb66a60adafd1b43d49e03e397eb916c57d504c18a12392969"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a11-slot11-simple-delay.equatorpreset",
+        "sha256": "aad06cfc22448f8d8ca0fcf082e6f98193f75faae727e6ad487a5aca0838ed3b"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 11 card. In SELECT EFFECT TYPE, click SIMPLE DELAY.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "83470e9b0fe141ee8dd3c182b434b454"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "a20fa66c185d45259682dc7c4cb44207"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4398,
+            "end": 4442,
+            "records": [
+              "<PARAM id=\"Effect 11 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4398,
+            "end": 4442,
+            "records": [
+              "<PARAM id=\"Effect 11 Type\" value=\"5.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 18873,
+            "end": 18920,
+            "records": [
+              "<PARAM id=\"Effect 11 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 18873,
+            "end": 18920,
+            "records": [
+              "<PARAM id=\"Effect 11 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20652,
+            "end": 20710,
+            "records": [
+              "<EFFECT_SLOT10 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20652,
+            "end": 20710,
+            "records": [
+              "<EFFECT_SLOT10 uuid=\"\" categoryId=\"5\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 37859,
+            "end": 37859,
+            "records": []
+          },
+          "after": {
+            "start": 37859,
+            "end": 38415,
+            "records": [
+              "<PARAM id=\"Effect 11 Delay Left Length\" value=\"0.25\"/>",
+              "<PARAM id=\"Effect 11 Simple Delay Left Feedback\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Effect 11 Simple Delay Left Wet\" value=\"0.6000000238418579\"/>",
+              "<PARAM id=\"Effect 11 Delay Right Length\" value=\"0.25\"/>",
+              "<PARAM id=\"Effect 11 Simple Delay Right Feedback\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Effect 11 Simple Delay Right Wet\" value=\"0.6000000238418579\"/>",
+              "<PARAM id=\"Effect 11 Delay BPM Sync Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 11 LR Delay Link Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 11 Delay Left Length": "0.25",
+        "Effect 11 Simple Delay Left Feedback": "0.1000000014901161",
+        "Effect 11 Simple Delay Left Wet": "0.6000000238418579",
+        "Effect 11 Delay Right Length": "0.25",
+        "Effect 11 Simple Delay Right Feedback": "0.1000000014901161",
+        "Effect 11 Simple Delay Right Wet": "0.6000000238418579",
+        "Effect 11 Delay BPM Sync Enabled": "0.0",
+        "Effect 11 LR Delay Link Enabled": "1.0"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 11 Delay Left Length": "0.25",
+        "Effect 11 Simple Delay Left Feedback": "0.1000000014901161",
+        "Effect 11 Simple Delay Left Wet": "0.6000000238418579",
+        "Effect 11 Delay Right Length": "0.25",
+        "Effect 11 Simple Delay Right Feedback": "0.1000000014901161",
+        "Effect 11 Simple Delay Right Wet": "0.6000000238418579",
+        "Effect 11 Delay BPM Sync Enabled": "0.0",
+        "Effect 11 LR Delay Link Enabled": "1.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a11-slot11-simple-delay.equatorpreset",
+        "sha256": "aad06cfc22448f8d8ca0fcf082e6f98193f75faae727e6ad487a5aca0838ed3b"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a12-slot12-model-delay.equatorpreset",
+        "sha256": "c4d4fcc72470861c41eba101867554e439b7d9dbbe3f3f936955406ca36fa207"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 12 card. In SELECT EFFECT TYPE, click MODEL DELAY.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "a20fa66c185d45259682dc7c4cb44207"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "26be066ee5b24a2aac3070cfb9e84789"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4442,
+            "end": 4486,
+            "records": [
+              "<PARAM id=\"Effect 12 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4442,
+            "end": 4486,
+            "records": [
+              "<PARAM id=\"Effect 12 Type\" value=\"6.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 18920,
+            "end": 18967,
+            "records": [
+              "<PARAM id=\"Effect 12 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 18920,
+            "end": 18967,
+            "records": [
+              "<PARAM id=\"Effect 12 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20710,
+            "end": 20768,
+            "records": [
+              "<EFFECT_SLOT11 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20710,
+            "end": 20768,
+            "records": [
+              "<EFFECT_SLOT11 uuid=\"\" categoryId=\"6\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 38415,
+            "end": 38415,
+            "records": []
+          },
+          "after": {
+            "start": 38415,
+            "end": 39396,
+            "records": [
+              "<PARAM id=\"Effect 12 Delay Left Length\" value=\"0.25\"/>",
+              "<PARAM id=\"Effect 12 Delay Right Length\" value=\"0.25\"/>",
+              "<PARAM id=\"Effect 12 Delay BPM Sync Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 12 LR Delay Link Enabled\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 12 Model Delay Model\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 12 Model Delay Ping Pong Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 12 Model Delay LPF Frequency\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 12 Model Delay HPF Frequency\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 12 Model Delay Input Gain\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 12 Model Delay Drive\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 12 Model Delay Slew\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 12 Model Delay Feedback\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Effect 12 Model Delay Crossover\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 12 Model Delay Tone\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 12 Model Delay Width\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 12 Model Delay Dry / Wet\" value=\"0.5\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 12 Delay Left Length": "0.25",
+        "Effect 12 Delay Right Length": "0.25",
+        "Effect 12 Delay BPM Sync Enabled": "0.0",
+        "Effect 12 LR Delay Link Enabled": "1.0",
+        "Effect 12 Model Delay Model": "0.0",
+        "Effect 12 Model Delay Ping Pong Enabled": "0.0",
+        "Effect 12 Model Delay LPF Frequency": "1.0",
+        "Effect 12 Model Delay HPF Frequency": "0.0",
+        "Effect 12 Model Delay Input Gain": "0.0",
+        "Effect 12 Model Delay Drive": "0.0",
+        "Effect 12 Model Delay Slew": "0.5",
+        "Effect 12 Model Delay Feedback": "0.1000000014901161",
+        "Effect 12 Model Delay Crossover": "0.0",
+        "Effect 12 Model Delay Tone": "1.0",
+        "Effect 12 Model Delay Width": "1.0",
+        "Effect 12 Model Delay Dry / Wet": "0.5"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 12 Delay Left Length": "0.25",
+        "Effect 12 Delay Right Length": "0.25",
+        "Effect 12 Delay BPM Sync Enabled": "0.0",
+        "Effect 12 LR Delay Link Enabled": "1.0",
+        "Effect 12 Model Delay Model": "0.0",
+        "Effect 12 Model Delay Ping Pong Enabled": "0.0",
+        "Effect 12 Model Delay LPF Frequency": "1.0",
+        "Effect 12 Model Delay HPF Frequency": "0.0",
+        "Effect 12 Model Delay Input Gain": "0.0",
+        "Effect 12 Model Delay Drive": "0.0",
+        "Effect 12 Model Delay Slew": "0.5",
+        "Effect 12 Model Delay Feedback": "0.1000000014901161",
+        "Effect 12 Model Delay Crossover": "0.0",
+        "Effect 12 Model Delay Tone": "1.0",
+        "Effect 12 Model Delay Width": "1.0",
+        "Effect 12 Model Delay Dry / Wet": "0.5"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a12-slot12-model-delay.equatorpreset",
+        "sha256": "c4d4fcc72470861c41eba101867554e439b7d9dbbe3f3f936955406ca36fa207"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a13-slot1-bitcrusher-to-grain-delay.equatorpreset",
+        "sha256": "7e5dbfd3c86b859714972845cb54b477ef551ad55d1a2d3da45b20bb8bd03fc7"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 1 card. In SELECT EFFECT TYPE, click GRAIN DELAY. Slot 1 had Bitcrusher.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "26be066ee5b24a2aac3070cfb9e84789"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "849878a355134d558c4a487ca7cad287"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 3961,
+            "end": 4004,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3961,
+            "end": 4004,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"7.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20076,
+            "end": 20133,
+            "records": [
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"1\" modified=\"1\"/>"
+            ]
+          },
+          "after": {
+            "start": 20076,
+            "end": 20133,
+            "records": [
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"7\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 32655,
+            "end": 32989,
+            "records": [
+              "<PARAM id=\"Effect 1 Bitcrusher Drive\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Crush\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Reduce\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Tone\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Dry / Wet\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Level\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 32655,
+            "end": 32655,
+            "records": []
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 39396,
+            "end": 39396,
+            "records": []
+          },
+          "after": {
+            "start": 39062,
+            "end": 39829,
+            "records": [
+              "<PARAM id=\"Effect 1 Delay BPM Sync Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Time\" value=\"0.1157894730567932\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Rate\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Density\" value=\"0.6000000238418579\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Tilt\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Spread\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Detune\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Pitch\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Width\" value=\"0.4000000059604645\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Dry\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Wet\" value=\"0.4000000059604645\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Feedback\" value=\"0.1500000059604645\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 1 Delay BPM Sync Enabled": "0.0",
+        "Effect 1 Grain Delay Time": "0.1157894730567932",
+        "Effect 1 Grain Delay Rate": "0.2000000029802322",
+        "Effect 1 Grain Delay Density": "0.6000000238418579",
+        "Effect 1 Grain Delay Tilt": "0.5",
+        "Effect 1 Grain Delay Spread": "0.5",
+        "Effect 1 Grain Delay Detune": "0.0",
+        "Effect 1 Grain Delay Pitch": "1.0",
+        "Effect 1 Grain Delay Width": "0.4000000059604645",
+        "Effect 1 Grain Delay Dry": "1.0",
+        "Effect 1 Grain Delay Wet": "0.4000000059604645",
+        "Effect 1 Grain Delay Feedback": "0.1500000059604645"
+      },
+      "removedParams": {
+        "Effect 1 Bitcrusher Drive": "0.0",
+        "Effect 1 Bitcrusher Crush": "0.0",
+        "Effect 1 Bitcrusher Reduce": "0.0",
+        "Effect 1 Bitcrusher Tone": "1.0",
+        "Effect 1 Bitcrusher Dry / Wet": "1.0",
+        "Effect 1 Bitcrusher Level": "1.0"
+      },
+      "nativeDefaults": {
+        "Effect 1 Delay BPM Sync Enabled": "0.0",
+        "Effect 1 Grain Delay Time": "0.1157894730567932",
+        "Effect 1 Grain Delay Rate": "0.2000000029802322",
+        "Effect 1 Grain Delay Density": "0.6000000238418579",
+        "Effect 1 Grain Delay Tilt": "0.5",
+        "Effect 1 Grain Delay Spread": "0.5",
+        "Effect 1 Grain Delay Detune": "0.0",
+        "Effect 1 Grain Delay Pitch": "1.0",
+        "Effect 1 Grain Delay Width": "0.4000000059604645",
+        "Effect 1 Grain Delay Dry": "1.0",
+        "Effect 1 Grain Delay Wet": "0.4000000059604645",
+        "Effect 1 Grain Delay Feedback": "0.1500000059604645"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a13-slot1-bitcrusher-to-grain-delay.equatorpreset",
+        "sha256": "7e5dbfd3c86b859714972845cb54b477ef551ad55d1a2d3da45b20bb8bd03fc7"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a14-slot2-compressor-to-empty.equatorpreset",
+        "sha256": "3b6743e3e8c7d6ef25a7f09d42d7480c91e82fce8cefabd36219b12601d63ea2"
+      },
+      "kind": "effect-empty",
+      "gesture": "On EFFECTS, click the type selector on the slot 2 card. In SELECT EFFECT TYPE, click EMPTY. Slot 2 had Compressor.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "849878a355134d558c4a487ca7cad287"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "a2146a67fce84db19b57ce0e80cbf765"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4004,
+            "end": 4048,
+            "records": [
+              "<PARAM id=\"Effect 2 Type\" value=\"11.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4004,
+            "end": 4047,
+            "records": [
+              "<PARAM id=\"Effect 2 Type\" value=\"0.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14003,
+            "end": 14049,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14002,
+            "end": 14048,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"0.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20133,
+            "end": 20191,
+            "records": [
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"11\" modified=\"1\"/>"
+            ]
+          },
+          "after": {
+            "start": 20132,
+            "end": 20189,
+            "records": [
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"0\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 32655,
+            "end": 33144,
+            "records": [
+              "<PARAM id=\"Effect 2 Compressor Attack\" value=\"0.2000666856765747\"/>",
+              "<PARAM id=\"Effect 2 Compressor Release\" value=\"0.695676326751709\"/>",
+              "<PARAM id=\"Effect 2 Compressor Ratio\" value=\"0.2168992012739182\"/>",
+              "<PARAM id=\"Effect 2 Compressor Threshold\" value=\"0.800000011920929\"/>",
+              "<PARAM id=\"Effect 2 Compressor Out Gain\" value=\"0.2857142984867096\"/>",
+              "<PARAM id=\"Effect 2 Compressor In Gain\" value=\"0.2857142984867096\"/>",
+              "<PARAM id=\"Effect 2 Compressor Dry / Wet\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 32653,
+            "end": 32653,
+            "records": []
+          }
+        }
+      ],
+      "addedParams": {},
+      "removedParams": {
+        "Effect 2 Compressor Attack": "0.2000666856765747",
+        "Effect 2 Compressor Release": "0.695676326751709",
+        "Effect 2 Compressor Ratio": "0.2168992012739182",
+        "Effect 2 Compressor Threshold": "0.800000011920929",
+        "Effect 2 Compressor Out Gain": "0.2857142984867096",
+        "Effect 2 Compressor In Gain": "0.2857142984867096",
+        "Effect 2 Compressor Dry / Wet": "1.0"
+      },
+      "nativeDefaults": {},
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a14-slot2-compressor-to-empty.equatorpreset",
+        "sha256": "3b6743e3e8c7d6ef25a7f09d42d7480c91e82fce8cefabd36219b12601d63ea2"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/a15-slot2-empty-to-compressor.equatorpreset",
+        "sha256": "6e3bdd56b9f71c4a583acda7d01683c0712cec502677ed5918958164beb6d8fd"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 2 card. In SELECT EFFECT TYPE, click COMPRESSOR. Slot 2 was Empty after a14.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "a2146a67fce84db19b57ce0e80cbf765"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "2e73b6e37d69432d974c892f791bcff4"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4004,
+            "end": 4047,
+            "records": [
+              "<PARAM id=\"Effect 2 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4004,
+            "end": 4048,
+            "records": [
+              "<PARAM id=\"Effect 2 Type\" value=\"11.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14002,
+            "end": 14048,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14003,
+            "end": 14049,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20132,
+            "end": 20189,
+            "records": [
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"0\" modified=\"1\"/>"
+            ]
+          },
+          "after": {
+            "start": 20133,
+            "end": 20191,
+            "records": [
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"11\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 39338,
+            "end": 39338,
+            "records": []
+          },
+          "after": {
+            "start": 39340,
+            "end": 39829,
+            "records": [
+              "<PARAM id=\"Effect 2 Compressor Attack\" value=\"0.2000666856765747\"/>",
+              "<PARAM id=\"Effect 2 Compressor Release\" value=\"0.695676326751709\"/>",
+              "<PARAM id=\"Effect 2 Compressor Ratio\" value=\"0.2168992012739182\"/>",
+              "<PARAM id=\"Effect 2 Compressor Threshold\" value=\"0.800000011920929\"/>",
+              "<PARAM id=\"Effect 2 Compressor Out Gain\" value=\"0.2857142984867096\"/>",
+              "<PARAM id=\"Effect 2 Compressor In Gain\" value=\"0.2857142984867096\"/>",
+              "<PARAM id=\"Effect 2 Compressor Dry / Wet\" value=\"1.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 2 Compressor Attack": "0.2000666856765747",
+        "Effect 2 Compressor Release": "0.695676326751709",
+        "Effect 2 Compressor Ratio": "0.2168992012739182",
+        "Effect 2 Compressor Threshold": "0.800000011920929",
+        "Effect 2 Compressor Out Gain": "0.2857142984867096",
+        "Effect 2 Compressor In Gain": "0.2857142984867096",
+        "Effect 2 Compressor Dry / Wet": "1.0"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 2 Compressor Attack": "0.2000666856765747",
+        "Effect 2 Compressor Release": "0.695676326751709",
+        "Effect 2 Compressor Ratio": "0.2168992012739182",
+        "Effect 2 Compressor Threshold": "0.800000011920929",
+        "Effect 2 Compressor Out Gain": "0.2857142984867096",
+        "Effect 2 Compressor In Gain": "0.2857142984867096",
+        "Effect 2 Compressor Dry / Wet": "1.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/00-start.equatorpreset",
+        "sha256": "50c975d0550f42b09ce2c6cbba078606e1e8d14ee3e1219f5ba06809e76091b2"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/b00-slot5-bitcrusher.equatorpreset",
+        "sha256": "aa45d12f5ab6ae2292a4a78757038409678c0aeba62bfe71b49145b258341be3"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the body of the empty slot 5 card. SELECT EFFECT TYPE opens. Click BITCRUSHER.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "bc73763a41a2497c9ba6a66280691c4b"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "c809d788c7de4bafad0b2a8644e2fb56"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4133,
+            "end": 4176,
+            "records": [
+              "<PARAM id=\"Effect 5 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4133,
+            "end": 4176,
+            "records": [
+              "<PARAM id=\"Effect 5 Type\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14135,
+            "end": 14181,
+            "records": [
+              "<PARAM id=\"Effect 5 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14135,
+            "end": 14181,
+            "records": [
+              "<PARAM id=\"Effect 5 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20039,
+            "end": 20057,
+            "records": [
+              "<EFFECT_CHAIN>"
+            ]
+          },
+          "after": {
+            "start": 20039,
+            "end": 20070,
+            "records": [
+              "<EFFECT_CHAIN modified=\"1\">"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20285,
+            "end": 20342,
+            "records": [
+              "<EFFECT_SLOT4 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20298,
+            "end": 20355,
+            "records": [
+              "<EFFECT_SLOT4 uuid=\"\" categoryId=\"1\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 32630,
+            "end": 32630,
+            "records": []
+          },
+          "after": {
+            "start": 32643,
+            "end": 32977,
+            "records": [
+              "<PARAM id=\"Effect 5 Bitcrusher Drive\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 5 Bitcrusher Crush\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 5 Bitcrusher Reduce\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 5 Bitcrusher Tone\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 5 Bitcrusher Dry / Wet\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 5 Bitcrusher Level\" value=\"1.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 5 Bitcrusher Drive": "0.0",
+        "Effect 5 Bitcrusher Crush": "0.0",
+        "Effect 5 Bitcrusher Reduce": "0.0",
+        "Effect 5 Bitcrusher Tone": "1.0",
+        "Effect 5 Bitcrusher Dry / Wet": "1.0",
+        "Effect 5 Bitcrusher Level": "1.0"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 5 Bitcrusher Drive": "0.0",
+        "Effect 5 Bitcrusher Crush": "0.0",
+        "Effect 5 Bitcrusher Reduce": "0.0",
+        "Effect 5 Bitcrusher Tone": "1.0",
+        "Effect 5 Bitcrusher Dry / Wet": "1.0",
+        "Effect 5 Bitcrusher Level": "1.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/b00-slot5-bitcrusher.equatorpreset",
+        "sha256": "aa45d12f5ab6ae2292a4a78757038409678c0aeba62bfe71b49145b258341be3"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/b01-slot1-grain-delay.equatorpreset",
+        "sha256": "968ab2f018938bdd0755dd05e294dff3b2f762f253dd6cf1365f9d18d2f1b4cc"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 1 card. In SELECT EFFECT TYPE, click GRAIN DELAY.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "c809d788c7de4bafad0b2a8644e2fb56"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "610c0b236a764c48a47dcf30adecc25a"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 3961,
+            "end": 4004,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3961,
+            "end": 4004,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"7.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 18821,
+            "end": 18867,
+            "records": [
+              "<PARAM id=\"Effect 1 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 18821,
+            "end": 18867,
+            "records": [
+              "<PARAM id=\"Effect 1 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20070,
+            "end": 20127,
+            "records": [
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20070,
+            "end": 20127,
+            "records": [
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"7\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 32977,
+            "end": 32977,
+            "records": []
+          },
+          "after": {
+            "start": 32977,
+            "end": 33744,
+            "records": [
+              "<PARAM id=\"Effect 1 Delay BPM Sync Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Time\" value=\"0.1157894730567932\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Rate\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Density\" value=\"0.6000000238418579\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Tilt\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Spread\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Detune\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Pitch\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Width\" value=\"0.4000000059604645\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Dry\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Wet\" value=\"0.4000000059604645\"/>",
+              "<PARAM id=\"Effect 1 Grain Delay Feedback\" value=\"0.1500000059604645\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 1 Delay BPM Sync Enabled": "0.0",
+        "Effect 1 Grain Delay Time": "0.1157894730567932",
+        "Effect 1 Grain Delay Rate": "0.2000000029802322",
+        "Effect 1 Grain Delay Density": "0.6000000238418579",
+        "Effect 1 Grain Delay Tilt": "0.5",
+        "Effect 1 Grain Delay Spread": "0.5",
+        "Effect 1 Grain Delay Detune": "0.0",
+        "Effect 1 Grain Delay Pitch": "1.0",
+        "Effect 1 Grain Delay Width": "0.4000000059604645",
+        "Effect 1 Grain Delay Dry": "1.0",
+        "Effect 1 Grain Delay Wet": "0.4000000059604645",
+        "Effect 1 Grain Delay Feedback": "0.1500000059604645"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 1 Delay BPM Sync Enabled": "0.0",
+        "Effect 1 Grain Delay Time": "0.1157894730567932",
+        "Effect 1 Grain Delay Rate": "0.2000000029802322",
+        "Effect 1 Grain Delay Density": "0.6000000238418579",
+        "Effect 1 Grain Delay Tilt": "0.5",
+        "Effect 1 Grain Delay Spread": "0.5",
+        "Effect 1 Grain Delay Detune": "0.0",
+        "Effect 1 Grain Delay Pitch": "1.0",
+        "Effect 1 Grain Delay Width": "0.4000000059604645",
+        "Effect 1 Grain Delay Dry": "1.0",
+        "Effect 1 Grain Delay Wet": "0.4000000059604645",
+        "Effect 1 Grain Delay Feedback": "0.1500000059604645"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/b01-slot1-grain-delay.equatorpreset",
+        "sha256": "968ab2f018938bdd0755dd05e294dff3b2f762f253dd6cf1365f9d18d2f1b4cc"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/b02-slot2-room-reverb.equatorpreset",
+        "sha256": "9f40b487e1fb09fafc06232e1a668e3f5ec7eba2141688199e519234e3d631b7"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 2 card. In SELECT EFFECT TYPE, click ROOM REVERB.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "610c0b236a764c48a47dcf30adecc25a"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "3c26c6636b8549978c09778123534e74"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4004,
+            "end": 4047,
+            "records": [
+              "<PARAM id=\"Effect 2 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4004,
+            "end": 4047,
+            "records": [
+              "<PARAM id=\"Effect 2 Type\" value=\"8.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 13997,
+            "end": 14043,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 13997,
+            "end": 14043,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20127,
+            "end": 20184,
+            "records": [
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20127,
+            "end": 20184,
+            "records": [
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"8\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 33744,
+            "end": 33744,
+            "records": []
+          },
+          "after": {
+            "start": 33744,
+            "end": 34018,
+            "records": [
+              "<PARAM id=\"Effect 2 Room Reverb Delay\" value=\"0.1500000059604645\"/>",
+              "<PARAM id=\"Effect 2 Room Reverb Size\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Effect 2 Room Reverb Damping\" value=\"0.699999988079071\"/>",
+              "<PARAM id=\"Effect 2 Room Reverb Dry / Wet\" value=\"0.25\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 2 Room Reverb Delay": "0.1500000059604645",
+        "Effect 2 Room Reverb Size": "0.1000000014901161",
+        "Effect 2 Room Reverb Damping": "0.699999988079071",
+        "Effect 2 Room Reverb Dry / Wet": "0.25"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 2 Room Reverb Delay": "0.1500000059604645",
+        "Effect 2 Room Reverb Size": "0.1000000014901161",
+        "Effect 2 Room Reverb Damping": "0.699999988079071",
+        "Effect 2 Room Reverb Dry / Wet": "0.25"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/b02-slot2-room-reverb.equatorpreset",
+        "sha256": "9f40b487e1fb09fafc06232e1a668e3f5ec7eba2141688199e519234e3d631b7"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/b03-slot3-big-reverb.equatorpreset",
+        "sha256": "aa284ab69340bfed5260609cea317b20a16bc4f53123319e7ba2906e7291ea32"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 3 card. In SELECT EFFECT TYPE, click BIG REVERB.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "3c26c6636b8549978c09778123534e74"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "21574d34c1154131845f4526c2697492"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4047,
+            "end": 4090,
+            "records": [
+              "<PARAM id=\"Effect 3 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4047,
+            "end": 4090,
+            "records": [
+              "<PARAM id=\"Effect 3 Type\" value=\"9.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14181,
+            "end": 14227,
+            "records": [
+              "<PARAM id=\"Effect 3 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14181,
+            "end": 14227,
+            "records": [
+              "<PARAM id=\"Effect 3 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20184,
+            "end": 20241,
+            "records": [
+              "<EFFECT_SLOT2 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20184,
+            "end": 20241,
+            "records": [
+              "<EFFECT_SLOT2 uuid=\"\" categoryId=\"9\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 34018,
+            "end": 34018,
+            "records": []
+          },
+          "after": {
+            "start": 34018,
+            "end": 34722,
+            "records": [
+              "<PARAM id=\"Effect 3 Big Reverb Room Size\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 3 Big Reverb Decay\" value=\"0.699999988079071\"/>",
+              "<PARAM id=\"Effect 3 Big Reverb Density\" value=\"0.1400000005960464\"/>",
+              "<PARAM id=\"Effect 3 Big Reverb Damping Gain\" value=\"0.800000011920929\"/>",
+              "<PARAM id=\"Effect 3 Big Reverb Damping Frequency\" value=\"0.7799999713897705\"/>",
+              "<PARAM id=\"Effect 3 Big Reverb Pre Delay\" value=\"0.3300000131130219\"/>",
+              "<PARAM id=\"Effect 3 Big Reverb Early Gain\" value=\"0.75\"/>",
+              "<PARAM id=\"Effect 3 Big Reverb Late Gain\" value=\"0.75\"/>",
+              "<PARAM id=\"Effect 3 Big Reverb Stereo Width\" value=\"0.6000000238418579\"/>",
+              "<PARAM id=\"Effect 3 Big Reverb Dry / Wet\" value=\"0.4000000059604645\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 3 Big Reverb Room Size": "0.5",
+        "Effect 3 Big Reverb Decay": "0.699999988079071",
+        "Effect 3 Big Reverb Density": "0.1400000005960464",
+        "Effect 3 Big Reverb Damping Gain": "0.800000011920929",
+        "Effect 3 Big Reverb Damping Frequency": "0.7799999713897705",
+        "Effect 3 Big Reverb Pre Delay": "0.3300000131130219",
+        "Effect 3 Big Reverb Early Gain": "0.75",
+        "Effect 3 Big Reverb Late Gain": "0.75",
+        "Effect 3 Big Reverb Stereo Width": "0.6000000238418579",
+        "Effect 3 Big Reverb Dry / Wet": "0.4000000059604645"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 3 Big Reverb Room Size": "0.5",
+        "Effect 3 Big Reverb Decay": "0.699999988079071",
+        "Effect 3 Big Reverb Density": "0.1400000005960464",
+        "Effect 3 Big Reverb Damping Gain": "0.800000011920929",
+        "Effect 3 Big Reverb Damping Frequency": "0.7799999713897705",
+        "Effect 3 Big Reverb Pre Delay": "0.3300000131130219",
+        "Effect 3 Big Reverb Early Gain": "0.75",
+        "Effect 3 Big Reverb Late Gain": "0.75",
+        "Effect 3 Big Reverb Stereo Width": "0.6000000238418579",
+        "Effect 3 Big Reverb Dry / Wet": "0.4000000059604645"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/b03-slot3-big-reverb.equatorpreset",
+        "sha256": "aa284ab69340bfed5260609cea317b20a16bc4f53123319e7ba2906e7291ea32"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/b04-slot4-utility-gain.equatorpreset",
+        "sha256": "f234d51e76c8cb4d45b72aefe841771c0c8362922e8dd4c2db0a5e8741207f0a"
+      },
+      "kind": "effect-type",
+      "gesture": "On EFFECTS, click the type selector on the slot 4 card. In SELECT EFFECT TYPE, click UTILITY GAIN.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "21574d34c1154131845f4526c2697492"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "bc47501562da46ac83cfdfebba03f85f"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 4090,
+            "end": 4133,
+            "records": [
+              "<PARAM id=\"Effect 4 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 4090,
+            "end": 4134,
+            "records": [
+              "<PARAM id=\"Effect 4 Type\" value=\"16.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14043,
+            "end": 14089,
+            "records": [
+              "<PARAM id=\"Effect 4 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14044,
+            "end": 14090,
+            "records": [
+              "<PARAM id=\"Effect 4 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20241,
+            "end": 20298,
+            "records": [
+              "<EFFECT_SLOT3 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20242,
+            "end": 20300,
+            "records": [
+              "<EFFECT_SLOT3 uuid=\"\" categoryId=\"16\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 34722,
+            "end": 34722,
+            "records": []
+          },
+          "after": {
+            "start": 34724,
+            "end": 35072,
+            "records": [
+              "<PARAM id=\"Effect 4 Utility Gain\" value=\"0.4999999701976776\"/>",
+              "<PARAM id=\"Effect 4 Utility Pan\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 4 Utility Width\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 4 Utility Phase Shift L\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 4 Utility Phase Shift R\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 4 Utility Output Config\" value=\"0.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 4 Utility Gain": "0.4999999701976776",
+        "Effect 4 Utility Pan": "0.0",
+        "Effect 4 Utility Width": "0.5",
+        "Effect 4 Utility Phase Shift L": "0.0",
+        "Effect 4 Utility Phase Shift R": "0.0",
+        "Effect 4 Utility Output Config": "0.0"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 4 Utility Gain": "0.4999999701976776",
+        "Effect 4 Utility Pan": "0.0",
+        "Effect 4 Utility Width": "0.5",
+        "Effect 4 Utility Phase Shift L": "0.0",
+        "Effect 4 Utility Phase Shift R": "0.0",
+        "Effect 4 Utility Output Config": "0.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/00-start.equatorpreset",
+        "sha256": "50c975d0550f42b09ce2c6cbba078606e1e8d14ee3e1219f5ba06809e76091b2"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-types/x01-select-slot3.equatorpreset",
+        "sha256": "a4d25bd58e3272a3fbb5c4f797622554b58b95c3285f27a2558b5a079e05129b"
+      },
+      "kind": "no-change",
+      "gesture": "On EFFECTS, click the selection toggle under the slot 3 card. Then use Save As.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "bc73763a41a2497c9ba6a66280691c4b"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "f1f1cda0b59842a9a590a3b49c68d6a1"
+          }
+        }
+      ],
+      "addedParams": {},
+      "removedParams": {},
+      "nativeDefaults": {},
+      "affectedRoutes": []
+    }
+  ]
+}

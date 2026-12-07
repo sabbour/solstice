@@ -16,6 +16,18 @@ try {
         throw "The generated schema check failed."
     }
 
+    python tools/schema/structural_fixtures.py --check `
+        --evidence test-data/equator2-2.0.11/evidence `
+        --repo .
+    if ($LASTEXITCODE -ne 0) {
+        throw "The structural fixture check failed."
+    }
+
+    python tools/schema/test_structural_fixtures.py
+    if ($LASTEXITCODE -ne 0) {
+        throw "The structural fixture tests failed."
+    }
+
     python tools/repo/validate_assets.py
     if ($LASTEXITCODE -ne 0) {
         throw "The asset check failed."
