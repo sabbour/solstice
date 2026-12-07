@@ -106,6 +106,62 @@ TEST_CASE("parser reports document validation errors")
     }
 }
 
+TEST_CASE("playable accepts complete documents from older preset formats")
+{
+    const auto fixture = readFixture();
+
+    SUBCASE("valid current format")
+    {
+        const auto parsed = solstice::preset::parse(fixture);
+        REQUIRE(parsed.valid());
+        CHECK(solstice::preset::playable(*parsed.document));
+    }
+    SUBCASE("older format with optional root and block differences")
+    {
+        auto old = replaceOnce(fixture, "2.0.11", "2.0.9");
+        old = replaceOnce(old, " description=\"\"", "");
+        old = replaceOnce(old, "  <MacroValues/>\r\n", "");
+        const auto parsed = solstice::preset::parse(std::move(old));
+        CHECK_FALSE(parsed.valid());
+        CHECK(solstice::preset::playable(*parsed.document));
+    }
+    SUBCASE("old format without a preset type")
+    {
+        auto old = replaceOnce(fixture, "2.0.11", "1.9.0");
+        old = replaceOnce(old, "Uncategorized,5D", "Uncategorized");
+        const auto parsed = solstice::preset::parse(std::move(old));
+        CHECK_FALSE(parsed.valid());
+        CHECK(solstice::preset::playable(*parsed.document));
+    }
+}
+
+TEST_CASE("playable rejects incomplete or damaged documents")
+{
+    const auto fixture = readFixture();
+    const std::vector<std::string> badDocuments = {
+        "",
+        "<NOT_A_PRESET/>",
+        replaceOnce(fixture, "</EQUATOR_PRESET>", ""),
+        replaceOnce(
+            replaceOnce(fixture, "2.0.11", "2.0.9"),
+            "</EQUATOR_PRESET>",
+            "</EQUATOR_PRESET><EQUATOR_PRESET version=\"2.0.9\"/>"),
+        replaceOnce(
+            replaceOnce(fixture, "2.0.11", "2.0.9"),
+            "848d262d8ecb4782b64c0cf785589366",
+            ""),
+    };
+
+    for (const auto& bytes : badDocuments)
+        CHECK_FALSE(solstice::preset::playable(*solstice::preset::parse(bytes).document));
+
+    const auto duplicate = replaceOnce(
+        fixture,
+        "<PARAM id=\"FMEnabled\" value=\"0\"/>",
+        "<PARAM id=\"FMEnabled\" value=\"0\"/>\r\n  <PARAM id=\"FMEnabled\" value=\"0\"/>");
+    CHECK_FALSE(solstice::preset::playable(*solstice::preset::parse(duplicate).document));
+}
+
 TEST_CASE("empty plan preserves bytes and increments revision")
 {
     const auto fixture = readFixture();

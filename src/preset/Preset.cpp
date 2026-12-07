@@ -509,6 +509,33 @@ ParseResult parse(std::string bytes)
     return {parseDocument(std::move(bytes), 0)};
 }
 
+bool playable(const PresetDocument& document)
+{
+    if (document.valid())
+        return true;
+    if (document.version().value.empty()
+        || document.version().value == "2.0.11"
+        || ! validUuid(document.uuid().value))
+        return false;
+
+    static constexpr std::array<std::string_view, 4> fatalStructure = {
+        "missing-root",
+        "duplicate-root",
+        "unbalanced-root",
+        "unclosed-tag",
+    };
+    return std::none_of(
+        document.diagnostics().begin(),
+        document.diagnostics().end(),
+        [](const Diagnostic& item)
+        {
+            return std::find(
+                fatalStructure.begin(),
+                fatalStructure.end(),
+                item.code) != fatalStructure.end();
+        });
+}
+
 bool PlanResult::valid() const
 {
     return diagnostics.empty();

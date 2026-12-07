@@ -125,6 +125,10 @@ struct ParseResult
 /// The function does not use an XML DOM. Allocation exceptions propagate.
 ParseResult parse(std::string bytes);
 
+/// Returns true when the host can play the parsed document.
+/// Any thread can call it. It reads immutable state, owns no result state, and cannot fail.
+bool playable(const PresetDocument& document);
+
 /// One exact replacement. start and end form a half-open range, and fieldId names the owned field.
 struct Edit
 {
