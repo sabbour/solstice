@@ -191,21 +191,14 @@ bool safeComponent(std::string_view name)
     if (name.empty() || name.size() > 240 || name.front() == ' ' || name.back() == ' '
         || name.back() == '.')
         return false;
-    if (name.find_first_of("<>:\"/\\|?*") != std::string_view::npos)
-        return false;
     for (const unsigned char character : name)
         if (character < 0x20)
             return false;
     try {
         const auto text = std::string(name);
-        const auto wide = std::filesystem::u8path(text).stem().generic_wstring();
-        const auto stem = detail::foldWindowsText(wide).value_or(wide);
-        static const std::set<std::wstring> reserved {
-            L"con", L"prn", L"aux", L"nul", L"com1", L"com2", L"com3", L"com4",
-            L"com5", L"com6", L"com7", L"com8", L"com9", L"lpt1", L"lpt2",
-            L"lpt3", L"lpt4", L"lpt5", L"lpt6", L"lpt7", L"lpt8", L"lpt9"
-        };
-        return reserved.count(stem) == 0 && name != "." && name != "..";
+        const auto wide = std::filesystem::u8path(text).wstring();
+        return detail::safeWindowsFileNameComponent(wide) && name != "."
+            && name != "..";
     } catch (...) {
         return false;
     }
@@ -708,6 +701,15 @@ ManifestWriteResult writeManifest(const ManifestInput& input)
         if (!validXmlText(preset.displayName))
             return { false, "The preset name contains an invalid XML character.",
                      "preset:" + preset.displayName + ":name", {} };
+        try {
+            const auto wideName = std::filesystem::u8path(preset.displayName).wstring();
+            if (detail::isReservedWindowsFileName(wideName))
+                return { false, "The preset name is a reserved Windows name.",
+                         "preset:" + preset.displayName + ":name", {} };
+        } catch (...) {
+            return { false, "The preset name is not valid UTF-8.",
+                     "preset:" + preset.displayName + ":name", {} };
+        }
         if (!safeRelativePath(std::filesystem::u8path(preset.relativePath)))
             return { false, "The preset path is unsafe.", "preset:" + preset.displayName + ":path", {} };
         if (!validUuid(preset.uuid))
@@ -1208,6 +1210,19 @@ BatchPlanResult planPackageBatch(const std::vector<PinnedDraft>& drafts,
         for (const auto& entry : pack.presets) {
             if (!entry.selected)
                 continue;
+            try {
+                const auto wideName = std::filesystem::u8path(entry.displayName).wstring();
+                if (detail::isReservedWindowsFileName(wideName))
+                    problems.push_back(error("invalid-preset-name",
+                        "Pack \"" + pack.name + "\", preset row \"" + entry.displayName
+                        + "\" has a reserved Windows name.", {},
+                        presetField(entry, "name")));
+            } catch (...) {
+                problems.push_back(error("invalid-preset-name",
+                    "Pack \"" + pack.name + "\", preset row \"" + entry.displayName
+                    + "\" has an invalid name.", {},
+                    presetField(entry, "name")));
+            }
             if (!validUuid(entry.uuid)) {
                 problems.push_back(error("invalid-uuid",
                     "Pack \"" + pack.name + "\", preset row \"" + entry.displayName

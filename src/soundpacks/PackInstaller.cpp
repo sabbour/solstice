@@ -190,32 +190,13 @@ std::optional<std::uint64_t> parseUnsigned(std::string_view text)
     return value;
 }
 
-bool safeComponent(std::wstring_view value)
-{
-    if (value.empty() || value.front() == L'.' || value.back() == L' ' || value.back() == L'.')
-        return false;
-    static constexpr std::wstring_view invalid = L"<>:\"/\\|?*";
-    for (const wchar_t character : value) {
-        if (character < 32 || invalid.find(character) != std::wstring_view::npos)
-            return false;
-    }
-    std::wstring base(value);
-    const auto dot = base.find(L'.');
-    if (dot != std::wstring::npos)
-        base.resize(dot);
-    base = detail::foldWindowsText(base).value_or(std::move(base));
-    if (base == L"CON" || base == L"PRN" || base == L"AUX" || base == L"NUL")
-        return false;
-    return !((base.rfind(L"COM", 0) == 0 || base.rfind(L"LPT", 0) == 0) &&
-             base.size() == 4 && base[3] >= L'1' && base[3] <= L'9');
-}
-
 bool safeRelativePath(const path& value)
 {
     if (value.empty() || value.is_absolute() || value.has_root_name() || value.has_root_directory())
         return false;
     for (const auto& component : value)
-        if (!safeComponent(component.wstring()) || component == "." || component == "..")
+        if (!detail::safeWindowsFileNameComponent(component.wstring())
+            || component == "." || component == "..")
             return false;
     return true;
 }

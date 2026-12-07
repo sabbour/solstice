@@ -293,6 +293,67 @@ TEST_CASE("manifest and package plan preserve UTF-8 names")
     CHECK(batch.snapshot.plans[0].relativeTargetPath.u8string() == cjk);
 }
 
+TEST_CASE("package plan rejects reserved Windows pack and preset names")
+{
+    TestDirectory test;
+    auto store = open(test.path / "workspace");
+    const std::vector<std::string> reserved {
+        "CON", "con", "Nul.txt", "COM1"
+    };
+
+    for (std::size_t index = 0; index != reserved.size(); ++index) {
+        const auto draft = addPack(
+            *store, test.path / ("source-pack-" + std::to_string(index)),
+            "Safe Pack", "com.example.reserved" + std::to_string(index));
+        auto changed = draft;
+        changed.name = reserved[index];
+        const auto updated = store->update(changed);
+        REQUIRE(updated.ok());
+        const auto batch = solstice::soundpacks::planPackageBatch(
+            { pin(*store, updated.value) },
+            test.path / "install", test.path / "holding");
+        CHECK(!batch.valid());
+        bool invalidName = false;
+        for (const auto& detail : batch.results[0].details)
+            invalidName = invalidName || detail.code == "invalid-name";
+        CHECK(invalidName);
+
+        auto presetDraft = addPack(
+            *store, test.path / ("source-preset-" + std::to_string(index)),
+            "Safe Preset Pack", "com.example.preset" + std::to_string(index));
+        presetDraft.presets[0].displayName = reserved[index];
+        const auto presetUpdated = store->update(presetDraft);
+        REQUIRE(presetUpdated.ok());
+        const auto presetBatch = solstice::soundpacks::planPackageBatch(
+            { pin(*store, presetUpdated.value) },
+            test.path / "install", test.path / "holding");
+        CHECK(!presetBatch.valid());
+        bool invalidPresetName = false;
+        for (const auto& detail : presetBatch.results[0].details)
+            invalidPresetName = invalidPresetName
+                || detail.code == "invalid-preset-name";
+        CHECK(invalidPresetName);
+    }
+
+    const auto normal = addPack(
+        *store, test.path / "source-normal",
+        "Normal Pack", "com.example.normal");
+    const auto normalBatch = solstice::soundpacks::planPackageBatch(
+        { pin(*store, normal) }, test.path / "install", test.path / "holding");
+    CHECK(normalBatch.valid());
+
+    auto normalPreset = addPack(
+        *store, test.path / "source-normal-preset",
+        "Normal Preset Pack", "com.example.normalpreset");
+    normalPreset.presets[0].displayName = "Normal Preset";
+    const auto normalPresetUpdated = store->update(normalPreset);
+    REQUIRE(normalPresetUpdated.ok());
+    const auto normalPresetBatch = solstice::soundpacks::planPackageBatch(
+        { pin(*store, normalPresetUpdated.value) },
+        test.path / "install", test.path / "holding");
+    CHECK(normalPresetBatch.valid());
+}
+
 TEST_CASE("type edit changes only the last tag span")
 {
     const auto original = read(sourceRoot() / "init-mpe.equatorpreset");
