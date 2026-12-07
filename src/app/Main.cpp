@@ -162,12 +162,45 @@ public:
         return limits;
     }
 
-    // A move to another monitor changes the work area and can change the frame size.
+    // A move to another monitor changes the work area and can change the frame size. The check waits until the
+    // drag ends, because a resize during the drag fights the pointer.
     void moved() override
     {
         juce::DocumentWindow::moved();
         if (getPeer() != nullptr)
-            updateCanvasLimits();
+            scheduleCanvasLimits();
+    }
+
+    void scheduleCanvasLimits()
+    {
+        if (limitsCheckPending_)
+            return;
+        limitsCheckPending_ = true;
+        const auto safe = juce::Component::SafePointer<MainWindow>(this);
+        juce::Timer::callAfterDelay(250, [safe]
+        {
+            if (safe != nullptr)
+                safe->applyCanvasLimits();
+        });
+    }
+
+    // A window from a larger monitor can be larger than the new work area. It then gets the launch size there.
+    void applyCanvasLimits()
+    {
+        limitsCheckPending_ = false;
+        if (juce::Component::isMouseButtonDownAnywhere())
+        {
+            scheduleCanvasLimits();
+            return;
+        }
+
+        const auto limits = updateCanvasLimits();
+        const auto client = getBounds();
+        const auto outside = [](int value, int minimum, int maximum) { return value < minimum - 1 || value > maximum + 1; };
+        if (! limits.launch.isEmpty()
+            && (outside(client.getWidth(), limits.minimumWidth, limits.maximumWidth)
+                || outside(client.getHeight(), limits.minimumHeight, limits.maximumHeight)))
+            setBounds(limits.launch);
     }
 
     void start()
@@ -829,6 +862,7 @@ private:
     ui::LowerWorkspace workspace_;
     ui::InstallPage installPage_;
     bool hiddenPagesLaidOut_ { false };
+    bool limitsCheckPending_ { false };
     ui::GlobalPanel globalPanel_;
     ui::CoverCropPanel cropPanel_;
     ui::InstallConfirmation confirmPanel_;
