@@ -3,714 +3,822 @@
     {
       "match": "FMEnabled",
       "title": "FM",
-      "summary": "Changes the FM function switch.",
-      "detail": "The switch selects whether FM changes the sound."
+      "summary": "Keeps a stored FM setting that Equator2 reads outside its parameter list.",
+      "detail": "Solstice shows the stored value. To add frequency modulation to a source, use the FM selectors and Amount knobs of Source 1 or Source 2."
     },
     {
       "match": "* Mapping Coef",
       "title": "Mapping",
-      "summary": "Sets the stored mapping coefficient.",
-      "detail": "The coefficient controls the mapped value in the named gesture.",
-      "lowEffect": "A lower value uses a lower coefficient.",
-      "highEffect": "A higher value uses a higher coefficient."
+      "summary": "Keeps a stored MPE response setting for the named gesture.",
+      "detail": "Equator2 reads this value as an MPE setting. To change how a gesture shapes the sound, edit its expression curve in MOD PANELS."
     },
     {
       "match": "Octave Shift",
       "title": "OCTAVE SWITCH",
-      "summary": "Sets the pitch shift in octaves.",
-      "detail": "The shift changes the sound by the selected octave value.",
-      "lowEffect": "A negative value shifts the pitch down.",
-      "highEffect": "A positive value shifts the pitch up."
+      "summary": "Moves the pitch of the complete preset up or down in whole octaves.",
+      "detail": "Each step changes the pitch by 12 semitones. Use it to move a bass or a lead into another register without a change to the source tuning.",
+      "lowEffect": "A negative value plays the preset lower.",
+      "highEffect": "A positive value plays the preset higher."
     },
     {
       "match": "Source ? Type",
       "title": "Source type",
-      "summary": "Selects the source type.",
-      "detail": "The choice selects the source engine that produces the sound."
+      "summary": "Selects the sound engine of this source: Wavetable, Sampler, Noise, or Granular.",
+      "detail": "Wavetable plays waveforms and wavetables, and Sampler plays recorded instruments. Noise makes noise, and Granular plays a sample as many short grains."
     },
     {
       "match": "Effect [0-9]* Type",
       "title": "Effect type",
-      "summary": "Selects the effect type.",
-      "detail": "The choice selects the processing model in the effect slot."
+      "summary": "Selects the effect in this slot, such as Chorus, Model Delay, Big Reverb, or Compressor.",
+      "detail": "Each effect type has its own controls in the inspector. Select Empty to remove the effect from the slot."
     },
     {
       "match": "Source 6 Noise Type",
       "title": "Noise type",
-      "summary": "Selects the noise type.",
-      "detail": "The choice selects the noise sound that Source 6 produces."
+      "summary": "Selects the color of the noise: White, Pink, or Crackle.",
+      "detail": "White has equal level at all frequencies and sounds bright. Pink has less level at high frequencies and sounds darker, and Crackle makes random clicks like static."
     },
     {
       "match": "* Wavetable Position",
       "title": "WT Pos",
-      "summary": "Sets the wavetable position.",
-      "detail": "The value selects a position in the current wavetable.",
-      "lowEffect": "A lower value selects an earlier position.",
-      "highEffect": "A higher value selects a later position."
+      "summary": "Moves the playback point through the frames of the loaded wavetable, which changes the tone.",
+      "detail": "Modulate WT Pos with an envelope or an LFO to get a tone that changes over time. A single-cycle waveform has one frame, so WT Pos has no effect on it.",
+      "lowEffect": "The lowest value plays the first frame of the wavetable.",
+      "highEffect": "The highest value plays the last frame of the wavetable."
     },
     {
       "match": "* Wavetable Pulse Width",
       "title": "Pulse width",
-      "summary": "Sets the stored pulse width value.",
-      "detail": "The value changes the pulse width parameter of the source."
+      "summary": "Sets the width of the pulse wave, which changes how hollow or thin the tone sounds.",
+      "detail": "A pulse width of 50 % gives a square wave with a hollow tone. A width far from 50 % gives a thinner, more nasal tone."
     },
     {
-      "match": "* Level",
+      "match": "Source ? Level",
       "title": "Level",
-      "summary": "Sets the level.",
-      "detail": "The value changes the signal level for this part of the sound.",
-      "lowEffect": "A lower value gives less level.",
-      "highEffect": "A higher value gives more level."
+      "summary": "Sets the output level of this source before it goes to the filters, the effects, and the dry output.",
+      "detail": "Use Level to balance the sources against each other. To give this source its own volume shape, set Level to -INF dB and modulate it with an envelope.",
+      "lowEffect": "The lowest value silences the source.",
+      "highEffect": "The highest value sends the source at full level."
+    },
+    {
+      "match": "Amp Envelope Level",
+      "title": "Level",
+      "summary": "Sets how far the Amp Envelope moves the controls that it modulates.",
+      "detail": "In the Init preset, the Amp Envelope shapes the volume of each note through the OUTPUTS (VCAS) levels. Level scales all modulation connections of this envelope at once.",
+      "lowEffect": "The lowest value gives no envelope output.",
+      "highEffect": "The highest value gives the full envelope output."
+    },
+    {
+      "match": "Envelope ? Level",
+      "title": "Level",
+      "summary": "Sets how far this envelope moves the controls that it modulates.",
+      "detail": "Level scales the complete envelope shape. Use it to make all modulation connections of this envelope stronger or weaker at once.",
+      "lowEffect": "The lowest value gives no envelope output.",
+      "highEffect": "The highest value gives the full envelope output."
+    },
+    {
+      "match": "LFO ? Level",
+      "title": "Level",
+      "summary": "Sets how far this LFO moves the controls that it modulates.",
+      "detail": "Level scales the LFO output for all its modulation connections at once. Modulate Level with Press to bring in vibrato or wobble as you play.",
+      "lowEffect": "The lowest value gives no LFO output.",
+      "highEffect": "The highest value gives the full LFO output."
+    },
+    {
+      "match": "Multi-mod ? Level",
+      "title": "Level",
+      "summary": "Sets how far this Multi-mod moves the controls that it modulates.",
+      "detail": "Level scales the Multi-mod curve for all its modulation connections at once.",
+      "lowEffect": "The lowest value gives no Multi-mod output.",
+      "highEffect": "The highest value gives the full Multi-mod output."
     },
     {
       "match": "* Pan",
       "title": "Pan",
-      "summary": "Sets the left and right position.",
-      "detail": "The value moves the signal between the left and right output positions.",
-      "lowEffect": "A negative value favors the left position.",
-      "highEffect": "A positive value favors the right position."
+      "summary": "Places this source in the stereo field, from left to right.",
+      "detail": "Pan sets the stereo position of the source in each path that it goes to. Pan layered sources apart to make the sound wider.",
+      "lowEffect": "A negative value moves the source to the left.",
+      "highEffect": "A positive value moves the source to the right."
     },
     {
       "match": "* Coarse",
       "title": "Coarse",
-      "summary": "Sets coarse pitch in semitones.",
-      "detail": "The value shifts the source pitch by whole semitones.",
-      "lowEffect": "A negative value shifts the pitch down.",
-      "highEffect": "A positive value shifts the pitch up."
+      "summary": "Tunes this source up or down in semitones.",
+      "detail": "The value shows semitones without a unit. Set 12 or -12 to layer this source one octave above or below the others, or 7 for a fifth.",
+      "lowEffect": "A negative value lowers the pitch.",
+      "highEffect": "A positive value raises the pitch."
     },
     {
       "match": "* Fine",
       "title": "Fine",
-      "summary": "Sets fine pitch in cents.",
-      "detail": "The value shifts the source pitch by a fraction of a semitone.",
-      "lowEffect": "A negative value shifts the pitch down.",
-      "highEffect": "A positive value shifts the pitch up."
+      "summary": "Tunes this source up or down in cents. One cent is a hundredth of a semitone.",
+      "detail": "The value shows cents without a unit. Tune two layered sources a few cents apart to get a thicker sound that beats slowly.",
+      "lowEffect": "A negative value lowers the pitch a small amount.",
+      "highEffect": "A positive value raises the pitch a small amount."
     },
     {
       "match": "* Filter Type",
       "title": "Filter type",
-      "summary": "Selects the filter type.",
-      "detail": "The choice selects how the filter uses its frequency controls."
+      "summary": "Selects the filter response: low-pass, high-pass, band-pass, notch, comb, or a waveshaper.",
+      "detail": "LP types cut high frequencies and HP types cut low frequencies, and 24 gives a steeper slope than 12. SV types are state-variable filters, and SATURATION and WAVEFOLDER add harmonics."
     },
     {
       "match": "Filter * Type",
       "title": "Filter type",
-      "summary": "Selects the filter type.",
-      "detail": "The choice selects how the filter uses its frequency controls."
+      "summary": "Selects the filter response: low-pass, high-pass, band-pass, notch, comb, or a waveshaper.",
+      "detail": "LP types cut high frequencies and HP types cut low frequencies, and 24 gives a steeper slope than 12. SV types are state-variable filters, and SATURATION and WAVEFOLDER add harmonics."
     },
     {
       "match": "* Filter Enabled",
       "title": "Power",
-      "summary": "Turns the filter on or off.",
-      "detail": "The switch selects whether the filter processes this signal."
+      "summary": "Turns the filter of this source on or off.",
+      "detail": "The source filter shapes this source alone, before it mixes with the other sources. An off filter shows dimmed controls."
     },
     {
       "match": "Filter * Enabled",
       "title": "Power",
-      "summary": "Turns the filter on or off.",
-      "detail": "The switch selects whether the filter processes the routed signal."
+      "summary": "Turns this shared filter on or off.",
+      "detail": "Sources reach this filter through their Filter 1 and Filter 2 sends on the ROUTING page. FILTER CONFIGURATION sets how the two shared filters connect."
+    },
+    {
+      "match": "Filter ? Tone Enabled",
+      "title": "TONE",
+      "summary": "Turns the tone stage on or off. The tone stage is an extra pair of high-pass and low-pass filters.",
+      "detail": "Use the tone stage to remove lows and highs around the main filter. It is useful after COMB or a waveshaper, which can add harsh highs or rumble."
     },
     {
       "match": "* Cutoff",
       "title": "Cut",
-      "summary": "Sets the filter cutoff frequency.",
-      "detail": "Filter type sets how the filter uses this frequency.",
-      "lowEffect": "A lower value selects a lower frequency.",
-      "highEffect": "A higher value selects a higher frequency."
+      "summary": "Sets the frequency where the filter acts: the cutoff point of a low-pass or high-pass filter, or the center of a band.",
+      "detail": "With a low-pass type, a lower Cut makes the sound darker. With a high-pass type, a higher Cut makes the sound thinner.",
+      "lowEffect": "A lower value moves the filter frequency down.",
+      "highEffect": "A higher value moves the filter frequency up."
     },
     {
       "match": "* Resonance",
       "title": "Res",
-      "summary": "Sets the filter resonance.",
-      "detail": "The value changes the resonance amount at the filter frequency.",
-      "lowEffect": "A lower value uses less resonance.",
-      "highEffect": "A higher value uses more resonance."
+      "summary": "Boosts the frequencies near the cutoff, which adds a sharp, vocal peak to the sound.",
+      "detail": "Turn Res up and move Cut to hear a filter sweep. At high values, the peak rings and can whistle.",
+      "lowEffect": "The lowest value adds no peak.",
+      "highEffect": "A higher value gives a stronger, ringing peak."
     },
     {
       "match": "* Comb Delay",
       "title": "Comb delay",
-      "summary": "Sets the comb delay.",
-      "detail": "The value changes the delay used by the comb filter."
+      "summary": "Sets the length of the comb filter delay in ms, which sets the pitch of its metallic ring.",
+      "detail": "A short delay gives a high ring, and a long delay gives a low ring. Comb feedback sets how long the ring lasts."
     },
     {
       "match": "* Comb Mix",
       "title": "Comb mix",
-      "summary": "Sets the comb mix.",
-      "detail": "The value changes the level of the comb filter mix."
+      "summary": "Sets the balance between the input signal and the delayed comb signal.",
+      "detail": "At 0 %, the output is half input signal and half delayed signal. Move the value away from 0 % to change the balance and the strength of the comb effect."
     },
     {
       "match": "* Comb Feedback",
       "title": "Comb feedback",
-      "summary": "Sets the comb feedback.",
-      "detail": "The value changes the feedback amount in the comb filter."
+      "summary": "Sends the delayed signal back into the comb delay, which makes the comb ring longer and stronger.",
+      "detail": "Negative values invert the signal that goes back, which gives a hollower tone than positive values. Values near either end give a long, pitched ring.",
+      "lowEffect": "A negative value gives inverted feedback with a hollow ring.",
+      "highEffect": "A positive value gives direct feedback with a full, pitched ring."
     },
     {
       "match": "* Repeat Type",
       "title": "Envelope mode",
-      "summary": "Selects the envelope repeat mode.",
-      "detail": "The choice selects how the envelope sequence repeats."
+      "summary": "Selects how the envelope moves through its stages: ADS-R, ADR, ADADR, or ADS-PR.",
+      "detail": "ADS-R holds at Sustain until note release, and ADR goes to Release directly after Decay. ADADR repeats Attack and Decay while you hold the note, and ADS-PR adds a pluck stage before Release."
     },
     {
       "match": "* Attack",
       "title": "A",
-      "summary": "Sets the envelope attack time.",
-      "detail": "The value changes the time before the envelope reaches its next stage.",
-      "lowEffect": "A lower value gives a shorter attack.",
-      "highEffect": "A higher value gives a longer attack."
+      "summary": "Sets how long the envelope takes to rise to its peak after a note starts.",
+      "detail": "A short attack gives a sharp start, like a pluck or a hit. A long attack makes the sound fade in, like a bowed string or a pad."
     },
     {
       "match": "* Attack Slope",
       "title": "Attack slope",
-      "summary": "Sets the envelope attack slope.",
-      "detail": "The value changes the stored shape of the attack stage."
+      "summary": "Bends the attack curve, which changes how the level rises during the attack.",
+      "detail": "Bend the curve one way to make the rise start fast and level off, or the other way to make it start slow and swell. The envelope graph shows the curve."
     },
     {
       "match": "* Decay",
       "title": "D",
-      "summary": "Sets the envelope decay time.",
-      "detail": "The value changes the time from the attack peak to sustain.",
-      "lowEffect": "A lower value gives a shorter decay.",
-      "highEffect": "A higher value gives a longer decay."
+      "summary": "Sets how long the envelope takes to fall from its peak to the Sustain level.",
+      "detail": "A short decay gives a punchy start. A long decay lets the peak fade slowly into the held sound."
     },
     {
       "match": "* Decay Slope",
       "title": "Decay slope",
-      "summary": "Sets the envelope decay slope.",
-      "detail": "The value changes the stored shape of the decay stage."
+      "summary": "Bends the decay curve, which changes how the level falls during the decay.",
+      "detail": "Bend the curve one way to make the fall start fast and level off, or the other way to make it start slow. The envelope graph shows the curve."
     },
     {
       "match": "* Sustain",
       "title": "S",
-      "summary": "Sets the envelope sustain level.",
-      "detail": "The value sets the level that the envelope holds after decay.",
-      "lowEffect": "A lower value holds less level.",
-      "highEffect": "A higher value holds more level."
+      "summary": "Sets the level that the envelope holds after Decay while you hold the note.",
+      "detail": "Sustain is a level, not a time. The ADR and ADADR modes have no held Sustain stage.",
+      "lowEffect": "The lowest value lets the sound fade out after Decay, like a pluck.",
+      "highEffect": "The highest value holds the peak level until release, like an organ."
     },
     {
       "match": "* Release",
       "title": "R",
-      "summary": "Sets the envelope release time.",
-      "detail": "The value changes the time after note release.",
-      "lowEffect": "A lower value gives a shorter release.",
-      "highEffect": "A higher value gives a longer release."
+      "summary": "Sets how long the envelope takes to fall to zero after you release the note.",
+      "detail": "A short release stops the sound quickly. A long release lets notes ring on and overlap, which suits pads.",
+      "lowEffect": "A lower value gives a faster stop.",
+      "highEffect": "A higher value gives a longer fade after release."
     },
     {
       "match": "* Release Slope",
       "title": "Release slope",
-      "summary": "Sets the envelope release slope.",
-      "detail": "The value changes the stored shape of the release stage."
+      "summary": "Bends the release curve, which changes how the level falls after note release.",
+      "detail": "Bend the curve one way to make the fade start fast and trail off, or the other way to make it hold and then drop. The envelope graph shows the curve."
     },
     {
       "match": "* Pluck Off Level",
       "title": "Pluck off level",
-      "summary": "Sets the stored pluck-off level.",
-      "detail": "The value changes the level of the pluck-off stage."
+      "summary": "Sets the level of the pluck stage in the ADS-PR envelope mode.",
+      "detail": "The pluck stage comes between Sustain and Release, so it adds an accent when you release the note. Pluck off width sets how long the stage takes."
     },
     {
       "match": "* Pluck Off Width",
       "title": "Pluck off width",
-      "summary": "Sets the pluck-off width.",
-      "detail": "The value changes the time span of the pluck-off stage."
+      "summary": "Sets how long the pluck stage of the ADS-PR envelope mode takes to rise and fall.",
+      "detail": "A short width gives a click-like accent, and a long width gives a softer swell. Pluck off level sets the level of the stage.",
+      "lowEffect": "A lower value gives a shorter pluck stage.",
+      "highEffect": "A higher value gives a longer pluck stage."
     },
     {
       "match": "* Polarity",
       "title": "UNI / BI",
-      "summary": "Selects unipolar or bipolar output.",
-      "detail": "The choice selects the output range of the modulation source."
+      "summary": "Sets the output range of this modulation source. UNI moves a control in one direction, and BI moves it up and down.",
+      "detail": "Use UNI for a filter that opens from its set point or for tremolo. Use BI for vibrato that moves the pitch above and below the note."
     },
     {
       "match": "* Wave Shape",
       "title": "Wave shape",
-      "summary": "Selects the waveform.",
-      "detail": "The choice sets the repeated output shape of the modulation source."
+      "summary": "Selects the shape of the LFO cycle, which sets how the modulated control moves.",
+      "detail": "Sine and Triangle give smooth sweeps, Square jumps between two values, and the sawtooth shapes ramp in one direction. Random and Random SH give random movement, and Random SH holds each value as a step."
     },
     {
       "match": "* Frequency",
       "title": "Freq",
-      "summary": "Sets the modulation frequency.",
-      "detail": "The value sets the free-running rate. BPM Sync controls the available timing mode.",
-      "lowEffect": "A lower value gives a slower rate.",
-      "highEffect": "A higher value gives a faster rate."
+      "summary": "Sets how fast the LFO repeats its cycle.",
+      "detail": "With SYNC Off, the rate is in Hz, and with SYNC On, it uses note values of the tempo. Slow rates give sweeps, and fast rates give vibrato, tremolo, or a buzz.",
+      "lowEffect": "A lower value gives a slower cycle.",
+      "highEffect": "A higher value gives a faster cycle."
+    },
+    {
+      "match": "Multi-mod ? Frequency",
+      "title": "Freq",
+      "summary": "Sets how fast the Multi-mod plays through its curve.",
+      "detail": "With SYNC Off, the rate is in Hz, and with SYNC On, it uses note values of the tempo. A higher rate makes each pass through the nodes shorter.",
+      "lowEffect": "A lower value plays the curve more slowly.",
+      "highEffect": "A higher value plays the curve faster."
     },
     {
       "match": "* Trigger",
       "title": "TRIGGER",
-      "summary": "Turns trigger mode on or off.",
-      "detail": "The switch selects whether the modulation source starts from a note trigger."
+      "summary": "Restarts the LFO at the start of each new note.",
+      "detail": "When TRIGGER is On, each note gets the same LFO movement from the start. When TRIGGER is Off, the LFO runs freely, so each note starts at a different point of the cycle."
     },
     {
       "match": "* Fade",
       "title": "Fade",
-      "summary": "Sets the modulation fade time.",
-      "detail": "The value changes the time of the fade.",
-      "lowEffect": "A lower value gives a shorter fade.",
-      "highEffect": "A higher value gives a longer fade."
+      "summary": "Sets how long the LFO takes to fade in after it starts.",
+      "detail": "Use Fade for vibrato that grows as you hold a note. With TRIGGER On, the fade starts again with each new note.",
+      "lowEffect": "A lower value brings the LFO in at full level sooner.",
+      "highEffect": "A higher value gives a slower fade-in."
     },
     {
       "match": "* Mixer Gain",
       "title": "Gain",
-      "summary": "Sets the gain of this signal path.",
-      "detail": "The value changes the level sent from the named input to the named destination.",
-      "lowEffect": "A lower value sends less signal.",
-      "highEffect": "A higher value sends more signal."
+      "summary": "Sets the gain of this routing path, which sets how loud the signal is in the named destination.",
+      "detail": "The control name gives the input and the destination of the path. At -INF dB, the path adds nothing to the destination.",
+      "lowEffect": "The lowest value sends no signal.",
+      "highEffect": "The highest value sends the full signal."
+    },
+    {
+      "match": "Source ? to * Mixer Gain",
+      "title": "Gain",
+      "summary": "Sets how much of this source goes to the named filter, effect lane, or dry output.",
+      "detail": "Each source has its own sends to Filter 1, Filter 2, FX 1, FX 2, and Dry. Use more than one send to process the same source in different ways.",
+      "lowEffect": "The lowest value sends no signal.",
+      "highEffect": "The highest value sends the full signal."
+    },
+    {
+      "match": "Ring Mod to * Mixer Gain",
+      "title": "Gain",
+      "summary": "Sets how much of the ring mod signal goes to the named filter, effect lane, or dry output.",
+      "detail": "The ring mod signal has its own sends, separate from the source sends. Raise one of these sends to hear the ring modulation.",
+      "lowEffect": "The lowest value sends no ring mod signal.",
+      "highEffect": "The highest value sends the full ring mod signal."
+    },
+    {
+      "match": "Output to * Mixer Gain",
+      "title": "Gain",
+      "summary": "Sets the level of the summed signal that goes to FX 1, FX 2, or the dry output.",
+      "detail": "In the Init preset, the Amp Envelope modulates these levels to shape the volume of each note. If you raise them with no envelope connected, notes keep sounding after release.",
+      "lowEffect": "The lowest value sends no signal.",
+      "highEffect": "The highest value sends the full signal."
     },
     {
       "match": "Ring Mod Enabled",
       "title": "RING MOD",
-      "summary": "Turns ring modulation on or off.",
-      "detail": "The switch selects whether ring modulation processes the selected source."
+      "summary": "Keeps a stored ring mod setting that has a legacy name.",
+      "detail": "Solstice shows the stored value. To set ring modulation, use the Ring mod source selector, the Amount knob, and the RING MOD sends on the ROUTING page."
     },
     {
       "match": "Filter Routing Type",
       "title": "Filter configuration",
-      "summary": "Selects the filter connection.",
-      "detail": "The choice selects the signal path through Filter 1 and Filter 2."
+      "summary": "Selects how Filter 1 and Filter 2 connect. Serial sends Filter 1 into Filter 2, and Parallel runs them side by side.",
+      "detail": "Summed runs the two filters side by side and adds their outputs together. Mixed gives Filter 1 its own output and also sends it into Filter 2."
     },
     {
       "match": "Modulation Legacy Mode",
       "title": "Modulation legacy mode",
-      "summary": "Selects the stored legacy modulation mode.",
-      "detail": "The choice selects the legacy modulation behavior stored in the preset."
+      "summary": "Turns the legacy modulation behavior of Equator2 on or off for this preset.",
+      "detail": "Equator2 stores this switch with each preset. Keep the stored value to hear the preset as its author made it."
     },
     {
       "match": "Preset Level",
       "title": "MASTER",
-      "summary": "Sets the preset output level.",
-      "detail": "The value changes the level of the complete preset output.",
-      "lowEffect": "A lower value gives less output.",
-      "highEffect": "A higher value gives more output."
+      "summary": "Sets the output level of the complete preset.",
+      "detail": "Use it to match the loudness of this preset to other presets. It changes the volume and keeps the balance inside the preset.",
+      "lowEffect": "The lowest value silences the preset.",
+      "highEffect": "The highest value gives the loudest output."
     },
     {
       "match": "* Sampler Normalisation Gain",
       "title": "Normalisation",
-      "summary": "Selects sampler normalisation.",
-      "detail": "The choice selects the stored normalisation gain for the sample source."
+      "summary": "Adds a 12 dB boost to the output of this sampler source, or keeps it at 0 dB.",
+      "detail": "Select +12dB to bring a quiet sample up to the level of the other sources."
     },
     {
       "match": "* Wavetable Detune",
       "title": "Detune",
-      "summary": "Sets the wavetable detune amount.",
-      "detail": "The value changes the detune amount of the wavetable voices."
+      "summary": "Sets the pitch difference between the stacked unison voices of this source.",
+      "detail": "Detune has an effect when Unison is more than 1. Low values give a gentle chorus, and high values give a wide, sour sound.",
+      "lowEffect": "The lowest value keeps all voices at the same pitch.",
+      "highEffect": "The highest value spreads the voices by nearly one semitone."
     },
     {
       "match": "* Wavetable Symmetry",
       "title": "Symmetry",
-      "summary": "Sets the wavetable symmetry.",
-      "detail": "The value changes the symmetry setting of the source."
+      "summary": "Bends the waveform to the left or right, which adds harmonics and changes the tone.",
+      "detail": "Symmetry is a form of phase distortion. With the Pulse waveform loaded, this knob shows Width and sets the pulse width."
     },
     {
       "match": "* Wavetable Morph",
       "title": "MORPH",
-      "summary": "Turns wavetable interpolation on or off.",
-      "detail": "The switch selects whether the source interpolates between wavetable cycles."
+      "summary": "Turns smooth blending between wavetable frames on or off.",
+      "detail": "With MORPH On, WT Pos glides smoothly from one frame to the next. With MORPH Off, WT Pos steps from frame to frame, which gives a stepped, digital change."
     },
     {
       "match": "* Noise Density",
       "title": "Density",
-      "summary": "Sets the noise density.",
-      "detail": "The value changes the stored density of the noise source."
+      "summary": "Sets how dense the noise sounds, from sparse clicks to a continuous hiss.",
+      "detail": "Density sets a threshold that each noise sample must pass to reach the output. A higher Density lets more samples through.",
+      "lowEffect": "A lower value gives sparse clicks.",
+      "highEffect": "A higher value gives dense, continuous noise."
     },
     {
       "match": "* Wavetable Stereo Spread",
       "title": "Spread",
-      "summary": "Sets the stereo spread.",
-      "detail": "The value changes the spread of the wavetable voices.",
-      "lowEffect": "A lower value gives a narrower spread.",
-      "highEffect": "A higher value gives a wider spread."
+      "summary": "Spreads the stacked unison voices of this source across the stereo field.",
+      "detail": "Spread has an effect when Unison is more than 1. Use it with Detune for a wide, thick sound.",
+      "lowEffect": "The lowest value keeps all voices in the center, in mono.",
+      "highEffect": "The highest value spreads the voices across the full stereo field."
     },
     {
       "match": "* Wavetable Unison",
       "title": "Unison",
-      "summary": "Sets the wavetable unison voice count.",
-      "detail": "The value selects the stored voice count for the wavetable source. Solstice keeps this field read-only."
+      "summary": "Sets how many stacked copies of the waveform this source plays for each note.",
+      "detail": "More voices give a thicker sound, and Detune and Spread set how the voices differ. Solstice keeps this field read-only."
     },
     {
       "match": "* Quantise Resolution",
       "title": "Resolution",
-      "summary": "Sets the quantisation resolution.",
-      "detail": "The value selects the number of output steps used by the Math operation.",
-      "lowEffect": "A lower value uses fewer steps.",
-      "highEffect": "A higher value uses more steps."
+      "summary": "Sets how many steps the Quantise operation uses for Source 1.",
+      "detail": "Fewer steps turn a smooth movement into a staircase of fixed values. This control applies to the Quantise operation.",
+      "lowEffect": "A lower value gives fewer, larger steps.",
+      "highEffect": "A higher value gives more, smaller steps and a smoother movement."
     },
     {
       "match": "* Keytracking",
       "title": "Key",
-      "summary": "Sets filter keytracking.",
-      "detail": "The value changes how much note pitch moves the filter frequency."
+      "summary": "Sets how much the note pitch moves the filter cutoff.",
+      "detail": "With a positive value, higher notes open the filter more, so the tone stays even across the keyboard. A negative value makes higher notes darker.",
+      "lowEffect": "A negative value closes the filter as you play higher notes.",
+      "highEffect": "A positive value opens the filter as you play higher notes."
     },
     {
       "match": "Slide Absolute To Relative Mode Enabled",
       "title": "PRESET SLIDE MODE",
-      "summary": "Selects the Slide mapping mode.",
-      "detail": "The switch selects absolute or relative Slide mapping."
+      "summary": "Selects how Slide responds to your finger: Absolute or Relative.",
+      "detail": "In Absolute, the point where you first touch the key sets the start value. In Relative, each note starts at the middle value, and a move up or down raises or lowers it."
     },
     {
       "match": "Transpose",
       "title": "Coarse",
-      "summary": "Sets the preset transpose value.",
-      "detail": "The value shifts the pitch of the preset in semitones."
+      "summary": "Transposes the complete preset up or down in semitones.",
+      "detail": "The value shows semitones without a unit. Use it to move the preset into another key.",
+      "lowEffect": "A negative value lowers the pitch.",
+      "highEffect": "A positive value raises the pitch."
     },
     {
       "match": "Fine Tune",
       "title": "Fine",
-      "summary": "Sets the preset fine-tune value.",
-      "detail": "The value changes the preset pitch by a fine pitch amount."
+      "summary": "Tunes the complete preset up or down in cents.",
+      "detail": "The value shows cents without a unit. Use it to match the tuning of the preset to another instrument.",
+      "lowEffect": "A negative value lowers the pitch a small amount.",
+      "highEffect": "A positive value raises the pitch a small amount."
     },
     {
       "match": "Effect Modulation Mode",
       "title": "FX MOD",
-      "summary": "Selects the note mode for effect modulation.",
-      "detail": "The choice selects which played notes provide the modulation value."
+      "summary": "Selects which notes control the effects when a per-note gesture such as Press modulates an effect.",
+      "detail": "The effects process all voices together, so they need one value from many notes. Most Recent Note, Lowest Note, and Highest Note use one note, and Average uses the mean of all active notes."
     },
     {
       "match": "Voice Mode",
       "title": "VOICE MODE",
-      "summary": "Selects the voice mode.",
-      "detail": "The choice selects how the preset allocates voices."
+      "summary": "Selects how notes use voices: Poly, Mono Retrigger, or Mono Legato.",
+      "detail": "Poly gives each note its own voice. Mono Retrigger plays one voice and restarts the envelopes on each new note, and Mono Legato keeps them running until you release all notes."
     },
     {
       "match": "Voice Count",
       "title": "Voice count",
-      "summary": "Sets the voice count.",
-      "detail": "The value selects the stored number of voices."
+      "summary": "Sets the largest number of notes that can play at the same time in Poly mode.",
+      "detail": "The unison voices inside a source do not use voices from this limit. The control disappears in the mono modes."
     },
     {
       "match": "Portamento Duration",
       "title": "Time",
-      "summary": "Sets the portamento duration.",
-      "detail": "The value changes the time of the pitch transition.",
-      "lowEffect": "A lower value gives a shorter transition.",
-      "highEffect": "A higher value gives a longer transition."
+      "summary": "Sets how long the pitch takes to glide from one note to the next in the mono modes.",
+      "detail": "The glide occurs when you play a new note while you hold the previous note. In Poly mode, this control is dimmed.",
+      "lowEffect": "A lower value gives a faster glide.",
+      "highEffect": "A higher value gives a slower glide."
     },
     {
       "match": "Portamento Sync",
       "title": "TIME SYNC",
-      "summary": "Turns portamento sync on or off.",
-      "detail": "The switch selects whether portamento uses the sync mode."
+      "summary": "Switches the glide time between seconds and note values of the tempo.",
+      "detail": "Turn it on to keep each glide in time with the song."
     },
     {
       "match": "Effect Routing Type",
       "title": "CONFIGURATION",
-      "summary": "Selects the effect routing type.",
-      "detail": "The choice selects how the effect buses connect."
+      "summary": "Selects how the two effect lanes connect: Mixed, Parallel, Mixed with Feedback, or Parallel with Feedback.",
+      "detail": "Mixed sends lane 1 into lane 2, and Parallel runs the lanes side by side and mixes their outputs. The feedback versions also send the output of lane 1 back to its input."
     },
     {
       "match": "Effect Routing Feedback",
       "title": "Feedback",
-      "summary": "Sets effect routing feedback.",
-      "detail": "The value changes the feedback amount in the selected effect routing."
+      "summary": "Sets how much of the lane 1 output goes back into its input.",
+      "detail": "Feedback has an effect when CONFIGURATION is Mixed with Feedback or Parallel with Feedback. High values make delays and other effects repeat and build up.",
+      "lowEffect": "The lowest value gives no feedback.",
+      "highEffect": "A higher value gives stronger feedback that can build up and ring."
     },
     {
       "match": "* Drive",
       "title": "Drive",
-      "summary": "Sets the filter drive.",
-      "detail": "The value changes the stored drive amount of the filter."
+      "summary": "Boosts the signal that goes into the filter, which adds saturation and grit.",
+      "detail": "With SATURATION or WAVEFOLDER, Drive sets how hard the signal hits the waveshaper. Raise it for a warmer, more aggressive tone.",
+      "lowEffect": "The lowest value adds no boost.",
+      "highEffect": "A higher value gives heavier saturation."
     },
     {
       "match": "* Waveshaper Bias",
       "title": "Bias",
-      "summary": "Sets the waveshaper bias.",
-      "detail": "The value changes the stored bias of the filter waveshaper."
+      "summary": "Adds even harmonics to the SATURATION and WAVEFOLDER types.",
+      "detail": "Bias makes the distortion uneven, which gives a warmer or more hollow tone. It has an effect with a waveshaper type.",
+      "lowEffect": "The lowest value adds no bias.",
+      "highEffect": "A higher value adds more even harmonics."
     },
     {
       "match": "* Waveshaper Level",
       "title": "Level",
-      "summary": "Sets the waveshaper level.",
-      "detail": "The value changes the stored output level of the filter waveshaper."
+      "summary": "Sets the output level of the SATURATION or WAVEFOLDER waveshaper.",
+      "detail": "Raise Drive for more distortion, then lower Level to keep the volume even.",
+      "lowEffect": "A lower value makes the waveshaper output quieter.",
+      "highEffect": "A higher value makes the waveshaper output louder."
     },
     {
       "match": "* Tone Enabled",
       "title": "TONE",
-      "summary": "Turns the tone stage on or off.",
-      "detail": "The switch selects whether the filter tone stage processes the signal."
+      "summary": "Turns the tone stage on or off. The tone stage is an extra pair of high-pass and low-pass filters.",
+      "detail": "Use the tone stage to remove lows and highs around the main filter. It is useful after COMB or a waveshaper, which can add harsh highs or rumble."
     },
     {
       "match": "* Tone Post Mode Enabled",
       "title": "PRE / POST",
-      "summary": "Selects the tone stage position.",
-      "detail": "The choice places the tone stage before or after the main filter."
+      "summary": "Places the tone stage before (pre) or after (post) the main filter.",
+      "detail": "Pre shapes the signal before it reaches the filter or waveshaper. Post cleans up the result, such as the harsh highs from WAVEFOLDER."
     },
     {
       "match": "* Tone HPF",
       "title": "HPF",
-      "summary": "Sets the tone high-pass frequency.",
-      "detail": "The value changes the high-pass frequency in the tone stage.",
-      "lowEffect": "A lower value passes more low frequencies.",
+      "summary": "Sets the cutoff of the tone stage high-pass filter, which removes low frequencies.",
+      "detail": "Raise HPF to remove rumble or to make the sound thinner. TONE must be on to hear it.",
+      "lowEffect": "A lower value keeps more low frequencies.",
       "highEffect": "A higher value removes more low frequencies."
     },
     {
       "match": "* Tone LPF",
       "title": "LPF",
-      "summary": "Sets the tone low-pass frequency.",
-      "detail": "The value changes the low-pass frequency in the tone stage.",
+      "summary": "Sets the cutoff of the tone stage low-pass filter, which removes high frequencies.",
+      "detail": "Lower LPF to soften harsh highs or to make the sound darker. TONE must be on to hear it.",
       "lowEffect": "A lower value removes more high frequencies.",
-      "highEffect": "A higher value passes more high frequencies."
+      "highEffect": "A higher value keeps more high frequencies."
     },
     {
       "match": "* Mute",
       "title": "M",
-      "summary": "Turns source mute on or off.",
-      "detail": "The switch stops this source from reaching the routing output when it is on."
+      "summary": "Silences this source in the mix.",
+      "detail": "Mute removes the sends of this source to the filters, the effects, and the dry output. A muted source still works as an FM or ring mod source."
     },
     {
       "match": "* Solo",
       "title": "S",
-      "summary": "Turns source solo on or off.",
-      "detail": "The switch selects this source for solo monitoring."
+      "summary": "Plays this source alone so that you can hear it without the other sources.",
+      "detail": "Solo changes which sources reach the filters, the effects, and the dry output. FM and ring mod connections between sources keep working."
     },
     {
       "match": "* Pitch Keytracking Enabled",
       "title": "Pitch keytracking",
-      "summary": "Turns pitch keytracking on or off.",
-      "detail": "The switch selects whether note pitch follows keytracking for this source."
+      "summary": "Makes the pitch of this source follow the notes that you play.",
+      "detail": "Turn it off to play this source at one fixed pitch on every key, such as a drone. Coarse and Fine then set its pitch."
     },
     {
       "match": "* FM Modulator 1",
       "title": "First modulator",
-      "summary": "Selects the first FM modulator.",
-      "detail": "The choice selects the source that modulates this source first."
+      "summary": "Selects the first source that modulates the frequency of this source.",
+      "detail": "Frequency modulation adds new harmonics, from soft bell tones to harsh metallic sounds. Amount 1 sets the strength of this modulation."
     },
     {
       "match": "* FM Source Amount 1",
       "title": "Amount 1",
-      "summary": "Sets the first FM amount.",
-      "detail": "The value changes the amount from the first selected modulator."
+      "summary": "Sets how strongly the first FM modulator changes the frequency of this source.",
+      "detail": "Low amounts add soft overtones, and high amounts give bright, metallic, or noisy tones. The pitch ratio between the two sources sets which harmonics you hear.",
+      "lowEffect": "The lowest value adds no FM.",
+      "highEffect": "A higher value gives brighter, more complex harmonics."
     },
     {
       "match": "* FM Modulator 2",
       "title": "Second modulator",
-      "summary": "Selects the second FM modulator.",
-      "detail": "The choice selects the source that modulates this source second."
+      "summary": "Selects the second source that modulates the frequency of this source.",
+      "detail": "Frequency modulation adds new harmonics, from soft bell tones to harsh metallic sounds. Amount 2 sets the strength of this modulation."
     },
     {
       "match": "* FM Source Amount 2",
       "title": "Amount 2",
-      "summary": "Sets the second FM amount.",
-      "detail": "The value changes the amount from the second selected modulator."
+      "summary": "Sets how strongly the second FM modulator changes the frequency of this source.",
+      "detail": "Low amounts add soft overtones, and high amounts give bright, metallic, or noisy tones. The pitch ratio between the two sources sets which harmonics you hear.",
+      "lowEffect": "The lowest value adds no FM.",
+      "highEffect": "A higher value gives brighter, more complex harmonics."
     },
     {
       "match": "* Ring Mod Source",
       "title": "Ring mod source",
-      "summary": "Selects the ring modulation source.",
-      "detail": "The choice selects the source used for ring modulation."
+      "summary": "Selects the source that ring modulates this source.",
+      "detail": "Ring modulation multiplies the two signals, which gives bell-like and metallic tones. The ring mod signal has its own sends on the ROUTING page."
     },
     {
       "match": "* Ring Mod Amount",
       "title": "Amount",
-      "summary": "Sets the ring modulation amount.",
-      "detail": "The value changes the amount of the ring modulation signal."
+      "summary": "Sets the depth of the ring modulation.",
+      "detail": "Raise a RING MOD send on the ROUTING page to hear the result.",
+      "lowEffect": "The lowest value gives no ring modulation.",
+      "highEffect": "A higher value gives a stronger metallic tone."
     },
     {
       "match": "Source 3 Granular BPM Sync Enabled",
       "title": "SYNC",
-      "summary": "Turns granular BPM sync on or off.",
-      "detail": "The switch selects whether granular timing follows the BPM setting."
+      "summary": "Switches the grain Rate between Hz and note values of the tempo.",
+      "detail": "Turn it on to make new grains start in time with the song."
     },
     {
       "match": "Source 3 Granular Rate",
       "title": "Rate",
-      "summary": "Sets the granular rate.",
-      "detail": "The value changes the stored rate of the granular source."
+      "summary": "Sets how often the granular source starts a new grain.",
+      "detail": "A slow rate gives separate grains that you can hear one by one. A fast rate blends the grains into a continuous tone."
     },
     {
       "match": "Source 3 Granular Position",
       "title": "Position",
-      "summary": "Sets the granular position.",
-      "detail": "The value selects the stored scan position in the granular source."
+      "summary": "Sets the point in the sample where grains start.",
+      "detail": "Move Position to hear different parts of the sample. Scan rate moves this point while the note plays.",
+      "lowEffect": "The lowest value starts grains at the beginning of the sample.",
+      "highEffect": "The highest value starts grains at the end of the sample."
     },
     {
       "match": "Source 3 Granular Grain Size",
       "title": "Grain size",
-      "summary": "Sets the granular grain size.",
-      "detail": "The value changes the stored size of each grain."
+      "summary": "Sets the length of each grain, relative to the time between grains.",
+      "detail": "Short grains sound choppy and buzzy. Long grains overlap into a smooth texture."
     },
     {
       "match": "Source 3 Granular Grain Tilt",
       "title": "Grain tilt",
-      "summary": "Sets the granular grain tilt.",
-      "detail": "The value changes the stored tilt of each grain."
+      "summary": "Moves the peak of the volume envelope of each grain earlier or later.",
+      "detail": "Tilt changes the balance between the rise and the fall of each grain. Grain shape sets how round the peak is.",
+      "lowEffect": "The lowest value gives each grain a sharp start and a long fall.",
+      "highEffect": "The highest value gives each grain a long rise and a sharp end."
     },
     {
       "match": "Source 3 Granular Grain Shape",
       "title": "Grain shape",
-      "summary": "Sets the granular grain shape.",
-      "detail": "The value selects the stored shape of each grain."
+      "summary": "Sets the curve of the volume envelope of each grain, from round to sharp.",
+      "detail": "Round grains blend smoothly. Sharp grains sound more percussive.",
+      "lowEffect": "The lowest value gives a round peak.",
+      "highEffect": "The highest value gives a sharp, pointed peak."
     },
     {
       "match": "Source 3 Granular Pitch Random Depth",
       "title": "Pitch random depth",
-      "summary": "Sets granular pitch random depth.",
-      "detail": "The value changes the stored pitch random depth."
+      "summary": "Adds a random pitch change to each grain.",
+      "detail": "A small amount gives a shimmer like a chorus. A large amount gives a cloud of random pitches."
     },
     {
       "match": "Source 3 Granular Start Position Random Depth",
       "title": "Start random depth",
-      "summary": "Sets granular start random depth.",
-      "detail": "The value changes the stored start-position random depth."
+      "summary": "Adds a random offset to the start point of each grain.",
+      "detail": "Use it to blur the sample into a texture instead of a clear repeat.",
+      "lowEffect": "The lowest value starts each grain at the same point.",
+      "highEffect": "A higher value scatters the grain starts over more of the sample."
     },
     {
       "match": "Source 3 Granular Stereo Width",
       "title": "Stereo width",
-      "summary": "Sets the granular stereo width.",
-      "detail": "The value changes the stored stereo width."
+      "summary": "Sets how far new grains spread across the stereo field.",
+      "detail": "A wide setting places each grain at a different stereo position, which gives a wide, moving texture.",
+      "lowEffect": "The lowest value plays all grains in the center, in mono.",
+      "highEffect": "The highest value spreads the grains across the full stereo field."
     },
     {
       "match": "Source 3 Granular Sampler Index",
       "title": "Sampler index",
-      "summary": "Sets the granular sampler index.",
-      "detail": "The value selects the stored sampler index."
+      "summary": "Selects which sample of a multisampled instrument the grains use.",
+      "detail": "Note or index sets how this control works. In Index mode, this control steps through the samples and plays the selected sample across the whole keyboard."
     },
     {
       "match": "Source 3 Granular Note or Index",
       "title": "Note or index",
-      "summary": "Selects granular note or index mode.",
-      "detail": "The choice selects which stored value controls grain pitch."
+      "summary": "Selects how the granular source picks a sample from a multisampled instrument: by note or by index.",
+      "detail": "In Note mode, the note that you play picks the sample. In Index mode, Sampler index picks one sample for the whole keyboard."
     },
     {
       "match": "Source 3 Granular Update Grain Pitch",
       "title": "Update grain pitch",
-      "summary": "Turns grain pitch update on or off.",
-      "detail": "The switch selects whether each grain updates its pitch."
+      "summary": "Selects how the grains follow pitch bend.",
+      "detail": "When it is On, each grain follows pitch bend while it plays, which gives a smooth bend. When it is Off, each grain takes the new pitch when it starts, which gives a stepped bend."
     },
     {
       "match": "Source 3 Granular Scan Rate",
       "title": "Scan rate",
-      "summary": "Sets the granular scan rate.",
-      "detail": "The value changes the stored scan rate."
+      "summary": "Moves the grain start Position through the sample while the note plays.",
+      "detail": "The scan can move forward or backward through the sample at different speeds. With no scan, every grain starts at the same Position."
     },
     {
       "match": "Source 3 Granular Grain Direction",
       "title": "Grain direction",
-      "summary": "Selects the granular grain direction.",
-      "detail": "The choice selects the direction of each grain."
+      "summary": "Sets how many grains play forward and how many play in reverse.",
+      "detail": "Reverse grains give a swelling, backward texture. A mix of directions gives a less predictable shimmer."
     },
     {
       "match": "* Sampler Start Offset",
       "title": "Start offset",
-      "summary": "Sets the sample start offset.",
-      "detail": "The value changes the stored start position in the sampler source."
+      "summary": "Moves the start of sample playback to a later point in the sample.",
+      "detail": "Raise it to skip the attack of a sample and get a softer start.",
+      "lowEffect": "The lowest value starts at the beginning of the sample.",
+      "highEffect": "A higher value starts later in the sample."
     },
     {
       "match": "* BPM Sync Enabled",
       "title": "SYNC",
-      "summary": "Turns BPM sync on or off.",
-      "detail": "The switch selects whether this control follows the BPM sync timing."
+      "summary": "Switches the timing of this modulation source between free time and note values of the tempo.",
+      "detail": "Turn it on to lock the modulation to the beat. CLOCK in GLOBAL sets where the tempo comes from."
     },
     {
       "match": "LFO * Trigger",
       "title": "TRIGGER",
-      "summary": "Turns trigger mode on or off.",
-      "detail": "The switch selects whether the LFO starts from a trigger."
+      "summary": "Restarts the LFO at the start of each new note.",
+      "detail": "When TRIGGER is On, each note gets the same LFO movement from the start. When TRIGGER is Off, the LFO runs freely, so each note starts at a different point of the cycle."
     },
     {
       "match": "Math * Mode",
       "title": "Operation",
-      "summary": "Selects the Math operation.",
-      "detail": "The choice selects how the Math inputs produce the output."
+      "summary": "Selects how this Math modulator combines Source 1 and Source 2 into one modulation signal.",
+      "detail": "Add and Multiply combine the two inputs, and Max Threshold and Min Threshold use Source 2 as a limit for Source 1. Quantise puts Source 1 into steps, Lag smooths it, and Rate Of Change follows how fast it changes."
     },
     {
       "match": "Math * Source * Amount",
       "title": "Amount",
-      "summary": "Sets a Math source amount.",
-      "detail": "The value changes the amount of the named source in the Math operation."
+      "summary": "Sets how much of the connected modulation source goes into this Math input.",
+      "detail": "Connect a modulation source to the ring of the knob first. The knob then moves the range of the input values up or down."
     },
     {
       "match": "Math * Scale Factor",
       "title": "Scale",
-      "summary": "Sets the Math scale factor.",
-      "detail": "The value changes the stored scale factor of the Math output."
+      "summary": "Scales the output of this Math modulator.",
+      "detail": "A larger scale makes the combined signal move its targets further. Use it to set the strength of the Math output in one place."
     },
     {
       "match": "Math * Lag Amount",
       "title": "Lag",
-      "summary": "Sets the Math lag amount.",
-      "detail": "The value changes the stored smoothing lag of the Math output."
+      "summary": "Sets the smoothing time of the Lag operation.",
+      "detail": "Lag turns fast jumps in Source 1, such as a stepped random value, into gradual slides. This control applies to the Lag operation.",
+      "lowEffect": "A lower value gives fast, light smoothing.",
+      "highEffect": "A higher value gives slow, heavy smoothing."
     },
     {
       "match": "Multi-mod * Mode",
       "title": "Mode",
-      "summary": "Selects the Multi-mod mode.",
-      "detail": "The choice selects how Multi-mod runs its curve."
+      "summary": "Selects how the Multi-mod plays its curve: One-Shot, Sustain, Loop, Manual, or Node Step Seq.",
+      "detail": "One-Shot plays the curve once and holds the last node. Sustain holds at the SUSTAIN point until note release, and Loop repeats the section between LOOP START and LOOP END."
     },
     {
       "match": "Multi-mod * Trigger Enabled",
       "title": "TRIGGER",
-      "summary": "Turns Multi-mod trigger on or off.",
-      "detail": "The switch selects whether Multi-mod starts from a trigger."
+      "summary": "Restarts the Multi-mod curve from the start with each new note.",
+      "detail": "When TRIGGER is Off, the loop runs freely and new notes do not restart it. Sustain mode always restarts with each new note."
     },
     {
       "match": "Multi-mod * Release Enabled",
       "title": "RELEASE",
-      "summary": "Turns Multi-mod release on or off.",
-      "detail": "The switch selects whether Multi-mod uses its release state."
+      "summary": "Lets the curve continue past the loop after you release the note.",
+      "detail": "When RELEASE is On, playback leaves the loop at note release and plays the remaining nodes. When RELEASE is Off, playback keeps cycling through the loop."
     },
     {
       "match": "Multi-mod * Loop Start Position",
       "title": "LOOP START",
-      "summary": "Sets the Multi-mod loop start.",
-      "detail": "The value selects the stored start position of the loop."
+      "summary": "Sets where the loop section of the curve starts.",
+      "detail": "In Loop mode, playback repeats between LOOP START and LOOP END while you hold the note. Drag the handle in the node graph to set this point."
     },
     {
       "match": "Multi-mod * Loop End Position",
       "title": "LOOP END",
-      "summary": "Sets the Multi-mod loop end.",
-      "detail": "The value selects the stored end position of the loop."
+      "summary": "Sets where the loop section of the curve ends.",
+      "detail": "In Loop mode, playback repeats between LOOP START and LOOP END while you hold the note. Drag the handle in the node graph to set this point."
     },
     {
       "match": "Multi-mod * Sustain Position",
       "title": "SUSTAIN",
-      "summary": "Sets the Multi-mod sustain position.",
-      "detail": "The value selects the stored sustain point in the curve."
+      "summary": "Sets the point on the curve where playback holds while you hold the note.",
+      "detail": "In Sustain mode, playback holds at this point until note release and then plays the remaining nodes. Drag the handle in the node graph to set this point."
     },
     {
       "match": "Macro *",
       "title": "Macro 1",
-      "summary": "Sets a saved macro amount.",
-      "detail": "The value changes the stored amount that modulation connections read from this macro."
+      "summary": "Sets the saved position of this macro, which moves every control that it modulates.",
+      "detail": "Connect one macro to several controls to change many parts of the sound with one knob. Macro 1 also follows MIDI CC 107."
     },
     {
       "match": "Flip Flop 1",
       "title": "FLIP FLOP",
-      "summary": "Selects the Flip Flop polarity.",
-      "detail": "The choice selects how Flip Flop outputs its state."
+      "summary": "Selects the output range of Flip Flop. Flip Flop switches between two values with each new note.",
+      "detail": "Bipolar switches between full negative and full positive, and Unipolar switches between zero and full. Use it to make notes alternate between two sounds."
     },
     {
       "match": "Randomise *",
       "title": "RANDOM",
-      "summary": "Selects the Randomise polarity.",
-      "detail": "The choice selects how Randomise outputs its values."
+      "summary": "Selects the output range of this random source. The source jumps to a new random value with each new note.",
+      "detail": "Bipolar gives values below and above the set point, and Unipolar gives values in one direction. Connect it to pitch, cutoff, or pan for small changes from note to note."
     },
     {
       "match": "Effects Bypass",
       "title": "EFFECTS BYPASS",
-      "summary": "Turns the effect chain bypass on or off.",
-      "detail": "The switch selects whether the complete effect chain is bypassed."
+      "summary": "Bypasses all effects so that you hear the sound without the effect chain.",
+      "detail": "Use it to compare the sound with and without effects. Each slot keeps its own settings and power state."
     },
     {
       "match": "Source ? Enabled",
       "title": "Power",
-      "summary": "Turns the source on or off.",
-      "detail": "The switch selects whether the source produces sound."
+      "summary": "Turns this source on or off.",
+      "detail": "A source that is off makes no sound. On the SYNTH page, a click in an off source row also turns the source on."
     },
     {
       "match": "Effect [0-9]* Enabled",
       "title": "Power",
-      "summary": "Turns the effect slot on or off.",
-      "detail": "The switch selects whether this effect slot processes the signal."
+      "summary": "Turns the effect in this slot on or off.",
+      "detail": "When the slot is off, the signal passes the slot without the effect. The effect keeps its settings."
     },
     {
       "match": "Source * Noise Width",
       "title": "Width",
-      "summary": "Sets the noise width.",
-      "detail": "The value changes the stereo width of the noise source."
+      "summary": "Sets the stereo width of the noise, from mono to full stereo.",
+      "detail": "Use a wide setting for air and space, or a narrow setting to keep the noise in the center of the mix.",
+      "lowEffect": "The lowest value gives mono noise in the center.",
+      "highEffect": "The highest value gives noise across the full stereo field."
     },
     {
       "match": "Filter 1 Cutoff",
       "title": "Cut",
-      "summary": "Sets the filter cutoff frequency.",
-      "detail": "Filter type sets how the filter uses this frequency. Hold a note and turn Cut while the filter is on.",
-      "lowEffect": "A lower value selects a lower frequency.",
-      "highEffect": "A higher value selects a higher frequency.",
+      "summary": "Sets the frequency where the filter acts: the cutoff point of a low-pass or high-pass filter, or the center of a band.",
+      "detail": "With a low-pass type, a lower Cut makes the sound darker, and with a high-pass type, a higher Cut makes it thinner. Hold a note and turn Cut while the filter is on.",
+      "lowEffect": "A lower value moves the filter frequency down.",
+      "highEffect": "A higher value moves the filter frequency up.",
       "related": [
         "Filter 1 Type",
         "Filter 1 Enabled"
@@ -719,70 +827,70 @@
     {
       "match": "Macro 2",
       "title": "Macro 2",
-      "summary": "Sets a saved macro amount.",
-      "detail": "The value changes the stored amount that modulation connections read from this macro."
+      "summary": "Sets the saved position of this macro, which moves every control that it modulates.",
+      "detail": "Connect one macro to several controls to change many parts of the sound with one knob. Macro 2 also follows MIDI CC 109."
     },
     {
       "match": "Macro 3",
       "title": "Macro 3",
-      "summary": "Sets a saved macro amount.",
-      "detail": "The value changes the stored amount that modulation connections read from this macro."
+      "summary": "Sets the saved position of this macro, which moves every control that it modulates.",
+      "detail": "Connect one macro to several controls to change many parts of the sound with one knob. Macro 3 also follows MIDI CC 111."
     },
     {
       "match": "Macro 4",
       "title": "Macro X",
-      "summary": "Sets a saved macro amount.",
-      "detail": "The value changes the stored amount that modulation connections read from this macro."
+      "summary": "Sets the saved position of this macro, which moves every control that it modulates.",
+      "detail": "The X axis of the X/Y pad moves the same value. Macro X also follows MIDI CC 113."
     },
     {
       "match": "Macro 5",
       "title": "Macro Y",
-      "summary": "Sets a saved macro amount.",
-      "detail": "The value changes the stored amount that modulation connections read from this macro."
+      "summary": "Sets the saved position of this macro, which moves every control that it modulates.",
+      "detail": "The Y axis of the X/Y pad moves the same value. Macro Y also follows MIDI CC 114."
     },
     {
       "match": "Randomise 1",
       "title": "RANDOM 1",
-      "summary": "Selects the Randomise polarity.",
-      "detail": "The choice selects how Randomise outputs its values."
+      "summary": "Selects the output range of this random source. The source jumps to a new random value with each new note.",
+      "detail": "Bipolar gives values below and above the set point, and Unipolar gives values in one direction. Connect it to pitch, cutoff, or pan for small changes from note to note."
     },
     {
       "match": "Randomise 2",
       "title": "RANDOM 2",
-      "summary": "Selects the Randomise polarity.",
-      "detail": "The choice selects how Randomise outputs its values."
+      "summary": "Selects the output range of this random source. The source jumps to a new random value with each new note.",
+      "detail": "Bipolar gives values below and above the set point, and Unipolar gives values in one direction. Connect it to pitch, cutoff, or pan for small changes from note to note."
     },
     {
       "match": "Randomise 3",
       "title": "RANDOM 3",
-      "summary": "Selects the Randomise polarity.",
-      "detail": "The choice selects how Randomise outputs its values."
+      "summary": "Selects the output range of this random source. The source jumps to a new random value with each new note.",
+      "detail": "Bipolar gives values below and above the set point, and Unipolar gives values in one direction. Connect it to pitch, cutoff, or pan for small changes from note to note."
     },
     {
       "match": "Randomise 4",
       "title": "RANDOM 4",
-      "summary": "Selects the Randomise polarity.",
-      "detail": "The choice selects how Randomise outputs its values."
+      "summary": "Selects the output range of this random source. The source jumps to a new random value with each new note.",
+      "detail": "Bipolar gives values below and above the set point, and Unipolar gives values in one direction. Connect it to pitch, cutoff, or pan for small changes from note to note."
     }
   ],
   "surfaces": [
     {
       "id": "page.synth",
       "title": "SYNTH",
-      "summary": "Shape the sources and filters.",
-      "detail": "Choose a source, set its sound controls, and route the result through the filters. Hold a note on the Keytracking piano to hear a change."
+      "summary": "Shape the six sources and the two shared filters.",
+      "detail": "Select a source type and its content, then set its pitch, level, and filter. Hold a note on the Keytracking piano while you turn a knob to hear the change."
     },
     {
       "id": "page.routing",
       "title": "ROUTING",
-      "summary": "Set the signal path.",
-      "detail": "Send each source to a filter, an effect bus, or the dry path. Use the gains to set each send level."
+      "summary": "Select where each source goes.",
+      "detail": "Each source and the ring mod signal have sends to Filter 1, Filter 2, FX 1, FX 2, and Dry. FILTER CONFIGURATION sets how the two shared filters connect."
     },
     {
       "id": "page.effects",
       "title": "EFFECTS",
-      "summary": "Build the effect chain.",
-      "detail": "Choose an effect type, set the effect controls, and use the slot switches to include each effect."
+      "summary": "Build the effect chain in two lanes of six slots.",
+      "detail": "Select an effect type for each slot and set its controls in the inspector. CONFIGURATION sets how the lanes connect, and the slot power switches turn each effect on or off."
     },
     {
       "id": "page.install",
@@ -793,14 +901,14 @@
     {
       "id": "dialog.global",
       "title": "GLOBAL",
-      "summary": "Set the preset-wide controls.",
-      "detail": "Change voice, clock, pitch, portamento, and output settings for the complete preset."
+      "summary": "Set the controls that apply to the complete preset.",
+      "detail": "Set the clock and tempo, the octave and tuning, and the output level. Then set the voice mode, the voice count, and the glide time."
     },
     {
       "id": "workflow.open",
       "title": "Open…",
       "summary": "Open an Equator2 preset.",
-      "detail": "Select a preset file. Solstice loads the preset and keeps its stored bytes for a no-op save."
+      "detail": "Select a preset file. Solstice keeps all stored bytes, so a save with no edits writes the same file."
     },
     {
       "id": "workflow.save-as",
