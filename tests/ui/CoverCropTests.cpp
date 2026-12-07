@@ -38,7 +38,9 @@ CoverCropModel fixture()
     model.sourceWidth = sourceWidth;
     model.sourceHeight = sourceHeight;
     model.image = sourceImage();
-    model.crop = { 600, 200, 1000 };
+    model.crop = { 600, 200, 650, 1000 };
+    model.packName = "Chillwave Drifting";
+    model.author = "Solstice";
     return model;
 }
 
@@ -74,11 +76,11 @@ juce::KeyPress key(int code, juce::ModifierKeys modifiers = {}, juce::juce_wchar
     return { code, modifiers, text };
 }
 
-juce::Point<int> corner(const CropSquare& crop, CropCorner which)
+juce::Point<int> corner(const CropRect& crop, CropCorner which)
 {
     const auto left = which == CropCorner::TopLeft || which == CropCorner::BottomLeft;
     const auto top = which == CropCorner::TopLeft || which == CropCorner::TopRight;
-    return { left ? crop.x : crop.x + crop.size, top ? crop.y : crop.y + crop.size };
+    return { left ? crop.x : crop.x + crop.width, top ? crop.y : crop.y + crop.height };
 }
 
 CropCorner opposite(CropCorner which)
@@ -86,46 +88,19 @@ CropCorner opposite(CropCorner which)
     return cropCorners[(static_cast<std::size_t>(which) + 2) % cropCorners.size()];
 }
 
-void checkInside(const CropSquare& crop, int width = sourceWidth, int height = sourceHeight)
+void checkInside(const CropRect& crop, int width = sourceWidth, int height = sourceHeight)
 {
     CAPTURE(crop.x);
     CAPTURE(crop.y);
-    CAPTURE(crop.size);
+    CAPTURE(crop.width);
+    CAPTURE(crop.height);
     CHECK(cropFitsSource(crop, width, height));
-    CHECK(crop.size >= minimumCropSize(width, height));
+    CHECK(crop.width >= minimumCropWidth(width, height));
 }
 
-juce::Colour meanColour(CropPreview& preview)
-{
-    juce::Image image(juce::Image::ARGB, preview.getWidth(), preview.getHeight(), true, juce::SoftwareImageType());
-    {
-        juce::Graphics graphics(image);
-        preview.paintEntireComponent(graphics, true);
-    }
-
-    double red = 0.0;
-    double green = 0.0;
-    double blue = 0.0;
-    // The outer pixel is the hairline frame. The mean uses the image inside it.
-    const auto area = image.getBounds().reduced(1);
-    for (int y = area.getY(); y < area.getBottom(); ++y)
-    {
-        for (int x = area.getX(); x < area.getRight(); ++x)
-        {
-            const auto pixel = image.getPixelAt(x, y);
-            red += pixel.getRed();
-            green += pixel.getGreen();
-            blue += pixel.getBlue();
-        }
-    }
-
-    const auto count = static_cast<double>(area.getWidth() * area.getHeight());
-    return juce::Colour::fromRGB(static_cast<juce::uint8>(red / count), static_cast<juce::uint8>(green / count),
-                                 static_cast<juce::uint8>(blue / count));
-}
 } // namespace
 
-TEST_CASE("Crop rules keep a square inside sources of each shape")
+TEST_CASE("Crop rules keep a 13:20 crop inside sources of each shape")
 {
     const std::vector<juce::Point<int>> sources { { 2400, 1600 }, { 1600, 2400 }, { 300, 300 }, { 7, 3 }, { 1, 1 } };
 
@@ -136,12 +111,15 @@ TEST_CASE("Crop rules keep a square inside sources of each shape")
         CAPTURE(width);
         CAPTURE(height);
 
-        // Reset selects the largest centred square, so a rectangle keeps its aspect ratio.
+        // Reset selects the largest centred 13:20 crop.
         const auto reset = largestCentredCrop(width, height);
         checkInside(reset, width, height);
-        CHECK(reset.size == juce::jmin(width, height));
-        CHECK(reset.x == (width - reset.size) / 2);
-        CHECK(reset.y == (height - reset.size) / 2);
+        CHECK(reset.width == juce::jmin(width, cropWidthFor(height)));
+        CHECK(reset.height == cropHeightFor(reset.width));
+        // One more pixel of width does not fit, so the crop is the largest.
+        CHECK((reset.width == width || cropHeightFor(reset.width + 1) > height));
+        CHECK(reset.x == (width - reset.width) / 2);
+        CHECK(reset.y == (height - reset.height) / 2);
         CHECK(cropZoomPercent(reset, width, height) == cropZoom::minimumPercent);
 
         for (const auto percent : { -50, 100, 140, 250, 1000 })
@@ -164,14 +142,14 @@ TEST_CASE("Crop rules keep a square inside sources of each shape")
             }
         }
 
-        for (const auto crop : { CropSquare {}, CropSquare { -5, -5, 100000 }, CropSquare { width, height, 1 } })
+        for (const auto crop : { CropRect {}, CropRect { -5, -5, 100000, 100000 }, CropRect { width, height, 1, 1 } })
             checkInside(limitCrop(crop, width, height), width, height);
     }
 
-    CHECK(limitCrop({ 1, 2, 3 }, 0, 100) == CropSquare {});
+    CHECK(limitCrop({ 1, 2, 3, 4 }, 0, 100) == CropRect {});
 }
 
-TEST_CASE("Handles, drag, arrows, zoom, and Reset Crop keep the crop square inside the source")
+TEST_CASE("Handles, drag, arrows, zoom, and Reset Crop keep the 13:20 crop inside the source")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     CoverCropPanel panel;
@@ -191,21 +169,21 @@ TEST_CASE("Handles, drag, arrows, zoom, and Reset Crop keep the crop square insi
                                                 which == CropCorner::TopLeft || which == CropCorner::TopRight ? -2000.0f : 2000.0f);
         drag(editor, from, from + outward);
         checkInside(panel.candidate());
-        CHECK(panel.candidate().size > before.size);
+        CHECK(panel.candidate().width > before.width);
         CHECK(corner(panel.candidate(), opposite(which)) == corner(before, opposite(which)));
 
-        drag(editor, editor.handle(which).getBounds().getCentre().toFloat(), editor.squareBounds().getCentre());
+        drag(editor, editor.handle(which).getBounds().getCentre().toFloat(), editor.frameBounds().getCentre());
         checkInside(panel.candidate());
     }
 
-    // A drag inside the square moves it and stops at the source edge.
+    // A drag inside the frame moves it and stops at the source edge.
     panel.setModel(fixture());
-    drag(editor, editor.squareBounds().getCentre(), editor.squareBounds().getCentre() + juce::Point<float>(5000.0f, 5000.0f));
-    CHECK(panel.candidate() == CropSquare { sourceWidth - 1000, sourceHeight - 1000, 1000 });
+    drag(editor, editor.frameBounds().getCentre(), editor.frameBounds().getCentre() + juce::Point<float>(5000.0f, 5000.0f));
+    CHECK(panel.candidate() == CropRect { sourceWidth - 650, sourceHeight - 1000, 650, 1000 });
 
     // Escape during a drag goes back to the start crop.
     panel.setModel(fixture());
-    const auto centre = editor.squareBounds().getCentre();
+    const auto centre = editor.frameBounds().getCentre();
     editor.mouseDown(mouseEvent(editor, centre, centre));
     editor.mouseDrag(mouseEvent(editor, centre.translated(-40.0f, 0.0f), centre));
     CHECK(panel.candidate() != fixture().crop);
@@ -235,7 +213,7 @@ TEST_CASE("Handles, drag, arrows, zoom, and Reset Crop keep the crop square insi
     checkInside(panel.candidate());
     for (int press = 0; press < 30; ++press)
         CHECK(editor.keyPressed(key('-', {}, '-')));
-    CHECK(panel.candidate().size == sourceHeight);
+    CHECK(panel.candidate().height == sourceHeight);
     checkInside(panel.candidate());
 
     // The Zoom slider changes the size around the centre.
@@ -245,16 +223,16 @@ TEST_CASE("Handles, drag, arrows, zoom, and Reset Crop keep the crop square insi
     CHECK(cropZoomPercent(panel.candidate(), sourceWidth, sourceHeight) == 161);
     checkInside(panel.candidate());
 
-    // Reset Crop selects the largest centred square.
+    // Reset Crop selects the largest centred crop.
     panel.resetButton().onClick();
-    CHECK(panel.candidate() == CropSquare { 400, 0, 1600 });
+    CHECK(panel.candidate() == CropRect { 680, 0, 1040, 1600 });
     CHECK(panel.zoomSlider().model().value == cropZoom::minimumPercent);
 
     // The crop uses source pixels, so the crop keeps its value when the panel size changes.
     const auto kept = panel.candidate();
     panel.setSize(700, 900);
     CHECK(panel.candidate() == kept);
-    CHECK(editor.squareBounds().getWidth() == doctest::Approx(editor.imageBounds().getHeight()));
+    CHECK(editor.frameBounds().getHeight() == doctest::Approx(editor.imageBounds().getHeight()));
 }
 
 TEST_CASE("The zoom keys change the size of a crop on a small source")
@@ -265,7 +243,7 @@ TEST_CASE("The zoom keys change the size of a crop on a small source")
     {
         CAPTURE(side);
         CropEditor editor;
-        editor.setCropCallback([&](const CropSquare& crop)
+        editor.setCropCallback([&](const CropRect& crop)
         {
             auto next = editor.model();
             next.crop = crop;
@@ -279,23 +257,23 @@ TEST_CASE("The zoom keys change the size of a crop on a small source")
         editor.setModel(model);
         editor.setSize(200, 200);
 
-        // Each + makes the square smaller until it reaches the smallest size.
-        while (editor.model().crop.size > minimumCropSize(side, side))
+        // Each + makes the crop smaller until it reaches the smallest size.
+        while (editor.model().crop.width > minimumCropWidth(side, side))
         {
-            const auto before = editor.model().crop.size;
+            const auto before = editor.model().crop.width;
             CHECK(editor.keyPressed(key('=', juce::ModifierKeys::shiftModifier, '+')));
-            REQUIRE(editor.model().crop.size < before);
+            REQUIRE(editor.model().crop.width < before);
             checkInside(editor.model().crop, side, side);
         }
-        // The size is a whole pixel count, so the smallest square can give less than the maximum zoom.
+        // The size is a whole pixel count, so the smallest crop can give less than the maximum zoom.
         CHECK(cropZoomPercent(editor.model().crop, side, side) <= cropZoom::maximumPercent);
 
-        // Each - makes the square larger until it fills the short side.
-        while (editor.model().crop.size < side)
+        // Each - makes the crop larger until it is the largest crop that fits.
+        while (editor.model().crop.width < largestCentredCrop(side, side).width)
         {
-            const auto before = editor.model().crop.size;
+            const auto before = editor.model().crop.width;
             CHECK(editor.keyPressed(key('-', {}, '-')));
-            REQUIRE(editor.model().crop.size > before);
+            REQUIRE(editor.model().crop.width > before);
             checkInside(editor.model().crop, side, side);
         }
         CHECK(cropZoomPercent(editor.model().crop, side, side) == cropZoom::minimumPercent);
@@ -307,7 +285,7 @@ TEST_CASE("Escape during a Zoom drag restores the crop from the start of the dra
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     CoverCropPanel panel;
     auto model = fixture();
-    model.crop = { 0, 0, 640 };
+    model.crop = { 0, 0, 416, 640 };
     panel.setModel(model);
     panel.setSize(1024, 700);
 
@@ -320,12 +298,12 @@ TEST_CASE("Escape during a Zoom drag restores the crop from the start of the dra
     // Each step of the drag zooms around the centre of the start crop, so a return to 250 % gives the start crop.
     slider->mouseDown(mouseEvent(*slider, start, start));
     slider->mouseDrag(mouseEvent(*slider, end, start));
-    CHECK(panel.candidate() == CropSquare { 0, 0, 1600 });
+    CHECK(panel.candidate() == CropRect { 0, 0, 1040, 1600 });
     slider->mouseDrag(mouseEvent(*slider, start, start));
     CHECK(panel.candidate() == model.crop);
 
     slider->mouseDrag(mouseEvent(*slider, end, start));
-    CHECK(panel.candidate().size == 1600);
+    CHECK(panel.candidate().height == 1600);
     CHECK(panel.zoomSlider().keyPressed(key(juce::KeyPress::escapeKey)));
     slider->mouseUp(mouseEvent(*slider, end, start));
     CHECK(panel.candidate() == model.crop);
@@ -353,8 +331,8 @@ TEST_CASE("Apply Crop sends the candidate and both previews show the same crop")
     panel.cropEditor().keyPressed(key(juce::KeyPress::rightKey));
     const auto candidate = panel.candidate();
     REQUIRE(candidate != fixture().crop);
-    CHECK(panel.packPreview().crop() == candidate);
-    CHECK(panel.rowPreview().crop() == candidate);
+    CHECK(panel.studioPlayerPreview().crop() == candidate);
+    CHECK(panel.equator2Preview().crop() == candidate);
 
     panel.applyButton().onClick();
     REQUIRE(events.size() == 1);
@@ -362,20 +340,73 @@ TEST_CASE("Apply Crop sends the candidate and both previews show the same crop")
     CHECK(events[0].packId == "starter");
     CHECK(events[0].sourceRevision == "7");
     CHECK(events[0].crop == candidate);
-
     CHECK(panel.model().crop == candidate);
-    CHECK(panel.packPreview().crop() == candidate);
-    CHECK(panel.rowPreview().crop() == candidate);
-    CHECK(panel.packPreview().imageArea() == panel.rowPreview().imageArea());
-    CHECK(panel.packPreview().getWidth() == tokens::size::coverArt);
-    CHECK(panel.rowPreview().getWidth() < panel.packPreview().getWidth());
 
-    // Both previews draw the same part of the image, so their mean colors agree.
-    const auto large = meanColour(panel.packPreview());
-    const auto small = meanColour(panel.rowPreview());
-    CHECK(std::abs(large.getRed() - small.getRed()) <= 6);
-    CHECK(std::abs(large.getGreen() - small.getGreen()) <= 6);
-    CHECK(std::abs(large.getBlue() - small.getBlue()) <= 6);
+    // Each card shows the centre of the crop at the card shape, as the host does.
+    const auto factor = static_cast<float>(sourceImage().getWidth()) / static_cast<float>(sourceWidth);
+    for (auto* preview : { &panel.studioPlayerPreview(), &panel.equator2Preview() })
+    {
+        for (const auto width : { 1024, 600 })
+        {
+            // Both cards fit in the card column beside the image well at the normal and narrow widths.
+            panel.setSize(width, 700);
+            CHECK(panel.cardBounds().contains(preview->getBounds()));
+            CHECK(preview->getX() > panel.cropEditor().getRight());
+            CHECK(preview->getBottom() < panel.zoomSlider().getY());
+        }
+        CHECK_FALSE(panel.studioPlayerPreview().getBounds().intersects(panel.equator2Preview().getBounds()));
+        const auto card = CropPreview::cardSize(preview->card()).toFloat();
+        const auto area = preview->imageArea();
+        CHECK(preview->getWidth() == static_cast<int>(card.x));
+        CHECK(preview->getHeight() == static_cast<int>(card.y));
+        CHECK(area.getWidth() == doctest::Approx(static_cast<float>(candidate.width) * factor));
+        CHECK(area.getWidth() / area.getHeight() == doctest::Approx(card.x / card.y));
+        CHECK(area.getHeight() < static_cast<float>(candidate.height) * factor);
+        CHECK(area.getCentreY() == doctest::Approx((static_cast<float>(candidate.y) + static_cast<float>(candidate.height) / 2.0f) * factor));
+    }
+}
+
+TEST_CASE("A host card preview shades the crop and puts the name over the lower part")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto grey = juce::Colour(0xff808080);
+    juce::Image source(juce::Image::ARGB, 130, 200, true, juce::SoftwareImageType());
+    source.clear(source.getBounds(), grey);
+
+    CropPreview preview { "Equator2 preview", CoverCard::Equator2 };
+    const auto size = CropPreview::cardSize(CoverCard::Equator2);
+    preview.setSize(size.x, size.y);
+
+    // A name that is too wide for the card goes up to a second line. The last line stays at the measured centre.
+    preview.setPreview(source, 130, 200, largestCentredCrop(130, 200), "Chillwave Drifting", {});
+    CHECK(preview.nameLines() == juce::StringArray { "Chillwave", "Drifting" });
+    preview.setPreview(source, 130, 200, largestCentredCrop(130, 200), "Lemon", {});
+    CHECK(preview.nameLines() == juce::StringArray { "Lemon" });
+
+    juce::Image image(juce::Image::ARGB, size.x, size.y, true, juce::SoftwareImageType());
+    {
+        juce::Graphics graphics(image);
+        preview.paintEntireComponent(graphics, true);
+    }
+
+    // The gradient goes from about 7 % black at the top to about 70 % black at the bottom.
+    const auto top = image.getPixelAt(size.x / 2, 1).getRed();
+    const auto bottom = image.getPixelAt(size.x / 2, size.y - 2).getRed();
+    CHECK(top == doctest::Approx(grey.getRed() * 0.93).epsilon(0.05));
+    CHECK(bottom == doctest::Approx(grey.getRed() * 0.31).epsilon(0.15));
+
+    // The white name is in the line at the name centre and nowhere near the top.
+    auto brightest = [&image, &size](int fromY, int toY)
+    {
+        int value = 0;
+        for (int y = fromY; y < toY; ++y)
+            for (int x = 0; x < size.x; ++x)
+                value = juce::jmax(value, static_cast<int>(image.getPixelAt(x, y).getRed()));
+        return value;
+    };
+    const auto line = tokens::type::coverName.lineHeight / 2;
+    CHECK(brightest(tokens::size::equator2NameCentre - line, tokens::size::equator2NameCentre + line) > 200);
+    CHECK(brightest(0, size.y / 2) < grey.getRed() + 2);
 }
 
 TEST_CASE("Cancel, Close, and Escape keep the old crop and return the focus to the opener")

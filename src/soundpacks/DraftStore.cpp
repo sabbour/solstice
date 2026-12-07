@@ -502,7 +502,18 @@ PackDraft parseDraft(const std::string& text, const WorkspaceId& expectedWorkspa
             CoverCrop value;
             value.x = static_cast<int>(integerMember(crop, "x"));
             value.y = static_cast<int>(integerMember(crop, "y"));
-            value.size = static_cast<int>(integerMember(crop, "size"));
+            if (crop.type == Json::Type::Object && crop.object.count("size") != 0) {
+                // A draft from an earlier version has a square crop. The largest 13:20 crop at its
+                // centre keeps the part of the image that the user chose.
+                const auto size = static_cast<int>(integerMember(crop, "size"));
+                value.width = size * coverAspectWidth / coverAspectHeight;
+                value.height = coverCropHeight(value.width);
+                value.x += (size - value.width) / 2;
+                value.y += (size - value.height) / 2;
+            } else {
+                value.width = static_cast<int>(integerMember(crop, "width"));
+                value.height = static_cast<int>(integerMember(crop, "height"));
+            }
             asset.crop = value;
         }
         draft.cover = std::move(asset);
@@ -569,7 +580,8 @@ std::string serializeDraft(const PackDraft& draft)
         } else {
             out << "{\"x\":" << draft.cover->crop->x
                 << ",\"y\":" << draft.cover->crop->y
-                << ",\"size\":" << draft.cover->crop->size << '}';
+                << ",\"width\":" << draft.cover->crop->width
+                << ",\"height\":" << draft.cover->crop->height << '}';
         }
         out << '}';
     }

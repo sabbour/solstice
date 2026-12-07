@@ -6,7 +6,9 @@ preset UUIDs from an MD5 of the variant code and preset name unless the variant
 sets a UUID. The preset bytes come from
 test-data/equator2-2.0.11/init-mpe.equatorpreset with a new root UUID and, for
 some variants, a 2D root tag. Each cover is a solid colour with the variant
-code on it.
+code on it. A ramp cover has no text. Its red and green channels give the
+source row and its blue channel gives the source column, so code can read
+which part of the cover a host draws.
 
 docs/specs/SOUNDPACK_FORMAT.md records the result of each variant.
 
@@ -60,6 +62,7 @@ class Cover:
     crops: tuple[tuple[int, int, int, int], ...] = ()
     main_name: str | None = None  # file name stem; None uses the folder name
     thumb_name: str | None = None
+    ramp: bool = False  # colour ramp; the thumbnail is the centre square of the main image
 
 
 @dataclass(frozen=True)
@@ -232,6 +235,8 @@ def variants() -> list[Variant]:
     v = base("V13", "name attribute differs from the folder; covers named after the name attribute",
              cover=Cover(main_name=f"{PREFIX} V13 Manifest Name", thumb_name=f"{PREFIX} V13 Manifest Name Thumbnail"))
     add(replace(v, root_attrs=with_attr(v.root_attrs, "name", f"{PREFIX} V13 Manifest Name")))
+    add(base("V14", "1040 x 1600 ramp main and 100 x 100 thumbnail, the Solstice cover output",
+             cover=Cover(main=(1040, 1600), ramp=True)))
     return out
 
 
@@ -262,6 +267,21 @@ def cover_bytes(code: str, size: tuple[int, int], fmt: str) -> bytes:
     draw.text((w / 2, h / 2), code, fill=(255, 255, 0), font=font, anchor="mm")
     out = io.BytesIO()
     image.save(out, format="PNG" if fmt == "png" else "JPEG", quality=90)
+    return out.getvalue()
+
+
+def ramp_bytes(main: tuple[int, int], size: tuple[int, int], square: bool, fmt: str) -> bytes:
+    from PIL import Image
+
+    w, h = main
+    # Red plus green is constant, so red / (red + green) is the row and blue / (red + green) is the column.
+    rows = Image.linear_gradient("L").resize((w, h))
+    columns = Image.linear_gradient("L").rotate(90, expand=True).resize((w, h))
+    image = Image.merge("RGB", (rows, rows.point(lambda value: 255 - value), columns))
+    if square:
+        image = image.crop((0, (h - w) // 2, w, (h - w) // 2 + w))
+    out = io.BytesIO()
+    image.resize(size, Image.Resampling.LANCZOS).save(out, format="PNG" if fmt == "png" else "JPEG", quality=95)
     return out.getvalue()
 
 
@@ -320,9 +340,11 @@ def files_for(v: Variant, source: bytes) -> dict[str, bytes]:
     c = v.cover
     main, thumb = cover_names(v)
     if c.main:
-        files[f"CoverArt/{main}"] = cover_bytes(v.code, c.main, c.fmt)
+        files[f"CoverArt/{main}"] = (ramp_bytes(c.main, c.main, False, c.fmt) if c.ramp
+                                     else cover_bytes(v.code, c.main, c.fmt))
     if c.thumb:
-        files[f"CoverArt/{thumb}"] = cover_bytes(v.code, c.thumb, c.fmt)
+        files[f"CoverArt/{thumb}"] = (ramp_bytes(c.main, c.thumb, True, c.fmt) if c.ramp
+                                      else cover_bytes(v.code, c.thumb, c.fmt))
     return files
 
 

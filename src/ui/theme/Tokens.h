@@ -27,6 +27,9 @@ inline constexpr std::uint32_t secondaryInk { 0xffb8b8b4 };
 inline constexpr std::uint32_t caption { 0xff8c8c88 };
 /** Chrome at 80% opacity. It covers the window behind a modal panel. */
 inline constexpr std::uint32_t scrim { 0xcc0e0e10 };
+/** Black at 7% and at 70% opacity. Studio Player and Equator2 shade a pack card from top to bottom with these values. */
+inline constexpr std::uint32_t coverShadeTop { 0x12000000 };
+inline constexpr std::uint32_t coverShadeBottom { 0xb3000000 };
 
 inline constexpr std::uint32_t strike { 0xfff0302f };
 inline constexpr std::uint32_t glide { 0xffff9a1f };
@@ -69,6 +72,8 @@ inline constexpr TypeRole caption { 10.0f, 400, colour::caption, 0.0f, 16 };
 inline constexpr TypeRole status { 10.0f, 600, colour::secondaryInk, 0.0f, 16 };
 inline constexpr TypeRole button { 11.5f, 500, colour::primaryInk, 0.0f, 16 };
 inline constexpr TypeRole compactButton { 10.0f, 500, colour::primaryInk, 0.0f, 16 };
+/** Pack name on a host pack card. The line height is the step between two name lines. */
+inline constexpr TypeRole coverName { 11.5f, 600, colour::primaryInk, 0.0f, 14 };
 } // namespace type
 
 /** Spacing scale and padding. */
@@ -131,6 +136,17 @@ inline constexpr int compactXyPad { 88 };
 inline constexpr int pianoKeyHeight { 64 };
 inline constexpr int compactPianoKeyHeight { 40 };
 inline constexpr int coverArt { 128 };
+/** Studio Player 1.4.1 pack card. The centres of the last name line and of the author line are from the card top. */
+inline constexpr int studioPlayerCardWidth { 84 };
+inline constexpr int studioPlayerCardHeight { 114 };
+inline constexpr float studioPlayerCardRadius { 6.0f };
+inline constexpr int studioPlayerNameCentre { 88 };
+inline constexpr int studioPlayerAuthorCentre { 102 };
+/** Equator2 2.0.11 sound pack tile. The centre of the last name line is from the tile top. */
+inline constexpr int equator2TileWidth { 92 };
+inline constexpr int equator2TileHeight { 131 };
+inline constexpr float equator2TileRadius { 16.0f };
+inline constexpr int equator2NameCentre { 105 };
 
 inline constexpr int icon { 16 };
 inline constexpr int compactIcon { 12 };

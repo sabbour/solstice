@@ -302,3 +302,41 @@ TEST_CASE("pins keep assets readable after draft deletion")
     pinned.value = {};
     CHECK(!std::filesystem::exists(pinnedPath));
 }
+
+TEST_CASE("a square crop from an earlier draft loads as the 13:20 crop at its centre")
+{
+    TestDirectory test;
+    [&] {
+        auto opened = open(test.path / "workspace");
+        auto created = opened.store->create("Crop");
+        REQUIRE(created.ok());
+        write(test.path / "cover.png", "image-bytes");
+        auto withCover = opened.store->copyCover(created.value.workspaceId, test.path / "cover.png");
+        REQUIRE(withCover.ok());
+        auto next = withCover.value;
+        next.cover->crop = solstice::soundpacks::CoverCrop { 1, 2, 13, 20 };
+        REQUIRE(opened.store->update(next).ok());
+    }();
+
+    // The earlier record format kept a square as x, y, and size.
+    std::filesystem::path record;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(test.path / "workspace"))
+        if (entry.path().filename() == "pack.json")
+            record = entry.path();
+    REQUIRE_FALSE(record.empty());
+    auto json = read(record);
+    const std::string current = "\"crop\":{\"x\":1,\"y\":2,\"width\":13,\"height\":20}";
+    const auto point = json.find(current);
+    REQUIRE(point != std::string::npos);
+    json.replace(point, current.size(), "\"crop\":{\"x\":10,\"y\":20,\"size\":200}");
+    write(record, json);
+
+    auto reopened = open(test.path / "workspace");
+    const auto& draft = onlyDraft(reopened.store->list());
+    REQUIRE(draft.cover.has_value());
+    REQUIRE(draft.cover->crop.has_value());
+    CHECK(draft.cover->crop->x == 45);
+    CHECK(draft.cover->crop->y == 20);
+    CHECK(draft.cover->crop->width == 130);
+    CHECK(draft.cover->crop->height == 200);
+}

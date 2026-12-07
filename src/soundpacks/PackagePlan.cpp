@@ -639,13 +639,14 @@ bool jpegEncoder(CLSID& clsid)
     return false;
 }
 
-std::vector<std::byte> encodeJpeg(Gdiplus::Bitmap& source, int size, CLSID encoder)
+std::vector<std::byte> encodeJpeg(Gdiplus::Bitmap& source, Gdiplus::Rect region, int width, int height,
+                                  CLSID encoder)
 {
-    Gdiplus::Bitmap output(size, size, PixelFormat24bppRGB);
+    Gdiplus::Bitmap output(width, height, PixelFormat24bppRGB);
     Gdiplus::Graphics graphics(&output);
     graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-    if (graphics.DrawImage(&source, Gdiplus::Rect(0, 0, size, size),
-            0, 0, source.GetWidth(), source.GetHeight(), Gdiplus::UnitPixel) != Gdiplus::Ok)
+    if (graphics.DrawImage(&source, Gdiplus::Rect(0, 0, width, height),
+            region.X, region.Y, region.Width, region.Height, Gdiplus::UnitPixel) != Gdiplus::Ok)
         throw std::runtime_error("The cover image did not resize.");
     IStream* rawStream = nullptr;
     if (CreateStreamOnHGlobal(nullptr, TRUE, &rawStream) != S_OK)
@@ -757,23 +758,26 @@ CoverOutput renderCover(const path& source, std::optional<CoverCrop> crop)
         if (width <= 0 || height <= 0 || width > 10000 || height > 10000)
             return { false, "The cover dimensions are invalid.", {}, {} };
         if (!crop)
-            crop = CoverCrop { (width - std::min(width, height)) / 2,
-                               (height - std::min(width, height)) / 2,
-                               std::min(width, height) };
-        if (crop->size <= 0 || crop->x < 0 || crop->y < 0
-            || crop->x > width - crop->size || crop->y > height - crop->size)
+            crop = largestCoverCrop(width, height);
+        if (!coverCropShape(*crop))
+            return { false, "The cover crop does not have the 13:20 cover shape.", {}, {} };
+        if (crop->x < 0 || crop->y < 0
+            || crop->x > width - crop->width || crop->y > height - crop->height)
             return { false, "The cover crop is outside the source image.", {}, {} };
-        Gdiplus::Bitmap cropped(crop->size, crop->size, PixelFormat24bppRGB);
+        Gdiplus::Bitmap cropped(crop->width, crop->height, PixelFormat24bppRGB);
         Gdiplus::Graphics graphics(&cropped);
         graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-        if (graphics.DrawImage(&input, Gdiplus::Rect(0, 0, crop->size, crop->size),
-                crop->x, crop->y, crop->size, crop->size, Gdiplus::UnitPixel) != Gdiplus::Ok)
+        if (graphics.DrawImage(&input, Gdiplus::Rect(0, 0, crop->width, crop->height),
+                crop->x, crop->y, crop->width, crop->height, Gdiplus::UnitPixel) != Gdiplus::Ok)
             return { false, "The cover crop could not be read.", {}, {} };
         CLSID encoder {};
         if (!jpegEncoder(encoder))
             return { false, "The JPEG image encoder is unavailable.", {}, {} };
-        return { true, {}, encodeJpeg(cropped, 1024, encoder),
-                 encodeJpeg(cropped, 100, encoder) };
+        // The factory thumbnails show the square at the centre of the portrait cover.
+        const Gdiplus::Rect all(0, 0, crop->width, crop->height);
+        const Gdiplus::Rect square(0, (crop->height - crop->width) / 2, crop->width, crop->width);
+        return { true, {}, encodeJpeg(cropped, all, coverMainWidth, coverMainHeight, encoder),
+                 encodeJpeg(cropped, square, coverThumbnailSize, coverThumbnailSize, encoder) };
     } catch (const std::exception& exception) {
         return { false, exception.what(), {}, {} };
     }

@@ -15,7 +15,8 @@ namespace solstice::ui
 /**
  * View model for CoverCropPanel. The image is a display copy of the decoded
  * source with the same aspect ratio. The source size and the crop use
- * decoded source pixels. An empty crop starts at the largest centred square.
+ * decoded source pixels. An empty crop starts at the largest centred crop.
+ * The previews show the pack name and the author on the host cards.
  * Plain data. Any thread can make or copy it. Copy can throw an allocation
  * exception.
  */
@@ -28,7 +29,9 @@ struct CoverCropModel
     int sourceWidth { 0 };
     int sourceHeight { 0 };
     juce::Image image;
-    CropSquare crop; // crop of the draft
+    CropRect crop;               // crop of the draft
+    juce::String packName;       // name on the preview cards
+    juce::String author;         // author on the Studio Player preview card
 };
 
 /** Kind of action in a CoverCropEvent. */
@@ -44,7 +47,7 @@ struct CoverCropEvent
     CoverCropAction action { CoverCropAction::Cancel };
     juce::String packId;
     juce::String sourceRevision;
-    CropSquare crop;
+    CropRect crop;
 };
 
 /** Receives each CoverCropPanel event. */
@@ -53,14 +56,14 @@ using CoverCropCallback = std::function<void(const CoverCropEvent&)>;
 /**
  * Crop Cover Art modal panel. It covers the whole AppShell with the scrim
  * and shows one card. The card has the CropEditor, the Zoom slider, the
- * source file name and size, a preview at the pack details size and at the
- * library row size, Reset Crop, a keyboard hint, Cancel, and Apply Crop.
+ * source file name and size, a Studio Player card preview, an Equator2 tile
+ * preview, Reset Crop, a keyboard hint, Cancel, and Apply Crop.
  *
  * The panel keeps a local candidate crop. Each handle, drag, key, zoom, and
  * Reset Crop changes only the candidate. The candidate stays inside the
  * source. Both previews show the candidate. The crop uses source pixels, so
  * it keeps its value when the panel size changes. Reset Crop selects the
- * largest centred square. A Zoom drag changes the size around the centre
+ * largest centred crop. A Zoom drag changes the size around the centre
  * of the crop at the start of the drag. Escape during the drag restores
  * that crop.
  *
@@ -91,7 +94,7 @@ public:
     /** Returns the last model. */
     const CoverCropModel& model() const noexcept { return model_; }
     /** Returns the candidate crop. */
-    const CropSquare& candidate() const noexcept { return candidate_; }
+    const CropRect& candidate() const noexcept { return candidate_; }
     /** Sets the callback for Apply and Cancel. An empty callback drops each event. */
     void setEventCallback(CoverCropCallback callback);
 
@@ -99,17 +102,17 @@ public:
     void apply();
     /** Sets the candidate back to the model crop and sends Cancel. Cancel, Close, and Escape call it. */
     void cancel();
-    /** Sets the candidate to the largest centred square. Reset Crop calls it. */
+    /** Sets the candidate to the largest centred crop. Reset Crop calls it. */
     void resetCrop();
 
     /** Returns the crop editor. The panel owns it. */
     CropEditor& cropEditor() noexcept { return editor_; }
     /** Returns the Zoom slider. The panel owns it. */
     HorizontalSlider& zoomSlider() noexcept { return zoom_; }
-    /** Returns the preview at the pack details size. The panel owns it. */
-    CropPreview& packPreview() noexcept { return packPreview_; }
-    /** Returns the preview at the library row size. The panel owns it. */
-    CropPreview& rowPreview() noexcept { return rowPreview_; }
+    /** Returns the Studio Player card preview. The panel owns it. */
+    CropPreview& studioPlayerPreview() noexcept { return studioPlayerPreview_; }
+    /** Returns the Equator2 tile preview. The panel owns it. */
+    CropPreview& equator2Preview() noexcept { return equator2Preview_; }
     /** Returns Reset Crop. The panel owns it. */
     ActionButton& resetButton() noexcept { return reset_; }
     /** Returns Cancel. The panel owns it. */
@@ -134,17 +137,17 @@ public:
 private:
     bool hasSource() const noexcept;
     void applyZoom(const ControlEvent& event);
-    void setCandidate(CropSquare crop);
-    void send(CoverCropAction action, const CropSquare& crop);
+    void setCandidate(CropRect crop);
+    void send(CoverCropAction action, const CropRect& crop);
 
     CoverCropModel model_;
-    CropSquare candidate_;
-    std::optional<CropSquare> zoomStart_; // candidate at the first Preview of a Zoom slider drag
+    CropRect candidate_;
+    std::optional<CropRect> zoomStart_; // candidate at the first Preview of a Zoom slider drag
     CoverCropCallback callback_;
     CropEditor editor_;
     HorizontalSlider zoom_;
-    CropPreview packPreview_ { "Pack details preview" };
-    CropPreview rowPreview_ { "Library row preview" };
+    CropPreview studioPlayerPreview_ { "Studio Player preview", CoverCard::StudioPlayer };
+    CropPreview equator2Preview_ { "Equator2 preview", CoverCard::Equator2 };
     ActionButton reset_ { "Reset Crop", ActionButton::Variant::Secondary };
     ActionButton cancel_ { "Cancel", ActionButton::Variant::Secondary };
     ActionButton apply_ { "Apply Crop" };

@@ -21,6 +21,8 @@ namespace
 constexpr std::uintmax_t maxPresetScanSize { 16 * 1024 * 1024 };
 constexpr int coverPreviewEdge { 256 };
 constexpr int cropDisplayEdge { 1024 };
+static_assert(ui::cropShape::width == sp::coverAspectWidth && ui::cropShape::height == sp::coverAspectHeight,
+              "The crop editor and the cover writer must use one cover shape.");
 const juce::String fileRowPrefix { "file:" };
 
 juce::String text(const std::string& value)
@@ -94,7 +96,8 @@ bool sameCrop(const std::optional<sp::CoverCrop>& left, const std::optional<sp::
 {
     if (left.has_value() != right.has_value())
         return false;
-    return !left || (left->x == right->x && left->y == right->y && left->size == right->size);
+    return !left
+        || (left->x == right->x && left->y == right->y && left->width == right->width && left->height == right->height);
 }
 
 std::string lowerExtension(const path& file)
@@ -1075,13 +1078,10 @@ void SoundpackController::openCrop(const sp::WorkspaceId& id)
             model.sourceWidth = decoded.sourceWidth;
             model.sourceHeight = decoded.sourceHeight;
             model.image = decoded.image;
-            if (const auto& crop = current->cover->crop)
-                model.crop = { crop->x, crop->y, crop->size };
-            else
-            {
-                const auto side = std::min(decoded.sourceWidth, decoded.sourceHeight);
-                model.crop = { (decoded.sourceWidth - side) / 2, (decoded.sourceHeight - side) / 2, side };
-            }
+            const auto crop = current->cover->crop.value_or(sp::largestCoverCrop(decoded.sourceWidth, decoded.sourceHeight));
+            model.crop = { crop.x, crop.y, crop.width, crop.height };
+            model.packName = text(current->name);
+            model.author = text(current->author);
             crop_ = model;
             if (callbacks_.modal)
                 callbacks_.modal(SoundpackModal::Crop);
@@ -1104,7 +1104,7 @@ void SoundpackController::handle(const ui::CoverCropEvent& event)
         message("The cover image changed while the crop editor was open. Select Crop again.");
         return notify();
     }
-    const auto crop = sp::CoverCrop { event.crop.x, event.crop.y, event.crop.size };
+    const auto crop = sp::CoverCrop { event.crop.x, event.crop.y, event.crop.width, event.crop.height };
     const auto source = utf8(event.sourceRevision);
     editDraft(id, [crop, source](sp::PackDraft& next)
     {
