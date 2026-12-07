@@ -60,7 +60,8 @@ DraftStoreOpenResult open(const std::filesystem::path& root,
     return result;
 }
 
-const PackDraft& onlyDraft(const solstice::soundpacks::WorkspaceResult<std::vector<solstice::soundpacks::DraftLoadEntry>>& list)
+// Returns a copy because callers often pass the temporary result of list().
+PackDraft onlyDraft(const solstice::soundpacks::WorkspaceResult<std::vector<solstice::soundpacks::DraftLoadEntry>>& list)
 {
     REQUIRE(list.ok());
     REQUIRE(list.value.size() == 1);
@@ -332,7 +333,7 @@ TEST_CASE("a square crop from an earlier draft loads as the 13:20 crop at its ce
     write(record, json);
 
     auto reopened = open(test.path / "workspace");
-    const auto& draft = onlyDraft(reopened.store->list());
+    const auto draft = onlyDraft(reopened.store->list());
     REQUIRE(draft.cover.has_value());
     REQUIRE(draft.cover->crop.has_value());
     CHECK(draft.cover->crop->x == 45);
