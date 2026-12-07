@@ -55,26 +55,51 @@ juce::Point<float> shellCentre(AppShell& shell, juce::Component& component)
     return shellArea(shell, component).getCentre();
 }
 
-// Sends one pointer event through the peer of the shell, the path of a real mouse.
-void pointer(AppShell& shell, juce::Point<float> position, bool down)
+// Sends a left-button press, drags, and a release to the component under a shell point, at the matching local point.
+// After the peer finds the component, a real mouse event takes the same path. The test does not use the peer: the
+// peer drops each event at a point that another desktop window covers, so the result would depend on that window.
+class Pointer
 {
-    static juce::int64 time = juce::Time::currentTimeMillis();
-    time += 50;
-    REQUIRE(shell.getPeer() != nullptr);
-    shell.getPeer()->handleMouseEvent(juce::MouseInputSource::InputSourceType::mouse,
-                                      position,
-                                      down ? juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier)
-                                           : juce::ModifierKeys(),
-                                      juce::MouseInputSource::defaultPressure,
-                                      juce::MouseInputSource::defaultOrientation,
-                                      time);
-}
+public:
+    Pointer(AppShell& shell, juce::Point<float> position)
+        : shell_(shell), target_(shell.getComponentAt(position)), downPosition_(position)
+    {
+        REQUIRE(target_ != nullptr);
+        target_->mouseDown(event(position));
+    }
+
+    void drag(juce::Point<float> position) { target_->mouseDrag(event(position)); }
+    void release(juce::Point<float> position) { target_->mouseUp(event(position)); }
+
+private:
+    juce::MouseEvent event(juce::Point<float> position) const
+    {
+        return { juce::Desktop::getInstance().getMainMouseSource(),
+                 target_->getLocalPoint(&shell_, position),
+                 juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
+                 juce::MouseInputSource::defaultPressure,
+                 juce::MouseInputSource::defaultOrientation,
+                 juce::MouseInputSource::defaultRotation,
+                 juce::MouseInputSource::defaultTiltX,
+                 juce::MouseInputSource::defaultTiltY,
+                 target_,
+                 target_,
+                 time_,
+                 target_->getLocalPoint(&shell_, downPosition_),
+                 time_,
+                 1,
+                 position != downPosition_ };
+    }
+
+    AppShell& shell_;
+    juce::Component* target_;
+    juce::Point<float> downPosition_;
+    juce::Time time_ { juce::Time::getCurrentTime() };
+};
 
 void click(AppShell& shell, juce::Point<float> position)
 {
-    pointer(shell, position, false);
-    pointer(shell, position, true);
-    pointer(shell, position, false);
+    Pointer(shell, position).release(position);
 }
 
 // A page with a knob near the bottom-right corner and a selector near the bottom-left corner of the canvas, so menus
@@ -117,7 +142,7 @@ struct CanvasFixture
         shell.setPage(&page, "SYNTH");
         const auto size = clientSize(scale);
         shell.setSize(size.x, size.y);
-        // Hit tests need a visible shell. A test that sends pointer events also puts it on the desktop.
+        // Hit tests and button presses need a visible shell.
         shell.setVisible(true);
     }
 
@@ -265,7 +290,6 @@ TEST_CASE("The letterbox takes no editor events and a pointer maps through the t
     std::vector<DocumentCommand> commands;
     shell.setDocumentCallback([&commands](DocumentCommand command) { commands.push_back(command); });
     shell.setSize(1600, 729);
-    shell.addToDesktop(0);
 
     // The spare space at each side is the shell itself. No editor component gets the click.
     for (const auto x : { 10.0f, 1590.0f })
@@ -294,21 +318,19 @@ TEST_CASE("A 110 canvas px knob drag covers the full range at both scales")
         CAPTURE(scale);
         CanvasFixture fixture(scale);
         auto& shell = fixture.shell;
-        shell.addToDesktop(0);
         std::vector<ControlEvent> events;
         fixture.page.knob.setEventCallback([&events](const ControlEvent& event) { events.push_back(event); });
 
         // The drag starts at the knob centre and moves up 110 canvas px, which is 110 x scale client px.
         const auto start = shellCentre(shell, fixture.page.knob);
         const auto travel = static_cast<float>(tokens::size::knobDragTravel * scale);
-        pointer(shell, start, false);
-        pointer(shell, start, true);
-        pointer(shell, start.translated(0.0f, -travel / 2.0f), true);
+        Pointer pointer(shell, start);
+        pointer.drag(start.translated(0.0f, -travel / 2.0f));
         REQUIRE_FALSE(events.empty());
         CHECK(events.back().gesture == ControlGesture::Preview);
         CHECK(events.back().value == doctest::Approx(0.5).epsilon(0.02));
-        pointer(shell, start.translated(0.0f, -travel), true);
-        pointer(shell, start.translated(0.0f, -travel), false);
+        pointer.drag(start.translated(0.0f, -travel));
+        pointer.release(start.translated(0.0f, -travel));
 
         REQUIRE_FALSE(events.empty());
         CHECK(events.back().gesture == ControlGesture::Commit);
