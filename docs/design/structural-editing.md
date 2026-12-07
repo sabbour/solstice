@@ -63,7 +63,7 @@ New and Open start a new history. Save updates the saved bytes. Save As starts h
 
 ## Share the fixed editor canvas
 
-[#66](https://github.com/sabbour/solstice/pull/102) owns the `AppShell` transform, panel rectangles, and shared state. Its UI slices build and test with fixtures. #108 binds typed actions and data to those seams. `EffectChain` keeps the two lanes and one generated inspector from #66 Slice F. The selected slot toggles and the inspector read the same model.
+[#66](https://github.com/sabbour/solstice/pull/102) owns the `AppShell` transform, panel rectangles, and shared state. Its UI slices build and test with fixtures. #108 binds typed actions and data to those seams. #66 accepts route add and delete, effect type changes and moves, source type and wavetable changes, and Keytracking point structure with fixture state only. #108 owns the acceptance for the live preset writes of these edits. `EffectChain` keeps the two lanes and one generated inspector from #66 Slice F. The selected slot toggles and the inspector read the same model.
 
 The destination pop-up from #66 Slice I and the matrix from Slice G use one route projection. #66 Slice I builds and tests add and delete against fixture state. It has no dependency on #108 to build or to finish. #108 Slice F binds these actions to the shared route projection after #108 Slices B and D provide the plans and app actions.
 
