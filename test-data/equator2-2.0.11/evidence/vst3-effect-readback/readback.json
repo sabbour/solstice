@@ -1,0 +1,2433 @@
+{
+  "plugin": "ROLI Studio Player.vst3",
+  "stateVersion": "2.0.16",
+  "sources": [
+    {
+      "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+      "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+    },
+    {
+      "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-defaults/01-types-1-to-12.equatorpreset",
+      "sha256": "642ab58a13032c6184265d95920602485acf22804f82b9ef3ff4d20a120b8021"
+    },
+    {
+      "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-defaults/02-types-13-to-16.equatorpreset",
+      "sha256": "50ec3a665c128f6cb2801555c1d4767673c2ff13ce441bb65193fb0610554f74"
+    }
+  ],
+  "hostParameters": {
+    "count": 2152,
+    "effectSettings": 0
+  },
+  "settings": [
+    {
+      "type": 1,
+      "typeLabel": "Bitcrusher",
+      "id": "Bitcrusher Drive",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 1,
+      "typeLabel": "Bitcrusher",
+      "id": "Bitcrusher Crush",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 1,
+      "typeLabel": "Bitcrusher",
+      "id": "Bitcrusher Reduce",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 1,
+      "typeLabel": "Bitcrusher",
+      "id": "Bitcrusher Tone",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 1,
+      "typeLabel": "Bitcrusher",
+      "id": "Bitcrusher Dry / Wet",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 1,
+      "typeLabel": "Bitcrusher",
+      "id": "Bitcrusher Level",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 2,
+      "typeLabel": "Simple Dist",
+      "id": "Simple Distortion Drive",
+      "default": 0.20000000298023224,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 2,
+      "typeLabel": "Simple Dist",
+      "id": "Simple Distortion Bass",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 2,
+      "typeLabel": "Simple Dist",
+      "id": "Simple Distortion Tone",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 2,
+      "typeLabel": "Simple Dist",
+      "id": "Simple Distortion Fuzz",
+      "default": 0.75,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 2,
+      "typeLabel": "Simple Dist",
+      "id": "Simple Distortion Bite",
+      "default": 0.20000000298023224,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 2,
+      "typeLabel": "Simple Dist",
+      "id": "Simple Distortion Dry / Wet",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 2,
+      "typeLabel": "Simple Dist",
+      "id": "Simple Distortion Level",
+      "default": 0.4000000059604645,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Frequency 1",
+      "default": 0.1666666716337204,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Gain 1",
+      "default": 0.0,
+      "min": -1.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Q 1",
+      "default": 0.20000000298023224,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Type 1",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 2.0,
+      "stepped": true,
+      "equator2Writes": false
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Frequency 2",
+      "default": 0.3333333432674408,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Gain 2",
+      "default": 0.0,
+      "min": -1.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Q 2",
+      "default": 0.20000000298023224,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Type 2",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 2.0,
+      "stepped": true,
+      "equator2Writes": false
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Frequency 3",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Gain 3",
+      "default": 0.0,
+      "min": -1.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Q 3",
+      "default": 0.20000000298023224,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Type 3",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 2.0,
+      "stepped": true,
+      "equator2Writes": false
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Frequency 4",
+      "default": 0.6666666865348816,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Gain 4",
+      "default": 0.0,
+      "min": -1.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Q 4",
+      "default": 0.20000000298023224,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Type 4",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 2.0,
+      "stepped": true,
+      "equator2Writes": false
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Frequency 5",
+      "default": 0.8333333134651184,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Gain 5",
+      "default": 0.0,
+      "min": -1.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Q 5",
+      "default": 0.20000000298023224,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 3,
+      "typeLabel": "EQ",
+      "id": "EQ Type 5",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 2.0,
+      "stepped": true,
+      "equator2Writes": false
+    },
+    {
+      "type": 4,
+      "typeLabel": "Chorus",
+      "id": "Chorus Depth",
+      "default": 0.30000001192092896,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 4,
+      "typeLabel": "Chorus",
+      "id": "Chorus Speed",
+      "default": 0.30000001192092896,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 4,
+      "typeLabel": "Chorus",
+      "id": "Chorus Stereo Width",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 4,
+      "typeLabel": "Chorus",
+      "id": "Chorus Dry / Wet",
+      "default": 0.25,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 5,
+      "typeLabel": "Simple Delay",
+      "id": "Delay Left Length",
+      "default": 0.25,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 5,
+      "typeLabel": "Simple Delay",
+      "id": "Simple Delay Left Feedback",
+      "default": 0.10000000149011612,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 5,
+      "typeLabel": "Simple Delay",
+      "id": "Simple Delay Left Wet",
+      "default": 0.6000000238418579,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 5,
+      "typeLabel": "Simple Delay",
+      "id": "Delay Right Length",
+      "default": 0.25,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 5,
+      "typeLabel": "Simple Delay",
+      "id": "Simple Delay Right Feedback",
+      "default": 0.10000000149011612,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 5,
+      "typeLabel": "Simple Delay",
+      "id": "Simple Delay Right Wet",
+      "default": 0.6000000238418579,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 5,
+      "typeLabel": "Simple Delay",
+      "id": "Delay BPM Sync Enabled",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": true,
+      "equator2Writes": true
+    },
+    {
+      "type": 5,
+      "typeLabel": "Simple Delay",
+      "id": "LR Delay Link Enabled",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": true,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "Model Delay Model",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 2.0,
+      "stepped": true,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "Model Delay Ping Pong Enabled",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": true,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "Model Delay LPF Frequency",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "Model Delay HPF Frequency",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "Model Delay Input Gain",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "Model Delay Drive",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "Model Delay Slew",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "Model Delay Feedback",
+      "default": 0.10000000149011612,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "Model Delay Crossover",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "Model Delay Tone",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "Model Delay Width",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "Model Delay Dry / Wet",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "Delay Left Length",
+      "sharedWithType": 5,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "Delay Right Length",
+      "sharedWithType": 5,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "Delay BPM Sync Enabled",
+      "sharedWithType": 5,
+      "equator2Writes": true
+    },
+    {
+      "type": 6,
+      "typeLabel": "Model Delay",
+      "id": "LR Delay Link Enabled",
+      "sharedWithType": 5,
+      "equator2Writes": true
+    },
+    {
+      "type": 7,
+      "typeLabel": "Grain Delay",
+      "id": "Grain Delay Time",
+      "default": 0.11578947305679321,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 7,
+      "typeLabel": "Grain Delay",
+      "id": "Grain Delay Rate",
+      "default": 0.20000000298023224,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 7,
+      "typeLabel": "Grain Delay",
+      "id": "Grain Delay Density",
+      "default": 0.6000000238418579,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 7,
+      "typeLabel": "Grain Delay",
+      "id": "Grain Delay Tilt",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 7,
+      "typeLabel": "Grain Delay",
+      "id": "Grain Delay Spread",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 7,
+      "typeLabel": "Grain Delay",
+      "id": "Grain Delay Detune",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 7,
+      "typeLabel": "Grain Delay",
+      "id": "Grain Delay Pitch",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 7,
+      "typeLabel": "Grain Delay",
+      "id": "Grain Delay Width",
+      "default": 0.4000000059604645,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 7,
+      "typeLabel": "Grain Delay",
+      "id": "Grain Delay Dry",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 7,
+      "typeLabel": "Grain Delay",
+      "id": "Grain Delay Wet",
+      "default": 0.4000000059604645,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 7,
+      "typeLabel": "Grain Delay",
+      "id": "Grain Delay Feedback",
+      "default": 0.15000000596046448,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 7,
+      "typeLabel": "Grain Delay",
+      "id": "Delay BPM Sync Enabled",
+      "sharedWithType": 5,
+      "equator2Writes": true
+    },
+    {
+      "type": 8,
+      "typeLabel": "Room Reverb",
+      "id": "Room Reverb Delay",
+      "default": 0.15000000596046448,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 8,
+      "typeLabel": "Room Reverb",
+      "id": "Room Reverb Size",
+      "default": 0.10000000149011612,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 8,
+      "typeLabel": "Room Reverb",
+      "id": "Room Reverb Damping",
+      "default": 0.699999988079071,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 8,
+      "typeLabel": "Room Reverb",
+      "id": "Room Reverb Dry / Wet",
+      "default": 0.25,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 9,
+      "typeLabel": "Big Reverb",
+      "id": "Big Reverb Room Size",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 9,
+      "typeLabel": "Big Reverb",
+      "id": "Big Reverb Decay",
+      "default": 0.699999988079071,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 9,
+      "typeLabel": "Big Reverb",
+      "id": "Big Reverb Density",
+      "default": 0.14000000059604645,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 9,
+      "typeLabel": "Big Reverb",
+      "id": "Big Reverb Damping Gain",
+      "default": 0.800000011920929,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 9,
+      "typeLabel": "Big Reverb",
+      "id": "Big Reverb Damping Frequency",
+      "default": 0.7799999713897705,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 9,
+      "typeLabel": "Big Reverb",
+      "id": "Big Reverb Pre Delay",
+      "default": 0.33000001311302185,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 9,
+      "typeLabel": "Big Reverb",
+      "id": "Big Reverb Early Gain",
+      "default": 0.75,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 9,
+      "typeLabel": "Big Reverb",
+      "id": "Big Reverb Late Gain",
+      "default": 0.75,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 9,
+      "typeLabel": "Big Reverb",
+      "id": "Big Reverb Stereo Width",
+      "default": 0.6000000238418579,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 9,
+      "typeLabel": "Big Reverb",
+      "id": "Big Reverb Dry / Wet",
+      "default": 0.4000000059604645,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 10,
+      "typeLabel": "Filter",
+      "id": "Filter Type",
+      "default": 7.0,
+      "min": 0.0,
+      "max": 14.0,
+      "stepped": true,
+      "equator2Writes": true
+    },
+    {
+      "type": 10,
+      "typeLabel": "Filter",
+      "id": "Filter Cutoff",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 10,
+      "typeLabel": "Filter",
+      "id": "Filter Resonance",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 10,
+      "typeLabel": "Filter",
+      "id": "Filter Drive",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 10,
+      "typeLabel": "Filter",
+      "id": "Filter Comb Delay",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 10,
+      "typeLabel": "Filter",
+      "id": "Filter Comb Mix",
+      "default": 0.0,
+      "min": -1.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 10,
+      "typeLabel": "Filter",
+      "id": "Filter Comb Feedback",
+      "default": 0.0,
+      "min": -1.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 10,
+      "typeLabel": "Filter",
+      "id": "Filter Waveshaper Bias",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 10,
+      "typeLabel": "Filter",
+      "id": "Filter Waveshaper Level",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 10,
+      "typeLabel": "Filter",
+      "id": "Filter Tone Enabled",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": true,
+      "equator2Writes": true
+    },
+    {
+      "type": 10,
+      "typeLabel": "Filter",
+      "id": "Filter Tone Post Mode Enabled",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": true,
+      "equator2Writes": true
+    },
+    {
+      "type": 10,
+      "typeLabel": "Filter",
+      "id": "Filter Tone HPF",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 10,
+      "typeLabel": "Filter",
+      "id": "Filter Tone LPF",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 10,
+      "typeLabel": "Filter",
+      "id": "Filter Dry / Wet",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 11,
+      "typeLabel": "Compressor",
+      "id": "Compressor Attack",
+      "default": 0.2000666856765747,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 11,
+      "typeLabel": "Compressor",
+      "id": "Compressor Release",
+      "default": 0.695676326751709,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 11,
+      "typeLabel": "Compressor",
+      "id": "Compressor Ratio",
+      "default": 0.21689920127391815,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 11,
+      "typeLabel": "Compressor",
+      "id": "Compressor Threshold",
+      "default": 0.800000011920929,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 11,
+      "typeLabel": "Compressor",
+      "id": "Compressor Out Gain",
+      "default": 0.2857142984867096,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 11,
+      "typeLabel": "Compressor",
+      "id": "Compressor In Gain",
+      "default": 0.2857142984867096,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 11,
+      "typeLabel": "Compressor",
+      "id": "Compressor Dry / Wet",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 12,
+      "typeLabel": "Model Dist",
+      "id": "Model Distortion Drive",
+      "default": 0.20000000298023224,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 12,
+      "typeLabel": "Model Dist",
+      "id": "Model Distortion Kind",
+      "default": 2.0,
+      "min": 0.0,
+      "max": 24.0,
+      "stepped": true,
+      "equator2Writes": true
+    },
+    {
+      "type": 12,
+      "typeLabel": "Model Dist",
+      "id": "Model Distortion Low Cut",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 12,
+      "typeLabel": "Model Dist",
+      "id": "Model Distortion High Cut",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 12,
+      "typeLabel": "Model Dist",
+      "id": "Model Distortion Input Gain",
+      "default": 0.30000001192092896,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 12,
+      "typeLabel": "Model Dist",
+      "id": "Model Distortion Output Gain",
+      "default": 0.8999999761581421,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 12,
+      "typeLabel": "Model Dist",
+      "id": "Model Distortion Dry / Wet",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 13,
+      "typeLabel": "Flanger",
+      "id": "Flanger Rate",
+      "default": 0.4099999964237213,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 13,
+      "typeLabel": "Flanger",
+      "id": "Flanger Depth",
+      "default": 0.25,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 13,
+      "typeLabel": "Flanger",
+      "id": "Flanger Position",
+      "default": 0.30000001192092896,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 13,
+      "typeLabel": "Flanger",
+      "id": "Flanger Feedback",
+      "default": 0.6499999761581421,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 13,
+      "typeLabel": "Flanger",
+      "id": "Flanger Stereo Width",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 13,
+      "typeLabel": "Flanger",
+      "id": "Flanger Phase",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 13,
+      "typeLabel": "Flanger",
+      "id": "Flanger Mode",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": true,
+      "equator2Writes": true
+    },
+    {
+      "type": 13,
+      "typeLabel": "Flanger",
+      "id": "Flanger Dry / Wet",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 14,
+      "typeLabel": "Phaser",
+      "id": "Phaser Pitch",
+      "default": 0.5663233399391174,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 14,
+      "typeLabel": "Phaser",
+      "id": "Phaser Resonance",
+      "default": 0.30000001192092896,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 14,
+      "typeLabel": "Phaser",
+      "id": "Phaser Depth",
+      "default": 0.5208333134651184,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 14,
+      "typeLabel": "Phaser",
+      "id": "Phaser Rate",
+      "default": 0.36000001430511475,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 14,
+      "typeLabel": "Phaser",
+      "id": "Phaser Phase Offset",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 14,
+      "typeLabel": "Phaser",
+      "id": "Phaser Dry / Wet",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 14,
+      "typeLabel": "Phaser",
+      "id": "Phaser Sync",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": true,
+      "equator2Writes": true
+    },
+    {
+      "type": 14,
+      "typeLabel": "Phaser",
+      "id": "Phaser Feedback",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": true,
+      "equator2Writes": true
+    },
+    {
+      "type": 14,
+      "typeLabel": "Phaser",
+      "id": "Phaser Stages",
+      "default": 2.0,
+      "min": 0.0,
+      "max": 3.0,
+      "stepped": true,
+      "equator2Writes": true
+    },
+    {
+      "type": 15,
+      "typeLabel": "Noise Gate",
+      "id": "Noise Gate Attack",
+      "default": 0.04500000178813934,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 15,
+      "typeLabel": "Noise Gate",
+      "id": "Noise Gate Hold",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 15,
+      "typeLabel": "Noise Gate",
+      "id": "Noise Gate Release",
+      "default": 0.3149999976158142,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 15,
+      "typeLabel": "Noise Gate",
+      "id": "Noise Gate Threshold",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 15,
+      "typeLabel": "Noise Gate",
+      "id": "Noise Gate Hysteresis",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 15,
+      "typeLabel": "Noise Gate",
+      "id": "Noise Gate Dry / Wet",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 15,
+      "typeLabel": "Noise Gate",
+      "id": "Noise Gate Low Pass",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 15,
+      "typeLabel": "Noise Gate",
+      "id": "Noise Gate High Pass",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 16,
+      "typeLabel": "Utility Gain",
+      "id": "Utility Gain",
+      "default": 0.4999999701976776,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 16,
+      "typeLabel": "Utility Gain",
+      "id": "Utility Pan",
+      "default": 0.0,
+      "min": -1.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 16,
+      "typeLabel": "Utility Gain",
+      "id": "Utility Width",
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": false,
+      "equator2Writes": true
+    },
+    {
+      "type": 16,
+      "typeLabel": "Utility Gain",
+      "id": "Utility Phase Shift L",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": true,
+      "equator2Writes": true
+    },
+    {
+      "type": 16,
+      "typeLabel": "Utility Gain",
+      "id": "Utility Phase Shift R",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "stepped": true,
+      "equator2Writes": true
+    },
+    {
+      "type": 16,
+      "typeLabel": "Utility Gain",
+      "id": "Utility Output Config",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 3.0,
+      "stepped": true,
+      "equator2Writes": true
+    }
+  ],
+  "rangeEnds": {
+    "writes": 292,
+    "failed": []
+  },
+  "spotChecks": [
+    {
+      "field": "Effect 4 Chorus Depth",
+      "written": "0.25",
+      "read": "0.25",
+      "pass": true
+    },
+    {
+      "field": "Effect 6 Model Delay LPF Frequency",
+      "written": "0.5",
+      "read": "0.5",
+      "pass": true
+    },
+    {
+      "field": "Effect 11 Compressor Attack",
+      "written": "0.5",
+      "read": "0.5",
+      "pass": true
+    },
+    {
+      "field": "Effect 11 Compressor Ratio",
+      "written": "0.5",
+      "read": "0.5",
+      "pass": true
+    },
+    {
+      "field": "Effect 9 Big Reverb Damping Frequency",
+      "written": "0.5",
+      "read": "0.5",
+      "pass": true
+    },
+    {
+      "field": "Effect 12 Model Distortion Low Cut",
+      "written": "0.5",
+      "read": "0.5",
+      "pass": true
+    },
+    {
+      "field": "Effect 7 Grain Delay Time",
+      "written": "0.5",
+      "read": "0.5",
+      "pass": true
+    },
+    {
+      "field": "Effect 11 Compressor Threshold",
+      "written": "0.5",
+      "read": "0.5",
+      "pass": true
+    },
+    {
+      "field": "Effect 3 EQ Gain 1",
+      "written": "-0.5",
+      "read": "-0.5",
+      "pass": true
+    },
+    {
+      "field": "Effect 3 EQ Q 1",
+      "written": "0.5",
+      "read": "0.5",
+      "pass": true
+    },
+    {
+      "field": "Effect 12 Model Distortion Kind",
+      "written": "5.0",
+      "read": "5.0",
+      "pass": true
+    },
+    {
+      "field": "Effect 4 Utility Gain",
+      "written": "0.25",
+      "read": "0.25",
+      "pass": true
+    },
+    {
+      "field": "Effect 1 Flanger Rate",
+      "written": "0.5",
+      "read": "0.5",
+      "pass": true
+    },
+    {
+      "field": "Effect 3 Noise Gate Attack",
+      "written": "0.5",
+      "read": "0.5",
+      "pass": true
+    },
+    {
+      "field": "Effect 2 Phaser Stages",
+      "written": "3.0",
+      "read": "3.0",
+      "pass": true
+    }
+  ],
+  "unknownIds": [
+    {
+      "field": "Effect 9 Reverb2 Decay",
+      "written": "5.0",
+      "read": "5.0",
+      "inInitReadback": false
+    },
+    {
+      "field": "Effect 9 Reverb2 Mix",
+      "written": "-3.0",
+      "read": "-3.0",
+      "inInitReadback": false
+    },
+    {
+      "field": "Effect 2 Phaser Mix",
+      "written": "5.0",
+      "read": "5.0",
+      "inInitReadback": false
+    }
+  ],
+  "renders": [
+    {
+      "kind": "Level change from 0.5 in dB, at most",
+      "field": "Effect 4 Utility Gain",
+      "written": "0.0",
+      "measured": -200.0,
+      "expected": -100.0,
+      "tolerance": 0,
+      "pass": true
+    },
+    {
+      "kind": "Level change from 0.5 in dB",
+      "field": "Effect 4 Utility Gain",
+      "written": "0.1",
+      "measured": -51.044,
+      "expected": -51.03,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change from 0.5 in dB",
+      "field": "Effect 4 Utility Gain",
+      "written": "0.25",
+      "measured": -26.471,
+      "expected": -26.471,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change from 0.5 in dB",
+      "field": "Effect 4 Utility Gain",
+      "written": "0.4",
+      "measured": -9.425,
+      "expected": -9.425,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change from 0.5 in dB",
+      "field": "Effect 4 Utility Gain",
+      "written": "0.6",
+      "measured": 8.424,
+      "expected": 8.424,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change from 0.5 in dB",
+      "field": "Effect 4 Utility Gain",
+      "written": "0.65",
+      "measured": 12.343,
+      "expected": 12.343,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change from 0.5 in dB, after slot 1 at 0.25",
+      "field": "Effect 4 Utility Gain",
+      "written": "1.0",
+      "measured": 36.0,
+      "expected": 36.0,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 261.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.2",
+      "measured": -12.001,
+      "expected": -12.0,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 522.8 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.2",
+      "measured": -1.374,
+      "expected": -1.377,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 784.2 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.2",
+      "measured": -0.491,
+      "expected": -0.492,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1045.6 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.2",
+      "measured": -0.256,
+      "expected": -0.257,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1307.0 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.2",
+      "measured": -0.158,
+      "expected": -0.158,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1568.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.2",
+      "measured": -0.108,
+      "expected": -0.108,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 261.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.25, 0.2",
+      "measured": -6.0,
+      "expected": -6.0,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 522.8 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.25, 0.2",
+      "measured": -0.59,
+      "expected": -0.591,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 784.2 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.25, 0.2",
+      "measured": -0.202,
+      "expected": -0.202,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1045.6 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.25, 0.2",
+      "measured": -0.104,
+      "expected": -0.104,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1307.0 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.25, 0.2",
+      "measured": -0.064,
+      "expected": -0.064,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1568.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.25, 0.2",
+      "measured": -0.044,
+      "expected": -0.043,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 261.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 0.25, 0.2",
+      "measured": 6.0,
+      "expected": 6.0,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 522.8 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 0.25, 0.2",
+      "measured": 0.59,
+      "expected": 0.591,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 784.2 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 0.25, 0.2",
+      "measured": 0.202,
+      "expected": 0.202,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1045.6 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 0.25, 0.2",
+      "measured": 0.104,
+      "expected": 0.104,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1307.0 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 0.25, 0.2",
+      "measured": 0.064,
+      "expected": 0.064,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1568.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 0.25, 0.2",
+      "measured": 0.043,
+      "expected": 0.043,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 261.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 0.5, 0.2",
+      "measured": 12.001,
+      "expected": 12.0,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 522.8 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 0.5, 0.2",
+      "measured": 1.374,
+      "expected": 1.377,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 784.2 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 0.5, 0.2",
+      "measured": 0.491,
+      "expected": 0.492,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1045.6 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 0.5, 0.2",
+      "measured": 0.256,
+      "expected": 0.257,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1307.0 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 0.5, 0.2",
+      "measured": 0.158,
+      "expected": 0.158,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1568.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 0.5, 0.2",
+      "measured": 0.107,
+      "expected": 0.108,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 261.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -1.0, 0.2",
+      "measured": -24.004,
+      "expected": -24.0,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 522.8 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -1.0, 0.2",
+      "measured": -4.159,
+      "expected": -4.166,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 784.2 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -1.0, 0.2",
+      "measured": -1.79,
+      "expected": -1.793,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1045.6 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -1.0, 0.2",
+      "measured": -0.997,
+      "expected": -0.998,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1307.0 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -1.0, 0.2",
+      "measured": -0.634,
+      "expected": -0.635,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1568.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -1.0, 0.2",
+      "measured": -0.439,
+      "expected": -0.439,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 261.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.5",
+      "measured": -12.001,
+      "expected": -12.0,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 522.8 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.5",
+      "measured": -0.271,
+      "expected": -0.272,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 784.2 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.5",
+      "measured": -0.088,
+      "expected": -0.088,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1045.6 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.5",
+      "measured": -0.045,
+      "expected": -0.045,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1307.0 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.5",
+      "measured": -0.027,
+      "expected": -0.027,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1568.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.5",
+      "measured": -0.018,
+      "expected": -0.018,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 261.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.0",
+      "measured": -12.0,
+      "expected": -12.0,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 522.8 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.0",
+      "measured": -11.651,
+      "expected": -11.652,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 784.2 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.0",
+      "measured": -10.991,
+      "expected": -10.993,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1045.6 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.0",
+      "measured": -10.213,
+      "expected": -10.215,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1307.0 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.0",
+      "measured": -9.405,
+      "expected": -9.408,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1568.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 0.0",
+      "measured": -8.618,
+      "expected": -8.621,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 261.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 1.0",
+      "measured": -11.998,
+      "expected": -12.0,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 522.8 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 1.0",
+      "measured": -0.071,
+      "expected": -0.071,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 784.2 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 1.0",
+      "measured": -0.023,
+      "expected": -0.023,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1045.6 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 1.0",
+      "measured": -0.012,
+      "expected": -0.011,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1307.0 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 1.0",
+      "measured": -0.007,
+      "expected": -0.007,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1568.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, -0.5, 1.0",
+      "measured": -0.005,
+      "expected": -0.005,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 261.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 1.0, 0.2",
+      "measured": 24.004,
+      "expected": 24.0,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 522.8 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 1.0, 0.2",
+      "measured": 4.159,
+      "expected": 4.166,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 784.2 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 1.0, 0.2",
+      "measured": 1.79,
+      "expected": 1.793,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1045.6 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 1.0, 0.2",
+      "measured": 0.995,
+      "expected": 0.998,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1307.0 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 1.0, 0.2",
+      "measured": 0.632,
+      "expected": 0.635,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1568.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.388261, 1.0, 0.2",
+      "measured": 0.44,
+      "expected": 0.439,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 261.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.492965, -0.5, 0.2",
+      "measured": -1.381,
+      "expected": -1.377,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 522.8 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.492965, -0.5, 0.2",
+      "measured": -12.001,
+      "expected": -12.0,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 784.2 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.492965, -0.5, 0.2",
+      "measured": -3.301,
+      "expected": -3.31,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1045.6 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.492965, -0.5, 0.2",
+      "measured": -1.371,
+      "expected": -1.374,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1307.0 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.492965, -0.5, 0.2",
+      "measured": -0.761,
+      "expected": -0.762,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1568.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.492965, -0.5, 0.2",
+      "measured": -0.489,
+      "expected": -0.49,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 261.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.554213, -0.5, 0.2",
+      "measured": -0.493,
+      "expected": -0.492,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 522.8 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.554213, -0.5, 0.2",
+      "measured": -3.32,
+      "expected": -3.31,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 784.2 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.554213, -0.5, 0.2",
+      "measured": -12.001,
+      "expected": -12.0,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1045.6 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.554213, -0.5, 0.2",
+      "measured": -4.975,
+      "expected": -4.99,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1307.0 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.554213, -0.5, 0.2",
+      "measured": -2.34,
+      "expected": -2.346,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1568.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.554213, -0.5, 0.2",
+      "measured": -1.365,
+      "expected": -1.368,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 261.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.0, 1.0, 0.0",
+      "measured": 10.0,
+      "expected": 10.005,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 522.8 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.0, 1.0, 0.0",
+      "measured": 5.173,
+      "expected": 5.177,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 784.2 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.0, 1.0, 0.0",
+      "measured": 3.055,
+      "expected": 3.058,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1045.6 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.0, 1.0, 0.0",
+      "measured": 1.969,
+      "expected": 1.972,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1307.0 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.0, 1.0, 0.0",
+      "measured": 1.356,
+      "expected": 1.359,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1568.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "0.0, 1.0, 0.0",
+      "measured": 0.989,
+      "expected": 0.985,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 261.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "1.0, -1.0, 0.0",
+      "measured": -0.816,
+      "expected": -0.814,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 522.8 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "1.0, -1.0, 0.0",
+      "measured": -2.614,
+      "expected": -2.61,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 784.2 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "1.0, -1.0, 0.0",
+      "measured": -4.555,
+      "expected": -4.549,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1045.6 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "1.0, -1.0, 0.0",
+      "measured": -6.323,
+      "expected": -6.316,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1307.0 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "1.0, -1.0, 0.0",
+      "measured": -7.868,
+      "expected": -7.861,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change at 1568.4 Hz in dB",
+      "field": "Effect 3 EQ Frequency 1, EQ Gain 1, EQ Q 1",
+      "written": "1.0, -1.0, 0.0",
+      "measured": -9.214,
+      "expected": -9.206,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Level change from 0.285714 in dB",
+      "field": "Effect 11 Compressor Out Gain",
+      "written": "0.0",
+      "measured": -19.964,
+      "expected": -20.0,
+      "tolerance": 0.5,
+      "pass": true
+    },
+    {
+      "kind": "Level change from 0.285714 in dB",
+      "field": "Effect 11 Compressor Out Gain",
+      "written": "0.428571",
+      "measured": 9.696,
+      "expected": 10.0,
+      "tolerance": 0.5,
+      "pass": true
+    },
+    {
+      "kind": "Level change from 0.333333 in dB, ratio 1.0",
+      "field": "Effect 11 Compressor Threshold",
+      "written": "0.0",
+      "measured": -19.601,
+      "expected": -19.6,
+      "tolerance": 0.5,
+      "pass": true
+    },
+    {
+      "kind": "Level change from 0.333333 in dB, ratio 1.0",
+      "field": "Effect 11 Compressor Threshold",
+      "written": "0.5",
+      "measured": 9.789,
+      "expected": 9.8,
+      "tolerance": 0.5,
+      "pass": true
+    },
+    {
+      "kind": "Level change from ratio 0.0 in dB",
+      "field": "Effect 11 Compressor Threshold",
+      "written": "1.0",
+      "measured": 0.0,
+      "expected": 0.0,
+      "tolerance": 0.1,
+      "pass": true
+    },
+    {
+      "kind": "Rise time to 1 dB below the held level in s",
+      "field": "Effect 3 Noise Gate Attack",
+      "written": "0.0",
+      "measured": 0.002,
+      "expected": 0.0,
+      "tolerance": 0.003,
+      "pass": true
+    },
+    {
+      "kind": "Rise time to 1 dB below the held level in s",
+      "field": "Effect 3 Noise Gate Attack",
+      "written": "0.1",
+      "measured": 0.009,
+      "expected": 0.009,
+      "tolerance": 0.003,
+      "pass": true
+    },
+    {
+      "kind": "Rise time to 1 dB below the held level in s",
+      "field": "Effect 3 Noise Gate Attack",
+      "written": "0.2",
+      "measured": 0.036,
+      "expected": 0.035,
+      "tolerance": 0.003,
+      "pass": true
+    },
+    {
+      "kind": "Rise time to 1 dB below the held level in s",
+      "field": "Effect 3 Noise Gate Attack",
+      "written": "0.3",
+      "measured": 0.082,
+      "expected": 0.079,
+      "tolerance": 0.003,
+      "pass": true
+    }
+  ]
+}

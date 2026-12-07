@@ -140,7 +140,7 @@ The return to the baseline must restore its structure and its sound within the m
 
 ## Prove each effect setting
 
-Each effect setting needs the same proof as the other fields before the user can edit it. This phase reuses the [Phase 4 batch proof](phase-4-preset-wiring.md#prove-each-field-in-the-vst3). A preset load takes about 3 seconds, so the proof puts many fields into one load. Effects add one limit: a slot has one active type at a time. Thus a batch puts compatible types on separate slots and moves conflicting assignments to other batches.
+Each effect setting needs the same proof as the other fields before the user can edit it. The [VST3 effect readback](../../test-data/equator2-2.0.11/evidence/vst3-effect-readback/README.md) gives the setting list, the defaults, the permitted ranges, and the steps that this proof checks. This phase reuses the [Phase 4 batch proof](phase-4-preset-wiring.md#prove-each-field-in-the-vst3). A preset load takes about 3 seconds, so the proof puts many fields into one load. Effects add one limit: a slot has one active type at a time. Thus a batch puts compatible types on separate slots and moves conflicting assignments to other batches.
 
 The proof presets come from the type planner after the planner passes its own proof. Then the evidence covers the same bytes that the editor writes.
 

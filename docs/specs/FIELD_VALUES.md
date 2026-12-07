@@ -206,7 +206,7 @@ The table gives the number of loaded slots of each type in the survey. The setti
 
 The survey also found settings that the active type does not explain. The 1,445 empty slots hold four dormant Chorus settings. Some Big Reverb slots use the prefix `Reverb2` instead of `Big Reverb`.
 
-The `Reverb2` observations give `Damping Frequency` 0.5656, `Damping Gain` 0, `Decay` 0.6..0.76, `Density` 0.2898, and `Early Gain` 0.8442. They also give `Late Gain` 1, `Mix` 0.19, `Pre Delay` 0.8331, `Room Size` 0.4126, and `Stereo Width` 0.2791. The survey does not show which of the two forms the plugin reads. Controlled exports and the VST3 proof must identify the active fields before Solstice edits either form.
+The `Reverb2` observations give `Damping Frequency` 0.5656, `Damping Gain` 0, `Decay` 0.6..0.76, `Density` 0.2898, and `Early Gain` 0.8442. They also give `Late Gain` 1, `Mix` 0.19, `Pre Delay` 0.8331, `Room Size` 0.4126, and `Stereo Width` 0.2791. The [VST3 readback](#vst3-readback-of-effect-settings) shows that the plugin reads only the `Big Reverb` form. The Phaser `Mix` record of the survey is the same case. Solstice keeps `Reverb2` and `Phaser Mix` records as unknown bytes and does not edit them.
 
 No 2.0.11 preset in the survey uses Filter, Model Dist, or Noise Gate. Presets in format 2.0.9 use them, so the table that follows gives their candidate fields from that format. Slice A of the [structural editing design](../design/structural-editing.md#slice-a-fixtures) exports a 2.0.11 fixture of each type with Equator2 2.5.1. If Equator2 does not offer a type, Solstice keeps its records and keeps the type read-only.
 
@@ -216,9 +216,40 @@ No 2.0.11 preset in the survey uses Filter, Model Dist, or Noise Gate. Presets i
 | 12 Model Dist | 185 | 7 | `Model Distortion` prefix: `Drive` 0..1, `Dry / Wet` 0..1, `High Cut` 0..0.4820, `Input Gain` 0.1988..1, `Kind` 0..21, `Low Cut` 0.2953..1, `Output Gain` 0.2834..1 |
 | 15 Noise Gate | 4 | 8 | `Noise Gate` prefix: `Attack` 0.5, `Dry / Wet` 1, `High Pass` 0.5, `Hold` 0.5, `Hysteresis` 0.4909, `Low Pass` 0.5, `Release` 0.5182, `Threshold` 0.4909 |
 
+### VST3 readback of effect settings
+
+A survey range shows only the values that presets use. Solstice needs the range that the plugin permits, so the [VST3 effect readback](../../test-data/equator2-2.0.11/evidence/vst3-effect-readback/README.md) asks the plugin. After a preset load, the plugin state holds every setting of all 16 types in each of the 12 slots. The settings of a type that a slot does not use have their defaults. Thus one load gives the full setting list, the order, and the default of each type. The readback then writes values out of range and reads them back. The plugin clamps each value to the nearest end of its range and stores each stepped value as a whole number. These two results give the permitted range and the step of each setting.
+
+Most settings are continuous in `0..1`. The table gives the other settings.
+
+| Settings | Range | Step |
+| --- | --- | --- |
+| `EQ Gain 1` to `EQ Gain 5`, `Filter Comb Mix`, `Filter Comb Feedback`, `Utility Pan` | `-1..1` | Continuous |
+| `Delay BPM Sync Enabled`, `LR Delay Link Enabled`, `Model Delay Ping Pong Enabled`, `Filter Tone Enabled`, `Filter Tone Post Mode Enabled`, `Flanger Mode`, `Phaser Sync`, `Phaser Feedback`, `Utility Phase Shift L`, `Utility Phase Shift R` | `0..1` | 1 |
+| `Model Delay Model`, `EQ Type 1` to `EQ Type 5` | `0..2` | 1 |
+| `Phaser Stages`, `Utility Output Config` | `0..3` | 1 |
+| `Filter Type` | `0..14` | 1 |
+| `Model Distortion Kind` | `0..24` | 1 |
+
+The plugin has 25 distortion kinds. The 2.0.9 survey range `0..21` shows only the kinds that presets use. Each EQ band also has an `EQ Type N` setting with default 0. Equator2 2.5.1 does not write it, so an EQ that Equator2 adds has 15 records and the plugin uses the default type.
+
+The plugin has no `Reverb2` or `Phaser Mix` setting. Neither name is in the setting list. The plugin keeps such a record and its value unchanged, and it does not clamp a value out of range.
+
+The VST3 does not give effect settings as host parameters. Thus the host has no value text for them, and the units come from renders. A render check plays the same note with two values of one setting and compares the output. The checks confirm these mappings from the stored value `v`:
+
+| Setting | Confirmed mapping |
+| --- | --- |
+| `Utility Gain` | Gain in dB is `-100 + 136 × v^(1/2.254249)`. The value 0.5 gives 0 dB. |
+| `EQ Frequency N` | The band centre in Hz is `20 × 750^v`. |
+| `EQ Gain N` | The band gain in dB is `24 × v`. |
+| `EQ Q N` | The band Q is `0.1 + 9.9 × v`. With the default type, the band is a second-order peaking filter. |
+| `Compressor Out Gain` | Gain in dB is `-20 + 70 × v`. The default 0.285714 gives 0 dB. |
+| `Compressor Threshold` | A change of `v` by 1 changes the threshold by 60 dB. |
+| `Noise Gate Attack` | The attack time is proportional to `0.0001 + 4.9999 × v²`. |
+
 ### Display and write permission
 
-An editable setting needs a default, a permitted range or enum, a step, and display facts. A range from the survey shows only the values that presets use, so it is not the permitted range of a control.
+An editable setting needs a default, a permitted range or enum, a step, and display facts. A range from the survey shows only the values that presets use, so it is not the permitted range of a control. The [VST3 readback](#vst3-readback-of-effect-settings) gives the default, the permitted range, and the step.
 
 The display facts come from controlled observations of Equator2: the control labels, units, choice text, and display transform of each effect. For example, the [Bitcrusher inspector](EDITOR_UI.md#effects) shows `Drive`, `Reduce`, `Crush`, `Tone`, `Level`, and `Dry / Wet` in that order. Until those facts exist, a read-only value shows the stored decimal without a unit.
 
