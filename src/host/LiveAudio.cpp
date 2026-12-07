@@ -22,6 +22,27 @@ public:
     std::mutex inputLock;
     bool acceptingMidi = false;
 
+    void enableMidiInput (const juce::String& identifier)
+    {
+        if (std::find (midiInputs.begin(), midiInputs.end(), identifier)
+            != midiInputs.end())
+            return;
+        deviceManager.setMidiInputDeviceEnabled (identifier, true);
+        if (! deviceManager.isMidiInputDeviceEnabled (identifier))
+            return;
+        deviceManager.addMidiInputDeviceCallback (identifier, &midiCallback);
+        midiInputs.push_back (identifier);
+    }
+
+    void disableMidiInput (const juce::String& identifier)
+    {
+        deviceManager.removeMidiInputDeviceCallback (identifier, &midiCallback);
+        deviceManager.setMidiInputDeviceEnabled (identifier, false);
+        midiInputs.erase (
+            std::remove (midiInputs.begin(), midiInputs.end(), identifier),
+            midiInputs.end());
+    }
+
     void receiveExternal (const std::string& sourceId,
                           const juce::MidiMessage& message)
     {
@@ -70,7 +91,7 @@ LiveAudio::~LiveAudio()
     }
 }
 
-HostResult LiveAudio::open (HostSession& session)
+HostResult LiveAudio::open (HostSession& session, const LiveAudioSettings& settings)
 {
     close();
 
@@ -80,8 +101,14 @@ HostResult LiveAudio::open (HostSession& session)
 
     try
     {
-        const auto deviceError =
-            impl->deviceManager.initialiseWithDefaultDevices (0, 2);
+        auto deviceError = juce::String();
+        const auto stored = settings.deviceState.isNotEmpty()
+            ? juce::parseXML (settings.deviceState)
+            : nullptr;
+        if (stored != nullptr)
+            deviceError = impl->deviceManager.initialise (0, 2, stored.get(), true);
+        if (stored == nullptr || deviceError.isNotEmpty())
+            deviceError = impl->deviceManager.initialiseWithDefaultDevices (0, 2);
         auto* audioDevice = impl->deviceManager.getCurrentAudioDevice();
         if (deviceError.isNotEmpty()
             || audioDevice == nullptr
@@ -103,14 +130,17 @@ HostResult LiveAudio::open (HostSession& session)
             static_cast<std::size_t> (midiDevices.size()));
         for (const auto& device : midiDevices)
         {
-            impl->deviceManager.setMidiInputDeviceEnabled (
-                device.identifier, true);
-            if (! impl->deviceManager.isMidiInputDeviceEnabled (
-                    device.identifier))
+            const auto disabled = std::find (
+                settings.disabledMidiInputs.begin(),
+                settings.disabledMidiInputs.end(),
+                device.identifier) != settings.disabledMidiInputs.end();
+            if (disabled)
+            {
+                impl->deviceManager.setMidiInputDeviceEnabled (
+                    device.identifier, false);
                 continue;
-            impl->deviceManager.addMidiInputDeviceCallback (
-                device.identifier, &impl->midiCallback);
-            impl->midiInputs.push_back (device.identifier);
+            }
+            impl->enableMidiInput (device.identifier);
         }
         impl->deviceManager.addAudioCallback (&impl->player);
         auto configuration = impl->router.configurationMessages();
@@ -235,6 +265,36 @@ void LiveAudio::releaseLocalNotes()
     queueMidiMessages(
         releases,
         impl->player.getMidiMessageCollector());
+}
+
+juce::AudioDeviceManager& LiveAudio::devices() noexcept
+{
+    return impl->deviceManager;
+}
+
+void LiveAudio::setMidiInputEnabled (const juce::String& identifier,
+                                     const bool enabled)
+{
+    if (impl->session == nullptr)
+        return;
+    if (enabled)
+        impl->enableMidiInput (identifier);
+    else
+        impl->disableMidiInput (identifier);
+}
+
+void LiveAudio::resetMidi()
+{
+    releaseLocalNotes();
+    if (impl->session == nullptr)
+        return;
+    juce::MidiBuffer reset;
+    for (auto channel = 1; channel <= 16; ++channel)
+    {
+        reset.addEvent (juce::MidiMessage::allNotesOff (channel), 0);
+        reset.addEvent (juce::MidiMessage::allSoundOff (channel), 0);
+    }
+    queueMidiMessages (reset, impl->player.getMidiMessageCollector());
 }
 
 int LiveAudio::pitchBendRange() const noexcept

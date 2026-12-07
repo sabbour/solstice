@@ -1,0 +1,97 @@
+#pragma once
+
+#include "components/Toggle.h"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <array>
+#include <functional>
+#include <memory>
+
+namespace solstice::ui
+{
+/** One command of the app menu. Any thread can read it. It cannot fail. */
+enum class AppMenuCommand
+{
+    Open,
+    AudioMidiSettings,
+    Animation,
+    Manual,
+    Support,
+    Close
+};
+
+/**
+ * View model of the app menu. The Animation toggle shows animation. While
+ * animationEnabled is false, the toggle is disabled and animationReason is
+ * its tooltip. A value type. Any thread can make and copy it. Copy can throw
+ * an allocation exception.
+ */
+struct AppMenuModel
+{
+    bool animation { false };
+    bool animationEnabled { false };
+    juce::String animationReason;
+};
+
+/**
+ * The app menu under the menu icon. It covers the whole canvas without a
+ * scrim and shows its rows in one card under the top bar at the right edge,
+ * as tokens::canvas::appMenu gives. The rows are Open…, Audio and MIDI
+ * Settings…, the Animation toggle, Manual, and Support. Manual and Support
+ * show an external link icon. AppShell::showModal shows the panel. The panel
+ * is a keyboard focus container, so Tab and the Up and Down keys stay in the
+ * card.
+ *
+ * A row sends its command. The Animation toggle sends Animation. Escape and a
+ * click outside the card send Close, so a click on the menu icon also closes
+ * the menu. The panel does not remove itself. The owner closes the modal and
+ * runs the command.
+ *
+ * The app owns the panel. Construct, update, and use it on the JUCE message
+ * thread. It writes no disk state. Allocation can throw an exception. Other
+ * operations cannot fail.
+ */
+class AppMenu final : public juce::Component
+{
+public:
+    /** Makes the menu with the default model. */
+    AppMenu();
+    /** Destruction cannot fail. */
+    ~AppMenu() override;
+
+    /** Shows a model. The panel copies it. */
+    void setModel(AppMenuModel model);
+    /** Sets the callback for each command. An empty callback drops each command. */
+    void setCommandCallback(std::function<void(AppMenuCommand)> callback);
+
+    /** Returns the card bounds in local coordinates. */
+    juce::Rectangle<int> cardBounds() const;
+    /** Returns the rows in order. The Animation row is the toggle. The panel owns them. */
+    std::vector<juce::Component*> controls();
+    /** Returns the button of a command row. The command must not be Animation or Close. The panel owns it. */
+    juce::Button& row(AppMenuCommand command) noexcept;
+    /** Returns the Animation toggle. The panel owns it. */
+    Toggle& animationToggle() noexcept { return animation_; }
+
+    /** Draws the card and the row icons. JUCE calls it on the message thread. It cannot fail. */
+    void paint(juce::Graphics&) override;
+    /** JUCE calls this method on the message thread for layout. It cannot fail. */
+    void resized() override;
+    /** A click outside the card sends Close. JUCE calls it on the message thread. */
+    void mouseDown(const juce::MouseEvent&) override;
+    /** Escape sends Close. Up and Down move between the rows. JUCE calls it on the message thread. */
+    bool keyPressed(const juce::KeyPress& key) override;
+
+private:
+    class Row;
+
+    void send(AppMenuCommand command);
+
+    std::array<std::unique_ptr<Row>, 4> rows_;
+    Toggle animation_;
+    std::function<void(AppMenuCommand)> callback_;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AppMenu)
+};
+} // namespace solstice::ui

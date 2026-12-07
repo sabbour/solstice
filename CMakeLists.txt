@@ -102,6 +102,16 @@ configure_file(
 add_library(solstice_version INTERFACE)
 target_include_directories(solstice_version
     INTERFACE "${SOLSTICE_GENERATED_INCLUDE_DIR}")
+# About Solstice shows the Git commit of the build. The target runs at each build. The header changes only when the
+# commit changes, so an unchanged commit rebuilds nothing.
+add_custom_target(solstice_commit
+    COMMAND "${CMAKE_COMMAND}"
+        "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-DOUTPUT=${SOLSTICE_GENERATED_INCLUDE_DIR}/SolsticeCommit.h"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/WriteCommit.cmake"
+    BYPRODUCTS "${SOLSTICE_GENERATED_INCLUDE_DIR}/SolsticeCommit.h"
+    VERBATIM)
+add_dependencies(solstice_version solstice_commit)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

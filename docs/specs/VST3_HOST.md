@@ -10,13 +10,17 @@ You can hear an Equator2 preset while you edit it in Solstice. The patched `ROLI
 
 ### Start the host
 
-When you enter the editor, Solstice locates the patched plugin and opens it with JUCE `VST3PluginFormat`. The top bar shows `VST3 Loading` while the plugin loads the `init MPE` preset. Once the preset is ready, Solstice connects the default audio output and the MIDI inputs. The top bar then shows `VST3 Ready`.
+When you enter the editor, Solstice locates the patched plugin and opens it with JUCE `VST3PluginFormat`. The top bar shows `VST3 Loading` while the plugin loads the `init MPE` preset. Once the preset is ready, Solstice connects the audio output and the MIDI inputs. The top bar then shows `VST3 Ready`.
+
+Solstice uses the default audio output and turns on each MIDI input until you change them in `Audio and MIDI Settings`. It stores the driver, the device, the sample rate, the buffer size, and the inputs that you turn off, and it uses them at the next start. If the stored device does not open, Solstice uses the default output. `Reset to Defaults` clears the stored choices, opens the default output, and turns each input on again.
 
 If the plugin fails to load, the top bar shows `VST3 Error` and a `Select VST3` button. The button opens a native file dialog for a `.vst3` bundle. Solstice checks the selected plugin against the patched VST3 hash because the unpatched plugin cannot load Equator2 presets.
 
 ### Play and hear changes
 
 You can play notes from a MIDI input or the [Keytracking piano strip](MPE_PIANO.md). The host uses live VST3 parameters for Macros 1–3, X, and Y. The plugin has five synth macros and no parameter with the name X or Y, so X uses `Synth Macro 4` and Y uses `Synth Macro 5`. For all other synth controls, Solstice sends the updated `.equatorpreset` state on control release.
+
+`MASTER` in the top bar sets the live `Volume` parameter of the plugin. Solstice stores the level in its settings, not in the preset, and writes it again after each plugin load. Before you first move `MASTER`, it shows the plugin value. The MIDI reset button releases the notes of the piano strip and sends All Notes Off and All Sound Off on each MIDI channel. Neither control changes the preset or adds the `*` marker.
 
 The plugin applies a state change after a delay. On startup, it can also replace the requested preset with its own startup preset. Solstice reads the state back to make sure that the requested preset is ready to play.
 

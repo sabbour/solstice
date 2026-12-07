@@ -37,25 +37,40 @@ juce_add_binary_data(solstice_ui_icons
     HEADER_NAME SolsticeIcons.h
     SOURCES
         ${solstice_icon_dir}/add.svg
+        ${solstice_icon_dir}/analyzer.svg
+        ${solstice_icon_dir}/book.svg
         ${solstice_icon_dir}/check.svg
         ${solstice_icon_dir}/chevron.svg
+        ${solstice_icon_dir}/chevron-left.svg
         ${solstice_icon_dir}/clear.svg
         ${solstice_icon_dir}/close.svg
         ${solstice_icon_dir}/collapse.svg
         ${solstice_icon_dir}/duplicate.svg
+        ${solstice_icon_dir}/effects.svg
         ${solstice_icon_dir}/error.svg
         ${solstice_icon_dir}/expand.svg
         ${solstice_icon_dir}/faders.svg
+        ${solstice_icon_dir}/external.svg
+        ${solstice_icon_dir}/file.svg
         ${solstice_icon_dir}/folder.svg
         ${solstice_icon_dir}/import.svg
         ${solstice_icon_dir}/info.svg
+        ${solstice_icon_dir}/keys.svg
         ${solstice_icon_dir}/menu.svg
+        ${solstice_icon_dir}/midi-reset.svg
+        ${solstice_icon_dir}/redo.svg
         ${solstice_icon_dir}/remove.svg
         ${solstice_icon_dir}/reset.svg
         ${solstice_icon_dir}/save.svg
         ${solstice_icon_dir}/search.svg
         ${solstice_icon_dir}/settings.svg
+        ${solstice_icon_dir}/routing.svg
+        ${solstice_icon_dir}/synth.svg
+        ${solstice_icon_dir}/undo.svg
         ${solstice_icon_dir}/warning.svg
+        # The top bar draws the Solstice mark from the app icon source. About Solstice draws the banner.
+        ${PROJECT_SOURCE_DIR}/assets/solstice-app-icon.svg
+        ${PROJECT_SOURCE_DIR}/assets/about/solstice-about-banner.svg
 )
 
 add_library(solstice_ui STATIC
@@ -76,6 +91,7 @@ add_library(solstice_ui STATIC
     components/Icons.cpp
     components/Knob.cpp
     components/LfoGraph.cpp
+    components/LinkButton.cpp
     components/ListRow.cpp
     components/MessageBanner.cpp
     components/NumberEditor.cpp
@@ -100,6 +116,9 @@ add_library(solstice_ui STATIC
     components/ValueControl.cpp
     components/VerticalSlider.cpp
     components/XyPad.cpp
+    panels/AboutPanel.cpp
+    panels/AppMenu.cpp
+    panels/AudioMidiSettings.cpp
     panels/ControlFactory.cpp
     panels/CoverCropPanel.cpp
     panels/WorkflowPage.cpp
@@ -120,6 +139,7 @@ add_library(solstice_ui STATIC
     panels/MathEditor.cpp
     panels/ModulationEditor.cpp
     panels/ModulationPopup.cpp
+    panels/NewPresetPanel.cpp
     panels/OnboardingControls.cpp
     panels/OnboardingView.cpp
     panels/PackDetails.cpp

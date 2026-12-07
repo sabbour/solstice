@@ -37,6 +37,12 @@ void click(juce::Component& component)
     component.mouseUp(mouseEvent(component, centre));
 }
 
+// The bounds of a top bar control in shell coordinates. Each control is in a region container of a top bar group.
+juce::Rectangle<int> area(AppShell& shell, juce::Component& component)
+{
+    return shell.getLocalArea(&component, component.getLocalBounds());
+}
+
 // A page with two focusable controls, so the test can see where Tab goes.
 struct TestPage final : public juce::Component
 {
@@ -94,14 +100,20 @@ TEST_CASE("A tab click and the arrow keys send the selected tab")
     CHECK(shell.tabButton(EditorTab::Routing).keyPressed(juce::KeyPress(juce::KeyPress::rightKey)));
     CHECK(fixture.selected.back() == EditorTab::Effects);
 
-    // Left from the first tab wraps to the last tab.
+    // Left from the first tab wraps to the last tab. INSTALL is a button, not a tab.
     shell.setSelectedTab(EditorTab::Synth);
     CHECK(shell.tabButton(EditorTab::Synth).keyPressed(juce::KeyPress(juce::KeyPress::leftKey)));
+    CHECK(fixture.selected.back() == EditorTab::Effects);
+    CHECK(shell.selectedTab() == EditorTab::Effects);
+
+    click(shell.installButton());
     CHECK(fixture.selected.back() == EditorTab::Install);
     CHECK(shell.selectedTab() == EditorTab::Install);
+    for (const auto tab : editorTabs)
+        CHECK_FALSE(shell.tabButton(tab).model().selected);
 }
 
-TEST_CASE("Tab moves from the selected tab into the page and skips the other tabs")
+TEST_CASE("Tab moves through the left group into the page, then through the preset and app groups")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     Fixture fixture;
@@ -113,17 +125,24 @@ TEST_CASE("Tab moves from the selected tab into the page and skips the other tab
     CHECK(std::count(all.begin(), all.end(), &shell.tabButton(EditorTab::Effects)) == 1);
     CHECK(std::count(all.begin(), all.end(), &shell.tabButton(EditorTab::Synth)) == 0);
 
-    CHECK(traverser->getNextComponent(&shell.tabButton(EditorTab::Effects)) == &fixture.page.first);
+    CHECK(traverser->getNextComponent(&shell.wordmarkButton()) == &shell.tabButton(EditorTab::Effects));
+    CHECK(traverser->getNextComponent(&shell.tabButton(EditorTab::Effects)) == &shell.globalButton());
+    CHECK(traverser->getNextComponent(&shell.globalButton()) == &fixture.page.first);
     CHECK(traverser->getNextComponent(&fixture.page.first) == &fixture.page.second);
-    CHECK(traverser->getPreviousComponent(&fixture.page.first) == &shell.tabButton(EditorTab::Effects));
+    CHECK(traverser->getPreviousComponent(&fixture.page.first) == &shell.globalButton());
     // A tab that is not selected moves from the place of the selected tab.
-    CHECK(traverser->getNextComponent(&shell.tabButton(EditorTab::Synth)) == &fixture.page.first);
-    // The GLOBAL button follows the page, then SAVE AS, NEW, and the menu. Tab then wraps to the selected tab.
-    CHECK(traverser->getNextComponent(&fixture.page.second) == &shell.globalButton());
-    CHECK(traverser->getNextComponent(&shell.globalButton()) == &shell.saveAsButton());
+    CHECK(traverser->getNextComponent(&shell.tabButton(EditorTab::Synth)) == &shell.globalButton());
+    // The preset group follows the page, then the app group. Tab then wraps to the wordmark.
+    CHECK(traverser->getNextComponent(&fixture.page.second) == &shell.presetName());
+    CHECK(traverser->getNextComponent(&shell.presetName()) == &shell.saveAsButton());
     CHECK(traverser->getNextComponent(&shell.saveAsButton()) == &shell.newButton());
     CHECK(traverser->getNextComponent(&shell.newButton()) == &shell.menuButton());
-    CHECK(traverser->getNextComponent(&shell.menuButton()) == &shell.tabButton(EditorTab::Effects));
+    CHECK(traverser->getNextComponent(&shell.menuButton()) == &shell.installButton());
+    CHECK(traverser->getNextComponent(&shell.installButton()) == &shell.wordmarkButton());
+
+    // While INSTALL shows, the SYNTH tab is the Tab stop of the tabs.
+    shell.setSelectedTab(EditorTab::Install);
+    CHECK(traverser->getNextComponent(&shell.wordmarkButton()) == &shell.tabButton(EditorTab::Synth));
 }
 
 TEST_CASE("The navigation hides for onboarding and the GLOBAL button sends a request")
@@ -151,8 +170,9 @@ TEST_CASE("The navigation hides for onboarding and the GLOBAL button sends a req
     CHECK_FALSE(shell.tabButton(EditorTab::Synth).getParentComponent()->isVisible());
     CHECK_FALSE(shell.globalButton().isVisible());
 
+    // The wordmark stays for onboarding and opens About Solstice.
     const auto all = shell.createKeyboardFocusTraverser()->getAllComponents(&shell);
-    CHECK(all == std::vector<juce::Component*> { &fixture.page.first, &fixture.page.second });
+    CHECK(all == std::vector<juce::Component*> { &shell.wordmarkButton(), &fixture.page.first, &fixture.page.second });
 }
 
 TEST_CASE("The VST3 badge text and tone follow each host state")
@@ -203,10 +223,10 @@ TEST_CASE("Select VST3 shows only for the Error state and sends one request for 
     click(button);
     CHECK(requests == 2);
 
-    // Select VST3 follows the file buttons in the Tab order. Only the selected tab stays in the Tab order.
+    // Select VST3 follows INSTALL in the Tab order. Only the selected tab stays in the Tab order.
     const auto traverser = shell.createKeyboardFocusTraverser();
-    CHECK(traverser->getNextComponent(&shell.newButton()) == &button);
-    CHECK(traverser->getNextComponent(&button) == &shell.menuButton());
+    CHECK(traverser->getNextComponent(&shell.installButton()) == &button);
+    CHECK(traverser->getNextComponent(&button) == &shell.wordmarkButton());
     const auto all = traverser->getAllComponents(&shell);
     CHECK(std::count(all.begin(), all.end(), &shell.tabButton(EditorTab::Routing)) == 0);
 
@@ -250,7 +270,7 @@ TEST_CASE("The top bar items do not overlap at the normal and minimum widths")
             std::vector<juce::Component*> items { shell.tabButton(EditorTab::Synth).getParentComponent(),
                                                   &shell.globalButton(), &shell.presetName(), &shell.saveButton(),
                                                   &shell.saveAsButton(), &shell.newButton(), &shell.hostBadge(),
-                                                  &shell.menuButton() };
+                                                  &shell.menuButton(), &shell.installButton() };
             if (state == HostState::Error)
                 items.push_back(&shell.selectPluginButton());
 
@@ -261,9 +281,9 @@ TEST_CASE("The top bar items do not overlap at the normal and minimum widths")
                 CAPTURE(i);
                 CHECK(items[i]->isVisible());
                 CHECK(items[i]->getWidth() > 0);
-                CHECK(topBar.contains(items[i]->getBounds()));
+                CHECK(topBar.contains(area(shell, *items[i])));
                 for (auto j = i + 1; j < items.size(); ++j)
-                    CHECK_FALSE(items[i]->getBounds().intersects(items[j]->getBounds()));
+                    CHECK_FALSE(area(shell, *items[i]).intersects(area(shell, *items[j])));
             }
 
             // Each button keeps its full width, so no label is cut. A long preset name gets the rest of the row.
@@ -307,7 +327,7 @@ TEST_CASE("The wordmark shows at 1024 px with unsaved edits, and a host error us
     shell.setHostStatus({ HostState::Error, "VST3 Error", {} });
     CHECK(shell.topBarHeight(1024) == tokens::size::topBarHeight * 2);
     CHECK(shell.isWordmarkVisible());
-    CHECK(shell.saveButton().getY() >= tokens::size::topBarHeight);
+    CHECK(area(shell, shell.saveButton()).getY() >= tokens::size::topBarHeight);
     CHECK(shell.pageBounds().getY() == tokens::size::topBarHeight * 2);
 
     shell.setHostStatus({ HostState::Ready, "VST3 Ready", {} });
@@ -327,12 +347,12 @@ TEST_CASE("SAVE shows only while the preset has edits and supports Save")
     CHECK(shell.newButton().isVisible());
 
     // SAVE takes its place without a move of the tabs or the other file buttons.
-    const auto tabs = shell.tabButton(EditorTab::Synth).getParentComponent()->getBounds();
-    const auto saveAs = shell.saveAsButton().getBounds();
+    const auto tabs = area(shell, *shell.tabButton(EditorTab::Synth).getParentComponent());
+    const auto saveAs = area(shell, shell.saveAsButton());
     shell.setUnsaved(true);
     CHECK(shell.saveButton().isVisible());
-    CHECK(shell.tabButton(EditorTab::Synth).getParentComponent()->getBounds() == tabs);
-    CHECK(shell.saveAsButton().getBounds() == saveAs);
+    CHECK(area(shell, *shell.tabButton(EditorTab::Synth).getParentComponent()) == tabs);
+    CHECK(area(shell, shell.saveAsButton()) == saveAs);
 
     // A factory preset does not support Save. SAVE AS stays available.
     shell.setDocument({ "Factory Bells", true, false });
@@ -355,25 +375,30 @@ TEST_CASE("The preset name shows the unsaved marker while the preset has edits")
 
     shell.setDocument({ "Glass Pad", false, true });
     CHECK(shell.presetNameText() == "Glass Pad");
-    CHECK(shell.presetName().getTitle() == "Glass Pad");
+    // The accessible name stays fixed. The description reads the name and the marker.
+    CHECK(shell.presetName().getTitle() == "Preset name");
+    CHECK(shell.presetName().getDescription() == "Glass Pad");
 
     shell.setUnsaved(true);
     CHECK(shell.presetNameText() == "Glass Pad *");
-    CHECK(shell.presetName().getTitle() == "Glass Pad *");
+    CHECK(shell.presetName().getDescription() == "Glass Pad *");
 
     shell.setUnsaved(false);
     CHECK(shell.presetNameText() == "Glass Pad");
 }
 
-TEST_CASE("The file buttons and the Open menu command send one typed action for each press")
+TEST_CASE("The file buttons and the top bar commands send one typed action for each press")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     Fixture fixture;
     auto& shell = fixture.shell;
+    shell.setFixedCanvas(true);
     shell.setDocument({ "Glass Pad", true, true });
 
-    std::vector<DocumentCommand> commands;
-    shell.setDocumentCallback([&commands](DocumentCommand command) { commands.push_back(command); });
+    std::vector<DocumentCommand> documents;
+    shell.setDocumentCallback([&documents](DocumentCommand command) { documents.push_back(command); });
+    std::vector<TopBarCommand> commands;
+    shell.setCommandCallback([&commands](TopBarCommand command) { commands.push_back(command); });
 
     CHECK(shell.newButton().getButtonText() == "NEW");
     CHECK(shell.saveButton().getButtonText() == "SAVE");
@@ -381,18 +406,125 @@ TEST_CASE("The file buttons and the Open menu command send one typed action for 
     click(shell.newButton());
     click(shell.saveButton());
     click(shell.saveAsButton());
+    CHECK(documents == std::vector { DocumentCommand::New, DocumentCommand::Save, DocumentCommand::SaveAs });
 
-    auto items = 0;
-    const auto menu = shell.menu();
-    for (juce::PopupMenu::MenuItemIterator iterator(menu); iterator.next();)
+    // Undo, Redo, and the preset steps send nothing until the model makes them available.
+    for (auto* button : { &shell.undoButton(), &shell.redoButton(), &shell.previousButton(), &shell.nextButton() })
     {
-        auto& item = iterator.getItem();
-        CHECK(item.text == "Open");
-        REQUIRE(item.action != nullptr);
-        item.action();
-        ++items;
+        CHECK_FALSE(button->isEnabled());
+        button->press();
     }
+    CHECK(commands.empty());
 
-    CHECK(items == 1);
-    CHECK(commands == std::vector { DocumentCommand::New, DocumentCommand::Save, DocumentCommand::SaveAs, DocumentCommand::Open });
+    TopBarModel model;
+    model.canUndo = model.canRedo = model.canStep = true;
+    shell.setTopBarModel(model);
+    click(shell.wordmarkButton());
+    for (auto* button : { &shell.previousButton(), &shell.nextButton(), &shell.undoButton(), &shell.redoButton(),
+                          &shell.analyzerButton(), &shell.midiResetButton(), &shell.menuButton() })
+        button->press();
+    click(shell.presetName());
+    CHECK(commands
+          == std::vector { TopBarCommand::About, TopBarCommand::PreviousPreset, TopBarCommand::NextPreset, TopBarCommand::Undo,
+                           TopBarCommand::Redo, TopBarCommand::Analyzer, TopBarCommand::MidiReset, TopBarCommand::Menu,
+                           TopBarCommand::Browse });
+    CHECK(documents.size() == 3);
+}
+
+TEST_CASE("The fixed top bar keeps one row at both scales with edits, a long name, and Select VST3")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+    shell.setFixedCanvas(true);
+    shell.setHostStatus({ HostState::Error, "VST3 Error", "No VST3 bundle." });
+    shell.setDocument({ "A preset name that is longer than the preset slot of the top bar can show", true, true });
+
+    const std::array<tokens::canvas::Bounds, 3> groups { tokens::canvas::topBarLeft, tokens::canvas::topBarCenter,
+                                                        tokens::canvas::topBarRight };
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        shell.setSize(juce::roundToInt(tokens::canvas::width * scale), juce::roundToInt(tokens::canvas::height * scale));
+        REQUIRE(shell.canvasScale() == doctest::Approx(scale));
+        CHECK(shell.topBarHeight(tokens::canvas::width) == tokens::editor::topBarHeight);
+        CHECK(shell.pageBounds().getY() == tokens::editor::topBarHeight);
+
+        std::vector<juce::Component*> controls;
+        for (std::size_t side = 0; side < groups.size(); ++side)
+        {
+            auto& group = shell.topBarGroup(static_cast<TopBarSide>(side));
+            const juce::Rectangle<int> expected { groups[side].x, groups[side].y, groups[side].width, groups[side].height };
+            CHECK(group.getBounds() == expected);
+            for (auto* region : group.getChildren())
+                for (auto* control : region->getChildren())
+                    if (control->isVisible())
+                    {
+                        // Each control stays inside its group, so the row has one line and no overlap.
+                        const auto bounds = shell.canvas().getLocalArea(control, control->getLocalBounds());
+                        CAPTURE(control->getTitle());
+                        CHECK(expected.contains(bounds));
+                        controls.push_back(control);
+                    }
+        }
+
+        CHECK(std::count(controls.begin(), controls.end(), &shell.selectPluginButton()) == 1);
+        CHECK(std::count(controls.begin(), controls.end(), &shell.saveButton()) == 1);
+        CHECK(controls.size() == 20);
+        for (std::size_t i = 0; i < controls.size(); ++i)
+            for (auto j = i + 1; j < controls.size(); ++j)
+            {
+                const auto first = shell.canvas().getLocalArea(controls[i], controls[i]->getLocalBounds());
+                const auto second = shell.canvas().getLocalArea(controls[j], controls[j]->getLocalBounds());
+                CAPTURE(controls[i]->getTitle());
+                CAPTURE(controls[j]->getTitle());
+                CHECK_FALSE(first.intersects(second));
+            }
+
+        // The name shortens inside its slot. The marker stays visible.
+        CHECK(shell.presetNameText().endsWith(" *"));
+        CHECK(shell.presetName().getWidth() < textWidth(shell.presetNameText(), tokens::type::itemTitle));
+    }
+}
+
+TEST_CASE("The SAVE slot stays in a clean preset, so an edit moves no top bar control")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+    shell.setFixedCanvas(true);
+    shell.setSize(tokens::canvas::width, tokens::canvas::height);
+
+    shell.setDocument({ "Glass Pad", false, true });
+    REQUIRE_FALSE(shell.saveButton().isVisible());
+    const auto canvasArea = [&shell](juce::Component& control)
+    {
+        return shell.canvas().getLocalArea(&control, control.getLocalBounds());
+    };
+    const auto name = canvasArea(shell.presetName());
+    const auto saveAs = canvasArea(shell.saveAsButton());
+    const auto slot = canvasArea(shell.saveButton());
+    CHECK(slot.getRight() <= saveAs.getX());
+    CHECK(name.getRight() <= slot.getX());
+
+    shell.setUnsaved(true);
+    REQUIRE(shell.saveButton().isVisible());
+    CHECK(canvasArea(shell.saveButton()) == slot);
+    CHECK(canvasArea(shell.presetName()) == name);
+    CHECK(canvasArea(shell.saveAsButton()) == saveAs);
+}
+
+TEST_CASE("A tab click shows its selection at once, before the next frame")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+    shell.setFixedCanvas(true);
+    shell.setSize(tokens::canvas::width, tokens::canvas::height);
+
+    // The callback runs in the click. The tab state changes before JUCE paints the next frame, with no posted message.
+    click(shell.tabButton(EditorTab::Effects));
+    CHECK(fixture.selected == std::vector { EditorTab::Effects });
+    CHECK(shell.tabButton(EditorTab::Effects).model().selected);
+    CHECK_FALSE(shell.tabButton(EditorTab::Synth).model().selected);
 }

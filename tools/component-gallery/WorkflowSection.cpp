@@ -247,6 +247,18 @@ juce::String iconName(ui::Icon icon)
         case ui::Icon::Settings: return "Settings";
         case ui::Icon::Save: return "Save";
         case ui::Icon::Faders: return "Faders";
+        case ui::Icon::ChevronLeft: return "Chevron left";
+        case ui::Icon::Synth: return "Synth";
+        case ui::Icon::Routing: return "Routing";
+        case ui::Icon::Effects: return "Effects";
+        case ui::Icon::Undo: return "Undo";
+        case ui::Icon::Redo: return "Redo";
+        case ui::Icon::Analyzer: return "Analyzer";
+        case ui::Icon::MidiReset: return "MIDI reset";
+        case ui::Icon::Keys: return "Keys";
+        case ui::Icon::Book: return "Book";
+        case ui::Icon::External: return "External";
+        case ui::Icon::File: return "File";
     }
 
     return {};
@@ -259,7 +271,7 @@ std::unique_ptr<StateTile> iconsTile()
     for (const auto icon : ui::allIcons())
     {
         ui::IconButtonModel model;
-        model.id = "workflow.icons." + iconName(icon).toLowerCase();
+        model.id = "workflow.icons." + iconName(icon).toLowerCase().removeCharacters(" ");
         model.label = iconName(icon);
         model.icon = icon;
         tile->addCell(iconCell(iconName(icon), model));

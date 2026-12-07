@@ -6,6 +6,7 @@
 #include <juce_core/juce_core.h>
 
 #include <functional>
+#include <optional>
 
 /**
  * View models and events for the workflow primitives. Each model is plain
@@ -159,6 +160,7 @@ struct TabModel
 {
     juce::String id;
     juce::String label; // visible label and accessible name
+    std::optional<Icon> icon; // an icon left of the label, or no icon
     bool selected { false };
     bool enabled { true };
     bool compact { false };

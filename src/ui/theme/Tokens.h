@@ -238,6 +238,17 @@ inline constexpr double largeDisplayMinimumScale { 0.75 };
 
 inline constexpr Bounds client { 0, 0, width, height };
 inline constexpr Bounds topBar { 0, 0, width, editor::topBarHeight };
+/** The three top bar groups: the wordmark and the tabs, the preset, and the monitor and app commands. */
+inline constexpr Bounds topBarLeft { 0, 0, 493, editor::topBarHeight };
+inline constexpr Bounds topBarCenter { 493, 0, 474, editor::topBarHeight };
+inline constexpr Bounds topBarRight { 968, 0, 493, editor::topBarHeight };
+/** The About Solstice card. */
+inline constexpr Bounds aboutCard { 489, 316, 480, 340 };
+/** The app menu under the top bar at the right edge. Each of its rows has the appMenuRowHeight. */
+inline constexpr Bounds appMenu { 1259, editor::topBarHeight, 197, 168 };
+inline constexpr int appMenuRowHeight { 32 };
+/** The width of a dialog card that the top bar opens, for example Audio and MIDI Settings and New preset. */
+inline constexpr int dialogWidth { 480 };
 /** The page panel above the lower workspace on SYNTH, ROUTING, and EFFECTS. */
 inline constexpr Bounds topPanel { 0, 30, width, 452 };
 inline constexpr Bounds workspace { 0, 482, width, 490 };

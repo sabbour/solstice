@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PerformanceParameters.h"
+#include "LiveAudio.h"
 #include "HostMidi.h"
 #include "PresetReload.h"
 #include "panels/MacroPad.h"
@@ -195,6 +196,46 @@ public:
     /** Returns the five current live values and host availability. */
     [[nodiscard]] ui::LiveMacros liveMacros() const;
     /**
+     * Sets the app output level, the normalized value of the VST3 Volume
+     * parameter. The level is not part of the preset. The service stores it
+     * in the settings and writes it to the plugin now or after the next load.
+     * The message thread calls it. A value outside 0 to 1 returns an error and
+     * changes nothing. A failed parameter write returns its error and keeps the
+     * stored level.
+     */
+    [[nodiscard]] host::HostResult setOutputLevel(double value);
+    /**
+     * Returns the output level: the stored level, or the plugin value after
+     * the first load. It is empty before both. The message thread calls it.
+     */
+    [[nodiscard]] std::optional<double> outputLevel() const;
+    /**
+     * Sends a MIDI reset to the plugin: note-off for each local note, then
+     * All Notes Off and All Sound Off on each channel. It changes no preset
+     * byte. The message thread calls it. Closed live audio only clears the
+     * local notes. It cannot fail.
+     */
+    void resetMidi();
+    /**
+     * Returns the device manager of live audio while audio is open, or
+     * nullptr. The service owns it. The message thread calls it and keeps the
+     * pointer only until the next host call.
+     */
+    [[nodiscard]] juce::AudioDeviceManager* audioDevices() noexcept;
+    /**
+     * Turns one MIDI input on or off and stores the choice for the next start.
+     * The message thread calls it. Closed live audio only stores the choice.
+     */
+    void setMidiInputEnabled(const juce::String& identifier, bool enabled);
+    /** Stores the current audio device state for the next start. The message thread calls it. */
+    void saveAudioSettings();
+    /**
+     * Clears the stored audio and MIDI choices and opens the default devices
+     * with every MIDI input on. The message thread calls it. Closed live
+     * audio only clears the choices.
+     */
+    void resetAudioSettings();
+    /**
      * Maps one UI piano gesture into lower-zone member-channel commands.
      * The message thread calls it. Busy channels and invalid gestures return
      * accepted false with an error when available.
@@ -255,6 +296,9 @@ private:
     void finishReload();
     [[nodiscard]] host::HostResult writeMacroValues();
     [[nodiscard]] host::HostResult readMacroValues();
+    [[nodiscard]] host::HostResult applyOutputLevel();
+    [[nodiscard]] host::HostResult writeParameter(const host::PerformanceParameter& parameter, double value);
+    [[nodiscard]] host::LiveAudioSettings audioSettings() const;
     void finishPluginLoad(std::uint64_t revision,
                           const std::filesystem::path& bundle,
                           bool saveSelection);
@@ -302,6 +346,7 @@ private:
     bool pianoReady_ = false;
     bool activePreservesLiveValues_ = false;
     bool pendingPreservesLiveValues_ = true;
+    std::optional<double> outputLevel_;
     std::shared_ptr<int> lifetime_ { std::make_shared<int>(0) };
 };
 } // namespace solstice::app

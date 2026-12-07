@@ -3,29 +3,26 @@
 #include <algorithm>
 #include <cmath>
 #include <tuple>
+#include <utility>
 
 namespace solstice::ui
 {
 namespace
 {
-// The top bar keeps this Tab order: the selected tab, the page, the workspace, GLOBAL, the file buttons, Select VST3,
-// then the menu.
-constexpr int tabsFocusOrder { 1 };
+// The Tab order: the left top bar group, the page, the workspace, then the center and the right groups.
+constexpr int leftGroupFocusOrder { 1 };
 constexpr int pageFocusOrder { 2 };
 constexpr int workspaceFocusOrder { 3 };
-constexpr int globalFocusOrder { 4 };
-constexpr int saveFocusOrder { 5 };
-constexpr int saveAsFocusOrder { 6 };
-constexpr int newFocusOrder { 7 };
-constexpr int selectPluginFocusOrder { 8 };
-constexpr int menuFocusOrder { 9 };
+constexpr int centerGroupFocusOrder { 4 };
+constexpr int rightGroupFocusOrder { 5 };
 
 // A canvas that overflows the client by this much or less at the minimum scale uses the fit scale. Rounding of the
 // window size then does not add a scroll bar.
 constexpr int overflowTolerance { 1 };
 
 const juce::String unsavedMarker { " *" };
-const juce::String openCommandText { "Open" };
+const juce::String wordmarkText { "SOLSTICE" };
+const juce::String masterLabel { "MASTER" };
 
 // The preset name keeps this width in one row. A narrower top bar moves the name and the file buttons to a second row.
 constexpr int presetNameMinWidth { tokens::size::controlColumn };
@@ -37,26 +34,44 @@ int buttonWidth(const juce::String& label, bool compact, int padding)
     return static_cast<int>(std::ceil(textWidth(label, role))) + padding * 2;
 }
 
-// The tabs and the top bar buttons use md padding at the normal width, so the full bar fits beside the wordmark at
-// 1024 px. The compact bar uses sm for the buttons.
-constexpr int tabPadding { tokens::space::md };
+// The flow tabs and buttons use md padding at the normal width, so the full bar fits beside the wordmark at 1024 px.
+// The compact flow bar uses sm for the buttons. The fixed bar uses sm for both, so the left group fits in its
+// measured width.
+constexpr int flowTabPadding { tokens::space::md };
+constexpr int fixedPadding { tokens::space::sm };
 
 int buttonPadding(bool compact)
 {
     return compact ? tokens::space::sm : tokens::space::md;
 }
 
-// The gap between the preset group and the VST3 badge.
-int groupGap(bool compact)
+// The gap between the preset group and the menu in the flow bar. INSTALL left the tabs, so the gap gives its width
+// back and the bar keeps one row at 1024 px.
+constexpr int groupGap { tokens::space::sm };
+
+int wordmarkTextWidth()
 {
-    return compact ? tokens::space::sm : tokens::space::lg;
+    // One extra px keeps the last letter clear of the ellipsis test of juce::Graphics::drawText.
+    return static_cast<int>(std::ceil(textWidth(wordmarkText, tokens::type::wordmark))) + 1;
 }
 
-// The wordmark and the space after it.
+// The flow wordmark and the space after it.
 int wordmarkSpan(bool compact)
 {
-    return static_cast<int>(std::ceil(textWidth("SOLSTICE", tokens::type::wordmark)))
-         + (compact ? tokens::space::lg : tokens::space::xl);
+    return wordmarkTextWidth() + (compact ? tokens::space::lg : tokens::space::xl);
+}
+
+// The mark stands on the text baseline at the icon height, as in the lockup of assets/solstice-wordmark.svg.
+constexpr float markHeight { static_cast<float>(tokens::size::icon) };
+
+int markSpan()
+{
+    return static_cast<int>(std::ceil(solsticeMarkWidth(markHeight))) + tokens::space::sm;
+}
+
+juce::Rectangle<int> rectangle(const tokens::canvas::Bounds& bounds)
+{
+    return { bounds.x, bounds.y, bounds.width, bounds.height };
 }
 
 // Moves the view the smallest distance that shows the control and a gutter around it.
@@ -78,6 +93,33 @@ void scrollIntoView(juce::Viewport& viewport, juce::Component& control)
 
     viewport.setViewPosition(axis(area.getX(), area.getRight(), view.getX(), view.getWidth()),
                              axis(area.getY(), area.getBottom(), view.getY(), view.getHeight()));
+}
+
+IconButtonModel iconModel(juce::String id, juce::String label, Icon icon)
+{
+    IconButtonModel model;
+    model.id = std::move(id);
+    model.label = std::move(label);
+    model.icon = icon;
+    model.compact = true;
+    return model;
+}
+
+// One control of a region and its bounds in canvas coordinates.
+using Placement = std::pair<juce::Component*, juce::Rectangle<int>>;
+
+// Gives a region the union of the control bounds in its group, and each control its bounds in the region.
+void place(juce::Component& region, const std::vector<Placement>& items)
+{
+    juce::Rectangle<int> area;
+    for (const auto& [control, bounds] : items)
+        area = area.isEmpty() ? bounds : area.getUnion(bounds);
+
+    const auto* group = region.getParentComponent();
+    const auto origin = group != nullptr ? group->getPosition() : juce::Point<int>();
+    region.setBounds(area - origin);
+    for (const auto& [control, bounds] : items)
+        control->setBounds(bounds - area.getPosition());
 }
 } // namespace
 
@@ -135,20 +177,84 @@ private:
     AppShell& shell_;
 };
 
-// The name line keeps the unsaved marker visible: a long name gets an ellipsis, and the marker follows it.
-class AppShell::PresetName final : public juce::Component
+// One container of the layout contract, for example "File actions". It takes no clicks itself.
+struct AppShell::Region final : public juce::Component
+{
+    explicit Region(const juce::String& name)
+    {
+        setTitle(name);
+        setInterceptsMouseClicks(false, true);
+    }
+};
+
+// The wordmark opens About Solstice. The fixed bar draws the Solstice mark before the letters.
+class AppShell::Wordmark final : public juce::Button
 {
 public:
-    PresetName()
+    Wordmark() : juce::Button(wordmarkText)
     {
-        setInterceptsMouseClicks(false, false);
+        setTitle(wordmarkText);
+        setTooltip("About Solstice");
+        setWantsKeyboardFocus(true);
+        setMouseClickGrabsKeyboardFocus(false);
+    }
+
+    void setMark(bool mark)
+    {
+        mark_ = mark;
+        repaint();
+    }
+
+    int preferredWidth() const
+    {
+        return (mark_ ? markSpan() : 0) + wordmarkTextWidth();
+    }
+
+    void paintButton(juce::Graphics& graphics, bool, bool) override
+    {
+        auto area = getLocalBounds();
+        if (mark_)
+        {
+            // The horizon of the mark sits on the baseline of the letters.
+            const auto letters = font(tokens::type::wordmark);
+            const auto baseline = static_cast<float>(area.getY())
+                                + (static_cast<float>(area.getHeight()) - letters.getHeight()) * 0.5f + letters.getAscent();
+            const auto width = solsticeMarkWidth(markHeight);
+            drawSolsticeMark(graphics, { 0.0f, baseline - markHeight, width, markHeight }, colour(tokens::colour::chrome));
+            area.removeFromLeft(markSpan());
+        }
+
+        drawText(graphics, wordmarkText, area, tokens::type::wordmark);
+    }
+
+private:
+    bool mark_ { false };
+};
+
+// The name keeps the unsaved marker visible: a long name gets an ellipsis, and the marker follows it. In the fixed
+// bar the name is a field with the preset type icon. A click opens the preset browser.
+class AppShell::PresetName final : public juce::Button
+{
+public:
+    PresetName() : juce::Button("Preset name")
+    {
+        setTitle("Preset name");
+        setTooltip("Open a preset");
+        setWantsKeyboardFocus(true);
+        setMouseClickGrabsKeyboardFocus(false);
     }
 
     void setDocument(const juce::String& name, bool unsaved)
     {
         name_ = name;
         unsaved_ = unsaved;
-        setTitle(text());
+        setDescription(text());
+        repaint();
+    }
+
+    void setFramed(bool framed)
+    {
+        framed_ = framed;
         repaint();
     }
 
@@ -157,9 +263,24 @@ public:
         return unsaved_ ? name_ + unsavedMarker : name_;
     }
 
-    void paint(juce::Graphics& graphics) override
+    void paintButton(juce::Graphics& graphics, bool isMouseOver, bool) override
     {
         auto area = getLocalBounds();
+        if (framed_)
+        {
+            const auto frame = area.toFloat().reduced(tokens::size::hairline * 0.5f);
+            graphics.setColour(colour(isMouseOver ? tokens::colour::raisedControl : tokens::colour::controlWell));
+            graphics.fillRoundedRectangle(frame, tokens::size::controlRadius);
+            graphics.setColour(colour(isMouseOver ? tokens::colour::caption : tokens::colour::hairline));
+            graphics.drawRoundedRectangle(frame, tokens::size::controlRadius, tokens::size::hairline);
+
+            area.reduce(tokens::space::sm, 0);
+            const auto size = iconSize(false);
+            drawIcon(graphics, Icon::Keys, area.removeFromLeft(size).withSizeKeepingCentre(size, size).toFloat(),
+                     colour(tokens::colour::primaryInk));
+            area.removeFromLeft(tokens::space::sm);
+        }
+
         const auto& role = tokens::type::itemTitle;
         const auto marker = unsaved_ ? static_cast<int>(std::ceil(textWidth(unsavedMarker, role))) : 0;
         const auto name = juce::jmin(area.getWidth() - marker, static_cast<int>(std::ceil(textWidth(name_, role))));
@@ -168,14 +289,106 @@ public:
             drawText(graphics, unsavedMarker, area.removeFromLeft(marker), role);
     }
 
-    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
-    {
-        return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::staticText);
-    }
-
 private:
     juce::String name_;
     bool unsaved_ { false };
+    bool framed_ { false };
+};
+
+// MASTER is a small knob with its label at the right. The value replaces the label during hover, drag, and focus,
+// as on every knob.
+class AppShell::MasterKnob final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    MasterKnob()
+    {
+        slider_.setSliderStyle(juce::Slider::RotaryVerticalDrag);
+        slider_.setMouseDragSensitivity(tokens::size::knobDragTravel);
+        slider_.setRotaryParameters(juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
+        slider_.setScrollWheelEnabled(false);
+        slider_.getProperties().set(property::focusRound, true);
+        addAndMakeVisible(slider_);
+        setModel({});
+    }
+
+    void setModel(ControlModel model)
+    {
+        model.id = "master";
+        model.label = masterLabel;
+        model.compact = true;
+        control_.setModel(std::move(model));
+        binding_.sync();
+        applyModel(*this, slider_, control_, control_.valueText(binding_.shownValue(), 1));
+        repaint();
+    }
+
+    const ControlModel& model() const noexcept { return control_.model(); }
+
+    void setEventCallback(ControlEventCallback callback)
+    {
+        control_.setEventCallback(std::move(callback));
+    }
+
+    static int preferredWidth()
+    {
+        return tokens::editor::compactControlHeight + tokens::space::xs
+             + static_cast<int>(std::ceil(textWidth(masterLabel, tokens::type::caption))) + tokens::space::sm;
+    }
+
+    bool showsValue() const
+    {
+        return control_.gestureActive() || slider_.hasKeyboardFocus(false) || primitiveState(*this, slider_).hover;
+    }
+
+    void paint(juce::Graphics& graphics) override
+    {
+        const auto palette = controlPalette(primitiveState(*this, slider_));
+        const auto line = getLocalBounds().withTrimmedLeft(tokens::editor::compactControlHeight + tokens::space::xs);
+        if (showsValue())
+            drawValueText(graphics, control_.valueText(binding_.shownValue(), 1), model().unit, line, palette.ink,
+                          juce::Justification::centredLeft);
+        else
+            drawControlLabel(graphics, model(), line, tokens::type::caption, palette.labelInk, juce::Justification::centredLeft);
+    }
+
+    void resized() override
+    {
+        const auto size = tokens::editor::compactControlHeight;
+        slider_.setBounds(getLocalBounds().removeFromLeft(size).withSizeKeepingCentre(size, size));
+    }
+
+    void mouseEnter(const juce::MouseEvent&) override { repaint(); }
+    void mouseExit(const juce::MouseEvent&) override { repaint(); }
+    void mouseDoubleClick(const juce::MouseEvent&) override { binding_.reset(); }
+
+    void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override
+    {
+        // The slider sends one wheel event to this component twice. The knob uses only the parent call.
+        if (event.eventComponent != this)
+            return;
+
+        const auto amount = std::abs(wheel.deltaX) > std::abs(wheel.deltaY) ? -wheel.deltaX : wheel.deltaY;
+        if (!control_.acceptsInput() || amount == 0.0f || control_.gestureActive())
+            return;
+
+        const auto direction = (wheel.isReversed ? -amount : amount) > 0.0f ? 1.0 : -1.0;
+        control_.step(direction * (event.mods.isShiftDown() ? fineStep(model()) : coarseStep(model())));
+        binding_.sync();
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override { return binding_.handleKey(key); }
+    void focusOfChildComponentChanged(FocusChangeType) override { repaint(); }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        // The inner slider holds the accessible value.
+        return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::ignored);
+    }
+
+private:
+    ValueControl control_;
+    juce::Slider slider_;
+    SliderBinding binding_ { slider_, control_, *this };
 };
 
 // Roving Tab stop: only the selected tab is in the Tab order. Left and Right in TabButton move between the tabs.
@@ -211,7 +424,7 @@ private:
 
         // A click does not focus a tab. A focused tab that is not selected then moves from the place of the selected tab.
         if (shell_.isUnselectedTab(current))
-            current = &shell_.tabButton(shell_.selectedTab_);
+            current = &shell_.tabButton(shell_.selectedTab_ == EditorTab::Install ? EditorTab::Synth : shell_.selectedTab_);
 
         const auto found = std::find(all.begin(), all.end(), current);
         if (found == all.end())
@@ -227,7 +440,9 @@ private:
 
 AppShell::AppShell()
     : canvas_(std::make_unique<Canvas>(*this)),
-      presetName_(std::make_unique<PresetName>())
+      wordmark_(std::make_unique<Wordmark>()),
+      presetName_(std::make_unique<PresetName>()),
+      master_(std::make_unique<MasterKnob>())
 {
     setLookAndFeel(&lookAndFeel_);
     // Menus of the controls in the shell open as children of the canvas, so they scale with it.
@@ -243,67 +458,116 @@ AppShell::AppShell()
     // The viewport is not a Tab stop. The focus listener scrolls it to the focused control.
     viewport_.setWantsKeyboardFocus(false);
     addAndMakeVisible(viewport_);
-    auto& canvas = *canvas_;
 
-    tabs_.setTitle("Editor pages");
-    tabs_.setExplicitFocusOrder(tabsFocusOrder);
-    for (const auto tab : editorTabs)
+    const std::array<std::pair<const char*, int>, 3> groups { { { "Top bar left", leftGroupFocusOrder },
+                                                                { "Top bar center", centerGroupFocusOrder },
+                                                                { "Top bar right", rightGroupFocusOrder } } };
+    for (std::size_t index = 0; index < groups_.size(); ++index)
     {
-        auto& button = tabButton(tab);
-        button.setEventCallback([this, tab](const ItemEvent&)
-        {
-            if (tabCallback_)
-                tabCallback_(tab);
-        });
-        tabs_.addAndMakeVisible(button);
+        auto& group = groups_[index];
+        group.setTitle(groups[index].first);
+        group.setExplicitFocusOrder(groups[index].second);
+        group.setInterceptsMouseClicks(false, true);
+        canvas_->addAndMakeVisible(group);
     }
-    canvas.addChildComponent(tabs_);
 
-    global_.setExplicitFocusOrder(globalFocusOrder);
+    // Each region holds its controls in reading order. The explicit order keeps Tab in that order. The layout reads
+    // regions_ by index in this creation order: Wordmark, Global, Preset navigation, File actions, History, Monitor,
+    // App menu, Install and host, Host recovery. The tab group is the region tabs_.
+    const auto addRegion = [this](TopBarSide side, juce::Component& region, std::initializer_list<juce::Component*> controls)
+    {
+        auto& group = topBarGroup(side);
+        region.setExplicitFocusOrder(group.getNumChildComponents() + 1);
+        group.addAndMakeVisible(region);
+        auto order = 1;
+        for (auto* control : controls)
+        {
+            control->setExplicitFocusOrder(order++);
+            region.addChildComponent(*control);
+        }
+    };
+    const auto ownedRegion = [this](const char* name) -> Region&
+    {
+        regions_.push_back(std::make_unique<Region>(name));
+        return *regions_.back();
+    };
+
+    wordmark_->onClick = [this] { sendCommand(TopBarCommand::About); };
+    addRegion(TopBarSide::Left, ownedRegion("Wordmark"), { wordmark_.get() });
+    wordmark_->setVisible(true);
+
+    tabs_.setTitle("Editor tabs");
+    tabs_.setInterceptsMouseClicks(false, true);
+    for (const auto tab : editorTabs)
+        tabButton(tab).setEventCallback([this, tab](const ItemEvent&) { selectPage(tab); });
+    addRegion(TopBarSide::Left, tabs_, { &tabButton(EditorTab::Synth), &tabButton(EditorTab::Routing), &tabButton(EditorTab::Effects) });
+    for (const auto tab : editorTabs)
+        tabButton(tab).setVisible(true);
+
     global_.setTooltip("Open the global preset settings");
     global_.onClick = [this]
     {
         if (globalCallback_)
             globalCallback_();
     };
-    canvas.addChildComponent(global_);
+    addRegion(TopBarSide::Left, ownedRegion("Global"), { &global_ });
 
-    canvas.addChildComponent(*presetName_);
-    const std::array<std::tuple<ActionButton*, DocumentCommand, int, const char*>, 3> fileButtons {
-        std::tuple { &save_, DocumentCommand::Save, saveFocusOrder, "Save the changes to this preset file" },
-        std::tuple { &saveAs_, DocumentCommand::SaveAs, saveAsFocusOrder, "Save a copy of this preset" },
-        std::tuple { &new_, DocumentCommand::New, newFocusOrder, "Start a new preset" },
+    previous_.setModel(iconModel("preset.previous", "Previous preset", Icon::ChevronLeft));
+    previous_.setEventCallback([this](const ItemEvent&) { sendCommand(TopBarCommand::PreviousPreset); });
+    next_.setModel(iconModel("preset.next", "Next preset", Icon::Chevron));
+    next_.setEventCallback([this](const ItemEvent&) { sendCommand(TopBarCommand::NextPreset); });
+    presetName_->onClick = [this] { sendCommand(TopBarCommand::Browse); };
+    addRegion(TopBarSide::Center, ownedRegion("Preset navigation"), { &previous_, &next_, presetName_.get() });
+
+    const std::array<std::tuple<ActionButton*, DocumentCommand, const char*>, 3> fileButtons {
+        std::tuple { &save_, DocumentCommand::Save, "Save the changes to this preset file" },
+        std::tuple { &saveAs_, DocumentCommand::SaveAs, "Save a copy of this preset" },
+        std::tuple { &new_, DocumentCommand::New, "Start a new preset" },
     };
-    for (const auto& [button, command, order, tooltip] : fileButtons)
+    for (const auto& [button, command, tooltip] : fileButtons)
     {
-        button->setExplicitFocusOrder(order);
         button->setTooltip(tooltip);
         button->onClick = [this, command = command] { sendDocument(command); };
-        canvas.addChildComponent(*button);
     }
+    addRegion(TopBarSide::Center, ownedRegion("File actions"), { &save_, &saveAs_, &new_ });
 
-    IconButtonModel menuModel;
-    menuModel.id = "menu";
-    menuModel.label = "Menu";
-    menuModel.icon = Icon::Menu;
-    menu_.setModel(menuModel);
-    menu_.setExplicitFocusOrder(menuFocusOrder);
-    menu_.setEventCallback([this](const ItemEvent&) { menu().showMenuAsync(popupMenuOptions(menu_)); });
-    canvas.addChildComponent(menu_);
+    undo_.setEventCallback([this](const ItemEvent&) { sendCommand(TopBarCommand::Undo); });
+    redo_.setEventCallback([this](const ItemEvent&) { sendCommand(TopBarCommand::Redo); });
+    addRegion(TopBarSide::Right, ownedRegion("History"), { &undo_, &redo_ });
 
-    canvas.addChildComponent(hostBadge_);
-    selectPlugin_.setExplicitFocusOrder(selectPluginFocusOrder);
+    // The analyzer toggle reports the toggle role, so assistive tools read its state.
+    analyzer_.setToggleable(true);
+    analyzer_.setEventCallback([this](const ItemEvent&) { sendCommand(TopBarCommand::Analyzer); });
+    midiReset_.setModel(iconModel("midi.reset", "MIDI reset", Icon::MidiReset));
+    midiReset_.setTooltip("Send a MIDI reset to stop held notes");
+    midiReset_.setEventCallback([this](const ItemEvent&) { sendCommand(TopBarCommand::MidiReset); });
+    addRegion(TopBarSide::Right, ownedRegion("Monitor"), { &analyzer_, master_.get(), &midiReset_ });
+
+    menu_.setModel(iconModel("menu", "Menu", Icon::Menu));
+    menu_.setEventCallback([this](const ItemEvent&) { sendCommand(TopBarCommand::Menu); });
+    addRegion(TopBarSide::Right, ownedRegion("App menu"), { &menu_ });
+
+    install_.setTooltip("Package presets into a Soundpack and install it");
+    install_.onClick = [this] { selectPage(EditorTab::Install); };
+    addRegion(TopBarSide::Right, ownedRegion("Install and host"), { &install_, &hostBadge_ });
+
     selectPlugin_.setTooltip("Select the VST3 plugin bundle");
     selectPlugin_.onClick = [this]
     {
         if (selectPluginCallback_)
             selectPluginCallback_();
     };
-    canvas.addChildComponent(selectPlugin_);
+    addRegion(TopBarSide::Right, ownedRegion("Host recovery"), { &selectPlugin_ });
+
+    // Navigation starts hidden. Only the wordmark shows.
+    tabs_.setVisible(false);
+    for (const auto side : { TopBarSide::Center, TopBarSide::Right })
+        topBarGroup(side).setVisible(false);
 
     updateTabs();
     updateHostStatus();
     updateDocument();
+    updateTopBar();
     juce::Desktop::getInstance().addFocusChangeListener(this);
 }
 
@@ -361,8 +625,10 @@ void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Compo
     // A focused control that leaves the canvas gives the focus to the tab of the page that replaces it.
     if (focusLeaves && navigationVisible_)
     {
-        tabButton(selectedTab_).grabKeyboardFocus();
-        setFocusedControl(&tabButton(selectedTab_));
+        if (selectedTab_ == EditorTab::Install)
+            install_.grabKeyboardFocus();
+        else
+            tabButton(selectedTab_).grabKeyboardFocus();
     }
 }
 
@@ -387,9 +653,18 @@ bool AppShell::isCompactBar(int width) const noexcept
     return fixedCanvas_ || width < tokens::size::workflowNarrowWidth;
 }
 
+juce::Component& AppShell::topBarGroup(TopBarSide side) noexcept
+{
+    return groups_[static_cast<std::size_t>(side)];
+}
+
 void AppShell::setFixedCanvas(bool fixed)
 {
     fixedCanvas_ = fixed;
+    wordmark_->setMark(fixed);
+    presetName_->setFramed(fixed);
+    updateTabs();
+    updateTopBar();
     resized();
     repaint();
 }
@@ -421,9 +696,14 @@ void AppShell::setNavigationVisible(bool visible)
     navigationVisible_ = visible;
     tabs_.setVisible(visible);
     global_.setVisible(visible);
+    // The wordmark group stays for onboarding. The other groups hold only navigation.
+    for (const auto side : { TopBarSide::Center, TopBarSide::Right })
+        topBarGroup(side).setVisible(visible);
     menu_.setVisible(visible);
+    install_.setVisible(visible);
     updateHostStatus();
     updateDocument();
+    updateTopBar();
 
     // The opener is hidden now, so the modal closes without a focus return to the top bar.
     if (!visible)
@@ -447,6 +727,12 @@ void AppShell::setTabCallback(std::function<void(EditorTab)> callback)
 void AppShell::setGlobalCallback(std::function<void()> callback)
 {
     globalCallback_ = std::move(callback);
+}
+
+void AppShell::selectPage(EditorTab tab)
+{
+    if (tabCallback_)
+        tabCallback_(tab);
 }
 
 void AppShell::setDocument(DocumentModel model)
@@ -473,22 +759,47 @@ juce::String AppShell::presetNameText() const
     return presetName_->text();
 }
 
-juce::Component& AppShell::presetName() noexcept
+juce::Button& AppShell::wordmarkButton() noexcept
+{
+    return *wordmark_;
+}
+
+juce::Button& AppShell::presetName() noexcept
 {
     return *presetName_;
 }
 
-juce::PopupMenu AppShell::menu()
+juce::Component& AppShell::masterKnob() noexcept
 {
-    juce::PopupMenu result;
-    result.addItem(openCommandText, [this] { sendDocument(DocumentCommand::Open); });
-    return result;
+    return *master_;
+}
+
+void AppShell::setTopBarModel(TopBarModel model)
+{
+    topBar_ = std::move(model);
+    updateTopBar();
+}
+
+void AppShell::setCommandCallback(std::function<void(TopBarCommand)> callback)
+{
+    commandCallback_ = std::move(callback);
+}
+
+void AppShell::setMasterCallback(ControlEventCallback callback)
+{
+    master_->setEventCallback(std::move(callback));
 }
 
 void AppShell::sendDocument(DocumentCommand command)
 {
     if (documentCallback_)
         documentCallback_(command);
+}
+
+void AppShell::sendCommand(TopBarCommand command)
+{
+    if (commandCallback_)
+        commandCallback_(command);
 }
 
 void AppShell::updateDocument()
@@ -498,6 +809,40 @@ void AppShell::updateDocument()
     save_.setVisible(navigationVisible_ && document_.unsaved && document_.canSave);
     saveAs_.setVisible(navigationVisible_);
     new_.setVisible(navigationVisible_);
+}
+
+void AppShell::updateTopBar()
+{
+    // The flow bar of the gallery and the workflow snapshots has no editor history, preset steps, or monitor.
+    const auto editor = navigationVisible_ && fixedCanvas_;
+
+    auto previous = iconModel("preset.previous", "Previous preset", Icon::ChevronLeft);
+    auto next = iconModel("preset.next", "Next preset", Icon::Chevron);
+    previous.enabled = next.enabled = topBar_.canStep;
+    previous_.setModel(previous);
+    next_.setModel(next);
+    if (!topBar_.canStep && topBar_.stepReason.isNotEmpty())
+    {
+        previous_.setTooltip(topBar_.stepReason);
+        next_.setTooltip(topBar_.stepReason);
+    }
+
+    auto undo = iconModel("history.undo", "Undo", Icon::Undo);
+    undo.enabled = topBar_.canUndo;
+    undo_.setModel(undo);
+    auto redo = iconModel("history.redo", "Redo", Icon::Redo);
+    redo.enabled = topBar_.canRedo;
+    redo_.setModel(redo);
+
+    auto analyzer = iconModel("monitor.analyzer", "Waveform analyzer", Icon::Analyzer);
+    analyzer.selected = topBar_.analyzer;
+    analyzer_.setModel(analyzer);
+    master_->setModel(topBar_.master);
+    master_->setTooltip("Set the app output level. The preset does not store it.");
+
+    for (auto* control : std::initializer_list<juce::Component*> { &previous_, &next_, &undo_, &redo_, &analyzer_,
+                                                                   master_.get(), &midiReset_ })
+        control->setVisible(editor);
 }
 
 void AppShell::setHostStatus(HostStatusModel model)
@@ -515,7 +860,8 @@ void AppShell::setSelectPluginCallback(std::function<void()> callback)
 
 TabButton& AppShell::tabButton(EditorTab tab) noexcept
 {
-    return tabButtons_[static_cast<std::size_t>(tab)];
+    jassert(tab != EditorTab::Install);
+    return tabButtons_[static_cast<std::size_t>(tab == EditorTab::Install ? EditorTab::Synth : tab)];
 }
 
 void AppShell::showModal(juce::Component* modal, juce::Component* opener)
@@ -577,13 +923,12 @@ void AppShell::paintCanvas(juce::Graphics& graphics)
     graphics.setColour(colour(tokens::colour::hairline));
     graphics.fillRect(topBar.withTop(topBar.getBottom() - static_cast<int>(tokens::size::hairline)));
 
-    const auto text = topBar.withHeight(barRowHeight()).reduced(tokens::space::lg, 0);
-    if (wordmarkVisible_)
-        drawText(graphics, "SOLSTICE", text, tokens::type::wordmark);
-
     // The tabs name the page when they show. The page name is then not drawn a second time.
     if (!navigationVisible_)
+    {
+        const auto text = topBar.withHeight(barRowHeight()).reduced(tokens::space::lg, 0);
         drawText(graphics, pageName_, text, tokens::type::pageName, juce::Justification::centredRight);
+    }
 }
 
 void AppShell::paintFocusRing(juce::Graphics& graphics)
@@ -619,16 +964,17 @@ bool AppShell::fitsOneRow(int width) const
     const auto padding = buttonPadding(compact);
     auto used = wordmarkSpan(compact);
     for (const auto tab : editorTabs)
-        used += buttonWidth(editorTabName(tab), compact, tabPadding);
+        used += buttonWidth(editorTabName(tab), compact, flowTabPadding);
 
     for (const auto* label : { "GLOBAL", "SAVE", "SAVE AS", "NEW" })
         used += tokens::space::sm + buttonWidth(label, compact, padding);
 
     used += tokens::space::sm + presetNameMinWidth;
-    used += groupGap(compact) + hostBadge_.preferredWidth();
+    used += groupGap + (compact ? tokens::size::compactControlHeight : tokens::size::controlHeight);
+    used += tokens::space::sm + buttonWidth("INSTALL", compact, padding);
+    used += tokens::space::sm + hostBadge_.preferredWidth();
     if (hostStatus_.state == HostState::Error)
         used += tokens::space::sm + buttonWidth("Select VST3", compact, padding);
-    used += tokens::space::sm + (compact ? tokens::size::compactControlHeight : tokens::size::controlHeight);
     return used <= width - tokens::space::lg * 2;
 }
 
@@ -665,7 +1011,7 @@ void AppShell::layoutViewport()
         scale = minimumScale_;
 
     scale_ = scale;
-    canvas_->setBounds(canvasRectangle(tokens::canvas::client));
+    canvas_->setBounds(rectangle(tokens::canvas::client));
     canvas_->setTransform(juce::AffineTransform::scale(static_cast<float>(scale)));
     const auto scaledWidth = static_cast<int>(std::ceil(width * scale - 1.0e-6));
     const auto scaledHeight = static_cast<int>(std::ceil(height * scale - 1.0e-6));
@@ -684,7 +1030,6 @@ void AppShell::layoutViewport()
 void AppShell::layoutCanvas()
 {
     const auto area = canvas_->getLocalBounds();
-    const auto canvasWidth = area.getWidth();
 
     // Pages receive space below the top bar and never draw window chrome. A workspace takes the area under the
     // top panel of an editor page.
@@ -698,11 +1043,11 @@ void AppShell::layoutCanvas()
         modal_->setBounds(area);
 
     // The fixed canvas and a flow shell below the narrow breakpoint use compact top bar buttons.
-    const auto compact = isCompactBar(canvasWidth);
+    const auto compact = isCompactBar(area.getWidth());
     if (compact != compactBar_)
     {
         compactBar_ = compact;
-        for (auto* button : { &global_, &save_, &saveAs_, &new_, &selectPlugin_ })
+        for (auto* button : { &global_, &save_, &saveAs_, &new_, &install_, &selectPlugin_ })
             button->setCompact(compact);
         auto menuModel = menu_.model();
         menuModel.compact = compact;
@@ -710,47 +1055,142 @@ void AppShell::layoutCanvas()
         updateTabs();
     }
 
+    if (fixedCanvas_)
+        layoutFixedBar();
+    else
+        layoutFlowBar();
+}
+
+void AppShell::layoutFixedBar()
+{
+    wordmarkVisible_ = true;
+    const auto rowHeight = tokens::editor::topBarHeight;
+    const auto height = tokens::size::compactControlHeight;
+    const auto top = (rowHeight - height) / 2;
+    const auto icon = undo_.preferredSize();
+    const auto row = [top, height](juce::Rectangle<int>& line, int width, bool fromRight = false)
+    {
+        auto slot = fromRight ? line.removeFromRight(width) : line.removeFromLeft(width);
+        return slot.withY(top).withHeight(height);
+    };
+
+    for (const auto side : { TopBarSide::Left, TopBarSide::Center, TopBarSide::Right })
+        topBarGroup(side).setBounds(rectangle(side == TopBarSide::Left     ? tokens::canvas::topBarLeft
+                                              : side == TopBarSide::Center ? tokens::canvas::topBarCenter
+                                                                           : tokens::canvas::topBarRight));
+
+    // Left: the wordmark, the icon tabs after it, and GLOBAL at the right end of the group.
+    auto left = rectangle(tokens::canvas::topBarLeft).reduced(tokens::space::sm, 0);
+    const auto wordmark = left.removeFromLeft(wordmark_->preferredWidth());
+    place(*regions_[0], { { wordmark_.get(), wordmark } });
+    left.removeFromLeft(tokens::space::sm);
+    const auto global = row(left, global_.preferredWidth(fixedPadding), true);
+    place(*regions_[1], { { &global_, global } });
+    std::vector<Placement> tabs;
+    for (const auto tab : editorTabs)
+        tabs.emplace_back(&tabButton(tab), row(left, tabButton(tab).preferredWidth(fixedPadding)));
+    place(tabs_, tabs);
+
+    // Center: the step buttons, the preset name, and the file buttons. SAVE keeps its slot while it hides, so an edit
+    // does not move the other controls. The preset name takes the rest of the group.
+    auto center = rectangle(tokens::canvas::topBarCenter).reduced(tokens::space::sm, 0);
+    const auto previous = row(center, icon);
+    center.removeFromLeft(tokens::space::xs);
+    const auto next = row(center, icon);
+    center.removeFromLeft(tokens::space::sm);
+    const auto newButton = row(center, new_.preferredWidth(fixedPadding), true);
+    center.removeFromRight(tokens::space::xs);
+    const auto saveAs = row(center, saveAs_.preferredWidth(fixedPadding), true);
+    center.removeFromRight(tokens::space::xs);
+    const auto save = row(center, save_.preferredWidth(fixedPadding), true);
+    center.removeFromRight(tokens::space::sm);
+    place(*regions_[2], { { &previous_, previous }, { &next_, next }, { presetName_.get(), center.withY(top).withHeight(height) } });
+    place(*regions_[3], { { &save_, save }, { &saveAs_, saveAs }, { &new_, newButton } });
+
+    // Right: history, monitor, and menu from the left edge of the group. INSTALL, the VST3 status, and Select VST3
+    // from the right edge.
+    auto right = rectangle(tokens::canvas::topBarRight).reduced(tokens::space::sm, 0);
+    const auto undo = row(right, icon);
+    right.removeFromLeft(tokens::space::xs);
+    const auto redo = row(right, icon);
+    right.removeFromLeft(tokens::space::md);
+    place(*regions_[4], { { &undo_, undo }, { &redo_, redo } });
+    const auto analyzer = row(right, icon);
+    right.removeFromLeft(tokens::space::sm);
+    const auto master = right.removeFromLeft(MasterKnob::preferredWidth()).withY(0).withHeight(rowHeight);
+    right.removeFromLeft(tokens::space::xs);
+    const auto reset = row(right, icon);
+    right.removeFromLeft(tokens::space::md);
+    place(*regions_[5], { { &analyzer_, analyzer }, { master_.get(), master }, { &midiReset_, reset } });
+    place(*regions_[6], { { &menu_, row(right, icon) } });
+
+    if (hostStatus_.state == HostState::Error)
+    {
+        place(*regions_[8], { { &selectPlugin_, row(right, selectPlugin_.preferredWidth(fixedPadding), true) } });
+        right.removeFromRight(tokens::space::sm);
+    }
+    const auto badgeWidth = hostBadge_.preferredWidth();
+    const auto badge = right.removeFromRight(badgeWidth).withSizeKeepingCentre(badgeWidth, tokens::type::detail.lineHeight);
+    right.removeFromRight(tokens::space::sm);
+    place(*regions_[7], { { &install_, row(right, install_.preferredWidth(fixedPadding), true) }, { &hostBadge_, badge } });
+}
+
+void AppShell::layoutFlowBar()
+{
+    const auto area = canvas_->getLocalBounds();
+    const auto canvasWidth = area.getWidth();
+    const auto compact = isCompactBar(canvasWidth);
     const auto oneRow = fitsOneRow(canvasWidth);
     const auto rowHeight = barRowHeight();
+    const auto barHeight = topBarHeight(canvasWidth);
     auto bar = area.withHeight(rowHeight).reduced(tokens::space::lg, 0);
     const auto height = compact ? tokens::size::compactControlHeight : tokens::size::controlHeight;
     const auto controlTop = (rowHeight - height) / 2;
     const auto padding = buttonPadding(compact);
 
-    // The right side fills from the right edge: the menu, Select VST3, then the VST3 badge.
-    const auto menuSize = menu_.preferredSize();
-    menu_.setBounds(bar.removeFromRight(menuSize).getX(), (rowHeight - menuSize) / 2, menuSize, menuSize);
-    bar.removeFromRight(tokens::space::sm);
+    // Each group covers the whole bar, so the canvas coordinates of a control are also its group coordinates.
+    for (auto& group : groups_)
+        group.setBounds(area.withHeight(barHeight));
+
+    // The right side fills from the right edge: Select VST3, the VST3 badge, INSTALL, then the menu.
     if (hostStatus_.state == HostState::Error)
     {
         const auto width = selectPlugin_.preferredWidth(padding);
-        selectPlugin_.setBounds(bar.removeFromRight(width).getX(), controlTop, width, height);
+        place(*regions_[8], { { &selectPlugin_, { bar.removeFromRight(width).getX(), controlTop, width, height } } });
         bar.removeFromRight(tokens::space::sm);
     }
     const auto badgeWidth = hostBadge_.preferredWidth();
-    hostBadge_.setBounds(bar.removeFromRight(badgeWidth).withSizeKeepingCentre(badgeWidth, tokens::type::detail.lineHeight));
-    bar.removeFromRight(groupGap(compact));
+    const auto badge = bar.removeFromRight(badgeWidth).withSizeKeepingCentre(badgeWidth, tokens::type::detail.lineHeight);
+    bar.removeFromRight(tokens::space::sm);
+    const auto installWidth = install_.preferredWidth(padding);
+    const juce::Rectangle<int> install { bar.removeFromRight(installWidth).getX(), controlTop, installWidth, height };
+    place(*regions_[7], { { &install_, install }, { &hostBadge_, badge } });
+    bar.removeFromRight(tokens::space::sm);
+    const auto menuSize = menu_.preferredSize();
+    place(*regions_[6], { { &menu_, { bar.removeFromRight(menuSize).getX(), (rowHeight - menuSize) / 2, menuSize, menuSize } } });
+    bar.removeFromRight(groupGap);
 
     // The file buttons fill from the right of their row: NEW, SAVE AS, then SAVE. The preset name takes the rest.
     auto fileRow = oneRow ? bar : area.withTrimmedTop(rowHeight).withHeight(rowHeight).reduced(tokens::space::lg, 0);
     const auto fileTop = fileRow.getY() + controlTop;
+    std::vector<Placement> files;
     for (auto* button : { &new_, &saveAs_, &save_ })
     {
         if (!button->isVisible())
             continue;
 
         const auto width = button->preferredWidth(padding);
-        button->setBounds(fileRow.removeFromRight(width).getX(), fileTop, width, height);
+        files.insert(files.begin(), { button, { fileRow.removeFromRight(width).getX(), fileTop, width, height } });
         fileRow.removeFromRight(tokens::space::sm);
     }
+    place(*regions_[3], files);
 
     auto tabsWidth = 0;
+    std::vector<int> tabWidths;
     for (const auto tab : editorTabs)
     {
-        auto& button = tabButton(tab);
-        const auto width = button.preferredWidth(tabPadding);
-        button.setBounds(tabsWidth, 0, width, height);
-        tabsWidth += width;
+        tabWidths.push_back(tabButton(tab).preferredWidth(flowTabPadding));
+        tabsWidth += tabWidths.back();
     }
     const auto globalWidth = global_.preferredWidth(padding);
 
@@ -758,13 +1198,22 @@ void AppShell::layoutCanvas()
     // beside it. The navigation then starts at the left margin.
     wordmarkVisible_ = !navigationVisible_ || oneRow
                     || bar.getX() + wordmarkSpan(compact) + tabsWidth + tokens::space::sm + globalWidth <= bar.getRight();
+    wordmark_->setVisible(wordmarkVisible_);
+    place(*regions_[0], { { wordmark_.get(), { bar.getX(), 0, wordmarkTextWidth(), rowHeight } } });
 
-    tabs_.setBounds(bar.getX() + (wordmarkVisible_ ? wordmarkSpan(compact) : 0), controlTop, tabsWidth, height);
-    global_.setBounds(tabs_.getRight() + tokens::space::sm, controlTop, globalWidth, height);
+    std::vector<Placement> tabs;
+    auto tabX = bar.getX() + (wordmarkVisible_ ? wordmarkSpan(compact) : 0);
+    for (std::size_t index = 0; index < editorTabs.size(); ++index)
+    {
+        tabs.emplace_back(&tabButton(editorTabs[index]), juce::Rectangle<int> { tabX, controlTop, tabWidths[index], height });
+        tabX += tabWidths[index];
+    }
+    place(tabs_, tabs);
+    place(*regions_[1], { { &global_, { tabX + tokens::space::sm, controlTop, globalWidth, height } } });
 
-    const auto nameLeft = oneRow ? global_.getRight() + tokens::space::sm : fileRow.getX();
+    const auto nameLeft = oneRow ? tabX + tokens::space::sm + globalWidth + tokens::space::sm : fileRow.getX();
     const auto nameArea = juce::Rectangle<int>(nameLeft, fileRow.getY(), juce::jmax(0, fileRow.getRight() - nameLeft), rowHeight);
-    presetName_->setBounds(nameArea.withSizeKeepingCentre(nameArea.getWidth(), tokens::type::itemTitle.lineHeight));
+    place(*regions_[2], { { presetName_.get(), nameArea.withSizeKeepingCentre(nameArea.getWidth(), tokens::type::itemTitle.lineHeight) } });
 }
 
 std::unique_ptr<juce::ComponentTraverser> AppShell::createKeyboardFocusTraverser()
@@ -779,15 +1228,23 @@ void AppShell::globalFocusChanged(juce::Component* focused)
 
 void AppShell::updateTabs()
 {
-    for (const auto tab : editorTabs)
+    // The fixed bar shows the icon tabs of the reference. The flow bar keeps text tabs, so the gallery row stays short.
+    const std::array<Icon, 3> icons { Icon::Synth, Icon::Routing, Icon::Effects };
+    for (std::size_t index = 0; index < editorTabs.size(); ++index)
     {
+        const auto tab = editorTabs[index];
         TabModel model;
         model.id = editorTabId(tab);
         model.label = editorTabName(tab);
+        if (fixedCanvas_)
+            model.icon = icons[index];
         model.selected = tab == selectedTab_;
         model.compact = compactBar_;
         tabButton(tab).setModel(model);
     }
+
+    install_.setComponentID(editorTabId(EditorTab::Install));
+    install_.setVariant(selectedTab_ == EditorTab::Install ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary);
 }
 
 void AppShell::updateHostStatus()
@@ -800,9 +1257,11 @@ void AppShell::updateHostStatus()
 
 bool AppShell::isUnselectedTab(const juce::Component* component) const
 {
+    // While INSTALL shows, the SYNTH tab is the Tab stop of the tab group.
+    const auto roving = selectedTab_ == EditorTab::Install ? EditorTab::Synth : selectedTab_;
     for (const auto tab : editorTabs)
         if (component == &tabButtons_[static_cast<std::size_t>(tab)])
-            return tab != selectedTab_;
+            return tab != roving;
 
     return false;
 }

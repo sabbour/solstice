@@ -3,6 +3,11 @@
 #include "GeneratedLayoutContract.h"
 #include "components/ComboBox.h"
 #include "panels/ControlFactory.h"
+#include "components/Checkbox.h"
+#include "components/LinkButton.h"
+#include "components/ListRow.h"
+#include "components/TextLine.h"
+#include "editor/TopBarFixture.h"
 #include "panels/EffectsPage.h"
 #include "panels/LowerWorkspace.h"
 #include "panels/RoutingPage.h"
@@ -68,8 +73,9 @@ Comparison compareControls(std::string_view width,
     {
         const auto& expectedControl = expected[index];
         const auto& actualControl = actual[index];
+        // An actual state of "*" matches each state of a fixture that has more than one state.
         if (expectedControl.page != actualControl.page
-            || expectedControl.state != actualControl.state && expectedControl.state != "All"
+            || expectedControl.state != actualControl.state && expectedControl.state != "All" && actualControl.state != "*"
             || expectedControl.region != actualControl.region
             || expectedControl.side != actualControl.side
             || expectedControl.occurrence != actualControl.occurrence
@@ -148,7 +154,9 @@ std::vector<ActualControl> fileActions(ui::AppShell& shell, std::string_view reg
     {
         if (button->isVisible())
         {
-            const auto actualRegion = button->getParentComponent() == &shell.canvas() ? std::string(region) : "Other panel";
+            const auto* parent = button->getParentComponent();
+            const auto actualRegion = parent != nullptr && parent->getTitle() == "File actions" ? std::string(region)
+                                                                                                 : "Other panel";
             result.push_back({
                 "Shell",
                 "Dirty",
@@ -213,23 +221,19 @@ void clickThroughCanvas(juce::Component& canvas, juce::Component& target)
 }
 } // namespace
 
-TEST_CASE("The generated layout contract covers the spec and keeps later regions pending")
+TEST_CASE("The generated layout contract covers the spec and leaves no region pending")
 {
     CHECK(controls.size() > 500);
     CHECK(rectangles.size() > 100);
     CHECK(geometryRules.size() > rectangles.size() / 3);
-    CHECK(pendingRegions.size() == 1);
+    CHECK(pendingRegions.empty());
     // CrossPanelTests.cpp checks the shared selection of Slice N live. The selector menu test below checks Slice J.
     // WorkspaceTests.cpp checks the lower workspace of Slice G live. SynthContractTests.cpp checks Slice D live.
     // RoutingContractTests.cpp checks Slice E live. EffectsContractTests.cpp checks Slice F live.
     // GlobalContractTests.cpp checks the GLOBAL modal of Slice H live. UnsavedDialogTests.cpp checks Slice K live.
     // CrossPanelTests.cpp checks the modulation pop-up of Slice I live. PresetBrowserTests.cpp checks the preset
-    // browser of Slice L live. SaveAsPanelTests.cpp checks Slice M live.
-    CHECK(std::none_of(pendingRegions.begin(), pendingRegions.end(), [](const auto& region) {
-        return region.slice == "B" || region.slice == "N" || region.slice == "J" || region.slice == "G"
-            || region.slice == "D" || region.slice == "E" || region.slice == "F" || region.slice == "H"
-            || region.slice == "K" || region.slice == "I" || region.slice == "L" || region.slice == "M";
-    }));
+    // browser of Slice L live. SaveAsPanelTests.cpp checks Slice M live. The shell checks in this file cover the
+    // top bar of Slice C live.
     CHECK(std::all_of(controls.begin(), controls.end(),
                       [](const auto& control)
                       {
@@ -239,9 +243,6 @@ TEST_CASE("The generated layout contract covers the spec and keeps later regions
 
     const auto active = expectedControls("Shell", "Dirty", "File actions");
     REQUIRE(active.size() == 3);
-    CHECK(std::count_if(pendingRegions.begin(), pendingRegions.end(),
-                        [](const auto& region) { return region.slice == "C"; })
-          == 1);
 }
 
 TEST_CASE("The live dirty file actions match their component tree at both canvas scales")
@@ -556,7 +557,178 @@ struct SelectorPage final : public juce::Component
     std::vector<const ui::ControlSpec*> specs;
     std::vector<std::unique_ptr<juce::Component>> controls;
 };
+// The contract type of a live control. It reads the class and the accessibility role of the component.
+std::string controlType(juce::Component& control)
+{
+    if (auto* tab = dynamic_cast<ui::TabButton*>(&control))
+        return tab->model().icon ? "Icon tab" : "Tab";
+    if (auto* icon = dynamic_cast<ui::IconButton*>(&control))
+        return icon->isToggleable() ? "Icon toggle" : "Icon button";
+    if (dynamic_cast<ui::LinkButton*>(&control) != nullptr)
+        return "Link";
+    if (dynamic_cast<ui::ComboBox*>(&control) != nullptr)
+        return "Selector";
+    if (dynamic_cast<ui::Checkbox*>(&control) != nullptr)
+        return "Checkbox";
+    if (dynamic_cast<ui::Toggle*>(&control) != nullptr)
+        return "Toggle";
+    if (dynamic_cast<ui::StatusBadge*>(&control) != nullptr)
+        return "Status badge";
+    if (dynamic_cast<ui::ListRow*>(&control) != nullptr)
+        return "Selectable row";
+    for (auto* child : control.getChildren())
+        if (auto* slider = dynamic_cast<juce::Slider*>(child); slider != nullptr && slider->isRotary())
+            return "Knob";
+
+    // The panel is not on the desktop, so the test makes the handler to read the role.
+    const auto handler = control.createAccessibilityHandler();
+    const auto role = handler != nullptr ? handler->getRole() : juce::AccessibilityRole::unspecified;
+    if (role == juce::AccessibilityRole::menuItem)
+        return "Menu item";
+    if (role == juce::AccessibilityRole::image)
+        return "Image";
+    if (role == juce::AccessibilityRole::progressBar)
+        return "Meter";
+    if (role == juce::AccessibilityRole::staticText)
+        return "Read-only text";
+    if (dynamic_cast<juce::Button*>(&control) != nullptr)
+        return "Button";
+    return "Unknown";
+}
+
+std::string label(const juce::Component& control)
+{
+    return control.getTitle().toStdString();
+}
+
+// Reads the shell regions from the top bar groups. Each child of a group is one region container.
+std::vector<ActualControl> shellControls(ui::AppShell& shell, std::string_view region)
+{
+    constexpr std::array<std::pair<ui::TopBarSide, std::string_view>, 3> sides { { { ui::TopBarSide::Left, "Left" },
+                                                                                   { ui::TopBarSide::Center, "Center" },
+                                                                                   { ui::TopBarSide::Right, "Right" } } };
+    std::vector<ActualControl> result;
+    for (const auto& [side, sideName] : sides)
+    {
+        for (auto* container : shell.topBarGroup(side).getChildren())
+        {
+            if (container->getTitle().toStdString() != region || !container->isVisible())
+                continue;
+            std::vector<juce::Component*> children;
+            for (auto* child : container->getChildren())
+                if (child->isVisible())
+                    children.push_back(child);
+            std::sort(children.begin(), children.end(),
+                      [](const auto* left, const auto* right) { return left->getX() < right->getX(); });
+            for (auto* child : children)
+                result.push_back({ "Shell", "*", std::string(region), std::string(sideName), "\u2014", label(*child), controlType(*child) });
+        }
+    }
+    return result;
+}
+
+std::vector<Control> expectedControls(std::string_view page, const std::vector<std::string_view>& states,
+                                      std::string_view region)
+{
+    std::vector<Control> result;
+    for (const auto& control : controls)
+        if (control.page == page && control.region == region
+            && (control.state == "All" || std::find(states.begin(), states.end(), control.state) != states.end()))
+            result.push_back(control);
+    return result;
+}
+
+// An overlay is one card. The test compares its controls in reading order by label and type. A row that repeats for
+// each fixture item takes the label from the fixture.
+void checkOverlay(std::string_view page, const std::vector<std::string_view>& states,
+                  const std::vector<juce::Component*>& components, const std::vector<std::string>& fixtureLabels = {})
+{
+    std::vector<std::pair<std::string, std::string>> expected;
+    std::size_t fixtureIndex = 0;
+    std::vector<Control> eachRows;
+    const auto flushEach = [&]
+    {
+        // The rows of one Each occurrence repeat together for each fixture item.
+        while (!eachRows.empty() && fixtureIndex < fixtureLabels.size())
+            for (const auto& row : eachRows)
+                expected.emplace_back(fixtureIndex < fixtureLabels.size() ? fixtureLabels[fixtureIndex++] : "", std::string(row.type));
+        eachRows.clear();
+    };
+    for (const auto& control : controls)
+    {
+        if (control.page != page
+            || (control.state != "All" && std::find(states.begin(), states.end(), control.state) == states.end()))
+            continue;
+        if (control.occurrence.substr(0, 4) == "Each")
+        {
+            eachRows.push_back(control);
+            continue;
+        }
+        flushEach();
+        expected.emplace_back(juce::String::fromUTF8(control.label.data(), static_cast<int>(control.label.size())).toStdString(),
+                              std::string(control.type));
+    }
+    flushEach();
+
+    std::vector<std::pair<std::string, std::string>> actual;
+    for (auto* component : components)
+        if (component->isVisible())
+            actual.emplace_back(label(*component), controlType(*component));
+
+    CAPTURE(std::string(page));
+    REQUIRE(actual.size() == expected.size());
+    for (std::size_t index = 0; index < expected.size(); ++index)
+    {
+        CAPTURE(index);
+        CHECK(actual[index].first == expected[index].first);
+        CHECK(actual[index].second == expected[index].second);
+    }
+}
+
+// The live bounds of a rectangle in a component, in client px relative to the canvas origin.
+Rectangle liveArea(ui::AppShell& shell, juce::Component& component, juce::Rectangle<int> area)
+{
+    auto* holder = shell.canvas().getParentComponent();
+    REQUIRE(holder != nullptr);
+    const auto mapped = holder->getLocalArea(&component, area.toFloat());
+    const auto left = juce::roundToInt(mapped.getX());
+    const auto top = juce::roundToInt(mapped.getY());
+    return { "", "", "", left, top, juce::roundToInt(mapped.getRight()) - left, juce::roundToInt(mapped.getBottom()) - top, "" };
+}
 } // namespace
+
+TEST_CASE("The live shell regions match the layout contract at both canvas scales")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    constexpr std::array<std::string_view, 10> regions { "Wordmark", "Editor tabs", "Global", "Preset navigation",
+                                                         "File actions", "History", "Monitor", "App menu",
+                                                         "Install and host", "Host recovery" };
+
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        for (const auto view : { gallery::editor::TopBarView::Editor, gallery::editor::TopBarView::HostError })
+        {
+            CAPTURE(scale);
+            gallery::editor::TopBarFixture fixture(view, scale);
+            auto& shell = fixture.shell();
+            const std::vector<std::string_view> states { "Dirty", view == gallery::editor::TopBarView::HostError ? "Host error" : "Host ready" };
+            for (const auto region : regions)
+            {
+                CAPTURE(std::string(region));
+                const auto comparison = compareControls(scale == 1.0 ? "100%" : "75%", expectedControls("Shell", states, region),
+                                                        shellControls(shell, region));
+                CHECK_MESSAGE(comparison.pass, comparison.error);
+            }
+
+            // The three top bar groups have the measured rectangles of the reference.
+            checkRegions(shell, {
+                { "All", "Reference tab group", "1", &shell.topBarGroup(ui::TopBarSide::Left) },
+                { "All", "Reference tab group", "2", &shell.topBarGroup(ui::TopBarSide::Center) },
+                { "All", "Reference tab group", "3", &shell.topBarGroup(ui::TopBarSide::Right) },
+            });
+        }
+    }
+}
 
 TEST_CASE("The live selector menus match the contract at both canvas scales")
 {
@@ -590,5 +762,51 @@ TEST_CASE("The live selector menus match the contract at both canvas scales")
         }
 
         shell.setPage(nullptr, {});
+    }
+}
+
+TEST_CASE("About, the app menu, Audio and MIDI Settings, and New preset match the layout contract")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        {
+            gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::About, scale);
+            auto& about = fixture.about();
+            CHECK(fixture.shell().modal() == &about);
+            checkOverlay("About", {}, about.controls());
+            const auto comparison = compareBounds(measured("About", "Visible card", "1"),
+                                                  liveArea(fixture.shell(), about, about.cardBounds()),
+                                                  static_cast<float>(fixture.shell().canvasScale()));
+            CHECK_MESSAGE(comparison.pass, comparison.error);
+        }
+        {
+            gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::AppMenu, scale);
+            auto& menu = fixture.menu();
+            checkOverlay("App menu", {}, menu.controls());
+            const auto comparison = compareBounds(measured("Solstice app menu", "Menu body", "1"),
+                                                  liveArea(fixture.shell(), menu, menu.cardBounds()),
+                                                  static_cast<float>(fixture.shell().canvasScale()));
+            CHECK_MESSAGE(comparison.pass, comparison.error);
+        }
+        {
+            gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::AudioMidi, scale);
+            std::vector<std::string> inputs;
+            for (const auto& input : gallery::editor::audioMidiFixture().inputs)
+            {
+                inputs.push_back(input.name.toStdString());
+                inputs.push_back(input.mpe ? "MPE" : "Standard");
+            }
+            checkOverlay("Audio and MIDI settings", {}, fixture.audioMidi().controls(), inputs);
+        }
+        {
+            gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::NewPreset, scale);
+            std::vector<std::string> templates;
+            for (const auto& item : gallery::editor::newPresetFixture().templates)
+                templates.push_back(item.name.toStdString());
+            checkOverlay("New preset", { "Dirty" }, fixture.newPreset().controls(), templates);
+        }
     }
 }

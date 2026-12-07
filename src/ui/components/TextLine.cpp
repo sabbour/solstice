@@ -15,8 +15,20 @@ TextLine::TextLine(const tokens::TypeRole& role, juce::Justification justificati
 void TextLine::setText(juce::String text)
 {
     text_ = std::move(text);
-    setTitle(text_);
+    updateTitle();
     repaint();
+}
+
+void TextLine::setAccessibleName(juce::String name)
+{
+    name_ = std::move(name);
+    updateTitle();
+}
+
+void TextLine::updateTitle()
+{
+    setTitle(name_.isEmpty() ? text_ : name_);
+    setDescription(name_.isEmpty() ? juce::String() : text_);
 }
 
 const juce::String& TextLine::getText() const

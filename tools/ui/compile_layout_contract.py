@@ -62,7 +62,6 @@ CONTROL_TYPES = {
 }
 
 PENDING_REGIONS = (
-    ("C", "Shell controls and overlays after dirty file actions"),
 )
 
 RECTANGLE = re.compile(
@@ -334,15 +333,15 @@ def emit(controls, geometry, geometry_rows, output):
         [
             "};",
             "",
-            "inline constexpr std::array pendingRegions",
-            "{",
+            f"inline constexpr std::array<PendingRegion, {len(PENDING_REGIONS)}> pendingRegions",
+            "{{",
         ]
     )
     for slice, region in PENDING_REGIONS:
         lines.append(f"    PendingRegion{{{cpp(slice)}, {cpp(region)}}},")
     lines.extend(
         [
-            "};",
+            "}};",
             "}",
             "",
         ]

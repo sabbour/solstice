@@ -7,6 +7,7 @@
 #include "editor/WorkspaceFixture.h"
 #include "editor/RoutingFixture.h"
 #include "editor/SynthFixture.h"
+#include "editor/TopBarFixture.h"
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
 #include "panels/InstallConfirmation.h"
@@ -485,4 +486,17 @@ TEST_CASE("Workflow pages match the committed snapshots at normal and narrow wid
             shell.setPage(nullptr, {});
         }
     }
+}
+
+TEST_CASE("The top bar and its overlays match the committed snapshots on the full canvas and at 75%")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+
+    for (const auto& [suffix, scale] : canvasScales)
+        for (const auto& entry : gallery::editor::topBarViews())
+        {
+            gallery::editor::TopBarFixture fixture(entry.view, scale);
+            checkSnapshot(fixture.shell(), juce::String(entry.name) + "-" + suffix, update);
+        }
 }
