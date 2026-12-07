@@ -58,13 +58,9 @@ public:
         bool isStretchingBottom,
         bool isStretchingRight) override
     {
-        frame_.subtractFrom(bounds);
-        auto previousClient = previousBounds;
-        frame_.subtractFrom(previousClient);
         bounds = app::constrainMainWindowResize(
-            bounds, previousClient, 600, 640, 32768, 32768,
+            bounds, previousBounds, frame_, 600, 640, 32768, 32768,
             isStretchingTop, isStretchingLeft, isStretchingBottom, isStretchingRight);
-        frame_.addTo(bounds);
     }
 
 private:
@@ -140,12 +136,7 @@ public:
         const auto frame = optionalFrame ? *optionalFrame : juce::BorderSize<int>();
         constrainer_.setFrame(frame);
         setConstrainer(&constrainer_);
-        const auto setup = app::makeMainWindowSetup(
-            display->userArea,
-            frame,
-            ui::tokens::size::editorMinWidth,
-            640);
-        setBounds(setup.launchBounds);
+        setBounds(app::makeMainWindowLaunchBounds(display->userArea, frame));
     }
 
     void start()

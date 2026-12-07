@@ -10,11 +10,10 @@ namespace app = solstice::app;
 TEST_CASE("The main window starts at the largest canvas ratio that fits")
 {
     const auto workArea = juce::Rectangle<int>(0, 0, 1920, 1040);
-    const auto frame = juce::BorderSize<int>(8, 31, 8, 8);
-    const auto setup = app::makeMainWindowSetup(
-        workArea, frame, 600, 640);
-    const auto launchClient = setup.launchBounds;
-    const auto launchOuter = frame.addedTo(setup.launchBounds);
+    const auto frame = juce::BorderSize<int>(31, 8, 8, 8);
+    const auto launch = app::makeMainWindowLaunchBounds(workArea, frame);
+    const auto launchClient = launch;
+    const auto launchOuter = frame.addedTo(launch);
 
     CHECK(launchOuter.getIntersection(workArea) == launchOuter);
     CHECK(std::abs(
@@ -22,51 +21,57 @@ TEST_CASE("The main window starts at the largest canvas ratio that fits")
         - juce::roundToInt(launchClient.getHeight() * app::editorCanvasAspectRatio)) <= 1);
 }
 
-TEST_CASE("The restored main window keeps the launch aspect ratio")
+TEST_CASE("A two-axis drag keeps the larger requested change")
 {
-    const auto maximized = juce::Rectangle<int>(100, 40, 1600, 900);
-    const auto frame = juce::BorderSize<int>(8, 31, 8, 8);
-    const auto setup = app::makeMainWindowSetup(maximized, frame, 600, 640);
-    const auto& restored = setup.restoredBounds;
-    const auto restoredClient = restored;
-    const auto launchClient = setup.launchBounds;
+    const auto frame = juce::BorderSize<int>(31, 8, 8, 8);
+    const auto previous = juce::Rectangle<int>(0, 0, 1200, 835);
+    const auto dragged = juce::Rectangle<int>(0, 0, 1300, 900);
+    const auto constrained = app::constrainMainWindowResize(
+        dragged, previous, frame, 600, 640, 32768, 32768,
+        false, false, true, true);
+    const auto client = frame.subtractedFrom(constrained);
 
-    CHECK(restoredClient.getWidth() >= 600);
-    CHECK(restoredClient.getHeight() >= 640);
-    CHECK(frame.addedTo(restored).getCentre() == maximized.getCentre());
+    CHECK(client.getWidth() == 1284);
     CHECK(std::abs(
-        restoredClient.getWidth()
-        - juce::roundToInt(
-            restoredClient.getHeight() * app::editorCanvasAspectRatio)) <= 1);
-    CHECK(std::abs(restoredClient.getWidth() - juce::roundToInt(
-        launchClient.getWidth() * 0.8)) <= 1);
+        client.getWidth()
+        - juce::roundToInt(client.getHeight() * app::editorCanvasAspectRatio)) <= 1);
 }
 
-TEST_CASE("The restored main window scales up uniformly to meet the minimum")
+TEST_CASE("An edge drag keeps the client canvas ratio")
 {
-    const auto maximized = juce::Rectangle<int>(0, 0, 1200, 1200);
-    const auto frame = juce::BorderSize<int>(8, 31, 8, 8);
-    const auto restored = app::makeMainWindowSetup(
-        maximized, frame, 600, 640).restoredBounds;
-    const auto client = restored;
+    const auto frame = juce::BorderSize<int>(31, 8, 8, 8);
+    const auto previous = juce::Rectangle<int>(0, 0, 1200, 835);
+    const auto dragged = juce::Rectangle<int>(0, 0, 1300, 835);
+    const auto right = app::constrainMainWindowResize(
+        dragged, previous, frame, 600, 640, 32768, 32768,
+        false, false, false, true);
+    const auto bottom = app::constrainMainWindowResize(
+        juce::Rectangle<int>(0, 0, 1200, 900),
+        previous, frame, 600, 640, 32768, 32768,
+        false, false, true, false);
+
+    for (const auto constrained : { right, bottom })
+    {
+        const auto client = frame.subtractedFrom(constrained);
+        CHECK(std::abs(
+            client.getWidth()
+            - juce::roundToInt(client.getHeight() * app::editorCanvasAspectRatio)) <= 1);
+    }
+}
+
+TEST_CASE("A resize below the minimum snaps to the client ratio")
+{
+    const auto frame = juce::BorderSize<int>(31, 8, 8, 8);
+    const auto constrained = app::constrainMainWindowResize(
+        { 0, 0, 500, 400 },
+        { 0, 0, 1200, 835 },
+        frame, 600, 640, 32768, 32768,
+        false, false, true, true);
+    const auto client = frame.subtractedFrom(constrained);
 
     CHECK(client.getWidth() >= 600);
     CHECK(client.getHeight() >= 640);
     CHECK(std::abs(
         client.getWidth()
         - juce::roundToInt(client.getHeight() * app::editorCanvasAspectRatio)) <= 1);
-}
-
-TEST_CASE("A two-axis drag keeps the canvas ratio")
-{
-    const auto previous = juce::Rectangle<int>(0, 0, 1000, 665);
-    const auto dragged = juce::Rectangle<int>(0, 0, 1200, 700);
-    const auto constrained = app::constrainMainWindowResize(
-        dragged, previous, 600, 640, 32768, 32768,
-        false, false, true, true);
-
-    CHECK(std::abs(
-        constrained.getWidth()
-        - juce::roundToInt(constrained.getHeight() * app::editorCanvasAspectRatio)) <= 1);
-    CHECK(constrained.getWidth() == 1200);
 }

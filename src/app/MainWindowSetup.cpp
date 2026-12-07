@@ -24,53 +24,28 @@ juce::Rectangle<int> fitClientToWorkArea(
 
 namespace solstice::app
 {
-MainWindowSetup makeMainWindowSetup(
+juce::Rectangle<int> makeMainWindowLaunchBounds(
     const juce::Rectangle<int> workArea,
-    const juce::BorderSize<int> frame,
-    const int minimumWidth,
-    const int minimumHeight)
+    const juce::BorderSize<int> frame)
 {
-    if (workArea.isEmpty() || minimumWidth <= 0 || minimumHeight <= 0)
+    if (workArea.isEmpty())
         return {};
 
     const auto launchClient = fitClientToWorkArea(workArea, frame);
     if (launchClient.isEmpty())
         return {};
 
-    auto restoredClient = juce::Rectangle<int>(
-        static_cast<int>(std::round(launchClient.getWidth() * 0.8)),
-        static_cast<int>(std::round(launchClient.getHeight() * 0.8)));
-    const auto minimumScale = std::max(
-        static_cast<double>(minimumWidth) / editorCanvasWidth,
-        static_cast<double>(minimumHeight) / editorCanvasHeight);
-    const auto minimumClient = juce::Rectangle<int>(
-        static_cast<int>(std::ceil(editorCanvasWidth * minimumScale)),
-        static_cast<int>(std::ceil(editorCanvasHeight * minimumScale)));
-    if (restoredClient.getWidth() < minimumClient.getWidth()
-        || restoredClient.getHeight() < minimumClient.getHeight())
-    {
-        restoredClient = {
-            std::min(launchClient.getWidth(), minimumClient.getWidth()),
-            std::min(launchClient.getHeight(), minimumClient.getHeight())
-        };
-    }
-
-    const auto centredClient = [&frame, &workArea](juce::Rectangle<int> client)
-    {
-        frame.addTo(client);
-        client.setCentre(workArea.getCentre());
-        frame.subtractFrom(client);
-        return client;
-    };
-    return {
-        centredClient(launchClient),
-        centredClient(restoredClient)
-    };
+    auto bounds = launchClient;
+    frame.addTo(bounds);
+    bounds.setCentre(workArea.getCentre());
+    frame.subtractFrom(bounds);
+    return bounds;
 }
 
 juce::Rectangle<int> constrainMainWindowResize(
     juce::Rectangle<int> bounds,
     const juce::Rectangle<int> previousBounds,
+    const juce::BorderSize<int> frame,
     const int minimumWidth,
     const int minimumHeight,
     const int maximumWidth,
@@ -83,12 +58,15 @@ juce::Rectangle<int> constrainMainWindowResize(
     if (bounds.isEmpty() || previousBounds.isEmpty())
         return bounds;
 
+    frame.subtractFrom(bounds);
+    auto previousClient = previousBounds;
+    frame.subtractFrom(previousClient);
     const auto changesWidth = stretchesLeft || stretchesRight;
     const auto changesHeight = stretchesTop || stretchesBottom;
     if (changesWidth && changesHeight)
     {
-        const auto widthChange = std::abs(bounds.getWidth() - previousBounds.getWidth());
-        const auto heightChange = std::abs(bounds.getHeight() - previousBounds.getHeight());
+        const auto widthChange = std::abs(bounds.getWidth() - previousClient.getWidth());
+        const auto heightChange = std::abs(bounds.getHeight() - previousClient.getHeight());
         if (widthChange >= heightChange)
             bounds.setHeight(juce::roundToInt(bounds.getWidth() / editorCanvasAspectRatio));
         else
@@ -99,8 +77,9 @@ juce::Rectangle<int> constrainMainWindowResize(
     constrainer.setSizeLimits(minimumWidth, minimumHeight, maximumWidth, maximumHeight);
     constrainer.setFixedAspectRatio(editorCanvasAspectRatio);
     constrainer.checkBounds(
-        bounds, previousBounds, juce::Rectangle<int>(maximumWidth, maximumHeight),
+        bounds, previousClient, juce::Rectangle<int>(maximumWidth, maximumHeight),
         stretchesTop, stretchesLeft, stretchesBottom, stretchesRight);
+    frame.addTo(bounds);
     return bounds;
 }
 } // namespace solstice::app
