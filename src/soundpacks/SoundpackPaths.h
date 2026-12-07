@@ -7,6 +7,16 @@
 
 namespace solstice::soundpacks::detail {
 
+/// Checks one value against the Windows reserved file-name set.
+/// The caller owns the value. Any thread can call. The function performs no I/O
+/// and returns true when Windows reserves the value.
+bool isReservedWindowsFileName(std::wstring_view value);
+
+/// Checks one Windows file-name component with the reserved-name rule.
+/// The caller owns the value. Any thread can call. The function performs no I/O
+/// and returns false for an unsafe component.
+bool safeWindowsFileNameComponent(std::wstring_view value);
+
 /// Folds text with the Windows invariant uppercase mapping.
 /// The caller owns the returned text. Any thread can call. A Windows mapping
 /// failure returns no value and leaves the input unchanged.
