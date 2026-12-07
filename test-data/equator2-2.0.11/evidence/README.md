@@ -52,3 +52,6 @@ Each batch has a `structural.json` file. Each entry in `pairs` names the before 
 
 The [vst3-effect-readback](vst3-effect-readback/README.md) batch loads probe presets from `mpe-init-effect-defaults` in the ROLI Studio Player VST3 and reads the plugin state back. It gives the setting list, the defaults, the permitted ranges, and the steps of all 16 effect types. Its render checks give the mappings of the Utility Gain, EQ, Compressor Out Gain, Compressor Threshold, and Noise Gate Attack settings.
 
+## VST3 help facts readback
+
+[host-vst3-help-facts](host-vst3-help-facts/README.md) loads edited copies of `init MPE` in the Studio Player VST3 and compares the renders. It gives the evidence for the legacy fields, the mixer inputs, and the envelope times and slopes in the control help.

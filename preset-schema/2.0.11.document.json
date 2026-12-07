@@ -4320,8 +4320,11 @@
       ],
       "editability": "editable",
       "displayTransform": {
-        "formula": "raw",
-        "parameters": {}
+        "formula": "square",
+        "parameters": {
+          "offset": 0.0001,
+          "scale": 31.9999
+        }
       },
       "dependencies": [],
       "writer": "replace-param-value",
@@ -4393,8 +4396,11 @@
       ],
       "editability": "editable",
       "displayTransform": {
-        "formula": "raw",
-        "parameters": {}
+        "formula": "square",
+        "parameters": {
+          "offset": 0.0001,
+          "scale": 31.9999
+        }
       },
       "dependencies": [],
       "writer": "replace-param-value",
@@ -4726,8 +4732,11 @@
       ],
       "editability": "editable",
       "displayTransform": {
-        "formula": "raw",
-        "parameters": {}
+        "formula": "square",
+        "parameters": {
+          "offset": 0.0001,
+          "scale": 31.9999
+        }
       },
       "dependencies": [],
       "writer": "replace-param-value",
@@ -4794,8 +4803,11 @@
       ],
       "editability": "editable",
       "displayTransform": {
-        "formula": "raw",
-        "parameters": {}
+        "formula": "square",
+        "parameters": {
+          "offset": 0.0001,
+          "scale": 31.9999
+        }
       },
       "dependencies": [],
       "writer": "replace-param-value",
@@ -5117,8 +5129,11 @@
       ],
       "editability": "editable",
       "displayTransform": {
-        "formula": "raw",
-        "parameters": {}
+        "formula": "square",
+        "parameters": {
+          "offset": 0.0001,
+          "scale": 31.9999
+        }
       },
       "dependencies": [],
       "writer": "replace-param-value",
@@ -5185,8 +5200,11 @@
       ],
       "editability": "editable",
       "displayTransform": {
-        "formula": "raw",
-        "parameters": {}
+        "formula": "square",
+        "parameters": {
+          "offset": 0.0001,
+          "scale": 31.9999
+        }
       },
       "dependencies": [],
       "writer": "replace-param-value",
@@ -5508,8 +5526,11 @@
       ],
       "editability": "editable",
       "displayTransform": {
-        "formula": "raw",
-        "parameters": {}
+        "formula": "square",
+        "parameters": {
+          "offset": 0.0001,
+          "scale": 31.9999
+        }
       },
       "dependencies": [],
       "writer": "replace-param-value",
@@ -5576,8 +5597,11 @@
       ],
       "editability": "editable",
       "displayTransform": {
-        "formula": "raw",
-        "parameters": {}
+        "formula": "square",
+        "parameters": {
+          "offset": 0.0001,
+          "scale": 31.9999
+        }
       },
       "dependencies": [],
       "writer": "replace-param-value",
@@ -5899,8 +5923,11 @@
       ],
       "editability": "editable",
       "displayTransform": {
-        "formula": "raw",
-        "parameters": {}
+        "formula": "square",
+        "parameters": {
+          "offset": 0.0001,
+          "scale": 31.9999
+        }
       },
       "dependencies": [],
       "writer": "replace-param-value",
@@ -5967,8 +5994,11 @@
       ],
       "editability": "editable",
       "displayTransform": {
-        "formula": "raw",
-        "parameters": {}
+        "formula": "square",
+        "parameters": {
+          "offset": 0.0001,
+          "scale": 31.9999
+        }
       },
       "dependencies": [],
       "writer": "replace-param-value",

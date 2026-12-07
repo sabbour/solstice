@@ -1470,7 +1470,7 @@
       "step": 0,
       "enum": null,
       "unit": "s",
-      "display": null,
+      "display": "seconds = 0.0001 + 31.9999*v^2 (0.0001 s .. 32 s)",
       "dependsOn": []
     },
     {
@@ -1494,7 +1494,7 @@
       "step": 0,
       "enum": null,
       "unit": "s",
-      "display": null,
+      "display": "seconds = 0.0001 + 31.9999*v^2 (0.0001 s .. 32 s)",
       "dependsOn": []
     },
     {
@@ -1607,7 +1607,7 @@
       "step": 0,
       "enum": null,
       "unit": "s",
-      "display": null,
+      "display": "seconds = 0.0001 + 31.9999*v^2 (0.0001 s .. 32 s)",
       "dependsOn": []
     },
     {
@@ -1631,7 +1631,7 @@
       "step": 0,
       "enum": null,
       "unit": "s",
-      "display": null,
+      "display": "seconds = 0.0001 + 31.9999*v^2 (0.0001 s .. 32 s)",
       "dependsOn": []
     },
     {
@@ -1744,7 +1744,7 @@
       "step": 0,
       "enum": null,
       "unit": "s",
-      "display": null,
+      "display": "seconds = 0.0001 + 31.9999*v^2 (0.0001 s .. 32 s)",
       "dependsOn": []
     },
     {
@@ -1768,7 +1768,7 @@
       "step": 0,
       "enum": null,
       "unit": "s",
-      "display": null,
+      "display": "seconds = 0.0001 + 31.9999*v^2 (0.0001 s .. 32 s)",
       "dependsOn": []
     },
     {
@@ -1881,7 +1881,7 @@
       "step": 0,
       "enum": null,
       "unit": "s",
-      "display": null,
+      "display": "seconds = 0.0001 + 31.9999*v^2 (0.0001 s .. 32 s)",
       "dependsOn": []
     },
     {
@@ -1905,7 +1905,7 @@
       "step": 0,
       "enum": null,
       "unit": "s",
-      "display": null,
+      "display": "seconds = 0.0001 + 31.9999*v^2 (0.0001 s .. 32 s)",
       "dependsOn": []
     },
     {
@@ -2018,7 +2018,7 @@
       "step": 0,
       "enum": null,
       "unit": "s",
-      "display": null,
+      "display": "seconds = 0.0001 + 31.9999*v^2 (0.0001 s .. 32 s)",
       "dependsOn": []
     },
     {
@@ -2042,7 +2042,7 @@
       "step": 0,
       "enum": null,
       "unit": "s",
-      "display": null,
+      "display": "seconds = 0.0001 + 31.9999*v^2 (0.0001 s .. 32 s)",
       "dependsOn": []
     },
     {

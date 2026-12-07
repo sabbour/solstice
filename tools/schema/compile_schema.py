@@ -168,6 +168,11 @@ def display_transform(field_id, field):
             "formula": "square",
             "parameters": {"offset": 0.0001, "scale": 1.9999},
         }, "s"
+    if "seconds = 0.0001 + 31.9999*v^2" in display:
+        return {
+            "formula": "square",
+            "parameters": {"offset": 0.0001, "scale": 31.9999},
+        }, "s"
     if "seconds = 0.0001 + 4.9999*v" in display:
         return {
             "formula": "linear",

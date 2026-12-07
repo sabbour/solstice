@@ -3,14 +3,14 @@
     {
       "match": "FMEnabled",
       "title": "FM",
-      "summary": "Keeps a stored FM setting that Equator2 reads outside its parameter list.",
-      "detail": "Solstice shows the stored value. To add frequency modulation to a source, use the FM selectors and Amount knobs of Source 1 or Source 2."
+      "summary": "Keeps a stored FM switch that the sound engine does not use.",
+      "detail": "The sound is the same at every value. To add frequency modulation to a source, use the FM selectors and Amount knobs of Source 1 or Source 2."
     },
     {
       "match": "* Mapping Coef",
       "title": "Mapping",
-      "summary": "Keeps a stored MPE response setting for the named gesture.",
-      "detail": "Equator2 reads this value as an MPE setting. To change how a gesture shapes the sound, edit its expression curve in MOD PANELS."
+      "summary": "Keeps a stored gesture response setting that the sound engine does not use.",
+      "detail": "The sound is the same at every value. To change how a gesture shapes the sound, edit its expression curve in MOD PANELS."
     },
     {
       "match": "Octave Shift",
@@ -191,26 +191,30 @@
     {
       "match": "* Attack",
       "title": "A",
-      "summary": "Sets how long the envelope takes to rise to its peak after a note starts.",
+      "summary": "Sets how long the envelope takes to rise to its peak after a note starts, from 0.1 ms to 32 s.",
       "detail": "A short attack gives a sharp start, like a pluck or a hit. A long attack makes the sound fade in, like a bowed string or a pad."
     },
     {
       "match": "* Attack Slope",
       "title": "Attack slope",
       "summary": "Bends the attack curve, which changes how the level rises during the attack.",
-      "detail": "Bend the curve one way to make the rise start fast and level off, or the other way to make it start slow and swell. The envelope graph shows the curve."
+      "detail": "At 0 %, the level rises in a straight line. A negative value makes the rise start slowly and swell at the end. A positive value makes the rise start fast and level off.",
+      "lowEffect": "The lowest value gives a slow start and a fast rise at the end of the attack.",
+      "highEffect": "The highest value gives a fast rise that levels off early."
     },
     {
       "match": "* Decay",
       "title": "D",
-      "summary": "Sets how long the envelope takes to fall from its peak to the Sustain level.",
+      "summary": "Sets how long the envelope takes to fall from its peak to the Sustain level, from 0.1 ms to 32 s.",
       "detail": "A short decay gives a punchy start. A long decay lets the peak fade slowly into the held sound."
     },
     {
       "match": "* Decay Slope",
       "title": "Decay slope",
       "summary": "Bends the decay curve, which changes how the level falls during the decay.",
-      "detail": "Bend the curve one way to make the fall start fast and level off, or the other way to make it start slow. The envelope graph shows the curve."
+      "detail": "At 0 %, the level falls in a straight line. A negative value makes the fall start fast and level off. A positive value holds the level near the peak and then makes it drop fast at the end.",
+      "lowEffect": "The lowest value gives a fast drop at the start of the decay.",
+      "highEffect": "The highest value holds the peak and gives a fast drop at the end of the decay."
     },
     {
       "match": "* Sustain",
@@ -232,7 +236,9 @@
       "match": "* Release Slope",
       "title": "Release slope",
       "summary": "Bends the release curve, which changes how the level falls after note release.",
-      "detail": "Bend the curve one way to make the fade start fast and trail off, or the other way to make it hold and then drop. The envelope graph shows the curve."
+      "detail": "At 0 %, the level falls in a straight line. A negative value makes the fade start fast and trail off. A positive value holds the level and then makes it drop fast at the end.",
+      "lowEffect": "The lowest value gives a fast drop at the start of the release.",
+      "highEffect": "The highest value holds the level and gives a fast drop at the end of the release."
     },
     {
       "match": "* Pluck Off Level",
@@ -307,6 +313,14 @@
       "highEffect": "The highest value sends the full signal."
     },
     {
+      "match": "Input ? to * Mixer Gain",
+      "title": "Gain",
+      "summary": "Sets how much of the filter output goes to the named effect lane or the dry output.",
+      "detail": "Input 1 is the output of Filter 1, and Input 2 is the output of Filter 2. In the Init preset, both filter outputs go to FX 1.",
+      "lowEffect": "The lowest value sends no filter output.",
+      "highEffect": "The highest value sends the full filter output."
+    },
+    {
       "match": "Ring Mod to * Mixer Gain",
       "title": "Gain",
       "summary": "Sets how much of the ring mod signal goes to the named filter, effect lane, or dry output.",
@@ -325,8 +339,8 @@
     {
       "match": "Ring Mod Enabled",
       "title": "RING MOD",
-      "summary": "Keeps a stored ring mod setting that has a legacy name.",
-      "detail": "Solstice shows the stored value. To set ring modulation, use the Ring mod source selector, the Amount knob, and the RING MOD sends on the ROUTING page."
+      "summary": "Keeps a stored ring mod switch that the sound engine does not use.",
+      "detail": "The sound is the same at every value. To set ring modulation, use the Ring mod source selector, the Amount knob, and the RING MOD sends on the ROUTING page."
     },
     {
       "match": "Filter Routing Type",
@@ -338,7 +352,7 @@
       "match": "Modulation Legacy Mode",
       "title": "Modulation legacy mode",
       "summary": "Turns the legacy modulation behavior of Equator2 on or off for this preset.",
-      "detail": "Equator2 stores this switch with each preset. Keep the stored value to hear the preset as its author made it."
+      "detail": "The sound engine turns this switch on when it loads a preset from a format before 2.0.2. The Init preset has it Off. Keep the stored value to hear the preset as its author made it."
     },
     {
       "match": "Preset Level",

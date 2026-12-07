@@ -83,9 +83,9 @@ Parameters: 12
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `Amp Envelope Repeat Type` | `0.0` | `editable` | `enum` | 0: ADS-R, 1: ADR, 2: ADADR, 3: ADS-PR | 1.0 |  | choice |
 | `Amp Envelope Level` | `0.5517045259475708` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
-| `Amp Envelope Attack` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | s | raw |
+| `Amp Envelope Attack` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | s | square |
 | `Amp Envelope Attack Slope` | `0.0` | `editable` | `float` | -1.0 to 1.0 |  | % | linear |
-| `Amp Envelope Decay` | `0.3064283728599548` | `editable` | `float` | 0.0 to 1.0 |  | s | raw |
+| `Amp Envelope Decay` | `0.3064283728599548` | `editable` | `float` | 0.0 to 1.0 |  | s | square |
 | `Amp Envelope Decay Slope` | `0.0` | `editable` | `float` | -1.0 to 1.0 |  | % | linear |
 | `Amp Envelope Sustain` | `0.95` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Amp Envelope Release` | `0.009058605879545212` | `editable` | `float` | 0.0 to 1.0 |  | s | square |
@@ -409,9 +409,9 @@ Parameters: 12
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `Envelope 2 Repeat Type` | `0.0` | `editable` | `enum` | 0: ADS-R, 1: ADR, 2: ADADR, 3: ADS-PR | 1.0 |  | choice |
 | `Envelope 2 Level` | `1.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
-| `Envelope 2 Attack` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | s | raw |
+| `Envelope 2 Attack` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | s | square |
 | `Envelope 2 Attack Slope` | `0.0` | `editable` | `float` | -1.0 to 1.0 |  | % | linear |
-| `Envelope 2 Decay` | `0.3066279292106628` | `editable` | `float` | 0.0 to 1.0 |  | s | raw |
+| `Envelope 2 Decay` | `0.3066279292106628` | `editable` | `float` | 0.0 to 1.0 |  | s | square |
 | `Envelope 2 Decay Slope` | `0.0` | `editable` | `float` | -1.0 to 1.0 |  | % | linear |
 | `Envelope 2 Sustain` | `0.95` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Envelope 2 Release` | `0.009432682767510414` | `editable` | `float` | 0.0 to 1.0 |  | s | square |
@@ -428,9 +428,9 @@ Parameters: 12
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `Envelope 3 Repeat Type` | `0.0` | `editable` | `enum` | 0: ADS-R, 1: ADR, 2: ADADR, 3: ADS-PR | 1.0 |  | choice |
 | `Envelope 3 Level` | `1.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
-| `Envelope 3 Attack` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | s | raw |
+| `Envelope 3 Attack` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | s | square |
 | `Envelope 3 Attack Slope` | `0.0` | `editable` | `float` | -1.0 to 1.0 |  | % | linear |
-| `Envelope 3 Decay` | `0.305968314409256` | `editable` | `float` | 0.0 to 1.0 |  | s | raw |
+| `Envelope 3 Decay` | `0.305968314409256` | `editable` | `float` | 0.0 to 1.0 |  | s | square |
 | `Envelope 3 Decay Slope` | `0.0` | `editable` | `float` | -1.0 to 1.0 |  | % | linear |
 | `Envelope 3 Sustain` | `0.95` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Envelope 3 Release` | `0.01038780808448792` | `editable` | `float` | 0.0 to 1.0 |  | s | square |
@@ -447,9 +447,9 @@ Parameters: 12
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `Envelope 4 Repeat Type` | `0.0` | `editable` | `enum` | 0: ADS-R, 1: ADR, 2: ADADR, 3: ADS-PR | 1.0 |  | choice |
 | `Envelope 4 Level` | `1.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
-| `Envelope 4 Attack` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | s | raw |
+| `Envelope 4 Attack` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | s | square |
 | `Envelope 4 Attack Slope` | `0.0` | `editable` | `float` | -1.0 to 1.0 |  | % | linear |
-| `Envelope 4 Decay` | `0.3060927987098694` | `editable` | `float` | 0.0 to 1.0 |  | s | raw |
+| `Envelope 4 Decay` | `0.3060927987098694` | `editable` | `float` | 0.0 to 1.0 |  | s | square |
 | `Envelope 4 Decay Slope` | `0.0` | `editable` | `float` | -1.0 to 1.0 |  | % | linear |
 | `Envelope 4 Sustain` | `0.95` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Envelope 4 Release` | `0.009260543622076511` | `editable` | `float` | 0.0 to 1.0 |  | s | square |
@@ -466,9 +466,9 @@ Parameters: 12
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `Envelope 5 Repeat Type` | `0.0` | `editable` | `enum` | 0: ADS-R, 1: ADR, 2: ADADR, 3: ADS-PR | 1.0 |  | choice |
 | `Envelope 5 Level` | `1.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
-| `Envelope 5 Attack` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | s | raw |
+| `Envelope 5 Attack` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | s | square |
 | `Envelope 5 Attack Slope` | `0.0` | `editable` | `float` | -1.0 to 1.0 |  | % | linear |
-| `Envelope 5 Decay` | `0.3060168027877808` | `editable` | `float` | 0.0 to 1.0 |  | s | raw |
+| `Envelope 5 Decay` | `0.3060168027877808` | `editable` | `float` | 0.0 to 1.0 |  | s | square |
 | `Envelope 5 Decay Slope` | `0.0` | `editable` | `float` | -1.0 to 1.0 |  | % | linear |
 | `Envelope 5 Sustain` | `0.95` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Envelope 5 Release` | `0.006501624826341867` | `editable` | `float` | 0.0 to 1.0 |  | s | square |

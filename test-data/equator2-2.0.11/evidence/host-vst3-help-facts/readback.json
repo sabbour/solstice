@@ -1,0 +1,1175 @@
+{
+  "plugin": "ROLI Studio Player.vst3",
+  "tool": "solstice-vst3-probe --load-preset <case> --dump-state <state> --render <wav>; --set-state-file <state> --pump-ms 8000 for the state cases",
+  "render": "Middle C, velocity 100, MIDI channel 1, 1 s note, 2 s render, 48000 Hz, 512-sample blocks.",
+  "envelope": "Peak envelope: the maximum of |sample| over both channels in a 30 ms window. Attack and release levels are relative to the median level from 0.85 s to 0.95 s. Decay levels are relative to the peak in the first 50 ms.",
+  "cases": [
+    {
+      "case": "fm-base",
+      "check": "legacy switch",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Source 2 Enabled",
+          "value": "1.0"
+        },
+        {
+          "param": "Source 1 FM Modulator 1",
+          "value": "2.0"
+        },
+        {
+          "param": "Source 1 FM Source Amount 1",
+          "value": "0.5"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.079778
+    },
+    {
+      "case": "fm-enabled-1",
+      "check": "legacy switch",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Source 2 Enabled",
+          "value": "1.0"
+        },
+        {
+          "param": "Source 1 FM Modulator 1",
+          "value": "2.0"
+        },
+        {
+          "param": "Source 1 FM Source Amount 1",
+          "value": "0.5"
+        },
+        {
+          "param": "FMEnabled",
+          "value": "1.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "1.0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.079778
+    },
+    {
+      "case": "fm-amount-0",
+      "check": "legacy switch",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Source 2 Enabled",
+          "value": "1.0"
+        },
+        {
+          "param": "Source 1 FM Modulator 1",
+          "value": "2.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.070963
+    },
+    {
+      "case": "rm-base",
+      "check": "legacy switch",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Source 2 Enabled",
+          "value": "1.0"
+        },
+        {
+          "param": "Source 1 Ring Mod Source",
+          "value": "1.0"
+        },
+        {
+          "param": "Source 1 Ring Mod Amount",
+          "value": "1.0"
+        },
+        {
+          "param": "Ring Mod to Dry Mixer Gain",
+          "value": "1.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.072719
+    },
+    {
+      "case": "rm-enabled-1",
+      "check": "legacy switch",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Source 2 Enabled",
+          "value": "1.0"
+        },
+        {
+          "param": "Source 1 Ring Mod Source",
+          "value": "1.0"
+        },
+        {
+          "param": "Source 1 Ring Mod Amount",
+          "value": "1.0"
+        },
+        {
+          "param": "Ring Mod to Dry Mixer Gain",
+          "value": "1.0"
+        },
+        {
+          "param": "Ring Mod Enabled",
+          "value": "1.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "1.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.072719
+    },
+    {
+      "case": "rm-amount-0",
+      "check": "legacy switch",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Source 2 Enabled",
+          "value": "1.0"
+        },
+        {
+          "param": "Source 1 Ring Mod Source",
+          "value": "1.0"
+        },
+        {
+          "param": "Ring Mod to Dry Mixer Gain",
+          "value": "1.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.070963
+    },
+    {
+      "case": "init2",
+      "check": "legacy switch",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.06989
+    },
+    {
+      "case": "mapping-coef-1",
+      "check": "legacy switch",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Pressure Mapping Coef",
+          "value": "1.0"
+        },
+        {
+          "param": "Strike Mapping Coef",
+          "value": "1.0"
+        },
+        {
+          "param": "Pitch Bend Mapping Coef",
+          "value": "1.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "1.0",
+        "Strike Mapping Coef": "1.0",
+        "Pitch Bend Mapping Coef": "1.0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.06989
+    },
+    {
+      "case": "legacy-1",
+      "check": "legacy switch",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Modulation Legacy Mode",
+          "value": "1.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "1.0"
+      },
+      "renderRms": 0.06989
+    },
+    {
+      "case": "state-2.0.16",
+      "check": "legacy mode load",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "load": "Plugin state after a load of init MPE, root version 2.0.16, no change.",
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.06989
+    },
+    {
+      "case": "state-2.0.01",
+      "check": "legacy mode load",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "load": "Plugin state after a load of init MPE, root version changed to 2.0.01.",
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "1.0"
+      },
+      "renderRms": 0.06989
+    },
+    {
+      "case": "in-f1-only",
+      "check": "mixer input",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Source 1 to Filter 2 Mixer Gain",
+          "value": "0.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.06989
+    },
+    {
+      "case": "in-f1-only-input1-off",
+      "check": "mixer input",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Source 1 to Filter 2 Mixer Gain",
+          "value": "0.0"
+        },
+        {
+          "param": "Input 1 to FX 1 Mixer Gain",
+          "value": "0.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.0
+    },
+    {
+      "case": "in-f1-only-input2-off",
+      "check": "mixer input",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Source 1 to Filter 2 Mixer Gain",
+          "value": "0.0"
+        },
+        {
+          "param": "Input 2 to FX 1 Mixer Gain",
+          "value": "0.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.06989
+    },
+    {
+      "case": "par-f2-only",
+      "check": "mixer input",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Filter Routing Type",
+          "value": "1.0"
+        },
+        {
+          "param": "Source 1 to Filter 1 Mixer Gain",
+          "value": "0.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.105665
+    },
+    {
+      "case": "par-f2-only-input2-off",
+      "check": "mixer input",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Filter Routing Type",
+          "value": "1.0"
+        },
+        {
+          "param": "Source 1 to Filter 1 Mixer Gain",
+          "value": "0.0"
+        },
+        {
+          "param": "Input 2 to FX 1 Mixer Gain",
+          "value": "0.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.0
+    },
+    {
+      "case": "par-f2-only-input1-off",
+      "check": "mixer input",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Filter Routing Type",
+          "value": "1.0"
+        },
+        {
+          "param": "Source 1 to Filter 1 Mixer Gain",
+          "value": "0.0"
+        },
+        {
+          "param": "Input 1 to FX 1 Mixer Gain",
+          "value": "0.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.06989
+    },
+    {
+      "case": "par-f1-only-input1-off",
+      "check": "mixer input",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Filter Routing Type",
+          "value": "1.0"
+        },
+        {
+          "param": "Source 1 to Filter 2 Mixer Gain",
+          "value": "0.0"
+        },
+        {
+          "param": "Input 1 to FX 1 Mixer Gain",
+          "value": "0.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.0
+    },
+    {
+      "case": "par-f1-only-input2-off",
+      "check": "mixer input",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Filter Routing Type",
+          "value": "1.0"
+        },
+        {
+          "param": "Source 1 to Filter 2 Mixer Gain",
+          "value": "0.0"
+        },
+        {
+          "param": "Input 2 to FX 1 Mixer Gain",
+          "value": "0.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.06989
+    },
+    {
+      "case": "att-0.1",
+      "check": "envelope",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Amp Envelope Decay",
+          "value": "0.0"
+        },
+        {
+          "param": "Amp Envelope Sustain",
+          "value": "1.0"
+        },
+        {
+          "param": "Amp Envelope Attack",
+          "value": "0.1"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.062574
+    },
+    {
+      "case": "att-0.15",
+      "check": "envelope",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Amp Envelope Decay",
+          "value": "0.0"
+        },
+        {
+          "param": "Amp Envelope Sustain",
+          "value": "1.0"
+        },
+        {
+          "param": "Amp Envelope Attack",
+          "value": "0.15"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.076932
+    },
+    {
+      "case": "att-0.15-slope-1.0",
+      "check": "envelope",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Amp Envelope Decay",
+          "value": "0.0"
+        },
+        {
+          "param": "Amp Envelope Sustain",
+          "value": "1.0"
+        },
+        {
+          "param": "Amp Envelope Attack",
+          "value": "0.15"
+        },
+        {
+          "param": "Amp Envelope Attack Slope",
+          "value": "-1.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.060107
+    },
+    {
+      "case": "att-0.15-slope0.0",
+      "check": "envelope",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Amp Envelope Decay",
+          "value": "0.0"
+        },
+        {
+          "param": "Amp Envelope Sustain",
+          "value": "1.0"
+        },
+        {
+          "param": "Amp Envelope Attack",
+          "value": "0.15"
+        },
+        {
+          "param": "Amp Envelope Attack Slope",
+          "value": "0.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.050894
+    },
+    {
+      "case": "att-0.15-slope1.0",
+      "check": "envelope",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Amp Envelope Decay",
+          "value": "0.0"
+        },
+        {
+          "param": "Amp Envelope Sustain",
+          "value": "1.0"
+        },
+        {
+          "param": "Amp Envelope Attack",
+          "value": "0.15"
+        },
+        {
+          "param": "Amp Envelope Attack Slope",
+          "value": "1.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.100626
+    },
+    {
+      "case": "dec-0.1",
+      "check": "envelope",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Amp Envelope Sustain",
+          "value": "0.0"
+        },
+        {
+          "param": "Amp Envelope Decay",
+          "value": "0.1"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.023198
+    },
+    {
+      "case": "dec-0.12",
+      "check": "envelope",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Amp Envelope Sustain",
+          "value": "0.0"
+        },
+        {
+          "param": "Amp Envelope Decay",
+          "value": "0.12"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.027754
+    },
+    {
+      "case": "dec-0.15-slope-1.0",
+      "check": "envelope",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Amp Envelope Sustain",
+          "value": "0.0"
+        },
+        {
+          "param": "Amp Envelope Decay",
+          "value": "0.15"
+        },
+        {
+          "param": "Amp Envelope Decay Slope",
+          "value": "-1.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.013843
+    },
+    {
+      "case": "dec-0.15-slope0.0",
+      "check": "envelope",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Amp Envelope Sustain",
+          "value": "0.0"
+        },
+        {
+          "param": "Amp Envelope Decay",
+          "value": "0.15"
+        },
+        {
+          "param": "Amp Envelope Decay Slope",
+          "value": "0.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.034653
+    },
+    {
+      "case": "dec-0.15-slope1.0",
+      "check": "envelope",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Amp Envelope Sustain",
+          "value": "0.0"
+        },
+        {
+          "param": "Amp Envelope Decay",
+          "value": "0.15"
+        },
+        {
+          "param": "Amp Envelope Decay Slope",
+          "value": "1.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.083383
+    },
+    {
+      "case": "rel-0.15-slope-1.0",
+      "check": "envelope",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Amp Envelope Decay",
+          "value": "0.0"
+        },
+        {
+          "param": "Amp Envelope Sustain",
+          "value": "1.0"
+        },
+        {
+          "param": "Amp Envelope Release",
+          "value": "0.15"
+        },
+        {
+          "param": "Amp Envelope Release Slope",
+          "value": "-1.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.108197
+    },
+    {
+      "case": "rel-0.15-slope0.0",
+      "check": "envelope",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Amp Envelope Decay",
+          "value": "0.0"
+        },
+        {
+          "param": "Amp Envelope Sustain",
+          "value": "1.0"
+        },
+        {
+          "param": "Amp Envelope Release",
+          "value": "0.15"
+        },
+        {
+          "param": "Amp Envelope Release Slope",
+          "value": "0.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.11844
+    },
+    {
+      "case": "rel-0.15-slope1.0",
+      "check": "envelope",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edits": [
+        {
+          "param": "Amp Envelope Decay",
+          "value": "0.0"
+        },
+        {
+          "param": "Amp Envelope Sustain",
+          "value": "1.0"
+        },
+        {
+          "param": "Amp Envelope Release",
+          "value": "0.15"
+        },
+        {
+          "param": "Amp Envelope Release Slope",
+          "value": "1.0"
+        }
+      ],
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.089386
+    }
+  ],
+  "comparisons": [
+    {
+      "a": "fm-base",
+      "b": "fm-enabled-1",
+      "differenceRms": 0.0
+    },
+    {
+      "a": "fm-base",
+      "b": "fm-amount-0",
+      "differenceRms": 0.094703
+    },
+    {
+      "a": "rm-base",
+      "b": "rm-enabled-1",
+      "differenceRms": 0.0
+    },
+    {
+      "a": "rm-base",
+      "b": "rm-amount-0",
+      "differenceRms": 0.027596
+    },
+    {
+      "a": "init2",
+      "b": "mapping-coef-1",
+      "differenceRms": 0.0
+    },
+    {
+      "a": "init2",
+      "b": "legacy-1",
+      "differenceRms": 0.0
+    },
+    {
+      "a": "state-2.0.16",
+      "b": "state-2.0.01",
+      "differenceRms": 0.0
+    }
+  ],
+  "envelopeMeasurements": [
+    {
+      "case": "att-0.1",
+      "stage": "attack",
+      "expectedSeconds": 0.3201,
+      "reach98PercentSeconds": 0.316,
+      "levelAt25_50_75PercentOfStage": [
+        0.28,
+        0.54,
+        0.78
+      ]
+    },
+    {
+      "case": "att-0.15",
+      "stage": "attack",
+      "expectedSeconds": 0.7201,
+      "reach98PercentSeconds": 0.703,
+      "levelAt25_50_75PercentOfStage": [
+        0.26,
+        0.51,
+        0.76
+      ]
+    },
+    {
+      "case": "dec-0.1",
+      "stage": "decay",
+      "expectedSeconds": 0.3201,
+      "below1PercentSeconds": 0.335,
+      "levelAt25_50_75PercentOfStage": [
+        0.81,
+        0.54,
+        0.3
+      ]
+    },
+    {
+      "case": "dec-0.12",
+      "stage": "decay",
+      "expectedSeconds": 0.4609,
+      "below1PercentSeconds": 0.472,
+      "levelAt25_50_75PercentOfStage": [
+        0.79,
+        0.54,
+        0.28
+      ]
+    },
+    {
+      "case": "att-0.15-slope-1.0",
+      "stage": "attack",
+      "expectedSeconds": 0.7201,
+      "reach98PercentSeconds": 0.707,
+      "levelAt25_50_75PercentOfStage": [
+        0.0,
+        0.01,
+        0.09
+      ]
+    },
+    {
+      "case": "att-0.15-slope0.0",
+      "stage": "attack",
+      "expectedSeconds": 0.7201,
+      "reach98PercentSeconds": 0.694,
+      "levelAt25_50_75PercentOfStage": [
+        0.26,
+        0.51,
+        0.75
+      ]
+    },
+    {
+      "case": "att-0.15-slope1.0",
+      "stage": "attack",
+      "expectedSeconds": 0.7201,
+      "reach98PercentSeconds": 0.291,
+      "levelAt25_50_75PercentOfStage": [
+        0.93,
+        0.99,
+        1.0
+      ]
+    },
+    {
+      "case": "dec-0.15-slope-1.0",
+      "stage": "decay",
+      "expectedSeconds": 0.7201,
+      "below1PercentSeconds": 0.349,
+      "levelAt25_50_75PercentOfStage": [
+        0.11,
+        0.01,
+        0.0
+      ]
+    },
+    {
+      "case": "dec-0.15-slope0.0",
+      "stage": "decay",
+      "expectedSeconds": 0.7201,
+      "below1PercentSeconds": 0.732,
+      "levelAt25_50_75PercentOfStage": [
+        0.78,
+        0.53,
+        0.28
+      ]
+    },
+    {
+      "case": "dec-0.15-slope1.0",
+      "stage": "decay",
+      "expectedSeconds": 0.7201,
+      "below1PercentSeconds": 0.737,
+      "levelAt25_50_75PercentOfStage": [
+        1.0,
+        0.99,
+        0.93
+      ]
+    },
+    {
+      "case": "rel-0.15-slope-1.0",
+      "stage": "release",
+      "expectedSeconds": 0.7249,
+      "below1PercentAfterNoteOffSeconds": 0.349,
+      "levelAt25_50_75PercentOfStage": [
+        0.1,
+        0.01,
+        0.0
+      ]
+    },
+    {
+      "case": "rel-0.15-slope0.0",
+      "stage": "release",
+      "expectedSeconds": 0.7249,
+      "below1PercentAfterNoteOffSeconds": 0.735,
+      "levelAt25_50_75PercentOfStage": [
+        0.77,
+        0.52,
+        0.27
+      ]
+    },
+    {
+      "case": "rel-0.15-slope1.0",
+      "stage": "release",
+      "expectedSeconds": 0.7249,
+      "below1PercentAfterNoteOffSeconds": 0.744,
+      "levelAt25_50_75PercentOfStage": [
+        1.0,
+        0.99,
+        0.93
+      ]
+    }
+  ]
+}
