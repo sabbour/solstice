@@ -5,6 +5,7 @@ add_library(solstice_app STATIC
     HostService.cpp
     MainWindowSetup.cpp
     OnboardingState.cpp
+    PresetCollections.cpp
     PresetLibrary.cpp
     PresetWiring.cpp
     PresetSave.cpp
