@@ -147,6 +147,14 @@ TEST_CASE("CP01 a source row click shows the source and a second badge click sho
         CHECK(fixture->value("Source 5 Enabled") == 1.0);
         CHECK(fixture->presetWrites() == 1);
         CHECK(fixture->sourceRow(4).getButtonText() == "SOURCE 5");
+
+        // A click inside the row of the selected source turns it on again after the user turns it off.
+        fixture->send(ui::EditPreset { ui::ControlEvent { "Source 5 Enabled", ui::ControlGesture::Commit, 0.0 } });
+        REQUIRE(fixture->presetWrites() == 2);
+        click(*fixture, fixture->sourceBadge(4));
+        CHECK(fixture->state().source == 4);
+        CHECK(fixture->value("Source 5 Enabled") == 1.0);
+        CHECK(fixture->presetWrites() == 3);
     }
 }
 

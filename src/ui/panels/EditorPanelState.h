@@ -293,7 +293,8 @@ struct EditorPanelResult
  *
  * A source click selects the source and closes the analyzer. A badge click on
  * the selected source clears the selection and shows the analyzer. A click
- * that selects a powered-off source also requests "Source N Enabled" on. The
+ * anywhere in a powered-off row selects that source and requests
+ * "Source N Enabled" on, also if the source is selected already. The
  * analyzer button clears the source selection. An envelope or LFO tab click
  * selects the tab and makes it the active source. A second click on the
  * active tab clears the active source and keeps the tab. A macro dot or an

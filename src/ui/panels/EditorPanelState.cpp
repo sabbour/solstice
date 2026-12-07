@@ -31,7 +31,7 @@ EditorPanelResult apply(EditorPanelState& state, const SelectSource& action)
     if (!inRange(action.source, editorSourceCount))
         return {};
 
-    if (state.source == action.source)
+    if (state.source == action.source && !action.poweredOff)
     {
         // A second click on the badge of the selected source shows the analyzer, as in Equator2.
         if (action.click == SourceClick::Badge)
@@ -39,8 +39,8 @@ EditorPanelResult apply(EditorPanelState& state, const SelectSource& action)
         return {};
     }
 
+    EditorPanelResult result { state.source != action.source, {} };
     state.source = action.source;
-    EditorPanelResult result { true, {} };
     if (action.poweredOff)
     {
         const auto id = "Source " + juce::String(action.source + 1) + " Enabled";
