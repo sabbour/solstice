@@ -23,7 +23,6 @@ STEP_RULES = (
     ("Transpose", -48.0, 48.0),
     ("Coarse", -48.0, 48.0),
     ("Trigger", 0.0, 7.0),
-    ("Unison", 0.0, 16.0),
     ("Ring Mod Source", 0.0, 7.0),
     ("FM Modulator 1", 0.0, 7.0),
     ("FM Modulator 2", 0.0, 7.0),
@@ -393,11 +392,19 @@ def compile_controls(
                 f'editable descriptor "{schema_id}" has no range or enum'
             )
         host_evidence = field.get("hostEvidence", {})
-        if editability == "Editable" and not (
+        edit_proof = field.get("editProof")
+        if editability == "Editable" and edit_proof == "studio-player-vst3" and not (
             host_evidence.get("studioPlayerVst3")
         ):
             raise SystemExit(
                 f'editable descriptor "{schema_id}" lacks VST3 host evidence'
+            )
+        if editability == "Editable" and edit_proof not in (
+            "studio-player-vst3",
+            "equator2-save-back",
+        ):
+            raise SystemExit(
+                f'editable descriptor "{schema_id}" lacks an edit proof'
             )
         choice_text = "{" + ", ".join(
             "{"
@@ -415,6 +422,8 @@ def compile_controls(
             f"{cpp_string(minimum_text)}, {cpp_string(maximum_text)}, "
             f"{choice_text}, {cpp_string(field.get('unit', ''))}, "
             f"{display_initializer(field)}, {dependency_initializer(field)}, "
+            f"{cpp_string(field.get('studioPlayerNote', ''))}, "
+            f"{field.get('studioPlayerReadScale', 1.0)}, "
             f"{evidence_text}, "
             f"{value}, {cpp_string(raw)}"
             "},"

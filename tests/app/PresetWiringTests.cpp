@@ -134,6 +134,32 @@ TEST_CASE("previews make one edit and one reload while an unchanged commit reloa
     CHECK(reloads == 1);
 }
 
+TEST_CASE("a Unison edit sends the Studio Player read scale")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macros = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(
+            reloads, macros, generation, fields, preserve));
+
+    REQUIRE(wiring.control({
+        "Source 1 Wavetable Unison",
+        ui::ControlGesture::Commit,
+        1.0
+    }).changed);
+    REQUIRE(fields.size() == 1);
+    CHECK(fields.front().id
+          == "PARAM.Source 1 Wavetable Unison.value");
+    CHECK(fields.front().rawValue == "1.0");
+    CHECK(fields.front().scale == doctest::Approx(4.0 / 9.0));
+}
+
 TEST_CASE("an off-grid knob commit writes the nearest step")
 {
     app::PresetSession session;

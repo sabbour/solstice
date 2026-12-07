@@ -181,6 +181,90 @@ class CompileSchemaTests(unittest.TestCase):
         matrix_path.write_text(matrix, encoding="utf-8")
         return temporary, repo, schema_path, matrix_path, field_values_path, evidence
 
+    def add_equator2_proof(
+        self, repo, field_values_path, evidence, saved_values=(0.0, 0.5, 1.0),
+        wrong_scale=False, changed_byte=False
+    ):
+        field_id = "Source 1 Level"
+        fixtures = []
+        save_back = []
+        for index, value in enumerate(saved_values):
+            token = str(value)
+            input_name = f"equator-{index}-input.equatorpreset"
+            export_name = f"equator-{index}-export.equatorpreset"
+            input_path = repo / input_name
+            export_path = repo / export_name
+            input_path.write_bytes(
+                (
+                    f'<EQUATOR_PRESET uuid="{"1" * 32}">'
+                    f'<PARAM id="{field_id}" value="{token}"/>'
+                    "</EQUATOR_PRESET>"
+                ).encode()
+            )
+            output = (
+                f'<EQUATOR_PRESET uuid="{"2" * 32}">'
+                f'<PARAM id="{field_id}" value="{token}"/>'
+                "</EQUATOR_PRESET>"
+            ).encode()
+            if changed_byte and value == 1.0:
+                output += b"changed"
+            export_path.write_bytes(output)
+            for path in (input_path, export_path):
+                fixtures.append({
+                    "path": path.name,
+                    "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                })
+            save_back.append({
+                "loaded": input_name,
+                "export": export_name,
+                "reference": input_name,
+                "written": {field_id: token},
+            })
+
+        max_export = next(
+            pair["export"]
+            for pair in save_back
+            if float(pair["written"][field_id]) == 1.0
+        ) if 1.0 in saved_values else save_back[-1]["export"]
+        record = fact_for("export.equatorpreset", hashlib.sha256(
+            fixture_bytes()
+        ).hexdigest())
+        fact = record["facts"][0]
+        fact["fixtures"].extend(fixtures)
+        fact["changes"] = [{
+            "export": max_export,
+            "changedSpans": [{
+                "span": f"PARAM.{field_id}.value",
+                "before": {"raw": "0.0"},
+                "after": {"raw": "1.0"},
+            }],
+        }]
+        fact["saveBack"] = save_back
+        (evidence / "batch" / "confirmed.json").parent.mkdir(
+            parents=True, exist_ok=True
+        )
+        (evidence / "batch" / "confirmed.json").write_text(
+            json.dumps(record), encoding="utf-8"
+        )
+
+        values = json.loads(field_values_path.read_text(encoding="utf-8"))
+        values["fields"][0]["studioPlayerNote"] = "Studio Player limit."
+        values["fields"][0]["studioPlayerReadScale"] = 4.0 / 9.0
+        field_values_path.write_text(json.dumps(values), encoding="utf-8")
+
+        scale = 0.5 if wrong_scale else 4.0 / 9.0
+        proof = proof_record(field_id, passed=False)
+        for value in proof["values"]:
+            value["read"] = str(float(value["written"]) * scale)
+        proof["values"].append({
+            "check": "interior",
+            "written": "0.5",
+            "read": str(0.5 * scale),
+        })
+        (evidence / "host-vst3.json").write_text(
+            json.dumps({"fields": [proof]}), encoding="utf-8"
+        )
+
     def test_bad_hash_fails(self):
         temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set(
             bad_hash=True
@@ -372,6 +456,84 @@ class CompileSchemaTests(unittest.TestCase):
             field = json.loads(schema_text)["fields"][0]
             self.assertEqual(field["editability"], "read-only")
 
+    def equator2_field(self, **proof):
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = (
+            self.make_fixture_set()
+        )
+        self.add_equator2_proof(
+            repo, field_values_path, evidence.parent, **proof
+        )
+        with temporary:
+            schema_text, _ = compile_schema.generate(
+                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            )
+            return json.loads(schema_text)["fields"][0]
+
+    def test_equator2_save_back_proves_scaled_field(self):
+        field = self.equator2_field()
+        self.assertEqual(field["editability"], "editable")
+        self.assertEqual(field["editProof"], "equator2-save-back")
+        self.assertAlmostEqual(field["studioPlayerReadScale"], 4.0 / 9.0)
+        self.assertEqual(field["studioPlayerNote"], "Studio Player limit.")
+
+    def test_equator2_save_back_rejects_changed_bytes(self):
+        self.assertEqual(
+            self.equator2_field(changed_byte=True)["editability"],
+            "read-only",
+        )
+
+    def test_equator2_save_back_requires_maximum(self):
+        self.assertEqual(
+            self.equator2_field(saved_values=(0.0, 0.5))["editability"],
+            "read-only",
+        )
+
+    def test_equator2_save_back_requires_host_scale(self):
+        self.assertEqual(
+            self.equator2_field(wrong_scale=True)["editability"],
+            "read-only",
+        )
+
+    def test_equator2_save_back_requires_all_host_scale_points(self):
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = (
+            self.make_fixture_set()
+        )
+        self.add_equator2_proof(
+            repo, field_values_path, evidence.parent
+        )
+        host_path = evidence.parent / "host-vst3.json"
+        host = json.loads(host_path.read_text(encoding="utf-8"))
+        host["fields"][0]["values"] = host["fields"][0]["values"][:1]
+        host_path.write_text(json.dumps(host), encoding="utf-8")
+        with temporary:
+            schema_text, _ = compile_schema.generate(
+                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            )
+            self.assertEqual(
+                json.loads(schema_text)["fields"][0]["editability"],
+                "read-only",
+            )
+
+    def test_equator2_proven_field_requires_host_note(self):
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = (
+            self.make_fixture_set()
+        )
+        self.add_equator2_proof(
+            repo, field_values_path, evidence.parent
+        )
+        values = json.loads(field_values_path.read_text(encoding="utf-8"))
+        del values["fields"][0]["studioPlayerNote"]
+        field_values_path.write_text(json.dumps(values), encoding="utf-8")
+        with temporary:
+            with self.assertRaisesRegex(SystemExit, "studioPlayerNote"):
+                compile_schema.generate(
+                    schema_path,
+                    matrix_path,
+                    field_values_path,
+                    evidence.parent,
+                    repo,
+                )
+
     def level_editability(self, records):
         temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
         (evidence.parent / "host-vst3.json").write_text(
@@ -402,6 +564,24 @@ class CompileSchemaTests(unittest.TestCase):
             "read-only",
         )
         self.assertEqual(self.level_editability([inherited]), "read-only")
+
+    def test_passing_vst3_proof_wins_over_equator2_save_back(self):
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = (
+            self.make_fixture_set()
+        )
+        self.add_equator2_proof(
+            repo, field_values_path, evidence.parent
+        )
+        (evidence.parent / "host-vst3.json").write_text(
+            json.dumps({"fields": [proof_record("Source 1 Level")]}),
+            encoding="utf-8",
+        )
+        with temporary:
+            schema_text, _ = compile_schema.generate(
+                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            )
+            field = json.loads(schema_text)["fields"][0]
+            self.assertEqual(field["editProof"], "studio-player-vst3")
 
     def test_proof_of_another_range_keeps_field_read_only(self):
         self.assertEqual(

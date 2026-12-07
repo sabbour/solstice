@@ -3,6 +3,8 @@
 #include "Preset.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <utility>
 
 #include <windows.h>
@@ -11,6 +13,8 @@ namespace solstice::host
 {
 namespace
 {
+constexpr double rawTolerance = 1e-6;
+
 PresetReloadAction failedAction (const std::uint64_t revision,
                                  std::string error)
 {
@@ -18,6 +22,30 @@ PresetReloadAction failedAction (const std::uint64_t revision,
             revision,
             {},
             std::move (error)};
+}
+
+bool fieldMatches (const PresetReadbackField& expected,
+                   const std::string& readback)
+{
+    if (expected.rawValue.empty() || readback.empty())
+        return false;
+
+    if (expected.scale == 1.0)
+        return readback == expected.rawValue;
+
+    char* writtenEnd = nullptr;
+    char* readEnd = nullptr;
+    const auto written = std::strtod (expected.rawValue.c_str(), &writtenEnd);
+    const auto read = std::strtod (readback.c_str(), &readEnd);
+    if (writtenEnd != expected.rawValue.c_str() + expected.rawValue.size()
+        || readEnd != readback.c_str() + readback.size())
+        return false;
+    const auto scaled = written * expected.scale;
+    return std::isfinite (expected.scale)
+        && std::isfinite (written)
+        && std::isfinite (read)
+        && std::abs (read - scaled)
+            <= rawTolerance * std::max ({1.0, std::abs (read), std::abs (scaled)});
 }
 
 } // namespace
@@ -84,7 +112,7 @@ PresetReloadAction PresetReload::onReadback (
         {
             const auto field = loaded.values.find (expected.id);
             return field != loaded.values.end()
-                && field->second == expected.rawValue;
+                && fieldMatches (expected, field->second);
         });
     if (loaded.uuid == expectedUuid_ && fieldsMatch)
     {

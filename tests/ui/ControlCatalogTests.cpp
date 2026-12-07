@@ -284,6 +284,13 @@ TEST_CASE("control conversion formats all editable formula families")
 
     const auto* unison = findControl("Source 1 Wavetable Unison");
     REQUIRE(unison != nullptr);
+    CHECK(unison->kind == ControlKind::Knob);
+    CHECK(unison->editability == Editability::Editable);
+    CHECK(unison->minimum == doctest::Approx(0.0));
+    CHECK(unison->maximum == doctest::Approx(1.0));
+    CHECK(unison->studioPlayerNote
+          == "ROLI Studio Player plays a maximum of 5 unison voices.");
+    CHECK(unison->studioPlayerReadScale == doctest::Approx(4.0 / 9.0));
     CHECK(formatDisplayValue(*unison, 0.0) == "1");
     CHECK(formatDisplayValue(*unison, 0.5) == "6");
     CHECK(formatDisplayValue(*unison, 1.0) == "10");
@@ -301,6 +308,49 @@ TEST_CASE("control conversion formats all editable formula families")
     const auto* presetLevel = findControl("Preset Level");
     REQUIRE(presetLevel != nullptr);
     CHECK(formatDisplayValue(*presetLevel, 1.0) == "6.0 dB");
+}
+
+TEST_CASE("both Unison knobs plan the full Equator2 range")
+{
+    const auto parsed = solstice::preset::parse(
+        readFile(std::filesystem::path(SOLSTICE_SOURCE_DIR)
+            / "test-data/equator2-2.0.11/init-mpe.equatorpreset"));
+    REQUIRE(parsed.valid());
+    auto document = parsed.document;
+    const auto ids = {
+        "Source 1 Wavetable Unison",
+        "Source 2 Wavetable Unison"
+    };
+
+    for (const auto* id : ids)
+    {
+        const auto* spec = findControl(id);
+        REQUIRE(spec != nullptr);
+        CHECK(spec->kind == ControlKind::Knob);
+        CHECK(spec->editability == Editability::Editable);
+        CHECK(spec->minimum == doctest::Approx(0.0));
+        CHECK(spec->maximum == doctest::Approx(1.0));
+        CHECK(planControlRawValue(*document, *spec, 1.0).valid());
+        CHECK_FALSE(planControlRawValue(*document, *spec, 1.1).valid());
+
+        const auto plan = planControlRawValue(*document, *spec, 1.0);
+        REQUIRE(plan.valid());
+        const auto applied =
+            solstice::preset::apply(*document, plan.plan);
+        REQUIRE(applied.valid());
+        document = applied.document;
+    }
+
+    const auto uuid = solstice::preset::planRootUuid(
+        *document, "a1e5c0de000040a8a000000000000010");
+    REQUIRE(uuid.valid());
+    const auto applied = solstice::preset::apply(*document, uuid.plan);
+    REQUIRE(applied.valid());
+    CHECK(*applied.document->bytes()
+          == readFile(
+              std::filesystem::path(SOLSTICE_SOURCE_DIR)
+              / "test-data/equator2-2.0.11/evidence/mpe-init-unison"
+              / "10-unison-max-input.equatorpreset"));
 }
 
 TEST_CASE("raw step controls expose every display step")
@@ -533,5 +583,5 @@ TEST_CASE("confirmed exports match exact scalar writer output")
         CHECK(*applied.document->bytes() == expected);
         ++checked;
     }
-    CHECK(checked == 61);
+    CHECK(checked == 67);
 }

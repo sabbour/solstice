@@ -167,6 +167,44 @@ TEST_CASE("preset reload matches same-uuid edit values")
     CHECK(done.state.bytes == set.state.bytes);
 }
 
+TEST_CASE("preset reload compares a scaled Studio Player value")
+{
+    const auto written = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    const auto plan = solstice::preset::planParamValue (
+        *written, "Source 1 Wavetable Unison", "1.0");
+    REQUIRE(plan.valid());
+    const auto applied =
+        solstice::preset::apply (*written, plan.plan);
+    REQUIRE(applied.valid());
+
+    const auto scaledPlan = solstice::preset::planParamValue (
+        *written,
+        "Source 1 Wavetable Unison",
+        "0.4444444477558136");
+    REQUIRE(scaledPlan.valid());
+    const auto scaled =
+        solstice::preset::apply (*written, scaledPlan.plan);
+    REQUIRE(scaled.valid());
+
+    PresetReload reload;
+    const auto set = reload.start (
+        12,
+        *applied.document,
+        playerState(),
+        0,
+        {{"PARAM.Source 1 Wavetable Unison.value",
+          "1.0",
+          4.0 / 9.0}});
+    REQUIRE(set.kind == PresetReloadAction::Kind::SetState);
+
+    CHECK(reload.onReadback(stateWith(*written, playerState())).kind
+          == PresetReloadAction::Kind::Poll);
+    const auto done =
+        reload.onReadback(stateWith(*scaled.document, playerState()));
+    CHECK(done.kind == PresetReloadAction::Kind::Done);
+}
+
 TEST_CASE("preset reload waits after an empty readback uuid")
 {
     const auto document = preset (

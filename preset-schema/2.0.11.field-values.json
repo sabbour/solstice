@@ -3312,6 +3312,8 @@
       "step": 0,
       "enum": null,
       "unit": "voices",
+      "studioPlayerNote": "ROLI Studio Player plays a maximum of 5 unison voices.",
+      "studioPlayerReadScale": 0.4444444444444444,
       "display": "voices = round(v*9 + 1) (1..10), integer text",
       "dependsOn": []
     },
@@ -3336,6 +3338,8 @@
       "step": 0,
       "enum": null,
       "unit": "voices",
+      "studioPlayerNote": "ROLI Studio Player plays a maximum of 5 unison voices.",
+      "studioPlayerReadScale": 0.4444444444444444,
       "display": "voices = round(v*9 + 1) (1..10), integer text",
       "dependsOn": []
     },
