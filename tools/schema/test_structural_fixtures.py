@@ -109,6 +109,18 @@ class StructuralFixtureTest(unittest.TestCase):
         errors = sf.run(repo / "evidence", repo, write=False)
         self.assertTrue(any("must name its affected routes" in error for error in errors))
 
+    def test_line_ending_change_is_a_changed_span(self):
+        after = document("b" * 32).replace(b"\r\n", b"\n")
+        facts = sf.compute(document("a" * 32), after, "no-change")
+        self.assertNotEqual([span["span"] for span in facts["changedSpans"]], ["root.uuid"])
+        self.assertEqual(sf.rebuild(document("a" * 32), after, facts["changedSpans"]), after)
+
+    def test_check_rejects_an_unknown_kind(self):
+        repo, _ = self.make_set("effect_type", document("a" * 32), document("b" * 32, "1.0"))
+        sf.run(repo / "evidence", repo, write=True)
+        errors = sf.run(repo / "evidence", repo, write=False)
+        self.assertTrue(any("unknown kind" in error for error in errors))
+
 
 if __name__ == "__main__":
     unittest.main()
