@@ -104,7 +104,7 @@ Both hosts draw a black gradient over the full card. It is about 7% opaque at th
 
 The installed factory packs use a matching shape. 22 of the 24 factory covers are 520 × 800, a 13:20 portrait. One is 518 × 799, and one is 1040 × 1600. Each thumbnail is a square, and in most packs it shows the centre square of the main image. Fourteen factory packs also have two `<Crop>` children with `x`, `y`, `width`, and `height` attributes: a 520 × 520 square and a 520 × 325 strip. Neither host uses them for the card. A factory pack whose crops start at the top of the image still shows the centre of the image on the card.
 
-Solstice therefore crops a 13:20 portrait from the source. It writes the crop as a 1040 × 1600 JPEG main image and writes the centre square of the crop as a 100 × 100 JPEG thumbnail. It writes no `<Crop>` children, because the hosts do not use them. The crop modal shows the crop on a Studio Player card and on an Equator2 tile, so the user sees the part that each host cuts and the part under the name. Solstice keeps the uncropped source in the workspace.
+Solstice therefore crops a 13:20 portrait from the source. It writes the crop as a 1040 × 1600 JPEG main image and writes the centre square of the crop as a 100 × 100 JPEG thumbnail. The default cover files are 520 × 800. The writer upscales the crop of a default cover to the 1040 × 1600 main image. It writes no `<Crop>` children, because the hosts do not use them. The crop modal shows the crop on a Studio Player card and on an Equator2 tile, so the user sees the part that each host cuts and the part under the name. Solstice keeps the uncropped source in the workspace.
 
 ## Synthetic test packs
 
