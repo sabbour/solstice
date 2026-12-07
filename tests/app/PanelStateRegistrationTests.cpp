@@ -171,3 +171,18 @@ TEST_CASE("GLOBAL opens through the shared state and the state follows a modal t
     CHECK(fixture.bytes() == before);
     CHECK(fixture.reloads == 0);
 }
+
+TEST_CASE("The modulation pop-up stays open in the shared state after later actions")
+{
+    Fixture fixture;
+
+    fixture.parts.panelAction(ui::OpenModulation { { ui::FocusArea::Page, "Source 1 Pan" } });
+    fixture.parts.panelAction(ui::PointControl { "Source 1 Level", true });
+    fixture.parts.panelAction(ui::FocusControl {});
+    CHECK(fixture.parts.panel.overlay == ui::EditorOverlay::Modulation);
+    CHECK(fixture.parts.panel.modulationTarget == "Source 1 Pan");
+
+    fixture.parts.panelAction(ui::CloseOverlay {});
+    CHECK(fixture.parts.panel.overlay == ui::EditorOverlay::None);
+    CHECK(fixture.parts.panel.focus == ui::FocusTarget { ui::FocusArea::Page, "Source 1 Pan" });
+}
