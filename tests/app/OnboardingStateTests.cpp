@@ -10,6 +10,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <type_traits>
 
 namespace
 {
@@ -17,17 +18,18 @@ namespace app = solstice::app;
 namespace setup = solstice::setup;
 namespace ui = solstice::ui;
 
-void removeTemporaryDirectory(const std::filesystem::path& root)
+bool removeTemporaryDirectory(const std::filesystem::path& root)
 {
     for (int attempt = 0; attempt < 20; ++attempt)
     {
         std::error_code error;
         std::filesystem::remove_all(root, error);
         if (!error)
-            return;
+            return true;
         if (attempt + 1 < 20)
             Sleep(50);
     }
+    return false;
 }
 
 setup::SetupReport report()
@@ -173,11 +175,13 @@ TEST_CASE("patched targets that a host has loaded show patched and allow Continu
     REQUIRE(exe);
     REQUIRE(vst3);
     const auto viewModel = app::makeOnboardingViewModel(setup::inspect(paths, table));
+    exe.reset();
+    vst3.reset();
 
     CHECK(viewModel.exeTarget.state == ui::TargetState::Patched);
     CHECK(viewModel.vst3Target.state == ui::TargetState::Patched);
     CHECK(app::canEnterEditor(viewModel));
-    removeTemporaryDirectory(root);
+    CHECK(removeTemporaryDirectory(root));
 }
 
 TEST_CASE("an unreadable target maps to its own state and blocks Continue")
