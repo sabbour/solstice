@@ -1,0 +1,323 @@
+{
+  "version": "2.0.11",
+  "presetType": "MPE",
+  "host": "Equator2 2.5.1",
+  "startingPreset": "init MPE",
+  "pairs": [
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-moves/m13-route-remove-lfo1-bitcrusher-drive.equatorpreset",
+        "sha256": "1bda46d62ddcdcdbddf280512499756be898a3f77f37326d22b4898ea52ce1de"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/w01-source1-wavetable-choice.equatorpreset",
+        "sha256": "c9ffbd914f892f0c173c79490271f7bd648e1b5cc21e15b1275ebb37aea22038"
+      },
+      "kind": "wavetable",
+      "gesture": "On SYNTH, click the Source 1 content name (Digital). In the minibrowser FACTORY list, click Digi Wow. Close the minibrowser.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "99ad16916e7143a38279cd7b70a90fff"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "381e13e074674a05ae3f5fc5c83087b7"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 17645,
+            "end": 17712,
+            "records": [
+              "<SLOT0 id=\"51e4c29db49544c3970d13482978978b\" name=\"Digital\"/>"
+            ]
+          },
+          "after": {
+            "start": 17645,
+            "end": 17713,
+            "records": [
+              "<SLOT0 id=\"0b4c845e23f54619b4c94fee7c823a28\" name=\"Digi Wow\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {},
+      "removedParams": {},
+      "nativeDefaults": {},
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/w01-source1-wavetable-choice.equatorpreset",
+        "sha256": "c9ffbd914f892f0c173c79490271f7bd648e1b5cc21e15b1275ebb37aea22038"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/s01-source1-wavetable-to-noise.equatorpreset",
+        "sha256": "a4f62d9f87cb76135db9c23a8d387f14a9caa3374a5c0d997b5ff1e474a68756"
+      },
+      "kind": "source-type",
+      "gesture": "On SYNTH, click the Source 1 type selector (WAVETABLE). In SELECT ENGINE TYPE, click NOISE.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "381e13e074674a05ae3f5fc5c83087b7"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "4ccde3964b5347a1bfa5b6c8594c4648"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"2.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 5403,
+            "end": 5464,
+            "records": [
+              "<PARAM id=\"Source 1 Wavetable Pulse Width\" value=\"0.25\"/>"
+            ]
+          },
+          "after": {
+            "start": 5403,
+            "end": 5403,
+            "records": []
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 17940,
+            "end": 18121,
+            "records": [
+              "<PARAM id=\"Source 1 Wavetable Detune\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Source 1 Wavetable Symmetry\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Morph\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 17879,
+            "end": 17879,
+            "records": []
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 19358,
+            "end": 19475,
+            "records": [
+              "<PARAM id=\"Source 1 Wavetable Stereo Spread\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Unison\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 19116,
+            "end": 19116,
+            "records": []
+          }
+        },
+        {
+          "span": "delete",
+          "before": {
+            "start": 26149,
+            "end": 26549,
+            "records": [
+              "<PARAM id=\"Source 1 Wavetable Position\" value=\"0.6624744534492493\"/>",
+              "<PARAM id=\"Source 1 FM Modulator 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Source Amount 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Modulator 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Source Amount 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Ring Mod Source\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Ring Mod Amount\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 25790,
+            "end": 25790,
+            "records": []
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 33976,
+            "end": 33976,
+            "records": []
+          },
+          "after": {
+            "start": 33217,
+            "end": 33368,
+            "records": [
+              "<PARAM id=\"Source 1 Noise Type\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Noise Density\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Noise Width\" value=\"0.5\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Source 1 Noise Type": "1.0",
+        "Source 1 Noise Density": "1.0",
+        "Source 1 Noise Width": "0.5"
+      },
+      "removedParams": {
+        "Source 1 Wavetable Pulse Width": "0.25",
+        "Source 1 Wavetable Detune": "0.1000000014901161",
+        "Source 1 Wavetable Symmetry": "0.0",
+        "Source 1 Wavetable Morph": "1.0",
+        "Source 1 Wavetable Stereo Spread": "0.0",
+        "Source 1 Wavetable Unison": "0.0",
+        "Source 1 Wavetable Position": "0.6624744534492493",
+        "Source 1 FM Modulator 1": "0.0",
+        "Source 1 FM Source Amount 1": "0.0",
+        "Source 1 FM Modulator 2": "0.0",
+        "Source 1 FM Source Amount 2": "0.0",
+        "Source 1 Ring Mod Source": "0.0",
+        "Source 1 Ring Mod Amount": "0.0"
+      },
+      "nativeDefaults": {
+        "Source 1 Noise Type": "1.0",
+        "Source 1 Noise Density": "1.0",
+        "Source 1 Noise Width": "0.5"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/s01-source1-wavetable-to-noise.equatorpreset",
+        "sha256": "a4f62d9f87cb76135db9c23a8d387f14a9caa3374a5c0d997b5ff1e474a68756"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/s02-source1-noise-to-wavetable.equatorpreset",
+        "sha256": "1f77c7cd832754376c231758734b27b4d0615fb910284258011017ca374528c1"
+      },
+      "kind": "source-type",
+      "gesture": "On SYNTH, click the Source 1 type selector (NOISE). In SELECT ENGINE TYPE, click WAVETABLE.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "4ccde3964b5347a1bfa5b6c8594c4648"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "ce863366cf514579b10c975821ad6d3e"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"2.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"0.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 33217,
+            "end": 33368,
+            "records": [
+              "<PARAM id=\"Source 1 Noise Type\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Noise Density\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Noise Width\" value=\"0.5\"/>"
+            ]
+          },
+          "after": {
+            "start": 33217,
+            "end": 33961,
+            "records": [
+              "<PARAM id=\"Source 1 Wavetable Position\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Morph\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Pulse Width\" value=\"0.25\"/>",
+              "<PARAM id=\"Source 1 Wavetable Symmetry\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Unison\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Detune\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Source 1 Wavetable Stereo Spread\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Modulator 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Source Amount 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Modulator 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Source Amount 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Ring Mod Source\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Ring Mod Amount\" value=\"0.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Source 1 Wavetable Position": "0.0",
+        "Source 1 Wavetable Morph": "1.0",
+        "Source 1 Wavetable Pulse Width": "0.25",
+        "Source 1 Wavetable Symmetry": "0.0",
+        "Source 1 Wavetable Unison": "0.0",
+        "Source 1 Wavetable Detune": "0.1000000014901161",
+        "Source 1 Wavetable Stereo Spread": "0.0",
+        "Source 1 FM Modulator 1": "0.0",
+        "Source 1 FM Source Amount 1": "0.0",
+        "Source 1 FM Modulator 2": "0.0",
+        "Source 1 FM Source Amount 2": "0.0",
+        "Source 1 Ring Mod Source": "0.0",
+        "Source 1 Ring Mod Amount": "0.0"
+      },
+      "removedParams": {
+        "Source 1 Noise Type": "1.0",
+        "Source 1 Noise Density": "1.0",
+        "Source 1 Noise Width": "0.5"
+      },
+      "nativeDefaults": {
+        "Source 1 Wavetable Position": "0.0",
+        "Source 1 Wavetable Morph": "1.0",
+        "Source 1 Wavetable Pulse Width": "0.25",
+        "Source 1 Wavetable Symmetry": "0.0",
+        "Source 1 Wavetable Unison": "0.0",
+        "Source 1 Wavetable Detune": "0.1000000014901161",
+        "Source 1 Wavetable Stereo Spread": "0.0",
+        "Source 1 FM Modulator 1": "0.0",
+        "Source 1 FM Source Amount 1": "0.0",
+        "Source 1 FM Modulator 2": "0.0",
+        "Source 1 FM Source Amount 2": "0.0",
+        "Source 1 Ring Mod Source": "0.0",
+        "Source 1 Ring Mod Amount": "0.0"
+      },
+      "affectedRoutes": []
+    }
+  ]
+}
