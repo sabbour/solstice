@@ -7,6 +7,7 @@ add_library(solstice_app STATIC
     OnboardingState.cpp
     PresetLibrary.cpp
     PresetWiring.cpp
+    PresetSave.cpp
     SetupService.cpp
     SoundpackController.cpp
     PresetSession.cpp
