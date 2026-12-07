@@ -25,6 +25,7 @@ A structural fixture is a pair of exports, one before and one after a single Equ
 
 | Batch | Start preset | Edits | Exports |
 | --- | --- | --- | --- |
+| [mpe-init-effect-defaults](mpe-init-effect-defaults/README.md) | `init MPE` | All 16 effect types in two saves, with no knob change | 2 |
 | [mpe-init-effect-types](mpe-init-effect-types/README.md) | `init MPE` | Each of the 16 effect types, a type change, a change to Empty, and a slot selection | 22 |
 | [mpe-init-effect-moves](mpe-init-effect-moves/README.md) | `mpe-init-effect-types/x01-select-slot3` | Route add and remove, a move to an empty slot, and a swap between lanes | 13 |
 | [mpe-init-sources](mpe-init-sources/README.md) | `mpe-init-effect-moves/m13-route-remove-lfo1-bitcrusher-drive` | Wavetable choice, Wavetable to Noise, and Noise to Wavetable | 3 |
