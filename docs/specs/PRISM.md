@@ -87,7 +87,7 @@ PRISM uses editable fields and host state readback from [Phase 4](https://github
 
 | Feature | Issue | Release | Design | What it adds |
 | --- | --- | --- | --- | --- |
-| PRISM | [#68](https://github.com/sabbour/solstice/issues/68) | 1.2.0 | [PRISM design](../design/prism.md) | One editor panel for audio clips, automatic matching, and preset changes. |
+| PRISM | [#68](https://github.com/sabbour/solstice/issues/68) | 0.2.0 | [PRISM design](../design/prism.md) | One editor panel for audio clips, automatic matching, and preset changes. |
 
 ## Related documents
 
