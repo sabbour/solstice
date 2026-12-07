@@ -291,6 +291,7 @@ TEST_CASE("control conversion formats all editable formula families")
     CHECK(unison->studioPlayerNote
           == "ROLI Studio Player plays a maximum of 5 unison voices.");
     CHECK(unison->studioPlayerReadScale == doctest::Approx(4.0 / 9.0));
+    CHECK(unison->studioPlayerModulationDestination == "Source 1:7");
     CHECK(formatDisplayValue(*unison, 0.0) == "1");
     CHECK(formatDisplayValue(*unison, 0.5) == "6");
     CHECK(formatDisplayValue(*unison, 1.0) == "10");
@@ -330,6 +331,8 @@ TEST_CASE("both Unison knobs plan the full Equator2 range")
         CHECK(spec->editability == Editability::Editable);
         CHECK(spec->minimum == doctest::Approx(0.0));
         CHECK(spec->maximum == doctest::Approx(1.0));
+        CHECK((spec->studioPlayerModulationDestination == "Source 1:7"
+               || spec->studioPlayerModulationDestination == "Source 2:7"));
         CHECK(planControlRawValue(*document, *spec, 1.0).valid());
         CHECK_FALSE(planControlRawValue(*document, *spec, 1.1).valid());
 

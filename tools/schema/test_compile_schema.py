@@ -261,6 +261,14 @@ class CompileSchemaTests(unittest.TestCase):
             "written": "0.5",
             "read": str(0.5 * scale),
         })
+        proof["modulationReadback"] = {
+            "destination": "Source 1:7",
+            "writtenWeight": "0.9",
+            "readWeight": str(0.9 * scale),
+            "writtenField": "1.0",
+            "readField": str(scale),
+            "readbackText": "5",
+        }
         (evidence / "host-vst3.json").write_text(
             json.dumps({"fields": [proof]}), encoding="utf-8"
         )
@@ -493,6 +501,26 @@ class CompileSchemaTests(unittest.TestCase):
             self.equator2_field(wrong_scale=True)["editability"],
             "read-only",
         )
+
+    def test_equator2_save_back_requires_route_scale(self):
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = (
+            self.make_fixture_set()
+        )
+        self.add_equator2_proof(
+            repo, field_values_path, evidence.parent
+        )
+        host_path = evidence.parent / "host-vst3.json"
+        host = json.loads(host_path.read_text(encoding="utf-8"))
+        host["fields"][0]["modulationReadback"]["readWeight"] = "0.9"
+        host_path.write_text(json.dumps(host), encoding="utf-8")
+        with temporary:
+            schema_text, _ = compile_schema.generate(
+                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            )
+            self.assertEqual(
+                json.loads(schema_text)["fields"][0]["editability"],
+                "read-only",
+            )
 
     def test_equator2_save_back_requires_all_host_scale_points(self):
         temporary, repo, schema_path, matrix_path, field_values_path, evidence = (

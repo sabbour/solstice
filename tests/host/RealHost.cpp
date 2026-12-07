@@ -301,6 +301,7 @@ TEST_CASE("real host records scalar export readback evidence")
             actual == value,
         });
     }
+
     REQUIRE(results.size() == 61);
     std::sort (results.begin(), results.end(),
                [] (const Result& left, const Result& right)
@@ -330,6 +331,160 @@ TEST_CASE("real host records scalar export readback evidence")
         output << "  ]\n}\n";
         REQUIRE(output.good());
     }
+}
+
+TEST_CASE("real host proves legacy Unison modulation migration")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load(pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+    const auto root = std::filesystem::path(SOLSTICE_SOURCE_DIR);
+    const auto parsed = solstice::preset::parse(readFile(
+        root / "test-data/equator2-2.0.11/init-mpe.equatorpreset"));
+    REQUIRE(parsed.valid());
+
+    auto unison = solstice::preset::planParamValue(
+        *parsed.document, "Source 1 Wavetable Unison", "1.0");
+    REQUIRE(unison.valid());
+    auto applied =
+        solstice::preset::apply(*parsed.document, unison.plan);
+    REQUIRE(applied.valid());
+    unison = solstice::preset::planParamValue(
+        *applied.document, "Source 2 Wavetable Unison", "1.0");
+    REQUIRE(unison.valid());
+    applied =
+        solstice::preset::apply(*applied.document, unison.plan);
+    REQUIRE(applied.valid());
+
+    auto bytes = *applied.document->bytes();
+    const auto source1Connection =
+        applied.document->connections().size();
+    auto endMatrix = bytes.find("</MODMATRIX>");
+    REQUIRE(endMatrix != std::string::npos);
+    bytes.insert(
+        endMatrix,
+        "    <CONNECTION source=\"Amp Envelope:0\" "
+        "dest=\"Source 1:7\" weight=\"0.9\">\n"
+        "      <CURVE_STATE>\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\n"
+        "      </CURVE_STATE>\n"
+        "    </CONNECTION>\n");
+    const auto source2Connection = source1Connection + 1;
+    endMatrix = bytes.find("</MODMATRIX>");
+    bytes.insert(
+        endMatrix,
+        "    <CONNECTION source=\"Amp Envelope:0\" "
+        "dest=\"Source 2:7\" weight=\"0.9\">\n"
+        "      <CURVE_STATE>\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\n"
+        "      </CURVE_STATE>\n"
+        "    </CONNECTION>\n");
+    const auto withConnection = solstice::preset::parse(bytes);
+    REQUIRE(withConnection.valid());
+
+    const auto reload = solstice::host::reloadBlocking(
+        *loaded.session, *withConnection.document, 0);
+    REQUIRE_MESSAGE(reload.ok(), reload.error);
+    const auto readback =
+        solstice::host::PresetStateAdapter::readLoadedPreset(reload.state);
+    REQUIRE(readback.error.empty());
+
+    const auto source1Read =
+        readback.values.at(
+            "PARAM.Source 1 Wavetable Unison.value");
+    const auto source2Read =
+        readback.values.at(
+            "PARAM.Source 2 Wavetable Unison.value");
+    const auto source1Weight =
+        readback.values.at(
+            "MODMATRIX.connection."
+            + std::to_string(source1Connection) + ".weight");
+    const auto source2Weight =
+        readback.values.at(
+            "MODMATRIX.connection."
+            + std::to_string(source2Connection) + ".weight");
+    const auto source1Voices =
+        std::llround(std::stod(source1Read) * 9.0 + 1.0);
+    const auto source2Voices =
+        std::llround(std::stod(source2Read) * 9.0 + 1.0);
+    std::cout << "legacy-unison-readback\t" << source1Read
+              << "\t" << source2Read
+              << "\tlegacy-unison-text\t" << source1Voices
+              << "\t" << source2Voices
+              << "\tlegacy-route-weight-readback\t" << source1Weight
+              << "\t" << source2Weight
+              << '\n';
+    CHECK(source1Voices == 5);
+    CHECK(source2Voices == 5);
+    CHECK(std::stod(source1Read)
+          == doctest::Approx(4.0 / 9.0).epsilon(1e-6));
+    CHECK(std::stod(source2Read)
+          == doctest::Approx(4.0 / 9.0).epsilon(1e-6));
+    CHECK(std::stod(source1Weight)
+          == doctest::Approx(0.4).epsilon(1e-6));
+    CHECK(std::stod(source2Weight)
+          == doctest::Approx(0.4).epsilon(1e-6));
+
+    const auto version = bytes.find("version=\"2.0.11\"");
+    REQUIRE(version != std::string::npos);
+    bytes.replace(version + std::string("version=\"").size(), 6, "2.0.12");
+    const auto current = loaded.session->getState();
+    REQUIRE(current.ok());
+    const auto modernState =
+        solstice::host::PresetStateAdapter::build(bytes, current);
+    REQUIRE_MESSAGE(modernState.ok(), modernState.error);
+    REQUIRE(loaded.session->setState(modernState).ok());
+    solstice::host::LoadedPreset modernRead;
+    bool modernReady = false;
+    for (int poll = 0; poll < 20; ++poll)
+    {
+        solstice::host::pumpMessages(250);
+        modernRead =
+            solstice::host::PresetStateAdapter::readLoadedPreset(
+                loaded.session->getState());
+        if (! modernRead.error.empty())
+            continue;
+        const auto source1 = modernRead.values.find(
+            "PARAM.Source 1 Wavetable Unison.value");
+        const auto source2 = modernRead.values.find(
+            "PARAM.Source 2 Wavetable Unison.value");
+        const auto weight1 = modernRead.values.find(
+            "MODMATRIX.connection."
+            + std::to_string(source1Connection) + ".weight");
+        const auto weight2 = modernRead.values.find(
+            "MODMATRIX.connection."
+            + std::to_string(source2Connection) + ".weight");
+        if (source1 != modernRead.values.end()
+            && source2 != modernRead.values.end()
+            && weight1 != modernRead.values.end()
+            && weight2 != modernRead.values.end()
+            && source1->second == "1.0"
+            && source2->second == "1.0"
+            && weight1->second == "0.9"
+            && weight2->second == "0.9")
+        {
+            modernReady = true;
+            break;
+        }
+    }
+    REQUIRE(modernReady);
+    std::cout << "modern-unison-readback\t"
+              << modernRead.values.at(
+                     "PARAM.Source 1 Wavetable Unison.value")
+              << "\t"
+              << modernRead.values.at(
+                     "PARAM.Source 2 Wavetable Unison.value")
+              << "\tmodern-route-weight-readback\t"
+              << modernRead.values.at(
+                     "MODMATRIX.connection."
+                     + std::to_string(source1Connection) + ".weight")
+              << "\t"
+              << modernRead.values.at(
+                     "MODMATRIX.connection."
+                     + std::to_string(source2Connection) + ".weight")
+              << '\n';
 }
 
 TEST_CASE("real host plays an edited init MPE preset")

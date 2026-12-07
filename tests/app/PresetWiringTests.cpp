@@ -160,6 +160,39 @@ TEST_CASE("a Unison edit sends the Studio Player read scale")
     CHECK(fields.front().scale == doctest::Approx(4.0 / 9.0));
 }
 
+TEST_CASE("a Unison route weight sends the Studio Player read scale")
+{
+    app::PresetSession session;
+    auto bytes = *session.document()->bytes();
+    const auto connectionIndex =
+        session.document()->connections().size();
+    const auto endMatrix = bytes.find("</MODMATRIX>");
+    REQUIRE(endMatrix != std::string::npos);
+    bytes.insert(
+        endMatrix,
+        "    <CONNECTION source=\"Amp Envelope:0\" "
+        "dest=\"Source 1:7\" weight=\"0.9\">\n"
+        "      <CURVE_STATE>\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\n"
+        "      </CURVE_STATE>\n"
+        "    </CONNECTION>\n");
+    const auto parsed = preset::parse(bytes);
+    REQUIRE(parsed.valid());
+    const auto plan = preset::planModMatrixWeight(
+        *parsed.document, connectionIndex, "0.8");
+    REQUIRE(plan.valid());
+
+    const auto fields =
+        app::presetReadbackFields(*parsed.document, plan);
+    REQUIRE(fields.size() == 1);
+    CHECK(fields.front().id
+          == "MODMATRIX.connection."
+              + std::to_string(connectionIndex) + ".weight");
+    CHECK(fields.front().rawValue == "0.8");
+    CHECK(fields.front().scale == doctest::Approx(4.0 / 9.0));
+}
+
 TEST_CASE("an off-grid knob commit writes the nearest step")
 {
     app::PresetSession session;

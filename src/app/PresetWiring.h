@@ -51,6 +51,15 @@ struct PresetWiringResult
 };
 
 /**
+ * Returns the expected host readback for one applied edit plan.
+ * The function borrows the document and plan. Any thread can call it.
+ * Unknown field IDs use exact readback. Allocation can throw an exception.
+ */
+std::vector<host::PresetReadbackField> presetReadbackFields(
+    const preset::PresetDocument& document,
+    const preset::PlanResult& plan);
+
+/**
  * Maps editor actions to PresetSession and the host composition callbacks.
  * The app owns this object, PresetSession, and EditorViewState. Calls run on
  * the JUCE message thread. Invalid actions return an error and change no bytes.

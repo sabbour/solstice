@@ -9526,7 +9526,8 @@
       "default": "0",
       "editProof": "equator2-save-back",
       "studioPlayerNote": "ROLI Studio Player plays a maximum of 5 unison voices.",
-      "studioPlayerReadScale": 0.4444444444444444
+      "studioPlayerReadScale": 0.4444444444444444,
+      "studioPlayerModulationDestination": "Source 1:7"
     },
     {
       "id": "Source 2 Wavetable Stereo Spread",
@@ -9606,7 +9607,8 @@
       "default": "0",
       "editProof": "equator2-save-back",
       "studioPlayerNote": "ROLI Studio Player plays a maximum of 5 unison voices.",
-      "studioPlayerReadScale": 0.4444444444444444
+      "studioPlayerReadScale": 0.4444444444444444,
+      "studioPlayerModulationDestination": "Source 2:7"
     },
     {
       "id": "Math 1 Quantise Resolution",

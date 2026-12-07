@@ -347,6 +347,31 @@ def studio_player_uses_scale(field_id, scale, proof, minimum, maximum):
         return False
 
 
+def studio_player_modulation_destination(field_id, scale, proof):
+    route = proof.get(field_id, {}).get("modulationReadback")
+    if not isinstance(route, dict):
+        return None
+    try:
+        destination = route["destination"]
+        if (
+            not isinstance(destination, str)
+            or not destination
+            or not route.get("readbackText")
+            or not same_raw(
+                float(route["readField"]),
+                float(route["writtenField"]) * scale,
+            )
+            or not same_raw(
+                float(route["readWeight"]),
+                float(route["writtenWeight"]) * scale,
+            )
+        ):
+            return None
+    except (KeyError, ValueError, TypeError):
+        return None
+    return destination
+
+
 def equator2_proven(field_id, field_value, proof, facts, repo):
     minimum = float(field_value["rawMin"])
     maximum = float(field_value["rawMax"])
@@ -379,12 +404,22 @@ def equator2_proven(field_id, field_value, proof, facts, repo):
         scale = field_value.get("studioPlayerReadScale")
         if not isinstance(scale, (int, float)):
             return False
-        return studio_player_uses_scale(
-            field_id,
-            float(scale),
-            proof,
-            minimum,
-            maximum,
+        route_proof = proof.get(field_id, {}).get("modulationReadback")
+        route_valid = (
+            route_proof is None
+            or studio_player_modulation_destination(
+                field_id, float(scale), proof
+            ) is not None
+        )
+        return (
+            studio_player_uses_scale(
+                field_id,
+                float(scale),
+                proof,
+                minimum,
+                maximum,
+            )
+            and route_valid
         )
     return False
 
@@ -437,6 +472,19 @@ def apply_field(field, field_value, proof, confirmed_fields, confirmed_facts, re
         )
     else:
         field.pop("studioPlayerReadScale", None)
+    destination = (
+        studio_player_modulation_destination(
+            field_id,
+            field["studioPlayerReadScale"],
+            proof,
+        )
+        if equator2
+        else None
+    )
+    if destination is not None:
+        field["studioPlayerModulationDestination"] = destination
+    else:
+        field.pop("studioPlayerModulationDestination", None)
     field["owned"] = editable
     field["writer"] = "replace-param-value" if editable else None
     field["editability"] = "editable" if editable else "read-only"
