@@ -39,7 +39,7 @@ The next table covers fields specific to the source types and source modulation 
 | `Source N Wavetable Detune`, N = 1 to 2 | Float `0..1` | — | 0.1 | Percent |
 | `Source N Wavetable Pulse Width`, N = 1 to 2 | Float `0..1` | — | 0.25 | Percent |
 | `Source N Wavetable Symmetry`, N = 1 to 2 | Float `-1..1` | — | 0 | Percent |
-| `Source N Wavetable Unison`, N = 1 to 2 | Float `0..1` | — | 0 | `round(9 × v + 1)` as an integer, from 1 to 10 voices. Read-only in V1. |
+| `Source N Wavetable Unison`, N = 1 to 2 | Float `0..1` | — | 0 | `round(9 × v + 1)` as an integer, from 1 to 10 voices |
 | `Source N Wavetable Morph`, N = 1 to 2 | Toggle `0..1` | 1 | 1 | Off, On |
 | `Source N FM Modulator M`, N and M = 1 to 2 | Enum `0..6` | 1 | 0 | None, Source 1, Source 2, Source 3, Source 4, Source 5, Source 6 |
 | `Source N FM Source Amount M`, N and M = 1 to 2 | Float `0..1` | — | 0 | Percent |
@@ -57,7 +57,7 @@ The next table covers fields specific to the source types and source modulation 
 | `Source 6 Noise Width` | Float `0..1` | — | 0.5 | Percent |
 | `Source 6 Noise Density` | Float `0..1` | — | 1 | Percent |
 
-Studio Player 1.4.1 VST3 divides a loaded Wavetable Unison token by 2.25. It reads `1.0` as `0.444` and `0.5` as `0.222`. Solstice keeps the field read-only.
+Wavetable Unison is an Equator2 value, and Equator2 shows `1.0` as 10 voices. Studio Player 1.4.1 VST3 divides a loaded Wavetable Unison value by 2.25. It reads `1.0` as `0.444` and `0.5` as `0.222`. Thus Studio Player plays a maximum of 5 unison voices, also for a factory preset that stores `1.0`. Solstice lets you set the full Equator2 range of 1 to 10 voices. The proof for this field comes from Equator2, as [Display and write permission](#display-and-write-permission) describes. The `Unison` tooltip tells you that ROLI Studio Player plays a maximum of 5 unison voices.
 
 In `init MPE`, Source 1 is On. Source 3 uses Granular, Sources 4 and 5 use Sampler, and Source 6 uses Noise. Source 6 uses White noise instead of Pink. Source 1 stores `0.6624744534492493` for Wavetable Position instead of `0`. The levels for Sources 1 to 6 differ from the default. In order, they round to `0.659695`, `0.662713`, `0.658345`, `0.659588`, `0.657564`, and `0.467931`.
 
@@ -224,7 +224,7 @@ The display facts come from controlled observations of Equator2: the control lab
 
 The [field proof](../design/structural-editing.md#prove-each-effect-setting) tests the written values, the clamping, and the audible effect in the VST3. The generator keeps a setting read-only until its current facts match a passing proof. For a permitted write, the VST3 readback must give the same raw value within the existing numeric tolerance.
 
-The plugin changes some values when it loads them. For example, the VST3 rescales Wavetable Unison. Such a host-normalized field stays read-only in V1. The display transform changes only what the control shows, not the stored value.
+The plugin changes some values when it loads them. For example, the VST3 rescales Wavetable Unison. Such a field cannot pass the VST3 readback, but its stored value still belongs to Equator2. An Equator2 save-back proof can make it editable. Equator2 loads presets that Solstice wrote with the minimum, the maximum, and one interior value of the field. Equator2 saves each preset again, and every byte except the root `uuid` must stay the same. An Equator2 export at the control maximum must also store the maximum of the facts. A field that uses this proof gives the Studio Player limit in its tooltip. When you edit such a field, the audition reload expects the scaled value that Studio Player keeps, not the written value. For Wavetable Unison, that value is the written value times 4/9. The VST3 field proof records this scale for each written value. The display transform changes only what the control shows, not the stored value.
 
 ## Global
 
