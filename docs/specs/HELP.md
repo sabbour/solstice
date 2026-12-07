@@ -1,6 +1,6 @@
 # Tooltips and context help
 
-Solstice explains each control where you use it. A tooltip tells you what a control changes and what its current value means. The Help strip gives you more detail, so you can learn how controls work together without leaving the sound you are shaping.
+Solstice explains each control where you use it. A tooltip tells you what a control changes and what its current value means. The Info panel at the bottom left of the editor gives you more detail, as it does in Equator2. You can learn how controls work together without leaving the sound you are shaping.
 
 ## Background
 
@@ -14,23 +14,24 @@ Rest the pointer on a control for 700 ms to show its tooltip. When you reach the
 
 For a sound control, the tooltip gives its effect on the sound, its current value, and its range in display units. It uses the same value text as the editor, including the documented precision and suffix. If the format omits a known unit, the explanation names the unit separately. The tooltip explains what you get at each end of the range.
 
-A switch explains both states. A selector gives the current choice and the available choices. For a long list of choices, the tooltip gives the count and the Help strip gives the full list. For an action such as **Open**, the tooltip explains what happens when you use it.
+A switch explains both states. A selector gives the current choice and the available choices. For a long list of choices, the tooltip gives the count and the Info panel gives the full list. For an action such as **Open**, the tooltip explains what happens when you use it.
 
 For example, at a cutoff of `1.0 kHz`, the tooltip shows a range of `20 Hz` to `15.0 kHz`. For a low-pass filter, the low end cuts more high frequencies and the high end lets more of them through. For a high-pass filter, a higher cutoff cuts more low frequencies. The text follows the selected filter type.
 
-Solstice places one tooltip beside its control. The tooltip stays inside the window and clear of every interactive control on the active page or dialog, including its bars. If there is no clear space, Solstice leaves the tooltip hidden and keeps the text in the Help strip. This keeps nearby controls visible in dense rows.
+Solstice places one tooltip beside its control. The tooltip scales with the editor, as menus do. It stays inside the editor and never covers its own control, the control with keyboard focus, or the Info panel. The editor rows are dense, so the tooltip can cover a nearby control. The tooltip does not take a click, and a click on the covered control reaches it. If no position fits, Solstice leaves the tooltip hidden. The Info panel still shows the topic.
 
 The tooltip hides when you press the pointer button, leave the target, lose focus on a keyboard target, or press Escape. During a drag it stays hidden, even when the pointer crosses another control. On release or cancel, a new delay starts for the current target.
 
 ### Learn how the control fits
 
-The **Help** toggle sits in the status bar at the bottom of the window. Select **Help** or press F1 to open it, and use the same action to close it. The strip starts closed on the first launch. Solstice remembers your choice across pages, dialogs, and launches.
+When you point at a control, the Info panel at the bottom left of the editor shows its help at once. When the pointer leaves the control, the Info panel shows `VOICE MODE` and `PRESET SLIDE MODE` again, as in Equator2. When you reach a control with Tab, Shift+Tab, or the arrow keys, the Info panel shows its help too. After a click, the Info panel follows the pointer, not the clicked control. If the pointer leaves a control, the Info panel shows the help of the control that you reached with the keyboard, or the mode values if there is none. While you drag, the Info panel keeps the topic for the control you started on.
 
-The strip takes its own space, so it never covers the control it explains. In a Solstice dialog, you can move between the dialog controls and the Help strip without leaving the dialog.
+The Info panel stays in its Equator2 place and size, so help never moves or covers a panel. Help is always on. There is no Help toggle and no setting to remember.
 
-The open strip follows the pointer or keyboard focus. If both point to different controls, the most recent pointer move onto a control or keyboard focus change selects the topic. If the pointer leaves a control, the strip returns to the focused control, or to page help if there is none. When you move into the strip or use **Help**, the topic stays in place so you can read it. While you drag, the strip keeps the topic for the control you started on.
+Press F1 to read the full topic. F1 moves keyboard focus into the Info panel and holds the current topic there. With no control under the pointer or in keyboard focus, F1 shows the help of the current page or dialog. Use the arrow keys, Page Up, and Page Down to scroll a long topic. Press F1 or Escape to go back to the control you came from. While the pointer is on the Info panel, the topic stays in place and the mouse wheel scrolls it.
 
-Control help explains what you change, which related controls matter, and a practical way to hear the change. For example, cutoff help explains how the filter type changes the effect of the same cutoff value. It suggests holding a note and moving the cutoff control with the filter on. When no control has the pointer or focus, the strip explains the active page or dialog and the main tasks there. For example, Routing help shows how to send a source to a filter, an effect bus, or the dry path.
+A Solstice dialog in the editor keeps the Info panel visible above its dim background, so the help of a dialog control stays readable. Tab and Shift+Tab stay inside the dialog. F1 moves into the Info panel and back. In the preset browser, the mode box under `PRESET INFO` takes the role of the Info panel. **SAVE AS** uses the Info panel. `INSTALL` and onboarding show help in a Help strip at the bottom of the page. With no control under the pointer or in keyboard focus, the strip explains the page.
+Control help explains what you change, which related controls matter, and a practical way to hear the change. For example, cutoff help explains how the filter type changes the effect of the same cutoff value. It suggests holding a note and moving the cutoff control with the filter on. Page help explains the active page or dialog and the main tasks there. For example, Routing help shows how to send a source to a filter, an effect bus, or the dry path.
 
 ### Understand why an action is unavailable
 
@@ -72,7 +73,7 @@ Preset library help explains **Equator2 Factory** and **My presets**, search, an
 
 Help is available through the keyboard without a pointer. Screen readers read each control's explanation and state, including the reason for an unavailable action. They skip the visual tooltip so they do not repeat the control description.
 
-The open strip is a named region that you can reach and read with the keyboard. A screen reader announces its topic when you open the strip or move focus into it. Changes to the topic while you move between controls do not trigger another strip announcement. Labels and state text carry the meaning, so color is never the only cue.
+The Info panel and the Help strip are a named `Help` region. F1 moves keyboard focus into it and back. A screen reader announces its topic once when you press F1. Changes to the topic while you move between controls do not trigger another announcement. Labels and state text carry the meaning, so color is never the only cue.
 
 ## Rules
 
@@ -84,25 +85,34 @@ For an [open fact](FIELD_VALUES.md#open-facts), help shows the parts that are kn
 
 Reading help does not edit a preset, start an audio reload, or run the action it describes.
 
+## Layout contract
+
+The [editor layout contract](EDITOR_UI.md#layout-contract) has the `Control help` row of the editor Info panel. These rows add the other places that show help. In the `Control help` state, a control is under the pointer or in keyboard focus. The help text is one read-only control in each place. The tooltip is not a control and has no row.
+
+| Page | State | Region | Side | Occurrence | Label | Type |
+| --- | --- | --- | --- | --- | --- | --- |
+| Preset browser | Control help | Info | Right | — | Control help | Read-only text |
+| INSTALL + Onboarding | All | Help strip | Bottom | — | Help | Read-only text |
+
 ## Acceptance
 
 These results cover the same help from a pointer, the keyboard, and a screen reader:
 
-1. Open every page and app dialog, including the advanced controls. Each visible control has meaningful help. With no control targeted, the strip names the current page or dialog and explains its main tasks.
+1. Open every page and app dialog, including the advanced controls. Each visible control has meaningful help. With no control targeted, press F1. The Info panel or Help strip names the current page or dialog and explains its main tasks.
 2. Where the tooltip has room, hover over the cutoff control, then reach it with Tab. In both cases the tooltip appears after 700 ms. It shows the editor value and unit, the range, and the effect at each end. Change from low-pass to high-pass. The explanation changes to match.
-3. Start a drag while a tooltip is visible. The tooltip hides, the strip keeps the same topic, and the gesture completes normally. The tooltip stays hidden until a new delay ends.
-4. Use **Help** and F1 at normal and narrow window sizes. With a dialog open, Tab and Shift+Tab reach the strip and the dialog controls without reaching the page behind them. Close the dialog. Focus returns to the control that opened it.
+3. Start a drag while a tooltip is visible. The tooltip hides, the Info panel keeps the same topic, and the gesture completes normally. The tooltip stays hidden until a new delay ends.
+4. Use F1 at 100% and 75% scale. With a dialog open, Tab and Shift+Tab reach only the dialog controls. F1 moves into the Info panel and back without reaching the page behind the dialog. Close the dialog. Focus returns to the control that opened it.
 5. Compare a preset format 2.0.11 factory preset with a factory preset in another format. Then compare a read-only field with a disabled live macro. Each gives its own reason and the actions that apply.
 6. Compare a known value and an advanced value with an unknown display conversion. The first matches the editor. The second shows a labeled stored value without a display unit or range.
 7. Read help for the five piano gestures, the library, **Save As**, the unsaved marker, the VST3 badge, and onboarding. A screen reader conveys the same meanings. Showing the help leaves the preset, its unsaved state, and the audition unchanged.
 8. Compare a topic title and a related control name with the captured Equator2 labels. Then compare a choice label with Field values. Each label matches exactly. Compare a frequency value and a value without a suffix. Each value uses the documented format.
-9. Target a control in a dense row at a narrow width. The tooltip covers no interactive control. If no clear position fits, the tooltip stays hidden and the strip shows the topic.
-10. Open help and relaunch Solstice. The strip opens with the app. Close help and relaunch again. The strip stays closed.
-11. With a screen reader and the strip open, focus a control and wait for the tooltip. The control description is read without a second announcement from the tooltip or strip. Move focus into the strip. The screen reader reads the strip topic.
+9. Target a control in a dense row at 75% scale. The tooltip stays inside the editor and covers neither its control nor the Info panel. Click a control under the tooltip. The click reaches that control.
+10. Point at Source 1 `Level`. The Info panel shows its help. Move the pointer to an empty area. The Info panel shows `VOICE MODE` and `PRESET SLIDE MODE`. Click a knob, then move the pointer away. The Info panel shows the mode values again.
+11. With a screen reader, focus a control and wait for the tooltip. The control description is read without a second announcement from the tooltip or the Info panel. Press F1. The screen reader reads the topic once.
 
 ## Delivery
 
-Issue #63 adds this help after Phase 4 connects the editor controls to preset data and editability. A separate task captures Equator2's screens and records the exact layout and labels in the editor interface spec.
+Issue #63 ships with the [Equator2 layout replica](../design/equator2-replica.md) (#66) in milestone 0.1.0. Help uses the Info panel and canvas that #66 builds. The [help design](../design/help-and-tooltips.md#build-order) gives the order of the slices of the two issues.
 
 | Phase | Issue | Design | What it adds |
 | --- | --- | --- | --- |

@@ -48,7 +48,7 @@ On a display where even the 68% canvas does not fit, the window fills the work a
 
 `AppShell` gives one canvas child a JUCE `AffineTransform` for scale and translation. The native title bar stays outside the transform. One fixed top bar row includes `INSTALL` and reserves space for `SAVE` and VST3 recovery. A long preset name shortens inside its own slot. `GLOBAL`, the modulation pop-up, menus, tooltips, and app-owned dialogs scale with the canvas. Their scrims cover the canvas. Native operating system dialogs remain native.
 
-Every pop-up surface is a child of the canvas, so the canvas transform applies to it. Today the `AppShell` menu button calls `PopupMenu::showMenuAsync` with only a target component, and JUCE then makes a separate desktop window at scale 1. `Main.cpp` also creates the `TooltipWindow` on the main window, outside the canvas. The replica changes both. Each menu call uses `PopupMenu::Options` with `withTargetComponent` for its opener and `withParentComponent` for the canvas. `SolsticeLookAndFeel::getOptionsForComboBoxPopupMenu` adds the same parent so that `ComboBox` menus follow the rule. The `TooltipWindow` takes the canvas as its parent component. A menu or tooltip near a canvas edge stays inside the canvas bounds. Selector panels such as the effect type and filter type panels, the source minibrowser, the modulation pop-up, and the unsaved dialog are canvas overlays. A test helper rejects a `PopupMenu` or `TooltipWindow` that is on the desktop while the editor shows.
+Every pop-up surface is a child of the canvas, so the canvas transform applies to it. Today the `AppShell` menu button calls `PopupMenu::showMenuAsync` with only a target component, and JUCE then makes a separate desktop window at scale 1. `Main.cpp` also creates the `TooltipWindow` on the main window, outside the canvas. The replica changes both. Each menu call uses `PopupMenu::Options` with `withTargetComponent` for its opener and `withParentComponent` for the canvas. `SolsticeLookAndFeel::getOptionsForComboBoxPopupMenu` adds the same parent so that `ComboBox` menus follow the rule. The `TooltipWindow` takes the canvas as its parent component. A menu or tooltip near a canvas edge stays inside the canvas bounds. Selector panels such as the effect type and filter type panels, the source minibrowser, the modulation pop-up, and the unsaved dialog are canvas overlays. A test helper rejects a `PopupMenu` or `TooltipWindow` that is on the desktop while the editor shows. [#63 Slice B](help-and-tooltips.md#slice-b-shell-help-and-tooltip-primitive) replaces the `TooltipWindow` with one `Tooltip` that `AppShell` owns on the canvas, and the same check applies to it.
 
 JUCE draws text, paths, and outlines into the destination at its display scale. It does not stretch a canvas bitmap. JUCE converts input back to component coordinates through the inverse transform. Graph, knob, and pad drags use canvas deltas. Thus the same canvas travel gives the same value change at both scales. Letterbox space accepts no editor events. Tab order stays fixed. The focus ring scales with its target, and an overlay restores focus to its opener.
 
@@ -76,7 +76,7 @@ If the preset has a known choice but the field is read-only or its dependency is
 
 The [control contract tables](../specs/EDITOR_UI.md#layout-contract) define the expected result. Slice A generates the fixture from these ordered rows. Each row names one control, its page, state, region, side, occurrence, exact label or icon name, and type. The generator expands the documented repetitions and state variants. There is no second expected order in C++.
 
-A small generator reads those tables into a build fixture. It rejects missing columns, duplicate entries within a region and occurrence, unknown types, and empty contracts. It treats case and punctuation as data. The first slice also supports the Help and PRISM panel tables required by [Mock fidelity](../../CONTRIBUTING.md#mock-fidelity). [HELP.md](../specs/HELP.md) and [PRISM.md](../specs/PRISM.md) describe these panel controls in prose today. Their owning slices add explicit control tables and the live test fixtures for those panels.
+A small generator reads those tables into a build fixture. It rejects missing columns, duplicate entries within a region and occurrence, unknown types, and empty contracts. It treats case and punctuation as data. The first slice also supports the Help and PRISM panel tables required by [Mock fidelity](../../CONTRIBUTING.md#mock-fidelity). [HELP.md](../specs/HELP.md#layout-contract) has its control table. #63 Slice B adds it to the generator inputs. [PRISM.md](../specs/PRISM.md) describes its panel controls in prose today. Its owning slice adds an explicit control table and the live test fixtures for that panel.
 
 The test creates production pages and overlays in `AppShell` with deterministic models. It uses the same canvas at 100% and 75%. The test compares canvas edges with each measured `Bounds` row to within 2 canvas px. It does not check `Reference` rows, which record an Equator2 surface that Solstice replaces, such as the Equator2 unsaved dialog with `CANCEL`, `OK`, and `IGNORE WARNINGS`. It checks the Solstice unsaved dialog rows with `Save`, `Discard`, and `Cancel` instead. It reads the edges from the live panels and maps scaled coordinates back to the canvas. Image estimates guide visual comparison, not the exact bound check. If a panel has no measurement, its owner records one before claiming parity for that panel.
 
@@ -124,6 +124,8 @@ C + #57 save model/actions -> M SAVE AS
 
 The contract owner uses the existing build and test path. A Claude Opus 5.5 agent owns each UI slice. The examples name snapshot pairs by stem. Each editor stem has a `-canvas` and a `-75` file.
 
+The #63 help slices ship in the same milestone and interleave with these slices. #63 Slice B waits for N, C, and G. Each #63 C slice follows the #66 slice whose surfaces it explains. The [help build order](help-and-tooltips.md#build-order) maps each one to its registration files.
+
 ### Slice A: Layout contract
 
 Branch `test/eq2-layout-contract`. Owner: UI test and build agent. This slice generates the expected controls from the spec tables. It adds the tree comparison, the build and CTest target, and the pending-region list.
@@ -168,9 +170,9 @@ Tests: Check six cards per lane at both scales. Select a slot and check its insp
 
 ### Slice G: Lower workspace
 
-Branch `ui/eq2-lower-workspace`. Owner: Claude Opus 5.5. This slice owns the shared workspace behind the seam from B. It keeps macro models, tab and curve selections, and the Keytracking view in one place. J supplies shared choice gestures, and I supplies connection edits.
+Branch `ui/eq2-lower-workspace`. Owner: Claude Opus 5.5. This slice owns the shared workspace behind the seam from B. It keeps macro models, tab and curve selections, and the Keytracking view in one place. It draws the Info panel frame and the `VOICE MODE` and `PRESET SLIDE MODE` readout at `tokens::canvas::info`. #63 shows control help over that panel from the shell and does not edit the panel or its readout. J supplies shared choice gestures, and I supplies connection edits.
 
-Tests: Cover CP04–CP06, CP08–CP09, CP12–CP13, and CP15 in live panels. Check that the faders and pad agree and that expansion keeps the footer in place. Select LFO 2 in a fixture with a known destination and check its highlight. Open the browser and check that the shared piano releases held notes. Compare the editor workspace with 01, 02, and 14. Compare the matrix with 11 and the other workspace states with 51–58.
+Tests: Cover CP04–CP06, CP08, CP12–CP13, and CP15 in live panels. Check the mode readout in the Info panel. #63 Slice B covers the control help of CP09. Check that the faders and pad agree and that expansion keeps the footer in place. Select LFO 2 in a fixture with a known destination and check its highlight. Open the browser and check that the shared piano releases held notes. Compare the editor workspace with 01, 02, and 14. Compare the matrix with 11 and the other workspace states with 51–58.
 
 ### Slice H: GLOBAL modal
 
@@ -198,7 +200,7 @@ Tests: Choose `Save` and check that navigation follows one successful write. For
 
 ### Slice L: Preset browser
 
-Branch `ui/eq2-preset-browser`. Owner: Claude Opus 5.5. This slice owns the page layout and interaction with filter chips, list rows, playlists, details, and the audition piano. C opens the page. One click on a preset row requests a load, and K protects unsaved edits. #57 owns the scan, folder groups, version and edit policy, audition, and load or restore actions. The layout uses fixtures while #57 supplies the live model. The browser shows unavailable sources and engines without offering to load their files.
+Branch `ui/eq2-preset-browser`. Owner: Claude Opus 5.5. This slice owns the page layout and interaction with filter chips, list rows, playlists, details, and the audition piano. C opens the page. One click on a preset row requests a load, and K protects unsaved edits. #57 owns the scan, folder groups, version and edit policy, audition, and load or restore actions. The layout uses fixtures while #57 supplies the live model. The browser shows unavailable sources and engines without offering to load their files. The mode box takes its rectangle from `tokens::canvas`, because #63 shows browser help at the same place.
 
 Tests: Check that one click loads a preset and that an edited preset prompts before the load. Check that Up and Down load the previous or next row, that the highlight stays on the loaded preset, that Enter on the loaded row does nothing, and that Escape closes the browser without restoring an earlier preset. With edits, check that each load first opens the unsaved dialog and that `Cancel` keeps the preset, its edits, and the highlight. Check unreadable and play-only states. View `page-preset-browser` beside 08, `page-preset-browser-read-error` beside 43, `page-preset-playlists` beside 44, and `page-preset-edit-playlist` beside 45. View `page-preset-read-only` beside `08-preset-library-read-only.png` and `page-preset-factory` beside 46 with #57.
 
@@ -210,7 +212,7 @@ Tests: Check the tags and target from the view model. Cancel a replacement and c
 
 ## Not in this phase
 
-The file format and V1 source editing limits stay with [Preset format](../specs/PRESET_FORMAT.md) and [Product](../../PRODUCT.md#capabilities-and-constraints). Soundpack installation stays with #7. #57 owns library file policy and I/O. #63 owns the Help strip and tooltips. #68 owns PRISM. The replica supplies the control labels and layout seams that these surfaces use.
+The file format and V1 source editing limits stay with [Preset format](../specs/PRESET_FORMAT.md) and [Product](../../PRODUCT.md#capabilities-and-constraints). Soundpack installation stays with #7. #57 owns library file policy and I/O. #63 owns the control help in the Info panel, the tooltips, and F1, and it ships with this issue in milestone 0.1.0. #68 owns PRISM. The replica supplies the control labels and layout seams that these surfaces use.
 
 ## Open questions
 

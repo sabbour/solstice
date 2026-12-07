@@ -1,26 +1,30 @@
 # Design: Tooltips and context help
 
-Issue: [#63](https://github.com/sabbour/solstice/issues/63). Spec: [Help](../specs/HELP.md). Architecture: [Reusable UI component structure](../ARCHITECTURE.md#reusable-ui-component-structure). Visual contract: [Design system](../../DESIGN.md) and [mock gallery](../../.impeccable/mocks/README.md).
+Issue: [#63](https://github.com/sabbour/solstice/issues/63). Spec: [Help](../specs/HELP.md). Architecture: [Reusable UI component structure](../ARCHITECTURE.md#reusable-ui-component-structure). Visual contract: [Design system](../../DESIGN.md) and [mock gallery](../../.impeccable/mocks/README.md#help). Layout: [Equator2 layout replica](equator2-replica.md) (#66).
 
 ## What this phase delivers
 
-You can pause on an unfamiliar control to find out what it does. Open **Help** to see how it works with nearby controls or what to do when it is unavailable. The Help strip uses its own space, so you can read an explanation and keep the control in view.
+You can point at an unfamiliar control and read what it does in the Info panel at the bottom left of the editor, as in Equator2. After a short pause, a tooltip next to the control gives its value, its range, and the effect at each end. Press F1 to move into the Info panel and read the full topic, including why a control is unavailable and what to do next. INSTALL and onboarding show the same help in a strip at the bottom of the page.
+
+Help ships with the Equator2 layout replica in milestone 0.1.0. It uses the measured canvas of #66 and does not move or resize any panel.
 
 ## Starting point
 
-`Tooltip` already draws a token-styled, non-interactive bubble and exposes a tooltip role. `tooltipText` gives value controls a label, value, unit, and error. `Main.cpp` owns a `juce::TooltipWindow` with a 700 ms delay. Other controls supply their own strings, such as the VST3 badge detail. These paths tell us what the UI already knows, but they do not share the control's purpose or cover keyboard focus.
+`Tooltip` draws a token-styled, non-interactive bubble and exposes a tooltip role. `tooltipText` gives value controls a label, value, unit, and error. Other controls supply their own strings, such as the VST3 badge detail. These paths show what the UI already knows, but they do not share the control's purpose or cover keyboard focus.
 
-`AppShell` owns the top bar and tracks keyboard focus. It scrolls the focused control into view. The architecture reserves the status bar for the shell, but the shell does not draw it yet. A page supplies its content and does not draw window chrome.
+[#66 Slice B](equator2-replica.md#slice-b-fixed-editor-canvas) put the editor on one 1461 × 972 canvas that one transform scales. `AppShell` lays out the top bar, the page, the lower workspace, the modal, the menus, and the tooltips on that canvas. The page viewport and the width breakpoints are gone. `Main.cpp` makes a `juce::TooltipWindow` with a 700 ms delay and the canvas as its parent component, so tooltips draw at the canvas scale. A test helper rejects a tooltip or menu on the desktop while the editor shows. INSTALL and onboarding keep their own layout inside the canvas page area.
 
-`compile_controls.py` builds `ControlCatalog.cpp` from the schema and the control matrix. [Phase 4 Slice D](phase-4-preset-wiring.md#slice-d-editor-controls-and-document-actions) connects the descriptors from Phase 4 to real values and editability. Help uses those same descriptors and view states. The preset library (#57) owns play-only versions and its own controls.
+The architecture reserved a status bar at the bottom of the shell, and the first help design put a Help footer there. That footer took height from the page viewport. The fixed canvas has no page viewport, and each editor rectangle comes from the [Equator2 geometry](../specs/EDITOR_UI.md#equator2-geometry). A footer pushes the lower workspace off its measured place.
 
-Solstice follows Equator2's screens, sections, control order, labels, value text, units, and interactions in the Solstice visual system. Separate screen capture work records the exact Equator2 layout and labels in [`EDITOR_UI.md`](../specs/EDITOR_UI.md). Issue #63 uses that record and adds help without changing the control order or actions.
+Equator2 already has a place for control help. The Info panel at `(4, 891, 247, 77)` shows `VOICE MODE` and `PRESET SLIDE MODE`. When the pointer is on a control, the panel shows the help text of that control. When the pointer leaves, the mode values come back ([CP09](../specs/EDITOR_UI.md#cross-panel-interactions)). `tokens::canvas::info` holds that rectangle. [#66 Slice G](equator2-replica.md#slice-g-lower-workspace) builds the Info panel with its mode readout. In the preset browser, the mode box at `(1109, 766, 351, 112)` shows the same two values.
+
+`compile_controls.py` builds `ControlCatalog.cpp` from the schema and the control matrix. Phase 4 connected the descriptors to real values and editability. `tools/ui/compile_layout_contract.py` reads the control tables of [`EDITOR_UI.md`](../specs/EDITOR_UI.md) into the layout fixture. The preset library (#57) owns play-only versions and its own controls.
 
 ## Keep control facts and descriptions together
 
 The editor and help must agree on such details as the switch from Hz to kHz. Copied numbers in prose give the same control two sources of truth. Extend `tools/schema/compile_controls.py` to produce a static help catalog in the existing generated source. The compiler joins the Phase 4 schema, captured labels, and `src/ui/schema/help-descriptions.json` by stable ID. Add the layout spec and description file to the existing CMake generator dependencies.
 
-Help has two sources for Equator2 names. `EDITOR_UI.md` supplies the screen, section, and control labels. The generator reads the captured ID and label table from that spec. [`FIELD_VALUES.md`](../specs/FIELD_VALUES.md) supplies the choice labels and value formats through the Phase 4 schema.
+Help has two sources for Equator2 names. `EDITOR_UI.md` supplies the screen, section, and control labels. The compiler imports the table reader of `compile_layout_contract.py` for those labels, so one parser reads the spec. [`FIELD_VALUES.md`](../specs/FIELD_VALUES.md) supplies the choice labels and value formats through the Phase 4 schema.
 
 The editor and help use the same display label. Help resolves references to related controls by ID, so the description file cannot give a control a second name. Solstice actions use their existing labels.
 
@@ -42,51 +46,114 @@ HelpDomain = Endpoints { min, max, lowEffect?, highEffect? } | Choices { labels 
 HelpNotice = { kind, reason, nextActionText? }
 ```
 
-`value` and the domain carry formatted text from the same view model that draws the control. `summary` serves the tooltip, and `detail` gives related controls and tips for the strip. A notice names a typed state such as factory read-only, play-only version, unsupported field, disabled dependency, live performance, or invalid input.
+`value` and the domain carry formatted text from the same view model that draws the control. The tooltip uses `summary`, `value`, and the domain. The Info panel uses the title, the notices, `summary`, and `detail`. A notice names a typed state such as factory read-only, play-only version, unsupported field, disabled dependency, live performance, or invalid input.
 
 The owner that sets the state supplies its reason and next action. The app supplies session and host reasons. The panel supplies reasons for its own UI states, such as an unselected row. For a play-only version, the view shows the stored value if it lacks a verified display format. If a field also lacks edit support, its notice explains why a writable copy leaves it read-only.
 
 Primitives keep a copy of their help model. Existing typed props carry it to value controls and workflow controls. `AppShell` reads it from a small help-target interface on the nearest owning component. A selector's nested editor and its popup choices resolve to the same owner, with choice-specific help where the app owns the row. Graph nodes, routing cells, and piano keys use their hit or focus target within the composite. They share the composite description and add the current node, path, note, or gesture context.
 
-A disabled editing child keeps a named, focusable help target in its parent. The parent exposes the unavailable state and accepts no edit actions. Use the same approach for read-only values and status badges that need explanation. This gives keyboard and screen reader users the reason without making an unavailable action appear operable. When a state changes, keep the same help ID and update the model.
+A disabled editing child keeps a named help target in its parent. The parent exposes the unavailable state and accepts no edit actions. Use the same approach for read-only values and status badges that need explanation. This gives keyboard and screen reader users the reason without making an unavailable action appear operable. When a state changes, keep the same help ID and update the model.
 
-## Let the shell show help without taking focus
+## Show help where Equator2 shows it
 
-`AppShell` owns one `Tooltip` and the delay on the JUCE message thread. Remove the production `juce::TooltipWindow` from `Main.cpp` so two timers cannot show two bubbles. `Tooltip` takes the short text from `HelpModel` and uses the existing theme to wrap it at the 240 px width token. The bubble never takes focus or intercepts clicks.
+The topic goes into a measured place that already exists, so help adds no band and moves no panel. `AppShell` owns one `HelpView` on the canvas. It is a read-only, scrollable text area that draws the title, the notices, the summary, and the detail of one `HelpModel` with the editor density tokens. The shell puts it at the place of the current surface:
 
-The shell tries positions beside the target within the active surface. It rejects a position that intersects the visible bounds of any interactive component, including the target, its neighbors, and the **Help** toggle. Disabled controls with help targets count too. If no position fits, the shell hides the bubble and leaves the topic in the strip. Layout changes or scrolling cause the shell to check the position again.
+| Surface | Help place | Idle content |
+| --- | --- | --- |
+| `SYNTH`, `ROUTING`, `EFFECTS` | Info panel, `tokens::canvas::info` | Slice G mode readout |
+| Editor overlays: `GLOBAL`, modulation pop-up, unsaved dialog, About, settings, New preset, selector panels | Info panel, above the scrim | Slice G mode readout under the scrim |
+| `SAVE AS` | Info panel, above the scrim | Readout of the surface under `SAVE AS` |
+| Preset browser | Mode box of `PRESET INFO`, `tokens::canvas` rectangle from #66 L | Browser mode readout |
+| `INSTALL`, onboarding | Help strip at the bottom of the page area | Page topic |
 
-Reuse the shell focus listener after it scrolls the target into view. Add a mouse listener for the active shell surface. On motion, use hit testing and the owning help target so disabled children can still resolve to the parent. The shell keeps safe component pointers for hover and focus. It resolves the live model just before it shows the tooltip or updates the strip. The delay belongs to the target and current surface. Reset it on a target change and clear it when the target hides, the surface changes, or the window loses activation. This prevents stale text from appearing over a new page or modal.
+In the editor, `HelpView` sits on top of the Info panel at the same rectangle and draws the same panel frame. With a topic, it shows. Without a topic, it hides and the mode readout of Slice G shows. Slice G keeps sole ownership of the Info panel and its readout, and #63 does not edit them. The layout contract finds the `Control help` row of the `Footer/Info` region in `HelpView`.
 
-Pointer down hides the bubble before a drag begins. Keep the drag topic until release or cancel, including lost capture. Then resolve the active target and start a fresh delay. The input path classifies help events without emitting an edit, piano, or host action. Escape first goes to active edit cancellation. If no edit handles it and the bubble is visible, Escape dismisses the bubble. Otherwise Escape follows the existing dialog behavior.
+An editor overlay draws a scrim over the whole canvas. None of the measured overlay cards covers the Info panel rectangle. The shell keeps `HelpView` above the scrim, so a topic from a `GLOBAL` control stays readable. A modal card that intersects `HelpView` is a layout error, and the coverage test fails on it.
 
-Reserve the status bar at the bottom of the shell and put the **Help** toggle there. The bar and the strip form the Help footer. When open, the strip uses space above the bar and shrinks the page viewport. Use `Tokens.h` for space, size, color, and text styles. Wrap the text at narrow widths and let longer help scroll within a bounded area.
+`SAVE AS` opens over the editor or over the preset browser. Its measured rows end at y 878, so the Info panel rectangle stays clear in both cases, and `HelpView` uses it. Over the editor, the idle content is the Slice G readout under the scrim. Over the browser, the audition piano is under the scrim at that place. A `HelpView` with a topic covers about 22 low keys of that piano. The scrim already blocks the piano, so no input is lost.
 
-An app modal covers the shell, so a footer behind it would be out of reach. `AppShell` owns a modal overlay that draws the scrim and contains the modal content and the same Help footer as siblings. Move the footer into the overlay when the modal opens. The app keeps ownership of the modal content. The overlay reserves space for the footer before it lays out the content, so neither covers the other.
+The preset browser replaces the lower workspace, and its audition piano covers the Info panel rectangle. The browser mode box shows the same two mode values as the Info panel. It is the browser's equivalent place. The mode box is a fixed measured rectangle, so the shell takes it from the `tokens::canvas` rectangle that #66 L adds for it. This is a Solstice rule. The Equator2 record does not show what the browser mode box does on hover.
 
-The overlay owns the focus trap instead of the modal content. Tab and Shift+Tab move between the modal controls and the footer and stay inside the overlay. The page behind it cannot receive input, accessibility focus, or supply a help target. When the modal closes, the shell moves the footer back and restores focus to the opener.
+INSTALL and onboarding do not follow Equator2 geometry. They keep their own layout inside the canvas page area. The shell gives them a Help strip with the Info panel height at the bottom of that area and lays out the page above it. This takes height only from those two pages. With no control target, the strip shows the page topic, so a first-time user sees what the page is for.
 
-The shell handles plain F1 on the active app surface and uses the same toggle action as the button. If focus is on a control, F1 leaves it there. If focus is in help when it closes, return it to the prior visible control or the **Help** toggle. Keep the topic while the pointer or focus is in the strip or on the toggle. Reset it to the new page or modal topic on navigation. The **Help** toggle has its own tooltip and accessible name without replacing the strip topic.
+Help stays on at all times, as the Info panel does in Equator2. The first design needed a Help toggle and a saved `ui.helpOpen` setting because the strip took space when it was open. The Info panel takes no extra space, so the toggle, the setting, and the status bar go away. F1 takes the role of the toggle for the keyboard.
 
-`Main.cpp` reads the `ui.helpOpen` setting through `ApplicationProperties` before it shows the first page. If the key is absent, it starts with the strip closed. The shell receives the initial state and emits a typed visibility change for the toggle or F1. The app saves each change through the existing settings store. The shell does not read or write settings.
+## Track the pointer and focus without taking focus
 
-Put the explanation on the control's JUCE accessibility description and keep its existing role, value, and error text. Mark the visual `Tooltip` inaccessible and remove its tooltip-role handler so the screen reader does not read the same text again. Expose the strip as a named, keyboard-reachable region. Announce its topic once when the strip opens or receives focus. Topic changes from hover, control focus, or edits update the text without a strip announcement.
+The topic comes from the pointer first and from keyboard focus second. Add a mouse listener on the canvas. On motion, hit testing finds the owning help target, so a disabled child resolves to its parent. A focus change from the keyboard also selects a topic. A click that moves focus does not. Equator2 restores the mode readout when the pointer leaves a control. A clicked control keeps focus after the pointer leaves it. If a click selects a topic, the readout does not come back. If the pointer leaves a control, the topic goes to the keyboard-focused control. If there is none, the idle content shows.
+
+`globalFocusChanged` does not tell the shell what caused a focus change, and JUCE reports most moves as direct. The shell decides from its own facts. It ignores a focus change that follows a pointer press on the canvas. It also ignores the focus moves that it makes itself: modal open, modal close, the return from F1, and a page change. Each other focus change comes from the keyboard. Thus a mouse user who opens `GLOBAL` and closes it with `X` sees the mode readout again.
+
+The Info panel updates at once on a target change. It covers nothing, so a delay gives no benefit. While an overlay is open, only its controls supply a topic. While the pointer is over `HelpView`, the topic stays.
+
+The shell keeps safe component pointers for hover and focus. It resolves the live model just before it shows the tooltip or updates `HelpView`. On a page change, overlay change, or loss of window activation, the shell clears the topic and any pending tooltip. This prevents stale text from a former page or modal.
+
+F1 pins the current topic and moves keyboard focus into `HelpView`. With no control target, it pins the topic of the current page or overlay. In `HelpView`, the arrow keys, Page Up, and Page Down scroll the text. F1 or Escape returns focus to the control that had it and releases the pin. If that control is gone, focus goes to the opener of the current overlay or to the selected page tab. While an overlay is open, Tab and Shift+Tab stay inside the overlay, and F1 is the only path into `HelpView`. `HelpView` is not in the Tab order, so the editor Tab order stays the same as the layout contract.
+
+Pointer down hides the tooltip before a drag begins. The topic stays on the drag target until release or cancel, including lost capture. Then the shell resolves the active target and starts a fresh tooltip delay. The input path classifies help events without emitting an edit, piano, or host action. Escape first goes to active edit cancellation. If `HelpView` has focus, Escape returns focus to the control. Otherwise Escape hides a visible tooltip and also follows the existing overlay behavior. One Escape still closes `GLOBAL` or the browser while a keyboard tooltip shows.
+
+## Show tooltips on the canvas
+
+Slice B of #66 made the tooltip a canvas child, and that rule stays. The `juce::TooltipWindow` follows only the mouse, reads a plain string, and runs its own timer. It cannot show a tooltip for keyboard focus or read a `HelpModel`. With a second timer in the shell, two bubbles can compete. Replace the `TooltipWindow` in `Main.cpp` with one `Tooltip` that `AppShell` owns as the top child of the canvas. The canvas transform scales it, as before. Update the #66 test helper to find this tooltip and keep its canvas checks.
+
+The shell owns the 700 ms delay on the JUCE message thread. The delay belongs to the target and the current surface. A target change resets it. `Tooltip` wraps the text at the 240 px width token in canvas px. The bubble never takes focus or intercepts clicks.
+
+Today several controls set plain tooltip text through `juce::TooltipClient`. Examples are the VST3 error detail, the field errors of `TextField`, `FileSelector`, and `TagInput`, the value primitives, `PianoKeyboard`, `RoutingGraph`, and `XyPad`. If Slice B only removes the `TooltipWindow`, that text disappears until each C slice adds a help model. If a target has no help model, the shell tooltip shows the `getTooltip()` text of the hit component. Each C slice then replaces that text with a help model for its controls.
+
+The first design rejected each position that covered any interactive control and hid the bubble when no position fit. On the measured canvas, controls sit close together, and that rule hides most tooltips. The topic is always in the Info panel now, and the tooltip is a short addition. The shell tries positions below, above, right of, and left of the target, inside the canvas bounds. It rejects a position that covers the target, the focused control, or `HelpView`. The bubble can cover a neighbor. It does not intercept the pointer, and pointer down hides it, so the neighbor still gets the click. If no position fits, the shell hides the bubble.
+
+## Read help with a screen reader
+
+Put the explanation on the control's JUCE accessibility description and keep its existing role, value, and error text. Mark the visual `Tooltip` inaccessible and remove its tooltip-role handler, so the screen reader does not read the same text again. Expose `HelpView` and the workflow Help strip as a named `Help` region. When F1 moves focus into it, the screen reader announces the topic once. Topic changes from hover, control focus, or edits update the text without an announcement. Labels and state text carry the meaning, so color is never the only cue.
 
 ## Build order
 
-```text
-Phase 4 Slice D (#6) + Equator2 layout and labels
-    └──> A catalog ──> B shell and primitive ──> C editor and workflows
+#63 ships with #66 in milestone 0.1.0. Each #63 slice starts after the #66 slices that own its files, so two branches never edit the same file at the same time. A Claude Opus 5.5 agent owns each UI slice.
 
-C editor and workflows + Phase 4 Slices F and G (#6) + Preset library (#57)
-    └──> D live and library integration
+```text
+A Catalog (starts now)
+
+#66 N + #66 C + #66 G ──> B Shell help and tooltip
+
+A + B ──> C-workflow
+A + B + #66 J ──> C-controls
+A + B + #66 C ──> C-top-bar
+A + B + #66 D ──> C-synth
+A + B + #66 E ──> C-routing
+A + B + #66 F ──> C-effects
+A + B + #66 G ──> C-workspace
+A + B + #66 H ──> C-global
+A + B + #66 I ──> C-mod-popup
+A + B + #66 K ──> C-unsaved
+
+C-* + #57 F + #66 L + #66 M ──> D Live and library integration
 ```
 
-Implementation starts after Phase 4 Slice D merges, because both changes touch the editor controls. Slice A also waits for the separate Equator2 capture task to record the exact labels in `EDITOR_UI.md`. Slices A to C use fixture states while the piano, app wiring, and preset library finish. Slice D attaches help to those live surfaces. Each slice has its own branch, worktree, and pull request.
+Slice A reads only the schema and the spec tables, so it can start at once. Slice B changes `AppShell`, and #66 C changes the top bar in the same file. B also needs the shared focus state of #66 N and the Info panel of #66 G. Each C slice adds help to the controls that one #66 slice built. It starts after that #66 slice merges. If that #66 pull request is still open, stack the C pull request on its branch with `gh stack`. Slice D needs the live library model of #57 F and the browser and `SAVE AS` layouts of #66 L and M.
+
+Each #63 slice edits only the files in this table. B adds the `Help` registration pair once, in the same way that #66 Slice B added the other pairs. After B, no #63 slice edits `Main.cpp`, `GallerySections.cpp`, `EditorRegistration.h`, `GalleryRegistration.h`, or the central source lists.
+
+| Slice | Branch | Owner | Files it edits |
+| --- | --- | --- | --- |
+| A | `schema/help-catalog` | Schema agent | `tools/schema/compile_controls.py`, `src/ui/schema/help-descriptions.json`, the generated catalog, generator tests |
+| B | `ui/help-shell` | Claude Opus 5.5 | `AppShell`, `Tooltip`, new `HelpView`, `Main.cpp`, new `src/app/editor/HelpRegistration.cpp` and `tools/component-gallery/editor/HelpRegistration.cpp`, one line each in the registration headers, `GallerySections.cpp`, the source lists, and the inputs of `compile_layout_contract.py`, help tests |
+| C-controls | `ui/help-controls` | Claude Opus 5.5 | `ControlFactory`, value primitives, gallery `GesturesRegistration.cpp` |
+| C-top-bar | `ui/help-top-bar` | Claude Opus 5.5 | Top bar views, `TopBarRegistration.cpp` pair |
+| C-synth | `ui/help-synth` | Claude Opus 5.5 | `SYNTH` composites, `SynthRegistration.cpp` pair |
+| C-routing | `ui/help-routing` | Claude Opus 5.5 | `ROUTING` composites, `RoutingRegistration.cpp` pair |
+| C-effects | `ui/help-effects` | Claude Opus 5.5 | `EFFECTS` composites, `EffectsRegistration.cpp` pair |
+| C-workspace | `ui/help-workspace` | Claude Opus 5.5 | Lower workspace composites, `WorkspaceRegistration.cpp` pair |
+| C-global | `ui/help-global` | Claude Opus 5.5 | `GlobalPanel`, `GlobalRegistration.cpp` pair |
+| C-mod-popup | `ui/help-mod-popup` | Claude Opus 5.5 | Modulation pop-up, `ModulationPopupRegistration.cpp` pair |
+| C-unsaved | `ui/help-unsaved` | Claude Opus 5.5 | Unsaved dialog, `UnsavedRegistration.cpp` pair |
+| C-workflow | `ui/help-workflow` | Claude Opus 5.5 | `InstallPage`, onboarding page, `HelpRegistration.cpp` pair |
+| D | `app/help-integration` | Claude Opus 5.5 | Browser and `SAVE AS` views, `PresetBrowserRegistration.cpp` and `SaveAsRegistration.cpp` pairs, app help notices in the app `HelpRegistration.cpp` |
+
+B adds a help coverage test with a list of surfaces that do not have help yet, one line for each surface. Each C slice and D remove their lines. The list can only shrink, and #63 ends with an empty list. Each slice has its own fresh worktree and pull request. B, each C slice, and D add a Changeset.
 
 ### Slice A: Help catalog
 
-Branch `schema/help-catalog`. Add the description file and extend `compile_controls.py`. Generate parameter help from the Phase 4 descriptors and the exact labels in the updated editor interface spec. Keep workflow and page prose in the same file.
+Branch `schema/help-catalog`. Add the description file and extend `compile_controls.py`. Generate parameter help from the Phase 4 descriptors and the exact labels in the editor interface spec. Keep workflow and page prose in the same file.
 
 Generator tests fail on a missing label or description, an ambiguous match, and an unknown reference ID. A UI test compares the title and related-control text with captured labels. The format test checks exact strings from [Field values](../specs/FIELD_VALUES.md). It uses literal expectations so an error in the shared formatter cannot pass both sides of the test. These cases cover boundaries and intermediate values:
 
@@ -101,32 +168,32 @@ Separate cases cover an unknown display conversion and a mode with no confirmed 
 
 ### Slice B: Shell help and tooltip primitive
 
-Branch `ui/help-shell`. A Claude Opus 5.5 agent builds the strip, target tracking, tooltip, and accessibility wiring. Replace the production hover window and add a gallery fixture for closed help, open help, and a keyboard tooltip.
+Branch `ui/help-shell`. This slice adds `HelpModel`, the help-target interface, `HelpView`, the shell tooltip with its `getTooltip()` fallback, the topic tracking, F1, and the accessibility wiring. It removes the `TooltipWindow` from `Main.cpp`. It updates the editor canvas and app shell text in `ARCHITECTURE.md`. Gallery fixtures use fixture help models in the gallery `HelpRegistration.cpp`.
 
-Shell tests drive the delay without waiting for wall time. They cover pointer and focus selection, Escape, F1, and drag release or cancel. A pending tooltip cannot show after replacement of its page or control. A placement test covers a clear spot and a dense row with no clear spot. It checks that no visible bubble overlaps an interactive component.
+Shell tests drive the delay without wall time. They cover pointer and keyboard topics and check that a click-focused control does not keep the topic. They check that the Info panel shows a topic at once and that the mode readout returns when the pointer and keyboard focus leave (CP09). They cover F1 in and out, Escape order, and drag release or cancel. A pending tooltip cannot show after its page, overlay, or control goes away.
 
-The modal test tabs from the dialog to Help and back in both directions, then closes the dialog and checks the restored focus. The accessibility test checks that the visual bubble stays out of the accessibility tree. It counts strip announcements on open and focus, with none on topic changes. The narrow gallery shows the focused control and the strip together. Update `05-control-library.png` and the gallery snapshots for these states.
+The placement test runs at 100% and 75%. The tooltip is a canvas child, stays inside the canvas, and covers neither its target, the focused control, nor `HelpView`. A target at the canvas corner hides the bubble when no position fits. The overlay test opens a `GLOBAL` fixture, presses F1, checks that `HelpView` is above the scrim and has focus, and presses F1 to return to the same control. Tab never leaves the overlay. The workflow test lays out INSTALL and onboarding fixtures on the fixed canvas at 100% and 75% and checks that each page ends above the Help strip. A fallback test points at a control with plain tooltip text and no help model and checks that the bubble shows that text. A focus test opens a `GLOBAL` fixture with a click, closes it with `X`, and checks that the mode readout shows.
+
+The accessibility test checks that the bubble stays out of the accessibility tree. It counts one announcement on F1 and none on topic changes. B adds `HELP.md` to the inputs of `compile_layout_contract.py` and registers the `Control help` row of the `Footer/Info` region with `HelpView` as its container. Add the snapshots `help-control` and `help-page-topic` at canvas size and 75%, and `help-workflow` at 1024 and 600 px.
 
 ### Slice C: Editor and workflow help
 
-Branch `ui/help-surfaces`. A Claude Opus 5.5 agent adds help to the generated editor controls and the app-owned structural controls, pages, and workflow surfaces. Use fixtures for factory, play-only, unavailable, and invalid states. Map actual page and control IDs rather than matching display labels.
+Each C slice adds help to the surfaces of one #66 slice. It maps actual page and control IDs to catalog entries, not display labels. It uses fixtures for factory, play-only, unavailable, and invalid states. C-controls gives generated controls their help models through `ControlFactory`. The page slices add help targets to structural controls, page topics, and the reasons that their panels own. C-workflow covers INSTALL, the crop modal, and onboarding.
 
-The UI test walks every page, tab, advanced group, and app dialog. It opens selectors and exercises conditional states. Each visible control's stable ID must resolve to its catalog entry, with a nonempty summary and detail. A page topic does not satisfy a control lookup. An unavailable control must also have the notice for its state, with a reason and the next action if one exists. A separate test checks that reading the accessible description sends no action.
+The help coverage test walks each surface of the slice. It opens selectors and exercises conditional states. Each visible control's stable ID must resolve to its catalog entry, with a nonempty summary and detail. A page topic does not satisfy a control lookup. An unavailable control must also have the notice for its state, with a reason and the next action if one exists. A separate test checks that reading the accessible description sends no action.
 
-Update `.impeccable/mocks/01-synth.png` for the cutoff topic and `02-routing.png` for page help. Update `03-effects-global.png` for help within the GLOBAL modal and `00-onboarding.png` for disabled Continue. Show Install help in `04-install-patch.png` and the shell badges and workflow items in `07-workflow-controls.png`. Record the new regions and states in the mock gallery and manifest.
+Each slice compares its snapshots with the help mocks of its surface. C-synth uses the cutoff topic in `01-synth.png` and the read-only source in `13-source-expanded.png`. C-routing uses the page topic in `02-routing.png`. C-global uses `03-effects-global.png`. C-workspace uses the piano gesture topic in `06-structural-controls.png`. C-top-bar uses the VST3 error tooltip in `24-vst3-states.png`. C-workflow uses `00-onboarding.png`, `40-onboarding-recovery.png`, `04-install-patch.png`, and `07-workflow-controls.png`.
 
 ### Slice D: Live and library integration
 
-Branch `app/help-integration`. Map the current preset, audition state, and unavailable reasons to help notices in the app. Connect the Help toggle to app settings. A Claude Opus 5.5 agent connects the piano and preset library UI targets and updates their mock states. Add a Changeset.
+Branch `app/help-integration`. Map the current preset, audition state, and unavailable reasons to help notices in the app. Connect the piano, the preset library, and `SAVE AS` targets. Show browser help at the mode box rectangle that #66 L puts in `tokens::canvas`.
 
-The app tests open a factory format 2.0.11 preset, make an editable copy, and open a play-only version. The descriptions change with the action availability. Moving a macro leaves preset bytes and the unsaved state intact. Help interactions also leave the host state and gesture actions unchanged. Repeat UI coverage with the library rows, Save As, and the piano. On Windows, use Narrator to read a value, a disabled reason, and a page topic, then return to editing.
+The app tests open a factory format 2.0.11 preset, make an editable copy, and open a play-only version. The descriptions change with the action availability. Moving a macro leaves preset bytes and the unsaved state intact. Help interactions also leave the host state and gesture actions unchanged. Repeat the coverage test with the library rows, `SAVE AS`, and the piano. In the browser, point at a row and check that the mode box shows its help and that the mode values return. On Windows, use Narrator to read a value, a disabled reason, and a page topic, then return to editing.
 
-A settings test starts without a saved choice and checks that the strip is closed. It toggles help open, recreates the app with the same settings, and checks that the strip opens. Then it repeats the test with help closed.
-
-Update `01-synth.png` and `06-structural-controls.png` for the piano gesture topic. Update `08-preset-library.png`, `08-preset-library-read-only.png`, `08-preset-library-save-as.png`, and `08-preset-library-unsaved.png` for library, play-only, and save help. Add the matching fixture states to the gallery.
+Update `08-preset-library.png`, `08-preset-library-read-only.png`, `08-preset-library-save-as.png`, `08-preset-library-unsaved.png`, and `46-factory-readonly.png` for library, play-only, and save help. Add the matching fixture states to the gallery.
 
 ## Not in this phase
 
-This phase explains the controls that Solstice provides. Separate editor work owns the Equator2 layout and interaction match. Phase 4 and #57 own editability, file writes, and audition behavior. Issue #7 owns the installation workflow. When a later change adds a control, the same help coverage applies to it. Windows file dialogs keep their own help.
+This phase explains the controls that Solstice provides. #66 owns the Equator2 layout and interaction match, including the Info panel frame and its mode readout. Phase 4 and #57 own editability, file writes, and audition behavior. Issue #7 owns the installation workflow. When a later change adds a control, the same help coverage applies to it. Windows file dialogs keep their own help.
 
 Searchable manuals, guided tours, and an online help service are separate work. This phase uses the control and page already in front of the user.
