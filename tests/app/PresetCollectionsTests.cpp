@@ -32,7 +32,6 @@ public:
         std::filesystem::remove_all(path_);
         REQUIRE(std::filesystem::create_directories(path_));
     }
-
     ~TempDirectory()
     {
         std::error_code error;
