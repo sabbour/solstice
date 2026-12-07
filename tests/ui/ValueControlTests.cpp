@@ -314,12 +314,15 @@ TEST_CASE("Value primitives use the model ID, the label as accessible title, and
 
     model.valueText = "1.2 kHz";
     model.unit.clear();
+    model.note = "The host plays fewer voices.";
     model.invalid = true;
     model.errorText = "Value is out of range.";
     HorizontalSlider slider;
     slider.setModel(model);
-    CHECK(slider.getTooltip() == "Cutoff: 1.2 kHz\nValue is out of range.");
-    CHECK(inner<juce::Slider>(slider).getDescription() == "Value is out of range.");
+    CHECK(slider.getTooltip()
+          == "Cutoff: 1.2 kHz\nThe host plays fewer voices.\nValue is out of range.");
+    CHECK(inner<juce::Slider>(slider).getDescription()
+          == "The host plays fewer voices.\nValue is out of range.");
 
     model = knobModel();
     model.id = "Filter 1 Type";

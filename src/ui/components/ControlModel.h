@@ -32,6 +32,7 @@ struct ControlModel
     bool invalid { false };
     bool busy { false };
     bool compact { false };
+    juce::String note;
     juce::String errorText;
 };
 
