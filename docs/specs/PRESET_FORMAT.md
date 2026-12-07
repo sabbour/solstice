@@ -171,26 +171,33 @@ Phase 0 and Phase 4 require golden fixtures, single-field edits, deterministic r
 
 ## Structural blocks
 
-The structural survey found effect settings in root-level `PARAM` records, not inside the effect slots. A loaded slot can have new `Effect N …` records that `init MPE` does not have. The slot type identifies the active effect. Some settings can remain in an empty slot, so the presence of a record does not identify the active type.
+Solstice learned this format from `init MPE`, which has no effects. Solstice can change which effects, routes, source types, wavetables, and Keytracking points a preset contains. For this, it needs the grammar of each structure in real files. A structure is a group of records that an edit adds, removes, or moves together. The [survey](#survey-results) of factory and Soundpack presets gives the grammar in this section. Each paragraph that follows describes one structure as it occurs in format 2.0.11.
 
-| Structure | Observed grammar in format 2.0.11 |
-| --- | --- |
-| Effects | Root `PARAM` records use `Effect N Type`, `Effect N Enabled`, and `Effect N <setting>` for one-based slots. `EFFECT_CHAIN` contains self-closing `EFFECT_SLOT0` through `EFFECT_SLOT11` in that order. Each slot has `uuid`, `categoryId`, and `modified`. The chain also occurs with a `modified` attribute. |
-| Modulation | `MODMATRIX` contains ordered `CONNECTION` elements with `source`, `dest`, and `weight`. The two IDs use colon-delimited text. Each connection contains `CURVE_STATE`, with two `NODE` records (`x`, `y`, `coef`) or a self-closing empty curve. |
-| Sources | `Source N Type` selects Wavetable (`0`), Sampler (`1`), Noise (`2`), or Granular (`3`). Type-specific `Source N …` `PARAM` records sit at the root. The presence of these records can differ between presets. |
-| Wavetable reference | `WAVETABlE` has six self-closing children `SLOT0` through `SLOT5`, one for each source. Each has a text or hexadecimal `id`, and an optional `name`. A present name can be empty. The record can remain on a source of a different type. |
-| Sample reference | `SAMPLER` can be absent. Where present, `MODULE0` through `MODULE5` contain an `INSTRUMENT` with `uuid` and `name`. Sampler and Granular fields and references stay opaque for these edits. |
-| Keytracking | `KEYTRACKING1` through `KEYTRACKING4` each have a `mode` and direct, ordered `NODE` children with `pitch` and `amount`. These nodes have no `CURVE_STATE` wrapper or `coef`. Modulation and expression curves use a different node grammar. |
+An effect occupies two places in the file. The `EFFECT_CHAIN` block holds 12 self-closing slot tags, `EFFECT_SLOT0` through `EFFECT_SLOT11`, in that order. Each slot tag has the attributes `uuid`, `categoryId`, and `modified`. The chain tag can also have a `modified` attribute. The type, the power state, and the settings of the effect are top-level `PARAM` records, outside the slot tags.
+
+A `PARAM` record is a one-line, self-closing tag with an `id` and a `value`. The effect records use one-based slot numbers: `Effect N Type`, `Effect N Enabled`, and `Effect N <setting>`. Thus a loaded slot adds `Effect N …` records that `init MPE` does not have. The `Effect N Type` value tells which effect is active. Some settings can stay in an empty slot, so the presence of a setting record does not tell the active type.
+
+`MODMATRIX` holds the modulation routes as ordered `CONNECTION` elements. Each connection has the attributes `source`, `dest`, and `weight`. The source and destination IDs are colon-delimited text. Each connection contains a `CURVE_STATE` with two `NODE` records (`x`, `y`, `coef`), or a self-closing empty curve.
+
+`Source N Type` selects Wavetable (`0`), Sampler (`1`), Noise (`2`), or Granular (`3`). Each type has its own `Source N …` `PARAM` records at the top level. Which of these records a preset has can differ from one preset to the next.
+
+`WAVETABlE` has six self-closing children, `SLOT0` through `SLOT5`, one for each source. Each child has an `id` in text or hexadecimal form and an optional `name`. A `name` that is present can be empty. A wavetable reference can stay on a source after the source changes to a different type.
+
+The `SAMPLER` block can be absent. When it is present, `MODULE0` through `MODULE5` each contain an `INSTRUMENT` with a `uuid` and a `name`. The structural edits treat Sampler and Granular fields and references as opaque, so Solstice copies them without change.
+
+`KEYTRACKING1` through `KEYTRACKING4` each have a `mode` and an ordered list of direct `NODE` children with `pitch` and `amount`. These nodes have no `CURVE_STATE` wrapper and no `coef`. Thus Keytracking points use a different grammar from the nodes of modulation and expression curves.
 
 ### Survey results
 
-`tools/schema/survey_structures.py` reads each `.equatorpreset` in place. Its JSON gives element paths, attribute sets, value forms, counts, and numeric ranges. The report gives the results in input-folder order and groups each folder by preset version. It prints no file names or raw asset references.
+The survey counts how real presets use each structure. `tools/schema/survey_structures.py` reads each `.equatorpreset` file in place and makes no copy. Its JSON gives element paths, attribute sets, value forms, counts, and numeric ranges. The report lists the results in the order of the input folders and groups each folder by preset version. It prints no file names and no raw asset references, so the output contains no ROLI data.
 
 ```powershell
 python tools\schema\survey_structures.py `
   "C:\Users\Public\Documents\ROLI\Equator2" `
   "C:\Users\Public\Documents\ROLI\Soundpacks" test-data
 ```
+
+The table gives the number of presets for each preset version in each input folder. Solstice edits only format 2.0.11. The older versions give candidate fields for the effect types that no 2.0.11 preset uses.
 
 | Preset version | Factory Library | Soundpacks | Test data |
 | --- | ---: | ---: | ---: |
@@ -211,19 +218,21 @@ python tools\schema\survey_structures.py `
 | **2.0.11** | **12** | **66** | **65** |
 | Total | 1,847 | 587 | 65 |
 
-All 143 files in format 2.0.11 contain the same 12 effect slot tags in ascending order. There are 271 loaded slots across 13 effect types. [Effect settings](FIELD_VALUES.md#observed-effect-settings) gives the types, counts, and field ranges. The survey found 276 Wavetable, 221 Sampler, 137 Noise, and 224 Granular source selections.
+All 143 files in format 2.0.11 contain the same 12 effect slot tags in ascending order. They hold 271 loaded slots across 13 effect types. [Effect settings](FIELD_VALUES.md#observed-effect-settings) gives the types, counts, and field ranges. The survey found 276 Wavetable, 221 Sampler, 137 Noise, and 224 Granular source selections.
 
-Each file has six wavetable references with an `id`. Of the 858 references, 194 have a nonempty `name`, 592 have an empty `name`, and 72 omit `name`. The reference identifies installed content. The survey gives no rule for creating an ID from a name.
+Each file has six wavetable references with an `id`. Of the 858 references, 194 have a nonempty `name`, 592 have an empty `name`, and 72 omit `name`. The reference identifies installed content. The survey gives no rule that makes an ID from a name, so Solstice copies each ID as it is.
 
 The survey found 3,146 modulation connections, with 10 to 91 per file. No file repeats a source and destination pair. All but one connection have two nodes. The other contains an empty `CURVE_STATE`. Observed weights span `-1..2`. The observed `x` and `y` values span `0..1`, and each `coef` is zero.
 
-The 572 Keytracking curves contain two to five points. The `pitch` and `amount` tokens each span `0..1`. The survey found modes `0` and `2`. Two curves have a decrease in pitch between adjacent points. Solstice preserves the input order and does not sort imported curves on open or save.
+The 572 Keytracking curves contain two to five points. The `pitch` and `amount` tokens each span `0..1`. The survey found modes `0` and `2`. In two curves, the pitch decreases from one point to the next. Solstice keeps the input order and does not sort imported curves on open or save.
 
 ## Structural Fixtures
 
-Scalar edits establish how individual values change. Module activation and topology can change the structure of the document. Presets in the survey show individual states, not which changes result from an edit. A fixture pair from a user-created preset records the differences for one controlled action. Solstice uses that evidence to define which spans a structural edit owns.
+Scalar edits show how single values change. Module activation and topology can change the structure of the document: they add, remove, or move records. The survey shows finished presets, not the change that one action makes. A structural fixture records that change. It is a pair of exports of one user-created preset, one before and one after a single controlled action in the Equator2 UI.
 
-The corpus must include presets created in the Equator2 UI for these transitions:
+The byte difference between the two files shows which records the action adds, removes, reorders, or changes. Solstice uses that evidence to define the spans that a structural edit owns. An owned span is a byte range that the edit can change. The bytes outside the owned spans stay the same.
+
+The corpus must include presets that a user created in the Equator2 UI for the transitions in the table that follows:
 
 | Part of the preset | Transitions |
 | --- | --- |
@@ -246,9 +255,13 @@ Lexical and schema tests tell us whether the document follows the format. For ge
 | Patched Studio Player EXE | Lists, loads, and plays the preset. |
 | Patched Studio Player VST3 | Accepts the derived host state, returns the expected readback, and produces the expected audio for fixed MIDI. |
 
-For every host save-back, compare all owned values and the hashes of all required opaque sections. The values and hashes must match. For every structural fixture that Solstice writes, load it in Equator2 and save it back. Compare the order of the owned records before and after the save. The order must also match.
+A save-back test loads a file in a host and saves it again. All owned values must match the values in the file that Solstice wrote. The hashes of all required opaque sections must also match. A hash shows that the host kept those bytes, and Solstice does not need to read them.
 
-For structural edits, the patched VST3 proof checks the ordered structure as well as scalar values. It matches the new UUID before it compares owned nodes, attribute values, and the absence of removed entries. A render comparison uses a context that makes the changed structure audible and compares its result with the repeat-load noise of the baseline.
+A structural edit also adds records and sets their order. For each structural fixture that Solstice writes, the test loads it in Equator2 and saves it back. It compares the order of the owned records before and after the save. The order must also match.
+
+The patched VST3 proof of a structural edit checks the ordered structure as well as the scalar values. It first waits for the new UUID in the readback, so it does not compare the previous preset by mistake. Then it compares the owned nodes and the attribute values, and it makes sure that removed entries are absent.
+
+A render comparison of a structural edit uses a context in which the changed structure is audible. It compares the result with the repeat-load noise of the baseline. The repeat-load noise is the difference between two renders after two loads of the same preset.
 
 For render comparisons, record the sample rate, block size, MIDI stream, random-seed controls, and expected output bands.
 

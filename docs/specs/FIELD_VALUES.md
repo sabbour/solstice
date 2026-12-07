@@ -181,7 +181,9 @@ The effect fields select a type for each of the 12 slots and control whether eff
 
 ### Observed effect settings
 
-The [survey](PRESET_FORMAT.md#survey-results) identifies candidate settings by the active type in each slot. Each setting is a root `PARAM` with an ID of the form `Effect N <name>`. For example, a first-slot Bitcrusher uses `Effect 1 Bitcrusher Drive`. The count gives distinct names per type across all slots. The range gives the smallest and largest observed tokens, rounded to four decimal places. A single number means all observations for that field agree to that precision.
+Each effect type has its own settings, and Solstice needs that list before it can show an inspector for the type. The [survey](PRESET_FORMAT.md#survey-results) of real presets gives the candidate settings of each type. It groups them by the active type in each slot. Each setting is a top-level `PARAM` record with an ID of the form `Effect N <name>`, where N is the slot number. For example, a Bitcrusher in the first slot uses `Effect 1 Bitcrusher Drive`.
+
+The table gives the number of loaded slots of each type in the survey. The settings count is the number of distinct setting names of the type across all slots. The ranges are the smallest and largest stored values that the survey found, rounded to four decimal places. A single number means that all observations of that field agree to that precision. These ranges show the values that presets use, not the limits of a control.
 
 | Type index and label | Loaded slots | Settings | Stored names and observed ranges in 2.0.11 |
 | --- | ---: | ---: | --- |
@@ -202,9 +204,11 @@ The [survey](PRESET_FORMAT.md#survey-results) identifies candidate settings by t
 | 15 Noise Gate | 0 | 0 | See format 2.0.9 candidates. |
 | 16 Utility Gain | 51 | 6 | `Utility` prefix: `Gain` 0.5..0.5529, `Output Config` 0, `Pan` 0, `Phase Shift L` 0, `Phase Shift R` 0, `Width` 0.2463..0.5 |
 
-The 1,445 empty slots include four dormant Chorus settings. Some Big Reverb slots use the `Reverb2` prefix. Those observations give `Damping Frequency` 0.5656, `Damping Gain` 0, `Decay` 0.6..0.76, `Density` 0.2898, and `Early Gain` 0.8442. They also give `Late Gain` 1, `Mix` 0.19, `Pre Delay` 0.8331, `Room Size` 0.4126, and `Stereo Width` 0.2791. Controlled exports and the VST3 proof must identify the active fields before Solstice edits either form.
+The survey also found settings that the active type does not explain. The 1,445 empty slots hold four dormant Chorus settings. Some Big Reverb slots use the prefix `Reverb2` instead of `Big Reverb`.
 
-The older survey results give candidate fields for three types absent from the 2.0.11 sample. Slice A uses Equator2 2.5.1 to export a 2.0.11 fixture for each type that it offers. If Equator2 omits a type, Solstice preserves its records and keeps the type read-only.
+The `Reverb2` observations give `Damping Frequency` 0.5656, `Damping Gain` 0, `Decay` 0.6..0.76, `Density` 0.2898, and `Early Gain` 0.8442. They also give `Late Gain` 1, `Mix` 0.19, `Pre Delay` 0.8331, `Room Size` 0.4126, and `Stereo Width` 0.2791. The survey does not show which of the two forms the plugin reads. Controlled exports and the VST3 proof must identify the active fields before Solstice edits either form.
+
+No 2.0.11 preset in the survey uses Filter, Model Dist, or Noise Gate. Presets in format 2.0.9 use them, so the table that follows gives their candidate fields from that format. Slice A of the [structural editing design](../design/structural-editing.md#slice-a-fixtures) exports a 2.0.11 fixture of each type with Equator2 2.5.1. If Equator2 does not offer a type, Solstice keeps its records and keeps the type read-only.
 
 | Type | Loaded slots in 2.0.9 | Settings | Stored names and observed ranges in 2.0.9 |
 | --- | ---: | ---: | --- |
@@ -214,11 +218,13 @@ The older survey results give candidate fields for three types absent from the 2
 
 ### Display and write permission
 
-The [Bitcrusher inspector](EDITOR_UI.md#effects) shows `Drive`, `Reduce`, `Crush`, `Tone`, `Level`, and `Dry / Wet` in that order. For each effect, use the Equator2 control labels, units, choice text, and display transform from controlled observations. Before those facts exist, a read-only value shows the stored decimal without a unit. A range from the survey is not the permitted range of a control.
+An editable setting needs a default, a permitted range or enum, a step, and display facts. A range from the survey shows only the values that presets use, so it is not the permitted range of a control.
 
-Each setting needs a default, a permitted range or enum, a step, and display facts. The [field proof](../design/structural-editing.md#prove-each-effect-setting) tests the written values, clamping, and audible effect in the VST3. The generator keeps a setting read-only until its current facts match a passing proof.
+The display facts come from controlled observations of Equator2: the control labels, units, choice text, and display transform of each effect. For example, the [Bitcrusher inspector](EDITOR_UI.md#effects) shows `Drive`, `Reduce`, `Crush`, `Tone`, `Level`, and `Dry / Wet` in that order. Until those facts exist, a read-only value shows the stored decimal without a unit.
 
-For a permitted write, VST3 readback must give the same raw value within the existing numeric tolerance. A host-normalized field stays read-only in V1. For example, the VST3 rescales Wavetable Unison. The display transform applies to the control display.
+The [field proof](../design/structural-editing.md#prove-each-effect-setting) tests the written values, the clamping, and the audible effect in the VST3. The generator keeps a setting read-only until its current facts match a passing proof. For a permitted write, the VST3 readback must give the same raw value within the existing numeric tolerance.
+
+The plugin changes some values when it loads them. For example, the VST3 rescales Wavetable Unison. Such a host-normalized field stays read-only in V1. The display transform changes only what the control shows, not the stored value.
 
 ## Global
 
