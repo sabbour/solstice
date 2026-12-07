@@ -61,6 +61,29 @@ If a file with the same name exists in the target folder, Solstice asks before i
 
 If another app changed the open file after Solstice read it, **Save** does not write. Solstice keeps your edits and tells you to use **Save As**. There, **Update** asks first and then replaces the file, or a new name keeps both versions. If the file is gone, **Save** writes it again.
 
+### Favorites and playlists
+
+Favorites and playlists help you find the presets that you use most. Both refer to a preset by its UUID, so they stay correct when you rename or move a preset file. A copy from **Save As** has a new UUID, so it starts outside your favorites and playlists.
+
+Equator2 2.5.1 and Studio Player keep no favorites file on the development machine. Their settings files hold the window, audio, and plugin state, and the ROLI folders under Documents and Public Documents hold no favorites list. Thus Solstice keeps its own favorites in `%LOCALAPPDATA%\Solstice\favorites.json`. Equator2 does not show these favorites.
+
+The heart on a preset row adds the preset to your favorites or removes it, and it does not load the preset. The heart in the list tools shows only your favorites. An unreadable row has no heart. If Solstice cannot read the favorites file, the hearts are unavailable, and Solstice tells you which file it cannot read. Solstice does not replace that file.
+
+Equator2 keeps playlists in `.rolicollection` files, and Solstice reads and writes the same files. Equator2 thus shows the playlists that you make in Solstice, and Solstice shows the playlists that you make in Equator2:
+
+| Source | Folder | Who writes it |
+| --- | --- | --- |
+| Factory playlists | `Playlists` in the Factory Library | The ROLI installer |
+| Your playlists | `ROLI\Equator2\Playlists` in your Documents folder | You, Equator2, and Solstice |
+
+The development machine has 28 factory playlists with 1,082 entries and one playlist of your own. A playlist file holds the playlist name and UUID and, in order, the UUID and name of each preset. Solstice finds each entry in the library by its UUID and shows the name of the library preset. If no preset in the library has that UUID, the entry shows its stored name as missing, and you cannot load it.
+
+`PLAYLISTS` lists the playlists with the number of presets in each. Click a playlist to open it and see its presets in order. One click on a preset loads it, as in the preset list. While a playlist is open, `<` and `>` in the top bar step through that playlist. Up and Down in the list do the same. Both skip missing entries. **New Playlist** makes an empty playlist and opens it in `EDIT PLAYLIST`.
+
+In `EDIT PLAYLIST`, you can rename the playlist and remove an entry. You can drag a preset from the preset list into the playlist, and drag an entry to another position. **Delete** moves the playlist file to the Recycle Bin, so you can get it back. **Done** returns to `PLAYLISTS`. Each change writes the file at once. If another app changed the file after Solstice read it, Solstice does not write the change. It reads the file again, shows the new playlist, and tells you. A factory playlist is read-only, so `EDIT PLAYLIST` and **Delete** are not available for it. Solstice also keeps a playlist read-only if its file holds data that Solstice does not know, so that a write cannot lose that data.
+
+The file name of a playlist is its name with the `.rolicollection` extension. A new playlist gets the name `New Playlist`, or `New Playlist 2` and so on if that file exists. The rename keeps the old name if another playlist has the new name, and Solstice tells you why. The name must be a valid Windows file name.
+
 ## Rules
 
 Solstice never writes into the Factory Library folder. The ROLI installer owns those files.
@@ -89,6 +112,10 @@ The library must meet these results with the Factory Library and a My presets fo
 12. Open the browser and press Down three times. The plugin readback holds the uuid of each loaded preset in turn. Press Escape. The browser closes, and the readback still holds the uuid of the third preset.
 13. Use **Save As** with the `Standard` type on an `MPE` preset. The copy is in the `Standard` subfolder of My presets, and its last root tag is `2D`.
 14. Open a preset from My presets and change a control. Change the file in another app, then use **Save**. The file keeps the change from the other app, and the edit stays open in Solstice.
+15. Add a factory preset and a preset from My presets to your favorites. Rename the file of the second preset and use **Refresh**. With the favorites filter on, the list shows both presets. Restart Solstice, and the list still shows both.
+16. Make a playlist in Solstice, add three presets, move the last one to the top, and remove one. Equator2 shows the playlist with the two presets in the same order. A playlist that you make in Equator2 shows in Solstice with its presets in order.
+17. Open a factory playlist. `EDIT PLAYLIST` and **Delete** are not available, and the SHA-256 of each file in the Factory Library stays the same.
+18. Delete a playlist. Its file is in the Recycle Bin.
 
 ## Delivery
 
@@ -96,7 +123,7 @@ The library needs the hosted plugin from Phase 3 and the preset editing and **Sa
 
 | Phase | Issue | Design | What it adds |
 | --- | --- | --- | --- |
-| Phase 7 | [#57](https://github.com/sabbour/solstice/issues/57) | [Preset library](../design/phase-7-preset-library.md) | The library list, the folder scan, play-only presets, and saves into My presets |
+| Phase 7 | [#57](https://github.com/sabbour/solstice/issues/57) | [Preset library](../design/phase-7-preset-library.md) | The library list, the folder scan, play-only presets, saves into My presets, favorites, and playlists |
 
 ## Related documents
 
