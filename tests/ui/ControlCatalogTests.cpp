@@ -127,6 +127,68 @@ TEST_CASE("Control catalog handles known and unknown lookups")
     CHECK(controlsInSection("Unknown section").empty());
 }
 
+TEST_CASE("Every control has help and captured display facts")
+{
+    const auto& catalog = controlCatalog();
+    const auto& help = helpCatalog();
+    CHECK(help.size() == catalog.size() + 8);
+    for (const auto& spec : catalog)
+    {
+        CAPTURE(spec.schemaId);
+        const auto* topic = findHelp(spec.schemaId);
+        REQUIRE(topic != nullptr);
+        CHECK_FALSE(topic->title.empty());
+        CHECK_FALSE(topic->summary.empty());
+        CHECK_FALSE(topic->detail.empty());
+    }
+    CHECK(findHelp("Unknown help") == nullptr);
+}
+
+TEST_CASE("Help uses editor labels and exact formatted values")
+{
+    const auto* cutoff = findControl("Filter 1 Cutoff");
+    const auto* coarse = findControl("Source 1 Coarse");
+    const auto* sync = findControl("LFO 1 BPM Sync Enabled");
+    const auto* shape = findControl("LFO 1 Wave Shape");
+    REQUIRE(cutoff != nullptr);
+    REQUIRE(coarse != nullptr);
+    REQUIRE(sync != nullptr);
+    REQUIRE(shape != nullptr);
+
+    CHECK(findHelp(cutoff->schemaId)->title == "Cut");
+    REQUIRE(findHelp(cutoff->schemaId)->relatedControlLabels.size() == 2);
+    CHECK(findHelp(cutoff->schemaId)->relatedControlLabels[0] == "Filter type");
+    CHECK(findHelp(cutoff->schemaId)->relatedControlLabels[1] == "Power");
+    CHECK(findHelp(coarse->schemaId)->title == "Coarse");
+    CHECK(findHelp(sync->schemaId)->title == "SYNC");
+    CHECK(findHelp(shape->schemaId)->title == "Wave shape");
+
+    CHECK(formatDisplayValue(*cutoff, 0.0) == "20 Hz");
+    CHECK(formatDisplayValue(*cutoff, 0.5) == "548 Hz");
+    CHECK(formatDisplayValue(*cutoff, 0.6) == "1.1 kHz");
+    CHECK(formatDisplayValue(*cutoff, 1.0) == "15.0 kHz");
+    CHECK(formatDisplayValue(*coarse, -1.0) == "-48");
+    CHECK(formatDisplayValue(*coarse, -0.5) == "-24");
+    CHECK(formatDisplayValue(*coarse, 1.0) == "48");
+    CHECK(formatDisplayValue(*sync, 0.0) == "Off");
+    CHECK(formatDisplayValue(*sync, 0.5) == "On");
+    CHECK(formatDisplayValue(*sync, 1.0) == "On");
+    CHECK(formatDisplayValue(*shape, 0.0) == "Square");
+    CHECK(formatDisplayValue(*shape, 3.0) == "Sine");
+    CHECK(formatDisplayValue(*shape, 6.0) == "Random SH");
+}
+
+TEST_CASE("Help keeps unconfirmed values as stored values")
+{
+    const auto* mapping = findControl("Pressure Mapping Coef");
+    REQUIRE(mapping != nullptr);
+    CHECK_FALSE(mapping->rangeKnown);
+    CHECK(mapping->unit.empty());
+    CHECK(formatDisplayValue(*mapping, mapping->fixtureValue)
+          == "0.0");
+    CHECK_FALSE(findHelp(mapping->schemaId)->summary.empty());
+}
+
 TEST_CASE("Control catalog labels fields from their matrix section")
 {
     const auto* control = findControl("Source 1 Filter Cutoff");

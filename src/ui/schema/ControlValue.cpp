@@ -270,6 +270,8 @@ double snapControlRawValue(const ControlSpec& spec, const double raw)
 
 std::string formatDisplayValue(const ControlSpec& spec, double raw)
 {
+    if (spec.kind == ControlKind::Toggle)
+        return raw < 0.5 ? "Off" : "On";
     if (const auto* choice = findChoice(spec, raw))
         return std::string(choice->label);
 

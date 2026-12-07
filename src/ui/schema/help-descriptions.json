@@ -1,0 +1,818 @@
+{
+  "fields": [
+    {
+      "match": "FMEnabled",
+      "title": "FM",
+      "summary": "Changes the FM function switch.",
+      "detail": "The switch selects whether FM changes the sound."
+    },
+    {
+      "match": "* Mapping Coef",
+      "title": "Mapping",
+      "summary": "Sets the stored mapping coefficient.",
+      "detail": "The coefficient controls the mapped value in the named gesture.",
+      "lowEffect": "A lower value uses a lower coefficient.",
+      "highEffect": "A higher value uses a higher coefficient."
+    },
+    {
+      "match": "Octave Shift",
+      "title": "OCTAVE SWITCH",
+      "summary": "Sets the pitch shift in octaves.",
+      "detail": "The shift changes the sound by the selected octave value.",
+      "lowEffect": "A negative value shifts the pitch down.",
+      "highEffect": "A positive value shifts the pitch up."
+    },
+    {
+      "match": "Source ? Type",
+      "title": "Source type",
+      "summary": "Selects the source type.",
+      "detail": "The choice selects the source engine that produces the sound."
+    },
+    {
+      "match": "Effect [0-9]* Type",
+      "title": "Effect type",
+      "summary": "Selects the effect type.",
+      "detail": "The choice selects the processing model in the effect slot."
+    },
+    {
+      "match": "Source 6 Noise Type",
+      "title": "Noise type",
+      "summary": "Selects the noise type.",
+      "detail": "The choice selects the noise sound that Source 6 produces."
+    },
+    {
+      "match": "* Wavetable Position",
+      "title": "WT Pos",
+      "summary": "Sets the wavetable position.",
+      "detail": "The value selects a position in the current wavetable.",
+      "lowEffect": "A lower value selects an earlier position.",
+      "highEffect": "A higher value selects a later position."
+    },
+    {
+      "match": "* Wavetable Pulse Width",
+      "title": "Pulse width",
+      "summary": "Sets the stored pulse width value.",
+      "detail": "The value changes the pulse width parameter of the source."
+    },
+    {
+      "match": "* Level",
+      "title": "Level",
+      "summary": "Sets the level.",
+      "detail": "The value changes the signal level for this part of the sound.",
+      "lowEffect": "A lower value gives less level.",
+      "highEffect": "A higher value gives more level."
+    },
+    {
+      "match": "* Pan",
+      "title": "Pan",
+      "summary": "Sets the left and right position.",
+      "detail": "The value moves the signal between the left and right output positions.",
+      "lowEffect": "A negative value favors the left position.",
+      "highEffect": "A positive value favors the right position."
+    },
+    {
+      "match": "* Coarse",
+      "title": "Coarse",
+      "summary": "Sets coarse pitch in semitones.",
+      "detail": "The value shifts the source pitch by whole semitones.",
+      "lowEffect": "A negative value shifts the pitch down.",
+      "highEffect": "A positive value shifts the pitch up."
+    },
+    {
+      "match": "* Fine",
+      "title": "Fine",
+      "summary": "Sets fine pitch in cents.",
+      "detail": "The value shifts the source pitch by a fraction of a semitone.",
+      "lowEffect": "A negative value shifts the pitch down.",
+      "highEffect": "A positive value shifts the pitch up."
+    },
+    {
+      "match": "* Filter Type",
+      "title": "Filter type",
+      "summary": "Selects the filter type.",
+      "detail": "The choice selects how the filter uses its frequency controls."
+    },
+    {
+      "match": "Filter * Type",
+      "title": "Filter type",
+      "summary": "Selects the filter type.",
+      "detail": "The choice selects how the filter uses its frequency controls."
+    },
+    {
+      "match": "* Filter Enabled",
+      "title": "Power",
+      "summary": "Turns the filter on or off.",
+      "detail": "The switch selects whether the filter processes this signal."
+    },
+    {
+      "match": "Filter * Enabled",
+      "title": "Power",
+      "summary": "Turns the filter on or off.",
+      "detail": "The switch selects whether the filter processes the routed signal."
+    },
+    {
+      "match": "* Cutoff",
+      "title": "Cut",
+      "summary": "Sets the filter cutoff frequency.",
+      "detail": "Filter type sets how the filter uses this frequency.",
+      "lowEffect": "A lower value selects a lower frequency.",
+      "highEffect": "A higher value selects a higher frequency."
+    },
+    {
+      "match": "* Resonance",
+      "title": "Res",
+      "summary": "Sets the filter resonance.",
+      "detail": "The value changes the resonance amount at the filter frequency.",
+      "lowEffect": "A lower value uses less resonance.",
+      "highEffect": "A higher value uses more resonance."
+    },
+    {
+      "match": "* Comb Delay",
+      "title": "Comb delay",
+      "summary": "Sets the comb delay.",
+      "detail": "The value changes the delay used by the comb filter."
+    },
+    {
+      "match": "* Comb Mix",
+      "title": "Comb mix",
+      "summary": "Sets the comb mix.",
+      "detail": "The value changes the level of the comb filter mix."
+    },
+    {
+      "match": "* Comb Feedback",
+      "title": "Comb feedback",
+      "summary": "Sets the comb feedback.",
+      "detail": "The value changes the feedback amount in the comb filter."
+    },
+    {
+      "match": "* Repeat Type",
+      "title": "Envelope mode",
+      "summary": "Selects the envelope repeat mode.",
+      "detail": "The choice selects how the envelope sequence repeats."
+    },
+    {
+      "match": "* Attack",
+      "title": "A",
+      "summary": "Sets the envelope attack time.",
+      "detail": "The value changes the time before the envelope reaches its next stage.",
+      "lowEffect": "A lower value gives a shorter attack.",
+      "highEffect": "A higher value gives a longer attack."
+    },
+    {
+      "match": "* Attack Slope",
+      "title": "Attack slope",
+      "summary": "Sets the envelope attack slope.",
+      "detail": "The value changes the stored shape of the attack stage."
+    },
+    {
+      "match": "* Decay",
+      "title": "D",
+      "summary": "Sets the envelope decay time.",
+      "detail": "The value changes the time from the attack peak to sustain.",
+      "lowEffect": "A lower value gives a shorter decay.",
+      "highEffect": "A higher value gives a longer decay."
+    },
+    {
+      "match": "* Decay Slope",
+      "title": "Decay slope",
+      "summary": "Sets the envelope decay slope.",
+      "detail": "The value changes the stored shape of the decay stage."
+    },
+    {
+      "match": "* Sustain",
+      "title": "S",
+      "summary": "Sets the envelope sustain level.",
+      "detail": "The value sets the level that the envelope holds after decay.",
+      "lowEffect": "A lower value holds less level.",
+      "highEffect": "A higher value holds more level."
+    },
+    {
+      "match": "* Release",
+      "title": "R",
+      "summary": "Sets the envelope release time.",
+      "detail": "The value changes the time after note release.",
+      "lowEffect": "A lower value gives a shorter release.",
+      "highEffect": "A higher value gives a longer release."
+    },
+    {
+      "match": "* Release Slope",
+      "title": "Release slope",
+      "summary": "Sets the envelope release slope.",
+      "detail": "The value changes the stored shape of the release stage."
+    },
+    {
+      "match": "* Pluck Off Level",
+      "title": "Pluck off level",
+      "summary": "Sets the stored pluck-off level.",
+      "detail": "The value changes the level of the pluck-off stage."
+    },
+    {
+      "match": "* Pluck Off Width",
+      "title": "Pluck off width",
+      "summary": "Sets the pluck-off width.",
+      "detail": "The value changes the time span of the pluck-off stage."
+    },
+    {
+      "match": "* Polarity",
+      "title": "UNI / BI",
+      "summary": "Selects unipolar or bipolar output.",
+      "detail": "The choice selects the output range of the modulation source."
+    },
+    {
+      "match": "* Wave Shape",
+      "title": "Wave shape",
+      "summary": "Selects the waveform.",
+      "detail": "The choice sets the repeated output shape of the modulation source."
+    },
+    {
+      "match": "* Frequency",
+      "title": "Freq",
+      "summary": "Sets the modulation frequency.",
+      "detail": "The value sets the free-running rate. BPM Sync controls the available timing mode.",
+      "lowEffect": "A lower value gives a slower rate.",
+      "highEffect": "A higher value gives a faster rate."
+    },
+    {
+      "match": "* Trigger",
+      "title": "TRIGGER",
+      "summary": "Turns trigger mode on or off.",
+      "detail": "The switch selects whether the modulation source starts from a note trigger."
+    },
+    {
+      "match": "* Fade",
+      "title": "Fade",
+      "summary": "Sets the modulation fade time.",
+      "detail": "The value changes the time of the fade.",
+      "lowEffect": "A lower value gives a shorter fade.",
+      "highEffect": "A higher value gives a longer fade."
+    },
+    {
+      "match": "* Mixer Gain",
+      "title": "Gain",
+      "summary": "Sets the gain of this signal path.",
+      "detail": "The value changes the level sent from the named input to the named destination.",
+      "lowEffect": "A lower value sends less signal.",
+      "highEffect": "A higher value sends more signal."
+    },
+    {
+      "match": "Ring Mod Enabled",
+      "title": "RING MOD",
+      "summary": "Turns ring modulation on or off.",
+      "detail": "The switch selects whether ring modulation processes the selected source."
+    },
+    {
+      "match": "Filter Routing Type",
+      "title": "Filter configuration",
+      "summary": "Selects the filter connection.",
+      "detail": "The choice selects the signal path through Filter 1 and Filter 2."
+    },
+    {
+      "match": "Modulation Legacy Mode",
+      "title": "Modulation legacy mode",
+      "summary": "Selects the stored legacy modulation mode.",
+      "detail": "The choice selects the legacy modulation behavior stored in the preset."
+    },
+    {
+      "match": "Preset Level",
+      "title": "MASTER",
+      "summary": "Sets the preset output level.",
+      "detail": "The value changes the level of the complete preset output.",
+      "lowEffect": "A lower value gives less output.",
+      "highEffect": "A higher value gives more output."
+    },
+    {
+      "match": "* Sampler Normalisation Gain",
+      "title": "Normalisation",
+      "summary": "Selects sampler normalisation.",
+      "detail": "The choice selects the stored normalisation gain for the sample source."
+    },
+    {
+      "match": "* Wavetable Detune",
+      "title": "Detune",
+      "summary": "Sets the wavetable detune amount.",
+      "detail": "The value changes the detune amount of the wavetable voices."
+    },
+    {
+      "match": "* Wavetable Symmetry",
+      "title": "Symmetry",
+      "summary": "Sets the wavetable symmetry.",
+      "detail": "The value changes the symmetry setting of the source."
+    },
+    {
+      "match": "* Wavetable Morph",
+      "title": "MORPH",
+      "summary": "Turns wavetable interpolation on or off.",
+      "detail": "The switch selects whether the source interpolates between wavetable cycles."
+    },
+    {
+      "match": "* Noise Density",
+      "title": "Density",
+      "summary": "Sets the noise density.",
+      "detail": "The value changes the stored density of the noise source."
+    },
+    {
+      "match": "* Wavetable Stereo Spread",
+      "title": "Spread",
+      "summary": "Sets the stereo spread.",
+      "detail": "The value changes the spread of the wavetable voices.",
+      "lowEffect": "A lower value gives a narrower spread.",
+      "highEffect": "A higher value gives a wider spread."
+    },
+    {
+      "match": "* Wavetable Unison",
+      "title": "Unison",
+      "summary": "Sets the wavetable unison voice count.",
+      "detail": "The value selects the stored voice count for the wavetable source. Solstice keeps this field read-only."
+    },
+    {
+      "match": "* Quantise Resolution",
+      "title": "Resolution",
+      "summary": "Sets the quantisation resolution.",
+      "detail": "The value selects the number of output steps used by the Math operation.",
+      "lowEffect": "A lower value uses fewer steps.",
+      "highEffect": "A higher value uses more steps."
+    },
+    {
+      "match": "* Keytracking",
+      "title": "Key",
+      "summary": "Sets filter keytracking.",
+      "detail": "The value changes how much note pitch moves the filter frequency."
+    },
+    {
+      "match": "Slide Absolute To Relative Mode Enabled",
+      "title": "PRESET SLIDE MODE",
+      "summary": "Selects the Slide mapping mode.",
+      "detail": "The switch selects absolute or relative Slide mapping."
+    },
+    {
+      "match": "Transpose",
+      "title": "Coarse",
+      "summary": "Sets the preset transpose value.",
+      "detail": "The value shifts the pitch of the preset in semitones."
+    },
+    {
+      "match": "Fine Tune",
+      "title": "Fine",
+      "summary": "Sets the preset fine-tune value.",
+      "detail": "The value changes the preset pitch by a fine pitch amount."
+    },
+    {
+      "match": "Effect Modulation Mode",
+      "title": "FX MOD",
+      "summary": "Selects the note mode for effect modulation.",
+      "detail": "The choice selects which played notes provide the modulation value."
+    },
+    {
+      "match": "Voice Mode",
+      "title": "VOICE MODE",
+      "summary": "Selects the voice mode.",
+      "detail": "The choice selects how the preset allocates voices."
+    },
+    {
+      "match": "Voice Count",
+      "title": "Voice count",
+      "summary": "Sets the voice count.",
+      "detail": "The value selects the stored number of voices."
+    },
+    {
+      "match": "Portamento Duration",
+      "title": "Time",
+      "summary": "Sets the portamento duration.",
+      "detail": "The value changes the time of the pitch transition.",
+      "lowEffect": "A lower value gives a shorter transition.",
+      "highEffect": "A higher value gives a longer transition."
+    },
+    {
+      "match": "Portamento Sync",
+      "title": "TIME SYNC",
+      "summary": "Turns portamento sync on or off.",
+      "detail": "The switch selects whether portamento uses the sync mode."
+    },
+    {
+      "match": "Effect Routing Type",
+      "title": "CONFIGURATION",
+      "summary": "Selects the effect routing type.",
+      "detail": "The choice selects how the effect buses connect."
+    },
+    {
+      "match": "Effect Routing Feedback",
+      "title": "Feedback",
+      "summary": "Sets effect routing feedback.",
+      "detail": "The value changes the feedback amount in the selected effect routing."
+    },
+    {
+      "match": "* Drive",
+      "title": "Drive",
+      "summary": "Sets the filter drive.",
+      "detail": "The value changes the stored drive amount of the filter."
+    },
+    {
+      "match": "* Waveshaper Bias",
+      "title": "Bias",
+      "summary": "Sets the waveshaper bias.",
+      "detail": "The value changes the stored bias of the filter waveshaper."
+    },
+    {
+      "match": "* Waveshaper Level",
+      "title": "Level",
+      "summary": "Sets the waveshaper level.",
+      "detail": "The value changes the stored output level of the filter waveshaper."
+    },
+    {
+      "match": "* Tone Enabled",
+      "title": "TONE",
+      "summary": "Turns the tone stage on or off.",
+      "detail": "The switch selects whether the filter tone stage processes the signal."
+    },
+    {
+      "match": "* Tone Post Mode Enabled",
+      "title": "PRE / POST",
+      "summary": "Selects the tone stage position.",
+      "detail": "The choice places the tone stage before or after the main filter."
+    },
+    {
+      "match": "* Tone HPF",
+      "title": "HPF",
+      "summary": "Sets the tone high-pass frequency.",
+      "detail": "The value changes the high-pass frequency in the tone stage.",
+      "lowEffect": "A lower value passes more low frequencies.",
+      "highEffect": "A higher value removes more low frequencies."
+    },
+    {
+      "match": "* Tone LPF",
+      "title": "LPF",
+      "summary": "Sets the tone low-pass frequency.",
+      "detail": "The value changes the low-pass frequency in the tone stage.",
+      "lowEffect": "A lower value removes more high frequencies.",
+      "highEffect": "A higher value passes more high frequencies."
+    },
+    {
+      "match": "* Mute",
+      "title": "M",
+      "summary": "Turns source mute on or off.",
+      "detail": "The switch stops this source from reaching the routing output when it is on."
+    },
+    {
+      "match": "* Solo",
+      "title": "S",
+      "summary": "Turns source solo on or off.",
+      "detail": "The switch selects this source for solo monitoring."
+    },
+    {
+      "match": "* Pitch Keytracking Enabled",
+      "title": "Pitch keytracking",
+      "summary": "Turns pitch keytracking on or off.",
+      "detail": "The switch selects whether note pitch follows keytracking for this source."
+    },
+    {
+      "match": "* FM Modulator 1",
+      "title": "First modulator",
+      "summary": "Selects the first FM modulator.",
+      "detail": "The choice selects the source that modulates this source first."
+    },
+    {
+      "match": "* FM Source Amount 1",
+      "title": "Amount 1",
+      "summary": "Sets the first FM amount.",
+      "detail": "The value changes the amount from the first selected modulator."
+    },
+    {
+      "match": "* FM Modulator 2",
+      "title": "Second modulator",
+      "summary": "Selects the second FM modulator.",
+      "detail": "The choice selects the source that modulates this source second."
+    },
+    {
+      "match": "* FM Source Amount 2",
+      "title": "Amount 2",
+      "summary": "Sets the second FM amount.",
+      "detail": "The value changes the amount from the second selected modulator."
+    },
+    {
+      "match": "* Ring Mod Source",
+      "title": "Ring mod source",
+      "summary": "Selects the ring modulation source.",
+      "detail": "The choice selects the source used for ring modulation."
+    },
+    {
+      "match": "* Ring Mod Amount",
+      "title": "Amount",
+      "summary": "Sets the ring modulation amount.",
+      "detail": "The value changes the amount of the ring modulation signal."
+    },
+    {
+      "match": "Source 3 Granular BPM Sync Enabled",
+      "title": "SYNC",
+      "summary": "Turns granular BPM sync on or off.",
+      "detail": "The switch selects whether granular timing follows the BPM setting."
+    },
+    {
+      "match": "Source 3 Granular Rate",
+      "title": "Rate",
+      "summary": "Sets the granular rate.",
+      "detail": "The value changes the stored rate of the granular source."
+    },
+    {
+      "match": "Source 3 Granular Position",
+      "title": "Position",
+      "summary": "Sets the granular position.",
+      "detail": "The value selects the stored scan position in the granular source."
+    },
+    {
+      "match": "Source 3 Granular Grain Size",
+      "title": "Grain size",
+      "summary": "Sets the granular grain size.",
+      "detail": "The value changes the stored size of each grain."
+    },
+    {
+      "match": "Source 3 Granular Grain Tilt",
+      "title": "Grain tilt",
+      "summary": "Sets the granular grain tilt.",
+      "detail": "The value changes the stored tilt of each grain."
+    },
+    {
+      "match": "Source 3 Granular Grain Shape",
+      "title": "Grain shape",
+      "summary": "Sets the granular grain shape.",
+      "detail": "The value selects the stored shape of each grain."
+    },
+    {
+      "match": "Source 3 Granular Pitch Random Depth",
+      "title": "Pitch random depth",
+      "summary": "Sets granular pitch random depth.",
+      "detail": "The value changes the stored pitch random depth."
+    },
+    {
+      "match": "Source 3 Granular Start Position Random Depth",
+      "title": "Start random depth",
+      "summary": "Sets granular start random depth.",
+      "detail": "The value changes the stored start-position random depth."
+    },
+    {
+      "match": "Source 3 Granular Stereo Width",
+      "title": "Stereo width",
+      "summary": "Sets the granular stereo width.",
+      "detail": "The value changes the stored stereo width."
+    },
+    {
+      "match": "Source 3 Granular Sampler Index",
+      "title": "Sampler index",
+      "summary": "Sets the granular sampler index.",
+      "detail": "The value selects the stored sampler index."
+    },
+    {
+      "match": "Source 3 Granular Note or Index",
+      "title": "Note or index",
+      "summary": "Selects granular note or index mode.",
+      "detail": "The choice selects which stored value controls grain pitch."
+    },
+    {
+      "match": "Source 3 Granular Update Grain Pitch",
+      "title": "Update grain pitch",
+      "summary": "Turns grain pitch update on or off.",
+      "detail": "The switch selects whether each grain updates its pitch."
+    },
+    {
+      "match": "Source 3 Granular Scan Rate",
+      "title": "Scan rate",
+      "summary": "Sets the granular scan rate.",
+      "detail": "The value changes the stored scan rate."
+    },
+    {
+      "match": "Source 3 Granular Grain Direction",
+      "title": "Grain direction",
+      "summary": "Selects the granular grain direction.",
+      "detail": "The choice selects the direction of each grain."
+    },
+    {
+      "match": "* Sampler Start Offset",
+      "title": "Start offset",
+      "summary": "Sets the sample start offset.",
+      "detail": "The value changes the stored start position in the sampler source."
+    },
+    {
+      "match": "* BPM Sync Enabled",
+      "title": "SYNC",
+      "summary": "Turns BPM sync on or off.",
+      "detail": "The switch selects whether this control follows the BPM sync timing."
+    },
+    {
+      "match": "LFO * Trigger",
+      "title": "TRIGGER",
+      "summary": "Turns trigger mode on or off.",
+      "detail": "The switch selects whether the LFO starts from a trigger."
+    },
+    {
+      "match": "Math * Mode",
+      "title": "Operation",
+      "summary": "Selects the Math operation.",
+      "detail": "The choice selects how the Math inputs produce the output."
+    },
+    {
+      "match": "Math * Source * Amount",
+      "title": "Amount",
+      "summary": "Sets a Math source amount.",
+      "detail": "The value changes the amount of the named source in the Math operation."
+    },
+    {
+      "match": "Math * Scale Factor",
+      "title": "Scale",
+      "summary": "Sets the Math scale factor.",
+      "detail": "The value changes the stored scale factor of the Math output."
+    },
+    {
+      "match": "Math * Lag Amount",
+      "title": "Lag",
+      "summary": "Sets the Math lag amount.",
+      "detail": "The value changes the stored smoothing lag of the Math output."
+    },
+    {
+      "match": "Multi-mod * Mode",
+      "title": "Mode",
+      "summary": "Selects the Multi-mod mode.",
+      "detail": "The choice selects how Multi-mod runs its curve."
+    },
+    {
+      "match": "Multi-mod * Trigger Enabled",
+      "title": "TRIGGER",
+      "summary": "Turns Multi-mod trigger on or off.",
+      "detail": "The switch selects whether Multi-mod starts from a trigger."
+    },
+    {
+      "match": "Multi-mod * Release Enabled",
+      "title": "RELEASE",
+      "summary": "Turns Multi-mod release on or off.",
+      "detail": "The switch selects whether Multi-mod uses its release state."
+    },
+    {
+      "match": "Multi-mod * Loop Start Position",
+      "title": "LOOP START",
+      "summary": "Sets the Multi-mod loop start.",
+      "detail": "The value selects the stored start position of the loop."
+    },
+    {
+      "match": "Multi-mod * Loop End Position",
+      "title": "LOOP END",
+      "summary": "Sets the Multi-mod loop end.",
+      "detail": "The value selects the stored end position of the loop."
+    },
+    {
+      "match": "Multi-mod * Sustain Position",
+      "title": "SUSTAIN",
+      "summary": "Sets the Multi-mod sustain position.",
+      "detail": "The value selects the stored sustain point in the curve."
+    },
+    {
+      "match": "Macro *",
+      "title": "Macro 1",
+      "summary": "Sets a saved macro amount.",
+      "detail": "The value changes the stored amount that modulation connections read from this macro."
+    },
+    {
+      "match": "Flip Flop 1",
+      "title": "FLIP FLOP",
+      "summary": "Selects the Flip Flop polarity.",
+      "detail": "The choice selects how Flip Flop outputs its state."
+    },
+    {
+      "match": "Randomise *",
+      "title": "RANDOM",
+      "summary": "Selects the Randomise polarity.",
+      "detail": "The choice selects how Randomise outputs its values."
+    },
+    {
+      "match": "Effects Bypass",
+      "title": "EFFECTS BYPASS",
+      "summary": "Turns the effect chain bypass on or off.",
+      "detail": "The switch selects whether the complete effect chain is bypassed."
+    },
+    {
+      "match": "Source ? Enabled",
+      "title": "Power",
+      "summary": "Turns the source on or off.",
+      "detail": "The switch selects whether the source produces sound."
+    },
+    {
+      "match": "Effect [0-9]* Enabled",
+      "title": "Power",
+      "summary": "Turns the effect slot on or off.",
+      "detail": "The switch selects whether this effect slot processes the signal."
+    },
+    {
+      "match": "Source * Noise Width",
+      "title": "Width",
+      "summary": "Sets the noise width.",
+      "detail": "The value changes the stereo width of the noise source."
+    },
+    {
+      "match": "Filter 1 Cutoff",
+      "title": "Cut",
+      "summary": "Sets the filter cutoff frequency.",
+      "detail": "Filter type sets how the filter uses this frequency. Hold a note and turn Cut while the filter is on.",
+      "lowEffect": "A lower value selects a lower frequency.",
+      "highEffect": "A higher value selects a higher frequency.",
+      "related": [
+        "Filter 1 Type",
+        "Filter 1 Enabled"
+      ]
+    },
+    {
+      "match": "Macro 2",
+      "title": "Macro 2",
+      "summary": "Sets a saved macro amount.",
+      "detail": "The value changes the stored amount that modulation connections read from this macro."
+    },
+    {
+      "match": "Macro 3",
+      "title": "Macro 3",
+      "summary": "Sets a saved macro amount.",
+      "detail": "The value changes the stored amount that modulation connections read from this macro."
+    },
+    {
+      "match": "Macro 4",
+      "title": "Macro X",
+      "summary": "Sets a saved macro amount.",
+      "detail": "The value changes the stored amount that modulation connections read from this macro."
+    },
+    {
+      "match": "Macro 5",
+      "title": "Macro Y",
+      "summary": "Sets a saved macro amount.",
+      "detail": "The value changes the stored amount that modulation connections read from this macro."
+    },
+    {
+      "match": "Randomise 1",
+      "title": "RANDOM 1",
+      "summary": "Selects the Randomise polarity.",
+      "detail": "The choice selects how Randomise outputs its values."
+    },
+    {
+      "match": "Randomise 2",
+      "title": "RANDOM 2",
+      "summary": "Selects the Randomise polarity.",
+      "detail": "The choice selects how Randomise outputs its values."
+    },
+    {
+      "match": "Randomise 3",
+      "title": "RANDOM 3",
+      "summary": "Selects the Randomise polarity.",
+      "detail": "The choice selects how Randomise outputs its values."
+    },
+    {
+      "match": "Randomise 4",
+      "title": "RANDOM 4",
+      "summary": "Selects the Randomise polarity.",
+      "detail": "The choice selects how Randomise outputs its values."
+    }
+  ],
+  "surfaces": [
+    {
+      "id": "page.synth",
+      "title": "SYNTH",
+      "summary": "Shape the sources and filters.",
+      "detail": "Choose a source, set its sound controls, and route the result through the filters. Hold a note on the Keytracking piano to hear a change."
+    },
+    {
+      "id": "page.routing",
+      "title": "ROUTING",
+      "summary": "Set the signal path.",
+      "detail": "Send each source to a filter, an effect bus, or the dry path. Use the gains to set each send level."
+    },
+    {
+      "id": "page.effects",
+      "title": "EFFECTS",
+      "summary": "Build the effect chain.",
+      "detail": "Choose an effect type, set the effect controls, and use the slot switches to include each effect."
+    },
+    {
+      "id": "page.install",
+      "title": "INSTALL",
+      "summary": "Install and manage Soundpacks.",
+      "detail": "Review each pack, choose the target, and use the install action to apply the plan."
+    },
+    {
+      "id": "dialog.global",
+      "title": "GLOBAL",
+      "summary": "Set the preset-wide controls.",
+      "detail": "Change voice, clock, pitch, portamento, and output settings for the complete preset."
+    },
+    {
+      "id": "workflow.open",
+      "title": "Open…",
+      "summary": "Open an Equator2 preset.",
+      "detail": "Select a preset file. Solstice loads the preset and keeps its stored bytes for a no-op save."
+    },
+    {
+      "id": "workflow.save-as",
+      "title": "SAVE AS",
+      "summary": "Save a copy of the preset.",
+      "detail": "Choose a destination for the copy. Solstice asks before it replaces an existing file."
+    },
+    {
+      "id": "workflow.onboarding",
+      "title": "Onboarding",
+      "summary": "Prepare Solstice for preset editing.",
+      "detail": "Complete the checks and setup steps, then continue to the Synth editor."
+    }
+  ]
+}

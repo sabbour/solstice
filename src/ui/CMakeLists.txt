@@ -8,11 +8,15 @@ add_custom_command(
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/schema/compile_controls.py"
         --schema "${PROJECT_SOURCE_DIR}/preset-schema/2.0.11.document.json"
         --matrix "${PROJECT_SOURCE_DIR}/docs/specs/CONTROL_MATRIX.md"
+        --descriptions "${PROJECT_SOURCE_DIR}/src/ui/schema/help-descriptions.json"
+        --layout "${PROJECT_SOURCE_DIR}/docs/specs/EDITOR_UI.md"
         --output "${ui_control_catalog_source}"
     DEPENDS
         "${PROJECT_SOURCE_DIR}/tools/schema/compile_controls.py"
         "${PROJECT_SOURCE_DIR}/preset-schema/2.0.11.document.json"
         "${PROJECT_SOURCE_DIR}/docs/specs/CONTROL_MATRIX.md"
+        "${PROJECT_SOURCE_DIR}/src/ui/schema/help-descriptions.json"
+        "${PROJECT_SOURCE_DIR}/docs/specs/EDITOR_UI.md"
     VERBATIM
 )
 

@@ -59,6 +59,41 @@ def proof_record(field, passed=True, minimum="0.0", maximum="1.0", **extra):
 
 
 class CompileSchemaTests(unittest.TestCase):
+    @staticmethod
+    def add_help_fixture(repo):
+        descriptions = repo / "help-descriptions.json"
+        descriptions.write_text(
+            json.dumps({
+                "fields": [
+                    {
+                        "match": "Source 1 Level",
+                        "title": "Level",
+                        "summary": "Sets the source level.",
+                        "detail": "The value changes the source signal level.",
+                    },
+                    {
+                        "match": "Y",
+                        "title": "Y",
+                        "summary": "Sets Y.",
+                        "detail": "The value changes the stored Y setting.",
+                    },
+                ],
+                "surfaces": [{
+                    "id": "page.test",
+                    "title": "Test",
+                    "summary": "Test the controls.",
+                    "detail": "Use the controls in this page.",
+                }],
+            }),
+            encoding="utf-8",
+        )
+        layout = repo / "layout.md"
+        layout.write_text(
+            "| `Level` | `Y` | `Test` |",
+            encoding="utf-8",
+        )
+        return descriptions, layout
+
     def make_fixture_set(self, bad_hash=False):
         temporary = tempfile.TemporaryDirectory(
             prefix=".schema-test-", dir=ROOT / "test-data"
@@ -178,9 +213,14 @@ class CompileSchemaTests(unittest.TestCase):
             schema["fields"][0]["evidence"] = []
             schema_path.write_text(json.dumps(schema), encoding="utf-8")
             matrix_path.write_text(matrix_text, encoding="utf-8")
+            help_path, layout_path = self.add_help_fixture(repo)
             with self.assertRaisesRegex(SystemExit, "no confirming evidence"):
                 compile_controls.compile_controls(
-                    schema_path, matrix_path, repo / "ControlCatalog.cpp"
+                    schema_path,
+                    matrix_path,
+                    repo / "ControlCatalog.cpp",
+                    help_path,
+                    layout_path,
                 )
 
     def test_compile_controls_rejects_editable_field_without_host_evidence(self):
@@ -193,9 +233,109 @@ class CompileSchemaTests(unittest.TestCase):
             schema["fields"][0]["hostEvidence"]["studioPlayerVst3"] = False
             schema_path.write_text(json.dumps(schema), encoding="utf-8")
             matrix_path.write_text(matrix_text, encoding="utf-8")
+            help_path, layout_path = self.add_help_fixture(repo)
             with self.assertRaisesRegex(SystemExit, "host evidence"):
                 compile_controls.compile_controls(
-                    schema_path, matrix_path, repo / "ControlCatalog.cpp"
+                    schema_path,
+                    matrix_path,
+                    repo / "ControlCatalog.cpp",
+                    help_path,
+                    layout_path,
+                )
+
+    def test_compile_controls_rejects_missing_help(self):
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        with temporary:
+            schema_text, matrix_text = compile_schema.generate(
+                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            )
+            schema_path.write_text(schema_text, encoding="utf-8")
+            matrix_path.write_text(matrix_text, encoding="utf-8")
+            help_path, layout_path = self.add_help_fixture(repo)
+            help = json.loads(help_path.read_text(encoding="utf-8"))
+            help["fields"] = help["fields"][:1]
+            help_path.write_text(json.dumps(help), encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, 'control "Y" has no help'):
+                compile_controls.compile_controls(
+                    schema_path, matrix_path, repo / "ControlCatalog.cpp",
+                    help_path, layout_path
+                )
+
+    def test_compile_controls_rejects_missing_help_label(self):
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        with temporary:
+            schema_text, matrix_text = compile_schema.generate(
+                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            )
+            schema_path.write_text(schema_text, encoding="utf-8")
+            matrix_path.write_text(matrix_text, encoding="utf-8")
+            help_path, layout_path = self.add_help_fixture(repo)
+            help = json.loads(help_path.read_text(encoding="utf-8"))
+            del help["fields"][0]["title"]
+            help_path.write_text(json.dumps(help), encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "has no title"):
+                compile_controls.compile_controls(
+                    schema_path, matrix_path, repo / "ControlCatalog.cpp",
+                    help_path, layout_path
+                )
+
+    def test_compile_controls_rejects_unknown_help_field(self):
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        with temporary:
+            schema_text, matrix_text = compile_schema.generate(
+                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            )
+            schema_path.write_text(schema_text, encoding="utf-8")
+            matrix_path.write_text(matrix_text, encoding="utf-8")
+            help_path, layout_path = self.add_help_fixture(repo)
+            help = json.loads(help_path.read_text(encoding="utf-8"))
+            help["fields"].append({
+                "match": "Unknown",
+                "title": "Unknown",
+                "summary": "Sets an unknown field.",
+                "detail": "The value changes an unknown field.",
+            })
+            help_path.write_text(json.dumps(help), encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, 'does not match a schema field'):
+                compile_controls.compile_controls(
+                    schema_path, matrix_path, repo / "ControlCatalog.cpp",
+                    help_path, layout_path
+                )
+
+    def test_compile_controls_rejects_ambiguous_help(self):
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        with temporary:
+            schema_text, matrix_text = compile_schema.generate(
+                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            )
+            schema_path.write_text(schema_text, encoding="utf-8")
+            matrix_path.write_text(matrix_text, encoding="utf-8")
+            help_path, layout_path = self.add_help_fixture(repo)
+            help = json.loads(help_path.read_text(encoding="utf-8"))
+            help["fields"].append(dict(help["fields"][0]))
+            help_path.write_text(json.dumps(help), encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "ambiguous help descriptions"):
+                compile_controls.compile_controls(
+                    schema_path, matrix_path, repo / "ControlCatalog.cpp",
+                    help_path, layout_path
+                )
+
+    def test_compile_controls_rejects_unknown_related_field(self):
+        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        with temporary:
+            schema_text, matrix_text = compile_schema.generate(
+                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            )
+            schema_path.write_text(schema_text, encoding="utf-8")
+            matrix_path.write_text(matrix_text, encoding="utf-8")
+            help_path, layout_path = self.add_help_fixture(repo)
+            help = json.loads(help_path.read_text(encoding="utf-8"))
+            help["fields"][0]["related"] = ["Unknown"]
+            help_path.write_text(json.dumps(help), encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, 'unknown help ID "Unknown"'):
+                compile_controls.compile_controls(
+                    schema_path, matrix_path, repo / "ControlCatalog.cpp",
+                    help_path, layout_path
                 )
 
     def test_missing_proof_keeps_field_read_only(self):
