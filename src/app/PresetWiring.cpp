@@ -4,7 +4,9 @@
 #include "panels/SchemaControls.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
+#include <system_error>
 #include <utility>
 
 namespace solstice::app
@@ -43,32 +45,78 @@ bool noOp(const preset::PlanResult& plan)
         });
 }
 
-std::vector<host::PresetReadbackField> readbackFields(
-    const preset::PlanResult& plan)
+double readbackScale(std::string_view schemaId)
 {
-    std::vector<host::PresetReadbackField> fields;
-    for (const auto& edit : plan.plan.edits)
+    const auto* spec = ui::findControl(schemaId);
+    return spec == nullptr ? 1.0 : spec->studioPlayerReadScale;
+}
+
+double readbackScale(
+    const preset::PresetDocument& document,
+    std::string_view fieldId)
+{
+    constexpr std::string_view prefix { "MODMATRIX.connection." };
+    constexpr std::string_view suffix { ".weight" };
+    if (fieldId.size() < prefix.size() + suffix.size()
+        || fieldId.substr(0, prefix.size()) != prefix
+        || fieldId.substr(fieldId.size() - suffix.size()) != suffix)
+        return 1.0;
+
+    const auto text = fieldId.substr(
+        prefix.size(),
+        fieldId.size() - prefix.size() - suffix.size());
+    std::size_t index = 0;
+    const auto parsed = std::from_chars(
+        text.data(), text.data() + text.size(), index);
+    if (parsed.ec != std::errc {}
+        || parsed.ptr != text.data() + text.size()
+        || index >= document.connections().size())
+        return 1.0;
+
+    const auto destination =
+        std::string_view(document.connections()[index].destination);
+    for (const auto& spec : ui::controlCatalog())
+        if (spec.studioPlayerModulationDestination == destination)
+            return spec.studioPlayerReadScale;
+    return 1.0;
+}
+
+double readbackScale(
+    const preset::PresetDocument& document,
+    const std::string& fieldId)
+{
+    constexpr std::string_view prefix { "PARAM." };
+    constexpr std::string_view suffix { ".value" };
+    if (fieldId.size() >= prefix.size() + suffix.size()
+        && std::string_view(fieldId).substr(0, prefix.size()) == prefix
+        && std::string_view(fieldId).substr(
+               fieldId.size() - suffix.size()) == suffix)
     {
-        constexpr std::string_view prefix { "PARAM." };
-        constexpr std::string_view suffix { ".value" };
-        if (edit.fieldId.size() < prefix.size() + suffix.size()
-            || edit.fieldId.compare(0, prefix.size(), prefix) != 0
-            || edit.fieldId.compare(
-                edit.fieldId.size() - suffix.size(),
-                suffix.size(), suffix) != 0)
-            continue;
-        const auto schemaId = std::string_view(
-            edit.fieldId).substr(
-                prefix.size(),
-                edit.fieldId.size() - prefix.size() - suffix.size());
-        const auto* spec = ui::findControl(schemaId);
-        fields.push_back({
-            edit.fieldId,
-            edit.replacement,
-            spec == nullptr ? 1.0 : spec->studioPlayerReadScale
-        });
+        return readbackScale(std::string_view(fieldId).substr(
+            prefix.size(),
+            fieldId.size() - prefix.size() - suffix.size()));
     }
-    return fields;
+    return readbackScale(document, std::string_view(fieldId));
+}
+
+bool isReadbackField(const std::string& fieldId)
+{
+    constexpr std::string_view parameterPrefix { "PARAM." };
+    constexpr std::string_view parameterSuffix { ".value" };
+    constexpr std::string_view connectionPrefix {
+        "MODMATRIX.connection."
+    };
+    constexpr std::string_view weightSuffix { ".weight" };
+    const auto text = std::string_view(fieldId);
+    return (text.size() >= parameterPrefix.size()
+                + parameterSuffix.size()
+            && text.substr(0, parameterPrefix.size()) == parameterPrefix
+            && text.substr(text.size() - parameterSuffix.size())
+                == parameterSuffix)
+        || (text.size() >= connectionPrefix.size() + weightSuffix.size()
+            && text.substr(0, connectionPrefix.size()) == connectionPrefix
+            && text.substr(text.size() - weightSuffix.size())
+                == weightSuffix);
 }
 
 std::string feedbackKey(const host::HostMidiFeedbackNote& note)
@@ -79,6 +127,23 @@ std::string feedbackKey(const host::HostMidiFeedbackNote& note)
         + ":" + std::to_string(note.note);
 }
 } // namespace
+
+std::vector<host::PresetReadbackField> presetReadbackFields(
+    const preset::PresetDocument& document,
+    const preset::PlanResult& plan)
+{
+    std::vector<host::PresetReadbackField> fields;
+    for (const auto& edit : plan.plan.edits)
+    {
+        if (isReadbackField(edit.fieldId))
+            fields.push_back({
+                edit.fieldId,
+                edit.replacement,
+                readbackScale(document, edit.fieldId)
+            });
+    }
+    return fields;
+}
 
 PresetWiring::PresetWiring(
     PresetSession& session,
@@ -131,7 +196,9 @@ PresetWiringResult PresetWiring::control(
     sync();
     if (host_.reload)
         host_.reload(
-            session_.document(), readbackFields(plan), true);
+            session_.document(),
+            presetReadbackFields(*session_.document(), plan),
+            true);
     return { true, {} };
 }
 

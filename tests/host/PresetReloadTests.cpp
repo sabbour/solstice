@@ -110,6 +110,29 @@ PluginStateBlob stateWith (
     return state;
 }
 
+std::shared_ptr<const solstice::preset::PresetDocument> withUnisonConnection (
+    const solstice::preset::PresetDocument& document,
+    const std::string& weight,
+    std::size_t& connectionIndex)
+{
+    auto bytes = *document.bytes();
+    connectionIndex = document.connections().size();
+    const auto endMatrix = bytes.find ("</MODMATRIX>");
+    REQUIRE(endMatrix != std::string::npos);
+    bytes.insert (
+        endMatrix,
+        "    <CONNECTION source=\"Amp Envelope:0\" "
+        "dest=\"Source 1:7\" weight=\"" + weight + "\">\n"
+        "      <CURVE_STATE>\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\n"
+        "      </CURVE_STATE>\n"
+        "    </CONNECTION>\n");
+    const auto parsed = solstice::preset::parse (bytes);
+    REQUIRE(parsed.valid());
+    return parsed.document;
+}
+
 void advanceUnsettled (PresetReload& reload,
                        const PluginStateBlob& readback)
 {
@@ -202,6 +225,36 @@ TEST_CASE("preset reload compares a scaled Studio Player value")
           == PresetReloadAction::Kind::Poll);
     const auto done =
         reload.onReadback(stateWith(*scaled.document, playerState()));
+    CHECK(done.kind == PresetReloadAction::Kind::Done);
+}
+
+TEST_CASE("preset reload compares a scaled Studio Player route weight")
+{
+    const auto base = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    std::size_t connectionIndex = 0;
+    const auto written =
+        withUnisonConnection (*base, "0.9", connectionIndex);
+    const auto scaled =
+        withUnisonConnection (*base, "0.4", connectionIndex);
+
+    PresetReload reload;
+    const auto field =
+        "MODMATRIX.connection." + std::to_string(connectionIndex)
+        + ".weight";
+    const auto set = reload.start (
+        13,
+        *written,
+        playerState(),
+        0,
+        {{field, "0.9", 4.0 / 9.0}});
+    REQUIRE(set.kind == PresetReloadAction::Kind::SetState);
+
+    CHECK(reload.onReadback(
+              stateWith(*written, playerState())).kind
+          == PresetReloadAction::Kind::Poll);
+    const auto done =
+        reload.onReadback(stateWith(*scaled, playerState()));
     CHECK(done.kind == PresetReloadAction::Kind::Done);
 }
 

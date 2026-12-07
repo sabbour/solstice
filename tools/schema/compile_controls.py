@@ -424,6 +424,7 @@ def compile_controls(
             f"{display_initializer(field)}, {dependency_initializer(field)}, "
             f"{cpp_string(field.get('studioPlayerNote', ''))}, "
             f"{field.get('studioPlayerReadScale', 1.0)}, "
+            f"{cpp_string(field.get('studioPlayerModulationDestination', ''))}, "
             f"{evidence_text}, "
             f"{value}, {cpp_string(raw)}"
             "},"

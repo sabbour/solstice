@@ -124,6 +124,8 @@ struct ControlSpec
     std::string_view studioPlayerNote;
     /** Scale from a written value to the Studio Player VST3 readback. */
     double studioPlayerReadScale = 1.0;
+    /** MODMATRIX destination whose weight uses the same VST3 scale. */
+    std::string_view studioPlayerModulationDestination;
     /** Confirming export paths. */
     std::vector<std::string_view> evidence;
     /** Parsed rawDefault value. */
