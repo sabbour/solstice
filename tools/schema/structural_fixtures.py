@@ -21,6 +21,9 @@ UUID = re.compile(rb'uuid="([0-9a-f]{32})"')
 PARAM = re.compile(r'^<PARAM id="([^"]*)" value="([^"]*)"/>$')
 CONNECTION = re.compile(r'^<CONNECTION source="([^"]*)" dest="([^"]*)" weight="([^"]*)">')
 NODE = re.compile(r'<NODE ([^/]*)/>')
+KINDS = {"effect-type", "effect-empty", "effect-move", "effect-swap", "route-add",
+         "route-remove", "source-type", "value", "power", "wavetable",
+         "keytracking-add", "keytracking-move", "no-change"}
 DEFAULT_KINDS = {"effect-type", "source-type"}
 ROUTE_KINDS = {"route-add", "route-remove", "effect-move", "effect-swap"}
 COMPUTED = ("before", "after", "changedSpans", "addedParams", "removedParams",
@@ -32,7 +35,11 @@ def sha256(data):
 
 
 def units(data):
-    """Split a document into records. A CONNECTION block is one record."""
+    """Split a document into records. A CONNECTION block is one record.
+
+    Each record is (start, end, text, raw). The diff compares `raw`, so a
+    change in whitespace or line endings is a changed span.
+    """
     out = []
     pos = 0
     block = None
@@ -42,15 +49,15 @@ def units(data):
             block[1] = pos + len(line)
             block[2].append(text)
             if text == "</CONNECTION>":
-                out.append((block[0], block[1], " ".join(block[2])))
+                out.append((block[0], block[1], " ".join(block[2]), data[block[0]:block[1]]))
                 block = None
         elif text.startswith("<CONNECTION "):
             block = [pos, pos + len(line), [text]]
         else:
-            out.append((pos, pos + len(line), text))
+            out.append((pos, pos + len(line), text, line))
         pos += len(line)
     if block is not None:
-        out.append((block[0], block[1], " ".join(block[2])))
+        out.append((block[0], block[1], " ".join(block[2]), data[block[0]:block[1]]))
     return out
 
 
@@ -86,7 +93,7 @@ def compute(before, after, kind):
     b_units = units(mask_uuid(before))
     a_units = units(mask_uuid(after))
     matcher = difflib.SequenceMatcher(
-        a=[u[2] for u in b_units], b=[u[2] for u in a_units], autojunk=False)
+        a=[u[3] for u in b_units], b=[u[3] for u in a_units], autojunk=False)
     added, removed, routes = {}, {}, []
     b_routes = [u[2] for u in b_units if u[2].startswith("<CONNECTION ")]
     a_routes = [u[2] for u in a_units if u[2].startswith("<CONNECTION ")]
@@ -104,7 +111,7 @@ def compute(before, after, kind):
             "after": {"start": a_at, "end": new[-1][1] if new else a_at,
                       "records": [u[2] for u in new]},
         })
-        for _, _, text in old:
+        for _, _, text, _ in old:
             param = PARAM.match(text)
             if param:
                 removed[param.group(1)] = param.group(2)
@@ -112,7 +119,7 @@ def compute(before, after, kind):
             if conn:
                 conn.update(change="removed", index=b_routes.index(text))
                 routes.append(conn)
-        for _, _, text in new:
+        for _, _, text, _ in new:
             param = PARAM.match(text)
             if param:
                 added[param.group(1)] = param.group(2)
@@ -142,6 +149,24 @@ def compute(before, after, kind):
     }
 
 
+def rebuild(before, after, spans):
+    """Apply the spans of a pair to the before bytes."""
+    edits = sorted((s["before"]["start"], s["before"]["end"],
+                    after[s["after"]["start"]:s["after"]["end"]]) for s in spans)
+    out, pos = [], 0
+    for start, end, text in edits:
+        if start < pos and end <= pos:
+            # The root uuid span can sit inside a changed root line.
+            continue
+        if start < pos:
+            raise ValueError("spans overlap")
+        out.append(before[pos:start])
+        out.append(text)
+        pos = end
+    out.append(before[pos:])
+    return b"".join(out)
+
+
 def pair_facts(repo, pair):
     before_path = repo / pair["before"]["path"]
     after_path = repo / pair["after"]["path"]
@@ -150,6 +175,7 @@ def pair_facts(repo, pair):
     facts = compute(before, after, pair["kind"])
     facts["before"] = {"path": pair["before"]["path"], "sha256": sha256(before)}
     facts["after"] = {"path": pair["after"]["path"], "sha256": sha256(after)}
+    facts["rebuilds"] = rebuild(before, after, facts["changedSpans"]) == after
     return facts
 
 
@@ -159,6 +185,15 @@ def check_pair(record_path, number, pair, facts):
     for key in ("kind", "gesture"):
         if not pair.get(key):
             errors.append(f"{label}: missing {key}")
+    kind = pair.get("kind")
+    if kind and kind not in KINDS:
+        errors.append(f"{label}: unknown kind {kind!r}")
+    if not facts["rebuilds"]:
+        errors.append(f"{label}: bytes outside changedSpans differ")
+    if kind in DEFAULT_KINDS and not facts["addedParams"]:
+        errors.append(f"{label}: a {kind} pair must add PARAM records")
+    if kind == "no-change" and [s["span"] for s in facts["changedSpans"]] != ["root.uuid"]:
+        errors.append(f"{label}: a no-change pair must change only the root uuid")
     for key in COMPUTED:
         if key not in pair:
             errors.append(f"{label}: missing {key}")
@@ -186,7 +221,7 @@ def run(evidence, repo, write):
         for number, pair in enumerate(pairs, 1):
             facts = pair_facts(repo, pair)
             if write:
-                pair.update(facts)
+                pair.update({key: facts[key] for key in COMPUTED})
             else:
                 errors.extend(check_pair(record_path, number, pair, facts))
         if write:
