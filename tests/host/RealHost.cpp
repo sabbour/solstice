@@ -343,11 +343,44 @@ TEST_CASE("real host proves legacy Unison modulation migration")
         root / "test-data/equator2-2.0.11/init-mpe.equatorpreset"));
     REQUIRE(parsed.valid());
 
+    const auto ordinaryRoute =
+        solstice::preset::planModMatrixWeight(
+            *parsed.document, 0, "0.9");
+    REQUIRE(ordinaryRoute.valid());
+    const auto ordinaryApplied =
+        solstice::preset::apply(*parsed.document, ordinaryRoute.plan);
+    REQUIRE(ordinaryApplied.valid());
+    const auto ordinaryReload =
+        solstice::host::reloadBlocking(
+            *loaded.session,
+            *ordinaryApplied.document,
+            0);
+    REQUIRE_MESSAGE(ordinaryReload.ok(), ordinaryReload.error);
+    const auto ordinaryRead =
+        solstice::host::PresetStateAdapter::readLoadedPreset(
+            ordinaryReload.state);
+    REQUIRE(ordinaryRead.error.empty());
+    const auto ordinaryWeight =
+        ordinaryRead.values.at("MODMATRIX.connection.0.weight");
+    std::cout << "ordinary-route-weight-readback\t"
+              << ordinaryWeight << '\n';
+    CHECK(ordinaryWeight == "0.9");
+
+    const auto ordinaryUuid =
+        solstice::preset::planRootUuid(
+            *ordinaryApplied.document,
+            "9d8aa4d3d4f14f70a3dc47bcae0e1231");
+    REQUIRE(ordinaryUuid.valid());
+    const auto ordinaryIdentified =
+        solstice::preset::apply(
+            *ordinaryApplied.document, ordinaryUuid.plan);
+    REQUIRE(ordinaryIdentified.valid());
+
     auto unison = solstice::preset::planParamValue(
-        *parsed.document, "Source 1 Wavetable Unison", "1.0");
+        *ordinaryIdentified.document, "Source 1 Wavetable Unison", "1.0");
     REQUIRE(unison.valid());
     auto applied =
-        solstice::preset::apply(*parsed.document, unison.plan);
+        solstice::preset::apply(*ordinaryIdentified.document, unison.plan);
     REQUIRE(applied.valid());
     unison = solstice::preset::planParamValue(
         *applied.document, "Source 2 Wavetable Unison", "1.0");
