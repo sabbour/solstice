@@ -1,0 +1,345 @@
+{
+  "version": "2.0.11",
+  "presetType": "MPE",
+  "startingPreset": "init MPE",
+  "baseline": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+  "facts": [
+    {
+      "fieldId": "Source 1 Wavetable Unison",
+      "property": "range",
+      "default": "0.0",
+      "rawMin": "0.0",
+      "rawMax": "1.0",
+      "points": [
+        {
+          "setting": "max",
+          "raw": "1.0"
+        }
+      ],
+      "uiAction": {
+        "action": "Set the Source 1 Unison knob to its maximum through the accessibility slider value 1.",
+        "visible": "Accessibility slider value equals the raw token. The knob shows no value text."
+      },
+      "hosts": [
+        "equator2"
+      ],
+      "fixtures": [
+        {
+          "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+          "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "sha256": "0a2637d9c8bc2543db08664022a1f5b152a7eea5be26009ae90060ba3d19c07f"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-unison/02-source-1-unison-max.equatorpreset",
+          "sha256": "f7f5094857e6830d15c03aae9ebf4f6ff889def6874aa945d1975108d555ecbf"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/01-repeat.equatorpreset",
+          "sha256": "13b0099f8971068c15b0d6cd7a81296c93bc0d740c884d4f2d35cc68ad37d4ce"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-unison/10-unison-max-input.equatorpreset",
+          "sha256": "6cc5d0456e2429af2c40f76dde794c1832c1ce1cadb040b144f407ed9d93457a"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-unison/11-unison-max-saveback.equatorpreset",
+          "sha256": "09c8cfb7df9cc9c0e8d84c9f131c3480e535c0ff4b4458e8346156598a438dff"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-unison/12-unison-interior-input.equatorpreset",
+          "sha256": "3aadc40240b81b5f0026bb645178e7ba0857c8ee3344b91042a48c8c97cc566a"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-unison/13-unison-interior-saveback.equatorpreset",
+          "sha256": "aa6d443bc7d43d0e4670c680b49ef885afed3da6ad3c29a1e551be6dd72ff2c9"
+        }
+      ],
+      "changes": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-unison/02-source-1-unison-max.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 1 Wavetable Unison.value",
+              "before": {
+                "start": 19248,
+                "end": 19251,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 19248,
+                "end": 19251,
+                "raw": "1.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "bad3ffdafb13463b810469358c36bd67"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        }
+      ],
+      "saveBack": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init/01-repeat.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "ab6a84bc015c4e18b246878632db60ff"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true,
+          "reference": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "loaded": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+          "written": {
+            "Source 1 Wavetable Unison": "0.0"
+          }
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-unison/11-unison-max-saveback.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "a1e5c0de000040a8a000000000000010"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "e9901024638e45eaa57daf04b954d507"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true,
+          "reference": "test-data/equator2-2.0.11/evidence/mpe-init-unison/10-unison-max-input.equatorpreset",
+          "loaded": "test-data/equator2-2.0.11/evidence/mpe-init-unison/10-unison-max-input.equatorpreset",
+          "written": {
+            "Source 1 Wavetable Unison": "1.0"
+          }
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-unison/13-unison-interior-saveback.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "a1e5c0de000040a8a000000000000012"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "f6164f8b82434fe28ef67402c06c5d23"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true,
+          "reference": "test-data/equator2-2.0.11/evidence/mpe-init-unison/12-unison-interior-input.equatorpreset",
+          "loaded": "test-data/equator2-2.0.11/evidence/mpe-init-unison/12-unison-interior-input.equatorpreset",
+          "written": {
+            "Source 1 Wavetable Unison": "0.5"
+          }
+        }
+      ]
+    },
+    {
+      "fieldId": "Source 2 Wavetable Unison",
+      "property": "range",
+      "default": "0.0",
+      "rawMin": "0.0",
+      "rawMax": "1.0",
+      "points": [
+        {
+          "setting": "max",
+          "raw": "1.0"
+        }
+      ],
+      "uiAction": {
+        "action": "Turn on Source 2 with its power button. Then set the Source 2 Unison knob to its maximum through the accessibility slider value 1.",
+        "visible": "Accessibility slider value equals the raw token. The knob shows no value text."
+      },
+      "hosts": [
+        "equator2"
+      ],
+      "fixtures": [
+        {
+          "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+          "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "sha256": "0a2637d9c8bc2543db08664022a1f5b152a7eea5be26009ae90060ba3d19c07f"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-unison/03-source-2-unison-max.equatorpreset",
+          "sha256": "0a017a4bec12c9791ee75f959d9c1d01e37c75f3321c346e0c3672ddf844a98b"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init/01-repeat.equatorpreset",
+          "sha256": "13b0099f8971068c15b0d6cd7a81296c93bc0d740c884d4f2d35cc68ad37d4ce"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-unison/10-unison-max-input.equatorpreset",
+          "sha256": "6cc5d0456e2429af2c40f76dde794c1832c1ce1cadb040b144f407ed9d93457a"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-unison/11-unison-max-saveback.equatorpreset",
+          "sha256": "09c8cfb7df9cc9c0e8d84c9f131c3480e535c0ff4b4458e8346156598a438dff"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-unison/12-unison-interior-input.equatorpreset",
+          "sha256": "3aadc40240b81b5f0026bb645178e7ba0857c8ee3344b91042a48c8c97cc566a"
+        },
+        {
+          "path": "test-data/equator2-2.0.11/evidence/mpe-init-unison/13-unison-interior-saveback.equatorpreset",
+          "sha256": "aa6d443bc7d43d0e4670c680b49ef885afed3da6ad3c29a1e551be6dd72ff2c9"
+        }
+      ],
+      "changes": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-unison/03-source-2-unison-max.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "PARAM.Source 2 Enabled.value",
+              "before": {
+                "start": 5284,
+                "end": 5287,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 5284,
+                "end": 5287,
+                "raw": "1.0"
+              }
+            },
+            {
+              "span": "PARAM.Source 2 Wavetable Unison.value",
+              "before": {
+                "start": 19365,
+                "end": 19368,
+                "raw": "0.0"
+              },
+              "after": {
+                "start": 19365,
+                "end": 19368,
+                "raw": "1.0"
+              }
+            },
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "fa92f176b6d34a08b62e38a5a827b616"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true
+        }
+      ],
+      "saveBack": [
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init/01-repeat.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "22af16e27d774be2bd6a9022c38fb59d"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "ab6a84bc015c4e18b246878632db60ff"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true,
+          "reference": "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+          "loaded": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+          "written": {
+            "Source 2 Wavetable Unison": "0.0"
+          }
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-unison/11-unison-max-saveback.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "a1e5c0de000040a8a000000000000010"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "e9901024638e45eaa57daf04b954d507"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true,
+          "reference": "test-data/equator2-2.0.11/evidence/mpe-init-unison/10-unison-max-input.equatorpreset",
+          "loaded": "test-data/equator2-2.0.11/evidence/mpe-init-unison/10-unison-max-input.equatorpreset",
+          "written": {
+            "Source 2 Wavetable Unison": "1.0"
+          }
+        },
+        {
+          "export": "test-data/equator2-2.0.11/evidence/mpe-init-unison/13-unison-interior-saveback.equatorpreset",
+          "changedSpans": [
+            {
+              "span": "root.uuid",
+              "before": {
+                "start": 81,
+                "end": 113,
+                "raw": "a1e5c0de000040a8a000000000000012"
+              },
+              "after": {
+                "start": 81,
+                "end": 113,
+                "raw": "f6164f8b82434fe28ef67402c06c5d23"
+              }
+            }
+          ],
+          "bytesOutsideSpansMatch": true,
+          "reference": "test-data/equator2-2.0.11/evidence/mpe-init-unison/12-unison-interior-input.equatorpreset",
+          "loaded": "test-data/equator2-2.0.11/evidence/mpe-init-unison/12-unison-interior-input.equatorpreset",
+          "written": {
+            "Source 2 Wavetable Unison": "0.5"
+          }
+        }
+      ]
+    }
+  ]
+}

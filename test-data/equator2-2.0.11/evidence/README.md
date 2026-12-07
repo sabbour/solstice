@@ -12,6 +12,7 @@ All exports start from the user preset `init MPE`. Its bytes match `../init-mpe.
 | [mpe-init-amp-env](mpe-init-amp-env/README.md) | `mpe-init/00-baseline` | `Amp Envelope Attack`, `Decay`, `Sustain`, `Release` | 15 |
 | [mpe-init-lfo-1](mpe-init-lfo-1/README.md) | `mpe-init/00-baseline` | `LFO 1 Frequency`, `LFO 1 Wave Shape` | 10 |
 | [mpe-init-source-1](mpe-init-source-1/README.md) | `mpe-init/00-baseline` | `Source 1 Enabled`, `Level`, `Coarse`, `Fine`, `Pan` | 17 |
+| [mpe-init-unison](mpe-init-unison/README.md) | `mpe-init/00-baseline` | `Source 1 Wavetable Unison`, `Source 2 Wavetable Unison`, with Equator2 save-back | 6 |
 
 In every changed export, the changed bytes are the root `uuid` and the value tokens of the named fields. All other bytes match the start preset. The Attack exports also change the `Amp Envelope Decay` token.
 
