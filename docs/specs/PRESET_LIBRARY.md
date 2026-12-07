@@ -23,19 +23,21 @@ Installed Soundpacks and Equator 1 presets are outside the library. Equator 1 pr
 
 ### Find a preset
 
-The preset name in the top bar opens the library. The library shows two groups, **Equator2 Factory** and **My presets**. Inside each group, the presets follow the folder structure of their source. Each row shows the preset name, its collection or folder, and its type.
+The preset name in the top bar opens the [preset browser](EDITOR_UI.md#preset-browser). The browser lists the presets of both sources in one list. In the `LOCATION` filter, `Factory` selects the Equator2 Factory Library and `User` selects My presets. The `Soundpacks` location and the `Equator` engine match no preset, because those sources are outside the library. The pack tiles show the factory collections, which are the first folders under the Factory Library.
 
-The type comes from the folder. A preset in an `MPE` folder has the type `MPE`, and a preset in a `Standard` folder has the type `Standard`. A preset in another folder shows no type.
+The type comes from the last root tag of the preset: `5D` is `MPE` and `2D` is `Standard`. Studio Player marks the type from this tag and ignores the folder, as the [Soundpack format](SOUNDPACK_FORMAT.md#preset-type) records. A preset with neither tag shows no type. In the Factory Library, the tag and the folder agree for each preset.
 
-A search field filters both groups by preset name. If the current preset is in one of the two folders, its row is selected and visible when you open the library.
+The search field filters the list by preset name. Inside one filter group, a preset matches any selected chip. Across groups, a preset must match each group that has a selection. The tag chips match the root tags of the preset. The list sorts by name, and the sort control switches to the last modified date. If the current preset is in one of the two folders, its row is highlighted and visible when you open the browser.
 
-Solstice reads the two folders in a background job when the editor opens. The list fills when the job ends, and the editor stays usable during the scan. **Refresh** reads both folders again, for example after you save a preset in Equator2. If Solstice cannot read a file, the row shows the file name and the error, and you cannot select it.
+Solstice reads the two folders in a background job when the editor opens. The list fills when the job ends, and the editor stays usable during the scan. **Refresh** reads both folders again, for example after you save a preset in Equator2. Solstice also reads them again after it saves a preset into My presets. If Solstice cannot read a file, the row shows the file name and the error, and you cannot select it. If a folder is missing, the footer of the list tells you, and the other source still shows its presets.
 
 ### Play a preset
 
 When you select a row, Solstice loads that preset into the hosted plugin and shows its values in the editor. The status in the top bar shows `VST3 Loading` until the plugin plays the new preset. Then it shows `VST3 Ready`. You can then play the preset from your MIDI input or the [Keytracking piano](MPE_PIANO.md).
 
-You can also audition presets from the keyboard while you play. Up and Down move the highlight, and Solstice plays each highlighted preset. Enter keeps the highlighted preset and closes the library. Escape closes the library and loads the preset that was current when you opened it. The footer of the library shows these keys.
+You can also audition presets from the keyboard while you play. With focus in the list, Up and Down load the previous or next preset in the filtered list, as in Equator2. The highlight always marks the loaded preset. Enter does nothing, and Escape closes the browser and keeps the loaded preset. The [preset browser](EDITOR_UI.md#preset-browser) rules give the full key behavior.
+
+Solstice reads the file again when you select its row, so it plays the file as it is on disk now. If the file is gone or Solstice cannot read it, the current preset stays, Solstice shows the error, and it reads the folders again.
 
 If the current preset has unsaved changes, Solstice asks before it loads another preset. You can save, discard the changes, or cancel. If you cancel, or if the save fails, the current preset and its changes stay.
 
@@ -53,7 +55,11 @@ A factory preset belongs to the ROLI installation, so its controls are read-only
 
 A preset with a format other than 2.0.11 is play-only. Its controls show the values in a read-only state, and the library row shows the format. Solstice cannot save it, because Solstice writes only the exact preset format 2.0.11 and does not convert between formats. This rule applies in each folder, also to a file that you open from another folder.
 
-**Save As** asks for a preset name and for the type, `MPE` or `Standard`. The type of the source preset is the default. If the source has no type, `MPE` is the default. **New** starts from `init MPE`, so its first save also uses `MPE`. Solstice writes the file into the matching subfolder of My presets. If a file with the same name exists, Solstice asks before it replaces it. If you cancel, the existing file stays as it is. The UUID rules for **New**, **Save**, and **Save As** stay as [Preset editing](PRESET_EDITING.md#save-or-make-a-copy) defines them.
+**Save As** asks for a preset name and for the type, `MPE` or `Standard`. The [SAVE AS](EDITOR_UI.md#save-as) panel also sets the tags and the description. The type of the source preset is the default. If the source has no type, `MPE` is the default. **New** starts from `init MPE`, so its first save also uses `MPE`. Solstice writes the file into the matching subfolder of My presets. It also writes the type as the last root tag, so the copy plays as the type that you chose. The name must be a valid Windows file name, and the panel tells you why a name is not valid.
+
+If a file with the same name exists in the target folder, Solstice asks before it replaces it. If you cancel, the existing file stays as it is. If the target is the open file, **Update** saves that file and keeps its UUID. The UUID rules for **New**, **Save**, and **Save As** stay as [Preset editing](PRESET_EDITING.md#save-or-make-a-copy) defines them.
+
+If another app changed the open file after Solstice read it, **Save** does not write. Solstice keeps your edits and tells you to use **Save As**. If the file is gone, **Save** writes it again.
 
 ## Rules
 
@@ -62,6 +68,8 @@ Solstice never writes into the Factory Library folder. The ROLI installer owns t
 The library scan only reads files. It never changes, moves, or deletes a preset.
 
 Solstice never replaces unsaved changes without a question. Selecting another preset, **New**, and **Open** all ask first when the current preset has unsaved changes. If you cancel, or if the save fails, Solstice keeps the current preset and does not continue.
+
+**Save** never writes over a change that another app made to the open file.
 
 ## Acceptance
 
@@ -78,7 +86,9 @@ The library must meet these results with the Factory Library and a My presets fo
 9. Change a control. Then select another preset, use **New**, and use **Open**, and choose **Cancel** each time. The first preset and its change stay after each action.
 10. Change a control, select another preset, and choose to save. Make the save fail, for example with a read-only file. Solstice keeps the first preset and its change.
 11. Choose another preset folder in onboarding. The **My presets** group lists the presets in that folder.
-12. Open the library and press Down three times. The plugin readback holds the uuid of each highlighted preset in turn. Press Escape. The readback holds the uuid of the preset from before the library opened.
+12. Open the browser and press Down three times. The plugin readback holds the uuid of each loaded preset in turn. Press Escape. The browser closes, and the readback still holds the uuid of the third preset.
+13. Use **Save As** with the `Standard` type on an `MPE` preset. The copy is in the `Standard` subfolder of My presets, and its last root tag is `2D`.
+14. Open a preset from My presets and change a control. Change the file in another app, then use **Save**. The file keeps the change from the other app, and the edit stays open in Solstice.
 
 ## Delivery
 
@@ -86,11 +96,12 @@ The library needs the hosted plugin from Phase 3 and the preset editing and **Sa
 
 | Phase | Issue | Design | What it adds |
 | --- | --- | --- | --- |
-| After Phase 4 | [#57](https://github.com/sabbour/solstice/issues/57) | Not written | The library list, the folder scan, play-only presets, and saves into My presets |
+| Phase 7 | [#57](https://github.com/sabbour/solstice/issues/57) | [Preset library](../design/phase-7-preset-library.md) | The library list, the folder scan, play-only presets, and saves into My presets |
 
 ## Related documents
 
 - [Preset editing](PRESET_EDITING.md): the version rule, **Save**, **Save As**, and UUIDs.
+- [Editor interface](EDITOR_UI.md#preset-browser): the browser layout, its keys, and the **SAVE AS** panel.
 - [VST3 auditioning](VST3_HOST.md): how the plugin loads a preset and reports the status.
 - [Onboarding](ONBOARDING.md): how Solstice finds the My presets folder.
 - [Preset library mock](../../.impeccable/mocks/README.md#preset-library): the library panel, the read-only editor, the unsaved-changes prompt, and **Save As**.
