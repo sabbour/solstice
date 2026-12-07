@@ -1,0 +1,169 @@
+#pragma once
+
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace solstice::ui
+{
+
+/** One preset location filter. A copied value has no thread or failure state. */
+enum class PresetLocation
+{
+    Soundpacks,
+    Factory,
+    User
+};
+
+/** The preset type that Studio Player reads from the last root tag. This value cannot fail. */
+enum class PresetKind
+{
+    Mpe,
+    Standard
+};
+
+/** The engine that a preset can use. Solstice currently lists Equator2 presets. */
+enum class PresetEngine
+{
+    Equator,
+    Equator2
+};
+
+/** The operation that the current preset source and format allow. This value cannot fail. */
+enum class PresetAccess
+{
+    Editable,
+    ReadOnly,
+    PlayOnly,
+    Unreadable
+};
+
+/** Row order. The app applies this value to a copied row list on the message thread. */
+enum class PresetSort
+{
+    Name,
+    LastModified
+};
+
+/**
+ * One filter state in the preset browser.
+ *
+ * The values are plain copied data. Any thread can read or copy them. The
+ * type has no I/O and cannot fail.
+ */
+struct PresetQuery
+{
+    std::string search;
+    std::vector<PresetKind> types;
+    std::vector<PresetEngine> engines;
+    std::vector<PresetLocation> locations;
+    std::vector<std::string> tags;
+    std::vector<std::string> sources;
+    std::vector<std::string> instruments;
+    std::vector<std::string> articulations;
+    std::vector<std::string> timbres;
+    std::vector<std::string> collections;
+    bool favoritesOnly = false;
+    PresetSort sort = PresetSort::Name;
+};
+
+/**
+ * One row in the preset browser.
+ *
+ * The owner keeps this copied data for one browser update. Any thread can
+ * copy it. It owns strings and performs no I/O, so it cannot fail.
+ */
+struct PresetRowModel
+{
+    std::string id;
+    std::string name;
+    PresetLocation location = PresetLocation::User;
+    std::string collection;
+    std::optional<PresetKind> type;
+    std::string version;
+    std::string uuid;
+    std::vector<std::string> tags;
+    std::string lastModified;
+    PresetAccess access = PresetAccess::Unreadable;
+    bool favorite = false;
+    std::string error;
+};
+
+/** The result of one library root scan. This copied value cannot fail. */
+enum class LibraryRootState
+{
+    Ready,
+    Missing,
+    Unreadable
+};
+
+/** Status for one Factory Library or My presets root. The owner keeps a copy for one update. */
+struct LibraryRootStatus
+{
+    PresetLocation location = PresetLocation::User;
+    std::string path;
+    LibraryRootState state = LibraryRootState::Unreadable;
+    std::string error;
+    std::size_t fileCount = 0;
+};
+
+/**
+ * Scan state and counts for the complete library.
+ *
+ * The app updates this value on the message thread. A component keeps only
+ * its copy. The value has no external lifetime and cannot fail.
+ */
+struct LibraryStatus
+{
+    bool scanning = false;
+    std::size_t fileCount = 0;
+    std::size_t readableCount = 0;
+    std::size_t unreadableCount = 0;
+    std::vector<LibraryRootStatus> roots;
+};
+
+/**
+ * One service-free model for the preset browser.
+ *
+ * The app owns the source rows and sends a copied model on the message thread.
+ * The component keeps its copy until the next update. No member starts I/O,
+ * owns a service, or can fail.
+ */
+struct PresetBrowserModel
+{
+    std::vector<PresetRowModel> rows;
+    std::vector<std::string> collections;
+    std::optional<std::string> loadedId;
+    PresetQuery query;
+    LibraryStatus status;
+};
+
+/** Requests that the app load one row. The row ID stays stable across scans. */
+struct LoadPreset
+{
+    std::string id;
+};
+
+/** Replaces the app-owned browser query. */
+struct SetQuery
+{
+    PresetQuery query;
+};
+
+/** Requests a new scan of both roots. */
+struct RefreshLibrary
+{
+};
+
+/** Requests that the file manager show one row. */
+struct RevealPreset
+{
+    std::string id;
+};
+
+/** Typed actions emitted by a service-free preset browser component. */
+using PresetBrowserAction =
+    std::variant<LoadPreset, SetQuery, RefreshLibrary, RevealPreset>;
+
+} // namespace solstice::ui
