@@ -5,6 +5,8 @@
 #include "components/Toggle.h"
 #include "schema/ControlValue.h"
 
+#include <cstdlib>
+
 namespace solstice::ui
 {
 namespace
@@ -12,6 +14,14 @@ namespace
 juce::String text(std::string_view value)
 {
     return juce::String::fromUTF8(value.data(), static_cast<int>(value.size()));
+}
+
+bool isNumber(const juce::String& token)
+{
+    const auto bytes = token.toStdString();
+    char* end = nullptr;
+    std::strtod(bytes.c_str(), &end);
+    return !bytes.empty() && end == bytes.c_str() + bytes.size();
 }
 
 // Calls the function with the primitive type of the component. Returns the fallback for another component.
@@ -74,6 +84,15 @@ ControlModel makeControlModel(const ControlSpec& spec, const FieldValue& field)
         raw = field.raw == spec.fixtureValue ? text(spec.fixtureText) : text(formatRawToken(spec, field.raw));
     if (raw.isEmpty())
         raw = formatValue(field.raw, rawValueDecimals);
+
+    // A choice label needs no display formula, so a read-only choice field shows its label.
+    // A stored token that is not a number, for example "abc", matches no choice.
+    if (const auto* choice = isNumber(raw) ? findChoice(spec, field.raw) : nullptr)
+    {
+        model.valueText = text(choice->label);
+        model.exactText = model.valueText;
+        return model;
+    }
 
     model.exactText = raw;
     // A float32 token can have 16 decimals. The full text makes a wide column, so the control shows a rounded value.

@@ -1288,7 +1288,7 @@ An open selector uses a menu anchored to its control. A text list gets one item 
 
 Solstice generates schema-owned controls from `preset-schema/2.0.11.document.json`. The [control matrix](CONTROL_MATRIX.md) is the reader view of the same data. Both appearances of a control use the same field and preset state. Routing a source or editing a modulator must not create a second copy of its value.
 
-A read-only selector keeps its selector shape and shows the known choice label. The editor and Help use that label even when the user cannot change the choice. If the preset contains a value with no known choice, Solstice shows its stored value. If the field is absent, Solstice does not show a choice.
+A read-only selector keeps its selector shape and shows the known choice label. It has no step buttons, because the user cannot change the choice. The editor and Help use that label even when the user cannot change the choice. If the preset contains a value with no known choice, Solstice shows its stored value. If the field is absent, Solstice does not show a choice.
 
 Solstice uses native JUCE controls for hit testing, focus, and accessibility. SVG is for fixed icons and static art, as [DESIGN.md](../../DESIGN.md#native-control-rule) specifies. Reusable controls receive typed view models and send typed actions. Services own files, plugin calls, and install jobs. This lets the editor and gallery run with fixture data.
 

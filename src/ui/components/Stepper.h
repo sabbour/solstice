@@ -12,7 +12,8 @@ namespace solstice::ui
  * Integer value control with decrease and increase buttons. It shows the
  * label, the buttons around the value and unit, and the error text. A button
  * click or an arrow key steps the value by 1 and sends Commit. A double-click
- * on the value or Delete sends Reset.
+ * on the value or Delete sends Reset. A read-only model shows only the value
+ * well, with no buttons.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. A disabled, read-only, or busy model sends no event. It does not
