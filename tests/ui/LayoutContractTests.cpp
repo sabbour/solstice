@@ -1,0 +1,343 @@
+#include <doctest/doctest.h>
+
+#include "GeneratedLayoutContract.h"
+#include "shell/AppShell.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace
+{
+using namespace solstice;
+using namespace solstice::layout_contract;
+
+struct ActualControl
+{
+    std::string page;
+    std::string state;
+    std::string region;
+    std::string side;
+    std::string occurrence;
+    std::string label;
+    std::string type;
+};
+
+struct Comparison
+{
+    bool pass;
+    std::string error;
+};
+
+std::vector<Control> expectedControls(std::string_view page, std::string_view state, std::string_view region)
+{
+    std::vector<Control> result;
+    for (const auto& control : controls)
+    {
+        if (control.page == page && control.region == region && (control.state == "All" || control.state == state))
+            result.push_back(control);
+    }
+    return result;
+}
+
+std::string describe(const Control& control)
+{
+    return std::string(control.label) + " (" + std::string(control.type) + ")";
+}
+
+std::string describe(const ActualControl& control)
+{
+    return control.label + " (" + control.type + ")";
+}
+
+Comparison compareControls(std::string_view width,
+                           const std::vector<Control>& expected,
+                           const std::vector<ActualControl>& actual)
+{
+    const auto count = std::min(expected.size(), actual.size());
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        const auto& expectedControl = expected[index];
+        const auto& actualControl = actual[index];
+        if (expectedControl.page != actualControl.page
+            || expectedControl.state != actualControl.state && expectedControl.state != "All"
+            || expectedControl.region != actualControl.region
+            || expectedControl.side != actualControl.side
+            || expectedControl.occurrence != actualControl.occurrence
+            || expectedControl.label != actualControl.label
+            || expectedControl.type != actualControl.type)
+        {
+            return {
+                false,
+                "width=" + std::string(width) + " page=" + std::string(expectedControl.page)
+                + " state=" + std::string(expectedControl.state) + " region="
+                + std::string(expectedControl.region) + " side=" + std::string(expectedControl.side)
+                + " occurrence=" + std::string(expectedControl.occurrence)
+                + " position=" + std::to_string(index + 1) + " expected=" + describe(expectedControl)
+                + " actual page=" + actualControl.page + " state=" + actualControl.state
+                + " region=" + actualControl.region + " side=" + actualControl.side
+                + " occurrence=" + actualControl.occurrence + " control=" + describe(actualControl)
+            };
+        }
+    }
+
+    if (expected.size() != actual.size())
+    {
+        return {
+            false,
+            "width=" + std::string(width) + " region control count expected="
+            + std::to_string(expected.size()) + " actual=" + std::to_string(actual.size())
+        };
+    }
+    return { true, {} };
+}
+
+std::array<float, 4> edges(const Rectangle& rectangle)
+{
+    return {
+        static_cast<float>(rectangle.x),
+        static_cast<float>(rectangle.y),
+        static_cast<float>(rectangle.x + rectangle.width),
+        static_cast<float>(rectangle.y + rectangle.height)
+    };
+}
+
+Comparison compareBounds(const Rectangle& expected, const Rectangle& actual, float scale, float tolerance = 2.0f)
+{
+    const auto expectedEdges = edges(expected);
+    const auto actualEdges = edges(actual);
+    constexpr std::array<std::string_view, 4> edgeNames { "left", "top", "right", "bottom" };
+
+    for (std::size_t index = 0; index < expectedEdges.size(); ++index)
+    {
+        const auto actualInCanvas = actualEdges[index] / scale;
+        if (std::abs(expectedEdges[index] - actualInCanvas) > tolerance)
+        {
+            return {
+                false,
+                "panel=" + std::string(expected.panel) + " edge=" + std::string(edgeNames[index])
+                + " expected=" + std::to_string(expectedEdges[index])
+                + " actual=" + std::to_string(actualInCanvas)
+            };
+        }
+    }
+    return { true, {} };
+}
+
+std::vector<ActualControl> fileActions(ui::AppShell& shell, std::string_view region = "File actions")
+{
+    std::vector<juce::Button*> buttons {
+        &shell.saveButton(),
+        &shell.saveAsButton(),
+        &shell.newButton()
+    };
+    std::sort(buttons.begin(), buttons.end(),
+              [](const auto* left, const auto* right) { return left->getX() < right->getX(); });
+
+    std::vector<ActualControl> result;
+    for (auto* button : buttons)
+    {
+        if (button->isVisible())
+        {
+            const auto actualRegion = button->getParentComponent() == &shell ? std::string(region) : "Other panel";
+            result.push_back({
+                "Shell",
+                "Dirty",
+                actualRegion,
+                "Center",
+                "—",
+                button->getButtonText().toStdString(),
+                dynamic_cast<ui::ActionButton*>(button) != nullptr ? "Button" : "Unknown button"
+            });
+        }
+    }
+    return result;
+}
+
+Rectangle atScale(const Rectangle& rectangle, float scale)
+{
+    const auto left = juce::roundToInt(static_cast<float>(rectangle.x) * scale);
+    const auto top = juce::roundToInt(static_cast<float>(rectangle.y) * scale);
+    const auto right = juce::roundToInt(static_cast<float>(rectangle.x + rectangle.width) * scale);
+    const auto bottom = juce::roundToInt(static_cast<float>(rectangle.y + rectangle.height) * scale);
+    return { rectangle.state, rectangle.panel, rectangle.occurrence, left, top, right - left, bottom - top,
+             rectangle.evidence };
+}
+
+juce::MouseEvent mouseEvent(juce::Component& component, juce::Point<float> position)
+{
+    const auto now = juce::Time::getCurrentTime();
+    return { juce::Desktop::getInstance().getMainMouseSource(),
+             position,
+             juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
+             juce::MouseInputSource::defaultPressure,
+             juce::MouseInputSource::defaultOrientation,
+             juce::MouseInputSource::defaultRotation,
+             juce::MouseInputSource::defaultTiltX,
+             juce::MouseInputSource::defaultTiltY,
+             &component,
+             &component,
+             now,
+             position,
+             now,
+             1,
+             false };
+}
+
+void clickThroughCanvas(juce::Component& canvas, juce::Component& target)
+{
+    auto* current = &target;
+    auto point = target.getLocalBounds().getCentre().toFloat();
+    while (current != &canvas)
+    {
+        auto x = point.x;
+        auto y = point.y;
+        current->getTransform().transformPoint(x, y);
+        point = { x + static_cast<float>(current->getX()), y + static_cast<float>(current->getY()) };
+        current = current->getParentComponent();
+        REQUIRE(current != nullptr);
+    }
+
+    const auto local = target.getLocalPoint(&canvas, point);
+    target.mouseDown(mouseEvent(target, local));
+    target.mouseUp(mouseEvent(target, local));
+}
+} // namespace
+
+TEST_CASE("The generated layout contract covers the spec and keeps later regions pending")
+{
+    CHECK(controls.size() > 500);
+    CHECK(rectangles.size() > 100);
+    CHECK(geometryRules.size() > rectangles.size() / 3);
+    CHECK(pendingRegions.size() == 13);
+    CHECK(std::all_of(controls.begin(), controls.end(),
+                      [](const auto& control)
+                      {
+                          return !control.page.empty() && !control.state.empty() && !control.region.empty()
+                              && !control.side.empty() && !control.label.empty() && !control.type.empty();
+                      }));
+
+    const auto active = expectedControls("Shell", "Dirty", "File actions");
+    REQUIRE(active.size() == 3);
+    CHECK(std::count_if(pendingRegions.begin(), pendingRegions.end(),
+                        [](const auto& region) { return region.slice == "C"; })
+          == 1);
+}
+
+TEST_CASE("The live dirty file actions match their component tree at both canvas scales")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    ui::AppShell shell;
+    shell.setNavigationVisible(true);
+    shell.setDocument({ "Edited preset", true, true });
+    const auto expected = expectedControls("Shell", "Dirty", "File actions");
+
+    for (const auto width : { 1461, 1096 })
+    {
+        CAPTURE(width);
+        shell.setSize(width, 1461 == width ? 972 : 729);
+        const auto comparison = compareControls(width == 1461 ? "100%" : "75%", expected, fileActions(shell));
+        CHECK_MESSAGE(comparison.pass, comparison.error);
+    }
+}
+
+TEST_CASE("The component comparison rejects placement, count, order, case, and type changes")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    ui::AppShell shell;
+    shell.setNavigationVisible(true);
+    shell.setDocument({ "Edited preset", true, true });
+    const auto expected = expectedControls("Shell", "Dirty", "File actions");
+
+    SUBCASE("a control in the wrong panel is missing from its expected panel")
+    {
+        const auto comparison = compareControls("100%", expected, fileActions(shell, "History"));
+        CHECK_FALSE(comparison.pass);
+        CHECK(comparison.error.find("region=File actions") != std::string::npos);
+        CHECK(comparison.error.find("region=History") != std::string::npos);
+    }
+
+    SUBCASE("a missing control fails")
+    {
+        auto actual = fileActions(shell);
+        actual.pop_back();
+        CHECK_FALSE(compareControls("100%", expected, actual).pass);
+    }
+
+    SUBCASE("an extra control fails")
+    {
+        auto actual = fileActions(shell);
+        actual.push_back(actual.front());
+        CHECK_FALSE(compareControls("100%", expected, actual).pass);
+    }
+
+    SUBCASE("a swapped control fails")
+    {
+        auto actual = fileActions(shell);
+        std::swap(actual[1], actual[2]);
+        CHECK_FALSE(compareControls("100%", expected, actual).pass);
+    }
+
+    SUBCASE("a case change fails")
+    {
+        auto actual = fileActions(shell);
+        actual[0].label = "Save";
+        CHECK_FALSE(compareControls("100%", expected, actual).pass);
+    }
+
+    SUBCASE("a wrong type fails")
+    {
+        auto actual = fileActions(shell);
+        actual[0].type = "Icon button";
+        CHECK_FALSE(compareControls("100%", expected, actual).pass);
+    }
+}
+
+TEST_CASE("The geometry comparison rejects a three canvas pixel edge change at both scales")
+{
+    REQUIRE_FALSE(rectangles.empty());
+    const auto expected = rectangles.front();
+
+    for (const auto scale : { 1.0f, 0.75f })
+    {
+        CAPTURE(scale);
+        auto exact = atScale(expected, scale);
+        CHECK(compareBounds(expected, exact, scale).pass);
+        auto shifted = expected;
+        shifted.x += 3;
+        const auto comparison = compareBounds(expected, atScale(shifted, scale), scale);
+        CHECK_FALSE(comparison.pass);
+        CHECK(comparison.error.find("edge=left") != std::string::npos);
+    }
+}
+
+TEST_CASE("The interaction harness activates the recorded save case at both scales")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+
+    for (const auto scale : { 1.0f, 0.75f })
+    {
+        CAPTURE(scale);
+        ui::AppShell shell;
+        shell.setNavigationVisible(true);
+        shell.setDocument({ "Edited preset", true, true });
+        shell.setSize(1461, 972);
+
+        juce::Component canvas;
+        canvas.setSize(juce::roundToInt(1461 * scale), juce::roundToInt(972 * scale));
+        canvas.addAndMakeVisible(shell);
+        shell.setTransform(juce::AffineTransform::scale(scale));
+
+        std::vector<ui::DocumentCommand> commands;
+        shell.setDocumentCallback([&commands](ui::DocumentCommand command) { commands.push_back(command); });
+        REQUIRE(shell.saveButton().isVisible());
+
+        clickThroughCanvas(canvas, shell.saveButton());
+        REQUIRE(commands.size() == 1);
+        CHECK(commands.front() == ui::DocumentCommand::Save);
+        CHECK(shell.isUnsaved());
+    }
+}
