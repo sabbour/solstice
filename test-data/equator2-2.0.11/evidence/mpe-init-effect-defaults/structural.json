@@ -1,0 +1,775 @@
+{
+  "version": "2.0.11",
+  "presetType": "MPE",
+  "host": "Equator2 2.5.1",
+  "startingPreset": "init MPE",
+  "pairs": [
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-defaults/01-types-1-to-12.equatorpreset",
+        "sha256": "642ab58a13032c6184265d95920602485acf22804f82b9ef3ff4d20a120b8021"
+      },
+      "kind": "effect-type",
+      "gesture": "Load init MPE. On EFFECTS, for each slot from 1 to 12, click the body of the empty card and click the tile of the type with the same number: BITCRUSHER, SIMPLE DIST, EQ, CHORUS, SIMPLE DELAY, MODEL DELAY, GRAIN DELAY, ROOM REVERB, BIG REVERB, FILTER, COMPRESSOR, MODEL DIST. Touch no knob. Use Save As.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "848d262d8ecb4782b64c0cf785589366"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "a7a04b4fca9d43648e4fcbb6627a60d0"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 3961,
+            "end": 4480,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 2 Type\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 3 Type\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 4 Type\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 5 Type\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 6 Type\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Type\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 8 Type\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 9 Type\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 10 Type\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 11 Type\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 12 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3961,
+            "end": 4483,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 2 Type\" value=\"2.0\"/>",
+              "<PARAM id=\"Effect 3 Type\" value=\"3.0\"/>",
+              "<PARAM id=\"Effect 4 Type\" value=\"4.0\"/>",
+              "<PARAM id=\"Effect 5 Type\" value=\"5.0\"/>",
+              "<PARAM id=\"Effect 6 Type\" value=\"6.0\"/>",
+              "<PARAM id=\"Effect 7 Type\" value=\"7.0\"/>",
+              "<PARAM id=\"Effect 8 Type\" value=\"8.0\"/>",
+              "<PARAM id=\"Effect 9 Type\" value=\"9.0\"/>",
+              "<PARAM id=\"Effect 10 Type\" value=\"10.0\"/>",
+              "<PARAM id=\"Effect 11 Type\" value=\"11.0\"/>",
+              "<PARAM id=\"Effect 12 Type\" value=\"12.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 13997,
+            "end": 14227,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 4 Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 5 Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 3 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14000,
+            "end": 14230,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 4 Enabled\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 7 Enabled\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 5 Enabled\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 3 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 18821,
+            "end": 18961,
+            "records": [
+              "<PARAM id=\"Effect 1 Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 11 Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 12 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 18824,
+            "end": 18964,
+            "records": [
+              "<PARAM id=\"Effect 1 Enabled\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 11 Enabled\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 12 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20039,
+            "end": 20743,
+            "records": [
+              "<EFFECT_CHAIN>",
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"0\" modified=\"0\"/>",
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"0\" modified=\"0\"/>",
+              "<EFFECT_SLOT2 uuid=\"\" categoryId=\"0\" modified=\"0\"/>",
+              "<EFFECT_SLOT3 uuid=\"\" categoryId=\"0\" modified=\"0\"/>",
+              "<EFFECT_SLOT4 uuid=\"\" categoryId=\"0\" modified=\"0\"/>",
+              "<EFFECT_SLOT5 uuid=\"\" categoryId=\"0\" modified=\"0\"/>",
+              "<EFFECT_SLOT6 uuid=\"\" categoryId=\"0\" modified=\"0\"/>",
+              "<EFFECT_SLOT7 uuid=\"\" categoryId=\"0\" modified=\"0\"/>",
+              "<EFFECT_SLOT8 uuid=\"\" categoryId=\"0\" modified=\"0\"/>",
+              "<EFFECT_SLOT9 uuid=\"\" categoryId=\"0\" modified=\"0\"/>",
+              "<EFFECT_SLOT10 uuid=\"\" categoryId=\"0\" modified=\"0\"/>",
+              "<EFFECT_SLOT11 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20042,
+            "end": 20762,
+            "records": [
+              "<EFFECT_CHAIN modified=\"1\">",
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"1\" modified=\"1\"/>",
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"2\" modified=\"1\"/>",
+              "<EFFECT_SLOT2 uuid=\"\" categoryId=\"3\" modified=\"1\"/>",
+              "<EFFECT_SLOT3 uuid=\"\" categoryId=\"4\" modified=\"1\"/>",
+              "<EFFECT_SLOT4 uuid=\"\" categoryId=\"5\" modified=\"1\"/>",
+              "<EFFECT_SLOT5 uuid=\"\" categoryId=\"6\" modified=\"1\"/>",
+              "<EFFECT_SLOT6 uuid=\"\" categoryId=\"7\" modified=\"1\"/>",
+              "<EFFECT_SLOT7 uuid=\"\" categoryId=\"8\" modified=\"1\"/>",
+              "<EFFECT_SLOT8 uuid=\"\" categoryId=\"9\" modified=\"1\"/>",
+              "<EFFECT_SLOT9 uuid=\"\" categoryId=\"10\" modified=\"1\"/>",
+              "<EFFECT_SLOT10 uuid=\"\" categoryId=\"11\" modified=\"1\"/>",
+              "<EFFECT_SLOT11 uuid=\"\" categoryId=\"12\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 21239,
+            "end": 21424,
+            "records": [
+              "<PARAM id=\"Effect 6 Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 8 Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 9 Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 10 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 21258,
+            "end": 21443,
+            "records": [
+              "<PARAM id=\"Effect 6 Enabled\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 8 Enabled\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 9 Enabled\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 10 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 32630,
+            "end": 32630,
+            "records": []
+          },
+          "after": {
+            "start": 32649,
+            "end": 39626,
+            "records": [
+              "<PARAM id=\"Effect 1 Bitcrusher Drive\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Crush\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Reduce\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Tone\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Dry / Wet\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Bitcrusher Level\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 2 Simple Distortion Drive\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 2 Simple Distortion Bass\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 2 Simple Distortion Tone\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 2 Simple Distortion Fuzz\" value=\"0.75\"/>",
+              "<PARAM id=\"Effect 2 Simple Distortion Bite\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 2 Simple Distortion Dry / Wet\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 2 Simple Distortion Level\" value=\"0.4000000059604645\"/>",
+              "<PARAM id=\"Effect 3 EQ Frequency 1\" value=\"0.1666666716337204\"/>",
+              "<PARAM id=\"Effect 3 EQ Gain 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 3 EQ Q 1\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 3 EQ Frequency 2\" value=\"0.3333333432674408\"/>",
+              "<PARAM id=\"Effect 3 EQ Gain 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 3 EQ Q 2\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 3 EQ Frequency 3\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 3 EQ Gain 3\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 3 EQ Q 3\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 3 EQ Frequency 4\" value=\"0.6666666865348816\"/>",
+              "<PARAM id=\"Effect 3 EQ Gain 4\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 3 EQ Q 4\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 3 EQ Frequency 5\" value=\"0.8333333134651184\"/>",
+              "<PARAM id=\"Effect 3 EQ Gain 5\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 3 EQ Q 5\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 4 Chorus Depth\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 4 Chorus Speed\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 4 Chorus Stereo Width\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 4 Chorus Dry / Wet\" value=\"0.25\"/>",
+              "<PARAM id=\"Effect 5 Delay Left Length\" value=\"0.25\"/>",
+              "<PARAM id=\"Effect 5 Simple Delay Left Feedback\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Effect 5 Simple Delay Left Wet\" value=\"0.6000000238418579\"/>",
+              "<PARAM id=\"Effect 5 Delay Right Length\" value=\"0.25\"/>",
+              "<PARAM id=\"Effect 5 Simple Delay Right Feedback\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Effect 5 Simple Delay Right Wet\" value=\"0.6000000238418579\"/>",
+              "<PARAM id=\"Effect 5 Delay BPM Sync Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 5 LR Delay Link Enabled\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 6 Delay Left Length\" value=\"0.25\"/>",
+              "<PARAM id=\"Effect 6 Delay Right Length\" value=\"0.25\"/>",
+              "<PARAM id=\"Effect 6 Delay BPM Sync Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 6 LR Delay Link Enabled\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 6 Model Delay Model\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 6 Model Delay Ping Pong Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 6 Model Delay LPF Frequency\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 6 Model Delay HPF Frequency\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 6 Model Delay Input Gain\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 6 Model Delay Drive\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 6 Model Delay Slew\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 6 Model Delay Feedback\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Effect 6 Model Delay Crossover\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 6 Model Delay Tone\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 6 Model Delay Width\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 6 Model Delay Dry / Wet\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 7 Delay BPM Sync Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Grain Delay Time\" value=\"0.1157894730567932\"/>",
+              "<PARAM id=\"Effect 7 Grain Delay Rate\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 7 Grain Delay Density\" value=\"0.6000000238418579\"/>",
+              "<PARAM id=\"Effect 7 Grain Delay Tilt\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 7 Grain Delay Spread\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 7 Grain Delay Detune\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 7 Grain Delay Pitch\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 7 Grain Delay Width\" value=\"0.4000000059604645\"/>",
+              "<PARAM id=\"Effect 7 Grain Delay Dry\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 7 Grain Delay Wet\" value=\"0.4000000059604645\"/>",
+              "<PARAM id=\"Effect 7 Grain Delay Feedback\" value=\"0.1500000059604645\"/>",
+              "<PARAM id=\"Effect 8 Room Reverb Delay\" value=\"0.1500000059604645\"/>",
+              "<PARAM id=\"Effect 8 Room Reverb Size\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Effect 8 Room Reverb Damping\" value=\"0.699999988079071\"/>",
+              "<PARAM id=\"Effect 8 Room Reverb Dry / Wet\" value=\"0.25\"/>",
+              "<PARAM id=\"Effect 9 Big Reverb Room Size\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 9 Big Reverb Decay\" value=\"0.699999988079071\"/>",
+              "<PARAM id=\"Effect 9 Big Reverb Density\" value=\"0.1400000005960464\"/>",
+              "<PARAM id=\"Effect 9 Big Reverb Damping Gain\" value=\"0.800000011920929\"/>",
+              "<PARAM id=\"Effect 9 Big Reverb Damping Frequency\" value=\"0.7799999713897705\"/>",
+              "<PARAM id=\"Effect 9 Big Reverb Pre Delay\" value=\"0.3300000131130219\"/>",
+              "<PARAM id=\"Effect 9 Big Reverb Early Gain\" value=\"0.75\"/>",
+              "<PARAM id=\"Effect 9 Big Reverb Late Gain\" value=\"0.75\"/>",
+              "<PARAM id=\"Effect 9 Big Reverb Stereo Width\" value=\"0.6000000238418579\"/>",
+              "<PARAM id=\"Effect 9 Big Reverb Dry / Wet\" value=\"0.4000000059604645\"/>",
+              "<PARAM id=\"Effect 10 Filter Type\" value=\"7.0\"/>",
+              "<PARAM id=\"Effect 10 Filter Cutoff\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 10 Filter Resonance\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 10 Filter Drive\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 10 Filter Comb Delay\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 10 Filter Comb Mix\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 10 Filter Comb Feedback\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 10 Filter Waveshaper Bias\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 10 Filter Waveshaper Level\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 10 Filter Tone Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 10 Filter Tone Post Mode Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 10 Filter Tone HPF\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 10 Filter Tone LPF\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 10 Filter Dry / Wet\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 11 Compressor Attack\" value=\"0.2000666856765747\"/>",
+              "<PARAM id=\"Effect 11 Compressor Release\" value=\"0.695676326751709\"/>",
+              "<PARAM id=\"Effect 11 Compressor Ratio\" value=\"0.2168992012739182\"/>",
+              "<PARAM id=\"Effect 11 Compressor Threshold\" value=\"0.800000011920929\"/>",
+              "<PARAM id=\"Effect 11 Compressor Out Gain\" value=\"0.2857142984867096\"/>",
+              "<PARAM id=\"Effect 11 Compressor In Gain\" value=\"0.2857142984867096\"/>",
+              "<PARAM id=\"Effect 11 Compressor Dry / Wet\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 12 Model Distortion Drive\" value=\"0.2000000029802322\"/>",
+              "<PARAM id=\"Effect 12 Model Distortion Kind\" value=\"2.0\"/>",
+              "<PARAM id=\"Effect 12 Model Distortion Low Cut\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 12 Model Distortion High Cut\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 12 Model Distortion Input Gain\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 12 Model Distortion Output Gain\" value=\"0.8999999761581421\"/>",
+              "<PARAM id=\"Effect 12 Model Distortion Dry / Wet\" value=\"1.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 1 Bitcrusher Drive": "0.0",
+        "Effect 1 Bitcrusher Crush": "0.0",
+        "Effect 1 Bitcrusher Reduce": "0.0",
+        "Effect 1 Bitcrusher Tone": "1.0",
+        "Effect 1 Bitcrusher Dry / Wet": "1.0",
+        "Effect 1 Bitcrusher Level": "1.0",
+        "Effect 2 Simple Distortion Drive": "0.2000000029802322",
+        "Effect 2 Simple Distortion Bass": "0.5",
+        "Effect 2 Simple Distortion Tone": "1.0",
+        "Effect 2 Simple Distortion Fuzz": "0.75",
+        "Effect 2 Simple Distortion Bite": "0.2000000029802322",
+        "Effect 2 Simple Distortion Dry / Wet": "1.0",
+        "Effect 2 Simple Distortion Level": "0.4000000059604645",
+        "Effect 3 EQ Frequency 1": "0.1666666716337204",
+        "Effect 3 EQ Gain 1": "0.0",
+        "Effect 3 EQ Q 1": "0.2000000029802322",
+        "Effect 3 EQ Frequency 2": "0.3333333432674408",
+        "Effect 3 EQ Gain 2": "0.0",
+        "Effect 3 EQ Q 2": "0.2000000029802322",
+        "Effect 3 EQ Frequency 3": "0.5",
+        "Effect 3 EQ Gain 3": "0.0",
+        "Effect 3 EQ Q 3": "0.2000000029802322",
+        "Effect 3 EQ Frequency 4": "0.6666666865348816",
+        "Effect 3 EQ Gain 4": "0.0",
+        "Effect 3 EQ Q 4": "0.2000000029802322",
+        "Effect 3 EQ Frequency 5": "0.8333333134651184",
+        "Effect 3 EQ Gain 5": "0.0",
+        "Effect 3 EQ Q 5": "0.2000000029802322",
+        "Effect 4 Chorus Depth": "0.300000011920929",
+        "Effect 4 Chorus Speed": "0.300000011920929",
+        "Effect 4 Chorus Stereo Width": "0.5",
+        "Effect 4 Chorus Dry / Wet": "0.25",
+        "Effect 5 Delay Left Length": "0.25",
+        "Effect 5 Simple Delay Left Feedback": "0.1000000014901161",
+        "Effect 5 Simple Delay Left Wet": "0.6000000238418579",
+        "Effect 5 Delay Right Length": "0.25",
+        "Effect 5 Simple Delay Right Feedback": "0.1000000014901161",
+        "Effect 5 Simple Delay Right Wet": "0.6000000238418579",
+        "Effect 5 Delay BPM Sync Enabled": "0.0",
+        "Effect 5 LR Delay Link Enabled": "1.0",
+        "Effect 6 Delay Left Length": "0.25",
+        "Effect 6 Delay Right Length": "0.25",
+        "Effect 6 Delay BPM Sync Enabled": "0.0",
+        "Effect 6 LR Delay Link Enabled": "1.0",
+        "Effect 6 Model Delay Model": "0.0",
+        "Effect 6 Model Delay Ping Pong Enabled": "0.0",
+        "Effect 6 Model Delay LPF Frequency": "1.0",
+        "Effect 6 Model Delay HPF Frequency": "0.0",
+        "Effect 6 Model Delay Input Gain": "0.0",
+        "Effect 6 Model Delay Drive": "0.0",
+        "Effect 6 Model Delay Slew": "0.5",
+        "Effect 6 Model Delay Feedback": "0.1000000014901161",
+        "Effect 6 Model Delay Crossover": "0.0",
+        "Effect 6 Model Delay Tone": "1.0",
+        "Effect 6 Model Delay Width": "1.0",
+        "Effect 6 Model Delay Dry / Wet": "0.5",
+        "Effect 7 Delay BPM Sync Enabled": "0.0",
+        "Effect 7 Grain Delay Time": "0.1157894730567932",
+        "Effect 7 Grain Delay Rate": "0.2000000029802322",
+        "Effect 7 Grain Delay Density": "0.6000000238418579",
+        "Effect 7 Grain Delay Tilt": "0.5",
+        "Effect 7 Grain Delay Spread": "0.5",
+        "Effect 7 Grain Delay Detune": "0.0",
+        "Effect 7 Grain Delay Pitch": "1.0",
+        "Effect 7 Grain Delay Width": "0.4000000059604645",
+        "Effect 7 Grain Delay Dry": "1.0",
+        "Effect 7 Grain Delay Wet": "0.4000000059604645",
+        "Effect 7 Grain Delay Feedback": "0.1500000059604645",
+        "Effect 8 Room Reverb Delay": "0.1500000059604645",
+        "Effect 8 Room Reverb Size": "0.1000000014901161",
+        "Effect 8 Room Reverb Damping": "0.699999988079071",
+        "Effect 8 Room Reverb Dry / Wet": "0.25",
+        "Effect 9 Big Reverb Room Size": "0.5",
+        "Effect 9 Big Reverb Decay": "0.699999988079071",
+        "Effect 9 Big Reverb Density": "0.1400000005960464",
+        "Effect 9 Big Reverb Damping Gain": "0.800000011920929",
+        "Effect 9 Big Reverb Damping Frequency": "0.7799999713897705",
+        "Effect 9 Big Reverb Pre Delay": "0.3300000131130219",
+        "Effect 9 Big Reverb Early Gain": "0.75",
+        "Effect 9 Big Reverb Late Gain": "0.75",
+        "Effect 9 Big Reverb Stereo Width": "0.6000000238418579",
+        "Effect 9 Big Reverb Dry / Wet": "0.4000000059604645",
+        "Effect 10 Filter Type": "7.0",
+        "Effect 10 Filter Cutoff": "1.0",
+        "Effect 10 Filter Resonance": "0.0",
+        "Effect 10 Filter Drive": "0.0",
+        "Effect 10 Filter Comb Delay": "0.5",
+        "Effect 10 Filter Comb Mix": "0.0",
+        "Effect 10 Filter Comb Feedback": "0.0",
+        "Effect 10 Filter Waveshaper Bias": "0.0",
+        "Effect 10 Filter Waveshaper Level": "1.0",
+        "Effect 10 Filter Tone Enabled": "0.0",
+        "Effect 10 Filter Tone Post Mode Enabled": "0.0",
+        "Effect 10 Filter Tone HPF": "0.0",
+        "Effect 10 Filter Tone LPF": "1.0",
+        "Effect 10 Filter Dry / Wet": "1.0",
+        "Effect 11 Compressor Attack": "0.2000666856765747",
+        "Effect 11 Compressor Release": "0.695676326751709",
+        "Effect 11 Compressor Ratio": "0.2168992012739182",
+        "Effect 11 Compressor Threshold": "0.800000011920929",
+        "Effect 11 Compressor Out Gain": "0.2857142984867096",
+        "Effect 11 Compressor In Gain": "0.2857142984867096",
+        "Effect 11 Compressor Dry / Wet": "1.0",
+        "Effect 12 Model Distortion Drive": "0.2000000029802322",
+        "Effect 12 Model Distortion Kind": "2.0",
+        "Effect 12 Model Distortion Low Cut": "1.0",
+        "Effect 12 Model Distortion High Cut": "0.0",
+        "Effect 12 Model Distortion Input Gain": "0.300000011920929",
+        "Effect 12 Model Distortion Output Gain": "0.8999999761581421",
+        "Effect 12 Model Distortion Dry / Wet": "1.0"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 1 Bitcrusher Drive": "0.0",
+        "Effect 1 Bitcrusher Crush": "0.0",
+        "Effect 1 Bitcrusher Reduce": "0.0",
+        "Effect 1 Bitcrusher Tone": "1.0",
+        "Effect 1 Bitcrusher Dry / Wet": "1.0",
+        "Effect 1 Bitcrusher Level": "1.0",
+        "Effect 2 Simple Distortion Drive": "0.2000000029802322",
+        "Effect 2 Simple Distortion Bass": "0.5",
+        "Effect 2 Simple Distortion Tone": "1.0",
+        "Effect 2 Simple Distortion Fuzz": "0.75",
+        "Effect 2 Simple Distortion Bite": "0.2000000029802322",
+        "Effect 2 Simple Distortion Dry / Wet": "1.0",
+        "Effect 2 Simple Distortion Level": "0.4000000059604645",
+        "Effect 3 EQ Frequency 1": "0.1666666716337204",
+        "Effect 3 EQ Gain 1": "0.0",
+        "Effect 3 EQ Q 1": "0.2000000029802322",
+        "Effect 3 EQ Frequency 2": "0.3333333432674408",
+        "Effect 3 EQ Gain 2": "0.0",
+        "Effect 3 EQ Q 2": "0.2000000029802322",
+        "Effect 3 EQ Frequency 3": "0.5",
+        "Effect 3 EQ Gain 3": "0.0",
+        "Effect 3 EQ Q 3": "0.2000000029802322",
+        "Effect 3 EQ Frequency 4": "0.6666666865348816",
+        "Effect 3 EQ Gain 4": "0.0",
+        "Effect 3 EQ Q 4": "0.2000000029802322",
+        "Effect 3 EQ Frequency 5": "0.8333333134651184",
+        "Effect 3 EQ Gain 5": "0.0",
+        "Effect 3 EQ Q 5": "0.2000000029802322",
+        "Effect 4 Chorus Depth": "0.300000011920929",
+        "Effect 4 Chorus Speed": "0.300000011920929",
+        "Effect 4 Chorus Stereo Width": "0.5",
+        "Effect 4 Chorus Dry / Wet": "0.25",
+        "Effect 5 Delay Left Length": "0.25",
+        "Effect 5 Simple Delay Left Feedback": "0.1000000014901161",
+        "Effect 5 Simple Delay Left Wet": "0.6000000238418579",
+        "Effect 5 Delay Right Length": "0.25",
+        "Effect 5 Simple Delay Right Feedback": "0.1000000014901161",
+        "Effect 5 Simple Delay Right Wet": "0.6000000238418579",
+        "Effect 5 Delay BPM Sync Enabled": "0.0",
+        "Effect 5 LR Delay Link Enabled": "1.0",
+        "Effect 6 Delay Left Length": "0.25",
+        "Effect 6 Delay Right Length": "0.25",
+        "Effect 6 Delay BPM Sync Enabled": "0.0",
+        "Effect 6 LR Delay Link Enabled": "1.0",
+        "Effect 6 Model Delay Model": "0.0",
+        "Effect 6 Model Delay Ping Pong Enabled": "0.0",
+        "Effect 6 Model Delay LPF Frequency": "1.0",
+        "Effect 6 Model Delay HPF Frequency": "0.0",
+        "Effect 6 Model Delay Input Gain": "0.0",
+        "Effect 6 Model Delay Drive": "0.0",
+        "Effect 6 Model Delay Slew": "0.5",
+        "Effect 6 Model Delay Feedback": "0.1000000014901161",
+        "Effect 6 Model Delay Crossover": "0.0",
+        "Effect 6 Model Delay Tone": "1.0",
+        "Effect 6 Model Delay Width": "1.0",
+        "Effect 6 Model Delay Dry / Wet": "0.5",
+        "Effect 7 Delay BPM Sync Enabled": "0.0",
+        "Effect 7 Grain Delay Time": "0.1157894730567932",
+        "Effect 7 Grain Delay Rate": "0.2000000029802322",
+        "Effect 7 Grain Delay Density": "0.6000000238418579",
+        "Effect 7 Grain Delay Tilt": "0.5",
+        "Effect 7 Grain Delay Spread": "0.5",
+        "Effect 7 Grain Delay Detune": "0.0",
+        "Effect 7 Grain Delay Pitch": "1.0",
+        "Effect 7 Grain Delay Width": "0.4000000059604645",
+        "Effect 7 Grain Delay Dry": "1.0",
+        "Effect 7 Grain Delay Wet": "0.4000000059604645",
+        "Effect 7 Grain Delay Feedback": "0.1500000059604645",
+        "Effect 8 Room Reverb Delay": "0.1500000059604645",
+        "Effect 8 Room Reverb Size": "0.1000000014901161",
+        "Effect 8 Room Reverb Damping": "0.699999988079071",
+        "Effect 8 Room Reverb Dry / Wet": "0.25",
+        "Effect 9 Big Reverb Room Size": "0.5",
+        "Effect 9 Big Reverb Decay": "0.699999988079071",
+        "Effect 9 Big Reverb Density": "0.1400000005960464",
+        "Effect 9 Big Reverb Damping Gain": "0.800000011920929",
+        "Effect 9 Big Reverb Damping Frequency": "0.7799999713897705",
+        "Effect 9 Big Reverb Pre Delay": "0.3300000131130219",
+        "Effect 9 Big Reverb Early Gain": "0.75",
+        "Effect 9 Big Reverb Late Gain": "0.75",
+        "Effect 9 Big Reverb Stereo Width": "0.6000000238418579",
+        "Effect 9 Big Reverb Dry / Wet": "0.4000000059604645",
+        "Effect 10 Filter Type": "7.0",
+        "Effect 10 Filter Cutoff": "1.0",
+        "Effect 10 Filter Resonance": "0.0",
+        "Effect 10 Filter Drive": "0.0",
+        "Effect 10 Filter Comb Delay": "0.5",
+        "Effect 10 Filter Comb Mix": "0.0",
+        "Effect 10 Filter Comb Feedback": "0.0",
+        "Effect 10 Filter Waveshaper Bias": "0.0",
+        "Effect 10 Filter Waveshaper Level": "1.0",
+        "Effect 10 Filter Tone Enabled": "0.0",
+        "Effect 10 Filter Tone Post Mode Enabled": "0.0",
+        "Effect 10 Filter Tone HPF": "0.0",
+        "Effect 10 Filter Tone LPF": "1.0",
+        "Effect 10 Filter Dry / Wet": "1.0",
+        "Effect 11 Compressor Attack": "0.2000666856765747",
+        "Effect 11 Compressor Release": "0.695676326751709",
+        "Effect 11 Compressor Ratio": "0.2168992012739182",
+        "Effect 11 Compressor Threshold": "0.800000011920929",
+        "Effect 11 Compressor Out Gain": "0.2857142984867096",
+        "Effect 11 Compressor In Gain": "0.2857142984867096",
+        "Effect 11 Compressor Dry / Wet": "1.0",
+        "Effect 12 Model Distortion Drive": "0.2000000029802322",
+        "Effect 12 Model Distortion Kind": "2.0",
+        "Effect 12 Model Distortion Low Cut": "1.0",
+        "Effect 12 Model Distortion High Cut": "0.0",
+        "Effect 12 Model Distortion Input Gain": "0.300000011920929",
+        "Effect 12 Model Distortion Output Gain": "0.8999999761581421",
+        "Effect 12 Model Distortion Dry / Wet": "1.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-effect-defaults/02-types-13-to-16.equatorpreset",
+        "sha256": "50ec3a665c128f6cb2801555c1d4767673c2ff13ce441bb65193fb0610554f74"
+      },
+      "kind": "effect-type",
+      "gesture": "Load init MPE. On EFFECTS, for each slot from 1 to 4, click the body of the empty card and click the tile of type 13 to 16: FLANGER, PHASER, NOISE GATE, UTILITY GAIN. Touch no knob. Use Save As.",
+      "changedSpans": [
+        {
+          "span": "root.uuid",
+          "before": {
+            "start": 81,
+            "end": 113,
+            "raw": "848d262d8ecb4782b64c0cf785589366"
+          },
+          "after": {
+            "start": 81,
+            "end": 113,
+            "raw": "a5fee28d4c104e1782cbb72f44510d82"
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 3961,
+            "end": 4133,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 2 Type\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 3 Type\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 4 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3961,
+            "end": 4137,
+            "records": [
+              "<PARAM id=\"Effect 1 Type\" value=\"13.0\"/>",
+              "<PARAM id=\"Effect 2 Type\" value=\"14.0\"/>",
+              "<PARAM id=\"Effect 3 Type\" value=\"15.0\"/>",
+              "<PARAM id=\"Effect 4 Type\" value=\"16.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 13997,
+            "end": 14089,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 4 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14001,
+            "end": 14093,
+            "records": [
+              "<PARAM id=\"Effect 2 Enabled\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 4 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 14181,
+            "end": 14227,
+            "records": [
+              "<PARAM id=\"Effect 3 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 14185,
+            "end": 14231,
+            "records": [
+              "<PARAM id=\"Effect 3 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 18821,
+            "end": 18867,
+            "records": [
+              "<PARAM id=\"Effect 1 Enabled\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 18825,
+            "end": 18871,
+            "records": [
+              "<PARAM id=\"Effect 1 Enabled\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 20039,
+            "end": 20285,
+            "records": [
+              "<EFFECT_CHAIN>",
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"0\" modified=\"0\"/>",
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"0\" modified=\"0\"/>",
+              "<EFFECT_SLOT2 uuid=\"\" categoryId=\"0\" modified=\"0\"/>",
+              "<EFFECT_SLOT3 uuid=\"\" categoryId=\"0\" modified=\"0\"/>"
+            ]
+          },
+          "after": {
+            "start": 20043,
+            "end": 20306,
+            "records": [
+              "<EFFECT_CHAIN modified=\"1\">",
+              "<EFFECT_SLOT0 uuid=\"\" categoryId=\"13\" modified=\"1\"/>",
+              "<EFFECT_SLOT1 uuid=\"\" categoryId=\"14\" modified=\"1\"/>",
+              "<EFFECT_SLOT2 uuid=\"\" categoryId=\"15\" modified=\"1\"/>",
+              "<EFFECT_SLOT3 uuid=\"\" categoryId=\"16\" modified=\"1\"/>"
+            ]
+          }
+        },
+        {
+          "span": "insert",
+          "before": {
+            "start": 32630,
+            "end": 32630,
+            "records": []
+          },
+          "after": {
+            "start": 32651,
+            "end": 34503,
+            "records": [
+              "<PARAM id=\"Effect 1 Flanger Rate\" value=\"0.4099999964237213\"/>",
+              "<PARAM id=\"Effect 1 Flanger Depth\" value=\"0.25\"/>",
+              "<PARAM id=\"Effect 1 Flanger Position\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 1 Flanger Feedback\" value=\"0.6499999761581421\"/>",
+              "<PARAM id=\"Effect 1 Flanger Stereo Width\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 1 Flanger Phase\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Flanger Mode\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 1 Flanger Dry / Wet\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 2 Phaser Pitch\" value=\"0.5663233399391174\"/>",
+              "<PARAM id=\"Effect 2 Phaser Resonance\" value=\"0.300000011920929\"/>",
+              "<PARAM id=\"Effect 2 Phaser Depth\" value=\"0.5208333134651184\"/>",
+              "<PARAM id=\"Effect 2 Phaser Rate\" value=\"0.3600000143051147\"/>",
+              "<PARAM id=\"Effect 2 Phaser Phase Offset\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 2 Phaser Dry / Wet\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 2 Phaser Sync\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 2 Phaser Feedback\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 2 Phaser Stages\" value=\"2.0\"/>",
+              "<PARAM id=\"Effect 3 Noise Gate Attack\" value=\"0.04500000178813934\"/>",
+              "<PARAM id=\"Effect 3 Noise Gate Hold\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 3 Noise Gate Release\" value=\"0.3149999976158142\"/>",
+              "<PARAM id=\"Effect 3 Noise Gate Threshold\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 3 Noise Gate Hysteresis\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 3 Noise Gate Dry / Wet\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 3 Noise Gate Low Pass\" value=\"1.0\"/>",
+              "<PARAM id=\"Effect 3 Noise Gate High Pass\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 4 Utility Gain\" value=\"0.4999999701976776\"/>",
+              "<PARAM id=\"Effect 4 Utility Pan\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 4 Utility Width\" value=\"0.5\"/>",
+              "<PARAM id=\"Effect 4 Utility Phase Shift L\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 4 Utility Phase Shift R\" value=\"0.0\"/>",
+              "<PARAM id=\"Effect 4 Utility Output Config\" value=\"0.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Effect 1 Flanger Rate": "0.4099999964237213",
+        "Effect 1 Flanger Depth": "0.25",
+        "Effect 1 Flanger Position": "0.300000011920929",
+        "Effect 1 Flanger Feedback": "0.6499999761581421",
+        "Effect 1 Flanger Stereo Width": "1.0",
+        "Effect 1 Flanger Phase": "0.0",
+        "Effect 1 Flanger Mode": "0.0",
+        "Effect 1 Flanger Dry / Wet": "0.5",
+        "Effect 2 Phaser Pitch": "0.5663233399391174",
+        "Effect 2 Phaser Resonance": "0.300000011920929",
+        "Effect 2 Phaser Depth": "0.5208333134651184",
+        "Effect 2 Phaser Rate": "0.3600000143051147",
+        "Effect 2 Phaser Phase Offset": "0.0",
+        "Effect 2 Phaser Dry / Wet": "0.5",
+        "Effect 2 Phaser Sync": "1.0",
+        "Effect 2 Phaser Feedback": "0.0",
+        "Effect 2 Phaser Stages": "2.0",
+        "Effect 3 Noise Gate Attack": "0.04500000178813934",
+        "Effect 3 Noise Gate Hold": "0.0",
+        "Effect 3 Noise Gate Release": "0.3149999976158142",
+        "Effect 3 Noise Gate Threshold": "0.5",
+        "Effect 3 Noise Gate Hysteresis": "0.0",
+        "Effect 3 Noise Gate Dry / Wet": "0.5",
+        "Effect 3 Noise Gate Low Pass": "1.0",
+        "Effect 3 Noise Gate High Pass": "0.0",
+        "Effect 4 Utility Gain": "0.4999999701976776",
+        "Effect 4 Utility Pan": "0.0",
+        "Effect 4 Utility Width": "0.5",
+        "Effect 4 Utility Phase Shift L": "0.0",
+        "Effect 4 Utility Phase Shift R": "0.0",
+        "Effect 4 Utility Output Config": "0.0"
+      },
+      "removedParams": {},
+      "nativeDefaults": {
+        "Effect 1 Flanger Rate": "0.4099999964237213",
+        "Effect 1 Flanger Depth": "0.25",
+        "Effect 1 Flanger Position": "0.300000011920929",
+        "Effect 1 Flanger Feedback": "0.6499999761581421",
+        "Effect 1 Flanger Stereo Width": "1.0",
+        "Effect 1 Flanger Phase": "0.0",
+        "Effect 1 Flanger Mode": "0.0",
+        "Effect 1 Flanger Dry / Wet": "0.5",
+        "Effect 2 Phaser Pitch": "0.5663233399391174",
+        "Effect 2 Phaser Resonance": "0.300000011920929",
+        "Effect 2 Phaser Depth": "0.5208333134651184",
+        "Effect 2 Phaser Rate": "0.3600000143051147",
+        "Effect 2 Phaser Phase Offset": "0.0",
+        "Effect 2 Phaser Dry / Wet": "0.5",
+        "Effect 2 Phaser Sync": "1.0",
+        "Effect 2 Phaser Feedback": "0.0",
+        "Effect 2 Phaser Stages": "2.0",
+        "Effect 3 Noise Gate Attack": "0.04500000178813934",
+        "Effect 3 Noise Gate Hold": "0.0",
+        "Effect 3 Noise Gate Release": "0.3149999976158142",
+        "Effect 3 Noise Gate Threshold": "0.5",
+        "Effect 3 Noise Gate Hysteresis": "0.0",
+        "Effect 3 Noise Gate Dry / Wet": "0.5",
+        "Effect 3 Noise Gate Low Pass": "1.0",
+        "Effect 3 Noise Gate High Pass": "0.0",
+        "Effect 4 Utility Gain": "0.4999999701976776",
+        "Effect 4 Utility Pan": "0.0",
+        "Effect 4 Utility Width": "0.5",
+        "Effect 4 Utility Phase Shift L": "0.0",
+        "Effect 4 Utility Phase Shift R": "0.0",
+        "Effect 4 Utility Output Config": "0.0"
+      },
+      "affectedRoutes": []
+    }
+  ]
+}

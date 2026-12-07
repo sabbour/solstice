@@ -34,7 +34,7 @@ When a slot gets a type, Equator2 makes these changes:
 
 The setting IDs use the slot number, for example `Effect 7 Filter Cutoff`. Simple Delay, Model Delay, and Grain Delay share `Delay BPM Sync Enabled`. Simple Delay and Model Delay also share `Delay Left Length`, `Delay Right Length`, and `LR Delay Link Enabled`. Filter writes `Tone Post Mode Enabled`, which the 2.0.9 survey did not show.
 
-A change from one type to another (`a13`) writes the new type number and removes all settings of the old type. It adds the settings of the new type at the end of the root. `Effect N Enabled` stays as it was. A change to Empty (`a14`) writes `0.0` to `Effect N Type` and `Effect N Enabled` and removes all settings of the old type. The slot tag keeps `modified="1"`. A new type in that slot (`a15`) adds its defaults again.
+A change from one type to another (`a13`, Bitcrusher to Grain Delay) writes the new type number and removes all six `Effect 1 Bitcrusher` records. It adds the settings of the new type at the end of the root. `Effect N Enabled` stays as it was. A change to Empty (`a14`) writes `0.0` to `Effect N Type` and `Effect N Enabled` and removes all settings of the old type. The slot tag gets `categoryId="0"` and keeps `modified="1"`. A new type in that slot (`a15`) adds its defaults again.
 
 A click on the selection toggle under a card (`x01`) changes only the root `uuid`. Equator2 does not store the selected slot. A click on the body of an empty card (`b00`) opens `SELECT EFFECT TYPE`, as the type selector does.
 
