@@ -8,7 +8,7 @@ You click the preset name and see the Equator2 Factory Library and your My prese
 
 A preset in My presets with preset format 2.0.11 opens with editable controls. A factory preset and a preset in an older format play with read-only controls, and a banner under the top bar tells you why. **Save As** writes a copy into the `MPE` or `Standard` folder of My presets, so Equator2 lists it too. If you have unsaved edits, Solstice asks before it loads another preset. If another app changed the open file, **Save** does not write over that change.
 
-The browser, the unsaved dialog, and the **SAVE AS** panel are #66 surfaces, built in its Slices L, K, and M. This phase gives them their data and their actions. Installed Soundpacks, favorites, and playlists stay outside this phase.
+The browser, the unsaved dialog, and the **SAVE AS** panel are #66 surfaces, built in its Slices L, K, and M. This phase gives them their data and their actions. You can also mark favorites and keep playlists, and Equator2 shows the playlists that you make in Solstice. Installed Soundpacks stay outside this phase.
 
 ## Starting point
 
@@ -102,6 +102,7 @@ struct PresetRowModel {
     std::vector<std::string> tags;
     std::string lastModified;  // "05 DEC 2026"
     PresetAccess access;       // Editable, ReadOnly, PlayOnly, or Unreadable
+    bool favorite = false;
     std::string error;
 };
 
@@ -144,7 +145,7 @@ The spec asked for an audition highlight that Enter keeps and Escape undoes. The
 
 The name must be a valid Windows file name. `PackInstaller.cpp` already has this check for Soundpack install names. This phase declares that function in `SoundpackPaths.h` and calls it from the library, so the library adds no second copy. An invalid name keeps the save action unavailable, and the panel shows the reason. Solstice creates a missing type folder. If the My presets folder itself is missing, the save fails, and the message points to onboarding.
 
-The panel shows `Update` when a file exists at the target. Windows compares file names without regard to case, so the check finds `foo` for `Foo`. `Update` always asks before it replaces the file, and `Cancel` keeps the existing file. If the target is the open file, `Update` writes the metadata edits and keeps the UUID, as **Save** does. Without this rule, a user who saves a preset under its own name gets a new UUID or the Phase 4 error `Save As needs a different path`.
+The panel shows `Update` when a file exists at the target. Windows compares file names without regard to case, so the check finds `foo` for `Foo`. `Update` always asks before it replaces the file, and `Cancel` keeps the existing file. If the target is the open file, `Update` writes the metadata edits and keeps the UUID, as **Save** does. Without this rule, a save under the same name gives a new UUID or the Phase 4 error `Save As needs a different path`.
 
 The copy gets the new UUID in an edit plan. The tags and the description join that plan only when the panel value differs from the source, so an unchanged field keeps its exact bytes. This matters for the 10 descriptions with `&#x27;`, which `planRootDescription` cannot write. The tags attribute holds the chosen tags in panel order, with `5D` or `2D` last. Studio Player reads the type from that last tag, so a copy in the `Standard` folder also plays as Standard. Tags that the panel does not show stay in the list in their original order. `PresetSession::saveAs` gets an optional `PresetMetadata` argument for these plans. If you change a field to text that the format cannot hold, the planner rejects it, and the panel shows the error.
 
@@ -154,25 +155,47 @@ A draft from **New** has no path. Its **Save** opens the **SAVE AS** panel with 
 
 After a successful save into My presets, the app starts a new scan. The browser then lists the new file and highlights it.
 
+## Keep favorites and playlists
+
+The spec section [Favorites and playlists](../specs/PRESET_LIBRARY.md#favorites-and-playlists) records what is on disk. Equator2 and Studio Player keep no favorites file, so Solstice owns `%LOCALAPPDATA%\Solstice\favorites.json`. Equator2 keeps playlists in `.rolicollection` files, so Solstice shares those files. Both refer to presets by UUID, and the scan rows already hold the UUID.
+
+`app/PresetCollections` owns both stores. It has no worker of its own. The library worker calls the store read functions after each scan, and the result comes back with the rows. Writes are small, so they run on the message thread with `win::writeFileDurable`, as **Save** does.
+
+The favorites file is a JSON object with a version and a list of UUIDs:
+
+```json
+{ "version": 1, "favorites": ["8c2cad44ea095ffaaa08f52fbbf911b5"] }
+```
+
+`juce::JSON` reads and writes it. A missing file means no favorites. If the file exists but does not parse, the store marks favorites as unavailable and never writes the file. Otherwise one heart click could replace a damaged list that the user can still repair.
+
+A `.rolicollection` file is standard XML. The files on the development machine hold only a `Collection` element with `uid` and `name`, and `Preset` children with `uid` and `name`. Equator2 writes them with a blank line after the XML declaration, CRLF line ends, two-space indents, `&amp;` for `&`, and a plain apostrophe. This matches the default output of `juce::XmlElement::writeTo`, which Solstice uses. A test reads a synthetic file with that layout and writes it again with the same bytes.
+
+Solstice edits a playlist only when its file holds nothing else. A file with another element or attribute stays read-only, so no write can drop data that Solstice does not know. The factory folder is under the Factory Library root, and the store uses the same root check as `PresetSession`, so it never writes there. The user folder is `ROLI\Equator2\Playlists` under the Documents Known Folder, which handles a redirected Documents folder. A different preset folder from onboarding does not move the playlists, because Equator2 reads them from that one folder.
+
+Each playlist edit reads the file first and compares it with the bytes from the last read. If they differ, the edit stops, the store reloads that playlist, and the browser shows the message. This is the same rule as **Save**. A new playlist gets a new UUID from `preset::newPresetUuid`, which gives the 32-character form that the files use. **Delete** calls `juce::File::moveToTrash`, so the file goes to the Recycle Bin. The rename writes the new name into the file and then renames the file. If the rename of the file fails, the store writes the old name back.
+
+The browser model gets a `favorite` flag on each row, a `favoritesOnly` flag in the query, and a list of playlists. Each playlist entry holds the row ID of its preset, or the stored name when no row has that UUID. When a playlist is open, `adjacent` steps through its entries instead of the filtered list. The actions are `ToggleFavorite`, `OpenPlaylist`, `NewPlaylist`, `RenamePlaylist`, `DeletePlaylist`, `AddToPlaylist`, `MovePlaylistEntry`, and `RemovePlaylistEntry`. #66 Slice L draws the tabs and the drag gestures and sends these actions.
+
 ## Show why a preset is read-only
 
 The [factory preset mock](../../.impeccable/mocks/46-factory-readonly.png) and the [play-only mock](../../.impeccable/mocks/08-preset-library-read-only.png) put a banner under the top bar. The banner names the source, the collection, and the version, and it gives the reason. A factory 2.0.11 preset also gets a `Save As` button in the banner. The [layout contract](../specs/EDITOR_UI.md#preset-browser-and-save-as) lists both rows under `Shell`.
 
-No #66 slice owns this banner, so this phase owns it. The shell document model gets the banner text and a `canSaveAs` flag from the session. The #66 geometry record has no rectangle for the banner. The banner slice measures it from the two mocks and adds a `Bounds` row before it claims parity, as #66 requires for a panel without a measurement. The banner uses `Tokens.h` values and the canvas from #66 Slice B.
+No #66 slice owns this banner, so this phase owns it. The shell document model gets the banner text and a `canSaveAs` flag from the session. The #66 geometry record has no rectangle for the banner. The banner slice measures it from the two mocks and adds a `Bounds` row. #66 requires this before a slice claims parity for a panel without a measurement. The banner uses `Tokens.h` values and the canvas from #66 Slice B.
 
 ## Build order
 
-The core slices do not wait for #66. A and G start at once and run in parallel. C and D start when A merges, and they run in parallel. E waits for A and the #66 canvas and top bar. F waits for the #66 browser, dialog, and **SAVE AS** slices. G must pass before F merges, because F offers each factory version in the browser.
+The core slices do not wait for #66. A and G start at once and run in parallel. C and D start when A merges, and they run in parallel. H starts when D merges, because it uses the file name check that D exposes. E waits for A and the #66 canvas and top bar. F waits for the #66 browser, dialog, and **SAVE AS** slices. G must pass before F merges, because F offers each factory version in the browser.
 
 ```text
 A Play-only presets ──┬─> C Scan and browser model
-                      └─> D Save into My presets
+                      └─> D Save into My presets ──> H Favorites and playlists
 G Factory version proof (parallel with A) ───> F
 A + #66 B/C ─────────────────────────────────> E Read-only banner
-C + D + G + #66 K/L/M ───────────────────────> F Browser and SAVE AS wiring
+C + G + H + #66 K/L/M ───────────────────────> F Browser and SAVE AS wiring
 ```
 
-MAI Code 2 owns the core slices A, C, D, F, and G. Claude Opus 5.5 owns the UI slice E. Each slice has its own branch, worktree, and pull request.
+MAI Code 2 owns the core slices A, C, D, F, G, and H. Claude Opus 5.5 owns the UI slice E. Each slice has its own branch, worktree, and pull request.
 
 ### Slice A: Play-only presets
 
@@ -199,7 +222,7 @@ Tests:
 
 ### Slice C: Scan and browser model
 
-Branch `app/library-scan`. Owner: MAI Code 2. Parallel group 2. This slice adds `app/PresetLibrary`, `PresetSession::factoryRoot`, and `ui/panels/PresetBrowserModel.h`. The target is `solstice_tests_app`.
+Branch `app/library-scan`. Owner: MAI Code 2. Parallel group 2. This slice adds `app/PresetLibrary`, `PresetSession::factoryRoot`, and `ui/panels/PresetBrowserModel.h`. The row model has the `favorite` flag and the query has `favoritesOnly` from the start, so H and F add no second row type. The target is `solstice_tests_app`.
 
 Tests use a synthetic tree in the test output folder:
 
@@ -236,9 +259,25 @@ Tests:
 - The banner `Save As` shows only for a factory 2.0.11 preset, and it sends the same action as the top bar.
 - Both snapshots match at full scale and at 75%.
 
+### Slice H: Favorites and playlists
+
+Branch `app/library-collections`. Owner: MAI Code 2. Parallel group 3, with E. This slice adds `app/PresetCollections` with the read functions, the write and edit operations, and `ui/panels/PresetPlaylistModel.h` for the playlist types and actions. It does not touch the scan or `Main.cpp`. The target is `solstice_tests_app`.
+
+Tests use synthetic files in the test output folder:
+
+- A missing favorites file gives no favorites. A toggle writes the file, and a second read gives the same UUIDs.
+- A favorites file that does not parse makes favorites unavailable, and a toggle leaves its bytes unchanged.
+- A synthetic `.rolicollection` with the Equator2 layout, an apostrophe, and `&` reads and writes back with the same bytes.
+- A playlist file with an extra attribute is read-only, and each edit fails without a write.
+- Add, move, remove, and rename give the expected order and name. A rename to an existing name fails and keeps both files.
+- An edit after an outside change to the file fails, writes nothing, and returns the reloaded playlist.
+- A playlist under the factory root is read-only.
+- **New Playlist** picks `New Playlist 2` when `New Playlist` exists.
+- **Delete** moves the file to the Recycle Bin and fails for a factory playlist.
+
 ### Slice F: Browser and SAVE AS wiring
 
-Branch `app/library-browser`. Owner: MAI Code 2. Parallel group 4. This slice connects `PresetLibrary` and the save rules to the #66 browser, top bar, unsaved dialog, and **SAVE AS** registration files. It adds the scan triggers in `Main.cpp` and connects the reveal button to the file manager. It replaces the native choosers for **Save** of a draft and for **Save As**. **Open** keeps its chooser for files outside the two folders. It adds a Changeset.
+Branch `app/library-browser`. Owner: MAI Code 2. Parallel group 4. This slice connects `PresetLibrary`, `PresetCollections`, and the save rules to the #66 browser, top bar, unsaved dialog, and **SAVE AS** registration files. It adds the scan triggers in `Main.cpp`, the read of favorites and playlists after each scan, and the playlist steps of `adjacent`. It connects the reveal button to the file manager. It replaces the native choosers for **Save** of a draft and for **Save As**. **Open** keeps its chooser for files outside the two folders. It adds a Changeset.
 
 Tests drive the app with the `HostService` test hooks and the synthetic tree. They cover the spec acceptance items that do not need the real plugin:
 
@@ -247,11 +286,15 @@ Tests drive the app with the `HostService` test hooks and the synthetic tree. Th
 - **New** and then **Save As** writes into `MPE`, and the new scan lists the file.
 - A file removed after the scan fails to load and starts a new scan.
 - A preset folder change in onboarding changes the My presets rows.
+- A heart click changes the favorite without a load. The favorites filter shows a renamed favorite after **Refresh**.
+- With a playlist open, `>` steps through its entries and skips a missing entry.
 
 ## Not in this phase
 
 - Installed Soundpacks, the `Soundpacks` location, and the `Equator` engine stay outside the library, as the spec says.
-- Favorites and playlists have no storage rule in a spec. #66 Slice L shows them with fixtures, and a later spec defines their storage. `AUTO DETECT` and the store link also stay with #66. The random button sends one `LoadPreset` for a visible row, so it needs no new action.
+- Favorites that Equator2 shows. Equator2 keeps no favorites file that Solstice can share.
+- Sync of favorites between computers.
+- `AUTO DETECT` and the store link stay with #66. The random button sends one `LoadPreset` for a visible row, so it needs no new action.
 - A file watcher. **Refresh**, the scan after each save, and the new read on each load keep the list current.
 - Conversion of an older preset to preset format 2.0.11.
 - The ROLI art of each factory collection.
