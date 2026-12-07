@@ -1,4 +1,5 @@
 #include "PresetSession.h"
+#include "PresetSave.h"
 #include "Win.h"
 
 #include <doctest/doctest.h>
@@ -193,7 +194,7 @@ TEST_CASE("Save As changes only the UUID span")
     CHECK_FALSE(session.unsaved());
 
     const auto copyUuid = session.document()->uuid().value;
-    CHECK_FALSE(session.saveAs(copyPath, true).ok);
+    REQUIRE(session.saveAs(copyPath, true).ok);
     CHECK(session.document()->uuid().value == copyUuid);
     CHECK(read(copyPath) == after);
 }
@@ -419,4 +420,192 @@ TEST_CASE("A failed write keeps the original file and unsaved state")
     CHECK(*session.document()->bytes() == edited);
     CHECK(session.path() == path);
     CHECK(session.unsaved());
+}
+
+TEST_CASE("Save As models MPE and Standard targets and existing updates")
+{
+    TempDirectory directory("save-target");
+    const auto myPresets = directory.path() / "My presets";
+    REQUIRE(std::filesystem::create_directories(myPresets));
+    solstice::ui::SaveAsRequest request;
+    request.name = "Saved Sound";
+
+    const auto mpe = app::saveAsModel(myPresets, request);
+    REQUIRE(mpe.available);
+    CHECK(mpe.target == myPresets / "MPE" / "Saved Sound.equatorpreset");
+    CHECK(mpe.mode == solstice::ui::SaveAsMode::SaveAs);
+
+    REQUIRE(std::filesystem::create_directories(mpe.target.parent_path()));
+    write(mpe.target, fixture());
+    const auto update = app::saveAsModel(myPresets, request, mpe.target);
+    CHECK(update.available);
+    CHECK(update.mode == solstice::ui::SaveAsMode::Update);
+
+    request.type = solstice::ui::SaveAsPresetType::Standard;
+    const auto standard = app::saveAsModel(myPresets, request);
+    REQUIRE(standard.available);
+    CHECK(standard.target ==
+          myPresets / "Standard" / "Saved Sound.equatorpreset");
+}
+
+TEST_CASE("Save As rejects Windows file-name errors")
+{
+    TempDirectory directory("save-name");
+    const auto myPresets = directory.path() / "My presets";
+    REQUIRE(std::filesystem::create_directories(myPresets));
+    solstice::ui::SaveAsRequest request;
+
+    for (const auto name : { "bad:name", "trailing.", "CON" })
+    {
+        request.name = name;
+        const auto model = app::saveAsModel(myPresets, request);
+        CHECK_FALSE(model.available);
+        CHECK_FALSE(model.error.empty());
+    }
+}
+
+TEST_CASE("Save As creates its type folder and writes chosen metadata")
+{
+    TempDirectory directory("save-metadata");
+    const auto path = fixtureFile(directory);
+    const auto before = read(path);
+    const auto myPresets = directory.path() / "My presets";
+    REQUIRE(std::filesystem::create_directories(myPresets));
+    app::PresetSession session(directory.path() / "factory");
+    REQUIRE(session.open(path).ok);
+    const auto originalUuid = session.document()->uuid().value;
+    solstice::ui::SaveAsRequest request;
+    request.name = "Standard copy";
+    request.type = solstice::ui::SaveAsPresetType::Standard;
+    request.tags = { "Uncategorized", "2D" };
+    request.description = session.document()->description().value;
+    const auto target = app::saveAsModel(myPresets, request);
+    REQUIRE(target.available);
+
+    const auto metadata = app::saveAsMetadata(request);
+    CHECK(metadata.tags == "Uncategorized,2D");
+    REQUIRE(session.saveAs(target.target, false, metadata).ok);
+    const auto parsed = preset::parse(read(target.target));
+    REQUIRE(parsed.valid());
+    CHECK(parsed.document->tags().value == metadata.tags);
+    CHECK(parsed.document->description().value == request.description);
+    CHECK(parsed.document->uuid().value != originalUuid);
+    CHECK(std::filesystem::is_directory(target.target.parent_path()));
+
+    const auto uuid = parsed.document->uuid().value;
+    auto copyWithoutUuid = read(target.target);
+    copyWithoutUuid.replace(
+        parsed.document->uuid().valueSpan.start,
+        parsed.document->uuid().valueSpan.end
+            - parsed.document->uuid().valueSpan.start,
+        originalUuid);
+    const auto copy = preset::parse(copyWithoutUuid);
+    REQUIRE(copy.valid());
+    auto restoredTags = *copy.document->bytes();
+    restoredTags.replace(
+        copy.document->tags().valueSpan.start,
+        copy.document->tags().valueSpan.end
+            - copy.document->tags().valueSpan.start,
+        "Uncategorized,5D");
+    CHECK(restoredTags == before);
+    CHECK(uuid.size() == 32);
+}
+
+TEST_CASE("Save As leaves an unchanged escaped description byte-exact")
+{
+    TempDirectory directory("save-description");
+    auto source = replaceOnce(
+        fixture(), "description=\"\"", "description=\"Keep &#x27; this\"");
+    const auto path = directory.path() / "source.equatorpreset";
+    write(path, source);
+    app::PresetSession session(directory.path() / "factory");
+    REQUIRE(session.open(path).ok);
+    const auto description = session.document()->description().value;
+    const auto copyPath = directory.path() / "copy.equatorpreset";
+
+    REQUIRE(session.saveAs(
+        copyPath, false, app::PresetMetadata {
+            session.document()->tags().value, description
+        }).ok);
+    const auto copied = read(copyPath);
+    auto normalized = copied;
+    normalized.replace(
+        session.document()->uuid().valueSpan.start, 32,
+        preset::parse(source).document->uuid().value);
+    CHECK(normalized == source);
+}
+
+TEST_CASE("Canceled replacement keeps the existing target bytes")
+{
+    TempDirectory directory("save-collision");
+    const auto path = fixtureFile(directory);
+    const auto target = directory.path() / "existing.equatorpreset";
+    const auto existing = replaceOnce(
+        fixture(), "0.6615158319473267", "0.7000000000000000");
+    write(target, existing);
+    app::PresetSession session(directory.path() / "factory");
+    REQUIRE(session.open(path).ok);
+
+    CHECK_FALSE(session.saveAs(target).ok);
+    CHECK(read(target) == existing);
+}
+
+TEST_CASE("Save refuses outside changes and writes a missing file")
+{
+    TempDirectory directory("changed-file");
+    const auto path = fixtureFile(directory);
+    app::PresetSession session(directory.path() / "factory");
+    REQUIRE(session.open(path).ok);
+    const auto plan = session.planParamValue(
+        session.revision(), "Preset Level", "0.2");
+    REQUIRE(plan.valid());
+    REQUIRE(session.applyEdit(session.revision(), plan).ok);
+    const auto outside = replaceOnce(
+        fixture(), "0.6615158319473267", "0.6000000000000000");
+    write(path, outside);
+
+    const auto refused = session.save();
+    REQUIRE_FALSE(refused.ok);
+    CHECK(refused.error.find("changed outside Solstice") != std::string::npos);
+    CHECK(read(path) == outside);
+    CHECK(session.unsaved());
+
+    REQUIRE(std::filesystem::remove(path));
+    REQUIRE(session.save().ok);
+    CHECK(read(path) == *session.document()->bytes());
+}
+
+TEST_CASE("Confirmed Update replaces an outside change and keeps the UUID")
+{
+    TempDirectory directory("confirmed-update");
+    const auto path = fixtureFile(directory);
+    app::PresetSession session(directory.path() / "factory");
+    REQUIRE(session.open(path).ok);
+    const auto uuid = session.document()->uuid().value;
+    const auto plan = session.planParamValue(
+        session.revision(), "Preset Level", "0.2");
+    REQUIRE(plan.valid());
+    REQUIRE(session.applyEdit(session.revision(), plan).ok);
+    write(path, replaceOnce(
+        fixture(), "0.6615158319473267", "0.6000000000000000"));
+
+    CHECK_FALSE(session.saveAs(path).ok);
+    REQUIRE(session.saveAs(path, true).ok);
+    CHECK(session.document()->uuid().value == uuid);
+    CHECK(read(path) == *session.document()->bytes());
+}
+
+TEST_CASE("Play-only Save As fails without changing files")
+{
+    TempDirectory directory("play-only-save-as");
+    const auto path = directory.path() / "old.equatorpreset";
+    const auto original = playOnlyFixture();
+    write(path, original);
+    app::PresetSession session(directory.path() / "factory");
+    REQUIRE(session.open(path).ok);
+    const auto copy = directory.path() / "copy.equatorpreset";
+
+    CHECK_FALSE(session.saveAs(copy).ok);
+    CHECK_FALSE(std::filesystem::exists(copy));
+    CHECK(read(path) == original);
 }

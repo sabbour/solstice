@@ -44,6 +44,15 @@ struct PresetSessionResult
     std::vector<preset::Diagnostic> diagnostics;
 };
 
+/// Root metadata values for a Save As copy or Update.
+/// The caller owns the strings. The message thread passes the value. Invalid
+/// metadata returns planner diagnostics and leaves the session unchanged.
+struct PresetMetadata
+{
+    std::string tags;
+    std::string description;
+};
+
 /// One current preset and its file state.
 ///
 /// The app owns the session and all returned documents remain valid while their
@@ -84,12 +93,20 @@ public:
     PresetSessionResult newDocument();
     /// Opens one playable preset file. Unreadable bytes leave the session unchanged.
     PresetSessionResult open(const std::filesystem::path& file);
-    /// Saves to the current path. A pathless draft returns need-path.
-    PresetSessionResult save();
+    /// Saves to the current path. A pathless draft returns need-path. A changed
+    /// file needs explicit replaceChangedFile permission.
+    PresetSessionResult save(bool replaceChangedFile = false);
     /// Saves a pathless draft to file. Existing files need replaceExisting.
-    PresetSessionResult save(const std::filesystem::path& file, bool replaceExisting = false);
-    /// Writes a new UUID copy and makes it current after publication succeeds.
-    PresetSessionResult saveAs(const std::filesystem::path& file, bool replaceExisting = false);
+    PresetSessionResult save(
+        const std::filesystem::path& file, bool replaceExisting = false,
+        bool replaceChangedFile = false);
+    /// Writes a copy and makes it current after publication succeeds.
+    /// A copy gets a new UUID. Update at the open path keeps its UUID.
+    /// Changed metadata gets a plan; unchanged metadata keeps its exact bytes.
+    PresetSessionResult saveAs(
+        const std::filesystem::path& file,
+        bool replaceExisting = false,
+        const std::optional<PresetMetadata>& metadata = std::nullopt);
 
     /// Plans one parameter edit after checking session revision and editability.
     preset::PlanResult planParamValue(

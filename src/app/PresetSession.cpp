@@ -1,5 +1,6 @@
 #include "PresetSession.h"
 
+#include "SoundpackPaths.h"
 #include "Win.h"
 
 #include <algorithm>
@@ -37,6 +38,42 @@ std::filesystem::path resolvedExistingPath(const std::filesystem::path& path)
     std::filesystem::path absolute = std::filesystem::absolute(path);
     const auto parent = win::resolveFinalPath(absolute.parent_path());
     return parent.status.ok ? parent.path / absolute.filename() : absolute;
+}
+
+std::filesystem::path resolvedDestinationParent(const std::filesystem::path& parent)
+{
+    auto existing = parent;
+    std::vector<std::filesystem::path> missing;
+    std::error_code existsError;
+    while (!std::filesystem::exists(existing, existsError) && !existsError && !existing.empty())
+    {
+        missing.push_back(existing.filename());
+        const auto next = existing.parent_path();
+        if (next == existing)
+            break;
+        existing = next;
+    }
+    const auto resolved = win::resolveFinalPath(existing);
+    if (!resolved.status.ok)
+        return {};
+    auto output = resolved.path;
+    for (auto part = missing.rbegin(); part != missing.rend(); ++part)
+        output /= *part;
+    return output;
+}
+
+std::string readBytes(const std::filesystem::path& path, bool& ok)
+{
+    std::ifstream input(path, std::ios::binary);
+    if (!input)
+    {
+        ok = false;
+        return {};
+    }
+    std::string bytes((std::istreambuf_iterator<char>(input)),
+                      std::istreambuf_iterator<char>());
+    ok = !input.bad();
+    return bytes;
 }
 
 std::filesystem::path resolvedFactoryRoot(const std::filesystem::path& root)
@@ -96,10 +133,10 @@ WritableDestination resolveDestination(
     if (error || absolute.empty() || absolute.filename().empty())
         return { {}, failure("The destination path is invalid.") };
 
-    const auto parent = win::resolveFinalPath(absolute.parent_path());
-    if (!parent.status.ok)
-        return { {}, failure(parent.status.message) };
-    const auto finalPath = parent.path / absolute.filename();
+    const auto parent = resolvedDestinationParent(absolute.parent_path());
+    if (parent.empty())
+        return { {}, failure("The destination folder did not resolve.") };
+    const auto finalPath = parent / absolute.filename();
     if (within(resolvedFactoryRoot(factoryRoot), finalPath))
         return { {}, failure("The Factory Library is read-only.") };
     return { finalPath, { true, {}, {} } };
@@ -130,6 +167,48 @@ PresetSessionResult publish(
 
     const auto status = win::writeFileDurable(destination, *bytes);
     return status.ok ? PresetSessionResult { true, {}, {} } : failure(status.message);
+}
+
+preset::PlanResult saveAsPlan(
+    const preset::PresetDocument& source,
+    const std::optional<PresetMetadata>& metadata,
+    const bool updateOpenFile)
+{
+    preset::EditPlan plan;
+    plan.sourceRevision = source.revision();
+
+    const auto append = [&plan](const preset::PlanResult& next) {
+        if (next.valid())
+            plan.edits.insert(
+                plan.edits.end(), next.plan.edits.begin(), next.plan.edits.end());
+        return next;
+    };
+    if (metadata)
+    {
+        if (metadata->tags != source.tags().value)
+        {
+            const auto tags = preset::planRootTags(source, metadata->tags);
+            if (!tags.valid())
+                return tags;
+            append(tags);
+        }
+        if (metadata->description != source.description().value)
+        {
+            const auto description =
+                preset::planRootDescription(source, metadata->description);
+            if (!description.valid())
+                return description;
+            append(description);
+        }
+    }
+    if (!updateOpenFile)
+    {
+        const auto uuid = preset::planRootUuid(source, preset::newPresetUuid());
+        if (!uuid.valid())
+            return uuid;
+        append(uuid);
+    }
+    return { std::move(plan), {} };
 }
 
 preset::PlanResult blocked(const char* code, std::string message)
@@ -262,14 +341,17 @@ PresetSessionResult PresetSession::open(const std::filesystem::path& file)
     return { true, {}, {} };
 }
 
-PresetSessionResult PresetSession::save()
+PresetSessionResult PresetSession::save(const bool replaceChangedFile)
 {
     if (!path_)
         return failure("need-path");
-    return save(*path_, true);
+    return save(*path_, true, replaceChangedFile);
 }
 
-PresetSessionResult PresetSession::save(const std::filesystem::path& file, bool replaceExisting)
+PresetSessionResult PresetSession::save(
+    const std::filesystem::path& file,
+    const bool replaceExisting,
+    const bool replaceChangedFile)
 {
     if (!canSave())
         return failure("The current preset is read-only.");
@@ -285,6 +367,20 @@ PresetSessionResult PresetSession::save(const std::filesystem::path& file, bool 
         return failure(error.message());
     if (exists && !replaceExisting)
         return failure("The destination exists.");
+    if (exists && path_
+        && soundpacks::detail::sameSoundpackPath(destination.path, *path_)
+        && !replaceChangedFile)
+    {
+        bool readOk = false;
+        const auto diskBytes = readBytes(destination.path, readOk);
+        if (!readOk)
+            return failure("The preset file did not read.");
+        if (savedBytes_ && diskBytes != *savedBytes_)
+        {
+            return failure(
+                "The file changed outside Solstice. Use SAVE AS to replace it or to keep both versions.");
+        }
+    }
 
     const auto result = publish(destination.path, document_, exists);
     if (!result.ok)
@@ -295,15 +391,18 @@ PresetSessionResult PresetSession::save(const std::filesystem::path& file, bool 
     return result;
 }
 
-PresetSessionResult PresetSession::saveAs(const std::filesystem::path& file, bool replaceExisting)
+PresetSessionResult PresetSession::saveAs(
+    const std::filesystem::path& file,
+    const bool replaceExisting,
+    const std::optional<PresetMetadata>& metadata)
 {
     if (!canSaveAs())
         return failure("Save As is unavailable for this version.");
     const auto destination = resolveDestination(file, factoryRoot_);
     if (!destination.error.ok)
         return destination.error;
-    if (path_ && within(*path_, destination.path) && within(destination.path, *path_))
-        return failure("Save As needs a different path.");
+    const bool updateOpenFile = path_
+        && soundpacks::detail::sameSoundpackPath(*path_, destination.path);
 
     std::error_code error;
     const bool exists = std::filesystem::exists(destination.path, error);
@@ -312,13 +411,17 @@ PresetSessionResult PresetSession::saveAs(const std::filesystem::path& file, boo
     if (exists && !replaceExisting)
         return failure("The destination exists.");
 
-    const auto plan = preset::planRootUuid(*document_, preset::newPresetUuid());
+    const auto plan = saveAsPlan(*document_, metadata, updateOpenFile);
     if (!plan.valid())
         return diagnosticsFailure(plan.diagnostics);
     const auto copy = preset::apply(*document_, plan.plan);
     if (!copy.valid())
         return diagnosticsFailure(copy.diagnostics);
 
+    std::error_code directoryError;
+    std::filesystem::create_directories(destination.path.parent_path(), directoryError);
+    if (directoryError)
+        return failure(directoryError.message());
     const auto result = publish(destination.path, copy.document, exists);
     if (!result.ok)
         return result;
