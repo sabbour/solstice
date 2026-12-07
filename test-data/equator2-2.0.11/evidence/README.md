@@ -46,3 +46,7 @@ Each batch has a `structural.json` file. Each entry in `pairs` names the before 
 
 [host-vst3-structure](host-vst3-structure/README.md) loads edited copies of these fixtures in the Studio Player VST3 and reads back the structures: wavetable references, Keytracking points, Slide curves, and route order.
 
+## VST3 effect readback
+
+The [vst3-effect-readback](vst3-effect-readback/README.md) batch loads probe presets from `mpe-init-effect-defaults` in the ROLI Studio Player VST3 and reads the plugin state back. It gives the setting list, the defaults, the permitted ranges, and the steps of all 16 effect types. Its render checks give the mappings of the Utility Gain, EQ, Compressor Out Gain, Compressor Threshold, and Noise Gate Attack settings.
+
