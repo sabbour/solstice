@@ -85,6 +85,8 @@ bool matches(double left, double right)
         <= comparisonTolerance * std::max({1.0, std::abs(left), std::abs(right)});
 }
 
+} // namespace
+
 const EnumChoice* findChoice(const ControlSpec& spec, double raw)
 {
     for (const auto& choice : spec.choices)
@@ -96,8 +98,6 @@ const EnumChoice* findChoice(const ControlSpec& spec, double raw)
     }
     return nullptr;
 }
-
-} // namespace
 
 bool dependenciesHold(
     const solstice::preset::PresetDocument& document,

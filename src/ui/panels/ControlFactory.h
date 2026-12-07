@@ -56,6 +56,9 @@ bool fieldEditable(const ControlSpec& spec, const FieldValue& field) noexcept;
  *   input. A drag shows the same display text for its live value.
  * - A read-only field shows its raw token in the read-only state, rounded to
  *   rawValueDecimals. The exact text keeps the full token.
+ * - A read-only field or a field with an inactive dependency shows its
+ *   choice label when its stored value matches a known choice. A value that
+ *   matches no choice shows the raw token.
  * - A field whose dependencies do not hold shows its raw token in the
  *   disabled state.
  * - A missing field or an out-of-scope field gets the disabled state. The

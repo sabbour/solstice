@@ -57,6 +57,9 @@ public:
         const auto accepts = owner_.control_.acceptsInput();
         decrease_.setTitle("Decrease " + model.label);
         increase_.setTitle("Increase " + model.label);
+        // A read-only value cannot change, so it gets no step buttons.
+        decrease_.setVisible(!model.readOnly);
+        increase_.setVisible(!model.readOnly);
         // A button is disabled at its end of the range, so the user sees the limit.
         decrease_.setEnabled(accepts && model.value > model.minimum);
         increase_.setEnabled(accepts && model.value < model.maximum);
@@ -86,8 +89,9 @@ public:
     {
         // The signs are lines, so their stroke width comes from the tokens and not from a font glyph.
         for (auto* button : { &decrease_, &increase_ })
-            drawSign(graphics, button->getBounds().toFloat(), button == &increase_,
-                     colour(button->isEnabled() ? tokens::colour::primaryInk : tokens::colour::disabledInk));
+            if (button->isVisible())
+                drawSign(graphics, button->getBounds().toFloat(), button == &increase_,
+                         colour(button->isEnabled() ? tokens::colour::primaryInk : tokens::colour::disabledInk));
     }
 
     void mouseDoubleClick(const juce::MouseEvent& event) override
@@ -112,6 +116,8 @@ public:
 private:
     juce::Rectangle<int> wellBounds() const
     {
+        if (owner_.model().readOnly)
+            return getLocalBounds();
         return getLocalBounds().reduced(getHeight() + tokens::space::xs, 0);
     }
 

@@ -24,6 +24,13 @@ double rawToDisplay(const ControlSpec& spec, double raw);
 std::optional<double> displayToRaw(const ControlSpec& spec, double display);
 
 /**
+ * Returns the enum choice whose raw token has the value raw. The result
+ * points into the static spec. Any thread can call it. It returns nullptr
+ * for a spec without choices and for a value that matches no choice.
+ */
+const EnumChoice* findChoice(const ControlSpec& spec, double raw);
+
+/**
  * Formats one raw token as an Equator2 decimal. The returned string owns its
  * bytes. Any thread can call it. Allocation can throw an exception.
  */

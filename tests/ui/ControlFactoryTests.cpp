@@ -263,6 +263,90 @@ TEST_CASE("A document field gets the editable, read-only, or absent control stat
     CHECK_FALSE(absent->getBounds().intersects(editable->getBounds()));
 }
 
+TEST_CASE("A read-only choice field shows its choice label with no step buttons")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto parsed = solstice::preset::parse(initMpe());
+    REQUIRE(parsed.valid());
+
+    const auto buttons = [](juce::Component& control)
+    {
+        std::vector<juce::Button*> found;
+        for (auto* child : control.getChildren())
+            for (auto* grandchild : child->getChildren())
+                if (auto* button = dynamic_cast<juce::Button*>(grandchild))
+                    found.push_back(button);
+        return found;
+    };
+
+    const std::vector<std::pair<std::string_view, juce::String>> expected {
+        { "Source 1 Type", "Wavetable" },
+        { "Source 4 Type", "Sampler" },
+        { "Source 6 Type", "Noise" },
+        { "Effect 1 Type", "Empty" },
+        { "Effect Routing Type", "Mixed" },
+        { "Filter Routing Type", "Serial" },
+    };
+
+    std::vector<const ControlSpec*> specs;
+    for (const auto& [id, label] : expected)
+    {
+        const auto* spec = findControl(id);
+        REQUIRE(spec != nullptr);
+        REQUIRE(spec->kind == ControlKind::Stepper);
+        REQUIRE(spec->editability == Editability::ReadOnly);
+        specs.push_back(spec);
+    }
+
+    Recorder recorder;
+    SchemaControlGrid grid(specs, recorder.callback());
+    grid.setValues(documentControlValues(*parsed.document), true);
+    grid.setSize(600, grid.heightForWidth(600));
+
+    for (const auto& [id, label] : expected)
+    {
+        CAPTURE(text(id));
+        auto* control = grid.control(text(id));
+        REQUIRE(control != nullptr);
+        const auto& model = *controlModel(*control);
+        CHECK(model.readOnly);
+        CHECK(model.valueText == label);
+        CHECK(model.exactText == label);
+
+        const auto steps = buttons(*control);
+        CHECK(steps.size() == 2);
+        for (const auto* button : steps)
+            CHECK_FALSE(button->isVisible());
+
+        control->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    }
+    CHECK(recorder.events.empty());
+
+    // A stored value that matches no choice shows the raw token.
+    const auto* sourceType = findControl("Source 1 Type");
+    FieldValue unknown { 7.0 };
+    unknown.token = "7.0";
+    CHECK(makeControlModel(*sourceType, unknown).valueText == "7.0");
+    FieldValue word { 0.0 };
+    word.token = "abc";
+    CHECK(makeControlModel(*sourceType, word).valueText == "abc");
+
+    // An editable choice field keeps its step buttons and steps.
+    const auto* filterType = findControl("Filter 1 Type");
+    REQUIRE(filterType != nullptr);
+    REQUIRE(filterType->editability == Editability::Editable);
+    auto editable = makeControl(*filterType, makeControlModel(*filterType, 0.0), recorder.callback());
+    editable->setSize(160, controlPreferredHeight(*editable));
+    const auto steps = buttons(*editable);
+    REQUIRE(steps.size() == 2);
+    for (auto* button : steps)
+        CHECK(button->isVisible());
+    steps[1]->onClick();
+    REQUIRE(recorder.events.size() == 1);
+    CHECK(recorder.events[0].id == "Filter 1 Type");
+    CHECK(recorder.events[0].value == 1.0);
+}
+
 TEST_CASE("A field whose dependency does not hold shows its raw token in the disabled state")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
