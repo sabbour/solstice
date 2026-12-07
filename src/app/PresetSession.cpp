@@ -463,4 +463,17 @@ PresetSessionResult PresetSession::applyEdit(std::uint64_t revision, const prese
     return applyEdit(revision, plan.plan);
 }
 
+PresetSessionResult PresetSession::restore(
+    std::uint64_t revision, std::shared_ptr<const preset::PresetDocument> document)
+{
+    if (revision != revision_)
+        return diagnosticsFailure({ { "stale-revision", "The history belongs to another document.", revision } });
+    if (!editable())
+        return failure("The current preset is read-only.");
+    if (document == nullptr)
+        return failure("The history document is missing.");
+    document_ = std::move(document);
+    return { true, {}, {} };
+}
+
 } // namespace solstice::app

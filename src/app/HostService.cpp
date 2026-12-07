@@ -5,6 +5,8 @@
 #include "Setup.h"
 #include "Win.h"
 
+#include <juce_audio_devices/juce_audio_devices.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -69,6 +71,25 @@ void mergeFields(
         else
             *found = field;
     }
+}
+
+constexpr const char* outputLevelKey = "host.outputLevel";
+constexpr const char* deviceStateKey = "audio.deviceState";
+constexpr const char* disabledInputsKey = "audio.disabledMidiInputs";
+
+juce::PropertiesFile* userSettings(juce::ApplicationProperties& settings)
+{
+    return settings.getUserSettings();
+}
+
+std::vector<juce::String> disabledInputs(juce::ApplicationProperties& settings)
+{
+    std::vector<juce::String> result;
+    if (auto* file = userSettings(settings))
+        for (const auto& identifier : juce::StringArray::fromLines(file->getValue(disabledInputsKey)))
+            if (identifier.isNotEmpty())
+                result.push_back(identifier);
+    return result;
 }
 
 std::array<const solstice::host::PerformanceParameter*,
@@ -317,6 +338,136 @@ host::HostResult HostService::setMacroValue(
     if (result.ok())
         liveMacroValues_[static_cast<std::size_t>(macro)] = value;
     return result;
+}
+
+host::HostResult HostService::writeParameter(
+    const host::PerformanceParameter& parameter,
+    const double value)
+{
+    return parameterValueStep_
+        ? parameterValueStep_(parameter, static_cast<float>(value))
+        : session_ != nullptr
+            ? session_->setParameterValue(parameter, static_cast<float>(value))
+            : host::HostResult {"The host session is not loaded."};
+}
+
+host::HostResult HostService::setOutputLevel(const double value)
+{
+    if (! std::isfinite(value) || value < 0.0 || value > 1.0)
+        return {"The output level is invalid."};
+    if (performanceParameters_.has_value() && hasSession())
+    {
+        const auto result = writeParameter(performanceParameters_->level, value);
+        if (! result.ok())
+            return result;
+    }
+    outputLevel_ = value;
+    if (auto* file = userSettings(settings_))
+    {
+        file->setValue(outputLevelKey, value);
+        file->saveIfNeeded();
+    }
+    return {};
+}
+
+std::optional<double> HostService::outputLevel() const
+{
+    if (outputLevel_.has_value())
+        return outputLevel_;
+    if (auto* file = userSettings(settings_); file != nullptr && file->containsKey(outputLevelKey))
+        return juce::jlimit(0.0, 1.0, file->getDoubleValue(outputLevelKey));
+    return std::nullopt;
+}
+
+host::HostResult HostService::applyOutputLevel()
+{
+    if (! performanceParameters_.has_value())
+        return {"The host performance parameters are unavailable."};
+    // A stored level goes to the plugin. Without one, the plugin value becomes the shown level.
+    if (const auto level = outputLevel())
+    {
+        outputLevel_ = level;
+        return writeParameter(performanceParameters_->level, *level);
+    }
+    const auto result = parameterReadStep_
+        ? parameterReadStep_(performanceParameters_->level)
+        : session_ != nullptr
+            ? session_->readParameterValue(performanceParameters_->level)
+            : host::ParameterValueResult {{"The host session is not loaded."}, 0.0F};
+    if (result.ok())
+        outputLevel_ = result.value;
+    return result;
+}
+
+void HostService::resetMidi()
+{
+    ignoredPianoVoices_.insert(
+        activePianoVoices_.begin(),
+        activePianoVoices_.end());
+    activePianoVoices_.clear();
+    liveAudio_->resetMidi();
+}
+
+juce::AudioDeviceManager* HostService::audioDevices() noexcept
+{
+    return audioOpen_ && session_ != nullptr ? &liveAudio_->devices() : nullptr;
+}
+
+host::LiveAudioSettings HostService::audioSettings() const
+{
+    host::LiveAudioSettings result;
+    if (auto* file = userSettings(settings_))
+        result.deviceState = file->getValue(deviceStateKey);
+    result.disabledMidiInputs = disabledInputs(settings_);
+    return result;
+}
+
+void HostService::setMidiInputEnabled(
+    const juce::String& identifier,
+    const bool enabled)
+{
+    if (audioDevices() != nullptr)
+        liveAudio_->setMidiInputEnabled(identifier, enabled);
+
+    auto disabled = disabledInputs(settings_);
+    disabled.erase(std::remove(disabled.begin(), disabled.end(), identifier), disabled.end());
+    if (! enabled)
+        disabled.push_back(identifier);
+    if (auto* file = userSettings(settings_))
+    {
+        juce::StringArray lines;
+        for (const auto& item : disabled)
+            lines.add(item);
+        file->setValue(disabledInputsKey, lines.joinIntoString("\n"));
+        file->saveIfNeeded();
+    }
+}
+
+void HostService::saveAudioSettings()
+{
+    auto* devices = audioDevices();
+    auto* file = userSettings(settings_);
+    if (devices == nullptr || file == nullptr)
+        return;
+    const auto state = devices->createStateXml();
+    file->setValue(deviceStateKey, state != nullptr ? state->toString() : juce::String());
+    file->saveIfNeeded();
+}
+
+void HostService::resetAudioSettings()
+{
+    if (auto* file = userSettings(settings_))
+    {
+        file->removeValue(deviceStateKey);
+        file->removeValue(disabledInputsKey);
+        file->saveIfNeeded();
+    }
+    auto* devices = audioDevices();
+    if (devices == nullptr)
+        return;
+    static_cast<void>(devices->initialiseWithDefaultDevices(0, 2));
+    for (const auto& device : juce::MidiInput::getAvailableDevices())
+        liveAudio_->setMidiInputEnabled(device.identifier, true);
 }
 
 ui::LiveMacros HostService::liveMacros() const
@@ -657,6 +808,12 @@ void HostService::runReloadAction(
             }
         }
 
+        if (const auto level = applyOutputLevel(); ! level.ok())
+        {
+            showError(level.error);
+            return;
+        }
+
         finishReload();
         if (reloadActive_ || ! hasSession())
             return;
@@ -865,7 +1022,7 @@ host::HostResult HostService::openAudio()
         return openAudioStep_ ? openAudioStep_()
                               : host::HostResult {"Host session is not loaded."};
     if (session_ != nullptr)
-        return liveAudio_->open(*session_);
+        return liveAudio_->open(*session_, audioSettings());
     return {"Host session is not loaded."};
 }
 

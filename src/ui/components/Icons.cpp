@@ -61,21 +61,59 @@ IconData iconData(Icon icon)
             return { SolsticeIcons::save_svg, SolsticeIcons::save_svgSize };
         case Icon::Faders:
             return { SolsticeIcons::faders_svg, SolsticeIcons::faders_svgSize };
+        case Icon::ChevronLeft:
+            return { SolsticeIcons::chevronleft_svg, SolsticeIcons::chevronleft_svgSize };
+        case Icon::Synth:
+            return { SolsticeIcons::synth_svg, SolsticeIcons::synth_svgSize };
+        case Icon::Routing:
+            return { SolsticeIcons::routing_svg, SolsticeIcons::routing_svgSize };
+        case Icon::Effects:
+            return { SolsticeIcons::effects_svg, SolsticeIcons::effects_svgSize };
+        case Icon::Undo:
+            return { SolsticeIcons::undo_svg, SolsticeIcons::undo_svgSize };
+        case Icon::Redo:
+            return { SolsticeIcons::redo_svg, SolsticeIcons::redo_svgSize };
+        case Icon::Analyzer:
+            return { SolsticeIcons::analyzer_svg, SolsticeIcons::analyzer_svgSize };
+        case Icon::MidiReset:
+            return { SolsticeIcons::midireset_svg, SolsticeIcons::midireset_svgSize };
+        case Icon::Keys:
+            return { SolsticeIcons::keys_svg, SolsticeIcons::keys_svgSize };
+        case Icon::Book:
+            return { SolsticeIcons::book_svg, SolsticeIcons::book_svgSize };
+        case Icon::External:
+            return { SolsticeIcons::external_svg, SolsticeIcons::external_svgSize };
+        case Icon::File:
+            return { SolsticeIcons::file_svg, SolsticeIcons::file_svgSize };
     }
 
     return { nullptr, 0 };
 }
 
-constexpr std::size_t iconCount { static_cast<std::size_t>(Icon::Faders) + 1 };
+constexpr std::size_t iconCount { static_cast<std::size_t>(Icon::File) + 1 };
+
+// The mark on the 1024 px app icon grid: the horizon bar, the sun, the path, and the dot.
+const juce::Rectangle<float> markArea { 128.0f, 194.0f, 768.0f, 504.0f };
+// The app icon tile and the gap around the dot use the window token.
+const juce::Colour markTile { 0xff131315 };
+
+std::unique_ptr<juce::Drawable> parse(const char* data, int size)
+{
+    auto drawable = juce::Drawable::createFromImageData(data, static_cast<std::size_t>(size));
+    jassert(drawable != nullptr);
+    return drawable;
+}
 } // namespace
 
 const juce::Array<Icon>& allIcons()
 {
-    static const juce::Array<Icon> icons { Icon::Add,     Icon::Remove,      Icon::Duplicate, Icon::Import, Icon::Folder,
-                                           Icon::Search,  Icon::Clear,       Icon::Close,     Icon::Menu,   Icon::Check,
-                                           Icon::Warning, Icon::Error,       Icon::Information, Icon::Chevron,
-                                           Icon::Reset,   Icon::Expand,      Icon::Collapse,  Icon::Settings,
-                                           Icon::Save,    Icon::Faders };
+    static const juce::Array<Icon> icons {
+        Icon::Add, Icon::Remove, Icon::Duplicate, Icon::Import, Icon::Folder,
+        Icon::Search, Icon::Clear, Icon::Close, Icon::Menu, Icon::Check,
+        Icon::Warning, Icon::Error, Icon::Information, Icon::Chevron,
+        Icon::Reset, Icon::Expand, Icon::Collapse, Icon::Settings, Icon::Save, Icon::Faders,
+        Icon::ChevronLeft, Icon::Synth, Icon::Routing, Icon::Effects, Icon::Undo, Icon::Redo,
+        Icon::Analyzer, Icon::MidiReset, Icon::Keys, Icon::Book, Icon::External, Icon::File };
     return icons;
 }
 
@@ -93,8 +131,7 @@ const juce::Drawable* iconDrawable(Icon icon)
     {
         loaded[index] = true;
         const auto source = iconData(icon);
-        cache[index] = juce::Drawable::createFromImageData(source.data, static_cast<std::size_t>(source.size));
-        jassert(cache[index] != nullptr);
+        cache[index] = parse(source.data, source.size);
     }
 
     return cache[index].get();
@@ -119,5 +156,31 @@ void drawIcon(juce::Graphics& graphics, Icon icon, juce::Rectangle<float> area, 
 int iconSize(bool compact)
 {
     return compact ? tokens::size::compactIcon : tokens::size::icon;
+}
+
+float solsticeMarkWidth(float height)
+{
+    return height * markArea.getWidth() / markArea.getHeight();
+}
+
+void drawSolsticeMark(juce::Graphics& graphics, juce::Rectangle<float> area, juce::Colour surface)
+{
+    static const auto mark = parse(SolsticeIcons::solsticeappicon_svg, SolsticeIcons::solsticeappicon_svgSize);
+    if (mark == nullptr)
+        return;
+
+    auto copy = mark->createCopy();
+    copy->replaceColour(markTile, surface);
+    const auto target = juce::RectanglePlacement(juce::RectanglePlacement::centred).appliedTo(markArea, area);
+    // The tile is larger than the mark. The clip keeps the tile color inside the mark area.
+    juce::Graphics::ScopedSaveState state(graphics);
+    graphics.reduceClipRegion(target.getSmallestIntegerContainer());
+    copy->draw(graphics, 1.0f, juce::RectanglePlacement(juce::RectanglePlacement::stretchToFit).getTransformToFit(markArea, target));
+}
+
+const juce::Drawable* aboutBanner()
+{
+    static const auto banner = parse(SolsticeIcons::solsticeaboutbanner_svg, SolsticeIcons::solsticeaboutbanner_svgSize);
+    return banner.get();
 }
 } // namespace solstice::ui

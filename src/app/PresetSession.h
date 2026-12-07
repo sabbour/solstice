@@ -115,6 +115,13 @@ public:
     PresetSessionResult applyEdit(std::uint64_t revision, const preset::EditPlan& plan);
     /// Applies a successful plan result and leaves planning failures unchanged.
     PresetSessionResult applyEdit(std::uint64_t revision, const preset::PlanResult& plan);
+    /// Makes an earlier or later document of the same session revision current
+    /// again, for undo and redo. The revision must be current and the preset
+    /// editable. The path, source, and saved bytes stay, so the unsaved state
+    /// follows the bytes. A stale revision, a read-only preset, or a null
+    /// document leaves the session unchanged.
+    PresetSessionResult restore(
+        std::uint64_t revision, std::shared_ptr<const preset::PresetDocument> document);
 
 private:
     std::shared_ptr<const preset::PresetDocument> document_;

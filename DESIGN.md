@@ -58,7 +58,7 @@ The Solstice mark is a half sun on the horizon. A short open path above the sun 
 
 `assets/solstice-wordmark.svg` is the lockup for the README and the release pages. It puts the mark to the left of `SOLSTICE` in Red Hat Display Bold with 0.2 em tracking, and the horizon sits on the text baseline. The letters are outlines, so the file needs no installed font.
 
-The top bar draws `SOLSTICE` as live text with the wordmark type role. It keeps 0.5 em tracking because small capitals need more space between letters than the large lockup.
+The top bar draws `SOLSTICE` as live text with the wordmark type role. It keeps 0.5 em tracking because small capitals need more space between letters than the large lockup. On the editor canvas, the mark stands before the letters at the 16 px icon size, and its horizon sits on the text baseline, as in the lockup. The top bar draws the mark from `assets/solstice-app-icon.svg` and gives the tile color to the chrome surface, so only the mark shows. The flow top bar of the component gallery keeps the letters alone.
 
 `assets/about/solstice-about-banner.svg` is the banner of the About Solstice window. It tells the solstice story at banner size: a low Glide sun on a long primary-ink horizon, light bands and sun paths around the sun, and the solstice dot at the top of the highest path. The `SOLSTICE` letters are the wordmark outlines. The banner uses only the token colors and draws in JUCE as a `Drawable`.
 
@@ -136,6 +136,8 @@ The editor gets its own density tokens in `Tokens.h`. The form and workflow toke
 | Button, selector, or stepper height | `controlHeight` / `compactControlHeight`: 32 / 24 px | 22 / 20 px |
 | Knob diameter | `knobDiameter` / `compactKnobDiameter`: 44 / 32 px | 46 / 32 px |
 | X/Y pad track | `xyPad`: 128 px | 77 px |
+
+The top bar keeps the 24 px compact controls on its 30 px row. Its tabs show the `synth`, `routing`, and `effects` icons before their labels. Its icon buttons use the 16 px icons from `assets/icons`. The dialogs that the top bar opens use the `dialogWidth` token of 480 px, and About Solstice uses the measured 480 × 340 px card.
 
 The values come from the Equator2 window at 100% zoom on the 1461 × 972 canvas. Source knobs are 46 px, compact knobs and dials 32 px, selectors 22 px, and header buttons 20 px. Lower workspace panels sit 3 to 4 px apart and keep a 4 px inset. Source rows sit 1 px apart. Control row padding is a Solstice target. Keep the type ladder, focus ring, contrast, and accessible names readable at the 68% scale floor that a small display can reach.
 

@@ -18,8 +18,14 @@ public:
     explicit TextLine(const tokens::TypeRole& role,
                       juce::Justification justification = juce::Justification::centredLeft);
 
-    /** Replaces the text and repaints. The text is also the accessibility title. */
+    /** Replaces the text and repaints. Without an accessible name, the text is also the accessibility title. */
     void setText(juce::String text);
+    /**
+     * Gives the line a fixed accessible name, for example "Version". The name
+     * becomes the accessibility title, and the text becomes the description.
+     * An empty name makes the text the title again.
+     */
+    void setAccessibleName(juce::String name);
     /** Returns the current text. */
     const juce::String& getText() const;
 
@@ -32,5 +38,8 @@ private:
     tokens::TypeRole role_;
     juce::Justification justification_;
     juce::String text_;
+    juce::String name_;
+
+    void updateTitle();
 };
 } // namespace solstice::ui

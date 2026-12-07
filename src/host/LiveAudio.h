@@ -4,9 +4,27 @@
 #include "HostMidi.h"
 
 #include <memory>
+#include <vector>
+
+namespace juce
+{
+class AudioDeviceManager;
+}
 
 namespace solstice::host
 {
+/**
+ * Stored device choices for one live audio open. The device state is the XML
+ * text of juce::AudioDeviceManager::createStateXml, or empty for the default
+ * devices. The disabled inputs are MIDI device identifiers that stay off. A
+ * value type. Any thread can make and copy it. Copy can throw an allocation
+ * exception.
+ */
+struct LiveAudioSettings
+{
+    juce::String deviceState;
+    std::vector<juce::String> disabledMidiInputs;
+};
 /**
  * One live audio and MIDI connection. The instance owns its devices and player.
  * It borrows one HostSession.
@@ -29,7 +47,20 @@ public:
 
     // The JUCE message thread calls this function.
     // It returns an error if the session is unloaded or the output device cannot open.
-    [[nodiscard]] HostResult open (HostSession& session);
+    // Stored device state that does not open falls back to the default devices.
+    [[nodiscard]] HostResult open (HostSession& session, const LiveAudioSettings& settings = {});
+
+    // Message thread. Returns the device manager. The instance owns it for its whole life.
+    // It has no open device before open or after close.
+    [[nodiscard]] juce::AudioDeviceManager& devices() noexcept;
+
+    // Message thread. Turns one MIDI input on or off while live audio is open.
+    // A closed connection or an unknown device performs no work and reports no error.
+    void setMidiInputEnabled (const juce::String& identifier, bool enabled);
+
+    // Message thread. Releases each local note, then sends All Notes Off and All Sound Off
+    // on all 16 channels. A closed connection only clears the local notes.
+    void resetMidi();
 
     // The JUCE message thread calls this function. It closes all live callbacks.
     // It leaves the borrowed session prepared for fixed offline rendering.

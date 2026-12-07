@@ -38,7 +38,13 @@ At the smallest window size that the display allows, all editor controls remain 
 | Diamond icon | Button | Send a MIDI reset to stop held notes. |
 | Menu icon | Button | Open app commands for audio and MIDI settings, the manual, support, and animation. Solstice also keeps an `Open` command for a file outside the library. |
 
-The preset name gains a trailing `*` after a preset edit. Playback, live macro moves, and a change to `MASTER` do not add the marker. Solstice keeps its `INSTALL` entry and the VST3 status and recovery action separate from the reference controls.
+The preset name gains a trailing `*` after a preset edit. Playback, live macro moves, and a change to `MASTER` do not add the marker. Solstice keeps its `INSTALL` entry and the VST3 status and recovery action separate from the reference controls. They come after the menu icon at the right end of the bar. `INSTALL` is a button, and it shows the selected state while the `INSTALL` page shows.
+
+The bar has three groups with the measured rectangles of the reference: the wordmark, the tabs, and `GLOBAL` at the left, the preset controls in the center, and the history, monitor, and app controls at the right. The Solstice mark stands before the `SOLSTICE` letters. `SAVE` keeps its place while it hides, so an edit moves no control. A long preset name shortens inside its own slot, and the `*` marker stays visible. Tab moves through the left group, the page, the lower workspace, the center group, and the right group.
+
+Undo and redo step through the edits of the open preset. Each step is one committed preset edit. `NEW`, `Open`, and `SAVE AS` start a new history, because they replace the open preset. Solstice keeps the last 100 steps. An undo back to the saved bytes removes the `*` marker. A read-only preset has no history.
+
+Some reference actions wait for the surface that supplies them. Until the [preset browser](#preset-browser) exists, `<` and `>` stay disabled, and their tooltip gives the reason. A click on the preset name opens the file chooser of `Open`. `Animation` stays off and disabled, because Solstice has no interface motion to turn off.
 
 The top bar opens four related surfaces. Their control groups are in this order:
 
@@ -47,9 +53,11 @@ The top bar opens four related surfaces. Their control groups are in this order:
 | `About Solstice` | Banner, `Close`, version, build, credits and `Licenses`, feedback and `GitHub Issues`, trademark note | The banner shows the wordmark. The text lines are read-only. The two links open in the browser. `Close` and Esc close the window and return focus to the wordmark. |
 | App menu | `Open…`, `Audio and MIDI Settings…`, `Animation`, `Manual`, `Support` | The first two items open a file chooser and the settings modal. `Animation` toggles interface motion. `Manual` and `Support` open in the browser. |
 | Audio and MIDI settings | `AUDIO OUTPUT`: driver, device, sample rate, buffer size, `Play Test Tone`, meter. `MIDI INPUTS`: checkbox and `MPE` or `Standard` badge for each input. Then `Reset to Defaults` and `Done`. | Select the output settings and play a tone to see its level. Use the checkboxes to enable inputs. A dot shows incoming notes. `Done` closes the modal. |
-| New preset | `Blank preset`, `TEMPLATES`, unsaved note, `Cancel`, `Create` | `Blank preset` is selected first and uses `init MPE`. A template row shows its type. `Create` asks before it replaces unsaved edits. `Cancel` keeps the current preset. |
+| New preset | `Blank preset`, `TEMPLATES`, unsaved note, `Cancel`, `Create` | `Blank preset` is selected first and uses `init MPE`. A template row shows its type. The one template is `init Standard`, the blank preset with the Standard type, as the `STANDARD` item of the Equator2 `NEW` menu. `Create` asks before it replaces unsaved edits. `Cancel` keeps the current preset. |
 
-The app menu opens under its icon without a scrim. The settings and New preset modals stay over the active page.
+The app menu opens under its icon without a scrim. A click outside the menu, a click on the menu icon, and Esc close it. The settings and New preset modals stay over the active page. Esc closes each of them, and `Done` and `Cancel` close them too. Each surface gives the focus back to the control that opened it.
+
+In `Audio and MIDI Settings`, Solstice marks the inputs of ROLI controllers as `MPE` and the other inputs as `Standard`. The audio selectors stay disabled until the VST3 plugin is ready and the audio output is open.
 
 `About Solstice` is a modal panel over the active page. It tells the user which build runs, which licenses apply, and where to send feedback. Its accessible name is `About Solstice`. The banner at the top is [`assets/about/solstice-about-banner.svg`](../../assets/about/README.md). It carries the `SOLSTICE` wordmark, so the panel has no separate title. `Close` is an icon button in the top-right corner of the banner. Under the banner, the panel shows these lines in this order, centered:
 
@@ -633,6 +641,7 @@ Each row gives the controls of one effect type in reading order. A position is t
 | Audio and MIDI Settings | Device type, output with `TEST`, sample rate, buffer size | `(1043, 104, 404, 22)`, `(1043, 155, 359, 22)` with `(1410, 155, 37, 22)`, `(1043, 207, 404, 22)`, `(1043, 259, 404, 22)` | Bounds |
 | Audio and MIDI Settings | MIDI input list, ROLI auto connect toggle | `(1043, 326, 404, 81)`, `(1415, 415, 32, 19)` | Bounds |
 | `NEW` menu | Menu with three rows | `125 × 66`, rows `125 × 22`, at the `NEW` button | Bounds for the size |
+| Solstice app menu | Menu body with five rows | `(1259, 30, 197, 168)`, rows `197 × 32` from y 34. The Solstice menu has no header row, so it starts under the top bar. | Bounds |
 | Preset browser | Header row: library icon, search, reload | `(11, 38, 43, 21)`, `(87, 38, 162, 22)`, `(282, 39, 25, 20)` | Bounds |
 | Preset browser | Soundpack tiles and promotion panel | `(7, 69, 312, 712)`, `(39, 787, 240, 65)` | Bounds |
 | Preset browser | Filters column | `(321, 69, 423, 809)` | Bounds |

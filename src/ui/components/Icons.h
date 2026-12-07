@@ -30,7 +30,19 @@ enum class Icon
     Collapse,
     Settings,
     Save,
-    Faders
+    Faders,
+    ChevronLeft,
+    Synth,
+    Routing,
+    Effects,
+    Undo,
+    Redo,
+    Analyzer,
+    MidiReset,
+    Keys,
+    Book,
+    External,
+    File
 };
 
 /** All icons in enum order. Static data. Any thread can read it. */
@@ -52,4 +64,24 @@ void drawIcon(juce::Graphics& graphics, Icon icon, juce::Rectangle<float> area, 
 
 /** Returns the icon size token for a density. Any thread can call it. It cannot fail. */
 int iconSize(bool compact);
+
+/**
+ * Draws the Solstice mark from assets/solstice-app-icon.svg centred in an
+ * area. The mark keeps its aspect ratio. The app icon tile and the gap around
+ * the solstice dot take the surface color, so the mark sits on any dark
+ * surface. Call it on the JUCE message thread. If the SVG does not load, it
+ * draws nothing.
+ */
+void drawSolsticeMark(juce::Graphics& graphics, juce::Rectangle<float> area, juce::Colour surface);
+/** Returns the width of the mark at a height. Any thread can call it. It cannot fail. */
+float solsticeMarkWidth(float height);
+
+/**
+ * Returns the parsed banner of About Solstice from
+ * assets/about/solstice-about-banner.svg. The first call parses the SVG. The
+ * process keeps the drawable until it exits. Call it on the JUCE message
+ * thread. If the SVG does not parse, it returns nullptr and a debug build
+ * asserts.
+ */
+const juce::Drawable* aboutBanner();
 } // namespace solstice::ui

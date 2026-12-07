@@ -2,6 +2,7 @@
 
 #include "components/ComboBox.h"
 #include "components/Knob.h"
+#include "panels/AppMenu.h"
 #include "panels/LowerWorkspace.h"
 #include "panels/SynthPage.h"
 #include "shell/AppShell.h"
@@ -429,11 +430,43 @@ TEST_CASE("Menus and tooltips at 75% are canvas children next to their openers")
 
     SUBCASE("the app menu")
     {
-        std::vector<DocumentCommand> commands;
-        shell.setDocumentCallback([&commands](DocumentCommand command) { commands.push_back(command); });
+        // The app opens its menu panel on the canvas from the Menu command.
+        AppMenu menu;
+        std::vector<AppMenuCommand> commands;
+        menu.setCommandCallback([&commands, &shell](AppMenuCommand command)
+        {
+            commands.push_back(command);
+            shell.closeModal();
+        });
+        shell.setCommandCallback([&menu, &shell](TopBarCommand command)
+        {
+            if (command == TopBarCommand::Menu)
+                shell.showModal(&menu, &shell.menuButton());
+        });
         shell.menuButton().press();
-        checkCanvasMenu(shell, shell.menuButton(), "Open");
-        CHECK(commands == std::vector { DocumentCommand::Open });
+        REQUIRE(shell.modal() == &menu);
+        CHECK(menu.getParentComponent() == &shell.canvas());
+        CHECK_FALSE(menu.isOnDesktop());
+        CHECK_FALSE(hasDesktopPopup());
+
+        // The card draws at 75% under the menu button, inside the canvas.
+        const auto card = shell.getLocalArea(&menu, menu.cardBounds().toFloat());
+        CHECK(card.getWidth() == doctest::Approx(tokens::canvas::appMenu.width * 0.75f).epsilon(0.01));
+        CHECK(shellArea(shell, shell.canvas()).contains(card));
+        const auto opener = shellArea(shell, shell.menuButton());
+        CHECK(card.getY() >= opener.getBottom() - 1.0f);
+        CHECK(card.getY() - opener.getBottom() <= 8.0f);
+
+        // A click maps back through the transform to the Open row.
+        auto& open = menu.row(AppMenuCommand::Open);
+        const auto centre = shellCentre(shell, open);
+        auto* hit = shell.getComponentAt(centre.roundToInt());
+        CHECK(hit == &open);
+        CHECK(open.getLocalPoint(&shell, centre).getDistanceFrom(open.getLocalBounds().getCentre().toFloat()) < 1.0f);
+        open.triggerClick();
+        dispatchPostedMessages();
+        CHECK(commands == std::vector { AppMenuCommand::Open });
+        CHECK(shell.modal() == nullptr);
     }
 
     SUBCASE("a ComboBox menu")

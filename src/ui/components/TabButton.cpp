@@ -14,6 +14,12 @@ const tokens::TypeRole& labelRole(const TabModel& model)
     return model.compact ? tokens::type::compactButton : tokens::type::button;
 }
 
+// The width of the icon and the gap after it, or zero without an icon.
+int iconSpan(const TabModel& model)
+{
+    return model.icon ? iconSize(model.compact) + tokens::space::xs : 0;
+}
+
 class TabAccessibility final : public juce::AccessibilityHandler
 {
 public:
@@ -74,7 +80,8 @@ int TabButton::preferredWidth() const
 
 int TabButton::preferredWidth(int horizontalPadding) const
 {
-    return static_cast<int>(std::ceil(textWidth(model_.label, labelRole(model_)))) + horizontalPadding * 2;
+    return iconSpan(model_) + static_cast<int>(std::ceil(textWidth(model_.label, labelRole(model_))))
+         + horizontalPadding * 2;
 }
 
 void TabButton::select()
@@ -105,7 +112,19 @@ void TabButton::paint(juce::Graphics& graphics)
     const auto ink = !model_.enabled                    ? tokens::colour::disabledInk
                      : model_.selected || state.hover   ? tokens::colour::primaryInk
                                                         : tokens::colour::secondaryInk;
-    drawText(graphics, model_.label, getLocalBounds(), labelRole(model_), colour(ink), juce::Justification::centred);
+    if (!model_.icon)
+    {
+        drawText(graphics, model_.label, getLocalBounds(), labelRole(model_), colour(ink), juce::Justification::centred);
+        return;
+    }
+
+    // The icon and the label are one centred group.
+    const auto size = iconSize(model_.compact);
+    const auto labelWidth = static_cast<int>(std::ceil(textWidth(model_.label, labelRole(model_))));
+    auto group = getLocalBounds().withSizeKeepingCentre(iconSpan(model_) + labelWidth, getHeight());
+    drawIcon(graphics, *model_.icon, group.removeFromLeft(size).withSizeKeepingCentre(size, size).toFloat(), colour(ink));
+    group.removeFromLeft(tokens::space::xs);
+    drawText(graphics, model_.label, group, labelRole(model_), colour(ink), juce::Justification::centredLeft);
 }
 
 void TabButton::mouseUp(const juce::MouseEvent& event)

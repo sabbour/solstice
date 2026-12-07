@@ -1,0 +1,165 @@
+#pragma once
+
+#include "components/ActionButton.h"
+#include "components/Checkbox.h"
+#include "components/ComboBox.h"
+#include "components/StatusBadge.h"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <array>
+#include <functional>
+#include <memory>
+#include <vector>
+
+namespace solstice::ui
+{
+/**
+ * One audio output selector: the option texts and the selected index. An
+ * index of -1 selects nothing. A value type. Any thread can make and copy it.
+ * Copy can throw an allocation exception.
+ */
+struct AudioChoice
+{
+    juce::StringArray options;
+    int selected { -1 };
+};
+
+/**
+ * One MIDI input row. The ID is the device identifier. MPE shows the MPE
+ * badge, and the other inputs show Standard. Active shows the dot for incoming
+ * notes. A value type. Any thread can make and copy it. Copy can throw an
+ * allocation exception.
+ */
+struct MidiInputModel
+{
+    juce::String id;
+    juce::String name;
+    bool enabled { false };
+    bool mpe { false };
+    bool active { false };
+};
+
+/**
+ * View model of Audio and MIDI Settings. While available is false, the audio
+ * selectors and Play Test Tone are disabled and unavailableText replaces the
+ * subtitle of the card. Level is the output level of the meter from 0 to 1. A value
+ * type. Any thread can make and copy it. Copy can throw an allocation
+ * exception.
+ */
+struct AudioMidiModel
+{
+    AudioChoice driver;
+    AudioChoice device;
+    AudioChoice sampleRate;
+    AudioChoice bufferSize;
+    bool available { true };
+    juce::String unavailableText;
+    double level { 0.0 };
+    std::vector<MidiInputModel> inputs;
+};
+
+/**
+ * One action from Audio and MIDI Settings. A selector action carries the
+ * option index. A MIDI input action carries the device ID and the new enabled
+ * state. Any thread can copy it.
+ */
+struct AudioMidiAction
+{
+    enum class Kind
+    {
+        Driver,
+        Device,
+        SampleRate,
+        BufferSize,
+        PlayTestTone,
+        MidiInput,
+        ResetDefaults,
+        Done
+    };
+
+    Kind kind { Kind::Done };
+    int index { 0 };
+    juce::String id;
+    bool enabled { false };
+};
+
+/**
+ * Audio and MIDI Settings. It covers the whole canvas with the scrim and
+ * shows one card of tokens::canvas::dialogWidth at the centre. The card has
+ * the AUDIO OUTPUT group with the driver type, output device, sample rate,
+ * and buffer size selectors, Play Test Tone, and the output level meter. The
+ * MIDI INPUTS group has one row for each input with a checkbox, the MPE or
+ * Standard badge, and a dot for incoming notes. Reset to Defaults and Done
+ * end the card. AppShell::showModal shows the panel. The panel is a keyboard
+ * focus container, so Tab stays in the card.
+ *
+ * Each control sends one typed action. Escape and Done send Done. The panel
+ * does not store a value and does not remove itself. The owner applies each
+ * action, sends a new model, and closes the modal.
+ *
+ * The app owns the panel. Construct, update, and use it on the JUCE message
+ * thread. It writes no disk state and opens no device. Allocation can throw
+ * an exception. Other operations cannot fail.
+ */
+class AudioMidiSettings final : public juce::Component
+{
+public:
+    /** Makes the panel with an empty model. */
+    AudioMidiSettings();
+    /** Destruction cannot fail. */
+    ~AudioMidiSettings() override;
+
+    /** Shows a model. The panel copies it. A new input count lays out the card again. */
+    void setModel(AudioMidiModel model);
+    /** Returns the model that shows now. */
+    const AudioMidiModel& model() const noexcept { return model_; }
+    /** Shows a new meter level and new activity dots without a new layout. */
+    void setActivity(double level, const std::vector<bool>& active);
+    /** Sets the callback for each action. An empty callback drops each action. */
+    void setActionCallback(std::function<void(const AudioMidiAction&)> callback);
+
+    /** Returns the card bounds in local coordinates. */
+    juce::Rectangle<int> cardBounds() const;
+    /** Returns the controls of the card in reading order. The panel owns them. */
+    std::vector<juce::Component*> controls();
+    /** Returns the selector of one audio choice: 0 driver, 1 device, 2 sample rate, 3 buffer size. The panel owns it. */
+    ComboBox& selector(int index) noexcept;
+    /** Returns Play Test Tone. The panel owns it. */
+    juce::Button& testToneButton() noexcept { return testTone_; }
+    /** Returns the output level meter. The panel owns it. */
+    juce::Component& meter() noexcept;
+    /** Returns the checkbox of one MIDI input row. The panel owns it. */
+    Checkbox& inputCheckbox(std::size_t index) noexcept;
+    /** Returns Reset to Defaults. The panel owns it. */
+    juce::Button& resetButton() noexcept { return reset_; }
+    /** Returns Done. The panel owns it. */
+    juce::Button& doneButton() noexcept { return done_; }
+
+    /** Draws the scrim, the card, the titles, and the activity dots. JUCE calls it on the message thread. */
+    void paint(juce::Graphics&) override;
+    /** JUCE calls this method on the message thread for layout. It cannot fail. */
+    void resized() override;
+    /** Escape sends Done. JUCE calls it on the message thread. */
+    bool keyPressed(const juce::KeyPress& key) override;
+
+private:
+    class Meter;
+    struct InputRow;
+
+    void send(AudioMidiAction action);
+    int cardHeight() const;
+    void updateInputs();
+
+    AudioMidiModel model_;
+    std::array<ComboBox, 4> selectors_;
+    ActionButton testTone_ { "Play Test Tone", ActionButton::Variant::Secondary };
+    std::unique_ptr<Meter> meter_;
+    std::vector<std::unique_ptr<InputRow>> inputs_;
+    ActionButton reset_ { "Reset to Defaults", ActionButton::Variant::Secondary };
+    ActionButton done_ { "Done", ActionButton::Variant::Primary };
+    std::function<void(const AudioMidiAction&)> callback_;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AudioMidiSettings)
+};
+} // namespace solstice::ui

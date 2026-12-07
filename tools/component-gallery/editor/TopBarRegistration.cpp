@@ -1,8 +1,102 @@
 #include "editor/GalleryRegistration.h"
+#include "editor/TopBarFixture.h"
 
 namespace solstice::gallery::editor
 {
-// Slice C adds the top bar and app commands sections and fixtures here.
+namespace
+{
+ui::TopBarModel topBarModel(bool canRedo)
+{
+    ui::TopBarModel model;
+    model.canUndo = true;
+    model.canRedo = canRedo;
+    model.stepReason = "The preset browser adds the previous and next presets.";
+    model.master.value = 0.8;
+    model.master.defaultValue = 0.8;
+    model.master.format = [](double value) { return juce::String(juce::roundToInt(value * 100.0)) + "%"; };
+    return model;
+}
+} // namespace
+
+const std::vector<TopBarViewEntry>& topBarViews()
+{
+    static const std::vector<TopBarViewEntry> views {
+        { "shell-editor", TopBarView::Editor },     { "shell", TopBarView::HostError },
+        { "dialog-about", TopBarView::About },      { "menu-app", TopBarView::AppMenu },
+        { "dialog-audio-midi", TopBarView::AudioMidi }, { "dialog-new-preset", TopBarView::NewPreset },
+    };
+    return views;
+}
+
+ui::AudioMidiModel audioMidiFixture()
+{
+    ui::AudioMidiModel model;
+    model.driver = { { "Windows Audio", "Windows Audio (Exclusive Mode)", "ASIO" }, 0 };
+    model.device = { { "Speakers (Realtek USB Audio)", "Headphones (USB DAC)" }, 0 };
+    model.sampleRate = { { "44100 Hz", "48000 Hz" }, 1 };
+    model.bufferSize = { { "128 samples (2.7 ms)", "256 samples (5.3 ms)", "512 samples (10.7 ms)" }, 1 };
+    model.level = 0.3;
+    model.inputs = { { "seaboard", "ROLI Seaboard RISE 2", true, true, true },
+                     { "lumi", "LUMI Keys", true, true, false },
+                     { "keystep", "Arturia KeyStep 37", false, false, false } };
+    return model;
+}
+
+ui::NewPresetModel newPresetFixture()
+{
+    ui::NewPresetModel model;
+    model.blankDetail = juce::String::fromUTF8("init MPE \xc2\xb7 MPE");
+    model.templates = { { "standard", "init Standard", "Standard" } };
+    model.unsaved = true;
+    return model;
+}
+
+TopBarFixture::TopBarFixture(TopBarView view, double scale)
+{
+    shell_.setFixedCanvas(true);
+    shell_.setNavigationVisible(true);
+    shell_.setSelectedTab(ui::EditorTab::Synth);
+    shell_.setPage(&synth_, "SYNTH", &workspace_);
+
+    const auto error = view == TopBarView::HostError;
+    shell_.setHostStatus(error ? ui::HostStatusModel { ui::HostState::Error, "VST3 Error", "The VST3 bundle is not patched." }
+                               : ui::HostStatusModel { ui::HostState::Ready, "VST3 Ready", {} });
+    shell_.setDocument({ error ? "A preset name that is longer than the preset slot can show" : "init MPE", true, true });
+    shell_.setTopBarModel(topBarModel(error));
+    shell_.setSize(juce::roundToInt(ui::tokens::canvas::width * scale), juce::roundToInt(ui::tokens::canvas::height * scale));
+
+    about_.setModel({ "0.1.0-alpha.4", "54fb69e" });
+    audio_.setModel(audioMidiFixture());
+    newPreset_.setModel(newPresetFixture());
+
+    switch (view)
+    {
+        case TopBarView::Editor:
+        case TopBarView::HostError:
+            break;
+        case TopBarView::About:
+            shell_.showModal(&about_, &shell_.wordmarkButton());
+            break;
+        case TopBarView::AppMenu:
+            shell_.showModal(&menu_, &shell_.menuButton());
+            break;
+        case TopBarView::AudioMidi:
+            shell_.showModal(&audio_, &shell_.menuButton());
+            break;
+        case TopBarView::NewPreset:
+            shell_.showModal(&newPreset_, &shell_.newButton());
+            break;
+    }
+}
+
+TopBarFixture::~TopBarFixture()
+{
+    shell_.closeModal();
+    shell_.setPage(nullptr, {});
+}
+
+// The Slice C states need the fixed editor canvas. The snapshot and contract tests read them from TopBarFixture, so
+// the flow gallery gets no section.
 void addTopBarSections(std::vector<SectionEntry>&)
 {
 }

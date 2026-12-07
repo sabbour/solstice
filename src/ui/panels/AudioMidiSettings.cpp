@@ -1,0 +1,351 @@
+#include "panels/AudioMidiSettings.h"
+
+#include "theme/SolsticeTheme.h"
+
+#include <cmath>
+
+namespace solstice::ui
+{
+namespace
+{
+struct SelectorSpec
+{
+    const char* id;
+    const char* label;
+    AudioMidiAction::Kind kind;
+};
+
+constexpr std::array<SelectorSpec, 4> selectorSpecs { {
+    { "audio.driver", "Driver type", AudioMidiAction::Kind::Driver },
+    { "audio.device", "Output device", AudioMidiAction::Kind::Device },
+    { "audio.sampleRate", "Sample rate", AudioMidiAction::Kind::SampleRate },
+    { "audio.bufferSize", "Buffer size", AudioMidiAction::Kind::BufferSize },
+} };
+
+const juce::String titleText { "AUDIO AND MIDI SETTINGS" };
+const juce::String subtitleText { "Solstice plays the hosted VST3 through these devices." };
+const juce::String audioTitle { "AUDIO OUTPUT" };
+const juce::String midiTitle { "MIDI INPUTS" };
+const juce::String noInputsText { "No MIDI inputs are connected." };
+const juce::String mpeNoteText { "MPE inputs send per-note Strike, Press, Glide, Slide, and Lift." };
+
+constexpr int meterSegments { 30 };
+constexpr int rowHeight { tokens::size::compactControlHeight };
+constexpr int padding { tokens::space::tilePaddingX };
+
+} // namespace
+
+// The meter draws the level of the test tone and the plugin output in lit segments.
+class AudioMidiSettings::Meter final : public juce::Component
+{
+public:
+    Meter()
+    {
+        setTitle("Output level");
+        setInterceptsMouseClicks(false, false);
+    }
+
+    void setLevel(double level)
+    {
+        const auto lit = juce::jlimit(0, meterSegments, juce::roundToInt(level * meterSegments));
+        if (lit == lit_)
+            return;
+        lit_ = lit;
+        setDescription(juce::String(juce::roundToInt(level * 100.0)) + "%");
+        repaint();
+    }
+
+    void paint(juce::Graphics& graphics) override
+    {
+        const auto width = static_cast<float>(getWidth()) / meterSegments;
+        const auto height = static_cast<float>(getHeight()) * 0.6f;
+        const auto top = (static_cast<float>(getHeight()) - height) * 0.5f;
+        for (auto segment = 0; segment < meterSegments; ++segment)
+        {
+            graphics.setColour(colour(segment < lit_ ? tokens::colour::success : tokens::colour::activeTrack));
+            graphics.fillRect(juce::Rectangle<float>(static_cast<float>(segment) * width, top, width * 0.6f, height));
+        }
+    }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::progressBar);
+    }
+
+private:
+    int lit_ { -1 };
+};
+
+// One MIDI input: the checkbox with the input name and the type badge.
+struct AudioMidiSettings::InputRow
+{
+    Checkbox checkbox;
+    StatusBadge badge;
+    bool active { false };
+};
+
+AudioMidiSettings::AudioMidiSettings() : meter_(std::make_unique<Meter>())
+{
+    setTitle("Audio and MIDI Settings");
+    setFocusContainerType(FocusContainerType::keyboardFocusContainer);
+    setWantsKeyboardFocus(false);
+
+    for (std::size_t index = 0; index < selectors_.size(); ++index)
+        selectors_[index].setEventCallback([this, kind = selectorSpecs[index].kind](const ControlEvent& event)
+        {
+            if (event.gesture == ControlGesture::Commit)
+                send({ kind, juce::roundToInt(event.value), {}, false });
+        });
+    testTone_.onClick = [this] { send({ AudioMidiAction::Kind::PlayTestTone, 0, {}, false }); };
+    reset_.onClick = [this] { send({ AudioMidiAction::Kind::ResetDefaults, 0, {}, false }); };
+    done_.onClick = [this] { send({ AudioMidiAction::Kind::Done, 0, {}, false }); };
+    for (auto* button : { &testTone_, &reset_, &done_ })
+        button->setCompact(true);
+
+    for (auto& selector : selectors_)
+        addAndMakeVisible(selector);
+    addAndMakeVisible(testTone_);
+    addAndMakeVisible(*meter_);
+    addAndMakeVisible(reset_);
+    addAndMakeVisible(done_);
+    setModel({});
+}
+
+AudioMidiSettings::~AudioMidiSettings() = default;
+
+void AudioMidiSettings::setModel(AudioMidiModel model)
+{
+    const auto relayout = model.inputs.size() != model_.inputs.size();
+    model_ = std::move(model);
+
+    const std::array<const AudioChoice*, 4> choices { &model_.driver, &model_.device, &model_.sampleRate, &model_.bufferSize };
+    for (std::size_t index = 0; index < selectors_.size(); ++index)
+    {
+        const auto& choice = *choices[index];
+        ControlModel control;
+        control.id = selectorSpecs[index].id;
+        control.label = selectorSpecs[index].label;
+        control.minimum = 0.0;
+        control.maximum = juce::jmax(0, choice.options.size() - 1);
+        control.step = 1.0;
+        control.value = juce::jmax(0, choice.selected);
+        control.compact = true;
+        control.enabled = model_.available && !choice.options.isEmpty();
+        selectors_[index].setOptions(choice.options);
+        selectors_[index].setModel(control);
+    }
+    testTone_.setEnabled(model_.available);
+
+    updateInputs();
+    meter_->setLevel(model_.level);
+    if (relayout)
+        resized();
+    repaint();
+}
+
+void AudioMidiSettings::updateInputs()
+{
+    while (inputs_.size() > model_.inputs.size())
+        inputs_.pop_back();
+
+    while (inputs_.size() < model_.inputs.size())
+    {
+        auto row = std::make_unique<InputRow>();
+        const auto index = inputs_.size();
+        row->checkbox.setEventCallback([this, index](const ControlEvent& event)
+        {
+            if (event.gesture == ControlGesture::Commit && index < model_.inputs.size())
+                send({ AudioMidiAction::Kind::MidiInput, static_cast<int>(index), model_.inputs[index].id, event.value >= 0.5 });
+        });
+        addAndMakeVisible(row->checkbox);
+        addAndMakeVisible(row->badge);
+        inputs_.push_back(std::move(row));
+    }
+
+    // The MIDI rows follow the audio controls in the Tab order, before Reset to Defaults and Done.
+    auto order = 1;
+    for (auto* control : controls())
+        control->setExplicitFocusOrder(order++);
+
+    for (std::size_t index = 0; index < inputs_.size(); ++index)
+    {
+        const auto& input = model_.inputs[index];
+        auto& row = *inputs_[index];
+        ControlModel checkbox;
+        checkbox.id = "midi.input." + input.id;
+        checkbox.label = input.name;
+        checkbox.value = input.enabled ? 1.0 : 0.0;
+        checkbox.step = 1.0;
+        checkbox.compact = true;
+        row.checkbox.setModel(checkbox);
+        row.badge.setStatus(input.mpe ? "MPE" : "Standard", input.mpe ? StatusTone::Information : StatusTone::Caption);
+        row.active = input.active;
+    }
+}
+
+void AudioMidiSettings::setActivity(double level, const std::vector<bool>& active)
+{
+    meter_->setLevel(level);
+    model_.level = level;
+    auto changed = false;
+    for (std::size_t index = 0; index < inputs_.size() && index < active.size(); ++index)
+    {
+        changed = changed || inputs_[index]->active != active[index];
+        inputs_[index]->active = active[index];
+        model_.inputs[index].active = active[index];
+    }
+    if (changed)
+        repaint();
+}
+
+void AudioMidiSettings::setActionCallback(std::function<void(const AudioMidiAction&)> callback)
+{
+    callback_ = std::move(callback);
+}
+
+void AudioMidiSettings::send(AudioMidiAction action)
+{
+    if (callback_)
+        callback_(action);
+}
+
+std::vector<juce::Component*> AudioMidiSettings::controls()
+{
+    std::vector<juce::Component*> result { &selectors_[0], &selectors_[1], &selectors_[2], &selectors_[3], &testTone_, meter_.get() };
+    for (auto& row : inputs_)
+    {
+        result.push_back(&row->checkbox);
+        result.push_back(&row->badge);
+    }
+    result.push_back(&reset_);
+    result.push_back(&done_);
+    return result;
+}
+
+ComboBox& AudioMidiSettings::selector(int index) noexcept
+{
+    return selectors_[static_cast<std::size_t>(juce::jlimit(0, 3, index))];
+}
+
+juce::Component& AudioMidiSettings::meter() noexcept
+{
+    return *meter_;
+}
+
+Checkbox& AudioMidiSettings::inputCheckbox(std::size_t index) noexcept
+{
+    jassert(index < inputs_.size());
+    return inputs_[juce::jmin(index, inputs_.size() - 1)]->checkbox;
+}
+
+int AudioMidiSettings::cardHeight() const
+{
+    const auto title = tokens::type::sectionTitle.lineHeight;
+    const auto line = tokens::type::detail.lineHeight;
+    const auto selectorRow = selectors_[0].preferredHeight();
+    const auto inputRows = juce::jmax<int>(1, static_cast<int>(inputs_.size())) * rowHeight;
+    return padding + title + tokens::space::xs + line + tokens::space::md + title + tokens::space::xs + selectorRow * 2
+         + tokens::space::sm + rowHeight + tokens::space::md + title + tokens::space::xs + inputRows + tokens::space::xs + line
+         + tokens::space::md * 2 + rowHeight + padding;
+}
+
+juce::Rectangle<int> AudioMidiSettings::cardBounds() const
+{
+    return getLocalBounds().withSizeKeepingCentre(tokens::canvas::dialogWidth, cardHeight());
+}
+
+void AudioMidiSettings::paint(juce::Graphics& graphics)
+{
+    graphics.fillAll(colour(tokens::colour::scrim));
+    const auto card = cardBounds();
+    drawTileFrame(graphics, card.toFloat());
+
+    auto area = card.reduced(padding);
+    const auto title = tokens::type::sectionTitle.lineHeight;
+    const auto line = tokens::type::detail.lineHeight;
+    drawText(graphics, titleText, area.removeFromTop(title), tokens::type::sectionTitle);
+    area.removeFromTop(tokens::space::xs);
+    if (model_.available)
+        drawText(graphics, subtitleText, area.removeFromTop(line), tokens::type::detail);
+    else
+        drawText(graphics, model_.unavailableText, area.removeFromTop(line), tokens::type::detail, colour(tokens::colour::warning));
+    area.removeFromTop(tokens::space::md);
+    drawText(graphics, audioTitle, area.removeFromTop(title), tokens::type::sectionTitle);
+
+    // The MIDI title and the MPE note sit around the input rows.
+    const auto midiTop = selectors_[0].getY() + selectors_[0].getHeight() * 2 + tokens::space::sm + rowHeight + tokens::space::md;
+    drawText(graphics, midiTitle, area.withY(midiTop).withHeight(title), tokens::type::sectionTitle);
+    const auto rowsTop = midiTop + title + tokens::space::xs;
+    if (inputs_.empty())
+        drawText(graphics, noInputsText, area.withY(rowsTop).withHeight(rowHeight), tokens::type::detail);
+
+    for (const auto& row : inputs_)
+    {
+        if (!row->active)
+            continue;
+        const auto centre = row->badge.getBounds().getCentre().withX(card.getRight() - padding - tokens::space::xs);
+        drawStatusDot(graphics, centre.toFloat(), StatusTone::Success);
+    }
+
+    const auto inputRows = juce::jmax<int>(1, static_cast<int>(inputs_.size())) * rowHeight;
+    const auto noteTop = rowsTop + inputRows + tokens::space::xs;
+    drawText(graphics, mpeNoteText, area.withY(noteTop).withHeight(line), tokens::type::caption);
+
+    graphics.setColour(colour(tokens::colour::hairline));
+    graphics.fillRect(juce::Rectangle<float>(static_cast<float>(area.getX()),
+                                             static_cast<float>(done_.getY() - tokens::space::md),
+                                             static_cast<float>(area.getWidth()), tokens::size::hairline));
+}
+
+void AudioMidiSettings::resized()
+{
+    auto area = cardBounds().reduced(padding);
+    const auto title = tokens::type::sectionTitle.lineHeight;
+    area.removeFromTop(title + tokens::space::xs + tokens::type::detail.lineHeight + tokens::space::md + title + tokens::space::xs);
+
+    // Two columns of selectors: the driver and the device, then the sample rate and the buffer size.
+    const auto selectorHeight = selectors_[0].preferredHeight();
+    const auto columnWidth = (area.getWidth() - tokens::space::md) / 2;
+    for (auto rowIndex = 0; rowIndex < 2; ++rowIndex)
+    {
+        auto row = area.removeFromTop(selectorHeight);
+        selectors_[static_cast<std::size_t>(rowIndex * 2)].setBounds(row.removeFromLeft(columnWidth));
+        row.removeFromLeft(tokens::space::md);
+        selectors_[static_cast<std::size_t>(rowIndex * 2 + 1)].setBounds(row);
+    }
+    area.removeFromTop(tokens::space::sm);
+
+    auto tone = area.removeFromTop(rowHeight);
+    testTone_.setBounds(tone.removeFromLeft(testTone_.preferredWidth(tokens::space::md)));
+    tone.removeFromLeft(tokens::space::md);
+    meter_->setBounds(tone);
+    area.removeFromTop(tokens::space::md + title + tokens::space::xs);
+
+    auto rows = area.removeFromTop(juce::jmax<int>(1, static_cast<int>(inputs_.size())) * rowHeight);
+    for (auto& input : inputs_)
+    {
+        auto row = rows.removeFromTop(rowHeight);
+        // The dot of incoming notes takes the right end. The badge sits before it.
+        row.removeFromRight(tokens::space::md);
+        const auto badgeWidth = input->badge.preferredWidth();
+        input->badge.setBounds(row.removeFromRight(badgeWidth).withSizeKeepingCentre(badgeWidth, tokens::type::detail.lineHeight));
+        row.removeFromRight(tokens::space::sm);
+        input->checkbox.setBounds(row);
+    }
+
+    auto buttons = cardBounds().reduced(padding).removeFromBottom(rowHeight);
+    reset_.setBounds(buttons.removeFromLeft(reset_.preferredWidth(tokens::space::md)));
+    done_.setBounds(buttons.removeFromRight(juce::jmax(done_.preferredWidth(tokens::space::md), tokens::size::controlColumn)));
+}
+
+bool AudioMidiSettings::keyPressed(const juce::KeyPress& key)
+{
+    if (key.isKeyCode(juce::KeyPress::escapeKey))
+    {
+        send({ AudioMidiAction::Kind::Done, 0, {}, false });
+        return true;
+    }
+
+    return false;
+}
+} // namespace solstice::ui

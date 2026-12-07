@@ -6,6 +6,7 @@ add_library(solstice_app STATIC
     MainWindowSetup.cpp
     OnboardingState.cpp
     PresetCollections.cpp
+    PresetHistory.cpp
     PresetLibrary.cpp
     PresetWiring.cpp
     PresetSave.cpp
@@ -32,6 +33,7 @@ target_link_libraries(solstice_app
         solstice_setup
         solstice_soundpacks
         solstice_ui
+        solstice_version
         solstice_win)
 
 # The default Soundpack covers stay private to app. DefaultCovers.h is their only interface.

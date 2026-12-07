@@ -1,0 +1,255 @@
+#include "editor/EditorRegistration.h"
+
+#include "PresetHistory.h"
+#include "panels/NewPresetPanel.h"
+
+#include <doctest/doctest.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace
+{
+namespace app = solstice::app;
+namespace host = solstice::host;
+namespace preset = solstice::preset;
+namespace ui = solstice::ui;
+
+class TestSettings final
+{
+public:
+    TestSettings()
+    {
+        juce::PropertiesFile::Options options;
+        options.applicationName = "SolsticeTopBarTests";
+        options.folderName = "SolsticeTests";
+        options.filenameSuffix = ".settings";
+        options.doNotSave = true;
+        settings_.setStorageParameters(options);
+    }
+
+    juce::ApplicationProperties& get() noexcept { return settings_; }
+
+private:
+    juce::ApplicationProperties settings_;
+};
+
+// A Preset Level commit, the same edit as a knob gesture.
+ui::ControlEvent levelEdit(double value)
+{
+    return { "Preset Level", ui::ControlGesture::Commit, value };
+}
+
+// The editor parts of the main window. The document callback stands in for the file commands of the main window.
+struct Fixture
+{
+    Fixture()
+    {
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setPage(&synth, "SYNTH", &workspace);
+        shell.setSize(1461, 972);
+        shell.setDocumentCallback([this](ui::DocumentCommand command) { documents.push_back(command); });
+        app::editor::registerPanelState(parts);
+        app::editor::registerTopBar(parts);
+        parts.refresh();
+    }
+
+    ~Fixture()
+    {
+        shell.closeModal();
+        shell.setPage(nullptr, {});
+    }
+
+    std::string bytes() const
+    {
+        return *session.document()->bytes();
+    }
+
+    void edit(double value)
+    {
+        const auto result = wiring.control(levelEdit(value));
+        REQUIRE(result.ok());
+        REQUIRE(result.changed);
+        parts.refresh();
+    }
+
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    TestSettings settings;
+    ui::AppShell shell;
+    ui::SynthPage synth;
+    ui::RoutingPage routing;
+    ui::EffectsPage effects;
+    ui::LowerWorkspace workspace;
+    ui::GlobalPanel global;
+    app::PresetSession session;
+    app::EditorViewState state { app::makeEditorViewState() };
+    int reloads { 0 };
+    std::vector<std::string> messages;
+    std::vector<ui::DocumentCommand> documents;
+    app::PresetWiring wiring {
+        session, state,
+        { [this](std::shared_ptr<const preset::PresetDocument>, std::vector<host::PresetReadbackField>, bool) { ++reloads; },
+          [](int, double) { return host::HostResult {}; },
+          [] { return std::uint64_t { 1 }; } }
+    };
+    app::HostService hostService { settings.get() };
+    app::editor::EditorParts parts {
+        shell, synth, routing, effects, workspace, global, session, state, wiring, hostService, {},
+        [this]
+        {
+            wiring.sync();
+            shell.setUnsaved(session.unsaved());
+            for (const auto& update : parts.modelUpdates)
+                update();
+        },
+        [this](const std::string& message) { messages.push_back(message); }
+    };
+};
+} // namespace
+
+TEST_CASE("Undo and redo restore the documents of the current session revision")
+{
+    app::PresetSession session;
+    app::PresetHistory history;
+    history.observe(session);
+    const auto original = session.document();
+    CHECK_FALSE(history.canUndo());
+
+    const auto plan = session.planParamValue(session.revision(), "Preset Level", "0.2");
+    REQUIRE(plan.valid());
+    REQUIRE(session.applyEdit(session.revision(), plan).ok);
+    const auto edited = session.document();
+    history.observe(session);
+    REQUIRE(history.canUndo());
+
+    REQUIRE(history.undo(session).ok);
+    CHECK(session.document() == original);
+    CHECK_FALSE(session.unsaved());
+    REQUIRE(history.canRedo());
+    REQUIRE(history.redo(session).ok);
+    CHECK(session.document() == edited);
+    CHECK(session.unsaved());
+
+    // A restore with another revision changes nothing.
+    const auto stale = session.restore(history.revision() + 1, original);
+    CHECK_FALSE(stale.ok);
+    CHECK(session.document() == edited);
+
+    // A new document starts a new revision and a new history.
+    REQUIRE(session.newDocument().ok);
+    history.observe(session);
+    CHECK(history.revision() == session.revision());
+    CHECK_FALSE(history.canUndo());
+    CHECK_FALSE(history.canRedo());
+    CHECK_FALSE(history.undo(session).ok);
+}
+
+TEST_CASE("The top bar undo and redo use the session revision and reload the host")
+{
+    Fixture fixture;
+    const auto clean = fixture.bytes();
+    CHECK_FALSE(fixture.shell.undoButton().isEnabled());
+
+    fixture.edit(0.2);
+    const auto edited = fixture.bytes();
+    REQUIRE(fixture.shell.undoButton().isEnabled());
+    CHECK_FALSE(fixture.shell.redoButton().isEnabled());
+    CHECK(fixture.shell.isUnsaved());
+
+    const auto reloads = fixture.reloads;
+    fixture.shell.undoButton().press();
+    CHECK(fixture.bytes() == clean);
+    CHECK_FALSE(fixture.shell.isUnsaved());
+    CHECK(fixture.reloads == reloads + 1);
+    CHECK_FALSE(fixture.shell.undoButton().isEnabled());
+    REQUIRE(fixture.shell.redoButton().isEnabled());
+
+    fixture.shell.redoButton().press();
+    CHECK(fixture.bytes() == edited);
+    CHECK(fixture.shell.isUnsaved());
+    CHECK(fixture.messages.empty());
+
+    // A new document has a new revision. The old steps do not apply to it.
+    REQUIRE(fixture.session.newDocument().ok);
+    fixture.wiring.documentReplaced();
+    fixture.parts.refresh();
+    CHECK_FALSE(fixture.shell.undoButton().isEnabled());
+    CHECK_FALSE(fixture.shell.redoButton().isEnabled());
+}
+
+TEST_CASE("MASTER and MIDI reset leave the preset bytes, the unsaved marker, and the history intact")
+{
+    Fixture fixture;
+    const auto before = fixture.bytes();
+    const auto reloads = fixture.reloads;
+
+    // Without a loaded plugin, the level waits in the settings for the next load.
+    REQUIRE(fixture.hostService.setOutputLevel(0.5).ok());
+    fixture.parts.refresh();
+    CHECK(fixture.shell.topBarModel().master.enabled);
+    CHECK(fixture.shell.topBarModel().master.value == doctest::Approx(0.5));
+
+    // An arrow key on MASTER commits one step through the shell callback.
+    CHECK(fixture.shell.masterKnob().keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    REQUIRE(fixture.hostService.outputLevel().has_value());
+    CHECK(*fixture.hostService.outputLevel() == doctest::Approx(0.51));
+    fixture.shell.midiResetButton().press();
+    fixture.parts.refresh();
+
+    CHECK(fixture.bytes() == before);
+    CHECK_FALSE(fixture.session.unsaved());
+    CHECK_FALSE(fixture.shell.isUnsaved());
+    CHECK_FALSE(fixture.shell.undoButton().isEnabled());
+    CHECK(fixture.reloads == reloads);
+    CHECK(fixture.messages.empty());
+}
+
+TEST_CASE("NEW opens the chooser, and Create sends NEW to the main window")
+{
+    Fixture fixture;
+    fixture.edit(0.3);
+
+    fixture.shell.newButton().onClick();
+    auto* chooser = dynamic_cast<ui::NewPresetPanel*>(fixture.shell.modal());
+    REQUIRE(chooser != nullptr);
+    CHECK(chooser->model().unsaved);
+    CHECK(chooser->model().selected == -1);
+    CHECK(fixture.documents.empty());
+
+    // Cancel keeps the preset and its edits.
+    chooser->cancelButton().onClick();
+    CHECK(fixture.shell.modal() == nullptr);
+    CHECK(fixture.documents.empty());
+    CHECK(fixture.session.unsaved());
+
+    fixture.shell.newButton().onClick();
+    chooser = dynamic_cast<ui::NewPresetPanel*>(fixture.shell.modal());
+    REQUIRE(chooser != nullptr);
+    chooser->createButton().onClick();
+    CHECK(fixture.shell.modal() == nullptr);
+    CHECK(fixture.documents == std::vector { ui::DocumentCommand::New });
+}
+
+TEST_CASE("The Standard template sets the type of the new preset before its history starts")
+{
+    Fixture fixture;
+    fixture.shell.newButton().onClick();
+    auto* chooser = dynamic_cast<ui::NewPresetPanel*>(fixture.shell.modal());
+    REQUIRE(chooser != nullptr);
+    REQUIRE(chooser->model().templates.size() == 1);
+    chooser->row(0).select();
+    CHECK(chooser->model().selected == 0);
+    chooser->createButton().onClick();
+
+    // The main window makes init MPE for NEW. This fixture does the same.
+    REQUIRE(fixture.documents == std::vector { ui::DocumentCommand::New });
+    REQUIRE(fixture.session.newDocument().ok);
+    fixture.wiring.documentReplaced();
+    fixture.parts.refresh();
+    const auto type = preset::rootPresetType(*fixture.session.document());
+    REQUIRE(type.has_value());
+    CHECK(*type == preset::PresetType::Standard);
+    CHECK_FALSE(fixture.shell.undoButton().isEnabled());
+}

@@ -10,7 +10,8 @@ namespace solstice::ui
 /**
  * One tab of a tab group. The group is each TabButton in the same parent, in
  * the child order. A selected tab has the selected surface and a bar under
- * its label, so selection does not rely on color alone.
+ * its label, so selection does not rely on color alone. A model with an icon
+ * shows the icon left of the label.
  *
  * A click, Return, or Space sends Select. The Left and Right keys move focus
  * to the previous or next enabled tab and send Select for it. The movement
@@ -37,7 +38,7 @@ public:
     int preferredHeight() const;
     /** Returns the width that fits the label with the token padding. */
     int preferredWidth() const;
-    /** Returns the width that fits the label with a padding on each side. The label stays centred. */
+    /** Returns the width that fits the icon and the label with a padding on each side. They stay centred. */
     int preferredWidth(int horizontalPadding) const;
 
     /** Sends Select if the model is enabled. */
