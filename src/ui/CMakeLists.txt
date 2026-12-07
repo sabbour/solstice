@@ -97,6 +97,7 @@ add_library(solstice_ui STATIC
     panels/WorkflowPage.cpp
     panels/EffectChain.cpp
     panels/EffectsPage.cpp
+    panels/EditorPanelState.cpp
     panels/EnvelopeEditor.cpp
     panels/FilterCard.cpp
     panels/GlobalPanel.cpp

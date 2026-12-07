@@ -5,6 +5,7 @@
 #include "PresetSession.h"
 #include "PresetWiring.h"
 
+#include "panels/EditorPanelState.h"
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
 #include "panels/LowerWorkspace.h"
@@ -13,6 +14,7 @@
 #include "shell/AppShell.h"
 
 #include <functional>
+#include <string>
 #include <vector>
 
 namespace solstice::app::editor
@@ -28,6 +30,12 @@ namespace solstice::app::editor
  * modelUpdates. The main window calls each function in modelUpdates, in
  * registration order, after it sends new models to the editor views. A
  * registration that adds nothing has no effect.
+ *
+ * refresh sends new models to every editor view and then calls modelUpdates.
+ * showMessage shows an error to the user. The main window sets both before
+ * the first registration. registerPanelState sets panelAction. A later slice
+ * gives panelAction to its views and reads panel in its model update. Only
+ * panelAction changes panel.
  *
  * The main window makes one instance and calls every registration on the
  * JUCE message thread before the window shows. A registration must not
@@ -46,6 +54,10 @@ struct EditorParts
     PresetWiring& wiring;
     HostService& host;
     std::vector<std::function<void()>> modelUpdates;
+    std::function<void()> refresh;
+    std::function<void(const std::string&)> showMessage;
+    ui::EditorPanelState panel;
+    ui::EditorPanelCallback panelAction;
 };
 
 // The main window calls the registrations in this order. Each comment names the slice of

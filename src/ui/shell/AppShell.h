@@ -29,6 +29,8 @@ inline constexpr std::array<EditorTab, 4> editorTabs { EditorTab::Synth, EditorT
 
 /** Returns the top bar label of a tab, for example "SYNTH". Any thread can call it. It cannot fail. */
 juce::String editorTabName(EditorTab tab);
+/** Returns the component ID of a tab button, for example "tab.synth". Any thread can call it. It cannot fail. */
+juce::String editorTabId(EditorTab tab);
 
 /** Load state of the VST3 plugin in the top bar. Any thread can read it. It cannot fail. */
 enum class HostState
@@ -147,6 +149,9 @@ public:
      * are tokens::canvas::topPanel and tokens::canvas::workspace. Without a
      * workspace, the page gets the full page area. If the workspace is the
      * same as in the last call, it stays in place and keeps its state.
+     * If the keyboard focus is in a page or a workspace that leaves the
+     * canvas, the focus goes to the selected tab while the navigation shows.
+     * A control in a workspace that stays keeps the focus.
      */
     void setPage(juce::Component* page, juce::String pageName, juce::Component* workspace = nullptr);
     /**
@@ -154,6 +159,10 @@ public:
      * returns the area above the workspace.
      */
     juce::Rectangle<int> pageBounds(bool withWorkspace = false) const;
+    /** Returns the page that shows now, or nullptr. The app owns it. */
+    juce::Component* page() const noexcept { return page_.getComponent(); }
+    /** Returns the workspace that shows now, or nullptr. The app owns it. */
+    juce::Component* workspace() const noexcept { return workspace_.getComponent(); }
     /** Returns the top bar height at a canvas width: one row, or two rows if the navigation does not fit in one row. */
     int topBarHeight(int width) const;
     /** Returns true if the top bar shows the wordmark after the last layout. */

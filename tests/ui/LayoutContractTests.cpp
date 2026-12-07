@@ -216,9 +216,10 @@ TEST_CASE("The generated layout contract covers the spec and keeps later regions
     CHECK(controls.size() > 500);
     CHECK(rectangles.size() > 100);
     CHECK(geometryRules.size() > rectangles.size() / 3);
-    CHECK(pendingRegions.size() == 12);
+    CHECK(pendingRegions.size() == 11);
+    // CrossPanelTests.cpp checks the shared selection of Slice N live.
     CHECK(std::none_of(pendingRegions.begin(), pendingRegions.end(),
-                       [](const auto& region) { return region.slice == "B"; }));
+                       [](const auto& region) { return region.slice == "B" || region.slice == "N"; }));
     CHECK(std::all_of(controls.begin(), controls.end(),
                       [](const auto& control)
                       {
