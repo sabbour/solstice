@@ -6,7 +6,7 @@ Issue: [#108](https://github.com/sabbour/solstice/issues/108). Spec: [Preset edi
 
 Today Solstice can change the values in a preset, but it cannot change what the preset contains. After this phase, you can put an effect in any of the 12 effect slots, change its settings, and move it to another slot. You can add and remove modulation routes, for example a route that makes LFO 1 move the filter cutoff. You can switch a source between Wavetable and Noise and choose its wavetable, which includes the wavetables from your installed Soundpacks. You can also add, move, and remove points on the Keytracking curves.
 
-Each of these edits plays in the audition when you release the control. Each edit is one undo step, and undo gives back the exact bytes of the file before the edit. **Save** writes the same native format that Equator2 writes, so Equator2 and Studio Player open the result. Sampler and Granular sources stay outside this phase, and Solstice keeps their data as it is. Values that the plugin changes when it loads a preset stay read-only, for example Wavetable Unison ([#89](https://github.com/sabbour/solstice/issues/89)).
+Each of these edits plays in the audition when you release the control. Each edit is one undo step, and undo gives back the exact bytes of the file before the edit. **Save** writes the same native format that Equator2 writes, so Equator2 and Studio Player open the result. Sampler and Granular sources stay outside this phase, and Solstice keeps their data as it is. Values that the plugin changes when it loads a preset stay read-only unless an Equator2 save-back proves them, as for Wavetable Unison ([#120](https://github.com/sabbour/solstice/issues/120)).
 
 ## Starting point
 
@@ -148,7 +148,7 @@ For each field, the probe reads back the minimum, the maximum, an interior step,
 
 The render check runs once for each setting template. A template is a field ID with the slot number replaced by `N`, so one render covers the same setting in all 12 slots. The other slots inherit the render result after their own value and clamp checks pass. One native ID can have different dependencies or a different sound in two types. In that case, the template also includes the effect type.
 
-The proof compares the raw readback with the expected value within the existing numeric tolerance. It does not transform the readback. The plugin changes some values when it loads them, as it does with Wavetable Unison. Such a host-normalized field stays read-only in V1. The display transforms from Equator2 apply only to the controls.
+The proof compares the raw readback with the expected value within the existing numeric tolerance. It does not transform the readback. The plugin changes some values when it loads them, as it does with Wavetable Unison. Such a field fails this proof. It becomes editable only through the Equator2 save-back proof in [Field values](../specs/FIELD_VALUES.md#display-and-write-permission). The display transforms from Equator2 apply only to the controls.
 
 Equator2 observations give the display text and the transforms. The writer uses the current facts and the VST3 report. `compile_schema.py` and `compile_controls.py` keep a field read-only if its proof failed or is missing. A type change or another structural action stays unavailable until its own transition proof passes. The audio callback does no parsing, planning, VST3 state builds, or catalog work, so the audio thread stays free of allocation.
 

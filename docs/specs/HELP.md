@@ -18,6 +18,8 @@ A switch explains both states. A selector gives the current choice and the avail
 
 For example, at a cutoff of `1.0 kHz`, the tooltip shows a range of `20 Hz` to `15.0 kHz`. For a low-pass filter, the low end cuts more high frequencies and the high end lets more of them through. For a high-pass filter, a higher cutoff cuts more low frequencies. The text follows the selected filter type.
 
+ROLI Studio Player plays some values in a smaller range than Equator2. For such a control, the tooltip gives the Studio Player limit on its own line, and the Info panel gives the same line. For example, the `Unison` tooltip says `ROLI Studio Player plays a maximum of 5 unison voices.` The saved preset keeps the value that you set, and Equator2 plays it in full. [Field values](FIELD_VALUES.md#display-and-write-permission) names the fields that have a limit.
+
 Solstice places one tooltip beside its control. The tooltip scales with the editor, as menus do. It stays inside the editor and never covers its own control, the control with keyboard focus, or the Info panel. The editor rows are dense, so the tooltip can cover a nearby control. The tooltip does not take a click, and a click on the covered control reaches it. If no position fits, Solstice leaves the tooltip hidden. The Info panel still shows the topic.
 
 The tooltip hides when you press the pointer button, leave the target, lose focus on a keyboard target, or press Escape. During a drag it stays hidden, even when the pointer crosses another control. On release or cancel, a new delay starts for the current target.
