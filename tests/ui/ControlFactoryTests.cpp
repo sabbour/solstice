@@ -416,17 +416,17 @@ TEST_CASE("An editable knob previews a drag, commits on release, cancels, and re
     CHECK(knob->showsValue());
 
     // A vertical drag sends Preview. The value line shows the display text of the live value.
-    slider.mouseDrag(mouseEvent(slider, centre.translated(0.0f, -25.0f), centre, 1, true));
+    slider.mouseDrag(mouseEvent(slider, centre.translated(0.0f, -11.0f), centre, 1, true));
     REQUIRE(recorder.events.size() == 1);
     CHECK(recorder.events[0].gesture == ControlGesture::Preview);
     CHECK(recorder.events[0].value == doctest::Approx(0.5));
     CHECK(slider.getTextFromValue(slider.getValue()) == text(formatDisplayValue(*cutoff, 0.5)));
 
     // A horizontal drag does not change the value.
-    slider.mouseDrag(mouseEvent(slider, centre.translated(40.0f, -25.0f), centre, 1, true));
+    slider.mouseDrag(mouseEvent(slider, centre.translated(40.0f, -11.0f), centre, 1, true));
     CHECK(recorder.events.size() == 1);
 
-    slider.mouseUp(mouseEvent(slider, centre.translated(40.0f, -25.0f), centre, 1, true));
+    slider.mouseUp(mouseEvent(slider, centre.translated(40.0f, -11.0f), centre, 1, true));
     REQUIRE(recorder.events.size() == 2);
     CHECK(recorder.events[1].gesture == ControlGesture::Commit);
     CHECK(recorder.events[1].value == doctest::Approx(0.5));
@@ -434,9 +434,9 @@ TEST_CASE("An editable knob previews a drag, commits on release, cancels, and re
 
     // Escape during a drag sends Cancel with the start value. The release sends no Commit.
     slider.mouseDown(mouseEvent(slider, centre, centre));
-    slider.mouseDrag(mouseEvent(slider, centre.translated(0.0f, -50.0f), centre, 1, true));
+    slider.mouseDrag(mouseEvent(slider, centre.translated(0.0f, -22.0f), centre, 1, true));
     CHECK(knob->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
-    slider.mouseUp(mouseEvent(slider, centre.translated(0.0f, -50.0f), centre, 1, true));
+    slider.mouseUp(mouseEvent(slider, centre.translated(0.0f, -22.0f), centre, 1, true));
     REQUIRE(recorder.events.size() == 4);
     CHECK(recorder.events[2].gesture == ControlGesture::Preview);
     CHECK(recorder.events[3].gesture == ControlGesture::Cancel);

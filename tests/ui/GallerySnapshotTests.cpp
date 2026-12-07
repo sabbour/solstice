@@ -5,12 +5,15 @@
 #include "panels/GlobalPanel.h"
 #include "panels/InstallConfirmation.h"
 #include "panels/InstallPage.h"
+#include "panels/LowerWorkspace.h"
 #include "panels/OnboardingView.h"
 #include "panels/RoutingPage.h"
 #include "panels/SynthPage.h"
 #include "shell/AppShell.h"
 
+#include <array>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace
@@ -20,6 +23,8 @@ using namespace solstice;
 // 1024 px is the editor width in the mocks. 600 px makes the narrow layout with four columns.
 constexpr int normalWidth { 1024 };
 constexpr int narrowWidth { 600 };
+// The editor snapshots use the full canvas and the production transform at 75%.
+constexpr std::array<std::pair<const char*, double>, 2> canvasScales { { { "canvas", 1.0 }, { "75", 0.75 } } };
 // A channel can differ by this much before the pixel counts as different.
 constexpr int channelTolerance { 8 };
 // Font hinting can move a few edge pixels. More than this is a real change.
@@ -230,40 +235,81 @@ TEST_CASE("Gallery sections match the committed snapshots at normal and narrow w
     }
 }
 
-TEST_CASE("Editor pages match the committed snapshots at normal and narrow widths")
+TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 75%")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+    const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
+
+    for (const auto& [suffix, scale] : canvasScales)
+    {
+        ui::SynthPage synth;
+        ui::RoutingPage routing;
+        ui::EffectsPage effects;
+        ui::LowerWorkspace lower;
+        const auto width = juce::roundToInt(ui::tokens::canvas::width * scale);
+        const auto height = juce::roundToInt(ui::tokens::canvas::height * scale);
+
+        const std::vector<std::tuple<const char*, ui::EditorTab, juce::Component*>> pages {
+            { "page-synth", ui::EditorTab::Synth, &synth },
+            { "page-routing", ui::EditorTab::Routing, &routing },
+            { "page-effects", ui::EditorTab::Effects, &effects },
+        };
+
+        for (const auto& [name, tab, page] : pages)
+        {
+            ui::AppShell shell;
+            shell.setFixedCanvas(true);
+            shell.setNavigationVisible(true);
+            // The mocks show the Ready state.
+            shell.setHostStatus(readyStatus);
+            shell.setSelectedTab(tab);
+            shell.setPage(page, ui::editorTabName(tab), &lower);
+            shell.setSize(width, height);
+            checkSnapshot(shell, juce::String(name) + "-" + suffix, update);
+            shell.setPage(nullptr, {});
+        }
+
+        // GLOBAL is a modal panel over the EFFECTS page, as in the mock.
+        ui::AppShell shell;
+        ui::GlobalPanel global;
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setHostStatus(readyStatus);
+        shell.setSelectedTab(ui::EditorTab::Effects);
+        shell.setUnsaved(true);
+        shell.setPage(&effects, "EFFECTS", &lower);
+        shell.setSize(width, height);
+        shell.showModal(&global, &shell.globalButton());
+        checkSnapshot(shell, juce::String("page-global-") + suffix, update);
+        shell.closeModal();
+        shell.setPage(nullptr, {});
+    }
+}
+
+TEST_CASE("Workflow pages match the committed snapshots at normal and narrow widths")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     const auto update = updateSnapshots();
     const auto workspace = ui::soundpackWorkspaceFixture();
     const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
 
-    // The narrow snapshot uses the minimum editor width, the narrowest page that the window shows.
-    for (const auto width : { normalWidth, ui::tokens::size::editorMinWidth })
+    // The narrow snapshot uses the minimum workflow page width.
+    for (const auto width : { normalWidth, ui::tokens::size::workflowMinWidth })
     {
-        ui::SynthPage synth;
-        ui::RoutingPage routing;
-        ui::EffectsPage effects;
         ui::InstallPage install;
         install.setModel(ui::makeInstallPageModel(workspace));
 
-        const std::vector<std::tuple<const char*, ui::EditorTab, ui::EditorPage*>> pages {
-            { "page-synth", ui::EditorTab::Synth, &synth },
-            { "page-routing", ui::EditorTab::Routing, &routing },
-            { "page-effects", ui::EditorTab::Effects, &effects },
-            { "page-install", ui::EditorTab::Install, &install },
-        };
-
-        for (const auto& [name, tab, page] : pages)
         {
             ui::AppShell shell;
             shell.setNavigationVisible(true);
             // The mocks show the Ready state.
             shell.setHostStatus(readyStatus);
-            shell.setSelectedTab(tab);
-            shell.setPage(page, ui::editorTabName(tab));
+            shell.setSelectedTab(ui::EditorTab::Install);
+            shell.setPage(&install, ui::editorTabName(ui::EditorTab::Install));
             // The page gets its natural height, so the snapshot shows all content with no scroll bar.
-            shell.setSize(width, shell.topBarHeight(width) + page->naturalHeight(width));
-            checkSnapshot(shell, juce::String(name) + "-" + juce::String(width), update);
+            shell.setSize(width, shell.topBarHeight(width) + install.naturalHeight(width));
+            checkSnapshot(shell, "page-install-" + juce::String(width), update);
             shell.setPage(nullptr, {});
         }
 
@@ -305,19 +351,5 @@ TEST_CASE("Editor pages match the committed snapshots at normal and narrow width
             shell.closeModal();
             shell.setPage(nullptr, {});
         }
-
-        // GLOBAL is a modal panel over the EFFECTS page, as in the mock. The panel sets the height.
-        ui::AppShell shell;
-        ui::GlobalPanel global;
-        shell.setNavigationVisible(true);
-        shell.setHostStatus(readyStatus);
-        shell.setSelectedTab(ui::EditorTab::Effects);
-        shell.setUnsaved(true);
-        shell.setPage(&effects, "EFFECTS");
-        shell.setSize(width, global.naturalHeight(width));
-        shell.showModal(&global, &shell.globalButton());
-        checkSnapshot(shell, "page-global-" + juce::String(width), update);
-        shell.closeModal();
-        shell.setPage(nullptr, {});
     }
 }

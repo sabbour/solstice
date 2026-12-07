@@ -1,6 +1,6 @@
 #pragma once
 
-#include "panels/EditorPage.h"
+#include "panels/WorkflowPage.h"
 #include "panels/InstallTarget.h"
 #include "panels/PackDetails.h"
 #include "panels/PresetList.h"
@@ -90,7 +90,7 @@ using InstallPageCallback = std::function<void(const InstallPageAction&)>;
  * thread. It writes no disk state. Allocation can throw an exception. Other
  * operations cannot fail.
  */
-class InstallPage final : public EditorPage
+class InstallPage final : public WorkflowPage
 {
 public:
     /** Makes the composites with empty models. */

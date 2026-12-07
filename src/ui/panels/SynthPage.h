@@ -1,46 +1,16 @@
 #pragma once
 
-#include "panels/EditorPage.h"
-#include "panels/EnvelopeEditor.h"
+#include "components/ScrollPanel.h"
 #include "panels/FilterCard.h"
-#include "panels/LfoEditor.h"
-#include "panels/MacroPad.h"
-#include "panels/MathEditor.h"
-#include "panels/ModulationEditor.h"
-#include "panels/PianoKeytracking.h"
 #include "panels/SourceCard.h"
+#include "panels/SynthStructure.h"
 #include "panels/WavetableSlots.h"
 
 #include <array>
-#include <functional>
 #include <memory>
-#include <variant>
-#include <vector>
 
 namespace solstice::ui
 {
-/**
- * Structural SYNTH data that has no schema field. Phase 2 fills it from
- * synthStructureFixture. Issue #6 reads it from the preset. Plain data. Any
- * thread can make or copy it. Allocation can throw an exception.
- */
-struct SynthStructure
-{
-    std::vector<std::vector<GraphPoint>> sourcePreviews; // index 0 is Source 1. A missing entry draws a flat line.
-    std::vector<WavetableSlot> wavetableSlots;           // slot list of each source
-    std::vector<MacroDescription> macroDescriptions;
-    XyPadModel macroPad;
-    ModulationModel modulation;
-    std::vector<KeytrackingCurve> keytracking;
-    bool keytrackingModified { false };
-    // True when the schema confirms edits for the modulation connections, the 5D curves, and the keytracking
-    // curves. The preset format 2.0.11 schema has no edit evidence for these blocks, so they are read-only. The piano still plays.
-    bool structureEditable { false };
-};
-
-/** Returns the Phase 2 fixture of the SYNTH structure. Any thread can call it. Allocation can throw an exception. */
-SynthStructure synthStructureFixture();
-
 /**
  * View model for SynthPage. The owner makes a copy for each update. Plain
  * data. Any thread can make or copy it. Allocation can throw an exception.
@@ -50,40 +20,28 @@ struct SynthPageModel
     ControlValues values; // a missing ID shows the fixture value
     SynthStructure structure;
     bool enabled { true };
-    LiveMacros liveMacros; // performance state from the plugin, not preset data
 };
 
 /**
- * One edit from SynthPage. A ControlEvent has a schema ID or a modulation
- * connection ID. A NodeEvent has a 5D curve ID or a keytracking curve ID. The
- * page sends no XyEvent: the macro pad sends live MacroAction values to the
- * macro callback. The XyEvent alternative stays until the app stops reading
- * it. The page sends the edit on the JUCE message thread. The event is a
- * copy. The receiver can keep it.
- */
-using SynthPageAction = std::variant<ControlEvent, NodeEvent, XyEvent>;
-/** Receives each edit from SynthPage. The callback must not delete the page. */
-using SynthPageCallback = std::function<void(const SynthPageAction&)>;
-
-/**
- * SYNTH page. It shows a static analyzer well and the WavetableSlots of the
- * selected source above the six SourceCards, then the two FilterCards, the
- * MacroPad, the MathEditor, the ModulationEditor, the EnvelopeEditor, the
- * LfoEditor, and the PianoKeytracking strip at the full width at the bottom.
- * The analyzer shows no audio in Phase 2.
+ * SYNTH page. It fills the top panel of the fixed editor canvas. Sources 1 to
+ * 3 are in the left stack and Sources 4 to 6 in the right stack, one
+ * SourceCard in each source row. The center shows a static analyzer well
+ * above the WavetableSlots of the selected source. The two FilterCards are in
+ * the filter strips under the stacks. The rectangles come from
+ * tokens::canvas. A composite that needs more height than its rectangle
+ * scrolls in its own panel. The analyzer shows no audio in Phase 2. The lower
+ * workspace is a separate component that AppShell places under the page.
  *
  * The page owns the presentation state: the selected source, the selected
  * wavetable slot of each source, and the open advanced areas. It sends each
  * edit to the callback. It does not store an edit. The owner sends a new
- * model. The piano sends its gestures to the piano callback. The macro pad
- * sends its live macro actions to the macro callback. When the page leaves
- * AppShell, the piano ends each gesture.
+ * model.
  *
  * The app owns the page. Construct, update, and use it on the JUCE message
  * thread. It writes no disk state and calls no plugin. A disabled model sends
  * no edit. Allocation can throw an exception. Other operations cannot fail.
  */
-class SynthPage final : public EditorPage
+class SynthPage final : public juce::Component
 {
 public:
     /** Makes the composites at the fixture values. Source 1 is selected. */
@@ -97,53 +55,30 @@ public:
     const SynthPageModel& model() const noexcept { return model_; }
     /** Sets the one callback for all edits. An empty callback drops each edit. */
     void setActionCallback(SynthPageCallback callback);
-    /**
-     * Sets the one callback for the keytracking piano gestures. A gesture is
-     * not an edit, so a disabled page still sends the End of an active
-     * gesture. An empty callback drops each gesture.
-     */
-    void setPianoCallback(PianoGestureCallback callback);
-    /**
-     * Sets the one callback for the live macro actions of the macro pad. A
-     * live action is performance input, not an edit. A disabled page or a
-     * model with unavailable live macros sends no action. An empty callback
-     * drops each action.
-     */
-    void setMacroCallback(MacroActionCallback callback);
-    /** Shows the feedback notes on the keytracking piano. A model update keeps them. */
-    void setPianoFeedback(std::vector<PianoNoteFeedback> feedback);
-    /**
-     * Shows new live macro values in the macro pad. It does not rebuild the
-     * other composites or the layout, so the app can call it on each feedback
-     * tick. Equal values do nothing and request no repaint. The next setModel
-     * replaces the values.
-     */
-    void setLiveMacros(const LiveMacros& live);
 
     /** Returns the index of the selected source: 0 is Source 1. */
     int selectedSource() const noexcept { return selectedSource_; }
     /** Returns a source card: 0 is Source 1. The index must be 0 to 5. The page owns it. */
     SourceCard& source(int index) noexcept { return *sources_[static_cast<std::size_t>(index)]; }
+    /** Returns the panel of a source row: 0 is Source 1. The index must be 0 to 5. The page owns it. */
+    ScrollPanel& sourcePanel(int index) noexcept { return *sourcePanels_[static_cast<std::size_t>(index)]; }
+    /** Returns the left stack (0) or the right stack (1). The page owns it. */
+    juce::Component& sourceStack(int side) noexcept { return stacks_[static_cast<std::size_t>(side)]; }
+    /** Returns the center panel. The page owns it. */
+    juce::Component& center() noexcept { return center_; }
+    /** Returns the panel of Filter 1 (0) or Filter 2 (1). The page owns it. */
+    ScrollPanel& filterPanel(int index) noexcept { return *filterPanels_[static_cast<std::size_t>(index)]; }
     /** Returns the wavetable slot list. The page owns it. */
     WavetableSlots& wavetableSlots() noexcept { return slots_; }
-    /** Returns the macro pad. The page owns it. */
-    MacroPad& macros() noexcept { return macros_; }
-    /** Returns the modulation editor. The page owns it. */
-    ModulationEditor& modulation() noexcept { return modulation_; }
-    /** Returns the keytracking strip. The page owns it. */
-    PianoKeytracking& keytracking() noexcept { return keytracking_; }
 
-    /** Ends each piano gesture when the page leaves its parent. JUCE calls it on the message thread. */
-    void parentHierarchyChanged() override;
-
-protected:
-    /** Places the composites. The normal layout has two columns of source cards. The narrow layout has one column. */
-    int layoutContent(juce::Rectangle<int> area, bool apply) override;
+    /** Places the panels at their canvas rectangles. JUCE calls it on the message thread. */
+    void resized() override;
 
 private:
     class Analyzer;
 
     void updateComposites();
+    void relayout();
     void send(const SynthPageAction& action);
     void selectSource(int index);
 
@@ -153,20 +88,17 @@ private:
     std::array<int, 6> selectedSlots_ {};
     std::array<bool, 6> sourceAdvanced_ {};
     std::array<bool, 2> filterAdvanced_ {};
-    bool macroAdvanced_ { false };
-    PianoGestureCallback pianoCallback_;
-    MacroActionCallback macroCallback_;
 
     std::array<std::unique_ptr<SourceCard>, 6> sources_;
     std::unique_ptr<Analyzer> analyzer_;
     WavetableSlots slots_;
     std::array<std::unique_ptr<FilterCard>, 2> filters_;
-    MacroPad macros_;
-    MathEditor math_;
-    ModulationEditor modulation_;
-    EnvelopeEditor envelopes_;
-    LfoEditor lfos_;
-    PianoKeytracking keytracking_;
+
+    std::array<juce::Component, 2> stacks_;
+    juce::Component center_;
+    std::array<std::unique_ptr<ScrollPanel>, 6> sourcePanels_;
+    std::unique_ptr<ScrollPanel> slotsPanel_;
+    std::array<std::unique_ptr<ScrollPanel>, 2> filterPanels_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SynthPage)
 };

@@ -150,6 +150,21 @@ void drawFocusRing(juce::Graphics& graphics, juce::Rectangle<float> area, bool r
 /** Returns true if the component asks for a round focus ring. Call it on the message thread. It cannot fail. */
 bool hasRoundFocusRing(const juce::Component& component);
 
+/** Converts a canvas rectangle token to a JUCE rectangle. Any thread can call it. It cannot fail. */
+inline juce::Rectangle<int> canvasRectangle(tokens::canvas::Bounds bounds)
+{
+    return { bounds.x, bounds.y, bounds.width, bounds.height };
+}
+
+/**
+ * Returns the options for a menu that a control opens. The menu points at the
+ * opener. If the opener is in an AppShell, the menu is a child of the shell
+ * canvas, so it draws at the canvas scale and stays inside the canvas.
+ * Outside a shell, the menu is a desktop window. Call it on the message
+ * thread. It cannot fail.
+ */
+juce::PopupMenu::Options popupMenuOptions(juce::Component& opener);
+
 /**
  * Application look and feel. AppShell owns one instance and installs it on its
  * component tree. Construct and use it on the JUCE message thread. Drawing
@@ -160,6 +175,18 @@ class SolsticeLookAndFeel final : public juce::LookAndFeel_V4
 public:
     /** Sets the token colors. Construction cannot fail. */
     SolsticeLookAndFeel();
+
+    /**
+     * Sets the component that holds the menus of the controls that use this
+     * look and feel. AppShell sets its canvas. The caller keeps the component
+     * alive while the look and feel uses it. nullptr makes each menu a
+     * desktop window.
+     */
+    void setMenuParent(juce::Component* parent) noexcept { menuParent_ = parent; }
+    /** Returns the menu parent, or nullptr. */
+    juce::Component* menuParent() const noexcept { return menuParent_; }
+    /** Adds the menu parent to the ComboBox menu options. JUCE calls it on the message thread. */
+    juce::PopupMenu::Options getOptionsForComboBoxPopupMenu(juce::ComboBox&, juce::Label&) override;
 
     /** JUCE calls this method on the message thread for text layout. It cannot fail. */
     juce::Font getTextButtonFont(juce::TextButton&, int buttonHeight) override;
@@ -203,5 +230,8 @@ public:
     juce::Rectangle<int> getTooltipBounds(const juce::String&, juce::Point<int>, juce::Rectangle<int>) override;
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
     void drawTooltip(juce::Graphics&, const juce::String& text, int width, int height) override;
+
+private:
+    juce::Component* menuParent_ { nullptr };
 };
 } // namespace solstice::ui

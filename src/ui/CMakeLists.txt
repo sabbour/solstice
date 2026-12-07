@@ -73,6 +73,7 @@ add_library(solstice_ui STATIC
     components/PianoKeyboard.cpp
     components/ProgressBar.cpp
     components/RoutingGraph.cpp
+    components/ScrollPanel.cpp
     components/SectionTile.cpp
     components/SegmentedSelector.cpp
     components/StatusBadge.cpp
@@ -89,7 +90,7 @@ add_library(solstice_ui STATIC
     components/XyPad.cpp
     panels/ControlFactory.cpp
     panels/CoverCropPanel.cpp
-    panels/EditorPage.cpp
+    panels/WorkflowPage.cpp
     panels/EffectChain.cpp
     panels/EffectsPage.cpp
     panels/EnvelopeEditor.cpp
@@ -101,6 +102,7 @@ add_library(solstice_ui STATIC
     panels/InstallTarget.cpp
     panels/InstanceEditor.cpp
     panels/LfoEditor.cpp
+    panels/LowerWorkspace.cpp
     panels/MacroPad.cpp
     panels/MathEditor.cpp
     panels/ModulationEditor.cpp

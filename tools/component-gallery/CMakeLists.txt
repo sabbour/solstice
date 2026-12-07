@@ -13,6 +13,18 @@ add_library(solstice_gallery_sections STATIC
     SourceSection.cpp
     ValueSection.cpp
     WorkflowSection.cpp
+    editor/PanelStateRegistration.cpp
+    editor/TopBarRegistration.cpp
+    editor/SynthRegistration.cpp
+    editor/RoutingRegistration.cpp
+    editor/EffectsRegistration.cpp
+    editor/WorkspaceRegistration.cpp
+    editor/GlobalRegistration.cpp
+    editor/ModulationPopupRegistration.cpp
+    editor/GesturesRegistration.cpp
+    editor/UnsavedRegistration.cpp
+    editor/PresetBrowserRegistration.cpp
+    editor/SaveAsRegistration.cpp
 )
 target_include_directories(solstice_gallery_sections PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(solstice_gallery_sections

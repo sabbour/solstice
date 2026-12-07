@@ -8,7 +8,19 @@ add_library(solstice_app STATIC
     PresetWiring.cpp
     SetupService.cpp
     SoundpackController.cpp
-    PresetSession.cpp)
+    PresetSession.cpp
+    editor/PanelStateRegistration.cpp
+    editor/TopBarRegistration.cpp
+    editor/SynthRegistration.cpp
+    editor/RoutingRegistration.cpp
+    editor/EffectsRegistration.cpp
+    editor/WorkspaceRegistration.cpp
+    editor/GlobalRegistration.cpp
+    editor/ModulationPopupRegistration.cpp
+    editor/GesturesRegistration.cpp
+    editor/UnsavedRegistration.cpp
+    editor/PresetBrowserRegistration.cpp
+    editor/SaveAsRegistration.cpp)
 target_include_directories(solstice_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(solstice_app
     PUBLIC

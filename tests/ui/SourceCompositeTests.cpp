@@ -306,8 +306,8 @@ TEST_CASE("A macro gesture sends live macro actions and no document action")
     REQUIRE(slider != nullptr);
     const auto centre = slider->getLocalBounds().getCentre().toFloat();
     slider->mouseDown(mouseEvent(*slider, centre));
-    slider->mouseDrag(mouseEvent(*slider, centre.translated(0.0f, -25.0f), centre, true));
-    slider->mouseUp(mouseEvent(*slider, centre.translated(0.0f, -25.0f), centre, true));
+    slider->mouseDrag(mouseEvent(*slider, centre.translated(0.0f, -11.0f), centre, true));
+    slider->mouseUp(mouseEvent(*slider, centre.translated(0.0f, -11.0f), centre, true));
     auto sent = live();
     REQUIRE(sent.size() == 2);
     CHECK(sent[0].macro == 0);

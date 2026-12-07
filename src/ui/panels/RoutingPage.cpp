@@ -2,17 +2,18 @@
 
 namespace solstice::ui
 {
-RoutingPage::RoutingPage() : EditorPage("Routing")
+RoutingPage::RoutingPage()
 {
+    setTitle("Routing");
     // The advanced area changes the matrix height. The page measures it again and keeps the other actions local.
     matrix_.setActionCallback([this](const SchemaPanelAction& action)
     {
         if (action.kind == SchemaPanelAction::Kind::ShowAdvanced)
-            relayout();
+            panel_.relayout();
         else if (action.kind == SchemaPanelAction::Kind::Control && callback_)
             callback_(action.control);
     });
-    content().addAndMakeVisible(matrix_);
+    addAndMakeVisible(panel_);
 }
 
 void RoutingPage::setModel(RoutingMatrixModel model)
@@ -25,9 +26,9 @@ void RoutingPage::setControlCallback(ControlEventCallback callback)
     callback_ = std::move(callback);
 }
 
-int RoutingPage::layoutContent(juce::Rectangle<int> area, bool apply)
+void RoutingPage::resized()
 {
-    return layoutPageRow({ { &matrix_, 1.0f, [this](int width) { return matrix_.heightForWidth(width); } } }, area, false,
-                         apply);
+    panel_.setBounds(getLocalBounds());
+    panel_.relayout();
 }
 } // namespace solstice::ui

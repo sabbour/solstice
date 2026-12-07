@@ -200,7 +200,7 @@ InstallPageModel makeInstallPageModel(const SoundpackWorkspace& workspace)
     return model;
 }
 
-InstallPage::InstallPage() : EditorPage("Install")
+InstallPage::InstallPage() : WorkflowPage("Install")
 {
     library_.setEventCallback([this](const LibraryEvent& event) { send(event); });
     details_.setEventCallback([this](const PackDetailsEvent& event) { send(event); });

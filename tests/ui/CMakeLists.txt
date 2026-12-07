@@ -1,4 +1,4 @@
-solstice_add_test(ui SOURCES AppShellTests.cpp ControlCatalogTests.cpp ControlFactoryTests.cpp CurveGraphTests.cpp EditorPageTests.cpp ModulationEditorTests.cpp OnboardingTests.cpp PerformanceControlTests.cpp SchemaPanelTests.cpp SoundpackPanelTests.cpp SourceCompositeTests.cpp ValueControlTests.cpp WorkflowControlTests.cpp)
+solstice_add_test(ui SOURCES AppShellTests.cpp ControlCatalogTests.cpp ControlFactoryTests.cpp CurveGraphTests.cpp EditorCanvasTests.cpp EditorPageTests.cpp ModulationEditorTests.cpp OnboardingTests.cpp PerformanceControlTests.cpp SchemaPanelTests.cpp SoundpackPanelTests.cpp SourceCompositeTests.cpp ValueControlTests.cpp WorkflowControlTests.cpp)
 target_compile_definitions(solstice_tests_ui PRIVATE
     SOLSTICE_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
 )
@@ -30,6 +30,8 @@ add_custom_command(
 
 solstice_add_test(ui NAME ui_layout_contract SOURCES LayoutContractTests.cpp "${layout_contract_header}")
 target_include_directories(solstice_tests_ui_layout_contract PRIVATE "${layout_contract_dir}")
+# The editor slices register their gallery fixtures in the gallery library. The contract test reads the same fixtures.
+target_link_libraries(solstice_tests_ui_layout_contract PRIVATE solstice_gallery_sections)
 add_custom_command(
     TARGET solstice_tests_ui_layout_contract
     POST_BUILD

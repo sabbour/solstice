@@ -10,7 +10,8 @@ namespace solstice::ui
  * Rotary value control. It shows a knob, one text line, and the error text.
  * The line shows the label. While the user points at, drags, or focuses the
  * knob, the line shows the value. A click grabs the knob and keeps the value.
- * A vertical drag changes the value.
+ * A vertical drag changes the value. A drag of tokens::size::knobDragTravel
+ * px in the knob coordinates covers the full range at each canvas scale.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. It sends Preview during a drag and one Commit on release. Escape

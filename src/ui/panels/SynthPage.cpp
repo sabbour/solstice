@@ -104,9 +104,10 @@ public:
 };
 
 SynthPage::SynthPage()
-    : EditorPage("Synth"),
-      analyzer_(std::make_unique<Analyzer>())
+    : analyzer_(std::make_unique<Analyzer>())
 {
+    setTitle("Synth");
+
     for (int index = 0; index < static_cast<int>(sources_.size()); ++index)
     {
         sources_[static_cast<std::size_t>(index)] = std::make_unique<SourceCard>(index + 1);
@@ -148,59 +149,33 @@ SynthPage::SynthPage()
         updateComposites();
     });
 
-    macros_.setActionCallback([this](const MacroPadAction& action)
+    const auto panel = [](auto& composite)
     {
-        if (const auto* event = std::get_if<ControlEvent>(&action))
-            send(*event);
-        else if (const auto* live = std::get_if<MacroAction>(&action))
-        {
-            if (macroCallback_ && model_.enabled)
-                macroCallback_(*live);
-        }
-        else if (const auto* advanced = std::get_if<AdvancedEvent>(&action))
-        {
-            macroAdvanced_ = advanced->open;
-            updateComposites();
-            relayout();
-        }
-    });
-
-    // The instance editors keep their own advanced state. The page only measures them again.
-    const auto editorCallback = [this](const EditorAction& action)
-    {
-        if (const auto* event = std::get_if<ControlEvent>(&action))
-            send(*event);
-        else if (const auto* node = std::get_if<NodeEvent>(&action))
-            send(*node);
-        else if (std::holds_alternative<AdvancedEvent>(action))
-            relayout();
+        return std::make_unique<ScrollPanel>(composite, [&composite](int width) { return composite.heightForWidth(width); });
     };
-    math_.setActionCallback(editorCallback);
-    envelopes_.setActionCallback(editorCallback);
-    lfos_.setActionCallback(editorCallback);
-    modulation_.setActionCallback(editorCallback);
 
-    // A piano gesture is performance input, not an edit, so it has its own callback.
-    keytracking_.setActionCallback([this](const PianoKeytrackingAction& action)
+    // Sources 1 to 3 are in the left stack and 4 to 6 in the right stack, as in the SYNTH mock.
+    stacks_[0].setTitle("Sources 1-3");
+    stacks_[1].setTitle("Sources 4-6");
+    for (std::size_t index = 0; index < sources_.size(); ++index)
     {
-        if (const auto* node = std::get_if<NodeEvent>(&action))
-            send(*node);
-        else if (const auto* gesture = std::get_if<PianoGestureAction>(&action))
-        {
-            if (pianoCallback_)
-                pianoCallback_(*gesture);
-        }
-    });
+        sourcePanels_[index] = panel(*sources_[index]);
+        stacks_[index < 3 ? 0 : 1].addAndMakeVisible(*sourcePanels_[index]);
+    }
+    for (auto& stack : stacks_)
+        addAndMakeVisible(stack);
 
-    for (auto& source : sources_)
-        content().addAndMakeVisible(*source);
-    content().addAndMakeVisible(*analyzer_);
-    content().addAndMakeVisible(slots_);
-    for (auto& filter : filters_)
-        content().addAndMakeVisible(*filter);
-    for (juce::Component* component : std::initializer_list<juce::Component*> {
-             &macros_, &math_, &modulation_, &envelopes_, &lfos_, &keytracking_ })
-        content().addAndMakeVisible(*component);
+    center_.setTitle("Center");
+    slotsPanel_ = panel(slots_);
+    center_.addAndMakeVisible(*analyzer_);
+    center_.addAndMakeVisible(*slotsPanel_);
+    addAndMakeVisible(center_);
+
+    for (std::size_t index = 0; index < filters_.size(); ++index)
+    {
+        filterPanels_[index] = panel(*filters_[index]);
+        addAndMakeVisible(*filterPanels_[index]);
+    }
 
     model_.structure = synthStructureFixture();
     updateComposites();
@@ -218,36 +193,6 @@ void SynthPage::setModel(SynthPageModel model)
 void SynthPage::setActionCallback(SynthPageCallback callback)
 {
     callback_ = std::move(callback);
-}
-
-void SynthPage::setPianoCallback(PianoGestureCallback callback)
-{
-    pianoCallback_ = std::move(callback);
-}
-
-void SynthPage::setMacroCallback(MacroActionCallback callback)
-{
-    macroCallback_ = std::move(callback);
-}
-
-void SynthPage::setPianoFeedback(std::vector<PianoNoteFeedback> feedback)
-{
-    keytracking_.setFeedback(std::move(feedback));
-}
-
-void SynthPage::setLiveMacros(const LiveMacros& live)
-{
-    model_.liveMacros = live;
-    macros_.setLive(live);
-}
-
-void SynthPage::parentHierarchyChanged()
-{
-    EditorPage::parentHierarchyChanged();
-
-    // AppShell removes a page when the user leaves it. Notes that the user holds must not stay on.
-    if (getParentComponent() == nullptr)
-        keytracking_.keyboard().releaseGestures();
 }
 
 void SynthPage::send(const SynthPageAction& action)
@@ -296,107 +241,42 @@ void SynthPage::updateComposites()
         card.advancedOpen = filterAdvanced_[index];
         filters_[index]->setModel(std::move(card));
     }
-
-    MacroPadModel macros;
-    macros.values = model_.values;
-    macros.descriptions = structure.macroDescriptions;
-    macros.pad = structure.macroPad;
-    macros.live = model_.liveMacros;
-    macros.enabled = model_.enabled;
-    macros.advancedOpen = macroAdvanced_;
-    macros_.setModel(std::move(macros));
-
-    const PanelModel panel { model_.values, model_.enabled };
-    math_.setModel(panel);
-    envelopes_.setModel(panel);
-    lfos_.setModel(panel);
-
-    auto modulation = structure.modulation;
-    modulation.enabled = model_.enabled;
-    modulation.readOnly = modulation.readOnly || !structure.structureEditable;
-    modulation_.setModel(std::move(modulation));
-
-    PianoKeytrackingModel keytracking;
-    keytracking.curves = structure.keytracking;
-    keytracking.keyboard.id = "Keytracking Piano";
-    keytracking.keyboard.label = "Keytracking piano";
-    keytracking.enabled = model_.enabled;
-    keytracking.readOnly = !structure.structureEditable;
-    keytracking.modified = structure.keytrackingModified;
-    keytracking_.setModel(std::move(keytracking));
 }
 
-int SynthPage::layoutContent(juce::Rectangle<int> area, bool apply)
+void SynthPage::relayout()
 {
-    const auto gutter = tokens::space::gutter;
-    const auto narrow = isNarrow(area.getWidth() + gutter * 2);
-    auto y = area.getY();
+    resized();
+}
 
-    const auto place = [apply](juce::Component& component, int x, int top, int width, int height)
+void SynthPage::resized()
+{
+    // The page is the top panel. Its origin is the top-left corner of the top panel on the canvas.
+    const auto origin = canvasRectangle(tokens::canvas::topPanel).getPosition();
+    const auto place = [origin](juce::Component& component, tokens::canvas::Bounds bounds)
     {
-        if (apply)
-            component.setBounds(x, top, width, height);
+        component.setBounds(canvasRectangle(bounds) - origin);
     };
 
-    if (narrow)
+    place(stacks_[0], tokens::canvas::leftSources);
+    place(stacks_[1], tokens::canvas::rightSources);
+    for (std::size_t index = 0; index < sourcePanels_.size(); ++index)
     {
-        // One column: the analyzer and the slot list first, then each source card.
-        place(*analyzer_, area.getX(), y, area.getWidth(), tokens::size::analyzerHeight);
-        y += tokens::size::analyzerHeight + gutter;
-        const auto slotsHeight = slots_.heightForWidth(area.getWidth());
-        place(slots_, area.getX(), y, area.getWidth(), slotsHeight);
-        y += slotsHeight + gutter;
-
-        for (auto& source : sources_)
-        {
-            const auto height = source->heightForWidth(area.getWidth());
-            place(*source, area.getX(), y, area.getWidth(), height);
-            y += height + gutter;
-        }
-    }
-    else
-    {
-        // A source card has 42 controls. A third of the page is too narrow for it, so the cards use two columns.
-        // The analyzer and the slot list of the selected source take the row above the cards.
-        const auto half = (area.getWidth() - gutter) / 2;
-        const auto rightX = area.getRight() - half;
-        const auto slotsWidth = (area.getWidth() - gutter) / 3;
-        const auto analyzerWidth = area.getWidth() - gutter - slotsWidth;
-        const auto slotsHeight = slots_.heightForWidth(slotsWidth);
-        const auto topHeight = juce::jmax(tokens::size::analyzerHeight, slotsHeight);
-        place(*analyzer_, area.getX(), y, analyzerWidth, topHeight);
-        place(slots_, area.getRight() - slotsWidth, y, slotsWidth, topHeight);
-        y += topHeight + gutter;
-
-        // Sources 1 to 3 are at the left and 4 to 6 at the right, as in the SYNTH mock.
-        // Each row takes the height of its taller card, so the left and right cards align.
-        for (std::size_t row = 0; row < 3; ++row)
-        {
-            auto& left = *sources_[row];
-            auto& right = *sources_[row + 3];
-            const auto height = juce::jmax(left.heightForWidth(half), right.heightForWidth(half));
-            place(left, area.getX(), y, half, height);
-            place(right, rightX, y, half, height);
-            y += height + gutter;
-        }
+        const auto row = static_cast<int>(index % 3);
+        sourcePanels_[index]->setBounds(0, row * (tokens::canvas::sourceRowHeight + tokens::editor::sourceRowGap),
+                                        tokens::canvas::sourceRowWidth, tokens::canvas::sourceRowHeight);
+        sourcePanels_[index]->relayout();
     }
 
-    const auto item = [](auto& component, float weight = 1.0f)
-    {
-        return PageItem { &component, weight, [&component](int width) { return component.heightForWidth(width); } };
-    };
+    // The analyzer takes the upper half of the center. The slot list of the selected source takes the lower half.
+    place(center_, tokens::canvas::synthCenter);
+    auto center = center_.getLocalBounds();
+    analyzer_->setBounds(center.removeFromTop(center.getHeight() / 2));
+    slotsPanel_->setBounds(center);
+    slotsPanel_->relayout();
 
-    const std::vector<std::vector<PageItem>> rows {
-        { item(*filters_[0]), item(*filters_[1]) },
-        { item(macros_), item(math_) },
-        { item(modulation_) },
-        { item(envelopes_), item(lfos_) },
-        { item(keytracking_) },
-    };
-
-    for (const auto& row : rows)
-        y += layoutPageRow(row, area.withY(y), narrow, apply) + gutter;
-
-    return y - gutter - area.getY();
+    place(*filterPanels_[0], tokens::canvas::filter1);
+    place(*filterPanels_[1], tokens::canvas::filter2);
+    for (auto& filter : filterPanels_)
+        filter->relayout();
 }
 } // namespace solstice::ui

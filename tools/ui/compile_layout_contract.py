@@ -62,7 +62,6 @@ CONTROL_TYPES = {
 }
 
 PENDING_REGIONS = (
-    ("B", "Fixed canvas and measured panel geometry"),
     ("N", "Shared selection and cross-panel actions"),
     ("C", "Shell controls and overlays after dirty file actions"),
     ("D", "SYNTH"),
