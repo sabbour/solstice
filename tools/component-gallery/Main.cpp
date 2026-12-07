@@ -74,8 +74,8 @@ public:
 private:
     ui::AppShell shell_;
     GalleryPage page_;
-    // The tooltip window is a child of the shell, so it uses the Solstice look and feel.
-    juce::TooltipWindow tooltips_ { &shell_ };
+    // The tooltip window is a child of the shell canvas, so it uses the Solstice look and feel and the canvas scale.
+    juce::TooltipWindow tooltips_ { &shell_.canvas() };
 };
 } // namespace
 

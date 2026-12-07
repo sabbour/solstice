@@ -7,12 +7,14 @@
 #include "SoundpackController.h"
 #include "PresetWiring.h"
 #include "SolsticeVersion.h"
+#include "editor/EditorRegistration.h"
 
 #include "panels/CoverCropPanel.h"
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
 #include "panels/InstallConfirmation.h"
 #include "panels/InstallPage.h"
+#include "panels/LowerWorkspace.h"
 #include "panels/OnboardingView.h"
 #include "panels/RoutingPage.h"
 #include "panels/SynthPage.h"
@@ -38,15 +40,17 @@ namespace ui = solstice::ui;
 class MainWindowBoundsConstrainer final : public juce::ComponentBoundsConstrainer
 {
 public:
-    MainWindowBoundsConstrainer()
+    void setLimits(const app::MainWindowLimits& limits, const juce::BorderSize<int>& frame)
     {
-        setSizeLimits(600, 640, 32768, 32768);
-        setFixedAspectRatio(app::editorCanvasAspectRatio);
+        limits_ = limits;
+        frame_ = frame;
+        setSizeLimits(limits.minimumWidth, limits.minimumHeight, limits.maximumWidth, limits.maximumHeight);
+        setFixedAspectRatio(limits.fixedRatio ? app::editorCanvasAspectRatio : 0.0);
     }
 
-    void setFrame(const juce::BorderSize<int>& frame)
+    const app::MainWindowLimits& limits() const noexcept
     {
-        frame_ = frame;
+        return limits_;
     }
 
     void checkBounds(
@@ -59,11 +63,12 @@ public:
         bool isStretchingRight) override
     {
         bounds = app::constrainMainWindowResize(
-            bounds, previousBounds, frame_, 600, 640, 32768, 32768,
+            bounds, previousBounds, frame_, limits_,
             isStretchingTop, isStretchingLeft, isStretchingBottom, isStretchingRight);
     }
 
 private:
+    app::MainWindowLimits limits_;
     juce::BorderSize<int> frame_;
 };
 
@@ -116,7 +121,9 @@ public:
           service_(executableSibling("solstice-setup-helper.exe"))
     {
         configureSettings();
-        tooltipWindow_ = std::make_unique<juce::TooltipWindow>(this, 700);
+        // The editor shows one fixed canvas. The tooltips are canvas children, so they scale with it.
+        shell_.setFixedCanvas(true);
+        tooltipWindow_ = std::make_unique<juce::TooltipWindow>(&shell_.canvas(), 700);
         setUsingNativeTitleBar(true);
         setResizable(true, false);
         setContentNonOwned(&shell_, true);
@@ -129,14 +136,38 @@ public:
     {
         setSize(1024, 768);
         setVisible(true);
+        setConstrainer(&constrainer_);
+        const auto limits = updateCanvasLimits();
+        if (! limits.launch.isEmpty())
+            setBounds(limits.launch);
+    }
 
+    // The limits come from the work area of the monitor that holds the window and the frame at its DPI.
+    app::MainWindowLimits updateCanvasLimits()
+    {
         const auto* display = juce::Desktop::getInstance().getDisplays()
                                   .getDisplayForRect(getScreenBounds());
-        const auto optionalFrame = getPeer()->getFrameSizeIfPresent();
+        auto* peer = getPeer();
+        if (display == nullptr || peer == nullptr)
+            return constrainer_.limits();
+
+        const auto optionalFrame = peer->getFrameSizeIfPresent();
         const auto frame = optionalFrame ? *optionalFrame : juce::BorderSize<int>();
-        constrainer_.setFrame(frame);
-        setConstrainer(&constrainer_);
-        setBounds(app::makeMainWindowLaunchBounds(display->userArea, frame));
+        const auto limits = app::makeMainWindowLimits(display->userArea, frame);
+        if (limits.launch.isEmpty())
+            return constrainer_.limits();
+
+        constrainer_.setLimits(limits, frame);
+        shell_.setMinimumCanvasScale(limits.minimumScale);
+        return limits;
+    }
+
+    // A move to another monitor changes the work area and can change the frame size.
+    void moved() override
+    {
+        juce::DocumentWindow::moved();
+        if (getPeer() != nullptr)
+            updateCanvasLimits();
     }
 
     void start()
@@ -234,6 +265,18 @@ private:
         shell_.setGlobalCallback([this] { shell_.showModal(&globalPanel_, &shell_.globalButton()); });
         globalPanel_.setCloseCallback([this] { shell_.closeModal(); });
 
+        const auto synthEdit = [this](const ui::SynthPageAction& action)
+        {
+            if (const auto result = presetWiring_.synth(action);
+                result.changed)
+                updateEditorPages();
+            else if (! result.ok())
+            {
+                showMessage(result.error);
+                updateEditorPages();
+            }
+        };
+
         const auto control = [this](const ui::ControlEvent& event)
         {
             if (const auto result = presetWiring_.control(event);
@@ -248,26 +291,17 @@ private:
         routingPage_.setControlCallback(control);
         effectsPage_.setControlCallback(control);
         globalPanel_.setControlCallback(control);
-        synthPage_.setActionCallback([this](const ui::SynthPageAction& action)
-        {
-            if (const auto result = presetWiring_.synth(action);
-                result.changed)
-                updateEditorPages();
-            else if (! result.ok())
-            {
-                showMessage(result.error);
-                updateEditorPages();
-            }
-        });
-        synthPage_.setMacroCallback(
+        synthPage_.setActionCallback(synthEdit);
+        workspace_.setActionCallback(synthEdit);
+        workspace_.setMacroCallback(
             [this](const ui::MacroAction& action)
             {
                 const auto result = presetWiring_.macro(action);
                 if (! result.ok())
                     showMessage(result.error);
-                synthPage_.setLiveMacros(hostService_.liveMacros());
+                workspace_.setLiveMacros(hostService_.liveMacros());
             });
-        synthPage_.setPianoCallback(
+        workspace_.setPianoCallback(
             [this](const ui::PianoGestureAction& action)
             {
                 static_cast<void>(
@@ -279,6 +313,20 @@ private:
                                     { soundpacks_.handle(event); });
         confirmPanel_.setEventCallback([this](const ui::ConfirmationEvent& event)
                                        { soundpacks_.handle(event); });
+
+        // Each Equator2 replica slice connects its views in its own registration, in this fixed order.
+        app::editor::registerPanelState(editorParts_);
+        app::editor::registerTopBar(editorParts_);
+        app::editor::registerSynth(editorParts_);
+        app::editor::registerRouting(editorParts_);
+        app::editor::registerEffects(editorParts_);
+        app::editor::registerWorkspace(editorParts_);
+        app::editor::registerGlobal(editorParts_);
+        app::editor::registerModulationPopup(editorParts_);
+        app::editor::registerGestures(editorParts_);
+        app::editor::registerUnsaved(editorParts_);
+        app::editor::registerPresetBrowser(editorParts_);
+        app::editor::registerSaveAs(editorParts_);
 
         updateEditorPages();
         updateInstallPage();
@@ -371,12 +419,14 @@ private:
     void updateEditorPages()
     {
         const auto live = hostService_.liveMacros();
-        synthPage_.setModel(
-            { editorState_.values, editorState_.synth, true, live });
+        synthPage_.setModel({ editorState_.values, editorState_.synth, true });
+        workspace_.setModel({ editorState_.values, editorState_.synth, true, live });
         routingPage_.setModel({ editorState_.values, true });
         effectsPage_.setModel({ editorState_.values, true });
         globalPanel_.setModel({ editorState_.values, true });
         updateDocumentModel();
+        for (const auto& update : editorParts_.modelUpdates)
+            update();
     }
 
     void updateDocumentModel()
@@ -408,7 +458,9 @@ private:
     {
         shell_.setSelectedTab(tab);
         shell_.setNavigationVisible(true);
-        shell_.setPage(editorPage(tab), ui::editorTabName(tab));
+        // SYNTH, ROUTING, and EFFECTS share one lower workspace. INSTALL keeps its own layout.
+        const auto withWorkspace = tab != ui::EditorTab::Install;
+        shell_.setPage(editorPage(tab), ui::editorTabName(tab), withWorkspace ? &workspace_ : nullptr);
         // INSTALL lists the My presets files, so a preset that the editor saved shows there.
         if (tab == ui::EditorTab::Install)
             soundpacks_.refreshPresets();
@@ -417,8 +469,8 @@ private:
         if (! document.ok())
             showMessage(document.error);
         hostService_.start(paths_.targets[1]);
-        // Only SYNTH shows live feedback. Other pages need no feedback tick.
-        if (tab == ui::EditorTab::Synth)
+        // The lower workspace shows live feedback on each editor page. INSTALL needs no feedback tick.
+        if (withWorkspace)
         {
             // Notes released while another page showed must not show a new Lift on the first tick.
             if (! isTimerRunning())
@@ -445,9 +497,11 @@ private:
             if (safe == nullptr)
                 return;
             for (auto* page : std::initializer_list<juce::Component*> {
-                     &safe->synthPage_, &safe->routingPage_, &safe->effectsPage_, &safe->installPage_ })
+                     &safe->synthPage_, &safe->routingPage_, &safe->effectsPage_ })
                 if (page->getParentComponent() == nullptr)
-                    page->setBounds(safe->shell_.pageBounds());
+                    page->setBounds(safe->shell_.pageBounds(true));
+            if (safe->installPage_.getParentComponent() == nullptr)
+                safe->installPage_.setBounds(safe->shell_.pageBounds());
         });
     }
 
@@ -586,12 +640,12 @@ private:
         if (! shell_.isNavigationVisible())
             return;
         // Each setter returns at once when the value did not change, so an idle tick does no UI work.
-        synthPage_.setPianoFeedback(
+        workspace_.setPianoFeedback(
             pianoFeedback_.map(
                 hostService_.feedback(),
                 host::HostMidiRouter::pitchBendRange()));
         if (shell_.hostStatus().state == ui::HostState::Ready)
-            synthPage_.setLiveMacros(hostService_.liveMacros());
+            workspace_.setLiveMacros(hostService_.liveMacros());
     }
 
     void showMessage(const std::string& message)
@@ -772,6 +826,7 @@ private:
     ui::SynthPage synthPage_;
     ui::RoutingPage routingPage_;
     ui::EffectsPage effectsPage_;
+    ui::LowerWorkspace workspace_;
     ui::InstallPage installPage_;
     bool hiddenPagesLaidOut_ { false };
     ui::GlobalPanel globalPanel_;
@@ -803,6 +858,10 @@ private:
         }
     };
     app::PianoFeedbackMapper pianoFeedback_;
+    app::editor::EditorParts editorParts_ {
+        shell_, synthPage_, routingPage_, effectsPage_, workspace_, globalPanel_,
+        session_, editorState_, presetWiring_, hostService_, {}
+    };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     // The last member, so its workers stop before the pages and panels that its results update go away.
     app::SoundpackController soundpacks_ {

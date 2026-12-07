@@ -8,15 +8,21 @@ namespace solstice::ui
 {
 namespace
 {
-// The top bar keeps this Tab order: the selected tab, the page, GLOBAL, the file buttons, Select VST3, then the menu.
+// The top bar keeps this Tab order: the selected tab, the page, the workspace, GLOBAL, the file buttons, Select VST3,
+// then the menu.
 constexpr int tabsFocusOrder { 1 };
 constexpr int pageFocusOrder { 2 };
-constexpr int globalFocusOrder { 3 };
-constexpr int saveFocusOrder { 4 };
-constexpr int saveAsFocusOrder { 5 };
-constexpr int newFocusOrder { 6 };
-constexpr int selectPluginFocusOrder { 7 };
-constexpr int menuFocusOrder { 8 };
+constexpr int workspaceFocusOrder { 3 };
+constexpr int globalFocusOrder { 4 };
+constexpr int saveFocusOrder { 5 };
+constexpr int saveAsFocusOrder { 6 };
+constexpr int newFocusOrder { 7 };
+constexpr int selectPluginFocusOrder { 8 };
+constexpr int menuFocusOrder { 9 };
+
+// A canvas that overflows the client by this much or less at the minimum scale uses the fit scale. Rounding of the
+// window size then does not add a scroll bar.
+constexpr int overflowTolerance { 1 };
 
 const juce::String unsavedMarker { " *" };
 const juce::String openCommandText { "Open" };
@@ -112,6 +118,23 @@ StatusTone hostStatusTone(HostState state) noexcept
     return StatusTone::Caption;
 }
 
+// The canvas draws the top bar under its children and the focus ring over them, so both scale with the canvas.
+class AppShell::Canvas final : public juce::Component
+{
+public:
+    explicit Canvas(AppShell& shell) : shell_(shell)
+    {
+        setTitle("Canvas");
+        setOpaque(true);
+    }
+
+    void paint(juce::Graphics& graphics) override { shell_.paintCanvas(graphics); }
+    void paintOverChildren(juce::Graphics& graphics) override { shell_.paintFocusRing(graphics); }
+
+private:
+    AppShell& shell_;
+};
+
 // The name line keeps the unsaved marker visible: a long name gets an ellipsis, and the marker follows it.
 class AppShell::PresetName final : public juce::Component
 {
@@ -203,13 +226,24 @@ private:
 };
 
 AppShell::AppShell()
-    : presetName_(std::make_unique<PresetName>())
+    : canvas_(std::make_unique<Canvas>(*this)),
+      presetName_(std::make_unique<PresetName>())
 {
     setLookAndFeel(&lookAndFeel_);
+    // Menus of the controls in the shell open as children of the canvas, so they scale with it.
+    lookAndFeel_.setMenuParent(canvas_.get());
     setTitle("Solstice");
     setOpaque(true);
     // The shell is the focus container, so its traverser sets the Tab order of the top bar and the page.
     setFocusContainerType(FocusContainerType::keyboardFocusContainer);
+
+    holder_.addAndMakeVisible(*canvas_);
+    viewport_.setViewedComponent(&holder_, false);
+    viewport_.setScrollBarsShown(true, true);
+    // The viewport is not a Tab stop. The focus listener scrolls it to the focused control.
+    viewport_.setWantsKeyboardFocus(false);
+    addAndMakeVisible(viewport_);
+    auto& canvas = *canvas_;
 
     tabs_.setTitle("Editor pages");
     tabs_.setExplicitFocusOrder(tabsFocusOrder);
@@ -223,7 +257,7 @@ AppShell::AppShell()
         });
         tabs_.addAndMakeVisible(button);
     }
-    addChildComponent(tabs_);
+    canvas.addChildComponent(tabs_);
 
     global_.setExplicitFocusOrder(globalFocusOrder);
     global_.setTooltip("Open the global preset settings");
@@ -232,9 +266,9 @@ AppShell::AppShell()
         if (globalCallback_)
             globalCallback_();
     };
-    addChildComponent(global_);
+    canvas.addChildComponent(global_);
 
-    addChildComponent(*presetName_);
+    canvas.addChildComponent(*presetName_);
     const std::array<std::tuple<ActionButton*, DocumentCommand, int, const char*>, 3> fileButtons {
         std::tuple { &save_, DocumentCommand::Save, saveFocusOrder, "Save the changes to this preset file" },
         std::tuple { &saveAs_, DocumentCommand::SaveAs, saveAsFocusOrder, "Save a copy of this preset" },
@@ -245,7 +279,7 @@ AppShell::AppShell()
         button->setExplicitFocusOrder(order);
         button->setTooltip(tooltip);
         button->onClick = [this, command = command] { sendDocument(command); };
-        addChildComponent(*button);
+        canvas.addChildComponent(*button);
     }
 
     IconButtonModel menuModel;
@@ -254,13 +288,10 @@ AppShell::AppShell()
     menuModel.icon = Icon::Menu;
     menu_.setModel(menuModel);
     menu_.setExplicitFocusOrder(menuFocusOrder);
-    menu_.setEventCallback([this](const ItemEvent&)
-    {
-        menu().showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&menu_));
-    });
-    addChildComponent(menu_);
+    menu_.setEventCallback([this](const ItemEvent&) { menu().showMenuAsync(popupMenuOptions(menu_)); });
+    canvas.addChildComponent(menu_);
 
-    addChildComponent(hostBadge_);
+    canvas.addChildComponent(hostBadge_);
     selectPlugin_.setExplicitFocusOrder(selectPluginFocusOrder);
     selectPlugin_.setTooltip("Select the VST3 plugin bundle");
     selectPlugin_.onClick = [this]
@@ -268,7 +299,7 @@ AppShell::AppShell()
         if (selectPluginCallback_)
             selectPluginCallback_();
     };
-    addChildComponent(selectPlugin_);
+    canvas.addChildComponent(selectPlugin_);
 
     updateTabs();
     updateHostStatus();
@@ -280,45 +311,85 @@ AppShell::~AppShell()
 {
     juce::Desktop::getInstance().removeFocusChangeListener(this);
 
-    if (modal_ != nullptr)
-        removeChildComponent(modal_.getComponent());
+    for (auto* owned : { modal_.getComponent(), page_.getComponent(), workspace_.getComponent() })
+        if (owned != nullptr)
+            canvas_->removeChildComponent(owned);
 
-    if (page_ != nullptr)
-        removeChildComponent(page_.getComponent());
-
+    lookAndFeel_.setMenuParent(nullptr);
     setLookAndFeel(nullptr);
 }
 
-void AppShell::setPage(juce::Component* page, juce::String pageName)
+void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Component* workspace)
 {
     if (page_ != nullptr && page_.getComponent() != page)
-        removeChildComponent(page_.getComponent());
+        canvas_->removeChildComponent(page_.getComponent());
+
+    // The same workspace stays in the canvas, so it keeps its state and its held piano notes across the editor pages.
+    if (workspace_ != nullptr && workspace_.getComponent() != workspace)
+        canvas_->removeChildComponent(workspace_.getComponent());
 
     page_ = page;
+    workspace_ = workspace;
     pageName_ = std::move(pageName);
     setDescription(pageName_);
 
     if (page != nullptr)
     {
         page->setExplicitFocusOrder(pageFocusOrder);
-        addAndMakeVisible(page);
-        // The modal stays above a new page.
-        if (modal_ != nullptr)
-            modal_->toFront(false);
+        canvas_->addAndMakeVisible(page);
     }
 
-    resized();
+    if (workspace != nullptr)
+    {
+        workspace->setExplicitFocusOrder(workspaceFocusOrder);
+        canvas_->addAndMakeVisible(workspace);
+    }
+
+    // The modal stays above a new page.
+    if (modal_ != nullptr)
+        modal_->toFront(false);
+
+    layoutCanvas();
     repaint();
 }
 
-juce::Rectangle<int> AppShell::pageBounds() const
+juce::Rectangle<int> AppShell::pageBounds(bool withWorkspace) const
 {
-    return getLocalBounds().withTrimmedTop(topBarHeight(getWidth()));
+    const auto area = canvas_->getLocalBounds().withTrimmedTop(topBarHeight(canvas_->getWidth()));
+    return withWorkspace ? area.withHeight(juce::jmin(area.getHeight(), tokens::canvas::topPanel.height)) : area;
 }
 
 int AppShell::topBarHeight(int width) const
 {
-    return navigationVisible_ && !fitsOneRow(width) ? tokens::size::topBarHeight * 2 : tokens::size::topBarHeight;
+    return navigationVisible_ && !fitsOneRow(width) ? barRowHeight() * 2 : barRowHeight();
+}
+
+int AppShell::barRowHeight() const noexcept
+{
+    return fixedCanvas_ ? tokens::editor::topBarHeight : tokens::size::topBarHeight;
+}
+
+bool AppShell::isCompactBar(int width) const noexcept
+{
+    return fixedCanvas_ || width < tokens::size::workflowNarrowWidth;
+}
+
+void AppShell::setFixedCanvas(bool fixed)
+{
+    fixedCanvas_ = fixed;
+    resized();
+    repaint();
+}
+
+void AppShell::setMinimumCanvasScale(double scale)
+{
+    minimumScale_ = juce::jlimit(tokens::canvas::minimumScale, tokens::canvas::largeDisplayMinimumScale, scale);
+    resized();
+}
+
+juce::Component& AppShell::canvas() noexcept
+{
+    return *canvas_;
 }
 
 void AppShell::setNavigationVisible(bool visible)
@@ -432,11 +503,11 @@ void AppShell::showModal(juce::Component* modal, juce::Component* opener)
     if (modal_ == nullptr)
         opener_ = opener != nullptr ? opener : juce::Component::getCurrentlyFocusedComponent();
     else if (modal_.getComponent() != modal)
-        removeChildComponent(modal_.getComponent());
+        canvas_->removeChildComponent(modal_.getComponent());
 
     modal_ = modal;
-    addAndMakeVisible(modal);
-    modal->setBounds(getLocalBounds());
+    canvas_->addAndMakeVisible(modal);
+    modal->setBounds(canvas_->getLocalBounds());
     modal->toFront(false);
     modal->grabKeyboardFocus();
     repaint();
@@ -447,7 +518,7 @@ void AppShell::closeModal()
     if (modal_ == nullptr)
         return;
 
-    removeChildComponent(modal_.getComponent());
+    canvas_->removeChildComponent(modal_.getComponent());
     modal_ = nullptr;
 
     if (opener_ != nullptr && opener_->isShowing())
@@ -459,15 +530,22 @@ void AppShell::closeModal()
 
 void AppShell::paint(juce::Graphics& graphics)
 {
+    // The space around a centered canvas shows the window token.
+    graphics.fillAll(colour(tokens::colour::window));
+}
+
+void AppShell::paintCanvas(juce::Graphics& graphics)
+{
     graphics.fillAll(colour(tokens::colour::window));
 
-    const auto topBar = getLocalBounds().removeFromTop(topBarHeight(getWidth()));
+    const auto width = canvas_->getWidth();
+    const auto topBar = canvas_->getLocalBounds().removeFromTop(topBarHeight(width));
     graphics.setColour(colour(tokens::colour::chrome));
     graphics.fillRect(topBar);
     graphics.setColour(colour(tokens::colour::hairline));
     graphics.fillRect(topBar.withTop(topBar.getBottom() - static_cast<int>(tokens::size::hairline)));
 
-    const auto text = topBar.withHeight(tokens::size::topBarHeight).reduced(tokens::space::lg, 0);
+    const auto text = topBar.withHeight(barRowHeight()).reduced(tokens::space::lg, 0);
     if (wordmarkVisible_)
         drawText(graphics, "SOLSTICE", text, tokens::type::wordmark);
 
@@ -475,33 +553,37 @@ void AppShell::paint(juce::Graphics& graphics)
     if (!navigationVisible_)
         drawText(graphics, pageName_, text, tokens::type::pageName, juce::Justification::centredRight);
 }
-void AppShell::paintOverChildren(juce::Graphics& graphics)
-{
-    // The shell draws one focus ring so every nested control uses the same token.
-    auto* focused = juce::Component::getCurrentlyFocusedComponent();
 
-    if (focused == nullptr || !isParentOf(focused) || !focused->isShowing())
+void AppShell::paintFocusRing(juce::Graphics& graphics)
+{
+    // The canvas draws one focus ring so every nested control uses the same token. The ring scales with the canvas.
+    auto* focused = juce::Component::getCurrentlyFocusedComponent();
+    auto& canvas = *canvas_;
+
+    if (focused == nullptr || !canvas.isParentOf(focused) || !focused->isShowing())
         return;
 
     // A control in a viewport can scroll out of view. Its ring must not cover the top bar or a tile outside the viewport.
-    for (auto* viewport = focused->findParentComponentOfClass<juce::Viewport>(); viewport != nullptr && isParentOf(viewport);
+    for (auto* viewport = focused->findParentComponentOfClass<juce::Viewport>();
+         viewport != nullptr && canvas.isParentOf(viewport);
          viewport = viewport->findParentComponentOfClass<juce::Viewport>())
-        graphics.reduceClipRegion(getLocalArea(viewport, viewport->getLocalBounds()));
+        graphics.reduceClipRegion(canvas.getLocalArea(viewport, viewport->getLocalBounds()));
 
     drawFocusRing(graphics,
-                  getLocalArea(focused, focused->getLocalBounds()).toFloat(),
+                  canvas.getLocalArea(focused, focused->getLocalBounds()).toFloat(),
                   hasRoundFocusRing(*focused));
 }
 
 bool AppShell::fitsOneRow(int width) const
 {
-    if (!navigationVisible_)
+    // The fixed canvas always has the width for one row.
+    if (!navigationVisible_ || fixedCanvas_)
         return true;
 
     // The widths come from the labels at this width, so the row count does not depend on the last layout.
     // SAVE always counts, so an edit does not move the page. The wordmark counts, so the shell uses a second row
     // before it hides the wordmark.
-    const auto compact = width < tokens::size::editorNarrowWidth;
+    const auto compact = isCompactBar(width);
     const auto padding = buttonPadding(compact);
     auto used = wordmarkSpan(compact);
     for (const auto tab : editorTabs)
@@ -520,15 +602,71 @@ bool AppShell::fitsOneRow(int width) const
 
 void AppShell::resized()
 {
-    // Pages receive space below the top bar and never draw window chrome.
+    layoutViewport();
+    layoutCanvas();
+}
+
+void AppShell::layoutViewport()
+{
+    const auto client = getLocalBounds();
+
+    if (!fixedCanvas_)
+    {
+        scale_ = 1.0;
+        canvas_->setTransform({});
+        canvas_->setBounds(client.withZeroOrigin());
+        holder_.setSize(client.getWidth(), client.getHeight());
+        viewport_.setBounds(client);
+        return;
+    }
+
+    // One uniform scale: the smaller of the two client-to-canvas ratios.
+    const auto width = static_cast<double>(tokens::canvas::width);
+    const auto height = static_cast<double>(tokens::canvas::height);
+    auto scale = juce::jmin(client.getWidth() / width, client.getHeight() / height);
+
+    // A client too small for the minimum scale keeps that scale. The canvas then scrolls on the axis that overflows.
+    const auto minimumWidth = juce::roundToInt(width * minimumScale_);
+    const auto minimumHeight = juce::roundToInt(height * minimumScale_);
+    if (scale < minimumScale_
+        && (minimumWidth > client.getWidth() + overflowTolerance || minimumHeight > client.getHeight() + overflowTolerance))
+        scale = minimumScale_;
+
+    scale_ = scale;
+    canvas_->setBounds(canvasRectangle(tokens::canvas::client));
+    canvas_->setTransform(juce::AffineTransform::scale(static_cast<float>(scale)));
+    const auto scaledWidth = static_cast<int>(std::ceil(width * scale - 1.0e-6));
+    const auto scaledHeight = static_cast<int>(std::ceil(height * scale - 1.0e-6));
+    holder_.setSize(scaledWidth, scaledHeight);
+
+    // The viewport is as large as the scaled canvas on an axis that fits, so the canvas stays centered there.
+    // An axis that overflows fills the client and scrolls. Its scroll bar takes space from the other axis.
+    const auto thickness = viewport_.getScrollBarThickness();
+    const auto scrollsVertically = scaledHeight > client.getHeight() + overflowTolerance;
+    const auto scrollsHorizontally = scaledWidth > client.getWidth() + overflowTolerance;
+    const auto viewWidth = juce::jmin(client.getWidth(), scaledWidth + (scrollsVertically ? thickness : 0));
+    const auto viewHeight = juce::jmin(client.getHeight(), scaledHeight + (scrollsHorizontally ? thickness : 0));
+    viewport_.setBounds(client.withSizeKeepingCentre(viewWidth, viewHeight));
+}
+
+void AppShell::layoutCanvas()
+{
+    const auto area = canvas_->getLocalBounds();
+    const auto canvasWidth = area.getWidth();
+
+    // Pages receive space below the top bar and never draw window chrome. A workspace takes the area under the
+    // top panel of an editor page.
     if (page_ != nullptr)
-        page_->setBounds(pageBounds());
+        page_->setBounds(pageBounds(workspace_ != nullptr));
+
+    if (workspace_ != nullptr)
+        workspace_->setBounds(pageBounds().withTrimmedTop(pageBounds(true).getHeight()));
 
     if (modal_ != nullptr)
-        modal_->setBounds(getLocalBounds());
+        modal_->setBounds(area);
 
-    // Below the narrow breakpoint the top bar buttons are compact, so the top bar fits at the minimum editor width.
-    const auto compact = getWidth() < tokens::size::editorNarrowWidth;
+    // The fixed canvas and a flow shell below the narrow breakpoint use compact top bar buttons.
+    const auto compact = isCompactBar(canvasWidth);
     if (compact != compactBar_)
     {
         compactBar_ = compact;
@@ -540,9 +678,9 @@ void AppShell::resized()
         updateTabs();
     }
 
-    const auto oneRow = fitsOneRow(getWidth());
-    const auto rowHeight = tokens::size::topBarHeight;
-    auto bar = getLocalBounds().removeFromTop(rowHeight).reduced(tokens::space::lg, 0);
+    const auto oneRow = fitsOneRow(canvasWidth);
+    const auto rowHeight = barRowHeight();
+    auto bar = area.withHeight(rowHeight).reduced(tokens::space::lg, 0);
     const auto height = compact ? tokens::size::compactControlHeight : tokens::size::controlHeight;
     const auto controlTop = (rowHeight - height) / 2;
     const auto padding = buttonPadding(compact);
@@ -562,7 +700,7 @@ void AppShell::resized()
     bar.removeFromRight(groupGap(compact));
 
     // The file buttons fill from the right of their row: NEW, SAVE AS, then SAVE. The preset name takes the rest.
-    auto fileRow = oneRow ? bar : getLocalBounds().withTrimmedTop(rowHeight).removeFromTop(rowHeight).reduced(tokens::space::lg, 0);
+    auto fileRow = oneRow ? bar : area.withTrimmedTop(rowHeight).withHeight(rowHeight).reduced(tokens::space::lg, 0);
     const auto fileTop = fileRow.getY() + controlTop;
     for (auto* button : { &new_, &saveAs_, &save_ })
     {

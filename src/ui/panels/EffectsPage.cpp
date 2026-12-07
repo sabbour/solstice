@@ -2,8 +2,9 @@
 
 namespace solstice::ui
 {
-EffectsPage::EffectsPage() : EditorPage("Effects")
+EffectsPage::EffectsPage()
 {
+    setTitle("Effects");
     // A slot selection or the advanced area can change the inspector height. The page measures the chain again.
     chain_.setActionCallback([this](const SchemaPanelAction& action)
     {
@@ -14,9 +15,9 @@ EffectsPage::EffectsPage() : EditorPage("Effects")
             return;
         }
 
-        relayout();
+        panel_.relayout();
     });
-    content().addAndMakeVisible(chain_);
+    addAndMakeVisible(panel_);
 }
 
 void EffectsPage::setModel(EffectChainModel model)
@@ -29,9 +30,9 @@ void EffectsPage::setControlCallback(ControlEventCallback callback)
     callback_ = std::move(callback);
 }
 
-int EffectsPage::layoutContent(juce::Rectangle<int> area, bool apply)
+void EffectsPage::resized()
 {
-    return layoutPageRow({ { &chain_, 1.0f, [this](int width) { return chain_.heightForWidth(width); } } }, area, false,
-                         apply);
+    panel_.setBounds(getLocalBounds());
+    panel_.relayout();
 }
 } // namespace solstice::ui

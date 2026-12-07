@@ -1,4 +1,4 @@
-#include "panels/EditorPage.h"
+#include "panels/WorkflowPage.h"
 
 #include <numeric>
 
@@ -54,7 +54,7 @@ int layoutPageRow(const std::vector<PageItem>& items, juce::Rectangle<int> area,
     return rowHeight;
 }
 
-EditorPage::EditorPage(juce::String title)
+WorkflowPage::WorkflowPage(juce::String title)
 {
     setTitle(title);
     content_.setTitle(title);
@@ -65,30 +65,30 @@ EditorPage::EditorPage(juce::String title)
     addAndMakeVisible(viewport_);
 }
 
-EditorPage::~EditorPage() = default;
+WorkflowPage::~WorkflowPage() = default;
 
-int EditorPage::naturalHeight(int width)
+int WorkflowPage::naturalHeight(int width)
 {
-    return contentHeight(juce::jmax(width, tokens::size::editorMinWidth), false);
+    return contentHeight(juce::jmax(width, tokens::size::workflowMinWidth), false);
 }
 
-void EditorPage::relayout()
+void WorkflowPage::relayout()
 {
     resized();
 }
 
-void EditorPage::resized()
+void WorkflowPage::resized()
 {
     viewport_.setBounds(getLocalBounds());
 
     // The content never gets narrower than the minimum editor width. A narrower page scrolls horizontally.
-    auto width = juce::jmax(getWidth(), tokens::size::editorMinWidth);
+    auto width = juce::jmax(getWidth(), tokens::size::workflowMinWidth);
     auto height = contentHeight(width, false);
 
     // A vertical scroll bar takes width from the content. The content then lays out again at the smaller width.
     if (height > getHeight() && width == getWidth())
     {
-        width = juce::jmax(getWidth() - viewport_.getScrollBarThickness(), tokens::size::editorMinWidth);
+        width = juce::jmax(getWidth() - viewport_.getScrollBarThickness(), tokens::size::workflowMinWidth);
         height = contentHeight(width, false);
     }
 
@@ -96,7 +96,7 @@ void EditorPage::resized()
     contentHeight(width, true);
 }
 
-int EditorPage::contentHeight(int width, bool apply)
+int WorkflowPage::contentHeight(int width, bool apply)
 {
     const auto gutter = tokens::space::gutter;
     const auto area = juce::Rectangle<int>(gutter, gutter, width - gutter * 2, 0);

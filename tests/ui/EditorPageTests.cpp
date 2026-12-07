@@ -6,6 +6,7 @@
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
 #include "panels/InstallPage.h"
+#include "panels/LowerWorkspace.h"
 #include "panels/RoutingPage.h"
 #include "panels/SynthPage.h"
 #include "shell/AppShell.h"
@@ -13,17 +14,6 @@
 #include <algorithm>
 #include <map>
 #include <vector>
-
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOGDI
-#define NOGDI
-#endif
-#include <windows.h>
 
 namespace
 {
@@ -43,17 +33,6 @@ void collect(juce::Component& component, std::map<juce::String, std::vector<juce
     for (auto* child : component.getChildren())
         collect(*child, found);
 }
-
-// JUCE sends focus listener callbacks as posted messages. The test runs no message loop, so it dispatches them here.
-void dispatchPostedMessages()
-{
-    MSG message;
-    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0)
-    {
-        TranslateMessage(&message);
-        DispatchMessageW(&message);
-    }
-}
 } // namespace
 
 TEST_CASE("Each visible catalog spec appears as exactly one control on one editor page")
@@ -62,10 +41,11 @@ TEST_CASE("Each visible catalog spec appears as exactly one control on one edito
     SynthPage synth;
     RoutingPage routing;
     EffectsPage effects;
+    LowerWorkspace workspace;
     GlobalPanel global;
 
     std::map<juce::String, std::vector<juce::Component*>> found;
-    for (juce::Component* page : std::initializer_list<juce::Component*> { &synth, &routing, &effects, &global })
+    for (juce::Component* page : std::initializer_list<juce::Component*> { &synth, &routing, &effects, &workspace, &global })
         collect(*page, found);
 
     auto visible = 0;
@@ -136,58 +116,41 @@ TEST_CASE("GLOBAL opens as a modal, Escape closes it, and the focus returns to t
     shell.removeFromDesktop();
 }
 
-TEST_CASE("A focused control below the visible area scrolls the page")
-{
-    juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    AppShell shell;
-    SynthPage page;
-    shell.setNavigationVisible(true);
-    shell.setPage(&page, "SYNTH");
-    shell.setBounds(0, 0, 1024, 600);
-    shell.addToDesktop(0);
-    shell.setVisible(true);
-    REQUIRE(page.viewport().getViewPositionY() == 0);
-    CHECK_FALSE(page.viewport().getWantsKeyboardFocus());
-
-    auto& piano = page.keytracking().keyboard();
-    piano.grabKeyboardFocus();
-    REQUIRE(juce::Component::getCurrentlyFocusedComponent() == &piano);
-    dispatchPostedMessages();
-
-    const auto view = page.viewport().getViewArea();
-    const auto area = page.content().getLocalArea(&piano, piano.getLocalBounds());
-    CHECK(page.viewport().getViewPositionY() > 0);
-    CHECK(view.contains(area));
-
-    shell.removeFromDesktop();
-}
-
-TEST_CASE("Leaving the SYNTH page ends each piano gesture")
+TEST_CASE("The lower workspace follows the editor pages and leaving them ends each piano gesture")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     AppShell shell;
     SynthPage synth;
     RoutingPage routing;
+    InstallPage install;
+    LowerWorkspace workspace;
     std::vector<PianoGestureAction> actions;
-    synth.setPianoCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
-    shell.setPage(&synth, "SYNTH");
-    shell.setBounds(0, 0, 1024, 600);
+    workspace.setPianoCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    shell.setFixedCanvas(true);
+    shell.setPage(&synth, "SYNTH", &workspace);
+    shell.setBounds(0, 0, 1461, 972);
 
-    synth.keytracking().keyboard().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
+    workspace.keytracking().keyboard().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
     REQUIRE(actions.size() == 1);
     CHECK(actions[0].phase == PianoGesturePhase::Start);
 
-    shell.setPage(&routing, "ROUTING");
+    // The same workspace stays under ROUTING, so the held note stays on.
+    shell.setPage(&routing, "ROUTING", &workspace);
+    CHECK(workspace.getParentComponent() == &shell.canvas());
+    CHECK(actions.size() == 1);
+
+    shell.setPage(&install, "INSTALL");
+    CHECK(workspace.getParentComponent() == nullptr);
     REQUIRE(actions.size() == 2);
     CHECK(actions[1].phase == PianoGesturePhase::End);
     CHECK(actions[1].note == actions[0].note);
 }
 
-TEST_CASE("The SYNTH page keeps the 5D and keytracking curves read-only and the piano playable")
+TEST_CASE("The lower workspace keeps the 5D and keytracking curves read-only and the piano playable")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    SynthPage synth;
-    synth.setSize(1024, synth.naturalHeight(1024));
+    LowerWorkspace synth;
+    synth.setSize(tokens::canvas::workspace.width, tokens::canvas::workspace.height);
     std::vector<SynthPageAction> actions;
     synth.setActionCallback([&actions](const SynthPageAction& action) { actions.push_back(action); });
 
@@ -270,15 +233,14 @@ struct RepaintRecorder final : juce::CachedComponentImage
 };
 } // namespace
 
-TEST_CASE("A live feedback tick without a change requests no repaint on the SYNTH page")
+TEST_CASE("A live feedback tick without a change requests no repaint in the lower workspace")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     juce::Component parent;
-    SynthPage page;
+    LowerWorkspace page;
     auto* recorder = new RepaintRecorder();
     parent.setCachedComponentImage(recorder);
-    const auto height = page.naturalHeight(1024);
-    parent.setBounds(0, 0, 1024, height);
+    parent.setBounds(0, 0, tokens::canvas::workspace.width, tokens::canvas::workspace.height);
     parent.addAndMakeVisible(page);
     page.setBounds(parent.getLocalBounds());
     parent.setVisible(true);
@@ -289,6 +251,13 @@ TEST_CASE("A live feedback tick without a change requests no repaint on the SYNT
     note.strike = 90;
     page.setLiveMacros(live);
     page.setPianoFeedback({ note });
+    // The macro knob and the piano can be below the fold of their panels. The test scrolls each panel to show them.
+    for (auto* control : std::initializer_list<juce::Component*> { &page.macros().liveKnob(0), &page.keytracking().keyboard() })
+    {
+        auto* panel = control->findParentComponentOfClass<juce::Viewport>();
+        REQUIRE(panel != nullptr);
+        panel->setViewPosition(0, panel->getViewedComponent()->getLocalArea(control, control->getLocalBounds()).getY());
+    }
     recorder->areas.clear();
 
     // The app sends the same values on each tick while nothing plays.
@@ -324,18 +293,18 @@ TEST_CASE("Pages lay out in one column below the narrow breakpoint and scroll wh
     InstallPage page;
     page.setModel(makeInstallPageModel(soundpackWorkspaceFixture()));
 
-    page.setSize(tokens::size::editorNarrowWidth, 4000);
+    page.setSize(tokens::size::workflowNarrowWidth, 4000);
     CHECK(page.library().getY() == page.details().getY());
     CHECK(page.presets().getY() > page.library().getBottom());
     CHECK(page.presets().getX() == page.library().getX());
 
-    page.setSize(tokens::size::editorNarrowWidth - 1, 4000);
+    page.setSize(tokens::size::workflowNarrowWidth - 1, 4000);
     CHECK(page.details().getY() > page.library().getBottom());
     CHECK(page.details().getX() == page.library().getX());
 
     // A short page shows a vertical scroll bar. A page under the minimum width keeps the content at that width.
-    page.setSize(tokens::size::editorMinWidth / 2, 300);
-    CHECK(page.content().getWidth() == tokens::size::editorMinWidth);
+    page.setSize(tokens::size::workflowMinWidth / 2, 300);
+    CHECK(page.content().getWidth() == tokens::size::workflowMinWidth);
     CHECK(page.content().getHeight() > 300);
     CHECK(page.viewport().canScrollVertically());
 }
@@ -462,7 +431,7 @@ TEST_CASE("The INSTALL controls match the labels, order, and types in EDITOR_UI.
     InstallPage page;
     page.setModel(makeInstallPageModel(soundpackWorkspaceFixture()));
 
-    for (const auto width : { 1024, tokens::size::editorMinWidth })
+    for (const auto width : { 1024, tokens::size::workflowMinWidth })
     {
         CAPTURE(width);
         page.setSize(width, page.naturalHeight(width));

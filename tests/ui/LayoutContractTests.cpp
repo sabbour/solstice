@@ -1,6 +1,10 @@
 #include <doctest/doctest.h>
 
 #include "GeneratedLayoutContract.h"
+#include "panels/EffectsPage.h"
+#include "panels/LowerWorkspace.h"
+#include "panels/RoutingPage.h"
+#include "panels/SynthPage.h"
 #include "shell/AppShell.h"
 
 #include <algorithm>
@@ -142,7 +146,7 @@ std::vector<ActualControl> fileActions(ui::AppShell& shell, std::string_view reg
     {
         if (button->isVisible())
         {
-            const auto actualRegion = button->getParentComponent() == &shell ? std::string(region) : "Other panel";
+            const auto actualRegion = button->getParentComponent() == &shell.canvas() ? std::string(region) : "Other panel";
             result.push_back({
                 "Shell",
                 "Dirty",
@@ -212,7 +216,9 @@ TEST_CASE("The generated layout contract covers the spec and keeps later regions
     CHECK(controls.size() > 500);
     CHECK(rectangles.size() > 100);
     CHECK(geometryRules.size() > rectangles.size() / 3);
-    CHECK(pendingRegions.size() == 13);
+    CHECK(pendingRegions.size() == 12);
+    CHECK(std::none_of(pendingRegions.begin(), pendingRegions.end(),
+                       [](const auto& region) { return region.slice == "B"; }));
     CHECK(std::all_of(controls.begin(), controls.end(),
                       [](const auto& control)
                       {
@@ -241,6 +247,116 @@ TEST_CASE("The live dirty file actions match their component tree at both canvas
         shell.setSize(width, 1461 == width ? 972 : 729);
         const auto comparison = compareControls(width == 1461 ? "100%" : "75%", expected, fileActions(shell));
         CHECK_MESSAGE(comparison.pass, comparison.error);
+    }
+}
+
+namespace
+{
+// Finds one measured rectangle. The panel names in the spec use typographic dashes, so the test matches an ASCII prefix.
+const Rectangle& measured(std::string_view state, std::string_view panelPrefix, std::string_view occurrence)
+{
+    const auto found = std::find_if(rectangles.begin(), rectangles.end(), [&](const Rectangle& rectangle)
+    {
+        return rectangle.state == state && rectangle.panel.substr(0, panelPrefix.size()) == panelPrefix
+            && rectangle.occurrence == occurrence;
+    });
+    REQUIRE_MESSAGE(found != rectangles.end(), std::string(state) << " / " << std::string(panelPrefix));
+    return *found;
+}
+
+// The live bounds of a panel in client px relative to the canvas origin, read through the canvas transform.
+Rectangle liveBounds(ui::AppShell& shell, juce::Component& panel)
+{
+    auto* holder = shell.canvas().getParentComponent();
+    REQUIRE(holder != nullptr);
+    const auto area = holder->getLocalArea(&panel, panel.getLocalBounds().toFloat());
+    const auto left = juce::roundToInt(area.getX());
+    const auto top = juce::roundToInt(area.getY());
+    return { "", "", "", left, top, juce::roundToInt(area.getRight()) - left, juce::roundToInt(area.getBottom()) - top, "" };
+}
+
+struct LiveRegion
+{
+    std::string_view state;
+    std::string_view panel;
+    std::string_view occurrence;
+    juce::Component* component;
+};
+
+void checkRegions(ui::AppShell& shell, const std::vector<LiveRegion>& regions)
+{
+    const auto scale = static_cast<float>(shell.canvasScale());
+    for (const auto& region : regions)
+    {
+        CAPTURE(region.panel);
+        CAPTURE(region.occurrence);
+        REQUIRE(region.component != nullptr);
+        CHECK((region.component == &shell.canvas() || shell.canvas().isParentOf(region.component)));
+        const auto comparison = compareBounds(measured(region.state, region.panel, region.occurrence),
+                                              liveBounds(shell, *region.component), scale);
+        CHECK_MESSAGE(comparison.pass, comparison.error);
+    }
+}
+} // namespace
+
+TEST_CASE("The fixed canvas, the top bar, and the editor panels match the measured geometry at both scales")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    ui::SynthPage synth;
+    ui::RoutingPage routing;
+    ui::EffectsPage effects;
+    ui::LowerWorkspace workspace;
+
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        ui::AppShell shell;
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setSize(juce::roundToInt(1461 * scale), juce::roundToInt(972 * scale));
+
+        // The top bar is the canvas strip above the page.
+        juce::Component topBar;
+        shell.canvas().addAndMakeVisible(topBar);
+        topBar.setBounds(shell.canvas().getLocalBounds().withBottom(shell.pageBounds().getY()));
+
+        shell.setPage(&synth, "SYNTH", &workspace);
+        checkRegions(shell, {
+            { "All", "Client canvas", "1", &shell.canvas() },
+            { "All", "Top bar", "1", &topBar },
+            { "Analyzer", "Sources 1", "1", &synth.sourceStack(0) },
+            { "Analyzer", "Sources 4", "1", &synth.sourceStack(1) },
+            { "Analyzer", "Source 1, Source 2", "1", &synth.sourcePanel(0) },
+            { "Analyzer", "Source 1, Source 2", "2", &synth.sourcePanel(1) },
+            { "Analyzer", "Source 1, Source 2", "3", &synth.sourcePanel(2) },
+            { "Analyzer", "Source 4, Source 5", "1", &synth.sourcePanel(3) },
+            { "Analyzer", "Source 4, Source 5", "2", &synth.sourcePanel(4) },
+            { "Analyzer", "Source 4, Source 5", "3", &synth.sourcePanel(5) },
+            { "Analyzer", "Center", "1", &synth.center() },
+            { "Analyzer", "Filter 1", "1", &synth.filterPanel(0) },
+            { "Analyzer", "Filter 2, its header", "1", &synth.filterPanel(1) },
+            { "MPE with dials", "Macros, header", "1", workspace.panelOf(workspace.macros()) },
+            { "MPE with dials", "Mod Panels tabs", "2", workspace.panelOf(workspace.modulation()) },
+            { "Math 1", "Math and Random panel", "1", workspace.panelOf(workspace.math()) },
+            { "AMP ENV, LFO 1", "Envelope and LFO groups", "1", workspace.panelOf(workspace.envelopes()) },
+            { "AMP ENV, LFO 1", "Envelope and LFO groups", "2", workspace.panelOf(workspace.lfos()) },
+            { "Shared", "Info and Keytracking panels", "2", workspace.panelOf(workspace.keytracking()) },
+        });
+
+        // The same workspace stays in place under ROUTING and EFFECTS.
+        shell.setPage(&routing, "ROUTING", &workspace);
+        checkRegions(shell, {
+            { "Routing", "Top panel", "1", &routing },
+            { "Shared", "Info and Keytracking panels", "2", workspace.panelOf(workspace.keytracking()) },
+        });
+
+        shell.setPage(&effects, "EFFECTS", &workspace);
+        checkRegions(shell, {
+            { "All slots empty", "Top panel", "1", &effects },
+            { "MPE with dials", "Macros, header", "1", workspace.panelOf(workspace.macros()) },
+        });
+
+        shell.setPage(nullptr, {});
     }
 }
 

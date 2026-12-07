@@ -141,7 +141,7 @@ TEST_CASE("The navigation hides for onboarding and the GLOBAL button sends a req
     juce::Component modal;
     shell.showModal(&modal, &shell.globalButton());
     CHECK(shell.modal() == &modal);
-    CHECK(modal.getParentComponent() == &shell);
+    CHECK(modal.getParentComponent() == &shell.canvas());
     CHECK(modal.getBounds() == shell.getLocalBounds());
 
     shell.setUnsaved(true);
@@ -238,7 +238,7 @@ TEST_CASE("The top bar items do not overlap at the normal and minimum widths")
     auto& shell = fixture.shell;
     shell.setDocument({ "A preset name that is longer than the top bar can show", true, true });
 
-    for (const auto width : { 1024, tokens::size::editorNarrowWidth - 1, tokens::size::editorMinWidth })
+    for (const auto width : { 1024, tokens::size::workflowNarrowWidth - 1, tokens::size::workflowMinWidth })
     {
         for (const auto state : { HostState::Loading, HostState::Ready, HostState::Error })
         {
@@ -282,7 +282,7 @@ TEST_CASE("The top bar items do not overlap at the normal and minimum widths")
     // The normal width keeps one row. The minimum width moves the preset name and the file buttons to a second row.
     shell.setHostStatus({ HostState::Ready, "VST3 Ready", {} });
     CHECK(shell.topBarHeight(1024) == tokens::size::topBarHeight);
-    CHECK(shell.topBarHeight(tokens::size::editorMinWidth) == tokens::size::topBarHeight * 2);
+    CHECK(shell.topBarHeight(tokens::size::workflowMinWidth) == tokens::size::topBarHeight * 2);
 }
 
 TEST_CASE("The wordmark shows at 1024 px with unsaved edits, and a host error uses a second row first")

@@ -91,7 +91,7 @@ juce::MouseEvent mouseEvent(juce::Component& component,
              dragged };
 }
 
-// The knob drags up by 25 px per tenth of the range.
+// The knob drags up by 11 px per tenth of the range: 110 px cover the full range.
 void dragUp(juce::Slider& slider, std::initializer_list<float> offsets, bool release = true)
 {
     const auto start = slider.getLocalBounds().getCentre().toFloat();
@@ -120,7 +120,7 @@ TEST_CASE("A knob drag sends previews and one commit on release")
     knob.setSize(80, knob.preferredHeight());
     auto& slider = inner<juce::Slider>(knob);
 
-    dragUp(slider, { 25.0f, 50.0f });
+    dragUp(slider, { 11.0f, 22.0f });
 
     REQUIRE(recorder.events.size() == 3);
     CHECK(recorder.gestures()
@@ -143,7 +143,7 @@ TEST_CASE("Escape during a knob drag sends cancel and restores the start value")
     knob.setSize(80, knob.preferredHeight());
     auto& slider = inner<juce::Slider>(knob);
 
-    dragUp(slider, { 25.0f }, false);
+    dragUp(slider, { 11.0f }, false);
     CHECK(knob.keyPressed(key(juce::KeyPress::escapeKey)));
     CHECK(slider.getValue() == doctest::Approx(0.4));
 
@@ -175,7 +175,7 @@ TEST_CASE("A cancelled drag restores the start value when the owner follows the 
     knob.setSize(80, knob.preferredHeight());
     auto& slider = inner<juce::Slider>(knob);
 
-    dragUp(slider, { 25.0f }, false);
+    dragUp(slider, { 11.0f }, false);
     CHECK(knob.keyPressed(key(juce::KeyPress::escapeKey)));
     CHECK(slider.getValue() == doctest::Approx(0.4));
     CHECK(recorder.events.back().gesture == ControlGesture::Cancel);
@@ -269,7 +269,7 @@ TEST_CASE("Disabled, read-only, and busy value primitives send no events")
         knob.setEventCallback(recorder.callback());
         knob.setSize(80, knob.preferredHeight());
         auto& slider = dynamic_cast<juce::Slider&>(*knob.getChildComponent(0));
-        dragUp(slider, { 25.0f });
+        dragUp(slider, { 11.0f });
         knob.keyPressed(key(juce::KeyPress::upKey));
         knob.keyPressed(key(juce::KeyPress::deleteKey));
 

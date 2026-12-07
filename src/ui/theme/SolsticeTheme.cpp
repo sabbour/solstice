@@ -579,6 +579,19 @@ juce::Font SolsticeLookAndFeel::getPopupMenuFont()
     return font(tokens::type::controlValue);
 }
 
+juce::PopupMenu::Options SolsticeLookAndFeel::getOptionsForComboBoxPopupMenu(juce::ComboBox& box, juce::Label& label)
+{
+    return LookAndFeel_V4::getOptionsForComboBoxPopupMenu(box, label).withParentComponent(menuParent_);
+}
+
+juce::PopupMenu::Options popupMenuOptions(juce::Component& opener)
+{
+    auto* lookAndFeel = dynamic_cast<SolsticeLookAndFeel*>(&opener.getLookAndFeel());
+    return juce::PopupMenu::Options()
+        .withTargetComponent(&opener)
+        .withParentComponent(lookAndFeel != nullptr ? lookAndFeel->menuParent() : nullptr);
+}
+
 void SolsticeLookAndFeel::drawPopupMenuBackground(juce::Graphics& graphics, int width, int height)
 {
     graphics.fillAll(colour(tokens::colour::panel));

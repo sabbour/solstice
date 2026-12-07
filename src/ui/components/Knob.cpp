@@ -16,6 +16,8 @@ Knob::Knob()
 {
     // EDITOR_UI.md: a vertical drag changes the value. A click grabs the knob and keeps the value.
     slider_.setSliderStyle(juce::Slider::RotaryVerticalDrag);
+    // The drag uses local coordinates, so the same canvas travel covers the full range at each canvas scale.
+    slider_.setMouseDragSensitivity(tokens::size::knobDragTravel);
     // A 270 degree sweep leaves the gap at the bottom, the same as a hardware dial.
     slider_.setRotaryParameters(juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
     // The knob sets the wheel step itself, so the slider passes each wheel event to the knob.

@@ -159,15 +159,90 @@ inline constexpr int splitPanelMinWidth { 640 };
 /** Width of a curve preview in a modulation connection row. */
 inline constexpr int curveThumbnailWidth { 48 };
 
-/** Minimum width of an editor page. A narrower window scrolls the page horizontally. */
-inline constexpr int editorMinWidth { 600 };
-/** Narrow breakpoint. An editor page narrower than this puts its tiles in one column, and the top bar uses compact tabs. */
-inline constexpr int editorNarrowWidth { 960 };
+/** Minimum width of a workflow page such as INSTALL. A narrower page scrolls horizontally. */
+inline constexpr int workflowMinWidth { 600 };
+/**
+ * Narrow breakpoint of a workflow page and of the top bar outside the fixed
+ * editor canvas. A narrower page puts its tiles in one column, and the top bar
+ * uses compact tabs. The editor canvas has no breakpoint.
+ */
+inline constexpr int workflowNarrowWidth { 960 };
+/** Vertical drag that moves a knob through its full range, in canvas px. */
+inline constexpr int knobDragTravel { 110 };
 /** Minimum height of the analyzer display well on the SYNTH page. */
 inline constexpr int analyzerHeight { 224 };
 /** Maximum width of a modal panel, for example GLOBAL. */
 inline constexpr int modalMaxWidth { 720 };
 } // namespace size
+
+/**
+ * Editor density from the Equator2 window at 100% zoom. The SYNTH, ROUTING,
+ * and EFFECTS panels and the lower workspace use these values. Workflow pages
+ * keep the form tokens above.
+ */
+namespace editor
+{
+inline constexpr int panelGap { 4 };
+inline constexpr int sourceRowGap { 1 };
+inline constexpr int panelPaddingX { 4 };
+inline constexpr int panelPaddingY { 4 };
+inline constexpr int rowPaddingX { 4 };
+inline constexpr int rowPaddingY { 2 };
+inline constexpr int topBarHeight { 30 };
+inline constexpr int controlHeight { 22 };
+inline constexpr int compactControlHeight { 20 };
+inline constexpr int knobDiameter { 46 };
+inline constexpr int compactKnobDiameter { 32 };
+inline constexpr int xyPad { 77 };
+} // namespace editor
+
+/**
+ * The fixed editor canvas. AppShell lays out the top bar, the editor page, the
+ * lower workspace, and the overlays at this size in logical px. Then it
+ * scales the canvas to the window. The rectangles use canvas coordinates from
+ * the geometry record in docs/specs/EDITOR_UI.md.
+ */
+namespace canvas
+{
+/** One rectangle on the canvas: the top-left corner and the size. */
+struct Bounds
+{
+    int x;
+    int y;
+    int width;
+    int height;
+};
+
+inline constexpr int width { 1461 };
+inline constexpr int height { 972 };
+/** The scale floor. On a display that cannot show the canvas at this scale, the canvas scrolls. */
+inline constexpr double minimumScale { 0.68 };
+/** The smallest window on a display that has space for it. */
+inline constexpr double largeDisplayMinimumScale { 0.75 };
+
+inline constexpr Bounds client { 0, 0, width, height };
+inline constexpr Bounds topBar { 0, 0, width, editor::topBarHeight };
+/** The page panel above the lower workspace on SYNTH, ROUTING, and EFFECTS. */
+inline constexpr Bounds topPanel { 0, 30, width, 452 };
+inline constexpr Bounds workspace { 0, 482, width, 490 };
+
+inline constexpr Bounds leftSources { 0, 30, 493, 339 };
+inline constexpr Bounds rightSources { 968, 30, 493, 339 };
+/** One source row in a source stack. The rows sit editor::sourceRowGap apart. */
+inline constexpr int sourceRowWidth { 492 };
+inline constexpr int sourceRowHeight { 112 };
+inline constexpr Bounds synthCenter { 493, 30, 474, 338 };
+inline constexpr Bounds filter1 { 0, 369, 730, 114 };
+inline constexpr Bounds filter2 { 731, 369, 730, 113 };
+
+inline constexpr Bounds macros { 4, 486, 350, 205 };
+inline constexpr Bounds modulationBody { 357, 508, 745, 183 };
+inline constexpr Bounds math { 1107, 486, 350, 205 };
+inline constexpr Bounds envelopes { 4, 695, 724, 192 };
+inline constexpr Bounds lfos { 732, 695, 725, 192 };
+inline constexpr Bounds info { 4, 891, 247, 77 };
+inline constexpr Bounds keytracking { 255, 891, 1198, 77 };
+} // namespace canvas
 } // namespace solstice::ui::tokens
 
 namespace solstice::ui

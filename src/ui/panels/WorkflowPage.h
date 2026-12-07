@@ -33,9 +33,10 @@ struct PageItem
 int layoutPageRow(const std::vector<PageItem>& items, juce::Rectangle<int> area, bool stack, bool apply);
 
 /**
- * Base of the editor pages. The page shows its content in a vertical
+ * Base of the workflow pages, such as INSTALL. The editor pages use the
+ * fixed canvas instead. The page shows its content in a vertical
  * viewport at the full page width. It does not use pageMaxWidth. The content
- * has the gutter on each side. A page narrower than editorMinWidth keeps the
+ * has the gutter on each side. A page narrower than workflowMinWidth keeps the
  * content at that width and scrolls horizontally. If the content is taller
  * than the page, a vertical scroll bar shows and the content takes the
  * remaining width. The viewport is not a Tab stop. AppShell scrolls it to the
@@ -46,18 +47,18 @@ int layoutPageRow(const std::vector<PageItem>& items, juce::Rectangle<int> area,
  * Construct, update, and use it on the JUCE message thread. It writes no disk
  * state. Allocation can throw an exception. Other operations cannot fail.
  */
-class EditorPage : public juce::Component
+class WorkflowPage : public juce::Component
 {
 public:
     /** Copies the title. It is the accessibility title of the page. */
-    explicit EditorPage(juce::String title);
+    explicit WorkflowPage(juce::String title);
     /** Destruction cannot fail. */
-    ~EditorPage() override;
+    ~WorkflowPage() override;
 
     /** Returns the page height that shows all content with no vertical scroll bar at a page width. */
     int naturalHeight(int width);
     /** Returns true if a page width uses the narrow layout. */
-    static bool isNarrow(int width) noexcept { return width < tokens::size::editorNarrowWidth; }
+    static bool isNarrow(int width) noexcept { return width < tokens::size::workflowNarrowWidth; }
 
     /** Returns the viewport. The page owns it. */
     juce::Viewport& viewport() noexcept { return viewport_; }
@@ -84,6 +85,6 @@ private:
     juce::Viewport viewport_;
     juce::Component content_;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(EditorPage)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(WorkflowPage)
 };
 } // namespace solstice::ui
