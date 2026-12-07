@@ -9260,7 +9260,16 @@
       },
       "enum": null,
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/mpe-init-unison/02-source-1-unison-max.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-unison/10-unison-max-input.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-unison/11-unison-max-saveback.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-unison/12-unison-interior-input.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-unison/13-unison-interior-saveback.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init/01-repeat.equatorpreset",
+        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "linear",
@@ -9272,7 +9281,7 @@
       "dependencies": [],
       "writer": null,
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
       },
@@ -9326,7 +9335,16 @@
       },
       "enum": null,
       "owned": false,
-      "evidence": [],
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/mpe-init-unison/03-source-2-unison-max.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-unison/10-unison-max-input.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-unison/11-unison-max-saveback.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-unison/12-unison-interior-input.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init-unison/13-unison-interior-saveback.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init/00-baseline.equatorpreset",
+        "test-data/equator2-2.0.11/evidence/mpe-init/01-repeat.equatorpreset",
+        "test-data/equator2-2.0.11/init-mpe.equatorpreset"
+      ],
       "editability": "read-only",
       "displayTransform": {
         "formula": "linear",
@@ -9338,7 +9356,7 @@
       "dependencies": [],
       "writer": null,
       "hostEvidence": {
-        "equator2": false,
+        "equator2": true,
         "studioPlayerExe": false,
         "studioPlayerVst3": false
       },
