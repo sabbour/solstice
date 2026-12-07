@@ -1027,8 +1027,8 @@ TEST_CASE("the default covers fit the budget and render as Soundpack covers")
         fileNames.insert(cover.fileName);
         total += cover.size;
         const auto image = juce::ImageFileFormat::loadFrom(cover.data, cover.size);
-        CHECK(image.getWidth() == 1024);
-        CHECK(image.getHeight() == 1024);
+        CHECK(image.getWidth() == 1040);
+        CHECK(image.getHeight() == 1600);
         const auto file = directory / std::filesystem::u8path(cover.fileName);
         const auto bytes = cover.bytes();
         writeText(file, std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
@@ -1122,8 +1122,8 @@ TEST_CASE("Select Image and Crop replace the default cover")
 
     harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::Crop, id, {}, before.draftRevision });
     REQUIRE(harness.controller->cropModel().has_value());
-    CHECK(harness.controller->cropModel()->sourceWidth == 1024);
-    CHECK(harness.controller->cropModel()->sourceHeight == 1024);
+    CHECK(harness.controller->cropModel()->sourceWidth == 1040);
+    CHECK(harness.controller->cropModel()->sourceHeight == 1600);
     const auto crop = *harness.controller->cropModel();
     harness.controller->handle(ui::CoverCropEvent { ui::CoverCropAction::Apply, crop.packId, crop.sourceRevision, { 100, 200, 520, 800 } });
     harness.settle();
