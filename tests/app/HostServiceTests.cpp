@@ -144,6 +144,31 @@ solstice::host::ParameterResult performanceParameterList()
         {5, 1335647034, "Volume", 0.0F},
     }};
 }
+
+std::shared_ptr<const solstice::preset::PresetDocument> playOnlyDocument()
+{
+    std::ifstream stream(
+        std::filesystem::path(SOLSTICE_SOURCE_DIR)
+        / "test-data" / "equator2-2.0.11" / "init-mpe.equatorpreset",
+        std::ios::binary);
+    std::string bytes {
+        std::istreambuf_iterator<char>(stream),
+        std::istreambuf_iterator<char>()
+    };
+    const auto version = bytes.find("2.0.11");
+    REQUIRE(version != std::string::npos);
+    bytes.replace(version, 6, "2.0.9");
+    const auto description = bytes.find(" description=\"\"");
+    REQUIRE(description != std::string::npos);
+    bytes.erase(description, std::string(" description=\"\"").size());
+    const auto block = bytes.find("  <MacroValues/>\r\n");
+    REQUIRE(block != std::string::npos);
+    bytes.erase(block, std::string("  <MacroValues/>\r\n").size());
+    const auto parsed = solstice::preset::parse(std::move(bytes));
+    REQUIRE(solstice::preset::playable(*parsed.document));
+    return parsed.document;
+}
+
 } // namespace
 
 TEST_CASE("plugin path prefers the setting before the setup target")
@@ -319,6 +344,98 @@ TEST_CASE("host service keeps discovered performance parameters")
     REQUIRE(service.performanceParameters().has_value());
     CHECK(service.performanceParameters()->macro1.id == 659925057);
     CHECK(service.performanceParameters()->level.id == 1335647034);
+}
+
+TEST_CASE("host service reloads original play-only preset bytes")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    const auto document = playOnlyDocument();
+    int setStateCount = 0;
+    std::vector<solstice::host::PluginStateBlob> writes;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&)
+    { return std::string(); };
+    hooks.load = [](std::uint64_t,
+                    const std::filesystem::path&, bool) {};
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState =
+        [&](const solstice::host::PluginStateBlob& state)
+        {
+            ++setStateCount;
+            writes.push_back(state);
+            currentState = state;
+            return solstice::host::HostResult {};
+        };
+    hooks.readParameter =
+        [](const solstice::host::PerformanceParameter&)
+        { return solstice::host::ParameterValueResult {{}, 0.0F}; };
+    hooks.setParameter =
+        [](const solstice::host::PerformanceParameter&, float)
+        { return solstice::host::HostResult {}; };
+    hooks.openAudio = [] { return solstice::host::HostResult {}; };
+
+    app::HostService service(testSettings.get(), std::move(hooks));
+    service.loadBundle("C:\\Current.vst3", false);
+    pumpMessages();
+    service.reloadActionForTesting(
+        service.generation(),
+        { solstice::host::PresetReloadAction::Kind::Done,
+          service.generation(), currentState, {} });
+    REQUIRE(setStateCount == 1);
+
+    const auto expected = solstice::host::PresetStateAdapter::build(
+        *document, currentState);
+    REQUIRE(expected.ok());
+    REQUIRE(service.reloadDocument(document).ok());
+    REQUIRE(setStateCount == 2);
+    CHECK(writes.back().bytes == expected.bytes);
+}
+
+TEST_CASE("plugin load uses a play-only document selected while loading")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    const auto document = playOnlyDocument();
+    std::atomic<bool> hashStarted = false;
+    std::atomic<bool> releaseHash = false;
+    int setStateCount = 0;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [&](const std::filesystem::path&)
+    {
+        hashStarted = true;
+        while (! releaseHash.load())
+            std::this_thread::yield();
+        return std::string();
+    };
+    hooks.load = [](std::uint64_t,
+                    const std::filesystem::path&, bool) {};
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState =
+        [&](const solstice::host::PluginStateBlob& state)
+        {
+            ++setStateCount;
+            currentState = state;
+            return solstice::host::HostResult {};
+        };
+    hooks.openAudio = [] { return solstice::host::HostResult {}; };
+
+    app::HostService service(testSettings.get(), std::move(hooks));
+    service.loadBundle("C:\\Current.vst3", false);
+    waitUntil(hashStarted);
+    REQUIRE(service.setDocument(document).ok());
+    releaseHash = true;
+    pumpMessages();
+
+    REQUIRE(setStateCount == 1);
+    CHECK(solstice::host::PresetStateAdapter::loadedPresetUuid(currentState)
+          == document->uuid().value);
 }
 
 TEST_CASE("host service stops when parameter discovery fails")

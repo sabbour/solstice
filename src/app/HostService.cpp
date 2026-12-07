@@ -261,7 +261,7 @@ void HostService::setStatusCallback(
 host::HostResult HostService::setDocument(
     std::shared_ptr<const solstice::preset::PresetDocument> document)
 {
-    if (document == nullptr || ! document->valid())
+    if (document == nullptr || ! solstice::preset::playable(*document))
         return {"The preset document is invalid."};
     document_ = std::move(document);
     return {};
@@ -595,7 +595,7 @@ void HostService::finishPluginLoad(
         }
         document_ = parsed.document;
     }
-    if (! document_->valid())
+    if (! solstice::preset::playable(*document_))
     {
         showError("The current preset document is invalid.");
         return;

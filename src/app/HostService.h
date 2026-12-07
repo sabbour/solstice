@@ -174,7 +174,7 @@ public:
     /**
      * Sets the document to load after the current plugin becomes ready.
      * The service keeps the shared snapshot for later plugin replacements.
-     * The message thread calls it. A null document returns an error.
+     * The message thread calls it. A null or unreadable document returns an error.
      */
     [[nodiscard]] host::HostResult setDocument(
         std::shared_ptr<const solstice::preset::PresetDocument> document);

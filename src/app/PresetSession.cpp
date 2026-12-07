@@ -14,8 +14,6 @@ namespace solstice::app
 namespace
 {
 
-constexpr const char* supportedVersion = "2.0.11";
-
 PresetSessionResult failure(std::string error)
 {
     return { false, std::move(error), {} };
@@ -141,6 +139,17 @@ preset::PlanResult blocked(const char* code, std::string message)
 
 } // namespace
 
+PresetAccess presetAccess(const preset::PresetDocument& document, const PresetSource source)
+{
+    if (! preset::playable(document))
+        return PresetAccess::Unreadable;
+    if (! document.valid())
+        return PresetAccess::PlayOnly;
+    return source == PresetSource::FactoryLibrary
+        ? PresetAccess::ReadOnly
+        : PresetAccess::Editable;
+}
+
 PresetSession::PresetSession()
     : factoryRoot_(defaultFactoryRoot())
 {
@@ -195,7 +204,7 @@ bool PresetSession::unsaved() const
 
 bool PresetSession::editable() const
 {
-    return document_->version().value == supportedVersion && source_ != PresetSource::FactoryLibrary;
+    return presetAccess(*document_, source_) == PresetAccess::Editable;
 }
 
 bool PresetSession::canSave() const
@@ -205,7 +214,8 @@ bool PresetSession::canSave() const
 
 bool PresetSession::canSaveAs() const
 {
-    return document_->version().value == supportedVersion;
+    const auto access = presetAccess(*document_, source_);
+    return access == PresetAccess::Editable || access == PresetAccess::ReadOnly;
 }
 
 PresetSessionResult PresetSession::newDocument()
@@ -232,15 +242,16 @@ PresetSessionResult PresetSession::open(const std::filesystem::path& file)
         return failure("The preset file did not read.");
 
     const auto parsed = preset::parse(std::move(bytes));
-    if (!parsed.valid())
-        return diagnosticsFailure(parsed.diagnostics());
-
     const auto finalPath = resolvedExistingPath(file);
-    document_ = parsed.document;
-    path_ = finalPath;
-    source_ = within(resolvedFactoryRoot(factoryRoot_), finalPath)
+    const auto source = within(resolvedFactoryRoot(factoryRoot_), finalPath)
         ? PresetSource::FactoryLibrary
         : PresetSource::UserFile;
+    if (presetAccess(*parsed.document, source) == PresetAccess::Unreadable)
+        return diagnosticsFailure(parsed.diagnostics());
+
+    document_ = parsed.document;
+    path_ = finalPath;
+    source_ = source;
     savedBytes_ = *document_->bytes();
     ++revision_;
     return { true, {}, {} };

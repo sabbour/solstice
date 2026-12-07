@@ -81,6 +81,13 @@ std::string replaceOnce(std::string text, const std::string& from, const std::st
     return text;
 }
 
+std::string playOnlyFixture()
+{
+    auto bytes = replaceOnce(fixture(), "2.0.11", "2.0.9");
+    bytes = replaceOnce(bytes, " description=\"\"", "");
+    return replaceOnce(bytes, "  <MacroValues/>\r\n", "");
+}
+
 void requireOnlySpanDiff(
     const std::string& before, const std::string& after, const preset::ByteSpan& span,
     const std::string& currentUuid, const std::string& oldUuid)
@@ -222,20 +229,43 @@ TEST_CASE("A changed document reopens with only its declared value span changed"
     CHECK(after.substr(originalSpan.start + 3) == before.substr(originalSpan.end));
 }
 
-TEST_CASE("An unsupported version fails to open and keeps the current document")
+TEST_CASE("A play-only preset opens without edit or save access")
 {
-    TempDirectory directory("unsupported");
+    TempDirectory directory("play-only");
     const auto path = directory.path() / "old.equatorpreset";
-    write(path, replaceOnce(fixture(), "version=\"2.0.11\"", "version=\"2.0.10\""));
+    const auto original = playOnlyFixture();
+    write(path, original);
     app::PresetSession session(directory.path() / "factory");
 
-    const auto document = session.document();
-    const auto revision = session.revision();
-    CHECK_FALSE(session.open(path).ok);
-    CHECK(session.document() == document);
-    CHECK(session.revision() == revision);
-    CHECK_FALSE(session.path());
+    REQUIRE(session.open(path).ok);
+    CHECK(session.document()->version().value == "2.0.9");
+    CHECK(session.path() == path);
+    CHECK_FALSE(session.editable());
+    CHECK_FALSE(session.canSave());
+    CHECK_FALSE(session.canSaveAs());
     CHECK_FALSE(session.unsaved());
+    const auto plan = session.planParamValue(
+        session.revision(), "Preset Level", "0.2");
+    REQUIRE_FALSE(plan.valid());
+    CHECK(plan.diagnostics.front().code == "read-only");
+    CHECK(read(path) == original);
+}
+
+TEST_CASE("Preset access separates the factory source from the format")
+{
+    const auto current = preset::parse(fixture());
+    const auto old = preset::parse(playOnlyFixture());
+    REQUIRE(current.valid());
+    REQUIRE(preset::playable(*old.document));
+
+    CHECK(app::presetAccess(*current.document, app::PresetSource::UserFile)
+          == app::PresetAccess::Editable);
+    CHECK(app::presetAccess(*current.document, app::PresetSource::FactoryLibrary)
+          == app::PresetAccess::ReadOnly);
+    CHECK(app::presetAccess(*old.document, app::PresetSource::UserFile)
+          == app::PresetAccess::PlayOnly);
+    CHECK(app::presetAccess(*old.document, app::PresetSource::FactoryLibrary)
+          == app::PresetAccess::PlayOnly);
 }
 
 TEST_CASE("A parse error keeps the current document")
