@@ -894,7 +894,9 @@ private:
     app::PianoFeedbackMapper pianoFeedback_;
     app::editor::EditorParts editorParts_ {
         shell_, synthPage_, routingPage_, effectsPage_, workspace_, globalPanel_,
-        session_, editorState_, presetWiring_, hostService_, {}
+        session_, editorState_, presetWiring_, hostService_, {},
+        [this] { updateEditorPages(); },
+        [this](const std::string& message) { showMessage(message); }
     };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     // The last member, so its workers stop before the pages and panels that its results update go away.

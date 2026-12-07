@@ -62,7 +62,6 @@ CONTROL_TYPES = {
 }
 
 PENDING_REGIONS = (
-    ("N", "Shared selection and cross-panel actions"),
     ("C", "Shell controls and overlays after dirty file actions"),
     ("D", "SYNTH"),
     ("E", "ROUTING"),

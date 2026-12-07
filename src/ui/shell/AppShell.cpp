@@ -30,11 +30,6 @@ const juce::String openCommandText { "Open" };
 // The preset name keeps this width in one row. A narrower top bar moves the name and the file buttons to a second row.
 constexpr int presetNameMinWidth { tokens::size::controlColumn };
 
-juce::String tabId(EditorTab tab)
-{
-    return "tab." + editorTabName(tab).toLowerCase();
-}
-
 // Mirrors ActionButton::preferredWidth and TabButton::preferredWidth for a density that the buttons do not show yet.
 int buttonWidth(const juce::String& label, bool compact, int padding)
 {
@@ -101,6 +96,11 @@ juce::String editorTabName(EditorTab tab)
     }
 
     return {};
+}
+
+juce::String editorTabId(EditorTab tab)
+{
+    return "tab." + editorTabName(tab).toLowerCase();
 }
 
 StatusTone hostStatusTone(HostState state) noexcept
@@ -321,6 +321,12 @@ AppShell::~AppShell()
 
 void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Component* workspace)
 {
+    const auto leaves = [](juce::Component* current, juce::Component* next)
+    {
+        return current != nullptr && current != next && current->hasKeyboardFocus(true);
+    };
+    const auto focusLeaves = leaves(page_.getComponent(), page) || leaves(workspace_.getComponent(), workspace);
+
     if (page_ != nullptr && page_.getComponent() != page)
         canvas_->removeChildComponent(page_.getComponent());
 
@@ -351,6 +357,10 @@ void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Compo
 
     layoutCanvas();
     repaint();
+
+    // A focused control that leaves the canvas gives the focus to the tab of the page that replaces it.
+    if (focusLeaves && navigationVisible_)
+        tabButton(selectedTab_).grabKeyboardFocus();
 }
 
 juce::Rectangle<int> AppShell::pageBounds(bool withWorkspace) const
@@ -757,7 +767,7 @@ void AppShell::updateTabs()
     for (const auto tab : editorTabs)
     {
         TabModel model;
-        model.id = tabId(tab);
+        model.id = editorTabId(tab);
         model.label = editorTabName(tab);
         model.selected = tab == selectedTab_;
         model.compact = compactBar_;
