@@ -137,7 +137,7 @@ The editor gets its own density tokens in `Tokens.h`. The form and workflow toke
 | Knob diameter | `knobDiameter` / `compactKnobDiameter`: 44 / 32 px | 46 / 32 px |
 | X/Y pad track | `xyPad`: 128 px | 77 px |
 
-The values come from the Equator2 window at 100% zoom on the 1461 × 972 canvas. Source knobs are 46 px, compact knobs and dials 32 px, selectors 22 px, and header buttons 20 px. Lower workspace panels sit 3 to 4 px apart and keep a 4 px inset. Source rows sit 1 px apart. Control row padding is a Solstice target. Keep the type ladder, focus ring, contrast, and accessible names at the 75% readable floor.
+The values come from the Equator2 window at 100% zoom on the 1461 × 972 canvas. Source knobs are 46 px, compact knobs and dials 32 px, selectors 22 px, and header buttons 20 px. Lower workspace panels sit 3 to 4 px apart and keep a 4 px inset. Source rows sit 1 px apart. Control row padding is a Solstice target. Keep the type ladder, focus ring, contrast, and accessible names readable at the 68% scale floor that a small display can reach.
 
 ## Value control states
 

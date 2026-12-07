@@ -12,9 +12,9 @@ Equator2 2.5.1 defines the screens, section order, control order, labels, value 
 
 ### Editor canvas
 
-The editor shows one fixed canvas with the top bar, active page, lower workspace, and open overlay. Resize scales the whole canvas. The top bar stays on one row. The panels keep their positions and sizes relative to each other. The page has no scrollbars. A list can scroll inside its own panel.
+The editor shows one fixed canvas with the top bar, active page, lower workspace, and open overlay. Resize scales the whole canvas, menus and tooltips included. The top bar stays on one row. The panels keep their positions and sizes relative to each other. The page has no scrollbars, except on a display too small for the 68% scale floor. There the window fills the work area and the canvas scrolls. A list can scroll inside its own panel.
 
-At the smallest window size, all editor controls remain visible. Pointer and keyboard actions work at each scale. Closing an overlay returns focus to the control that opened it.
+At the smallest window size that the display allows, all editor controls remain visible or reachable by the canvas scroll. Pointer and keyboard actions work at each scale. Closing an overlay returns focus to the control that opened it.
 
 ### Top bar
 
@@ -73,7 +73,7 @@ Controls accept the following gestures throughout the editor. Value text uses [F
 | Toggle, button, or tab | Click to change state, do the action, or show the page. | Press Space or Enter to activate. Use Left and Right to move between the top-bar tabs. |
 | Selector | Click to open the choices. Click a choice to select it. | Press Up or Down to step through the choices without opening the menu. Stop at the first and last choices. |
 | Graph or X/Y pad | Drag a point or handle to change its value. | Focus a point or handle and use the arrow keys to move it. |
-| Text field or scrollable list | Click a field to type. Turn the wheel to scroll a list. Click a preset row once to load it. | Use Tab and Shift+Tab to move focus. Use the arrow keys to move through lists. |
+| Text field or scrollable list | Click a field to type. Turn the wheel to scroll a list. Click a preset row once to load it. | Use Tab and Shift+Tab to move focus. Use the arrow keys to move through lists. In the preset list, Up and Down load the previous or next preset, as the [preset navigation](#preset-browser) rules state. |
 
 Alt+click on an editable Solstice knob resets the value to its default, as in Equator2. A double-click keeps the value. Equator2 knobs do not take keyboard focus. Solstice keeps keyboard focus and arrow steps on knobs for accessibility. A focus ring shows the control that gets the next action. A powered-off module stays visible and dim. The controls of a powered-off source still accept edits that the preset supports.
 
@@ -331,7 +331,7 @@ One click on a preset row loads it into the hosted plugin and shows its values i
 
 The browser shows three Soundpack tiles per row. The details show dates in day, abbreviated month, and year order, for example `05 DEC 2026`. A `C-2` to `C8` piano spans the bottom. You can audition with the piano or an external MIDI controller.
 
-The [preset library](PRESET_LIBRARY.md) defines which files Solstice can list, play, or edit. An unavailable engine or library source does not become playable because the browser shows its filter. Solstice keeps its keyboard audition path: Up and Down audition a highlight, Enter keeps it, and Escape restores the prior preset. An audition that replaces an edited preset first opens the unsaved dialog.
+The [preset library](PRESET_LIBRARY.md) defines which files Solstice can list, play, or edit. An unavailable engine or library source does not become playable because the browser shows its filter. The preset list has one highlight, and it always marks the loaded preset. There is no separate audition highlight. A click on a row loads it. With focus in the list, Up and Down load the previous or next row in the filtered list, as in Equator2. At the first or last row, the key does nothing. Enter on the loaded row does nothing. Escape closes the browser and returns to the last editor page with the loaded preset. It does not restore an earlier preset. Before any load, if the open preset has edits, the [unsaved dialog](#unsaved-dialog) opens first. `Cancel` keeps the open preset, its edits, and the highlight on its row. `Discard`, or `Save` after a successful write, loads the requested row and moves the highlight to it. The `<` and `>` buttons in the top bar follow the same rule.
 
 ### SAVE AS
 
@@ -359,16 +359,16 @@ If the current preset has edits, the dialog opens before a browser load, `<` or 
 
 ### Right-click modulation pop-up
 
-Right-click a modulation target knob or use its keyboard context action to open the pop-up. A close `X` sits at the top right. The header names the source, destination, and amount columns. Each existing connection to the target gets one row. `ADD NEW CONNECTION` opens the source selector in the empty row. The rows read from left to right:
+Right-click a modulation target knob or use its keyboard context action to open the pop-up. A close `X` sits at the top right. The header names the source, destination, and amount columns. Each existing connection to the target gets one row. An empty row follows the connections. It has a source selector that shows `No Modulation` and an `ADD NEW CONNECTION` button that stays disabled until a source is chosen. To add a connection, open the selector, choose a category such as `LFO`, then choose an instance such as `LFO 1` in its submenu, then click `ADD NEW CONNECTION`. Equator2 adds the row with amount 50, and a new empty row appears below it. The rows read from left to right:
 
 | Column or action | Type | Action |
 | --- | --- | --- |
-| Modulation source | Selector | Choose the source for this connection. Selecting a source in the empty row adds a connection. |
+| Modulation source | Selector with category submenus | Choose the source for this connection. In the empty row, the choice only arms `ADD NEW CONNECTION`. |
 | Destination | Read-only name | Show the target knob for all rows. |
 | Amount | Knob or slider | Drag to set the modulation depth. |
 | `DELETE` | Button | Remove the connection. |
 
-Click `X` or press Escape to close the pop-up and return focus to the knob. After removal, focus moves to the next row or to `ADD NEW CONNECTION` if no row follows. The pop-up, `MOD MATRIX`, and destination ring update from the same committed route list.
+Click `X` or press Escape to close the pop-up and return focus to the knob. After removal, focus moves to the next row or to the source selector of the empty row if no row follows. The pop-up, `MOD MATRIX`, and destination ring update from the same committed route list.
 
 ### INSTALL
 
@@ -454,7 +454,7 @@ Equator2 does not letterbox and does not scroll the editor. Every panel rectangl
 
 The tables use `(x, y, width, height)`. The origin is the top left of the client area, below the Windows title bar. For accessibility bounds, subtract the client origin and divide each edge by 1.5. Then round the edges and subtract them to get each size.
 
-Rows marked **Image** use visible edges from the capture and the same normalization. Image estimates guide the mock comparison. The ±2 canvas px bound check applies to rows marked **Bounds**. Rows marked **Not recorded** need a measured rectangle before the slice adds a parity check.
+Rows marked **Reference** record an Equator2 surface that Solstice replaces. The layout test does not check them. Rows marked **Image** use visible edges from the capture and the same normalization. Image estimates guide the mock comparison. The ±2 canvas px bound check applies to rows marked **Bounds**. Rows marked **Not recorded** need a measured rectangle before the slice adds a parity check.
 
 Equator2 hides the controls of a powered-off module from UI Automation. The rectangles for those modules come from the capture.
 
@@ -489,7 +489,7 @@ Equator2 hides the controls of a powered-off module from UI Automation. The rect
 | Analyzer | Filter 1 response well, main knobs, tone strip | `(7, 391, 142, 84)`, knobs at x 169, 243, 316, and 390 with the Filter 2 size, `(456, 403, 266, 60)` | Image |
 | Source 1 type selector open | `SELECT ENGINE TYPE` panel, tiles, close icon | `(123, 30, 363, 122)`, four `82 × 82` tiles at x 133, 220, 307, and 393, y 60, `(465, 30, 20, 20)` | Bounds |
 | Source 1 content open | Minibrowser header, category list, wavetable list | `(396, 30, 450, 31)`, `(396, 61, 220, 462)`, `(617, 61, 229, 638)` | Bounds |
-| Source 1 content open | Category and wavetable rows | 26 px high: `(396, 61, 220, 26)`, `(617, 49, 221, 26)`, then every 26 px | Bounds |
+| Source 1 content open | Category and wavetable rows | 26 px rows from the list top at y 61: the first category row is `(396, 61, 220, 26)`. The wavetable list scrolls to show the loaded item, so its row origin moves with the scroll offset. In the capture its first row was `(617, 49, 221, 26)`, 12 px under the header, and the header clips it. A test sets the scroll to the top and checks the first wavetable row at `(617, 61, 221, 26)`. | Bounds for the pitch and the top row, Image for the scrolled offset |
 
 ### ROUTING
 
@@ -632,9 +632,11 @@ Each row gives the controls of one effect type in reading order. A position is t
 | Save As | `TYPE`, `SOURCE`, `INSTRUMENT`, `ARTICULATION`, `TIMBRE` groups | `(0, 109, 279, 52)`, `(0, 236, 492, 52)`, `(0, 363, 492, 100)`, `(0, 537, 492, 100)`, `(0, 712, 492, 124)` | Bounds |
 | Save As | Name field, description, macros row | `(672, 231, 610, 22)`, `(647, 340, 660, 229)`, `(501, 627, 952, 113)` | Bounds |
 | Save As | `Cancel` and save buttons | `(877, 799, 95, 20)`, `(981, 799, 95, 20)` | Bounds |
-| Unsaved | Dialog card and body | `(583, 396, 295, 180)`, `(603, 416, 255, 140)` | Bounds |
-| Unsaved | Title row, close icon, message | `(603, 416, 255, 30)`, `(837, 416, 20, 20)`, `(613, 458, 235, 33)` | Bounds |
-| Unsaved | `CANCEL`, `OK`, `IGNORE WARNINGS` toggle | `(631, 503, 94, 20)`, `(735, 503, 94, 20)`, `(765, 533, 32, 19)` | Bounds |
+| Equator2 unsaved dialog | Card, body, title row, close icon, message | `(583, 396, 295, 180)`, `(603, 416, 255, 140)`, `(603, 416, 255, 30)`, `(837, 416, 20, 20)`, `(613, 458, 235, 33)` | Reference |
+| Equator2 unsaved dialog | `CANCEL`, `OK`, `IGNORE WARNINGS` toggle | `(631, 503, 94, 20)`, `(735, 503, 94, 20)`, `(765, 533, 32, 19)` | Reference |
+| Solstice unsaved dialog | Card and body | The Equator2 card and body: `(583, 396, 295, 180)`, `(603, 416, 255, 140)` | Bounds |
+| Solstice unsaved dialog | Title row, close icon, message | `(603, 416, 255, 30)`, `(837, 416, 20, 20)`, `(613, 458, 235, 33)` | Bounds |
+| Solstice unsaved dialog | `Save`, `Discard`, `Cancel` | `75 × 20` each at y 503: `(614, 503, 75, 20)`, `(693, 503, 75, 20)`, `(772, 503, 75, 20)` | Bounds |
 | Filter type panel | Card, body, close icon | `(129, 371, 412, 470)`, `(149, 391, 372, 430)`, `(501, 391, 20, 20)` | Bounds |
 | Filter type panel | Tiles | `114 × 74` at x 159, 277, and 397 and y 421, 500, 579, 658, and 737 | Bounds |
 | Modulation pop-up with one connection | Card, connection row, amount slider, `DELETE`, new source row | `(329, 425, 800, 122)`, `(329, 481, 800, 36)`, `(816, 490, 175, 18)`, `(1043, 489, 72, 20)`, `(333, 522, 229, 22)` | Bounds |
@@ -1047,8 +1049,8 @@ The voice count occurs in `Poly`. The Time and `TIME SYNC` controls stay in the 
 | Modulation pop-up | All | Connections | Center | Each connection | Destination | Read-only value |
 | Modulation pop-up | All | Connections | Center | Each connection | Amount | Bipolar slider |
 | Modulation pop-up | All | Connections | Center | Each connection | `DELETE` | Button |
+| Modulation pop-up | All | Add connection | Center | — | Modulation source | Selector |
 | Modulation pop-up | All | Add connection | Center | — | `ADD NEW CONNECTION` | Button |
-| Modulation pop-up | Add connection open | Add connection | Center | — | Modulation source | Selector |
 
 ### Preset browser and Save As
 
@@ -1291,12 +1293,13 @@ Solstice uses native JUCE controls for hit testing, focus, and accessibility. SV
 1. In a normal-width window, each page and modal shows the controls in the order in this spec. Its labels, choices, and values match the tables and [Field values](FIELD_VALUES.md).
 2. Select a lower workspace tab and a modulation source on `SYNTH`. Switch to `ROUTING` and `EFFECTS`. The same tabs, source, and values stay selected.
 3. Expand a wavetable source, adjust one of its sends on `ROUTING`, and return to `SYNTH`. The source remains selected, and both pages use the same source state.
-4. Open a knob's modulation pop-up, add a connection, adjust its amount, then delete it. The matrix and destination ring show each change.
+4. Open a knob's modulation pop-up and adjust the amount of a connection. The matrix and destination ring show the change. With fixture state, choose a source, add a connection, and delete it, and check that the pop-up, matrix, and ring show each change. In the app, add and delete stay disabled with a Help reason until #108 binds them.
 5. Click a browser result once to load it. If the current preset has edits, the dialog offers `Save`, `Discard`, and `Cancel`. Check that `Cancel` and a failed save keep the current edits. Check that `Save` writes the edits before the load and that `Discard` loads without a write. Save a copy and check that its name has no `*`.
-6. At full scale and at the 75% floor, panels keep the same canvas bounds. The editor canvas does not reflow or scroll. Reach the same controls in the same order with visible focus. Closing a modal returns focus to its opener.
+6. At full scale and at 75%, panels keep the same canvas bounds, and the editor canvas does not reflow or scroll. On a 1366 × 768 display at 125% Windows scale, the window fills the work area at 68%, and the canvas scrolls on the vertical axis. Menus and tooltips draw at the canvas scale next to their openers. Reach the same controls in the same order with visible focus. Closing a modal returns focus to its opener.
 7. The component gallery and its tests cover normal, hover, focus, disabled, read-only, invalid, compact, and loading states.
-8. Choose an effect type, change a setting, and move the effect with the pointer and keyboard. The selected effect and focus follow the move at both scales.
-9. Switch a source type and choose a wavetable. The source row and center panel agree. Add, move, and remove a Keytracking point using the pointer and keyboard. Playing the piano leaves the curve unchanged.
+8. Select an effect slot and change a setting of its effect. The inspector and the slot agree at both scales. With fixture state, choose an effect type and move the effect with the pointer and keyboard, and check that the selected effect and focus follow the move at both scales.
+9. With fixture state, switch a source type and choose a wavetable, and check that the source row and center panel agree. With fixture state, add, move, and remove a Keytracking point with the pointer and keyboard. Playing the piano leaves the curve unchanged.
+10. The acceptance for #66 uses fixtures for route add and delete, effect type changes and moves, source type and wavetable changes, and Keytracking point structure. [#108](../design/structural-editing.md) owns the acceptance for the live preset writes of these edits.
 
 ## Delivery
 
