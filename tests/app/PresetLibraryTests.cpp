@@ -239,7 +239,7 @@ TEST_CASE("Library query combines groups and sorts rows naturally")
     options.dispatch = [&dispatch](std::function<void()> callback) {
         dispatch.dispatch(std::move(callback));
     };
-    options.scan = [&initial](const std::filesystem::path&, const std::filesystem::path&) {
+    options.scan = [&initial](const auto&, const auto&, const auto&) {
         return initial;
     };
     app::PresetLibrary library(std::move(options));
@@ -292,7 +292,7 @@ TEST_CASE("Adjacent skips unreadable rows and wraps only outside the visible lis
     options.dispatch = [&dispatch](std::function<void()> callback) {
         dispatch.dispatch(std::move(callback));
     };
-    options.scan = [&initial](const auto&, const auto&) { return initial; };
+    options.scan = [&initial](const auto&, const auto&, const auto&) { return initial; };
     app::PresetLibrary library(std::move(options));
     library.scan(factory, user);
     dispatch.runNext();
@@ -306,50 +306,137 @@ TEST_CASE("Adjacent skips unreadable rows and wraps only outside the visible lis
     CHECK(library.adjacent(std::string("not-visible"), -1, {}) == c);
 }
 
-TEST_CASE("A newer generation keeps its result when callbacks arrive out of order")
+TEST_CASE("PresetLibrary destruction cancels a slow scan")
 {
-    std::mutex mutex;
-    std::condition_variable wake;
-    std::vector<std::function<void()>> callbacks;
-    std::atomic<int> scans { 0 };
+    std::atomic<bool> started { false };
+    std::atomic<bool> cancelSeen { false };
     std::atomic<bool> release { false };
     app::PresetLibraryOptions options;
-    options.dispatch = [&](std::function<void()> callback) {
-        {
-            std::scoped_lock lock(mutex);
-            callbacks.push_back(std::move(callback));
-        }
-        wake.notify_all();
+    options.dispatch = [](std::function<void()>) {};
+    options.scan = [&](const auto&, const auto&,
+                       const std::atomic<bool>& cancel) {
+        started = true;
+        while (!cancel.load() && !release.load())
+            std::this_thread::yield();
+        if (cancel.load())
+            cancelSeen = true;
+        return app::LibraryScan {};
     };
-    options.scan = [&](const std::filesystem::path&, const std::filesystem::path&) {
-        app::LibraryScan value;
+    auto* library = new app::PresetLibrary(std::move(options));
+    const auto root = std::filesystem::current_path();
+    library->scan(root, root);
+    while (!started.load())
+        std::this_thread::yield();
+
+    std::atomic<bool> destroyed { false };
+    std::thread destructor([&] {
+        delete library;
+        destroyed = true;
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (!destroyed.load() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::yield();
+    const bool prompt = destroyed.load();
+    if (!prompt)
+        release = true;
+    destructor.join();
+
+    CHECK(prompt);
+    CHECK(cancelSeen.load());
+}
+
+TEST_CASE("Quick refresh calls cancel work and keep only the latest pending scan")
+{
+    DispatchQueue dispatch;
+    std::atomic<int> scans { 0 };
+    std::atomic<bool> firstCancelled { false };
+    std::atomic<bool> releaseFirst { false };
+    app::PresetLibraryOptions options;
+    options.dispatch = [&dispatch](std::function<void()> callback) {
+        dispatch.dispatch(std::move(callback));
+    };
+    options.scan = [&](const auto&, const auto&, const std::atomic<bool>& cancel) {
         const auto number = ++scans;
-        value.rows.push_back({ std::to_string(number), number == 1 ? "old" : "new" });
         if (number == 1)
-            while (!release.load())
+        {
+            while (!cancel.load())
                 std::this_thread::yield();
-        return value;
+            firstCancelled = true;
+            while (!releaseFirst.load())
+                std::this_thread::yield();
+        }
+        app::LibraryScan result;
+        result.rows.push_back({ std::to_string(number), "scan " + std::to_string(number) });
+        return result;
     };
     app::PresetLibrary library(std::move(options));
     const auto root = std::filesystem::current_path();
     library.scan(root, root);
     while (scans.load() != 1)
         std::this_thread::yield();
-    library.scan(root, root);
-    release = true;
+    library.refresh();
+    library.refresh();
+    library.refresh();
+    while (!firstCancelled.load())
+        std::this_thread::yield();
+    releaseFirst = true;
+    dispatch.runNext();
 
+    CHECK(scans.load() <= 2);
+    REQUIRE(library.result().rows.size() == 1);
+    CHECK(library.result().rows.front().name == "scan 2");
+}
+
+TEST_CASE("A newer completed scan applies after an older callback")
+{
+    std::mutex mutex;
+    std::vector<std::function<void()>> callbacks;
+    std::atomic<int> scans { 0 };
+    app::PresetLibraryOptions options;
+    options.dispatch = [&](std::function<void()> callback) {
+        std::scoped_lock lock(mutex);
+        callbacks.push_back(std::move(callback));
+    };
+    options.scan = [&](const auto&, const auto&, const auto&) {
+        app::LibraryScan result;
+        result.rows.push_back({ std::to_string(++scans), "result" });
+        return result;
+    };
     {
-        std::unique_lock lock(mutex);
-        REQUIRE(wake.wait_for(lock, std::chrono::seconds(5),
-                              [&] { return callbacks.size() == 2; }));
-        const auto newer = std::move(callbacks[1]);
-        const auto older = std::move(callbacks[0]);
-        callbacks.clear();
-        lock.unlock();
+        app::PresetLibrary library(std::move(options));
+        const auto root = std::filesystem::current_path();
+        library.scan(root, root);
+        for (;;)
+        {
+            {
+                std::scoped_lock lock(mutex);
+                if (!callbacks.empty())
+                    break;
+            }
+            std::this_thread::yield();
+        }
+        library.refresh();
+        for (;;)
+        {
+            {
+                std::scoped_lock lock(mutex);
+                if (callbacks.size() >= 2)
+                    break;
+            }
+            std::this_thread::yield();
+        }
+        std::function<void()> newer;
+        std::function<void()> older;
+        {
+            std::scoped_lock lock(mutex);
+            newer = std::move(callbacks[1]);
+            older = std::move(callbacks[0]);
+        }
         newer();
-        CHECK(library.result().rows.front().name == "new");
+        REQUIRE(library.result().rows.size() == 1);
+        CHECK(library.result().rows.front().id == "2");
         older();
-        CHECK(library.result().rows.front().name == "new");
+        CHECK(library.result().rows.front().id == "2");
     }
 }
 
@@ -367,7 +454,7 @@ TEST_CASE("Loaded paths match row IDs without regard to letter case")
     options.dispatch = [&dispatch](std::function<void()> callback) {
         dispatch.dispatch(std::move(callback));
     };
-    options.scan = [&initial](const auto&, const auto&) { return initial; };
+    options.scan = [&initial](const auto&, const auto&, const auto&) { return initial; };
     app::PresetLibrary library(std::move(options));
     library.scan(factory, user);
     dispatch.runNext();

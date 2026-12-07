@@ -116,10 +116,13 @@ ui::LibraryRootStatus scanRoot(
     const std::filesystem::path& requested,
     ui::PresetLocation location,
     LibraryScan& result,
-    const std::string& errorPrefix)
+    const std::string& errorPrefix,
+    const std::atomic<bool>& cancel)
 {
     ui::LibraryRootStatus root;
     root.location = location;
+    if (cancel.load(std::memory_order_relaxed))
+        return root;
     if (requested.empty())
     {
         root.state = ui::LibraryRootState::Missing;
@@ -169,6 +172,8 @@ ui::LibraryRootStatus scanRoot(
     }
     for (; item != end; item.increment(error))
     {
+        if (cancel.load(std::memory_order_relaxed))
+            return root;
         if (error)
         {
             root.error = "The preset folder could not be read completely.";
@@ -218,6 +223,8 @@ ui::LibraryRootStatus scanRoot(
                     row.error = "The preset file did not read.";
                 else
                 {
+                    if (cancel.load(std::memory_order_relaxed))
+                        return root;
                     const auto parsed = preset::parse(std::move(bytes));
                     row.version = parsed.document->version().value;
                     row.uuid = parsed.document->uuid().value;
@@ -368,14 +375,24 @@ LibraryMessageDispatch defaultDispatch()
 LibraryScan scanLibrary(const std::filesystem::path& factoryPresets,
                         const std::filesystem::path& myPresets)
 {
+    const std::atomic<bool> cancel { false };
+    return scanLibrary(factoryPresets, myPresets, cancel);
+}
+
+LibraryScan scanLibrary(const std::filesystem::path& factoryPresets,
+                        const std::filesystem::path& myPresets,
+                        const std::atomic<bool>& cancel)
+{
     const auto started = std::chrono::steady_clock::now();
     LibraryScan result;
     result.status.roots.push_back(
         scanRoot(factoryPresets, ui::PresetLocation::Factory, result,
-                 "The Factory Library could not be read: "));
+                 "The Factory Library could not be read: ", cancel));
+    if (cancel.load(std::memory_order_relaxed))
+        return result;
     result.status.roots.push_back(
         scanRoot(myPresets, ui::PresetLocation::User, result,
-                 "My presets could not be read: "));
+                 "My presets could not be read: ", cancel));
     result.status.fileCount = result.rows.size();
     result.status.unreadableCount = static_cast<std::size_t>(std::count_if(
         result.rows.begin(), result.rows.end(),
@@ -392,7 +409,11 @@ LibraryScan scanLibrary(const std::filesystem::path& factoryPresets,
 
 PresetLibrary::PresetLibrary(PresetLibraryOptions options)
     : dispatch_(options.dispatch ? std::move(options.dispatch) : defaultDispatch()),
-      scan_(options.scan ? std::move(options.scan) : &scanLibrary),
+      scan_(options.scan
+            ? std::move(options.scan)
+            : [](const auto& factory, const auto& user, const auto& cancel) {
+                  return scanLibrary(factory, user, cancel);
+              }),
       changed_(std::move(options.changed)),
       worker_(),
       lifetime_(std::make_shared<bool>(true))
@@ -405,6 +426,9 @@ PresetLibrary::~PresetLibrary()
     {
         std::scoped_lock lock(mutex_);
         stopping_ = true;
+        if (runningCancel_)
+            runningCancel_->store(true, std::memory_order_relaxed);
+        pending_.reset();
         lifetime_.reset();
         wake_.notify_all();
     }
@@ -430,7 +454,14 @@ void PresetLibrary::refresh()
         changed_();
     {
         std::scoped_lock lock(mutex_);
-        work_.push_back({ generation, factoryPresets_, myPresets_ });
+        if (runningCancel_)
+            runningCancel_->store(true, std::memory_order_relaxed);
+        pending_ = Work {
+            generation,
+            factoryPresets_,
+            myPresets_,
+            std::make_shared<std::atomic<bool>>(false)
+        };
     }
     wake_.notify_one();
 }
@@ -555,31 +586,43 @@ void PresetLibrary::workerLoop()
         Work work;
         {
             std::unique_lock lock(mutex_);
-            wake_.wait(lock, [this] { return stopping_ || !work_.empty(); });
-            if (work_.empty())
-            {
-                if (stopping_)
-                    return;
+            wake_.wait(lock, [this] { return stopping_ || pending_; });
+            if (stopping_)
+                return;
+            if (!pending_)
                 continue;
-            }
-            work = std::move(work_.front());
-            work_.erase(work_.begin());
+            work = std::move(*pending_);
+            pending_.reset();
+            runningCancel_ = work.cancel;
         }
 
         LibraryScan scan;
         try
         {
-            scan = scan_(work.factoryPresets, work.myPresets);
+            scan = scan_(work.factoryPresets, work.myPresets, *work.cancel);
         }
         catch (const std::exception& error)
         {
-            scan.status.roots.push_back({
-                ui::PresetLocation::Factory, pathId(work.factoryPresets),
-                ui::LibraryRootState::Unreadable, error.what(), 0 });
-            scan.status.roots.push_back({
-                ui::PresetLocation::User, pathId(work.myPresets),
-                ui::LibraryRootState::Unreadable, error.what(), 0 });
+            if (!work.cancel->load(std::memory_order_relaxed))
+            {
+                scan.status.roots.push_back({
+                    ui::PresetLocation::Factory, pathId(work.factoryPresets),
+                    ui::LibraryRootState::Unreadable, error.what(), 0 });
+                scan.status.roots.push_back({
+                    ui::PresetLocation::User, pathId(work.myPresets),
+                    ui::LibraryRootState::Unreadable, error.what(), 0 });
+            }
         }
+
+        bool cancelled = false;
+        {
+            std::scoped_lock lock(mutex_);
+            cancelled = stopping_ || work.cancel->load(std::memory_order_relaxed);
+            if (runningCancel_ == work.cancel)
+                runningCancel_.reset();
+        }
+        if (cancelled)
+            continue;
 
         std::weak_ptr<bool> lifetime;
         {

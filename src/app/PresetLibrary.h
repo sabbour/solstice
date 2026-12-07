@@ -3,6 +3,7 @@
 #include "PresetSession.h"
 #include "panels/PresetBrowserModel.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <condition_variable>
@@ -44,17 +45,27 @@ struct LibraryScan
  */
 LibraryScan scanLibrary(const std::filesystem::path& factoryPresets,
                         const std::filesystem::path& myPresets);
+/**
+ * Runs scanLibrary and checks cancel between files and folders.
+ *
+ * A cancelled scan returns partial data. The caller discards that result.
+ */
+LibraryScan scanLibrary(const std::filesystem::path& factoryPresets,
+                        const std::filesystem::path& myPresets,
+                        const std::atomic<bool>& cancel);
 
 /**
  * Optional test hooks for the library worker.
  *
  * The owner thread supplies each callback. dispatch receives a result
- * callback and must not call it on the worker. scan runs on the worker.
+ * callback and must not call it on the worker. scan runs on the worker and
+ * must return promptly after cancel becomes true.
  */
 struct PresetLibraryOptions
 {
     LibraryMessageDispatch dispatch;
-    std::function<LibraryScan(const std::filesystem::path&, const std::filesystem::path&)> scan;
+    std::function<LibraryScan(const std::filesystem::path&, const std::filesystem::path&,
+                              const std::atomic<bool>&)> scan;
     std::function<void()> changed;
 };
 
@@ -63,16 +74,16 @@ struct PresetLibraryOptions
  *
  * Construct, use, and destroy this value on the message thread. Results
  * arrive through dispatch. A newer generation replaces an older result.
- * Destruction runs queued work and waits for the worker. Disk and format
- * failures stay in LibraryScan, while allocation and worker creation
- * exceptions can propagate.
+ * Destruction cancels the running scan, drops queued work, and joins the
+ * worker. Disk and format failures stay in LibraryScan, while allocation and
+ * worker creation exceptions can propagate.
  */
 class PresetLibrary final
 {
 public:
     /** Starts one stopped worker. The operation can throw std::system_error. */
     explicit PresetLibrary(PresetLibraryOptions options = {});
-    /** Runs queued scans and joins the worker. Pending UI callbacks become no-ops. */
+    /** Cancels the running scan, drops pending work, and joins the worker. */
     ~PresetLibrary();
     PresetLibrary(const PresetLibrary&) = delete;
     PresetLibrary& operator=(const PresetLibrary&) = delete;
@@ -107,17 +118,20 @@ private:
         std::uint64_t generation = 0;
         std::filesystem::path factoryPresets;
         std::filesystem::path myPresets;
+        std::shared_ptr<std::atomic<bool>> cancel;
     };
 
     LibraryMessageDispatch dispatch_;
-    std::function<LibraryScan(const std::filesystem::path&, const std::filesystem::path&)> scan_;
+    std::function<LibraryScan(const std::filesystem::path&, const std::filesystem::path&,
+                              const std::atomic<bool>&)> scan_;
     std::function<void()> changed_;
     std::filesystem::path factoryPresets_;
     std::filesystem::path myPresets_;
     std::optional<std::filesystem::path> loadedPath_;
     LibraryScan result_;
     std::uint64_t generation_ = 0;
-    std::vector<Work> work_;
+    std::optional<Work> pending_;
+    std::shared_ptr<std::atomic<bool>> runningCancel_;
     bool stopping_ = false;
     std::mutex mutex_;
     std::condition_variable wake_;
