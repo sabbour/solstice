@@ -300,4 +300,3 @@ TEST_CASE("delete uses the Recycle Bin shell seam")
     CHECK(requested == file);
     CHECK_FALSE(std::filesystem::exists(file));
 }
-
