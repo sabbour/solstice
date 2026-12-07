@@ -747,6 +747,9 @@ struct DraftStore::Impl {
                                                  "The preset type edit failed.");
                     bytes = textBytes(*applied.document->bytes());
                 }
+                if (std::any_of(loaded.value.presets.begin(), loaded.value.presets.end(),
+                                [&uuid](const PresetEntry& entry) { return entry.uuid == uuid; }))
+                    return loaded;
             }
 
             const path relative = path(cover ? "cover" : "presets")

@@ -203,7 +203,8 @@ void ListRow::resized()
 
 void ListRow::mouseUp(const juce::MouseEvent& event)
 {
-    if (event.mouseWasClicked() && getLocalBounds().contains(event.getPosition()))
+    if (event.eventComponent == this && event.mouseWasClicked()
+        && getLocalBounds().contains(event.getPosition()))
         select();
 }
 
