@@ -10,5 +10,4 @@ solstice_add_test(host
 target_link_libraries(solstice_tests_host_realhost PRIVATE solstice_preset)
 target_compile_definitions(solstice_tests_host_realhost PRIVATE
     SOLSTICE_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
-    SOLSTICE_FACTORY_LIBRARY_TEST=1
     _CRT_SECURE_NO_WARNINGS)
