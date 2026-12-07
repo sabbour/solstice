@@ -9,3 +9,30 @@ solstice_add_test(ui NAME ui_gallery SOURCES GallerySnapshotTests.cpp)
 target_link_libraries(solstice_tests_ui_gallery PRIVATE solstice_gallery_sections)
 target_compile_definitions(solstice_tests_ui_gallery
     PRIVATE SOLSTICE_SNAPSHOT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/snapshots")
+
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+set(layout_contract_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(layout_contract_header "${layout_contract_dir}/GeneratedLayoutContract.h")
+add_custom_command(
+    OUTPUT "${layout_contract_header}"
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/ui/compile_layout_contract.py"
+        --spec "${PROJECT_SOURCE_DIR}/docs/specs/EDITOR_UI.md"
+        --spec "${PROJECT_SOURCE_DIR}/docs/specs/HELP.md"
+        --spec "${PROJECT_SOURCE_DIR}/docs/specs/PRISM.md"
+        --output "${layout_contract_header}"
+    DEPENDS
+        "${PROJECT_SOURCE_DIR}/tools/ui/compile_layout_contract.py"
+        "${PROJECT_SOURCE_DIR}/docs/specs/EDITOR_UI.md"
+        "${PROJECT_SOURCE_DIR}/docs/specs/HELP.md"
+        "${PROJECT_SOURCE_DIR}/docs/specs/PRISM.md"
+    VERBATIM
+)
+
+solstice_add_test(ui NAME ui_layout_contract SOURCES LayoutContractTests.cpp "${layout_contract_header}")
+target_include_directories(solstice_tests_ui_layout_contract PRIVATE "${layout_contract_dir}")
+add_custom_command(
+    TARGET solstice_tests_ui_layout_contract
+    POST_BUILD
+    COMMAND "$<TARGET_FILE:solstice_tests_ui_layout_contract>"
+    VERBATIM
+)
