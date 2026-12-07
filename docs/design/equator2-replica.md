@@ -188,7 +188,7 @@ Tests: Cover CP10–CP11 with fixture state. Open the same destination from the 
 
 ### Slice J: Shared gestures and choice labels
 
-Branch `ui/eq2-control-gestures`. Owner: Claude Opus 5.5. This slice owns the value primitives, `ControlFactory`, and the selector menus. It emits a typed context request for a modulation target but does not own the modal.
+Branch `ui/eq2-control-gestures`. Owner: Claude Opus 5.5. This slice owns the value primitives, `ControlFactory`, and the selector menus. It emits a typed context request for a modulation target but does not own the modal. A right-click or Shift+F10 on a `Knob` sends a `ControlContextRequest` with the schema ID of the knob. The knob sends it only when its owner sets a context callback, so a knob that is not a modulation target does nothing. Slice I sets the callback, with `setControlContextCallback` for a factory knob, and sends `OpenModulation` when its modal exists. Until then the app sets no callback, because the shared state would hold an overlay that the shell cannot show.
 
 Tests: Check known and unknown choice text, option order, and arrow steps at the ends. Check hover and drag text, wheel steps, and keyboard equivalents. Check that a click alone leaves the value unchanged. Exercise the existing document rules for reset, cancel, and commit. View `selector-menus` beside 12 and `values` beside 05.
 

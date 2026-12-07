@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
 #include "GeneratedLayoutContract.h"
+#include "components/ComboBox.h"
+#include "panels/ControlFactory.h"
 #include "panels/EffectsPage.h"
 #include "panels/LowerWorkspace.h"
 #include "panels/RoutingPage.h"
@@ -216,10 +218,10 @@ TEST_CASE("The generated layout contract covers the spec and keeps later regions
     CHECK(controls.size() > 500);
     CHECK(rectangles.size() > 100);
     CHECK(geometryRules.size() > rectangles.size() / 3);
-    CHECK(pendingRegions.size() == 11);
-    // CrossPanelTests.cpp checks the shared selection of Slice N live.
-    CHECK(std::none_of(pendingRegions.begin(), pendingRegions.end(),
-                       [](const auto& region) { return region.slice == "B" || region.slice == "N"; }));
+    CHECK(pendingRegions.size() == 10);
+    // CrossPanelTests.cpp checks the shared selection of Slice N live. The selector menu test below checks Slice J.
+    CHECK(std::none_of(pendingRegions.begin(), pendingRegions.end(), [](const auto& region)
+                       { return region.slice == "B" || region.slice == "N" || region.slice == "J"; }));
     CHECK(std::all_of(controls.begin(), controls.end(),
                       [](const auto& control)
                       {
@@ -456,5 +458,126 @@ TEST_CASE("The interaction harness activates the recorded save case at both scal
         REQUIRE(commands.size() == 1);
         CHECK(commands.front() == ui::DocumentCommand::Save);
         CHECK(shell.isUnsaved());
+    }
+}
+
+namespace
+{
+std::string typeOf(ui::SelectorMenuStyle style)
+{
+    switch (style)
+    {
+        case ui::SelectorMenuStyle::List:
+            return "Menu item";
+        case ui::SelectorMenuStyle::FilterGrid:
+            return "Filter tile";
+        case ui::SelectorMenuStyle::Waveforms:
+            break;
+    }
+    return "Waveform button";
+}
+
+// Reads the controls of the open menu of a selector in layout order. The menu must be a canvas child that touches
+// its opener, or its controls report another region and side.
+std::vector<ActualControl> openChoices(ui::AppShell& shell, ui::ComboBox& selector, std::string_view state)
+{
+    std::vector<ActualControl> result;
+    auto* menu = selector.openMenu();
+    if (menu == nullptr)
+        return result;
+
+    const auto inCanvas = menu->getParentComponent() == &shell.canvas();
+    const auto opener = shell.canvas().getLocalArea(&selector, selector.getLocalBounds());
+    const auto anchored = menu->getBounds().expanded(1).intersects(opener);
+    std::vector<juce::Button*> choices;
+    for (int index = 0; index < menu->choiceCount(); ++index)
+        choices.push_back(&menu->choice(index));
+    std::stable_sort(choices.begin(), choices.end(), [](const auto* left, const auto* right)
+                     { return left->getY() != right->getY() ? left->getY() < right->getY() : left->getX() < right->getX(); });
+
+    // A text list repeats one contract row for each documented choice. The other menus number their controls.
+    const auto list = menu->style() == ui::SelectorMenuStyle::List;
+    for (std::size_t index = 0; index < choices.size(); ++index)
+        result.push_back({ "Selector menu", std::string(state), inCanvas ? "Choices" : "Other panel",
+                           anchored ? "Anchor" : "Detached", list ? "Each documented choice" : std::to_string(index + 1),
+                           choices[index]->getTitle().toStdString(), typeOf(menu->style()) });
+    return result;
+}
+
+// The Text list rows use one template row for each documented choice. The fixture supplies the labels.
+std::vector<Control> expectedChoices(std::string_view state, const ui::ControlSpec& spec)
+{
+    auto rows = expectedControls("Selector menu", state, "Choices");
+    if (rows.size() != 1 || rows.front().label != "Choice label")
+        return rows;
+
+    std::vector<Control> result;
+    for (const auto& choice : spec.choices)
+    {
+        auto row = rows.front();
+        row.label = choice.label;
+        result.push_back(row);
+    }
+    return result;
+}
+
+struct SelectorPage final : public juce::Component
+{
+    SelectorPage()
+    {
+        for (const auto* id : { "Voice Mode", "Filter 1 Type", "LFO 1 Wave Shape" })
+        {
+            const auto* spec = ui::findControl(id);
+            REQUIRE(spec != nullptr);
+            specs.push_back(spec);
+            controls.push_back(ui::makeControl(*spec, ui::makeControlModel(*spec, spec->fixtureValue), {}));
+            addAndMakeVisible(*controls.back());
+        }
+    }
+
+    void resized() override
+    {
+        for (std::size_t index = 0; index < controls.size(); ++index)
+            controls[index]->setBounds(20 + static_cast<int>(index) * 480, 20, 200,
+                                       ui::controlPreferredHeight(*controls[index]));
+    }
+
+    std::vector<const ui::ControlSpec*> specs;
+    std::vector<std::unique_ptr<juce::Component>> controls;
+};
+} // namespace
+
+TEST_CASE("The live selector menus match the contract at both canvas scales")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    constexpr std::array<std::string_view, 3> states { "Text list", "Filter grid", "LFO waves" };
+
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        SelectorPage page;
+        ui::AppShell shell;
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setPage(&page, "SYNTH");
+        shell.setSize(juce::roundToInt(1461 * scale), juce::roundToInt(972 * scale));
+
+        for (std::size_t index = 0; index < states.size(); ++index)
+        {
+            CAPTURE(states[index]);
+            auto* selector = dynamic_cast<ui::ComboBox*>(page.controls[index].get());
+            REQUIRE(selector != nullptr);
+            selector->showMenu();
+            const auto expected = expectedChoices(states[index], *page.specs[index]);
+            REQUIRE_FALSE(expected.empty());
+            const auto actual = openChoices(shell, *selector, states[index]);
+            const auto comparison = compareControls(scale == 1.0 ? "100%" : "75%", expected, actual);
+            CHECK_MESSAGE(comparison.pass, comparison.error);
+            selector->showMenu();
+            REQUIRE(selector->openMenu() != nullptr);
+            CHECK(selector->openMenu()->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+        }
+
+        shell.setPage(nullptr, {});
     }
 }

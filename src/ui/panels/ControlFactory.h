@@ -1,5 +1,6 @@
 #pragma once
 
+#include "components/SelectorMenu.h"
 #include "components/ValueControl.h"
 #include "schema/ControlCatalog.h"
 
@@ -52,15 +53,16 @@ bool fieldEditable(const ControlSpec& spec, const FieldValue& field) noexcept;
  * Makes the view model of a catalog control for a field. The model gets the
  * schema ID, the label, the range, and the fixture value as the default.
  *
+ * - A field with choices shows the label of its stored choice in each state:
+ *   editable, read-only, and with an inactive dependency. A stored value
+ *   that matches no choice, or a token that is not a number, shows the
+ *   stored token. The edit state below comes only from the descriptor and the field.
  * - An editable field shows its display text from ControlValue and accepts
  *   input. A drag shows the same display text for its live value.
- * - A read-only field shows its raw token in the read-only state, rounded to
- *   rawValueDecimals. The exact text keeps the full token.
- * - A read-only field or a field with an inactive dependency shows its
- *   choice label when its stored value matches a known choice. A value that
- *   matches no choice shows the raw token.
- * - A field whose dependencies do not hold shows its raw token in the
- *   disabled state.
+ * - A read-only field without choices shows its raw token in the read-only
+ *   state, rounded to rawValueDecimals. The exact text keeps the full token.
+ * - A field whose dependencies do not hold gets the disabled state. Without
+ *   choices, it shows its raw token.
  * - A missing field or an out-of-scope field gets the disabled state. The
  *   grid does not show it.
  * - Error text gives the invalid state.
@@ -72,8 +74,18 @@ bool fieldEditable(const ControlSpec& spec, const FieldValue& field) noexcept;
 ControlModel makeControlModel(const ControlSpec& spec, const FieldValue& field);
 
 /**
+ * Returns the open view of the selector of a spec: FilterGrid for a filter
+ * type, Waveforms for an LFO wave shape, and List for each other field. Any
+ * thread can call it. It cannot fail.
+ */
+SelectorMenuStyle selectorMenuStyle(const ControlSpec& spec);
+
+/**
  * Makes the value primitive for the kind of a catalog control: Knob, Toggle,
- * or Stepper. The component ID is the schema ID of the spec. The primitive
+ * or Stepper. A Stepper spec with choices gets a ComboBox selector with the
+ * generated choices in field order. Each choice sends its stored value. The
+ * selector uses selectorMenuStyle, and a source type shows its closed text in
+ * upper case. The component ID is the schema ID of the spec. The primitive
  * shows the model and sends each event through the callback.
  *
  * The caller owns the result. Call it on the JUCE message thread. It cannot
@@ -82,21 +94,28 @@ ControlModel makeControlModel(const ControlSpec& spec, const FieldValue& field);
 std::unique_ptr<juce::Component> makeControl(const ControlSpec& spec, ControlModel model, ControlEventCallback callback);
 
 /**
- * Sends a new model to a Knob, Toggle, or Stepper. The primitive keeps its
- * schema ID as the component ID. Returns false and does nothing for another
- * component. Call it on the JUCE message thread.
+ * Sends a new model to a Knob, Toggle, Stepper, or ComboBox. The primitive
+ * keeps its schema ID as the component ID. Returns false and does nothing for
+ * another component. Call it on the JUCE message thread.
  */
 bool setControlModel(juce::Component& control, ControlModel model);
 
 /**
- * Returns the model of a Knob, Toggle, or Stepper, or nullptr for another
+ * Sets the context callback of a Knob, for example to open the modulation
+ * pop-up of a destination. Returns false and does nothing for another
+ * component. Call it on the JUCE message thread.
+ */
+bool setControlContextCallback(juce::Component& control, ControlContextCallback callback);
+
+/**
+ * Returns the model of a Knob, Toggle, Stepper, or ComboBox, or nullptr for another
  * component. The pointer is valid until the next model update or the
  * destruction of the primitive. Call it on the JUCE message thread.
  */
 const ControlModel* controlModel(const juce::Component& control);
 
 /**
- * Returns the preferred height of a Knob, Toggle, or Stepper, or 0 for
+ * Returns the preferred height of a Knob, Toggle, Stepper, or ComboBox, or 0 for
  * another component. Call it on the JUCE message thread. It cannot fail.
  */
 int controlPreferredHeight(const juce::Component& control);

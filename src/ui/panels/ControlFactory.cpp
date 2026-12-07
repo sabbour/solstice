@@ -1,5 +1,6 @@
 #include "panels/ControlFactory.h"
 
+#include "components/ComboBox.h"
 #include "components/Knob.h"
 #include "components/Stepper.h"
 #include "components/Toggle.h"
@@ -34,6 +35,8 @@ Result withPrimitive(const juce::Component& control, Result fallback, Function&&
         return function(*toggle);
     if (auto* stepper = dynamic_cast<const Stepper*>(&control))
         return function(*stepper);
+    if (auto* selector = dynamic_cast<const ComboBox*>(&control))
+        return function(*selector);
     return fallback;
 }
 
@@ -44,6 +47,45 @@ std::unique_ptr<juce::Component> make(ControlModel model, ControlEventCallback c
     primitive->setModel(std::move(model));
     primitive->setEventCallback(std::move(callback));
     return primitive;
+}
+
+// The stored token of a field: the document token, the fixture text, or the formatted raw value.
+juce::String storedText(const ControlSpec& spec, const FieldValue& field)
+{
+    auto raw = field.token;
+    if (raw.isEmpty())
+        raw = field.raw == spec.fixtureValue ? text(spec.fixtureText) : text(formatRawToken(spec, field.raw));
+    if (raw.isEmpty())
+        raw = formatValue(field.raw, rawValueDecimals);
+    return raw;
+}
+
+// Returns true for an ID of the form "<prefix><number><suffix>", for example "Source 3 Type".
+bool numberedId(const juce::String& id, const juce::String& prefix, const juce::String& suffix)
+{
+    if (!id.startsWith(prefix) || !id.endsWith(suffix) || id.length() <= prefix.length() + suffix.length())
+        return false;
+    return id.substring(prefix.length(), id.length() - suffix.length()).containsOnly("0123456789");
+}
+
+std::unique_ptr<juce::Component> makeSelector(const ControlSpec& spec, ControlModel model, ControlEventCallback callback)
+{
+    std::vector<SelectorChoice> choices;
+    for (const auto& choice : spec.choices)
+    {
+        const auto raw = text(choice.raw);
+        if (isNumber(raw))
+            choices.push_back({ text(choice.label), raw.getDoubleValue() });
+    }
+
+    auto selector = std::make_unique<ComboBox>();
+    selector->setChoices(std::move(choices));
+    selector->setMenuStyle(selectorMenuStyle(spec));
+    // EDITOR_UI.md: the closed source type uses upper case. The menu keeps the field labels.
+    selector->setUppercaseText(numberedId(text(spec.schemaId), "Source ", " Type"));
+    selector->setModel(std::move(model));
+    selector->setEventCallback(std::move(callback));
+    return selector;
 }
 } // namespace
 
@@ -70,6 +112,17 @@ ControlModel makeControlModel(const ControlSpec& spec, const FieldValue& field)
     model.errorText = field.error;
     model.note = text(spec.studioPlayerNote);
 
+    // A known stored choice shows its label in each state. The label does not make the field editable.
+    // A stored token that is not a number, for example "abc", or a value with no choice shows the stored token.
+    if (!spec.choices.empty())
+    {
+        const auto raw = storedText(spec, field);
+        const auto* choice = isNumber(raw) ? findChoice(spec, field.raw) : nullptr;
+        model.valueText = choice != nullptr ? text(choice->label) : raw;
+        model.exactText = model.valueText;
+        return model;
+    }
+
     if (editable && field.dependenciesHold)
     {
         model.valueText = text(formatDisplayValue(spec, field.raw));
@@ -80,27 +133,23 @@ ControlModel makeControlModel(const ControlSpec& spec, const FieldValue& field)
     }
 
     // A read-only field and a field with an inactive dependency show the stored token. No display formula applies.
-    auto raw = field.token;
-    if (raw.isEmpty())
-        raw = field.raw == spec.fixtureValue ? text(spec.fixtureText) : text(formatRawToken(spec, field.raw));
-    if (raw.isEmpty())
-        raw = formatValue(field.raw, rawValueDecimals);
-
-    // A choice label needs no display formula, so a read-only choice field shows its label.
-    // A stored token that is not a number, for example "abc", matches no choice.
-    if (const auto* choice = isNumber(raw) ? findChoice(spec, field.raw) : nullptr)
-    {
-        model.valueText = text(choice->label);
-        model.exactText = model.valueText;
-        return model;
-    }
-
+    const auto raw = storedText(spec, field);
     model.exactText = raw;
     // A float32 token can have 16 decimals. The full text makes a wide column, so the control shows a rounded value.
     const auto point = raw.indexOfChar('.');
     const auto decimals = point < 0 ? 0 : raw.length() - point - 1;
     model.valueText = decimals > rawValueDecimals ? formatValue(field.raw, rawValueDecimals) : raw;
     return model;
+}
+
+SelectorMenuStyle selectorMenuStyle(const ControlSpec& spec)
+{
+    const auto id = text(spec.schemaId);
+    if (id.endsWith(" Filter Type") || numberedId(id, "Filter ", " Type"))
+        return SelectorMenuStyle::FilterGrid;
+    if (numberedId(id, "LFO ", " Wave Shape"))
+        return SelectorMenuStyle::Waveforms;
+    return SelectorMenuStyle::List;
 }
 
 std::unique_ptr<juce::Component> makeControl(const ControlSpec& spec, ControlModel model, ControlEventCallback callback)
@@ -112,6 +161,9 @@ std::unique_ptr<juce::Component> makeControl(const ControlSpec& spec, ControlMod
         case ControlKind::Toggle:
             return make<Toggle>(std::move(model), std::move(callback));
         case ControlKind::Stepper:
+            // A field with choices gets a selector. An integer without choices, such as the octave, keeps its stepper.
+            if (!spec.choices.empty())
+                return makeSelector(spec, std::move(model), std::move(callback));
             return make<Stepper>(std::move(model), std::move(callback));
         case ControlKind::Knob:
             break;
@@ -135,7 +187,19 @@ bool setControlModel(juce::Component& control, ControlModel model)
         return update(*toggle);
     if (auto* stepper = dynamic_cast<Stepper*>(&control))
         return update(*stepper);
+    if (auto* selector = dynamic_cast<ComboBox*>(&control))
+        return update(*selector);
     return false;
+}
+
+bool setControlContextCallback(juce::Component& control, ControlContextCallback callback)
+{
+    auto* knob = dynamic_cast<Knob*>(&control);
+    if (knob == nullptr)
+        return false;
+
+    knob->setContextCallback(std::move(callback));
+    return true;
 }
 
 const ControlModel* controlModel(const juce::Component& control)

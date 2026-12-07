@@ -80,6 +80,7 @@ add_library(solstice_ui STATIC
     components/ScrollPanel.cpp
     components/SectionTile.cpp
     components/SegmentedSelector.cpp
+    components/SelectorMenu.cpp
     components/StatusBadge.cpp
     components/Stepper.cpp
     components/TabButton.cpp

@@ -221,6 +221,15 @@ double fineStep(const ControlModel& model)
     return onGrid(model, coarseStep(model) / 10.0);
 }
 
+double wheelStep(const ControlModel& model)
+{
+    const auto range = model.maximum - model.minimum;
+    if (!(range > 0.0))
+        return 1.0;
+
+    return onGrid(model, range * tokens::size::knobWheelStep);
+}
+
 namespace
 {
 class ValueInterface final : public juce::AccessibilityValueInterface

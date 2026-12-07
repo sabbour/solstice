@@ -55,4 +55,26 @@ struct ControlEvent
     ControlGesture gesture { ControlGesture::Commit };
     double value { 0.0 };
 };
+
+/** The input that asks for the context action of a control. */
+enum class ContextSource
+{
+    Pointer,  // a right-click
+    Keyboard  // Shift+F10 on the focused control
+};
+
+/**
+ * A request to open the context action of a control, for example the
+ * modulation pop-up of a destination knob. The control does not open a view.
+ * The owner decides what opens. The primitive sends it on the JUCE message
+ * thread. The request is a copy. The receiver can keep it.
+ */
+struct ControlContextRequest
+{
+    juce::String id;
+    ContextSource source { ContextSource::Pointer };
+};
+
+/** Receives each context request from a value primitive. The callback must not delete the primitive. */
+using ControlContextCallback = std::function<void(const ControlContextRequest&)>;
 } // namespace solstice::ui

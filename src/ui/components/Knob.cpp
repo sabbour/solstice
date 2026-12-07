@@ -1,6 +1,7 @@
 #include "components/Knob.h"
 
 #include <cmath>
+#include <utility>
 
 namespace solstice::ui
 {
@@ -12,12 +13,52 @@ const tokens::TypeRole& labelRole(const ControlModel& model)
 }
 } // namespace
 
+void Knob::Dial::mouseDown(const juce::MouseEvent& event)
+{
+    held_ = false;
+
+    // A right-click asks for the context action. juce::Slider would start a drag with it.
+    if (event.mods.isPopupMenu())
+    {
+        held_ = true;
+        owner_.requestContext(ContextSource::Pointer);
+        return;
+    }
+
+    // EDITOR_UI.md: Alt+click resets the value. A drag after the Alt press keeps the default.
+    if (event.mods.isAltDown())
+    {
+        held_ = true;
+        owner_.binding_.reset();
+        return;
+    }
+
+    juce::Slider::mouseDown(event);
+}
+
+void Knob::Dial::mouseDrag(const juce::MouseEvent& event)
+{
+    if (!held_)
+        juce::Slider::mouseDrag(event);
+}
+
+void Knob::Dial::mouseUp(const juce::MouseEvent& event)
+{
+    if (std::exchange(held_, false))
+        return;
+
+    juce::Slider::mouseUp(event);
+}
+
 Knob::Knob()
 {
     // EDITOR_UI.md: a vertical drag changes the value. A click grabs the knob and keeps the value.
     slider_.setSliderStyle(juce::Slider::RotaryVerticalDrag);
     // The drag uses local coordinates, so the same canvas travel covers the full range at each canvas scale.
     slider_.setMouseDragSensitivity(tokens::size::knobDragTravel);
+    // Ctrl+drag uses the JUCE velocity mode: the value follows the drag speed, and JUCE hides the pointer.
+    // Only Ctrl swaps the mode, because Alt+click is the reset.
+    slider_.setVelocityModeParameters(1.0, 1, 0.0, true, juce::ModifierKeys::ctrlModifier);
     // A 270 degree sweep leaves the gap at the bottom, the same as a hardware dial.
     slider_.setRotaryParameters(juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
     // The knob sets the wheel step itself, so the slider passes each wheel event to the knob.
@@ -39,6 +80,17 @@ void Knob::setModel(ControlModel model)
 void Knob::setEventCallback(ControlEventCallback callback)
 {
     control_.setEventCallback(std::move(callback));
+}
+
+void Knob::setContextCallback(ControlContextCallback callback)
+{
+    context_ = std::move(callback);
+}
+
+void Knob::requestContext(ContextSource source)
+{
+    if (context_ && control_.acceptsInput() && !control_.gestureActive())
+        context_({ model().id, source });
 }
 
 int Knob::diameter() const
@@ -91,11 +143,6 @@ void Knob::mouseExit(const juce::MouseEvent&)
     repaint();
 }
 
-void Knob::mouseDoubleClick(const juce::MouseEvent&)
-{
-    binding_.reset();
-}
-
 void Knob::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
 {
     // This component also listens to the inner slider. The slider then sends one wheel event to the knob twice:
@@ -117,12 +164,20 @@ void Knob::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelD
     if (control_.gestureActive())
         return;
 
-    control_.step(direction * (event.mods.isShiftDown() ? fineStep(model()) : coarseStep(model())));
+    // Equator2 uses the same notch with Shift or Ctrl.
+    control_.step(direction * wheelStep(model()));
     binding_.sync();
 }
 
 bool Knob::keyPressed(const juce::KeyPress& key)
 {
+    // Shift+F10 is the Windows keyboard equivalent of a right-click.
+    if (key == juce::KeyPress(juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0))
+    {
+        requestContext(ContextSource::Keyboard);
+        return context_ != nullptr;
+    }
+
     return binding_.handleKey(key);
 }
 

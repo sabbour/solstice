@@ -169,6 +169,8 @@ inline constexpr int workflowMinWidth { 600 };
 inline constexpr int workflowNarrowWidth { 960 };
 /** Vertical drag that moves a knob through its full range, in canvas px. */
 inline constexpr int knobDragTravel { 110 };
+/** Part of the range that one wheel notch moves a knob. Equator2 moves 3.5% for each notch. */
+inline constexpr double knobWheelStep { 0.035 };
 /** Minimum height of the analyzer display well on the SYNTH page. */
 inline constexpr int analyzerHeight { 224 };
 /** Maximum width of a modal panel, for example GLOBAL. */
@@ -194,6 +196,13 @@ inline constexpr int compactControlHeight { 20 };
 inline constexpr int knobDiameter { 46 };
 inline constexpr int compactKnobDiameter { 32 };
 inline constexpr int xyPad { 77 };
+/** One row of a selector text list. Equator2 menu rows are 22 px high. */
+inline constexpr int menuRowHeight { 22 };
+/** One tile of the filter type panel, and the distance from one tile to the next in a row and in a column. */
+inline constexpr int filterTileWidth { 114 };
+inline constexpr int filterTileHeight { 74 };
+inline constexpr int filterTileStepX { 118 };
+inline constexpr int filterTileStepY { 79 };
 } // namespace editor
 
 /**

@@ -251,12 +251,12 @@ TEST_CASE("The macro pad shows descriptions and forwards document control events
     pad.setSize(600, pad.heightForWidth(600));
     CHECK(pad.shownDescriptions() == juce::StringArray { "Macro 1: Filter Motion" });
 
-    // The VST3 proof covers the Randomise fields, so a key step sends one document control event.
+    // The VST3 proof covers the Randomise fields, so a key step to the next choice sends one document control event.
     auto* randomise = pad.control("Randomise 1");
     REQUIRE(randomise != nullptr);
     REQUIRE(controlModel(*randomise) != nullptr);
     CHECK_FALSE(controlModel(*randomise)->readOnly);
-    randomise->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    randomise->keyPressed(juce::KeyPress(juce::KeyPress::downKey));
     REQUIRE(actions.size() == 1);
     CHECK(std::get<ControlEvent>(actions[0]).id == "Randomise 1");
     actions.clear();
