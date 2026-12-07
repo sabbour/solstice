@@ -212,9 +212,13 @@ void checkCanvasMenu(AppShell& shell, juce::Component& opener, const juce::Strin
     CHECK((hit == item || item->isParentOf(hit)));
     CHECK(item->getLocalPoint(&shell, centre).getDistanceFrom(item->getLocalBounds().getCentre().toFloat()) < 1.0f);
 
-    const auto handler = item->createAccessibilityHandler();
-    REQUIRE(handler != nullptr);
-    CHECK(handler->getActions().invoke(juce::AccessibilityActionType::press));
+    // The handler destructor reads its item. The posted messages delete the menu and its items, so delete the handler
+    // before they run.
+    {
+        const auto handler = item->createAccessibilityHandler();
+        REQUIRE(handler != nullptr);
+        CHECK(handler->getActions().invoke(juce::AccessibilityActionType::press));
+    }
     dispatchPostedMessages();
     CHECK(findMenu(shell.canvas()) == nullptr);
 }
