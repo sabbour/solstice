@@ -30,6 +30,7 @@ A structural fixture is a pair of exports, one before and one after a single Equ
 | [mpe-init-effect-moves](mpe-init-effect-moves/README.md) | `mpe-init-effect-types/x01-select-slot3` | Route add and remove, a move to an empty slot, and a swap between lanes | 13 |
 | [mpe-init-sources](mpe-init-sources/README.md) | `mpe-init-effect-moves/m13-route-remove-lfo1-bitcrusher-drive` | Wavetable choice, Wavetable to Noise, and Noise to Wavetable | 3 |
 | [mpe-init-keytracking](mpe-init-keytracking/README.md) | `mpe-init-sources/s02-source1-noise-to-wavetable` | Add and move a Keytracking point | 2 |
+| [mpe-init-dangling-routes](mpe-init-dangling-routes/README.md) | `init MPE` | Routes to settings that a type change, a change to Empty, or a source switch removes | 5 |
 
 Each batch has a `structural.json` file. Each entry in `pairs` names the before and after exports with SHA-256, the edit `kind`, and the Equator2 `gesture`. `tools/schema/structural_fixtures.py --write` computes the other facts of each pair from the bytes:
 
@@ -39,4 +40,8 @@ Each batch has a `structural.json` file. Each entry in `pairs` names the before 
 - `affectedRoutes` gives each `CONNECTION` that the gesture adds, removes, or moves, with its position in `MODMATRIX`.
 
 `tools/repo/checks.ps1` runs `structural_fixtures.py --check`. The check fails if a fact is missing or does not match the export bytes. All bytes outside `changedSpans` are the same in each pair.
+
+## VST3 structure readback
+
+[host-vst3-structure](host-vst3-structure/README.md) loads edited copies of these fixtures in the Studio Player VST3 and reads back the structures: wavetable references, Keytracking points, Slide curves, and route order.
 

@@ -249,6 +249,14 @@ The [structural fixture batches](../../test-data/equator2-2.0.11/evidence/README
 
 A route to an effect setting uses `Effect N:<index>` as its destination. A move or a swap changes `N` and keeps the weight and the curve. Equator2 does not add a new route at the end of `MODMATRIX`. It keeps the connections in destination order. A drop on an occupied slot swaps the two effects with their settings, power states, and routes.
 
+A route to a source setting uses `Source N:<index>`. WT Pos, the `Source N Wavetable Position` record, has index 4. A new route to `Source 1:4` goes after the route to `Source 1:1` and before the route to `Source 2:1`, so the destination order also holds inside the sources.
+
+A type change can remove the setting that a route points to. Equator2 keeps that route with the same bytes at the same position. This is true for an effect type change, a change to Empty, and a switch from Wavetable to Noise. Equator2 does not remove the route and does not map it to a setting of the new type. Thus a saved preset can contain a route whose destination index does not exist for the current type. The [dangling route fixtures](../../test-data/equator2-2.0.11/evidence/mpe-init-dangling-routes/README.md) show each case.
+
+The Studio Player VST3 keeps the other structures as the file gives them. The [VST3 structure readback](../../test-data/equator2-2.0.11/evidence/host-vst3-structure/README.md) shows this for three structures. A wavetable slot keeps its `id` and `name`. The `id` selects the wavetable, and the `name` does not change the sound. A missing `name` reads back as an empty `name`, and an unknown `id` makes the source silent. A Keytracking curve keeps its points in file order with their tokens, so the host does not sort the points by pitch or clamp `amount` to `0..1`. `MODMATRIX` keeps its `CONNECTION` order. The host does not sort the routes by destination, and two routes to the same destination keep their file order. Thus Solstice must write each of these structures in its final form, because the host does not correct it.
+
+The host changes Slide curves on load. See [Load-time changes](#load-time-changes).
+
 ## Host-Proof Boundary
 
 Lexical and schema tests tell us whether the document follows the format. For generated files, compatibility also means that the supported hosts accept the document and preserve the expected state. The proof uses black-box host behavior in fresh processes. Each host shows compatibility in a different way:
@@ -348,6 +356,12 @@ The plugin applies state on the message thread. The host must dispatch messages 
 The plugin ignores MIDI in the first block that it processes after `prepareToPlay` or a state change. Thus the host processes one silent block before the first note.
 
 If the host calls `setStateInformation` with raw `.equatorpreset` bytes in `IComponent`, `IEditController`, or both, the load has no effect. The readback stays byte-identical.
+
+### Load-time changes
+
+The plugin changes some values when it loads a format 2.0.11 preset. The readback shows the changed values. The Slide curves are one such change.
+
+On load, the plugin compares `Slide Absolute To Relative Mode Enabled` with each of the four Slide curves, `SLIDE0` to `SLIDE3`. In `init MPE`, the flag is `1.0`, and each curve starts at `x="-1.0"`. If the flag is `0.0` and the curve starts at `x="-1.0"`, each `x` and `y` becomes `(v + 1) / 2`. If the flag is `1.0` and the curve starts at `x="0.0"`, each `x` and `y` becomes `2v - 1`. A curve that agrees with the flag keeps its points. For example, the `init MPE` curve `(-1, -1)`, `(0, 0)`, `(1, 1)` reads back as `(0, 0)`, `(0.5, 0.5)`, `(1, 1)` when the flag is `0.0`. Thus a flag edit that keeps the curves gets this conversion on the next load.
 
 ### Public parameters
 

@@ -1,0 +1,614 @@
+{
+  "plugin": "ROLI Studio Player.vst3",
+  "tool": "solstice-vst3-probe --load-preset <case> --dump-state <state> [--render <wav>]",
+  "instance": "One plugin instance loads init MPE, then each case in the listed order.",
+  "render": "Middle C, velocity 100, MIDI channel 1, 1 s note, 2 s render, 48000 Hz, 512-sample blocks.",
+  "cases": [
+    {
+      "case": "w01",
+      "check": "wavetable",
+      "source": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/w01-source1-wavetable-choice.equatorpreset",
+        "sha256": "c9ffbd914f892f0c173c79490271f7bd648e1b5cc21e15b1275ebb37aea22038"
+      },
+      "edit": "Unchanged wavetable choice fixture (reference).",
+      "input": {
+        "SLOT0": {
+          "id": "0b4c845e23f54619b4c94fee7c823a28",
+          "name": "Digi Wow"
+        }
+      },
+      "readback": {
+        "version": "2.0.16",
+        "SLOT0": {
+          "id": "0b4c845e23f54619b4c94fee7c823a28",
+          "name": "Digi Wow"
+        },
+        "sourceType": "0.0",
+        "uuidMatch": true
+      },
+      "renderRms": 0.581246
+    },
+    {
+      "case": "b1-no-name",
+      "check": "wavetable",
+      "source": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/w01-source1-wavetable-choice.equatorpreset",
+        "sha256": "c9ffbd914f892f0c173c79490271f7bd648e1b5cc21e15b1275ebb37aea22038"
+      },
+      "edit": "SLOT0 without the name attribute.",
+      "input": {
+        "SLOT0": {
+          "id": "0b4c845e23f54619b4c94fee7c823a28"
+        }
+      },
+      "readback": {
+        "version": "2.0.16",
+        "SLOT0": {
+          "id": "0b4c845e23f54619b4c94fee7c823a28",
+          "name": ""
+        },
+        "sourceType": "0.0",
+        "uuidMatch": true
+      },
+      "renderRms": 0.581246
+    },
+    {
+      "case": "b1-unknown-id",
+      "check": "wavetable",
+      "source": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/w01-source1-wavetable-choice.equatorpreset",
+        "sha256": "c9ffbd914f892f0c173c79490271f7bd648e1b5cc21e15b1275ebb37aea22038"
+      },
+      "edit": "SLOT0 id replaced with an unknown 32-hex id. name stays \"Digi Wow\".",
+      "input": {
+        "SLOT0": {
+          "id": "0123456789abcdef0123456789abcdef",
+          "name": "Digi Wow"
+        }
+      },
+      "readback": {
+        "version": "2.0.16",
+        "SLOT0": {
+          "id": "0123456789abcdef0123456789abcdef",
+          "name": "Digi Wow"
+        },
+        "sourceType": "0.0",
+        "uuidMatch": true
+      },
+      "renderRms": 0.0
+    },
+    {
+      "case": "b1-wrong-name",
+      "check": "wavetable",
+      "source": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/w01-source1-wavetable-choice.equatorpreset",
+        "sha256": "c9ffbd914f892f0c173c79490271f7bd648e1b5cc21e15b1275ebb37aea22038"
+      },
+      "edit": "SLOT0 keeps the Digi Wow id. name is \"Wrong Name\".",
+      "input": {
+        "SLOT0": {
+          "id": "0b4c845e23f54619b4c94fee7c823a28",
+          "name": "Wrong Name"
+        }
+      },
+      "readback": {
+        "version": "2.0.16",
+        "SLOT0": {
+          "id": "0b4c845e23f54619b4c94fee7c823a28",
+          "name": "Wrong Name"
+        },
+        "sourceType": "0.0",
+        "uuidMatch": true
+      },
+      "renderRms": 0.581246
+    },
+    {
+      "case": "b1-sine",
+      "check": "wavetable",
+      "source": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/w01-source1-wavetable-choice.equatorpreset",
+        "sha256": "c9ffbd914f892f0c173c79490271f7bd648e1b5cc21e15b1275ebb37aea22038"
+      },
+      "edit": "SLOT0 set to id \"sine\" and an empty name (reference for the built-in sine).",
+      "input": {
+        "SLOT0": {
+          "id": "sine",
+          "name": ""
+        }
+      },
+      "readback": {
+        "version": "2.0.16",
+        "SLOT0": {
+          "id": "sine",
+          "name": ""
+        },
+        "sourceType": "0.0",
+        "uuidMatch": true
+      },
+      "renderRms": 0.783171
+    },
+    {
+      "case": "b2-keytracking",
+      "check": "keytracking",
+      "source": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-keytracking/k02-move-point.equatorpreset",
+        "sha256": "2c38f23ff5db3da189682d232554d9a8e904f3ae883a0c95421b7473eeb086c6"
+      },
+      "edit": "KEYTRACKING1 points in file order (0, 0), (0.8, 0.3), (0.4977, 0.7288), (0.6, 1.4), (1, 1).",
+      "input": {
+        "KEYTRACKING1": [
+          [
+            "0.0",
+            "0.0"
+          ],
+          [
+            "0.8",
+            "0.3"
+          ],
+          [
+            "0.4976657330989838",
+            "0.7288135886192322"
+          ],
+          [
+            "0.6",
+            "1.4"
+          ],
+          [
+            "1.0",
+            "1.0"
+          ]
+        ]
+      },
+      "readback": {
+        "version": "2.0.16",
+        "KEYTRACKING1": {
+          "props": {
+            "mode": "0"
+          },
+          "nodes": [
+            {
+              "pitch": "0.0",
+              "amount": "0.0"
+            },
+            {
+              "pitch": "0.8",
+              "amount": "0.3"
+            },
+            {
+              "pitch": "0.4976657330989838",
+              "amount": "0.7288135886192322"
+            },
+            {
+              "pitch": "0.6",
+              "amount": "1.4"
+            },
+            {
+              "pitch": "1.0",
+              "amount": "1.0"
+            }
+          ]
+        },
+        "uuidMatch": true
+      }
+    },
+    {
+      "case": "b3-flag-off",
+      "check": "slide-migration",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edit": "Slide Absolute To Relative Mode Enabled = 0.0. SLIDE0 to SLIDE3 keep the init curve (-1, -1), (0, 0), (1, 1).",
+      "input": {
+        "Slide Absolute To Relative Mode Enabled": "0.0",
+        "SLIDE0..SLIDE3": [
+          [
+            "-1.0",
+            "-1.0"
+          ],
+          [
+            "0.0",
+            "0.0"
+          ],
+          [
+            "1.0",
+            "1.0"
+          ]
+        ]
+      },
+      "readback": {
+        "version": "2.0.16",
+        "flag": "0.0",
+        "SLIDE0": [
+          {
+            "x": "0.0",
+            "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "0.5",
+            "y": "0.5",
+            "coef": "0.0"
+          },
+          {
+            "x": "1.0",
+            "y": "1.0"
+          }
+        ],
+        "SLIDE1": [
+          {
+            "x": "0.0",
+            "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "0.5",
+            "y": "0.5",
+            "coef": "0.0"
+          },
+          {
+            "x": "1.0",
+            "y": "1.0"
+          }
+        ],
+        "SLIDE2": [
+          {
+            "x": "0.0",
+            "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "0.5",
+            "y": "0.5",
+            "coef": "0.0"
+          },
+          {
+            "x": "1.0",
+            "y": "1.0"
+          }
+        ],
+        "SLIDE3": [
+          {
+            "x": "0.0",
+            "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "0.5",
+            "y": "0.5",
+            "coef": "0.0"
+          },
+          {
+            "x": "1.0",
+            "y": "1.0"
+          }
+        ],
+        "uuidMatch": true
+      }
+    },
+    {
+      "case": "b3-flag-on-unipolar",
+      "check": "slide-migration",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edit": "Flag stays 1.0. SLIDE0 is (0, 0), (0.5, 0.5), (1, 1). SLIDE1 to SLIDE3 keep the init curve.",
+      "input": {
+        "Slide Absolute To Relative Mode Enabled": "1.0",
+        "SLIDE0": [
+          [
+            "0.0",
+            "0.0"
+          ],
+          [
+            "0.5",
+            "0.5"
+          ],
+          [
+            "1.0",
+            "1.0"
+          ]
+        ],
+        "SLIDE1..SLIDE3": [
+          [
+            "-1.0",
+            "-1.0"
+          ],
+          [
+            "0.0",
+            "0.0"
+          ],
+          [
+            "1.0",
+            "1.0"
+          ]
+        ]
+      },
+      "readback": {
+        "version": "2.0.16",
+        "flag": "1.0",
+        "SLIDE0": [
+          {
+            "x": "-1.0",
+            "y": "-1.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "0.0",
+            "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "1.0",
+            "y": "1.0"
+          }
+        ],
+        "SLIDE1": [
+          {
+            "x": "-1.0",
+            "y": "-1.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "0.0",
+            "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "1.0",
+            "y": "1.0"
+          }
+        ],
+        "SLIDE2": [
+          {
+            "x": "-1.0",
+            "y": "-1.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "0.0",
+            "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "1.0",
+            "y": "1.0"
+          }
+        ],
+        "SLIDE3": [
+          {
+            "x": "-1.0",
+            "y": "-1.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "0.0",
+            "y": "0.0",
+            "coef": "0.0"
+          },
+          {
+            "x": "1.0",
+            "y": "1.0"
+          }
+        ],
+        "uuidMatch": true
+      }
+    },
+    {
+      "case": "b4-tie-strike-first",
+      "check": "route-order",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edit": "Route LFO 1:0 -> Amp Envelope:4 (weight 0.5) added after Strike 1:0 -> Amp Envelope:4.",
+      "input": {
+        "routes": "Strike 1:0 -> Amp Envelope:4, then LFO 1:0 -> Amp Envelope:4, then the other init routes"
+      },
+      "readback": {
+        "version": "2.0.16",
+        "routes": [
+          [
+            "Strike 1:0",
+            "Amp Envelope:4",
+            "0.7909091114997864"
+          ],
+          [
+            "LFO 1:0",
+            "Amp Envelope:4",
+            "0.5"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 1:1",
+            "1.0"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 2:1",
+            "1.0"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 3:1",
+            "1.0"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 4:1",
+            "1.0"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 5:1",
+            "1.0"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 6:1",
+            "1.0"
+          ],
+          [
+            "Amp Envelope:0",
+            "Output Mixer Gain:0",
+            "1.0"
+          ],
+          [
+            "Amp Envelope:0",
+            "Output Mixer Gain:1",
+            "1.0"
+          ],
+          [
+            "Amp Envelope:0",
+            "Output Mixer Gain:2",
+            "1.0"
+          ]
+        ],
+        "uuidMatch": true
+      }
+    },
+    {
+      "case": "b4-tie-lfo-first",
+      "check": "route-order",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edit": "Route LFO 1:0 -> Amp Envelope:4 (weight 0.5) added before Strike 1:0 -> Amp Envelope:4.",
+      "input": {
+        "routes": "LFO 1:0 -> Amp Envelope:4, then Strike 1:0 -> Amp Envelope:4, then the other init routes"
+      },
+      "readback": {
+        "version": "2.0.16",
+        "routes": [
+          [
+            "LFO 1:0",
+            "Amp Envelope:4",
+            "0.5"
+          ],
+          [
+            "Strike 1:0",
+            "Amp Envelope:4",
+            "0.7909091114997864"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 1:1",
+            "1.0"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 2:1",
+            "1.0"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 3:1",
+            "1.0"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 4:1",
+            "1.0"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 5:1",
+            "1.0"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 6:1",
+            "1.0"
+          ],
+          [
+            "Amp Envelope:0",
+            "Output Mixer Gain:0",
+            "1.0"
+          ],
+          [
+            "Amp Envelope:0",
+            "Output Mixer Gain:1",
+            "1.0"
+          ],
+          [
+            "Amp Envelope:0",
+            "Output Mixer Gain:2",
+            "1.0"
+          ]
+        ],
+        "uuidMatch": true
+      }
+    },
+    {
+      "case": "b4-out-of-order",
+      "check": "route-order",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "edit": "Route Amp Envelope:0 -> Output Mixer Gain:0 moved to the first position in MODMATRIX.",
+      "input": {
+        "routes": "Amp Envelope:0 -> Output Mixer Gain:0 first, then the other init routes in their init order"
+      },
+      "readback": {
+        "version": "2.0.16",
+        "routes": [
+          [
+            "Amp Envelope:0",
+            "Output Mixer Gain:0",
+            "1.0"
+          ],
+          [
+            "Strike 1:0",
+            "Amp Envelope:4",
+            "0.7909091114997864"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 1:1",
+            "1.0"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 2:1",
+            "1.0"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 3:1",
+            "1.0"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 4:1",
+            "1.0"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 5:1",
+            "1.0"
+          ],
+          [
+            "Glidetracking:0",
+            "Source 6:1",
+            "1.0"
+          ],
+          [
+            "Amp Envelope:0",
+            "Output Mixer Gain:1",
+            "1.0"
+          ],
+          [
+            "Amp Envelope:0",
+            "Output Mixer Gain:2",
+            "1.0"
+          ]
+        ],
+        "uuidMatch": true
+      }
+    }
+  ]
+}
