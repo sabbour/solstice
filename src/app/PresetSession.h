@@ -65,6 +65,8 @@ public:
     const std::optional<std::filesystem::path>& path() const;
     /// Returns the source of the current document.
     PresetSource source() const;
+    /// Returns the resolved root used to classify factory presets.
+    const std::filesystem::path& factoryRoot() const;
     /// Returns the message-thread revision of the current session replacement.
     std::uint64_t revision() const;
     /// Returns the last saved bytes. The result is empty when New has not been saved.

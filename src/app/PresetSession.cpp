@@ -151,13 +151,13 @@ PresetAccess presetAccess(const preset::PresetDocument& document, const PresetSo
 }
 
 PresetSession::PresetSession()
-    : factoryRoot_(defaultFactoryRoot())
+    : factoryRoot_(resolvedFactoryRoot(defaultFactoryRoot()))
 {
     loadInitialDocument();
 }
 
 PresetSession::PresetSession(std::filesystem::path factoryRoot)
-    : factoryRoot_(std::move(factoryRoot))
+    : factoryRoot_(resolvedFactoryRoot(std::move(factoryRoot)))
 {
     loadInitialDocument();
 }
@@ -185,6 +185,11 @@ const std::optional<std::filesystem::path>& PresetSession::path() const
 PresetSource PresetSession::source() const
 {
     return source_;
+}
+
+const std::filesystem::path& PresetSession::factoryRoot() const
+{
+    return factoryRoot_;
 }
 
 std::uint64_t PresetSession::revision() const
