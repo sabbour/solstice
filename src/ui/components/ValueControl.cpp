@@ -272,7 +272,11 @@ void applyModel(juce::Component& primitive,
     primitive.setTitle(model.label);
     primitive.setEnabled(model.enabled);
     focusTarget.setTitle(model.label);
-    focusTarget.setDescription(model.invalid ? model.errorText : juce::String());
+    juce::StringArray description { model.note };
+    if (model.invalid)
+        description.add(model.errorText);
+    description.removeEmptyStrings();
+    focusTarget.setDescription(description.joinIntoString("\n"));
     // A read-only or busy control stays enabled, so it can keep focus and give its value to a screen reader.
     // It ignores the mouse instead.
     focusTarget.setInterceptsMouseClicks(control.acceptsInput(), control.acceptsInput());

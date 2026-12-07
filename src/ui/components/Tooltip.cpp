@@ -9,7 +9,9 @@ juce::String tooltipText(const ControlModel& model, const juce::String& valueTex
     if (model.unit.isNotEmpty())
         text << " " << model.unit;
 
-    // The error goes on a second line, so the value stays on the first line.
+    if (model.note.isNotEmpty())
+        text << "\n" << model.note;
+
     if (model.invalid && model.errorText.isNotEmpty())
         text << "\n" << model.errorText;
 

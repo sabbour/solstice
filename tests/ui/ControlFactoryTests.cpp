@@ -173,6 +173,16 @@ TEST_CASE("A raw knob value with many decimals shows rounded and keeps the exact
     CHECK(slider->getTextFromValue(slider->getValue()) == "0.4968553781509399");
 }
 
+TEST_CASE("The Unison model carries the Studio Player note")
+{
+    const auto* unison =
+        findControl("Source 1 Wavetable Unison");
+    REQUIRE(unison != nullptr);
+    const auto model = makeControlModel(*unison, 1.0);
+    CHECK(model.note
+          == "ROLI Studio Player plays a maximum of 5 unison voices.");
+}
+
 TEST_CASE("A factory control sends events with the schema ID and keeps the ID on update")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

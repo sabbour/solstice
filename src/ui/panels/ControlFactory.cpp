@@ -68,6 +68,7 @@ ControlModel makeControlModel(const ControlSpec& spec, const FieldValue& field)
     model.enabled = field.present && field.dependenciesHold && spec.editability != Editability::OutOfScope;
     model.invalid = field.error.isNotEmpty();
     model.errorText = field.error;
+    model.note = text(spec.studioPlayerNote);
 
     if (editable && field.dependenciesHold)
     {
