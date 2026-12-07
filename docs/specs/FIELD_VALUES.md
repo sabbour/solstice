@@ -91,6 +91,9 @@ The envelope table gives the established values for shape, level, and time. Here
 | `<Envelope> Level`, `<Envelope> Pluck Off Level` | Float `0..1` | — | 1 | Percent | — |
 | `<Envelope> Sustain` | Float `0..1` | — | 0.95 | Percent | [mpe-init-amp-env](../../test-data/equator2-2.0.11/evidence/mpe-init-amp-env/) for Amp Envelope |
 | `<Envelope> Attack Slope`, `<Envelope> Decay Slope`, `<Envelope> Release Slope` | Float `-1..1` | — | 0 | Percent | — |
+| `<Envelope> Attack` | Float `0..1` | — | 0 | `0.0001 + 31.9999 × v^2` s, from 0.1 ms to 32 s | [mpe-init-amp-env](../../test-data/equator2-2.0.11/evidence/mpe-init-amp-env/) for Amp Envelope |
+| `Amp Envelope Decay` | Float `0..1` | — | 0.3064283728599548 | `0.0001 + 31.9999 × v^2` s, from 0.1 ms to 32 s | [mpe-init-amp-env](../../test-data/equator2-2.0.11/evidence/mpe-init-amp-env/) |
+| `Envelope N Decay`, N = 2 to 5 | Float `0..1` | — | 0 | `0.0001 + 31.9999 × v^2` s, from 0.1 ms to 32 s | — |
 | `Amp Envelope Release` | Float `0..1` | — | 0.009058605879545212 | `0.005 + 31.995 × v^2` s, from 5 ms to 32 s | [mpe-init-amp-env](../../test-data/equator2-2.0.11/evidence/mpe-init-amp-env/) |
 | `Envelope N Release`, N = 2 to 5 | Float `0..1` | — | 0 | `0.005 + 31.995 × v^2` s, from 5 ms to 32 s | — |
 | `<Envelope> Pluck Off Width` | Float `0..1` | — | 0.1 | `0.0001 + 1.9999 × v^2` s | — |
@@ -98,9 +101,11 @@ The envelope table gives the established values for shape, level, and time. Here
 
 For the time displays in this spec, `t` is the result in seconds. Equator2 shows `round(1000 × t)` in ms for `0 < t < 0.05`. At zero or at `0.05 s` and higher, it shows seconds with two decimals. Attack, Decay, and Release have a slider skew of `0.4`.
 
+The Studio Player VST3 renders confirm the Attack and Decay times. With Slope at 0, the level moves in a straight line for the full stage time. A negative Attack Slope or Decay Slope bends the stage curve below the straight line, and a positive value bends it above the line. The [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) gives the measurements.
+
 An Amp Envelope Attack edit also rewrites the Amp Envelope Decay value. Solstice edits only the Amp Envelope Attack span.
 
-In `init MPE`, the Amp Envelope Level is `0.5517045259475708` instead of `1`. Sustain is `0.95` for all five envelopes. The Release values differ from `0` and round to `0.009059`, `0.009433`, `0.010388`, `0.009261`, and `0.006502` in envelope order. The Decay values are in [Open facts](#open-facts).
+In `init MPE`, the Amp Envelope Level is `0.5517045259475708` instead of `1`. Sustain is `0.95` for all five envelopes. The Release values differ from `0` and round to `0.009059`, `0.009433`, `0.010388`, `0.009261`, and `0.006502` in envelope order. The Decay values differ from the default and round to `0.306428`, `0.306628`, `0.305968`, `0.306093`, and `0.306017` in envelope order.
 
 ## LFOs and Multi-mod
 
@@ -273,11 +278,11 @@ The global fields control tuning, voice mode, glide, and the preset output level
 | `Modulation Legacy Mode` | Enum `0..1` | 1 | 1 | Off, On |
 | `Slide Absolute To Relative Mode Enabled` | Enum `0..1` | 1 | 1 | Absolute, Relative |
 
-In `init MPE`, Modulation Legacy Mode is Off instead of On.
+In `init MPE`, Modulation Legacy Mode is Off instead of On. The Studio Player VST3 sets it to On when it loads a preset with a `version` before 2.0.2. In `init MPE`, On gives the same render as Off.
 
 ## Open facts
 
-The family tables cover 424 IDs. This table gives the known values and the open facts for the other 34 IDs. The `<Filter>` and `<Envelope>` patterns have the same meaning as in their family tables.
+The family tables cover 434 IDs. This table gives the known values and the open facts for the other 24 IDs. The `<Filter>` and `<Envelope>` patterns have the same meaning as in their family tables.
 
 | Field ID or pattern | Known values | Open fact | Confirmed by export |
 | --- | --- | --- | --- |
@@ -287,16 +292,13 @@ The family tables cover 424 IDs. This table gives the known values and the open 
 | `Source 3 Granular Note or Index` | Enum `0..1`, step 1. Default `0`. | Label for each index | — |
 | `Source 3 Granular Scan Rate`, `Source 3 Granular Grain Direction` | Continuous `0..1`. Default `0.5`. | Unit and display transform | — |
 | `<Filter> Comb Delay` | Continuous `0..1`. Default `0.5`. The display uses ms. | Transform to ms | — |
-| `<Envelope> Attack` | Continuous `0..1`. Default `0`. Slider skew `0.4`. | Transform to seconds | [mpe-init-amp-env](../../test-data/equator2-2.0.11/evidence/mpe-init-amp-env/) for Amp Envelope |
-| `Amp Envelope Decay` | Continuous `0..1`. Default `0.3064283728599548`. Slider skew `0.4`. | Transform to seconds | [mpe-init-amp-env](../../test-data/equator2-2.0.11/evidence/mpe-init-amp-env/) |
-| `Envelope N Decay`, N = 2 to 5 | Continuous `0..1`. Default `0`. Slider skew `0.4`. `init MPE` values differ from the default. | Transform to seconds | — |
 | `Math N Scale Factor`, N = 1 to 4 | Continuous `0..1`. Default `0.5`. The display uses percent. | Transform to percent | — |
 | `Voice Count` | Integer with minimum `2` and step `1`. A voice limit sets both the maximum and the default. `init MPE` stores `16`. The display adds `Voices`. | Voice limit in each context | — |
-| `Ring Mod Enabled` | Equator2 reads this as a legacy name. `init MPE` stores `0`. | Accepted values, default, and meaning | — |
-| `FMEnabled` | Equator2 reads this preset field outside its parameter list. `init MPE` stores `0`. | Accepted values, default, and meaning | — |
-| `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend Mapping Coef` | Equator2 reads these fields as MPE settings. `init MPE` stores `0`. | Accepted values, defaults, and meaning of the stored values | — |
+| `Ring Mod Enabled` | Equator2 reads this as a legacy name. `init MPE` stores `0`. The sound engine does not use it: the Studio Player VST3 keeps `1.0` and renders the same audio. | Accepted values and default | [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) |
+| `FMEnabled` | Equator2 reads this preset field outside its parameter list. `init MPE` stores `0`. The sound engine does not use it: the Studio Player VST3 keeps `1.0` and renders the same audio. | Accepted values and default | [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) |
+| `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend Mapping Coef` | Equator2 reads these fields as MPE settings. `init MPE` stores `0`. The sound engine does not use them: the Studio Player VST3 keeps `1.0` and renders the same audio. | Accepted values and defaults | [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) |
 
-The `init MPE` Decay values round to `0.306428`, `0.306628`, `0.305968`, `0.306093`, and `0.306017` in envelope order. The family tables also leave two display details open. One is the frequency display for LFO and Multi-mod with BPM Sync Enabled On. The other is how the Quantise Resolution display converts a fractional step count to an integer.
+The family tables also leave two display details open. One is the frequency display for LFO and Multi-mod with BPM Sync Enabled On. The other is how the Quantise Resolution display converts a fractional step count to an integer.
 
 ## Parameters outside the schema
 

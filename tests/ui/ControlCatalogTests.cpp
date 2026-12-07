@@ -225,6 +225,14 @@ TEST_CASE("control conversion uses confirmed field formulas")
     CHECK(formatDisplayValue(*release, 0.0) == "5 ms");
     CHECK(formatDisplayValue(*release, 1.0) == "32.00 s");
 
+    const auto* decay = findControl("Envelope 2 Decay");
+    REQUIRE(decay != nullptr);
+    CHECK(rawToDisplay(*decay, 0.1) == doctest::Approx(0.320099));
+    CHECK(displayToRaw(*decay, 32.0).value() == doctest::Approx(1.0));
+    CHECK(formatDisplayValue(*decay, 0.0) == "0 ms");
+    CHECK(formatDisplayValue(*decay, 0.1) == "0.32 s");
+    CHECK(formatDisplayValue(*decay, 1.0) == "32.00 s");
+
     const auto* level = findControl("Source 1 Level");
     REQUIRE(level != nullptr);
     CHECK(formatDisplayValue(*level, 0.0) == "-INF dB");
