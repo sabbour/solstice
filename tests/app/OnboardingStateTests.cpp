@@ -8,6 +8,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 
 namespace
@@ -15,6 +16,19 @@ namespace
 namespace app = solstice::app;
 namespace setup = solstice::setup;
 namespace ui = solstice::ui;
+
+void removeTemporaryDirectory(const std::filesystem::path& root)
+{
+    for (int attempt = 0; attempt < 20; ++attempt)
+    {
+        std::error_code error;
+        std::filesystem::remove_all(root, error);
+        if (!error)
+            return;
+        if (attempt + 1 < 20)
+            Sleep(50);
+    }
+}
 
 setup::SetupReport report()
 {
@@ -130,7 +144,7 @@ TEST_CASE("patched targets that a host has loaded show patched and allow Continu
 {
     const auto root = std::filesystem::temp_directory_path()
         / ("solstice-onboarding-in-use-" + std::to_string(GetCurrentProcessId()));
-    std::filesystem::remove_all(root);
+    removeTemporaryDirectory(root);
     setup::SetupPaths paths;
     paths.targets = { root / "player.exe", root / "player.vst3" };
     paths.userPresets = root / "presets";
@@ -152,18 +166,18 @@ TEST_CASE("patched targets that a host has loaded show patched and allow Continu
     table[1] = { "VST3", "original vst3", hash, {}, 0 };
 
     // A running EXE and a host that loads the VST3 map the image and keep no file handle.
-    const auto exe = LoadLibraryExW(paths.targets[0].c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
-    const auto vst3 = LoadLibraryExW(paths.targets[1].c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
-    REQUIRE(exe != nullptr);
-    REQUIRE(vst3 != nullptr);
+    std::unique_ptr<std::remove_pointer_t<HMODULE>, decltype(&FreeLibrary)>
+        exe(LoadLibraryExW(paths.targets[0].c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES), &FreeLibrary);
+    std::unique_ptr<std::remove_pointer_t<HMODULE>, decltype(&FreeLibrary)>
+        vst3(LoadLibraryExW(paths.targets[1].c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES), &FreeLibrary);
+    REQUIRE(exe);
+    REQUIRE(vst3);
     const auto viewModel = app::makeOnboardingViewModel(setup::inspect(paths, table));
-    FreeLibrary(exe);
-    FreeLibrary(vst3);
 
     CHECK(viewModel.exeTarget.state == ui::TargetState::Patched);
     CHECK(viewModel.vst3Target.state == ui::TargetState::Patched);
     CHECK(app::canEnterEditor(viewModel));
-    std::filesystem::remove_all(root);
+    removeTemporaryDirectory(root);
 }
 
 TEST_CASE("an unreadable target maps to its own state and blocks Continue")
