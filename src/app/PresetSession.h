@@ -20,6 +20,20 @@ enum class PresetSource
     FactoryLibrary
 };
 
+/// The operations that the current source and preset format allow.
+/// The value has no ownership state and cannot fail.
+enum class PresetAccess
+{
+    Editable,
+    ReadOnly,
+    PlayOnly,
+    Unreadable
+};
+
+/// Returns the access allowed for one parsed document and its source.
+/// Any thread can call it. It reads immutable state and cannot fail.
+PresetAccess presetAccess(const preset::PresetDocument& document, PresetSource source);
+
 /// A value-owned result from one session operation.
 /// The message thread can inspect it after the operation returns. A failed
 /// operation leaves the session unchanged and stores its reason in error or diagnostics.
@@ -66,7 +80,7 @@ public:
 
     /// Replaces the current document with an unsaved New document.
     PresetSessionResult newDocument();
-    /// Opens one valid preset format 2.0.11 file. Parse errors leave the session unchanged.
+    /// Opens one playable preset file. Unreadable bytes leave the session unchanged.
     PresetSessionResult open(const std::filesystem::path& file);
     /// Saves to the current path. A pathless draft returns need-path.
     PresetSessionResult save();
