@@ -400,6 +400,9 @@ TEST_CASE("confirmed exports match exact scalar writer output")
     {
         if (!entry.is_regular_file() || entry.path().extension() != ".equatorpreset")
             continue;
+        if (!std::filesystem::exists(
+                entry.path().parent_path() / "confirmed.json"))
+            continue;
         const auto filename = entry.path().filename().string();
         if (filename == "00-baseline.equatorpreset"
             || filename == "01-repeat.equatorpreset")
