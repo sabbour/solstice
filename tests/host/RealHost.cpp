@@ -8,11 +8,13 @@
 #include "Preset.h"
 #include "PresetReload.h"
 #include "PresetStateAdapter.h"
+#include "Win.h"
 
 #include <juce_events/juce_events.h>
 
-#include <cmath>
 #include <array>
+#include <atomic>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -22,6 +24,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -185,7 +188,145 @@ std::string jsonString (const std::string& value)
     }
     return output.str() + "\"";
 }
+
+std::filesystem::path factoryLibraryPath()
+{
+    const auto documents =
+        solstice::win::knownFolder (
+            solstice::win::KnownFolder::PublicDocuments);
+    REQUIRE_MESSAGE (
+        documents.status.ok, documents.status.message);
+    return documents.path / "ROLI" / "Equator2" / "Factory Library";
+}
+
+std::map<std::filesystem::path, std::string> factoryLibraryHashes (
+    const std::filesystem::path& root)
+{
+    std::vector<std::filesystem::path> paths;
+    for (const auto& entry :
+         std::filesystem::recursive_directory_iterator (root))
+        if (entry.is_regular_file())
+            paths.push_back (entry.path());
+    std::sort (paths.begin(), paths.end());
+
+    std::vector<solstice::win::HashResult> results (paths.size());
+    std::atomic<std::size_t> next {0};
+    std::vector<std::thread> workers;
+    const auto workerCount = std::min<std::size_t> (
+        paths.size(),
+        std::min<unsigned int> (
+            8,
+            std::max<unsigned int> (
+                1, std::thread::hardware_concurrency())));
+    for (std::size_t worker = 0; worker < workerCount; ++worker)
+    {
+        workers.emplace_back (
+            [&]
+            {
+                for (auto index = next.fetch_add (1);
+                     index < paths.size();
+                     index = next.fetch_add (1))
+                    results[index] =
+                        solstice::win::sha256File (paths[index]);
+            });
+    }
+    for (auto& worker : workers)
+        worker.join();
+
+    std::map<std::filesystem::path, std::string> hashes;
+    for (std::size_t index = 0; index < paths.size(); ++index)
+    {
+        CAPTURE(paths[index].generic_string());
+        REQUIRE(results[index].status.ok);
+        hashes.emplace (paths[index], results[index].sha256);
+    }
+    return hashes;
+}
 } // namespace
+
+TEST_CASE ("real host plays one factory preset of each version")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto factoryRoot = factoryLibraryPath();
+    const auto presetsRoot = factoryRoot / "Presets";
+    REQUIRE(std::filesystem::is_directory (presetsRoot));
+    const auto hashesBefore = factoryLibraryHashes (factoryRoot);
+    REQUIRE_FALSE(hashesBefore.empty());
+    std::cout << "Factory files hashed=" << hashesBefore.size()
+              << '\n'
+              << std::flush;
+
+    std::vector<std::filesystem::path> presetPaths;
+    for (const auto& entry :
+         std::filesystem::recursive_directory_iterator (presetsRoot))
+        if (entry.is_regular_file()
+            && entry.path().extension() == ".equatorpreset")
+            presetPaths.push_back (entry.path());
+    std::sort (presetPaths.begin(), presetPaths.end());
+
+    std::map<
+        std::string,
+        std::vector<
+            std::pair<std::filesystem::path,
+                      std::shared_ptr<
+                          const solstice::preset::PresetDocument>>>>
+        presetsByVersion;
+    for (const auto& path : presetPaths)
+    {
+        const auto parsed =
+            solstice::preset::parse (readFile (path));
+        REQUIRE(parsed.document);
+        if (parsed.document->version().value.empty()
+            || parsed.document->uuid().value.empty())
+            continue;
+        presetsByVersion[parsed.document->version().value].emplace_back (
+            path, parsed.document);
+    }
+    REQUIRE_FALSE(presetsByVersion.empty());
+
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+
+    bool first = true;
+    std::cout << "Factory versions:";
+    for (const auto& [version, candidates] : presetsByVersion)
+    {
+        std::cout << ' ' << version;
+        CAPTURE(version);
+        bool provedVersion = false;
+        for (const auto& selected : candidates)
+        {
+            const auto reload = solstice::host::reloadBlocking (
+                *loaded.session,
+                *selected.second,
+                first ? solstice::host::presetReloadFirstLoadSettlePolls : 0);
+            first = false;
+            if (! reload.ok())
+                continue;
+
+            const auto render = loaded.session->renderFixedMidi();
+            if (! render.ok())
+                continue;
+            const auto renderRms = rms (render);
+            if (renderRms <= 0.000001)
+                continue;
+
+            CAPTURE(selected.first.generic_string());
+            CHECK(
+                solstice::host::PresetStateAdapter::loadedPresetUuid (
+                    reload.state)
+                == selected.second->uuid().value);
+            std::cout << " RMS=" << std::setprecision (9) << renderRms;
+            provedVersion = true;
+            break;
+        }
+        CHECK(provedVersion);
+    }
+    std::cout << " hashes=" << hashesBefore.size() << '\n';
+
+    const auto hashesAfter = factoryLibraryHashes (factoryRoot);
+    CHECK(hashesAfter == hashesBefore);
+}
 
 TEST_CASE("real host proves a scalar field sample")
 {
