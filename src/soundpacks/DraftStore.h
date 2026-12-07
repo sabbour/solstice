@@ -17,13 +17,51 @@ enum class PresetType {
     Standard
 };
 
-/// Crop coordinates in decoded source-image pixels.
-/// The owner copies the value. A crop worker validates the bounds.
+/// Studio Player and Equator2 draw each cover as a portrait card. The factory
+/// covers use a 13:20 shape, so a Solstice crop uses the same shape.
+inline constexpr int coverAspectWidth = 13;
+inline constexpr int coverAspectHeight = 20;
+
+/// Crop rectangle in decoded source-image pixels. The height is
+/// coverCropHeight(width). The owner copies the value. A crop worker
+/// validates the bounds and the shape.
 struct CoverCrop {
     int x = 0;
     int y = 0;
-    int size = 0;
+    int width = 0;
+    int height = 0;
 };
+
+/// Returns the height of a 13:20 crop with this width, rounded down.
+/// Any thread can call it. It cannot fail.
+constexpr int coverCropHeight(int width) noexcept
+{
+    return static_cast<int>(static_cast<long long>(width) * coverAspectHeight / coverAspectWidth);
+}
+
+/// Returns the largest 13:20 crop at the centre of a source. A source with an
+/// edge of 0 or less gives an empty crop. Any thread can call it. It cannot fail.
+constexpr CoverCrop largestCoverCrop(int sourceWidth, int sourceHeight) noexcept
+{
+    if (sourceWidth <= 0 || sourceHeight <= 0)
+        return {};
+    // The widest crop whose rounded-down height fits the source height.
+    const auto narrowest = static_cast<int>(((static_cast<long long>(sourceHeight) + 1) * coverAspectWidth - 1)
+                                            / coverAspectHeight);
+    const int width = sourceWidth < narrowest ? sourceWidth : narrowest;
+    const int height = coverCropHeight(width);
+    return { (sourceWidth - width) / 2, (sourceHeight - height) / 2, width, height };
+}
+
+/// Returns true if the crop is not empty and its height is within two pixels
+/// of the 13:20 shape. Any thread can call it. It cannot fail.
+constexpr bool coverCropShape(const CoverCrop& crop) noexcept
+{
+    const auto difference = static_cast<long long>(crop.width) * coverAspectHeight
+                          - static_cast<long long>(crop.height) * coverAspectWidth;
+    return crop.width > 0 && crop.height > 0 && difference > -coverAspectHeight
+        && difference < coverAspectHeight;
+}
 
 /// One immutable cover copy in a draft.
 /// The relative path owns no open file or lease.

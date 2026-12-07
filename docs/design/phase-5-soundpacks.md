@@ -42,9 +42,9 @@ The first selection copies the saved file. **Add From File** uses the same path 
 
 The preset's root `tags` value supplies the initial type. Studio Player marks a preset as MPE or Standard from the last tag, `5D` or `2D`, and ignores the folder. If the tags have neither value, the row starts as `MPE` and the copy receives `5D`. The type selector uses the existing `tags` edit planner to change that tag in the workspace copy. The planner then writes the file to the folder of that type. The rest of the preset bytes stay the same. The app reports an unreadable or unsupported file at its row. It leaves other rows and previous copies intact. The package validator checks UUIDs again from the actual copied bytes.
 
-[Mock 41](../../.impeccable/mocks/41-install-cover-crop.png) gives the user a square crop with corner handles, a zoom slider, and two live previews. The worker checks image dimensions before decode and reports unsupported or oversized input. The modal uses a bounded square in decoded source pixel coordinates. The crop stays fixed when the modal size changes. The crop moves with the arrow keys, and `+` and `−` change the zoom. Reset selects the largest centered square so a rectangular image keeps its aspect ratio.
+[Mock 41](../../.impeccable/mocks/41-install-cover-crop.png) gives the user a crop frame with corner handles, a zoom slider, and two live previews. Studio Player and Equator2 draw each cover as a portrait card and cut the top and the bottom of the main image to fit it, so the frame has the 13:20 shape of the factory covers. The previews show the crop on a Studio Player card and on an Equator2 tile, with the host gradient and the pack name, as the [Soundpack format](../specs/SOUNDPACK_FORMAT.md#cover-art) measures them. The worker checks image dimensions before decode and reports unsupported or oversized input. The modal uses a bounded 13:20 rectangle in decoded source pixel coordinates. The crop stays fixed when the modal size changes. The crop moves with the arrow keys, and `+` and `−` change the zoom. Reset selects the largest centered 13:20 crop.
 
-The modal keeps a local candidate crop. **Apply Crop** sends the crop with the workspace ID and source asset revision. The app drops a result for a source that changed while the modal was open. Cancel, Close, and Escape leave the draft crop intact and return focus to the opener. The worker uses the same crop for the two previews and the installed art. The format sets the installed files: a 1024 × 1024 JPEG main image and a 100 × 100 JPEG thumbnail. The preview size has no effect on them.
+The modal keeps a local candidate crop. **Apply Crop** sends the crop with the workspace ID and source asset revision. The app drops a result for a source that changed while the modal was open. Cancel, Close, and Escape leave the draft crop intact and return focus to the opener. The worker uses the same crop for the two previews and the installed art. The format sets the installed files: a 1040 × 1600 JPEG main image and a 100 × 100 JPEG thumbnail of the centre square. The preview size has no effect on them.
 
 ## Use one package plan for preview and validation
 
@@ -169,7 +169,7 @@ Tests: Inject an interruption before and after backup, publish, and restore move
 
 Branch `ui/phase-5-cover-crop`. Owner: Claude Opus 5.5 agent. Dependencies: none. Add the modal from mock 41 with existing tokens and focus handling. Use deterministic art from the gallery.
 
-Tests: Check that the four handles, drag, arrows, zoom, and Reset keep the crop square inside the source. Compare both previews after Apply. Cancel and Escape keep the old crop and return focus. Add `install-cover-crop-1024` and `install-cover-crop-600` gallery snapshots and compare each with mock 41.
+Tests: Check that the four handles, drag, arrows, zoom, and Reset keep the 13:20 crop inside the source. Check that both previews show the centre of the crop at the host card shape after Apply. Cancel and Escape keep the old crop and return focus. Add `install-cover-crop-1024` and `install-cover-crop-600` gallery snapshots and compare each with mock 41.
 
 ### Slice F: Install page and batch confirmation
 

@@ -18,7 +18,7 @@ The page layout, the crop modal, the package plan, the validator, and the instal
 
 ## Store and embed the covers
 
-The 12 covers live in `assets/soundpack-covers/` as 1024 × 1024 baseline JPEG files. This is the main image size of the [Soundpack format](../specs/SOUNDPACK_FORMAT.md#cover-art), so the cover writer only re-encodes them at the same size and makes the 100 × 100 thumbnail. The [cover README](../../assets/soundpack-covers/README.md) records the prompt for each file and states that the art is original to Solstice.
+The 12 covers live in `assets/soundpack-covers/` as 1024 × 1024 baseline JPEG files. The art has no text, so the centre crop cuts no words. The cover writer takes the largest 13:20 crop at the centre of the cover, as the [Soundpack format](../specs/SOUNDPACK_FORMAT.md#cover-art) requires, and writes the 1040 × 1600 main image and the 100 × 100 thumbnail. The [cover README](../../assets/soundpack-covers/README.md) records the prompt for each file and states that the art is original to Solstice.
 
 `src/app/CMakeLists.txt` adds `juce_add_binary_data(solstice_app_covers NAMESPACE SolsticeCovers ...)` and links it to `solstice_app` as a `PRIVATE` dependency. Thus only `app` sources can include `SolsticeCovers.h`, and no other module depends on the cover data. The covers go in `app` because `soundpacks` has no JUCE dependency and the cover set is product content, not format logic. A small `DefaultCovers.h` in `app` returns the list of covers. Each item has the file name and a pointer and size for the bytes. The list is in file-name order, so the index of each cover does not depend on the order of the CMake source list.
 

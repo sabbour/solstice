@@ -8,10 +8,9 @@ namespace solstice::ui
 {
 namespace
 {
-// The preview column holds the pack details preview and Reset Crop.
-constexpr int columnWidth { tokens::size::coverArt + tokens::space::xl };
-// A library row with a detail line has this height. ListRow::preferredHeight uses the same sum.
-constexpr int rowPreviewSize { tokens::type::itemTitle.lineHeight + tokens::type::detail.lineHeight + tokens::space::sm * 2 };
+// The preview column holds the two host card previews side by side and Reset Crop.
+constexpr int columnWidth { tokens::size::studioPlayerCardWidth + tokens::space::md + tokens::size::equator2TileWidth };
+constexpr int previewHeight { juce::jmax(tokens::size::studioPlayerCardHeight, tokens::size::equator2TileHeight) };
 // A 3:2 source fills the well at the scale of mock 41.
 constexpr int naturalWellWidth { tokens::size::coverArt * 5 / 2 };
 constexpr int wellHeight { tokens::size::coverArt * 2 };
@@ -21,7 +20,7 @@ constexpr int headerHeight { tokens::space::md + tokens::type::pageTitle.lineHei
 constexpr int footerHeight { tokens::space::md + tokens::size::controlHeight + tokens::space::md };
 constexpr int minimumCardTop { tokens::size::topBarHeight + tokens::space::gutter };
 
-const juce::String keyboardHint { juce::CharPointer_UTF8("Arrow keys move the square. + and \xE2\x88\x92 change the zoom.") };
+const juce::String keyboardHint { juce::CharPointer_UTF8("Arrow keys move the frame. + and \xE2\x88\x92 change the zoom.") };
 
 int cardWidth(int panelWidth)
 {
@@ -68,7 +67,7 @@ CoverCropPanel::CoverCropPanel()
     close_.setModel(close);
     close_.setEventCallback([this](const ItemEvent&) { cancel(); });
 
-    editor_.setCropCallback([this](const CropSquare& crop) { setCandidate(crop); });
+    editor_.setCropCallback([this](const CropRect& crop) { setCandidate(crop); });
     zoom_.setEventCallback([this](const ControlEvent& event) { applyZoom(event); });
     reset_.onClick = [this] { resetCrop(); };
     cancel_.onClick = [this] { cancel(); };
@@ -85,8 +84,8 @@ CoverCropPanel::CoverCropPanel()
     for (const auto corner : cropCorners)
         editor_.handle(corner).setExplicitFocusOrder(static_cast<int>(corner) + 1);
 
-    addAndMakeVisible(packPreview_);
-    addAndMakeVisible(rowPreview_);
+    addAndMakeVisible(studioPlayerPreview_);
+    addAndMakeVisible(equator2Preview_);
     setModel({});
 }
 
@@ -122,7 +121,7 @@ void CoverCropPanel::setEventCallback(CoverCropCallback callback)
     callback_ = std::move(callback);
 }
 
-void CoverCropPanel::setCandidate(CropSquare crop)
+void CoverCropPanel::setCandidate(CropRect crop)
 {
     candidate_ = limitCrop(crop, model_.sourceWidth, model_.sourceHeight);
 
@@ -149,8 +148,9 @@ void CoverCropPanel::setCandidate(CropSquare crop)
     zoom.enabled = hasSource();
     zoom_.setModel(zoom);
 
-    packPreview_.setPreview(model_.image, model_.sourceWidth, model_.sourceHeight, candidate_);
-    rowPreview_.setPreview(model_.image, model_.sourceWidth, model_.sourceHeight, candidate_);
+    for (auto* preview : { &studioPlayerPreview_, &equator2Preview_ })
+        preview->setPreview(model_.image, model_.sourceWidth, model_.sourceHeight, candidate_, model_.packName,
+                            model_.author);
 }
 
 void CoverCropPanel::applyZoom(const ControlEvent& event)
@@ -170,7 +170,7 @@ void CoverCropPanel::applyZoom(const ControlEvent& event)
         setCandidate(zoomCrop(start, juce::roundToInt(event.value), model_.sourceWidth, model_.sourceHeight));
 }
 
-void CoverCropPanel::send(CoverCropAction action, const CropSquare& crop)
+void CoverCropPanel::send(CoverCropAction action, const CropRect& crop)
 {
     if (callback_)
         callback_({ action, model_.packId, model_.sourceRevision, crop });
@@ -220,19 +220,20 @@ void CoverCropPanel::paint(juce::Graphics& graphics)
     drawText(graphics, getTitle(), header.removeFromTop(tokens::type::pageTitle.lineHeight), tokens::type::pageTitle);
     header.removeFromTop(tokens::space::xs);
     drawText(graphics,
-             "Drag the square or its corners to choose the part of the image that the pack shows.",
+             "Drag the frame or its corners to choose the part of the image that the pack shows.",
              header.removeFromTop(tokens::type::pageSubtitle.lineHeight),
              tokens::type::pageSubtitle);
 
-    const auto column = packPreview_.getBounds().withWidth(columnWidth);
+    const auto column = studioPlayerPreview_.getBounds().withWidth(columnWidth);
     drawText(graphics, "PREVIEW",
              column.withY(editor_.getY()).withHeight(tokens::type::sectionTitle.lineHeight), tokens::type::sectionTitle);
-    drawText(graphics, "Pack details",
-             column.withY(packPreview_.getBottom() + tokens::space::xs).withHeight(tokens::type::controlLabel.lineHeight),
-             tokens::type::controlLabel);
-    drawText(graphics, "Library row",
-             column.withY(rowPreview_.getBottom() + tokens::space::xs).withHeight(tokens::type::controlLabel.lineHeight),
-             tokens::type::controlLabel);
+    // Both labels share one line under the taller card.
+    const auto labelTop = studioPlayerPreview_.getY() + previewHeight + tokens::space::xs;
+    for (const auto& [preview, label] : { std::pair<const CropPreview*, const char*> { &studioPlayerPreview_, "Studio Player" },
+                                          std::pair<const CropPreview*, const char*> { &equator2Preview_, "Equator2" } })
+        drawText(graphics, label,
+                 preview->getBounds().withY(labelTop).withHeight(tokens::type::controlLabel.lineHeight),
+                 tokens::type::controlLabel);
 
     auto source = editor_.getBounds().withY(sourceLineTop(zoom_)).withHeight(tokens::type::detail.lineHeight);
     const juce::String sourceLabel { "Source" };
@@ -267,9 +268,12 @@ void CoverCropPanel::resized()
 
     auto column = juce::Rectangle<int>(well.getRight() + tokens::space::lg, top, columnWidth, wellHeight);
     column.removeFromTop(tokens::type::sectionTitle.lineHeight + tokens::space::md);
-    packPreview_.setBounds(column.removeFromTop(tokens::size::coverArt).withWidth(tokens::size::coverArt));
-    column.removeFromTop(tokens::space::xs + tokens::type::controlLabel.lineHeight + tokens::space::sm);
-    rowPreview_.setBounds(column.removeFromTop(rowPreviewSize).withWidth(rowPreviewSize));
+    auto previews = column.removeFromTop(previewHeight);
+    const auto studioPlayer = CropPreview::cardSize(CoverCard::StudioPlayer);
+    const auto equator2 = CropPreview::cardSize(CoverCard::Equator2);
+    studioPlayerPreview_.setBounds(previews.removeFromLeft(studioPlayer.x).withHeight(studioPlayer.y));
+    previews.removeFromLeft(tokens::space::md);
+    equator2Preview_.setBounds(previews.removeFromLeft(equator2.x).withHeight(equator2.y));
 
     const auto sliderHeight = zoom_.preferredHeight();
     zoom_.setBounds(well.getX(), well.getBottom() + tokens::space::md, well.getWidth(), sliderHeight);

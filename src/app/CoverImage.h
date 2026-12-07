@@ -27,8 +27,8 @@ struct CoverImageResult
 /**
  * Reads the size of one image file, then decodes it into a display copy. The
  * longest edge of the copy is at most maxEdge pixels. With a crop, the copy
- * shows only that square of the source. With no crop and square true, the
- * copy shows the largest centred square, as the installed cover does. The
+ * shows only that rectangle of the source. With no crop and portrait true,
+ * the copy shows soundpacks::largestCoverCrop, as the installed cover does. The
  * function reads the size before it decodes the pixels and rejects a source
  * with an edge above 10000 pixels. A background thread must call it. An
  * unreadable or unsupported file, an oversized source, or a crop outside the
@@ -37,5 +37,5 @@ struct CoverImageResult
 CoverImageResult decodeCoverImage(const std::filesystem::path& file,
                                   int maxEdge,
                                   std::optional<soundpacks::CoverCrop> crop,
-                                  bool square);
+                                  bool portrait);
 } // namespace solstice::app

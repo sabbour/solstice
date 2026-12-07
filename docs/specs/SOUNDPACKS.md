@@ -28,7 +28,7 @@ When you select a preset for the first time, Solstice copies the saved file into
 
 When you clear a preset checkbox, Solstice removes the preset from the package preview and keeps the workspace copy. Selecting the preset again uses that copy. The pack stays intact when the source changes. Solstice uses the planned file path and the UUID from each selected copy to make its `<Preset>` entry.
 
-The pack details tile shows a preview of the cover art. **Select Image** copies a supported image into the workspace. **Crop** opens a square crop editor that shows the pack details and library row previews. **Reset Crop** selects the largest centered square in the image. **Apply Crop** saves the crop to the draft. **Cancel** leaves the previous crop intact.
+The pack details tile shows a preview of the cover art. **Select Image** copies a supported image into the workspace. **Crop** opens the crop editor. Studio Player and Equator2 show each cover as a portrait card, so the crop has the 13:20 shape of the factory covers. The editor shows the crop on a Studio Player card and on an Equator2 tile, with the pack name and the dark gradient that each host draws over the lower part. **Reset Crop** selects the largest centered 13:20 crop in the image. **Apply Crop** saves the crop to the draft. **Cancel** leaves the previous crop intact.
 
 ### Default covers
 

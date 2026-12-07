@@ -64,6 +64,8 @@ ui::CoverCropModel fixtureModel()
     model.sourceHeight = sourceHeight;
     model.image = fixtureSource();
     model.crop = ui::zoomCrop(ui::largestCentredCrop(sourceWidth, sourceHeight), fixtureZoomPercent, sourceWidth, sourceHeight);
+    model.packName = "Solstice Starter";
+    model.author = "Solstice";
     return model;
 }
 

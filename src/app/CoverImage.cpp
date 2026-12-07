@@ -27,7 +27,7 @@ CoverImageResult failure(std::string message)
 CoverImageResult decodeCoverImage(const std::filesystem::path& file,
                                   int maxEdge,
                                   std::optional<soundpacks::CoverCrop> crop,
-                                  bool square)
+                                  bool portrait)
 {
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token = 0;
@@ -55,17 +55,14 @@ CoverImageResult decodeCoverImage(const std::filesystem::path& file,
             return failure("The image is larger than 10000 pixels.");
 
         auto region = Gdiplus::Rect(0, 0, width, height);
-        if (!crop && square)
-        {
-            const auto side = std::min(width, height);
-            crop = soundpacks::CoverCrop { (width - side) / 2, (height - side) / 2, side };
-        }
+        if (!crop && portrait)
+            crop = soundpacks::largestCoverCrop(width, height);
         if (crop)
         {
-            if (crop->size <= 0 || crop->x < 0 || crop->y < 0
-                || crop->x > width - crop->size || crop->y > height - crop->size)
+            if (crop->width <= 0 || crop->height <= 0 || crop->x < 0 || crop->y < 0
+                || crop->x > width - crop->width || crop->y > height - crop->height)
                 return failure("The crop is outside the image.");
-            region = Gdiplus::Rect(crop->x, crop->y, crop->size, crop->size);
+            region = Gdiplus::Rect(crop->x, crop->y, crop->width, crop->height);
         }
 
         const auto scale = std::min(1.0, static_cast<double>(std::max(1, maxEdge))

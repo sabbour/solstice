@@ -109,9 +109,17 @@ struct InstalledPackSummary {
 /// returns a field error. No disk I/O occurs.
 ManifestWriteResult writeManifest(const ManifestInput& input);
 
-/// Crops source and writes 1024-square and 100-square JPEG bytes.
-/// A background thread must call. Unsupported or unreadable images, and invalid
-/// crop bounds, return an error without changing source.
+/// Pixel sizes of the cover files. The main image has the 13:20 factory shape.
+/// The thumbnail is the square at the centre of the main image.
+inline constexpr int coverMainWidth = 1040;
+inline constexpr int coverMainHeight = 1600;
+inline constexpr int coverThumbnailSize = 100;
+
+/// Crops source and writes a 1040 x 1600 main JPEG and a 100 x 100 thumbnail JPEG.
+/// With no crop, it uses largestCoverCrop.
+/// A background thread must call. An unsupported or unreadable image, or a crop
+/// outside the source or without the 13:20 shape, returns an error. The source
+/// does not change.
 CoverOutput renderCover(const std::filesystem::path& source,
                         std::optional<CoverCrop> crop);
 

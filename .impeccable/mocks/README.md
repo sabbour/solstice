@@ -466,13 +466,13 @@ The pair journal shows that the last patch stopped between the two targets. An a
 
 ![INSTALL: cover art crop](41-install-cover-crop.png)
 
-- **Goal:** Choose the square part of the cover image that the pack shows, with a live preview at both display sizes.
+- **Goal:** Choose the 13:20 portrait part of the cover image that the pack shows, with a live preview on the Studio Player card and the Equator2 tile.
 - **Issue:** #7
 - **Spec:** [SOUNDPACKS.md](../../docs/specs/SOUNDPACKS.md#add-presets-and-cover-art)
-- **Regions:** scrim, modal panel, image well, crop square, corner handles, Zoom slider, source file, pack details preview, library row preview, Reset Crop, keyboard hint, Cancel, Apply Crop
+- **Regions:** scrim, modal panel, image well, crop frame, corner handles, Zoom slider, source file, Studio Player card preview, Equator2 tile preview, Reset Crop, keyboard hint, Cancel, Apply Crop
 - **States:** crop handle focus, zoomed, outside crop dimmed
 
-**Crop** on the pack details tile opens the **Crop Cover Art** panel over `INSTALL`. The image well shows the source image and a square crop frame with four native corner handles. The part outside the square is dim. One handle has the focus ring. Arrow keys move the square, and `+` and `−` change the zoom. The **Zoom** slider shows `140 %`. Under it, the source file name and size show. The right column shows the crop at the 128 px pack details size and at the library row size. **Reset Crop** selects the largest centered square in the source. **Apply Crop** keeps the crop, and **Cancel** closes the panel without a change.
+**Crop** on the pack details tile opens the **Crop Cover Art** panel over `INSTALL`. The image well shows the source image and a 13:20 portrait crop frame with four native corner handles. The part outside the frame is dim. One handle has the focus ring. Arrow keys move the frame, and `+` and `−` change the zoom. The **Zoom** slider shows `140 %`. Under it, the source file name and size show. The right column shows the crop on an 84 × 114 px Studio Player card and on a 92 × 131 px Equator2 tile, side by side. Each card cuts the crop as its host does, draws the host gradient from 7% black at the top to 70% black at the bottom, and shows the white pack name over the lower part. The Studio Player card also shows `by Solstice` under the name. **Reset Crop** selects the largest centered 13:20 crop in the source. **Apply Crop** keeps the crop, and **Cancel** closes the panel without a change.
 
 <a id="install-confirm"></a>
 ## INSTALL: batch confirmation with replacement

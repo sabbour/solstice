@@ -399,18 +399,20 @@ The **PACK DETAILS** and **INSTALL** groups use these controls:
 
 The page shows a package preview for the active pack and validation across the checked packs. Under **ROLI STUDIO PLAYER**, it shows the patch state of the Studio Player EXE and VST3 as read-only badges. Onboarding owns the patch. [Soundpack installation](SOUNDPACKS.md) defines how Solstice installs and restores packs.
 
-**Crop** opens the **Crop Cover Art** modal over `INSTALL`. The image well shows the full source image and a square crop frame. Drag inside the square to move it. The part outside the square is dim, and the two previews show the square at the pack details size and the library row size. The modal uses these controls in Tab order:
+**Crop** opens the **Crop Cover Art** modal over `INSTALL`. The image well shows the full source image and a 13:20 portrait crop frame, the shape of the factory covers. Drag inside the frame to move it. The part outside the frame is dim.
+
+The two previews show the crop as the hosts draw it. The first preview is a Studio Player pack card of 84 × 114 px, and the second is an Equator2 sound pack tile of 92 × 131 px. Each host scales the crop to the card width and cuts the same height from the top and the bottom, so each preview cuts the crop in the same way. Each preview draws the host gradient, from 7% black at the top to 70% black at the bottom, and the white pack name over the lower part. The Studio Player card also shows `by` and the author under the name. Thus the user can see which part of the image the name covers before the pack is installed. [Soundpack format](SOUNDPACK_FORMAT.md#cover-art) gives the measured host geometry. The modal uses these controls in Tab order:
 
 | Control | Type | Behavior |
 | --- | --- | --- |
-| Corner handles | Crop handles | Drag a corner to resize the square. The opposite corner stays fixed. Arrow keys move the square. `+` and `−` change the zoom. |
-| `Zoom` | Slider | Changes the square size from 100 % to 250 % and keeps the center of the square. |
-| `Reset Crop` | Button | Selects the largest centered square in the source image. |
+| Corner handles | Crop handles | Drag a corner to resize the frame. The opposite corner stays fixed, and the frame keeps the 13:20 shape. Arrow keys move the frame. `+` and `−` change the zoom. |
+| `Zoom` | Slider | Changes the frame size from 100 % to 250 % and keeps the center of the frame. |
+| `Reset Crop` | Button | Selects the largest centered 13:20 crop in the source image. |
 | `Cancel` | Button | Closes the modal and keeps the draft crop. |
 | `Apply Crop` | Button | Saves the crop to the draft and closes the modal. |
 | `Close` | Icon button | Closes the modal and keeps the draft crop. |
 
-The square always stays inside the source image. Escape closes the modal and keeps the draft crop. When the modal closes, `Crop` gets the focus again.
+The frame always stays inside the source image. Escape closes the modal and keeps the draft crop. When the modal closes, `Crop` gets the focus again.
 
 ## Cross-panel interactions
 

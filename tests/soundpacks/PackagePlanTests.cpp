@@ -175,7 +175,7 @@ PackDraft addPack(DraftStore& store, const std::filesystem::path& directory,
     next.version = "1.2.3";
     next.author = "Synthetic Author";
     next.description = "Synthetic description";
-    next.cover->crop = solstice::soundpacks::CoverCrop { 1, 0, 5 };
+    next.cover->crop = solstice::soundpacks::CoverCrop { 1, 0, 3, 4 };
     auto updated = store.update(next);
     REQUIRE(updated.ok());
     return updated.value;
@@ -211,7 +211,7 @@ void writePreparedPack(const std::filesystem::path& root,
     const auto image = root / "source.bmp";
     write(image, bmp(8, 8));
     const auto cover = solstice::soundpacks::renderCover(
-        image, solstice::soundpacks::CoverCrop { 0, 0, 8 });
+        image, solstice::soundpacks::CoverCrop { 0, 0, 5, 8 });
     REQUIRE(cover.ok);
     write(root / "CoverArt" / "Imported Pack.jpg", cover.main);
     write(root / "CoverArt" / "Imported Pack Thumbnail.jpg", cover.thumbnail);
@@ -254,16 +254,32 @@ TEST_CASE("manifest writer matches the exact format profile")
     CHECK(result.bytes.back() != std::byte { '\n' });
 }
 
-TEST_CASE("cover output uses the fixed JPEG dimensions")
+TEST_CASE("cover output uses the 13:20 factory shape and a square thumbnail")
 {
     TestDirectory test;
     const auto source = test.path / "cover.bmp";
     write(source, bmp(12, 8));
     const auto output = solstice::soundpacks::renderCover(
-        source, solstice::soundpacks::CoverCrop { 2, 0, 8 });
+        source, solstice::soundpacks::CoverCrop { 2, 0, 5, 8 });
     REQUIRE(output.ok);
-    CHECK(jpegSize(output.main) == std::make_pair(1024, 1024));
+    CHECK(jpegSize(output.main) == std::make_pair(1040, 1600));
     CHECK(jpegSize(output.thumbnail) == std::make_pair(100, 100));
+
+    // With no crop, the cover uses the largest 13:20 crop at the centre of a landscape source.
+    const auto fallback = solstice::soundpacks::largestCoverCrop(12, 8);
+    CHECK(fallback.x == 3);
+    CHECK(fallback.y == 0);
+    CHECK(fallback.width == 5);
+    CHECK(fallback.height == 7);
+    const auto centred = solstice::soundpacks::renderCover(source, std::nullopt);
+    REQUIRE(centred.ok);
+    CHECK(jpegSize(centred.main) == std::make_pair(1040, 1600));
+
+    // A square crop from a damaged record would stretch the cover, so the writer rejects it.
+    const auto square = solstice::soundpacks::renderCover(
+        source, solstice::soundpacks::CoverCrop { 2, 0, 8, 8 });
+    CHECK_FALSE(square.ok);
+    CHECK(square.main.empty());
 }
 
 TEST_CASE("manifest and package plan preserve UTF-8 names")

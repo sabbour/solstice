@@ -96,13 +96,21 @@ Studio Player shows cover art on the pack card when three conditions are true. T
 
 The card showed no art in these cases: no `<CoverArt>` element, no main image file, and PNG files with the expected names. Without a `<CoverArt>` element, the card also showed `by ROLI` in place of the author. A main image with no thumbnail showed art.
 
-The host accepted main images of 512 × 512, 520 × 520, 520 × 800, 1024 × 1024, and 1040 × 1600 pixels. It also accepted `<Crop>` children in `<CoverArt>`. Solstice writes the square crop as a 1024 × 1024 JPEG main image and a 100 × 100 JPEG thumbnail. It writes no `<Crop>` children. The pack details and library row previews are Solstice UI sizes and do not set these file sizes. Solstice keeps the uncropped source in the workspace.
+The host accepted main images of 512 × 512, 520 × 520, 520 × 800, 1024 × 1024, and 1040 × 1600 pixels. Each of these sizes shows art, but the host does not show each one complete. The card has a fixed portrait shape, and the host fills that shape with the main image. The numbers below come from the drawn host windows at 150% display scale. They are converted to 100% scale.
+
+Studio Player 1.4.1 draws each pack card at about 84 × 114 px, a ratio of about 0.74. Equator2 2.0.11 draws each tile in its sound pack browser at about 92 × 131 px, a ratio of about 0.70. Both hosts round the corners. Both hosts scale the main image to the card width and cut the same height from the top and the bottom. Thus a 520 × 800 cover loses about 6% of its height at each end in Studio Player and about 3% in Equator2. A square main image fills the card height, so Studio Player cuts about 13% of the width from each side. This is why a square cover does not show the crop that the user chose.
+
+Both hosts draw a black gradient over the full card. It is about 7% opaque at the top edge and about 70% opaque at the bottom edge, and it changes linearly. The pack name is white and centred over the lower part of the card. In Studio Player, the last name line is centred at about 77% of the card height, and the gray line y <author> is centred at about 90%. In Equator2, the last name line is centred at about 80% of the tile height, and the tile shows no author. In both hosts, a name that does not fit on one line adds a line above the last line.
+
+The installed factory packs use a matching shape. 22 of the 24 factory covers are 520 × 800, a 13:20 portrait. One is 518 × 799, and one is 1040 × 1600. Each thumbnail is a square, and in most packs it shows the centre square of the main image. Fourteen factory packs also have two `<Crop>` children with `x`, `y`, `width`, and `height` attributes: a 520 × 520 square and a 520 × 325 strip. Neither host uses them for the card. A factory pack whose crops start at the top of the image still shows the centre of the image on the card.
+
+Solstice therefore crops a 13:20 portrait from the source. It writes the crop as a 1040 × 1600 JPEG main image and writes the centre square of the crop as a 100 × 100 JPEG thumbnail. It writes no `<Crop>` children, because the hosts do not use them. The crop modal shows the crop on a Studio Player card and on an Equator2 tile, so the user sees the part that each host cuts and the part under the name. Solstice keeps the uncropped source in the workspace.
 
 ## Synthetic test packs
 
-[`tools/soundpacks/make_test_packs.py`](../../tools/soundpacks/make_test_packs.py) writes the test packs from repository data. Each pack name starts with `Solstice Test`, and each pack ID starts with `com.solstice.test.`. The preset files are copies of `test-data/equator2-2.0.11/init-mpe.equatorpreset` with a new root UUID. The covers are solid colours with the variant code. Thus the packs contain no ROLI content, and the tests do not use vendor files.
+[`tools/soundpacks/make_test_packs.py`](../../tools/soundpacks/make_test_packs.py) writes the test packs from repository data. Each pack name starts with `Solstice Test`, and each pack ID starts with `com.solstice.test.`. The preset files are copies of `test-data/equator2-2.0.11/init-mpe.equatorpreset` with a new root UUID. The covers are solid colours with the variant code. Variant `V14` has a colour ramp in place of the code: red and green give the source row, and blue gives the source column. Code can then read which part of the cover a host draws. Thus the packs contain no ROLI content, and the tests do not use vendor files.
 
-The command `write --root <folder> [codes]` writes packs, and `remove --root <folder>` removes every `Solstice Test` folder from that root. The baseline pack `L1` uses the manifest bytes above with a 520 × 800 main image. Variant `V10` uses the 1024 × 1024 output size. Each other variant changes one item of the baseline. The table gives what Studio Player 1.4.1 listed for each variant:
+The command `write --root <folder> [codes]` writes packs, and `remove --root <folder>` removes every `Solstice Test` folder from that root. The baseline pack `L1` uses the manifest bytes above with a 520 × 800 main image. Variant `V10` uses the earlier square 1024 × 1024 output size, and `V14` uses the current 1040 × 1600 output size. Each other variant changes one item of the baseline. The table gives what Studio Player 1.4.1 listed for each variant:
 
 | Code | Change from the baseline | Studio Player result |
 | --- | --- | --- |
@@ -161,6 +169,7 @@ The command `write --root <folder> [codes]` writes packs, and `remove --root <fo
 | `V11` | Thumbnail file only | No art |
 | `V12` | Cover files named `Main.jpg` and `Thumb.jpg` | No art |
 | `V13` | `name` differs from the folder, and the cover files use the `name` text | Art |
+| `V14` | 1040 × 1600 ramp main image and 100 × 100 centre-square thumbnail | Art. The card shows the full width and the centre 90% of the height. The scale is the same on both axes. |
 
 The format and validation tests in Phase 5 Slice C compare generated manifests and covers with the bytes and sizes in this document. They also reject the error cases above before Solstice writes a pack.
 

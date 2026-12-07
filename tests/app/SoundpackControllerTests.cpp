@@ -675,7 +675,8 @@ TEST_CASE("a canceled crop keeps the draft crop and Apply saves a new crop")
     const auto crop = *harness.controller->cropModel();
     CHECK(crop.sourceWidth == 8);
     CHECK(crop.sourceHeight == 5);
-    CHECK(crop.crop == ui::CropSquare { 1, 0, 5 });
+    CHECK(crop.crop == ui::CropRect { 2, 0, 3, 4 });
+    CHECK(crop.packName == "Solstice Test Crop");
 
     harness.controller->handle(ui::CoverCropEvent { ui::CoverCropAction::Cancel, crop.packId, crop.sourceRevision, crop.crop });
     harness.settle();
@@ -686,16 +687,17 @@ TEST_CASE("a canceled crop keeps the draft crop and Apply saves a new crop")
 
     // A result for an older source image is dropped.
     harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::Crop, id, {}, before.draftRevision });
-    harness.controller->handle(ui::CoverCropEvent { ui::CoverCropAction::Apply, crop.packId, "old", { 0, 0, 4 } });
+    harness.controller->handle(ui::CoverCropEvent { ui::CoverCropAction::Apply, crop.packId, "old", { 0, 0, 3, 4 } });
     harness.settle();
     CHECK_FALSE(harness.draft(id).cover->crop.has_value());
 
     harness.act(ui::PackDetailsEvent { ui::PackDetailsAction::Crop, id, {}, before.draftRevision });
-    harness.controller->handle(ui::CoverCropEvent { ui::CoverCropAction::Apply, crop.packId, crop.sourceRevision, { 2, 1, 4 } });
+    harness.controller->handle(ui::CoverCropEvent { ui::CoverCropAction::Apply, crop.packId, crop.sourceRevision, { 1, 1, 3, 4 } });
     harness.settle();
     REQUIRE(harness.draft(id).cover->crop.has_value());
-    CHECK(harness.draft(id).cover->crop->x == 2);
-    CHECK(harness.draft(id).cover->crop->size == 4);
+    CHECK(harness.draft(id).cover->crop->x == 1);
+    CHECK(harness.draft(id).cover->crop->width == 3);
+    CHECK(harness.draft(id).cover->crop->height == 4);
 }
 
 TEST_CASE("a canceled confirmation installs nothing")
@@ -1090,10 +1092,10 @@ TEST_CASE("Select Image and Crop replace the default cover")
     CHECK(harness.controller->cropModel()->sourceWidth == 1024);
     CHECK(harness.controller->cropModel()->sourceHeight == 1024);
     const auto crop = *harness.controller->cropModel();
-    harness.controller->handle(ui::CoverCropEvent { ui::CoverCropAction::Apply, crop.packId, crop.sourceRevision, { 100, 200, 512 } });
+    harness.controller->handle(ui::CoverCropEvent { ui::CoverCropAction::Apply, crop.packId, crop.sourceRevision, { 100, 200, 520, 800 } });
     harness.settle();
     REQUIRE(harness.draft(id).cover->crop.has_value());
-    CHECK(harness.draft(id).cover->crop->size == 512);
+    CHECK(harness.draft(id).cover->crop->width == 520);
 
     harness.controller->imageChosen({ app::ChooserKind::CoverImage, id.toStdString() }, harness.writeImage("Mine"));
     harness.settle();
@@ -1123,7 +1125,8 @@ TEST_CASE("a new pack installs with its default cover")
     CHECK(harness.progress(id).state == ui::PackInstallState::Installed);
     const auto pack = harness.root / "Solstice Test Default";
     const auto main = juce::ImageFileFormat::loadFrom(juce::File(juce::String((pack / "CoverArt" / "Solstice Test Default.jpg").wstring().c_str())));
-    CHECK(main.getWidth() == 1024);
+    CHECK(main.getWidth() == 1040);
+    CHECK(main.getHeight() == 1600);
     CHECK(std::filesystem::exists(pack / "CoverArt" / "Solstice Test Default Thumbnail.jpg"));
     CHECK(readText(pack / "Solstice Test Default.manifest").find("<CoverArt") != std::string::npos);
 }
