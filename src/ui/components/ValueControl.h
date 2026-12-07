@@ -112,6 +112,14 @@ double coarseStep(const ControlModel& model);
 double fineStep(const ControlModel& model);
 
 /**
+ * Returns the wheel step of a knob: tokens::size::knobWheelStep of the range.
+ * For a model with a step, the result is a whole count of steps and at least
+ * one step. If the range is empty, it returns 1. Any thread can call it. It
+ * cannot fail.
+ */
+double wheelStep(const ControlModel& model);
+
+/**
  * Makes an accessibility handler for a custom value primitive. It reads the
  * value from the control and sends Commit when a client sets a value. The
  * target owns the handler. Call it on the message thread. It cannot fail.

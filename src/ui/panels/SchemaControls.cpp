@@ -162,9 +162,16 @@ int SchemaControlGrid::cellWidth(const Entry& entry) const
         case ControlKind::Toggle:
             return tokens::size::switchWidth + tokens::space::sm + textSpan(entry.label, tokens::type::controlLabel);
         case ControlKind::Stepper:
+        {
             // The extra control height widens the value well between the two buttons, so three digits fit.
-            return juce::jmax(tokens::size::controlColumn + tokens::size::controlHeight,
-                              textSpan(entry.label, tokens::type::controlLabel));
+            auto width = juce::jmax(tokens::size::controlColumn + tokens::size::controlHeight,
+                                    textSpan(entry.label, tokens::type::controlLabel));
+            // A selector fits its longest choice and the arrow of the box.
+            for (const auto& choice : entry.spec->choices)
+                width = juce::jmax(width, textSpan(specText(choice.label), tokens::type::controlValue)
+                                              + tokens::size::controlHeight + tokens::space::sm);
+            return width;
+        }
         case ControlKind::Knob:
             break;
     }

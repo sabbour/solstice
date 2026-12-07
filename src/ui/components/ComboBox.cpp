@@ -1,5 +1,7 @@
 #include "components/ComboBox.h"
 
+#include <cmath>
+
 namespace solstice::ui
 {
 namespace
@@ -12,34 +14,55 @@ int boxHeight(const ControlModel& model)
 {
     return model.compact ? tokens::size::compactControlHeight : tokens::size::controlHeight;
 }
+
+bool sameValue(double left, double right)
+{
+    return std::abs(left - right) < 1.0e-9;
+}
 } // namespace
 
-ComboBox::ComboBox()
+// The JUCE box draws the closed selector and gives it the combo box role. Its menu is the Solstice ChoiceMenu.
+class ComboBox::Box final : public juce::ComboBox
 {
-    box_.setWantsKeyboardFocus(true);
-    box_.onChange = [this]
+public:
+    explicit Box(ui::ComboBox& owner) : owner_(owner) {}
+
+    void showPopup() override
     {
-        // The list sends this callback. If the owner sends no new model, sync shows the old selection again.
-        const auto index = box_.getSelectedItemIndex();
+        owner_.showMenu();
+    }
 
-        if (index >= 0 && index != selectedIndex())
-            control_.commit(model().minimum + index);
+private:
+    ui::ComboBox& owner_;
+};
 
-        sync();
-    };
-    addAndMakeVisible(box_);
+ComboBox::ComboBox()
+    : box_(std::make_unique<Box>(*this))
+{
+    keys_ = std::make_unique<KeyForwarder>(*box_, *this);
+    box_->setWantsKeyboardFocus(true);
+    // Accessibility clients can select an item without the menu. That is one choice.
+    box_->onChange = [this] { choose(box_->getSelectedItemIndex()); };
+    addAndMakeVisible(*box_);
     setModel({});
+}
+
+ComboBox::~ComboBox()
+{
+    popup_.reset();
 }
 
 void ComboBox::setModel(ControlModel model)
 {
-    // The items depend only on the range and the labels. A value change keeps the items.
-    const auto countChanged = juce::roundToInt(model.maximum - model.minimum) != juce::roundToInt(this->model().maximum - this->model().minimum)
-                           || model.minimum != this->model().minimum;
+    // Generated choices depend only on the range and the labels. A value change keeps the choices.
+    const auto rangeChanged = !sameValue(model.minimum, this->model().minimum) || !sameValue(model.maximum, this->model().maximum);
     control_.setModel(std::move(model));
 
-    if (countChanged || box_.getNumItems() == 0)
+    if (!explicitChoices_ && (rangeChanged || choices_.empty()))
         rebuildItems();
+
+    if (popup_ != nullptr && popup_->isOpen() && !control_.acceptsInput())
+        popup_->close();
 
     sync();
     resized();
@@ -48,6 +71,27 @@ void ComboBox::setModel(ControlModel model)
 void ComboBox::setOptions(juce::StringArray options)
 {
     options_ = std::move(options);
+    explicitChoices_ = false;
+    rebuildItems();
+    sync();
+}
+
+void ComboBox::setChoices(std::vector<SelectorChoice> choices)
+{
+    choices_ = std::move(choices);
+    explicitChoices_ = true;
+    rebuildItems();
+    sync();
+}
+
+void ComboBox::setMenuStyle(SelectorMenuStyle style)
+{
+    style_ = style;
+}
+
+void ComboBox::setUppercaseText(bool uppercase)
+{
+    uppercase_ = uppercase;
     rebuildItems();
     sync();
 }
@@ -57,31 +101,112 @@ void ComboBox::setEventCallback(ControlEventCallback callback)
     control_.setEventCallback(std::move(callback));
 }
 
-int ComboBox::optionCount() const
-{
-    if (!options_.isEmpty())
-        return options_.size();
-
-    return juce::jlimit(1, maximumGeneratedOptions, juce::roundToInt(model().maximum - model().minimum) + 1);
-}
-
 int ComboBox::selectedIndex() const
 {
-    return juce::jlimit(0, optionCount() - 1, juce::roundToInt(model().value - model().minimum));
+    for (std::size_t index = 0; index < choices_.size(); ++index)
+        if (sameValue(choices_[index].value, model().value))
+        {
+            // A stored token that is not a number, for example "abc", parses to a choice value. The owner then
+            // sends the token as value text, and the box selects no choice.
+            const auto& text = model().valueText;
+            return text.isEmpty() || text == choices_[index].label ? static_cast<int>(index) : -1;
+        }
+    return -1;
+}
+
+juce::String ComboBox::shownText() const
+{
+    return box_->getText();
+}
+
+ChoiceMenu* ComboBox::openMenu() const noexcept
+{
+    return popup_ != nullptr && popup_->isOpen() ? &popup_->menu() : nullptr;
 }
 
 void ComboBox::rebuildItems()
 {
-    box_.clear(juce::dontSendNotification);
+    if (!explicitChoices_)
+    {
+        choices_.clear();
+        const auto count = options_.isEmpty()
+                             ? juce::jlimit(1, maximumGeneratedOptions, juce::roundToInt(model().maximum - model().minimum) + 1)
+                             : options_.size();
+        for (int index = 0; index < count; ++index)
+        {
+            const auto value = model().minimum + index;
+            choices_.push_back({ index < options_.size() ? options_[index] : formatValue(value, 0), value });
+        }
+    }
 
-    for (int index = 0; index < optionCount(); ++index)
-        box_.addItem(index < options_.size() ? options_[index] : formatValue(model().minimum + index, 0), index + 1);
+    box_->clear(juce::dontSendNotification);
+    for (std::size_t index = 0; index < choices_.size(); ++index)
+    {
+        const auto& label = choices_[index].label;
+        box_->addItem(uppercase_ ? label.toUpperCase() : label, static_cast<int>(index) + 1);
+    }
 }
 
 void ComboBox::sync()
 {
-    box_.setSelectedItemIndex(selectedIndex(), juce::dontSendNotification);
-    applyModel(*this, box_, control_, model().valueText.isNotEmpty() ? model().valueText : box_.getText());
+    // A value with no choice shows its stored token and selects no choice, so the box offers no default.
+    if (const auto index = selectedIndex(); index >= 0)
+        box_->setSelectedItemIndex(index, juce::dontSendNotification);
+    else
+        box_->setText(model().valueText.isNotEmpty() ? model().valueText : formatValue(model().value, 3),
+                      juce::dontSendNotification);
+
+    applyModel(*this, *box_, control_, model().valueText.isNotEmpty() ? model().valueText : shownText());
+}
+
+void ComboBox::showMenu()
+{
+    popup_.reset();
+
+    if (control_.acceptsInput() && !choices_.empty())
+    {
+        juce::StringArray labels;
+        for (const auto& choice : choices_)
+            labels.add(choice.label);
+
+        auto menu = std::make_unique<ChoiceMenu>(style_, labels, selectedIndex());
+        menu->setChooseCallback([this](int index) { choose(index); });
+        popup_ = std::make_unique<SelectorPopup>(*box_, std::move(menu));
+        // juce::ComboBox marks its menu as active when it asks for a menu. hidePopup clears that mark.
+        popup_->setClosedCallback([this] { box_->hidePopup(); });
+        if (popup_->isOpen())
+            return;
+        popup_.reset();
+    }
+
+    box_->hidePopup();
+}
+
+void ComboBox::choose(int index)
+{
+    const auto current = selectedIndex();
+    if (popup_ != nullptr)
+        popup_->close();
+
+    // Choice commands send the stored value. The current choice sends no event.
+    if (index >= 0 && index < static_cast<int>(choices_.size()) && index != current)
+        control_.commit(choices_[static_cast<std::size_t>(index)].value);
+
+    sync();
+}
+
+void ComboBox::stepChoice(int delta)
+{
+    const auto count = static_cast<int>(choices_.size());
+    if (count == 0)
+        return;
+
+    const auto current = selectedIndex();
+    const auto next = current < 0 ? (delta > 0 ? 0 : count - 1) : juce::jlimit(0, count - 1, current + delta);
+    if (next != current)
+        control_.commit(choices_[static_cast<std::size_t>(next)].value);
+
+    sync();
 }
 
 int ComboBox::preferredHeight() const
@@ -92,7 +217,7 @@ int ComboBox::preferredHeight() const
 void ComboBox::paint(juce::Graphics& graphics)
 {
     const auto& current = model();
-    const auto palette = controlPalette(primitiveState(*this, box_));
+    const auto palette = controlPalette(primitiveState(*this, *box_));
     auto area = getLocalBounds();
     drawControlLabel(graphics, current, area.removeFromTop(tokens::type::controlLabel.lineHeight),
                      tokens::type::controlLabel, palette.labelInk, juce::Justification::centredLeft);
@@ -102,27 +227,38 @@ void ComboBox::paint(juce::Graphics& graphics)
 
 void ComboBox::resized()
 {
-    box_.setBounds(getLocalBounds()
-                       .withTrimmedTop(tokens::type::controlLabel.lineHeight + tokens::space::xs)
-                       .withHeight(boxHeight(model())));
+    box_->setBounds(getLocalBounds()
+                        .withTrimmedTop(tokens::type::controlLabel.lineHeight + tokens::space::xs)
+                        .withHeight(boxHeight(model())));
 }
 
 bool ComboBox::keyPressed(const juce::KeyPress& key)
 {
     const auto code = key.getKeyCode();
+    const auto modifiers = key.getModifiers();
 
-    // Return and Space open the list. A control that refuses input uses the key, so the list stays closed.
-    // A double-click also opens the list, so Delete is the only reset.
+    // Key chords with Ctrl or Alt belong to the app.
+    if (modifiers.isCtrlDown() || modifiers.isAltDown() || modifiers.isCommandDown())
+        return false;
+
+    // Return and Space open the menu. A control that refuses input also uses the key, so no menu opens.
     if (code == juce::KeyPress::returnKey || code == juce::KeyPress::spaceKey)
-        return !control_.acceptsInput();
+    {
+        showMenu();
+        return true;
+    }
 
-    // In a list, Down moves to the next item, so Down and Right increase the index.
-    auto mapped = key;
-    if (code == juce::KeyPress::upKey || code == juce::KeyPress::downKey)
-        mapped = juce::KeyPress(code == juce::KeyPress::upKey ? juce::KeyPress::downKey : juce::KeyPress::upKey,
-                                key.getModifiers(), key.getTextCharacter());
+    // In a list, Down moves to the next item, so Down and Right go to the next choice.
+    if (code == juce::KeyPress::upKey || code == juce::KeyPress::downKey || code == juce::KeyPress::leftKey
+        || code == juce::KeyPress::rightKey)
+    {
+        if (control_.acceptsInput())
+            stepChoice(code == juce::KeyPress::downKey || code == juce::KeyPress::rightKey ? 1 : -1);
+        return true;
+    }
 
-    if (!control_.handleKey(mapped, 1.0, 1.0))
+    // Delete is the keyboard reset. A double-click opens the menu, so it does not reset.
+    if (!control_.handleKey(key, 1.0, 1.0))
         return false;
 
     sync();

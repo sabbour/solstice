@@ -1,38 +1,76 @@
 #pragma once
 
+#include "components/SelectorMenu.h"
 #include "components/ValueControl.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <memory>
+#include <vector>
+
 namespace solstice::ui
 {
 /**
- * Discrete value control in a drop-down list. The value is the model minimum
- * plus the option index. It shows the label, the selected option, and the
- * error text. A list selection sends Commit. The arrow keys move the
- * selection and send Commit. Return opens the list. Delete sends Reset.
+ * Selector: a discrete value control with a closed box and an open choice
+ * menu. It shows the label, the box with the shown choice, and the error
+ * text. Each choice has a stored value. setChoices sets the stored values.
+ * setOptions makes the values the model minimum plus the option index.
  *
- * Its parent owns it. Construct, update, and use it on the JUCE message
- * thread. A disabled, read-only, or busy model sends no event. It does not
- * store the committed value. The owner sends a new model. It cannot fail and
- * writes no disk state.
+ * - A click, Return, or Space opens a ChoiceMenu in the menu style, as a
+ *   canvas overlay next to the box. One click on a choice sends Commit with
+ *   the stored value of the choice and closes the menu. A click on the
+ *   current choice or outside the menu, and Escape, close the menu with no
+ *   event.
+ * - Up and Down step through the choices without the menu and send Commit.
+ *   They stop at the first and last choices. Left and Right do the same.
+ * - Delete sends Reset.
+ * - A model value that matches no choice shows the model value text, the
+ *   stored token, and selects no choice. Down then goes to the first choice,
+ *   and Up goes to the last choice.
+ *
+ * Its parent owns it. It owns its open menu. Construct, update, and use it on
+ * the JUCE message thread. A disabled, read-only, or busy model shows the
+ * same box and its value text, opens no menu, and sends no event. It does
+ * not store the committed value. The owner sends a new model. It cannot fail
+ * and writes no disk state.
  */
 class ComboBox final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     /** Construction cannot fail. */
     ComboBox();
+    /** Closes an open menu. */
+    ~ComboBox() override;
 
     /** Shows a model. The model ID is the component ID. The label is the accessible title. */
     void setModel(ControlModel model);
-    /** Sets the option labels. If the list is empty, each item shows its integer value. */
+    /** Sets the option labels. The value of each option is the model minimum plus its index. If the list is empty, each integer of the range is an option. */
     void setOptions(juce::StringArray options);
+    /** Sets the choices with their stored values, in menu order. */
+    void setChoices(std::vector<SelectorChoice> choices);
+    /** Sets the open view. The default is List. */
+    void setMenuStyle(SelectorMenuStyle style);
+    /** Returns the open view style. */
+    SelectorMenuStyle menuStyle() const noexcept { return style_; }
+    /** Shows the closed box text in upper case. The menu keeps the choice labels. The default is false. */
+    void setUppercaseText(bool uppercase);
     /** Returns the last model. */
     const ControlModel& model() const noexcept { return control_.model(); }
     /** Sets the one callback for all events. */
     void setEventCallback(ControlEventCallback callback);
     /** Returns the height for the current model. */
     int preferredHeight() const;
+
+    /** Returns the choices in menu order. */
+    const std::vector<SelectorChoice>& choices() const noexcept { return choices_; }
+    /** Returns the index of the choice with the model value, or -1 if no choice has that value. A model value text that differs from the label of that choice also gives -1. */
+    int selectedIndex() const;
+    /** Returns the text of the closed box. */
+    juce::String shownText() const;
+    /** Opens the menu, the same as a click. A model that refuses input opens no menu. */
+    void showMenu();
+    /** Returns the open menu, or nullptr. */
+    ChoiceMenu* openMenu() const noexcept;
 
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
     void paint(juce::Graphics&) override;
@@ -44,15 +82,22 @@ public:
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
-    int optionCount() const;
-    int selectedIndex() const;
+    class Box;
+
+    void choose(int index);
+    void stepChoice(int delta);
     void rebuildItems();
     void sync();
 
     ValueControl control_;
+    std::vector<SelectorChoice> choices_;
     juce::StringArray options_;
-    juce::ComboBox box_;
-    KeyForwarder keys_ { box_, *this };
+    bool explicitChoices_ { false };
+    SelectorMenuStyle style_ { SelectorMenuStyle::List };
+    bool uppercase_ { false };
+    std::unique_ptr<Box> box_;
+    std::unique_ptr<KeyForwarder> keys_;
+    std::unique_ptr<SelectorPopup> popup_;
 
     HoverRepaint hover_ { *this };
 

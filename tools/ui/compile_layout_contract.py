@@ -69,7 +69,6 @@ PENDING_REGIONS = (
     ("G", "Lower workspace"),
     ("H", "GLOBAL"),
     ("I", "Modulation pop-up"),
-    ("J", "Shared gestures and selector menus"),
     ("K", "Unsaved dialog"),
     ("L", "Preset browser"),
     ("M", "SAVE AS"),

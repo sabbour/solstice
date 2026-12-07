@@ -1,0 +1,495 @@
+#include "components/SelectorMenu.h"
+
+#include "components/Icons.h"
+
+#include <cmath>
+
+namespace solstice::ui
+{
+namespace
+{
+namespace editor = tokens::editor;
+
+constexpr int padding { tokens::space::xs };
+constexpr int samples { 48 };
+
+int waveButtonHeight()
+{
+    return tokens::size::controlHeight + tokens::space::sm;
+}
+
+int waveIconWidth()
+{
+    return tokens::size::controlColumn;
+}
+
+// A schematic response for each filter family. The tile only names the shape, so the curves need no filter math.
+float filterIconLevel(const juce::String& label, float x)
+{
+    const auto steep = label.endsWith("24") ? 2.0f : 1.0f;
+    const auto bump = [](float centre, float width, float position)
+    { return std::exp(-std::pow((position - centre) / width, 2.0f)); };
+    const auto top = 0.3f;
+    const auto bottom = 0.85f;
+    const auto span = bottom - top;
+    // The state-variable types get a resonance peak at the corner.
+    const auto peak = label.startsWith("SV") ? 0.15f : 0.0f;
+
+    if (label.contains("LP"))
+        return juce::jlimit(0.05f, bottom, top - peak * bump(0.55f, 0.06f, x)
+                                               + span * juce::jlimit(0.0f, 1.0f, (x - 0.55f) * 2.5f * steep));
+    if (label.contains("HP"))
+        return juce::jlimit(0.05f, bottom, top - peak * bump(0.45f, 0.06f, x)
+                                               + span * juce::jlimit(0.0f, 1.0f, (0.45f - x) * 2.5f * steep));
+    if (label.contains("BP"))
+        return bottom - (span + peak) * bump(0.5f, label.endsWith("24") ? 0.1f : 0.15f, x);
+    if (label == "NOTCH")
+        return top + span * bump(0.5f, 0.06f, x);
+    if (label == "COMB")
+        return top + span * 0.5f * (1.0f - std::cos(x * juce::MathConstants<float>::twoPi * 4.0f));
+    if (label == "SATURATION")
+        return 0.5f - 0.35f * std::tanh((x - 0.5f) * 6.0f);
+    if (label == "WAVEFOLDER")
+        return 0.5f - 0.35f * std::sin(2.5f * std::sin(x * juce::MathConstants<float>::twoPi));
+    return 0.5f;
+}
+
+// Two cycles of each LFO wave. The random waves use a fixed table, so the icon is the same at each draw.
+float waveIconLevel(const juce::String& label, float x)
+{
+    static constexpr float table[] { 0.2f, -0.7f, 0.8f, -0.1f, 0.5f, -0.8f, 0.4f, -0.3f, 0.2f };
+    const auto cycle = x * 2.0f - std::floor(x * 2.0f);
+
+    if (label == "Square")
+        return cycle < 0.5f ? 1.0f : -1.0f;
+    if (label == "Rising Sawtooth")
+        return cycle * 2.0f - 1.0f;
+    if (label == "Falling Sawtooth")
+        return 1.0f - cycle * 2.0f;
+    if (label == "Sine")
+        return std::sin(cycle * juce::MathConstants<float>::twoPi);
+    if (label == "Triangle")
+        return 1.0f - 4.0f * std::abs(cycle - 0.5f);
+
+    const auto position = x * 8.0f;
+    const auto index = juce::jlimit(0, 7, static_cast<int>(position));
+    if (label == "Random SH")
+        return table[index];
+    if (label == "Random")
+    {
+        const auto t = 0.5f - 0.5f * std::cos((position - static_cast<float>(index)) * juce::MathConstants<float>::pi);
+        return table[index] + (table[index + 1] - table[index]) * t;
+    }
+    return 0.0f;
+}
+
+juce::Path iconPath(SelectorMenuStyle style, const juce::String& label, juce::Rectangle<float> area)
+{
+    juce::Path path;
+    for (int index = 0; index < samples; ++index)
+    {
+        const auto x = static_cast<float>(index) / (samples - 1);
+        const auto level = style == SelectorMenuStyle::FilterGrid ? filterIconLevel(label, x)
+                                                                  : 0.5f - 0.5f * waveIconLevel(label, x);
+        const juce::Point<float> point { area.getX() + x * area.getWidth(), area.getY() + level * area.getHeight() };
+        if (index == 0)
+            path.startNewSubPath(point);
+        else
+            path.lineTo(point);
+    }
+    return path;
+}
+} // namespace
+
+// One choice. A list choice is a menu item, a grid choice is a filter tile, and a wave choice is a waveform button.
+class ChoiceMenu::Choice final : public juce::Button
+{
+public:
+    Choice(ChoiceMenu& owner, int index, const juce::String& label, bool selected)
+        : juce::Button(label), owner_(owner), index_(index)
+    {
+        setTitle(label);
+        setWantsKeyboardFocus(true);
+        setToggleable(true);
+        setToggleState(selected, juce::dontSendNotification);
+        onClick = [this] { owner_.choose(index_); };
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        return owner_.handleChoiceKey(index_, key);
+    }
+
+    void paintButton(juce::Graphics& graphics, bool highlighted, bool down) override
+    {
+        const auto selected = getToggleState();
+        const auto area = getLocalBounds().toFloat();
+        const auto ink = colour(selected ? tokens::colour::primaryInk : tokens::colour::secondaryInk);
+        const auto fill = selected ? tokens::colour::selected
+                                   : (highlighted || down ? tokens::colour::raisedControl : tokens::colour::controlWell);
+
+        switch (owner_.style())
+        {
+            case SelectorMenuStyle::List:
+            {
+                if (selected || highlighted || down)
+                {
+                    graphics.setColour(colour(fill));
+                    graphics.fillRect(area);
+                }
+                paintMark(graphics, area);
+                auto textArea = getLocalBounds().withTrimmedLeft(tokens::space::sm).withTrimmedRight(tokens::space::xs);
+                textArea.removeFromRight(tokens::size::compactIcon + tokens::space::xs);
+                drawText(graphics, getButtonText(), textArea, tokens::type::controlValue, ink);
+                return;
+            }
+            case SelectorMenuStyle::FilterGrid:
+            {
+                paintFrame(graphics, area, fill, selected);
+                auto inner = getLocalBounds().reduced(tokens::space::sm, tokens::space::xs);
+                const auto label = inner.removeFromBottom(tokens::type::caption.lineHeight);
+                inner.removeFromBottom(tokens::space::xs);
+                strokeIcon(graphics, inner.toFloat(), ink);
+                drawText(graphics, getButtonText(), label, tokens::type::caption, ink, juce::Justification::centred);
+                return;
+            }
+            case SelectorMenuStyle::Waveforms:
+            {
+                paintFrame(graphics, area, fill, selected);
+                auto inner = getLocalBounds().reduced(tokens::space::md, tokens::space::sm);
+                strokeIcon(graphics, inner.removeFromLeft(waveIconWidth()).toFloat(), ink);
+                inner.removeFromLeft(tokens::space::lg);
+                const auto check = inner.removeFromRight(tokens::size::compactIcon);
+                if (selected)
+                    drawIcon(graphics, Icon::Check, check.toFloat(), colour(tokens::colour::focus));
+                drawText(graphics, getButtonText(), inner, tokens::type::controlValue, ink);
+                return;
+            }
+        }
+    }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        // A list choice is a menu item. A tile and a waveform button are buttons. Each reports its checked state.
+        class Handler final : public juce::AccessibilityHandler
+        {
+        public:
+            Handler(Choice& choice, juce::AccessibilityRole role)
+                : juce::AccessibilityHandler(choice,
+                                             role,
+                                             juce::AccessibilityActions().addAction(juce::AccessibilityActionType::press,
+                                                                                    [&choice] { choice.triggerClick(); })),
+                  choice_(choice)
+            {
+            }
+
+            juce::AccessibleState getCurrentState() const override
+            {
+                const auto state = juce::AccessibilityHandler::getCurrentState().withCheckable();
+                return choice_.getToggleState() ? state.withChecked() : state;
+            }
+
+        private:
+            Choice& choice_;
+        };
+
+        return std::make_unique<Handler>(*this, owner_.style() == SelectorMenuStyle::List
+                                                    ? juce::AccessibilityRole::menuItem
+                                                    : juce::AccessibilityRole::button);
+    }
+
+private:
+    // The selected list row has an accent bar at the left and a check at the right.
+    void paintMark(juce::Graphics& graphics, juce::Rectangle<float> area) const
+    {
+        if (!getToggleState())
+            return;
+
+        graphics.setColour(colour(tokens::colour::focus));
+        graphics.fillRect(area.withWidth(tokens::size::indicatorWidth));
+        const auto check = area.removeFromRight(static_cast<float>(tokens::size::compactIcon + tokens::space::sm))
+                               .withTrimmedRight(static_cast<float>(tokens::space::sm));
+        drawIcon(graphics, Icon::Check, check, colour(tokens::colour::focus));
+    }
+
+    static void paintFrame(juce::Graphics& graphics, juce::Rectangle<float> area, std::uint32_t fill, bool selected)
+    {
+        const auto frame = area.reduced(tokens::size::hairline * 0.5f);
+        graphics.setColour(colour(fill));
+        graphics.fillRoundedRectangle(frame, tokens::size::controlRadius);
+        graphics.setColour(colour(selected ? tokens::colour::focus : tokens::colour::hairline));
+        graphics.drawRoundedRectangle(frame, tokens::size::controlRadius, tokens::size::hairline);
+    }
+
+    void strokeIcon(juce::Graphics& graphics, juce::Rectangle<float> area, juce::Colour ink) const
+    {
+        graphics.setColour(ink);
+        graphics.strokePath(iconPath(owner_.style(), getButtonText(), area),
+                            juce::PathStrokeType(tokens::size::indicatorWidth * 0.75f));
+    }
+
+    ChoiceMenu& owner_;
+    int index_;
+};
+
+ChoiceMenu::ChoiceMenu(SelectorMenuStyle style, const juce::StringArray& labels, int selected)
+    : style_(style), selected_(selected >= 0 && selected < labels.size() ? selected : -1)
+{
+    // The canvas tests and the help shell find an open menu by this name, the same name as a JUCE menu window.
+    setName("menu");
+    setWantsKeyboardFocus(false);
+    for (int index = 0; index < labels.size(); ++index)
+    {
+        choices_.push_back(std::make_unique<Choice>(*this, index, labels[index], index == selected_));
+        addAndMakeVisible(*choices_.back());
+    }
+}
+
+ChoiceMenu::~ChoiceMenu() = default;
+
+void ChoiceMenu::setChooseCallback(std::function<void(int)> callback)
+{
+    chooseCallback_ = std::move(callback);
+}
+
+void ChoiceMenu::setDismissCallback(std::function<void()> callback)
+{
+    dismissCallback_ = std::move(callback);
+}
+
+juce::Button& ChoiceMenu::choice(int index) const
+{
+    return *choices_.at(static_cast<std::size_t>(index));
+}
+
+void ChoiceMenu::setSelectedIndex(int index)
+{
+    selected_ = index >= 0 && index < choiceCount() ? index : -1;
+    for (int choiceIndex = 0; choiceIndex < choiceCount(); ++choiceIndex)
+        choice(choiceIndex).setToggleState(choiceIndex == selected_, juce::dontSendNotification);
+}
+
+int ChoiceMenu::preferredWidth(int gridColumns) const
+{
+    if (style_ == SelectorMenuStyle::FilterGrid)
+        return padding * 2 + editor::filterTileStepX * (juce::jmax(1, gridColumns) - 1) + editor::filterTileWidth;
+
+    auto widest = 0.0f;
+    for (const auto& choice : choices_)
+        widest = juce::jmax(widest, textWidth(choice->getButtonText(), tokens::type::controlValue));
+    const auto textSpan = static_cast<int>(std::ceil(widest));
+
+    if (style_ == SelectorMenuStyle::Waveforms)
+        return padding * 2 + tokens::space::md * 2 + waveIconWidth() + tokens::space::lg + textSpan + tokens::space::lg
+             + tokens::size::compactIcon;
+
+    return padding * 2 + tokens::space::sm * 2 + textSpan + tokens::space::xs + tokens::size::compactIcon;
+}
+
+int ChoiceMenu::columns(int width) const
+{
+    if (style_ != SelectorMenuStyle::FilterGrid)
+        return 1;
+
+    const auto gap = editor::filterTileStepX - editor::filterTileWidth;
+    return juce::jmax(1, (width - padding * 2 + gap) / editor::filterTileStepX);
+}
+
+juce::Rectangle<int> ChoiceMenu::choiceBounds(int index, int width) const
+{
+    switch (style_)
+    {
+        case SelectorMenuStyle::List:
+            return { padding, padding + index * editor::menuRowHeight, width - padding * 2, editor::menuRowHeight };
+        case SelectorMenuStyle::FilterGrid:
+        {
+            const auto count = columns(width);
+            return { padding + (index % count) * editor::filterTileStepX,
+                     padding + (index / count) * editor::filterTileStepY,
+                     editor::filterTileWidth,
+                     editor::filterTileHeight };
+        }
+        case SelectorMenuStyle::Waveforms:
+            break;
+    }
+
+    return { padding, padding + index * (waveButtonHeight() + tokens::space::xs), width - padding * 2,
+             waveButtonHeight() };
+}
+
+int ChoiceMenu::preferredHeight(int width) const
+{
+    if (choices_.empty())
+        return padding * 2;
+
+    return choiceBounds(choiceCount() - 1, width).getBottom() + padding;
+}
+
+void ChoiceMenu::focusSelected()
+{
+    if (!choices_.empty())
+        choice(juce::jmax(0, selected_)).grabKeyboardFocus();
+}
+
+void ChoiceMenu::paint(juce::Graphics& graphics)
+{
+    const auto area = getLocalBounds().toFloat().reduced(tokens::size::hairline * 0.5f);
+    graphics.setColour(colour(tokens::colour::panel));
+    graphics.fillRoundedRectangle(area, tokens::size::controlRadius);
+    graphics.setColour(colour(tokens::colour::hairline));
+    graphics.drawRoundedRectangle(area, tokens::size::controlRadius, tokens::size::hairline);
+}
+
+void ChoiceMenu::resized()
+{
+    for (int index = 0; index < choiceCount(); ++index)
+        choice(index).setBounds(choiceBounds(index, getWidth()));
+}
+
+bool ChoiceMenu::keyPressed(const juce::KeyPress& key)
+{
+    if (key == juce::KeyPress::escapeKey)
+    {
+        if (dismissCallback_)
+            dismissCallback_();
+        return true;
+    }
+    return false;
+}
+
+bool ChoiceMenu::handleChoiceKey(int index, const juce::KeyPress& key)
+{
+    const auto code = key.getKeyCode();
+    if (code == juce::KeyPress::returnKey || code == juce::KeyPress::spaceKey)
+    {
+        choose(index);
+        return true;
+    }
+
+    const auto row = columns(getWidth());
+    auto next = index;
+    if (code == juce::KeyPress::upKey)
+        next -= row;
+    else if (code == juce::KeyPress::downKey)
+        next += row;
+    else if (code == juce::KeyPress::leftKey)
+        next -= 1;
+    else if (code == juce::KeyPress::rightKey)
+        next += 1;
+    else if (code == juce::KeyPress::tabKey)
+        next += key.getModifiers().isShiftDown() ? -1 : 1;
+    else
+        return keyPressed(key);
+
+    // The focus stops at the first and last choices. Tab stays inside the open menu.
+    if (next >= 0 && next < choiceCount())
+        choice(next).grabKeyboardFocus();
+    return true;
+}
+
+void ChoiceMenu::choose(int index)
+{
+    if (chooseCallback_)
+        chooseCallback_(index);
+}
+
+// The layer under an open menu. A click on it closes the menu and goes nowhere else.
+class SelectorPopup::Layer final : public juce::Component
+{
+public:
+    explicit Layer(SelectorPopup& owner) : owner_(owner)
+    {
+        setName("menu layer");
+        setWantsKeyboardFocus(false);
+    }
+
+    void mouseDown(const juce::MouseEvent&) override
+    {
+        owner_.close();
+    }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return createIgnoredAccessibilityHandler(*this);
+    }
+
+private:
+    SelectorPopup& owner_;
+};
+
+namespace
+{
+juce::Component* menuParentFor(juce::Component& opener)
+{
+    if (auto* lookAndFeel = dynamic_cast<SolsticeLookAndFeel*>(&opener.getLookAndFeel()))
+        if (auto* parent = lookAndFeel->menuParent(); parent != nullptr && parent->isParentOf(&opener))
+            return parent;
+
+    return opener.getTopLevelComponent();
+}
+} // namespace
+
+SelectorPopup::SelectorPopup(juce::Component& opener, std::unique_ptr<ChoiceMenu> menu)
+    : opener_(&opener), parent_(menuParentFor(opener)), layer_(std::make_unique<Layer>(*this)), menu_(std::move(menu))
+{
+    menu_->setDismissCallback([this] { close(); });
+    if (parent_ == nullptr)
+        return;
+
+    auto& parent = *parent_;
+    const auto anchor = parent.getLocalArea(&opener, opener.getLocalBounds());
+    const auto width = juce::jmin(parent.getWidth(),
+                                  juce::jmax(menu_->preferredWidth(),
+                                             menu_->style() == SelectorMenuStyle::List ? anchor.getWidth() : 0));
+    const auto height = juce::jmin(parent.getHeight(), menu_->preferredHeight(width));
+
+    // The menu opens under the opener. If it does not fit there, it opens above. It stays inside the parent.
+    auto y = anchor.getBottom();
+    if (y + height > parent.getHeight() && anchor.getY() - height >= 0)
+        y = anchor.getY() - height;
+    y = juce::jlimit(0, juce::jmax(0, parent.getHeight() - height), y);
+    const auto x = juce::jlimit(0, juce::jmax(0, parent.getWidth() - width), anchor.getX());
+
+    layer_->setBounds(parent.getLocalBounds());
+    menu_->setBounds(x, y, width, height);
+    for (auto* component : { static_cast<juce::Component*>(layer_.get()), static_cast<juce::Component*>(menu_.get()) })
+    {
+        component->setAlwaysOnTop(true);
+        parent.addAndMakeVisible(*component);
+        component->toFront(false);
+    }
+
+    open_ = true;
+    menu_->focusSelected();
+}
+
+SelectorPopup::~SelectorPopup()
+{
+    remove();
+}
+
+void SelectorPopup::setClosedCallback(std::function<void()> callback)
+{
+    closed_ = std::move(callback);
+}
+
+void SelectorPopup::remove()
+{
+    open_ = false;
+    for (auto* component : { static_cast<juce::Component*>(layer_.get()), static_cast<juce::Component*>(menu_.get()) })
+        if (auto* parent = component->getParentComponent())
+            parent->removeChildComponent(component);
+}
+
+void SelectorPopup::close()
+{
+    if (!open_)
+        return;
+
+    remove();
+    if (opener_ != nullptr && opener_->isShowing())
+        opener_->grabKeyboardFocus();
+    if (closed_)
+        closed_();
+}
+} // namespace solstice::ui

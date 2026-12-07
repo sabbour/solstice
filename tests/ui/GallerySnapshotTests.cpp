@@ -11,6 +11,7 @@
 #include "panels/SynthPage.h"
 #include "shell/AppShell.h"
 
+#include <algorithm>
 #include <array>
 #include <tuple>
 #include <utility>
@@ -100,13 +101,13 @@ int compare(const juce::Image& actual, const juce::Image& expected, juce::Image&
 
     return count;
 }
-// Renders the shell and compares it with its golden PNG. In update mode it writes the golden PNG.
-void checkSnapshot(juce::Component& shell, const juce::String& name, bool update)
+// Renders the shell at a scale and compares it with its golden PNG. In update mode it writes the golden PNG.
+void checkSnapshot(juce::Component& shell, const juce::String& name, bool update, float scale = 1.0f)
 {
     CAPTURE(name);
-    const auto actual = render(shell, 1.0f);
+    const auto actual = render(shell, scale);
     // The 1.5x preview has the scale of the mocks. It is for visual review. The test does not compare it.
-    REQUIRE(writePng(render(shell, 1.5f), outputDirectory().getChildFile(name + "@1.5x.png")));
+    REQUIRE(writePng(render(shell, 1.5f * scale), outputDirectory().getChildFile(name + "@1.5x.png")));
     const auto golden = snapshotDirectory().getChildFile(name + ".png");
 
     // In update mode the test writes the golden image and does not compare.
@@ -231,6 +232,32 @@ TEST_CASE("Gallery sections match the committed snapshots at normal and narrow w
             shell.setPage(section.get(), "COMPONENT GALLERY");
             shell.setSize(width, ui::tokens::size::topBarHeight + section->heightForWidth(width));
             checkSnapshot(shell, juce::String(entry.name) + "-" + juce::String(width), update);
+        }
+    }
+}
+
+TEST_CASE("The value and selector menu sections match the committed snapshots at the canvas width and at 75%")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+
+    // Slice J compares these sections with mocks 05 and 12. They render at the canvas width and at the 75% scale.
+    for (const auto* name : { "values", "selector-menus" })
+    {
+        const auto& sections = gallery::gallerySections();
+        const auto entry = std::find_if(sections.begin(), sections.end(),
+                                        [name](const auto& section) { return juce::String(section.name) == name; });
+        REQUIRE(entry != sections.end());
+
+        for (const auto& [suffix, scale] : canvasScales)
+        {
+            ui::AppShell shell;
+            auto section = entry->create();
+            shell.setPage(section.get(), "COMPONENT GALLERY");
+            const auto width = ui::tokens::canvas::width;
+            shell.setSize(width, shell.topBarHeight(width) + section->heightForWidth(width));
+            checkSnapshot(shell, juce::String(name) + "-" + suffix, update, static_cast<float>(scale));
+            shell.setPage(nullptr, {});
         }
     }
 }

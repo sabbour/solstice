@@ -1,0 +1,150 @@
+#pragma once
+
+#include "theme/SolsticeTheme.h"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <functional>
+#include <memory>
+#include <vector>
+
+namespace solstice::ui
+{
+/**
+ * The open view of a selector. List gives one menu item for each choice.
+ * FilterGrid gives one filter tile with a response icon for each choice.
+ * Waveforms gives one waveform button for each choice. Any thread can read
+ * the values. Conversion cannot fail.
+ */
+enum class SelectorMenuStyle
+{
+    List,
+    FilterGrid,
+    Waveforms
+};
+
+/**
+ * One choice of a selector: the visible label and the stored value that a
+ * choice command sends. Plain data. Any thread can make or copy it. Copy can
+ * throw an allocation exception.
+ */
+struct SelectorChoice
+{
+    juce::String label;
+    double value { 0.0 };
+};
+
+/**
+ * The open choices of a selector in choice order. It shows the selected
+ * choice with the accent mark and a check. One click on a choice calls the
+ * choose callback with the choice index. Up and Down move the focus through
+ * the choices and stop at the first and last choices. A filter grid also uses
+ * Left and Right. Return or Space on a focused choice chooses it. Escape
+ * calls the dismiss callback. The component name is "menu".
+ *
+ * Its owner is a SelectorPopup or a gallery fixture. The menu owns its choice
+ * buttons. Construct and use it on the JUCE message thread. A callback must
+ * not delete the menu. It cannot fail and writes no disk state.
+ */
+class ChoiceMenu final : public juce::Component
+{
+public:
+    /** Copies the labels. selected is the index of the current choice, or -1 if the value matches no choice. */
+    ChoiceMenu(SelectorMenuStyle style, const juce::StringArray& labels, int selected);
+    /** Destruction cannot fail. */
+    ~ChoiceMenu() override;
+
+    /** Sets the callback for a chosen choice index. */
+    void setChooseCallback(std::function<void(int)> callback);
+    /** Sets the callback for Escape. */
+    void setDismissCallback(std::function<void()> callback);
+
+    /** Returns the style. */
+    SelectorMenuStyle style() const noexcept { return style_; }
+    /** Returns the count of choices. */
+    int choiceCount() const noexcept { return static_cast<int>(choices_.size()); }
+    /** Returns the button of a choice. The index must be less than choiceCount. */
+    juce::Button& choice(int index) const;
+    /** Returns the selected index, or -1. */
+    int selectedIndex() const noexcept { return selected_; }
+    /** Moves the accent mark and the check to a choice. -1 or an index out of range clears them. */
+    void setSelectedIndex(int index);
+
+    /** Returns the width that shows each label in full. A filter grid gets the count of tiles in a row. */
+    int preferredWidth(int gridColumns = 3) const;
+    /** Returns the height for a width. A filter grid puts as many tiles in a row as the width holds. */
+    int preferredHeight(int width) const;
+    /** Gives the keyboard focus to the selected choice, or to the first choice. */
+    void focusSelected();
+
+    /** JUCE calls this method on the message thread for painting. It cannot fail. */
+    void paint(juce::Graphics&) override;
+    /** JUCE calls this method on the message thread for layout. It cannot fail. */
+    void resized() override;
+    /** Handles Escape. JUCE calls it on the message thread. */
+    bool keyPressed(const juce::KeyPress& key) override;
+
+private:
+    class Choice;
+
+    int columns(int width) const;
+    juce::Rectangle<int> choiceBounds(int index, int width) const;
+    bool handleChoiceKey(int index, const juce::KeyPress& key);
+    void choose(int index);
+
+    SelectorMenuStyle style_;
+    int selected_;
+    std::vector<std::unique_ptr<Choice>> choices_;
+    std::function<void(int)> chooseCallback_;
+    std::function<void()> dismissCallback_;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChoiceMenu)
+};
+
+/**
+ * Shows one ChoiceMenu as a canvas overlay next to its opener. The menu goes
+ * into the menu parent of the SolsticeLookAndFeel, the AppShell canvas, so it
+ * draws at the canvas scale. Outside a shell it goes into the top-level
+ * component of the opener. The menu sits under the opener, or above it if the
+ * space under it is too small, and stays inside its parent. A transparent
+ * layer under the menu covers the rest of the parent. A click on that layer
+ * closes the menu and does not reach the control under the pointer.
+ *
+ * The opener owns the popup and keeps it while the menu is open. The popup
+ * owns the menu and the layer. Escape in the menu and a click outside it
+ * close the menu, give the keyboard focus to the opener, and call the closed
+ * callback. Destruction removes an open menu without a focus change or a
+ * callback. Construct and use it on the JUCE message thread. It cannot fail.
+ */
+class SelectorPopup final
+{
+public:
+    /** Takes ownership of the menu and shows it next to the opener. */
+    SelectorPopup(juce::Component& opener, std::unique_ptr<ChoiceMenu> menu);
+    /** Removes an open menu. */
+    ~SelectorPopup();
+
+    /** Returns the menu. */
+    ChoiceMenu& menu() const noexcept { return *menu_; }
+    /** Returns true until the menu closes. */
+    bool isOpen() const noexcept { return open_; }
+    /** Sets the callback that close calls. */
+    void setClosedCallback(std::function<void()> callback);
+    /** Removes the menu, gives the focus to the opener, and calls the closed callback. A second call does nothing. */
+    void close();
+
+private:
+    class Layer;
+
+    void remove();
+
+    juce::Component::SafePointer<juce::Component> opener_;
+    juce::Component::SafePointer<juce::Component> parent_;
+    std::unique_ptr<Layer> layer_;
+    std::unique_ptr<ChoiceMenu> menu_;
+    std::function<void()> closed_;
+    bool open_ { false };
+
+    JUCE_DECLARE_NON_COPYABLE(SelectorPopup)
+};
+} // namespace solstice::ui

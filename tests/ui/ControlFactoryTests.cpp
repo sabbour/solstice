@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "components/ComboBox.h"
 #include "components/Knob.h"
 #include "components/Stepper.h"
 #include "components/Toggle.h"
@@ -112,7 +113,10 @@ TEST_CASE("The factory makes the primitive for each control kind with the schema
         CHECK(control->getComponentID() == id);
         CHECK((dynamic_cast<Knob*>(control.get()) != nullptr) == (kind == ControlKind::Knob));
         CHECK((dynamic_cast<Toggle*>(control.get()) != nullptr) == (kind == ControlKind::Toggle));
-        CHECK((dynamic_cast<Stepper*>(control.get()) != nullptr) == (kind == ControlKind::Stepper));
+        // A Stepper spec with choices gets a selector.
+        const auto selector = kind == ControlKind::Stepper && !spec.choices.empty();
+        CHECK((dynamic_cast<Stepper*>(control.get()) != nullptr) == (kind == ControlKind::Stepper && !selector));
+        CHECK((dynamic_cast<ComboBox*>(control.get()) != nullptr) == selector);
         CHECK(controlPreferredHeight(*control) > 0);
     }
 }
@@ -196,7 +200,7 @@ TEST_CASE("A factory control sends events with the schema ID and keeps the ID on
                                [&events](const ControlEvent& event) { events.push_back(event); });
     control->setSize(160, controlPreferredHeight(*control));
 
-    CHECK(control->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(control->keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
     REQUIRE(events.size() == 1);
     CHECK(events[0].id == "Filter 1 Type");
     CHECK(events[0].gesture == ControlGesture::Commit);
@@ -273,21 +277,11 @@ TEST_CASE("A document field gets the editable, read-only, or absent control stat
     CHECK_FALSE(absent->getBounds().intersects(editable->getBounds()));
 }
 
-TEST_CASE("A read-only choice field shows its choice label with no step buttons")
+TEST_CASE("A read-only choice field shows its choice label in a selector that opens no menu")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     const auto parsed = solstice::preset::parse(initMpe());
     REQUIRE(parsed.valid());
-
-    const auto buttons = [](juce::Component& control)
-    {
-        std::vector<juce::Button*> found;
-        for (auto* child : control.getChildren())
-            for (auto* grandchild : child->getChildren())
-                if (auto* button = dynamic_cast<juce::Button*>(grandchild))
-                    found.push_back(button);
-        return found;
-    };
 
     const std::vector<std::pair<std::string_view, juce::String>> expected {
         { "Source 1 Type", "Wavetable" },
@@ -323,12 +317,13 @@ TEST_CASE("A read-only choice field shows its choice label with no step buttons"
         CHECK(model.valueText == label);
         CHECK(model.exactText == label);
 
-        const auto steps = buttons(*control);
-        CHECK(steps.size() == 2);
-        for (const auto* button : steps)
-            CHECK_FALSE(button->isVisible());
-
-        control->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+        auto* selector = dynamic_cast<ComboBox*>(control);
+        REQUIRE(selector != nullptr);
+        CHECK(selector->shownText().equalsIgnoreCase(label));
+        selector->showMenu();
+        CHECK(selector->openMenu() == nullptr);
+        for (const auto code : { juce::KeyPress::upKey, juce::KeyPress::downKey, juce::KeyPress::deleteKey })
+            control->keyPressed(juce::KeyPress(code));
     }
     CHECK(recorder.events.empty());
 
@@ -341,17 +336,13 @@ TEST_CASE("A read-only choice field shows its choice label with no step buttons"
     word.token = "abc";
     CHECK(makeControlModel(*sourceType, word).valueText == "abc");
 
-    // An editable choice field keeps its step buttons and steps.
+    // An editable choice field steps through its choices.
     const auto* filterType = findControl("Filter 1 Type");
     REQUIRE(filterType != nullptr);
     REQUIRE(filterType->editability == Editability::Editable);
     auto editable = makeControl(*filterType, makeControlModel(*filterType, 0.0), recorder.callback());
     editable->setSize(160, controlPreferredHeight(*editable));
-    const auto steps = buttons(*editable);
-    REQUIRE(steps.size() == 2);
-    for (auto* button : steps)
-        CHECK(button->isVisible());
-    steps[1]->onClick();
+    CHECK(editable->keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
     REQUIRE(recorder.events.size() == 1);
     CHECK(recorder.events[0].id == "Filter 1 Type");
     CHECK(recorder.events[0].value == 1.0);
@@ -453,8 +444,13 @@ TEST_CASE("An editable knob previews a drag, commits on release, cancels, and re
     CHECK(recorder.events[3].value == doctest::Approx(0.4));
     CHECK_FALSE(knob->showsValue());
 
-    // A double-click resets the field to its default value.
-    knob->mouseDoubleClick(mouseEvent(slider, centre, centre, 2));
+    // A double-click keeps the value. Alt+click resets the field to its default value.
+    slider.mouseDown(mouseEvent(slider, centre, centre, 2));
+    slider.mouseUp(mouseEvent(slider, centre, centre, 2));
+    CHECK(recorder.events.size() == 4);
+    const auto alt = juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::altModifier);
+    slider.mouseDown(mouseEvent(slider, centre, centre, 1, false, alt));
+    slider.mouseUp(mouseEvent(slider, centre, centre, 1, false, alt));
     REQUIRE(recorder.events.size() == 5);
     CHECK(recorder.events[4].gesture == ControlGesture::Reset);
     CHECK(recorder.events[4].value == doctest::Approx(cutoff->fixtureValue));
@@ -479,15 +475,15 @@ TEST_CASE("The arrow keys and the wheel step an editable knob and commit each st
     CHECK(recorder.events[1].gesture == ControlGesture::Commit);
     CHECK(recorder.events[1].value == doctest::Approx(0.399));
 
-    // One wheel step up commits one arrow-key step. Shift gives the fine step.
+    // One wheel notch up commits 3.5% of the range. Shift gives the same notch.
     const auto centre = knob->getLocalBounds().getCentre().toFloat();
     knob->mouseWheelMove(mouseEvent(*knob, centre, centre), wheelUp());
     REQUIRE(recorder.events.size() == 3);
     CHECK(recorder.events[2].gesture == ControlGesture::Commit);
-    CHECK(recorder.events[2].value == doctest::Approx(0.41));
+    CHECK(recorder.events[2].value == doctest::Approx(0.435));
     knob->mouseWheelMove(mouseEvent(*knob, centre, centre, 1, false, juce::ModifierKeys::shiftModifier), wheelUp());
     REQUIRE(recorder.events.size() == 4);
-    CHECK(recorder.events[3].value == doctest::Approx(0.401));
+    CHECK(recorder.events[3].value == doctest::Approx(0.435));
 
     // The listener copy of a wheel event from the inner slider does not step a second time.
     auto& slider = sliderOf(*knob);
@@ -542,4 +538,115 @@ TEST_CASE("A knob with a value grid sends only values on the grid")
         REQUIRE(recorder.events.size() == 2);
         CHECK(recorder.events[1].value == doctest::Approx(gridCase.fineStepUp));
     }
+}
+TEST_CASE("A choice field resolves its label before the edit state and its selector sends stored values")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto* filterType = findControl("Filter 1 Type");
+    const auto* sourceType = findControl("Source 4 Type");
+    const auto* octave = findControl("Octave Shift");
+    const auto* wave = findControl("LFO 2 Wave Shape");
+    REQUIRE(filterType != nullptr);
+    REQUIRE(sourceType != nullptr);
+    REQUIRE(octave != nullptr);
+    REQUIRE(wave != nullptr);
+
+    // The stored token 0.0 of an editable field shows its label.
+    FieldValue zero { 0.0 };
+    zero.token = "0.0";
+    auto model = makeControlModel(*filterType, zero);
+    CHECK(model.valueText == "LP12");
+    CHECK_FALSE(model.readOnly);
+    CHECK(model.enabled);
+
+    // A read-only Sampler shows its label and stays read-only.
+    FieldValue sampler { 1.0 };
+    sampler.token = "1.0";
+    model = makeControlModel(*sourceType, sampler);
+    CHECK(model.valueText == "Sampler");
+    CHECK(model.readOnly);
+
+    // A blocked dependency shows the label in the disabled state.
+    FieldValue blocked { 2.0 };
+    blocked.dependenciesHold = false;
+    model = makeControlModel(*filterType, blocked);
+    CHECK(model.valueText == "BP");
+    CHECK_FALSE(model.enabled);
+
+    // An unknown index of an editable field shows the stored token. No choice is selected.
+    FieldValue unknown { 15.0 };
+    unknown.token = "15.0";
+    Recorder recorder;
+    auto control = makeControl(*filterType, makeControlModel(*filterType, unknown), recorder.callback());
+    auto* selector = dynamic_cast<ComboBox*>(control.get());
+    REQUIRE(selector != nullptr);
+    CHECK(selector->shownText() == "15.0");
+    CHECK(selector->selectedIndex() == -1);
+
+    // The choices keep the field order and send the stored value.
+    REQUIRE(selector->choices().size() == filterType->choices.size());
+    for (std::size_t index = 0; index < filterType->choices.size(); ++index)
+    {
+        CHECK(selector->choices()[index].label == text(filterType->choices[index].label));
+        CHECK(selector->choices()[index].value == text(filterType->choices[index].raw).getDoubleValue());
+    }
+    CHECK(selector->menuStyle() == SelectorMenuStyle::FilterGrid);
+    CHECK(control->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    REQUIRE(recorder.events.size() == 1);
+    CHECK(recorder.events[0].value == 14.0);
+
+    // A token that is not a number shows the token and selects no choice, so the first choice is a change.
+    FieldValue word { 0.0 };
+    word.token = "abc";
+    auto wordControl = makeControl(*filterType, makeControlModel(*filterType, word), recorder.callback());
+    auto* wordSelector = dynamic_cast<ComboBox*>(wordControl.get());
+    REQUIRE(wordSelector != nullptr);
+    CHECK(wordSelector->shownText() == "abc");
+    CHECK(wordSelector->selectedIndex() == -1);
+    CHECK(wordControl->keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    REQUIRE(recorder.events.size() == 2);
+    CHECK(recorder.events[1].value == 0.0);
+    recorder.events.pop_back();
+
+    // A read-only selector sends no commit and no reset.
+    auto readOnly = makeControl(*sourceType, makeControlModel(*sourceType, sampler), recorder.callback());
+    auto* closed = dynamic_cast<ComboBox*>(readOnly.get());
+    REQUIRE(closed != nullptr);
+    CHECK(closed->shownText() == "SAMPLER");
+    for (const auto code : { juce::KeyPress::downKey, juce::KeyPress::deleteKey, juce::KeyPress::returnKey })
+        readOnly->keyPressed(juce::KeyPress(code));
+    CHECK(closed->openMenu() == nullptr);
+    CHECK(recorder.events.size() == 1);
+
+    // An absent field shows no value.
+    FieldValue absent;
+    absent.present = false;
+    CHECK_FALSE(makeControlModel(*filterType, absent).enabled);
+
+    // The wave shape opens its waveform buttons. An integer without choices keeps its stepper.
+    auto waves = makeControl(*wave, makeControlModel(*wave, wave->fixtureValue), {});
+    REQUIRE(dynamic_cast<ComboBox*>(waves.get()) != nullptr);
+    CHECK(dynamic_cast<ComboBox*>(waves.get())->menuStyle() == SelectorMenuStyle::Waveforms);
+    CHECK(dynamic_cast<Stepper*>(makeControl(*octave, makeControlModel(*octave, 0.0), {}).get()) != nullptr);
+}
+
+TEST_CASE("The factory sets the context callback of a knob only")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto* cutoff = findControl("Filter 1 Cutoff");
+    const auto* voice = findControl("Voice Mode");
+    REQUIRE(cutoff != nullptr);
+    REQUIRE(voice != nullptr);
+    std::vector<ControlContextRequest> requests;
+    const auto callback = [&requests](const ControlContextRequest& request) { requests.push_back(request); };
+
+    auto knob = makeControl(*cutoff, makeControlModel(*cutoff, 0.4), {});
+    auto selector = makeControl(*voice, makeControlModel(*voice, 0.0), {});
+    CHECK(setControlContextCallback(*knob, callback));
+    CHECK_FALSE(setControlContextCallback(*selector, callback));
+
+    CHECK(knob->keyPressed(juce::KeyPress(juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0)));
+    REQUIRE(requests.size() == 1);
+    CHECK(requests[0].id == "Filter 1 Cutoff");
+    CHECK(requests[0].source == ContextSource::Keyboard);
 }

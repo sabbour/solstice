@@ -71,7 +71,7 @@ Controls accept the following gestures throughout the editor. Value text uses [F
 
 | Control | Pointer | Keyboard |
 | --- | --- | --- |
-| Knob | Click to grab without changing the value. Drag up to increase and down to decrease. 110 canvas px of travel covers the full range. Horizontal travel does nothing. Ctrl+drag hides the pointer and changes the value by drag speed for fine steps. The value replaces the label during hover or drag. One wheel notch moves 3.5% of the range. Right-click a modulation target to open its connections. | Use the arrow keys to step the value. Use the keyboard context-menu action to open the same connections. |
+| Knob | Click to grab without changing the value. Drag up to increase and down to decrease. 110 canvas px of travel covers the full range. Horizontal travel does nothing. Ctrl+drag hides the pointer and changes the value by drag speed for fine steps. The value replaces the label during hover or drag. One wheel notch moves 3.5% of the range. Right-click a modulation target to open its connections. | Use the arrow keys to step the value. Press Shift+F10, the Windows keyboard context-menu action, to open the same connections. |
 | Toggle, button, or tab | Click to change state, do the action, or show the page. | Press Space or Enter to activate. Use Left and Right to move between the top-bar tabs. |
 | Selector | Click to open the choices. Click a choice to select it. | Press Up or Down to step through the choices without opening the menu. Stop at the first and last choices. |
 | Graph or X/Y pad | Drag a point or handle to change its value. | Focus a point or handle and use the arrow keys to move it. |
