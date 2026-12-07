@@ -361,7 +361,7 @@ If the host calls `setStateInformation` with raw `.equatorpreset` bytes in `ICom
 
 The plugin changes some values when it loads a format 2.0.11 preset. The readback shows the changed values. The Slide curves are one such change.
 
-On load, the plugin compares `Slide Absolute To Relative Mode Enabled` with each of the four Slide curves, `SLIDE0` to `SLIDE3`. In `init MPE`, the flag is `1.0`, and each curve starts at `x="-1.0"`. If the flag is `0.0` and the curve starts at `x="-1.0"`, each `x` and `y` becomes `(v + 1) / 2`. If the flag is `1.0` and the curve starts at `x="0.0"`, each `x` and `y` becomes `2v - 1`. A curve that agrees with the flag keeps its points. For example, the `init MPE` curve `(-1, -1)`, `(0, 0)`, `(1, 1)` reads back as `(0, 0)`, `(0.5, 0.5)`, `(1, 1)` when the flag is `0.0`. Thus a flag edit that keeps the curves gets this conversion on the next load.
+On load, the plugin compares `Slide Absolute To Relative Mode Enabled` with each of the four Slide curves, `SLIDE0` to `SLIDE3`. In `init MPE`, the flag is `1.0`, and each curve starts at `x="-1.0"`. If the flag is `0.0` and the curve starts at `x="-1.0"`, each `x` and `y` becomes `(v + 1) / 2`. If the flag is `1.0` and the curve starts at `x="0.0"`, each `x` and `y` becomes `2v - 1`. A curve that agrees with the flag keeps its points: a curve that starts at `x="0.0"` with flag `0.0`, or a curve that starts at `x="-1.0"` with flag `1.0`. For example, the `init MPE` curve `(-1, -1)`, `(0, 0)`, `(1, 1)` reads back as `(0, 0)`, `(0.5, 0.5)`, `(1, 1)` when the flag is `0.0`. Thus a flag edit that keeps the curves gets this conversion on the next load.
 
 ### Public parameters
 
