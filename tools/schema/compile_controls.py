@@ -2,6 +2,7 @@
 """Generate the UI control catalog from the schema and control matrix."""
 
 import argparse
+import fnmatch
 import json
 import re
 from pathlib import Path
@@ -176,6 +177,100 @@ DISPLAY_ENUM = {
 }
 
 
+def load_help(help_path, layout_path, fields):
+    help = json.loads(help_path.read_text(encoding="utf-8"))
+    descriptions = help.get("fields")
+    surfaces = help.get("surfaces")
+    if not isinstance(descriptions, list) or not isinstance(surfaces, list):
+        raise SystemExit("help descriptions need fields and surfaces lists")
+
+    schema_ids = {field["id"] for field in fields}
+    matches_by_id = {schema_id: [] for schema_id in schema_ids}
+    for index, description in enumerate(descriptions):
+        pattern = description.get("match")
+        if not isinstance(pattern, str) or not pattern:
+            raise SystemExit(f"help field entry {index} has no match")
+        for required in ("title", "summary", "detail"):
+            if not isinstance(description.get(required), str) or not description[required].strip():
+                raise SystemExit(f'help field "{pattern}" has no {required}')
+        matching_ids = [
+            schema_id for schema_id in schema_ids
+            if fnmatch.fnmatchcase(schema_id, pattern)
+        ]
+        if not matching_ids:
+            raise SystemExit(f'help match "{pattern}" does not match a schema field')
+        for schema_id in matching_ids:
+            matches_by_id[schema_id].append(description)
+
+    selected = {}
+    for schema_id, descriptions_for_id in matches_by_id.items():
+        if not descriptions_for_id:
+            raise SystemExit(f'control "{schema_id}" has no help description')
+        exact = [
+            description for description in descriptions_for_id
+            if description["match"] == schema_id
+        ]
+        if exact:
+            candidates = exact
+        else:
+            specificity = max(
+                len(description["match"].replace("*", "").replace("?", ""))
+                for description in descriptions_for_id
+            )
+            candidates = [
+                description for description in descriptions_for_id
+                if len(description["match"].replace("*", "").replace("?", ""))
+                == specificity
+            ]
+        if len(candidates) != 1:
+            raise SystemExit(f'control "{schema_id}" has ambiguous help descriptions')
+        selected[schema_id] = candidates[0]
+
+    layout = layout_path.read_text(encoding="utf-8")
+    if not layout.strip():
+        raise SystemExit("editor layout has no captured labels")
+    for schema_id, description in selected.items():
+        related = description.get("related", [])
+        if not isinstance(related, list) or any(
+            not isinstance(item, str) for item in related
+        ):
+            raise SystemExit(f'control "{schema_id}" has invalid related controls')
+        for related_id in related:
+            if related_id not in schema_ids:
+                raise SystemExit(
+                    f'control "{schema_id}" references unknown help ID "{related_id}"'
+                )
+        for effect in ("lowEffect", "highEffect"):
+            if effect in description and not isinstance(description[effect], str):
+                raise SystemExit(f'control "{schema_id}" has invalid {effect}')
+
+    seen_surfaces = set()
+    for index, surface in enumerate(surfaces):
+        surface_id = surface.get("id")
+        if not isinstance(surface_id, str) or not surface_id:
+            raise SystemExit(f"help surface entry {index} has no ID")
+        if surface_id in seen_surfaces:
+            raise SystemExit(f'duplicate help ID "{surface_id}"')
+        if surface_id in schema_ids:
+            raise SystemExit(f'help ID "{surface_id}" is used by a schema field')
+        seen_surfaces.add(surface_id)
+        for required in ("title", "summary", "detail"):
+            if not isinstance(surface.get(required), str) or not surface[required].strip():
+                raise SystemExit(f'help surface "{surface_id}" has no {required}')
+    known_surface_ids = set(seen_surfaces)
+    for surface in surfaces:
+        related = surface.get("related", [])
+        if not isinstance(related, list) or any(
+            item not in schema_ids and item not in known_surface_ids
+            for item in related
+        ):
+            raise SystemExit(
+                f'help surface "{surface["id"]}" has an unknown related ID'
+            )
+
+    return selected, surfaces
+
+
 def enum_json(field):
     return field.get("enum") or []
 
@@ -228,10 +323,13 @@ def dependency_initializer(field):
     ) + "}"
 
 
-def compile_controls(schema_path, matrix_path, output_path):
+def compile_controls(
+        schema_path, matrix_path, output_path, help_path, layout_path):
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     sections = parse_matrix(matrix_path)
     matrix_fields = validate(schema, sections)
+    help_fields, help_surfaces = load_help(
+        help_path, layout_path, schema["fields"])
     section_by_id = {
         schema_id: section
         for section, rows in sections
@@ -323,6 +421,52 @@ def compile_controls(schema_path, matrix_path, output_path):
         )
     lines.extend([
         "};",
+        "",
+        "const std::vector<HelpSpec> help =",
+        "{",
+    ])
+    for field in schema["fields"]:
+        description = help_fields[field["id"]]
+        related_ids = description.get("related", [])
+        related_labels = [
+            help_fields[related_id]["title"] for related_id in related_ids
+        ]
+        lines.append(
+            "    {"
+            f"{cpp_string(field['id'])}, {cpp_string(description['title'])}, "
+            f"{cpp_string(description['summary'])}, {cpp_string(description['detail'])}, "
+            f"{cpp_string(description.get('lowEffect', ''))}, "
+            f"{cpp_string(description.get('highEffect', ''))}, "
+            "{"
+            + ", ".join(cpp_string(value) for value in related_ids)
+            + "}, {"
+            + ", ".join(cpp_string(value) for value in related_labels)
+            + "}"
+            "},"
+        )
+    for surface in help_surfaces:
+        related_ids = surface.get("related", [])
+        related_labels = [
+            help_fields[related_id]["title"] if related_id in help_fields
+            else next(
+                item["title"] for item in help_surfaces
+                if item["id"] == related_id
+            )
+            for related_id in related_ids
+        ]
+        lines.append(
+            "    {"
+            f"{cpp_string(surface['id'])}, {cpp_string(surface['title'])}, "
+            f"{cpp_string(surface['summary'])}, {cpp_string(surface['detail'])}, "
+            "\"\", \"\", {"
+            + ", ".join(cpp_string(value) for value in related_ids)
+            + "}, {"
+            + ", ".join(cpp_string(value) for value in related_labels)
+            + "}"
+            "},"
+        )
+    lines.extend([
+        "};",
         "} // namespace",
         "",
         "const std::vector<ControlSpec>& controlCatalog()",
@@ -347,6 +491,19 @@ def compile_controls(schema_path, matrix_path, output_path):
         "    return controls;",
         "}",
         "",
+        "const std::vector<HelpSpec>& helpCatalog()",
+        "{",
+        "    return help;",
+        "}",
+        "",
+        "const HelpSpec* findHelp(std::string_view id)",
+        "{",
+        "    for (const auto& spec : help)",
+        "        if (spec.id == id)",
+        "            return &spec;",
+        "    return nullptr;",
+        "}",
+        "",
         "} // namespace solstice::ui",
         "",
     ])
@@ -359,9 +516,17 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--schema", type=Path, required=True)
     parser.add_argument("--matrix", type=Path, required=True)
+    parser.add_argument("--descriptions", type=Path, required=True)
+    parser.add_argument("--layout", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args()
-    compile_controls(arguments.schema, arguments.matrix, arguments.output)
+    compile_controls(
+        arguments.schema,
+        arguments.matrix,
+        arguments.output,
+        arguments.descriptions,
+        arguments.layout,
+    )
 
 
 if __name__ == "__main__":

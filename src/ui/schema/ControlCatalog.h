@@ -129,6 +129,30 @@ struct ControlSpec
 };
 
 /**
+ * One generated help topic. The catalog owns all text and ID views for the
+ * process lifetime. Any thread can read a topic. Lookup does not fail.
+ */
+struct HelpSpec
+{
+    /** Stable schema or UI ID. */
+    std::string_view id;
+    /** Exact label from the editor interface specification. */
+    std::string_view title;
+    /** Short purpose text for a tooltip. */
+    std::string_view summary;
+    /** Extended text for the Help strip. */
+    std::string_view detail;
+    /** Meaning of the low value, when the schema gives a useful meaning. */
+    std::string_view lowEffect;
+    /** Meaning of the high value, when the schema gives a useful meaning. */
+    std::string_view highEffect;
+    /** Stable IDs of related controls. */
+    std::vector<std::string_view> relatedControlIds;
+    /** Labels of related controls, in relatedControlIds order. */
+    std::vector<std::string_view> relatedControlLabels;
+};
+
+/**
  * The catalog stays static for the process lifetime. Any thread can read it. The function does not fail.
  */
 const std::vector<ControlSpec>& controlCatalog();
@@ -143,4 +167,15 @@ const ControlSpec* findControl(std::string_view schemaId);
  * The function returns an empty vector for an unknown section. Allocation can throw an exception.
  */
 std::vector<const ControlSpec*> controlsInSection(std::string_view section);
+
+/**
+ * The catalog stays static for the process lifetime. Any thread can read it. The function does not fail.
+ */
+const std::vector<HelpSpec>& helpCatalog();
+
+/**
+ * The result points into the static help catalog. Any thread can call it.
+ * It returns nullptr for an unknown stable ID.
+ */
+const HelpSpec* findHelp(std::string_view id);
 } // namespace solstice::ui
