@@ -40,13 +40,17 @@ function Test-NativeVersion
     }
 
     $numericVersion = "{0}.{1}.{2}.0" -f $Matches[1], $Matches[2], $Matches[3]
-    New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
+    $checkDirectory = Join-Path $runDirectory ([Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $checkDirectory | Out-Null
 
-    foreach ($executable in @($Solstice, $Gallery))
+    foreach ($builtExecutable in @($Solstice, $Gallery))
     {
+        # Run a copy so that the link step can write the built exe.
+        # On ARM64 Windows, XtaCache holds a new x64 exe open after its first start.
+        $executable = Join-Path $checkDirectory ([IO.Path]::GetFileName($builtExecutable))
+        Copy-Item -LiteralPath $builtExecutable -Destination $executable
         $name = [IO.Path]::GetFileNameWithoutExtension($executable)
-        $versionFile = Join-Path $OutputDirectory "$name.txt"
-        Remove-Item -LiteralPath $versionFile -Force -ErrorAction SilentlyContinue
+        $versionFile = Join-Path $checkDirectory "$name.txt"
 
         $process = Start-Process -FilePath $executable `
             -ArgumentList @("--version-file", "`"$versionFile`"") -Wait -PassThru
@@ -75,6 +79,11 @@ function Test-NativeVersion
         Remove-Item -LiteralPath $versionFile -Force
     }
 }
+
+# XtaCache can hold the copies from a recent run. A later run removes them.
+Get-ChildItem -LiteralPath $OutputDirectory -Directory -Filter "run-*" -ErrorAction SilentlyContinue |
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+$runDirectory = Join-Path $OutputDirectory ("run-" + [Guid]::NewGuid().ToString("N"))
 
 $originalBytes = [IO.File]::ReadAllBytes($PackageJson)
 $originalText = [Text.Encoding]::UTF8.GetString($originalBytes)
