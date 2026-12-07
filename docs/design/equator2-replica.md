@@ -54,7 +54,7 @@ The app supplies the same preset values, availability, and revision to each page
 
 One lower workspace instance follows the three editor pages. The canvas places it under the current top panel. Slice N owns the [shared state and cross-panel actions](../specs/EDITOR_UI.md#cross-panel-interactions) before the page slices start. When the browser opens, the shared piano releases held notes and the browser shows its own audition piano. The live macro path keeps the Phase 4 revision and host-generation checks. Moving a macro or `MASTER` leaves preset bytes and the unsaved marker unchanged.
 
-The matrix, source selection dots, rings, and destination pop-up use one projection of modulation connections. The app owns the document revision, assigned source, and edit dispatch. A new connection or a delete needs an exact structural edit plan. `Preset` already supplies plans for weight and node changes, so the pop-up uses those for updates. New structural plans preserve unrelated connections and unknown bytes. If a write plan fails or the preset changes during the gesture, the view keeps the committed state.
+The matrix, source selection dots, rings, and destination pop-up use one projection of modulation connections. The app owns the document revision, assigned source, and edit dispatch. A new connection or a delete needs an exact structural edit plan, which #108 supplies. Until then, those pop-up controls run against fixture state. `Preset` already supplies plans for weight and node changes, so the pop-up uses those for updates. New structural plans preserve unrelated connections and unknown bytes. If a write plan fails or the preset changes during the gesture, the view keeps the committed state.
 
 Some reference functions lack a current writable field or app action. The slice owner ties each action to an existing session, host, or catalog path before the action becomes available. `CLOCK`, `TEMPO`, and `TAP` use explicit clock state. Effect preset load and save need their own supported format and path. If a capability is missing, the action stays disabled and Help gives the reason. The screen comparison records that state as a difference.
 
@@ -174,9 +174,9 @@ Tests: Cover CP17 at both scales. Check row order, the voice menu, tempo and oct
 
 ### Slice I: Modulation pop-up
 
-Branch `ui/eq2-mod-popup`. Owner: Claude Opus 5.5. This slice owns the destination modal and the shared connection edit actions. It consumes the context action from J. The matrix and the destination ring read the committed connection state from the same app projection.
+Branch `ui/eq2-mod-popup`. Owner: Claude Opus 5.5. This slice owns the destination modal, its layout, and its typed add, change, and delete requests. It consumes the context action from J. The modal reads its rows from the connection projection that the matrix and the destination ring share. The `SOURCE` selector, `ADD NEW CONNECTION`, and `DELETE` ship against fixture state only. In the app they stay disabled with a Help reason. The amount slider uses the existing weight plan. [#108](https://github.com/sabbour/solstice/issues/108) Slice F binds add and delete to the app after its Slices B and D supply the exact plans and app actions. This slice does not wait for #108 to build or to finish.
 
-Tests: Cover CP10–CP11. Assign a source through the outer ring and open the same destination from the pointer and keyboard. Add, change, and delete a connection. Check shared updates, byte preservation, rejected stale actions, read-only state, and focus return. View `modulation-popup` beside 09.
+Tests: Cover CP10–CP11 with fixture state. Open the same destination from the pointer and the keyboard. In the fixture, choose a source, add a connection, change its amount, and delete it. Check that the matrix and ring fixtures show each change and that focus returns to the knob. In the app, check that add and delete stay disabled and emit no request, that an amount change writes through the weight plan, and that a stale or read-only state rejects the change. View `modulation-popup` beside 09. #108 tests byte preservation for add and delete.
 
 ### Slice J: Shared gestures and choice labels
 
