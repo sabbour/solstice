@@ -288,13 +288,18 @@ void LiveAudio::resetMidi()
     releaseLocalNotes();
     if (impl->session == nullptr)
         return;
-    juce::MidiBuffer reset;
+    // The collector places each message by its time stamp, so each reset message gets the current time.
+    const auto now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    auto& collector = impl->player.getMidiMessageCollector();
     for (auto channel = 1; channel <= 16; ++channel)
     {
-        reset.addEvent (juce::MidiMessage::allNotesOff (channel), 0);
-        reset.addEvent (juce::MidiMessage::allSoundOff (channel), 0);
+        for (auto message : { juce::MidiMessage::allNotesOff (channel),
+                              juce::MidiMessage::allSoundOff (channel) })
+        {
+            message.setTimeStamp (now);
+            collector.addMessageToQueue (message);
+        }
     }
-    queueMidiMessages (reset, impl->player.getMidiMessageCollector());
 }
 
 int LiveAudio::pitchBendRange() const noexcept
