@@ -24,7 +24,13 @@ enum class Icon
     Warning,
     Error,
     Information,
-    Chevron
+    Chevron,
+    Reset,
+    Expand,
+    Collapse,
+    Settings,
+    Save,
+    Faders
 };
 
 /** All icons in enum order. Static data. Any thread can read it. */

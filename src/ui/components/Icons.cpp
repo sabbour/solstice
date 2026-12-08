@@ -49,19 +49,33 @@ IconData iconData(Icon icon)
             return { SolsticeIcons::info_svg, SolsticeIcons::info_svgSize };
         case Icon::Chevron:
             return { SolsticeIcons::chevron_svg, SolsticeIcons::chevron_svgSize };
+        case Icon::Reset:
+            return { SolsticeIcons::reset_svg, SolsticeIcons::reset_svgSize };
+        case Icon::Expand:
+            return { SolsticeIcons::expand_svg, SolsticeIcons::expand_svgSize };
+        case Icon::Collapse:
+            return { SolsticeIcons::collapse_svg, SolsticeIcons::collapse_svgSize };
+        case Icon::Settings:
+            return { SolsticeIcons::settings_svg, SolsticeIcons::settings_svgSize };
+        case Icon::Save:
+            return { SolsticeIcons::save_svg, SolsticeIcons::save_svgSize };
+        case Icon::Faders:
+            return { SolsticeIcons::faders_svg, SolsticeIcons::faders_svgSize };
     }
 
     return { nullptr, 0 };
 }
 
-constexpr std::size_t iconCount { static_cast<std::size_t>(Icon::Chevron) + 1 };
+constexpr std::size_t iconCount { static_cast<std::size_t>(Icon::Faders) + 1 };
 } // namespace
 
 const juce::Array<Icon>& allIcons()
 {
     static const juce::Array<Icon> icons { Icon::Add,     Icon::Remove,      Icon::Duplicate, Icon::Import, Icon::Folder,
                                            Icon::Search,  Icon::Clear,       Icon::Close,     Icon::Menu,   Icon::Check,
-                                           Icon::Warning, Icon::Error,       Icon::Information, Icon::Chevron };
+                                           Icon::Warning, Icon::Error,       Icon::Information, Icon::Chevron,
+                                           Icon::Reset,   Icon::Expand,      Icon::Collapse,  Icon::Settings,
+                                           Icon::Save,    Icon::Faders };
     return icons;
 }
 

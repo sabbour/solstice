@@ -218,10 +218,12 @@ TEST_CASE("The generated layout contract covers the spec and keeps later regions
     CHECK(controls.size() > 500);
     CHECK(rectangles.size() > 100);
     CHECK(geometryRules.size() > rectangles.size() / 3);
-    CHECK(pendingRegions.size() == 10);
+    CHECK(pendingRegions.size() == 9);
     // CrossPanelTests.cpp checks the shared selection of Slice N live. The selector menu test below checks Slice J.
-    CHECK(std::none_of(pendingRegions.begin(), pendingRegions.end(), [](const auto& region)
-                       { return region.slice == "B" || region.slice == "N" || region.slice == "J"; }));
+    // WorkspaceTests.cpp checks the lower workspace of Slice G live.
+    CHECK(std::none_of(pendingRegions.begin(), pendingRegions.end(), [](const auto& region) {
+        return region.slice == "B" || region.slice == "N" || region.slice == "J" || region.slice == "G";
+    }));
     CHECK(std::all_of(controls.begin(), controls.end(),
                       [](const auto& control)
                       {
@@ -338,25 +340,28 @@ TEST_CASE("The fixed canvas, the top bar, and the editor panels match the measur
             { "Analyzer", "Center", "1", &synth.center() },
             { "Analyzer", "Filter 1", "1", &synth.filterPanel(0) },
             { "Analyzer", "Filter 2, its header", "1", &synth.filterPanel(1) },
-            { "MPE with dials", "Macros, header", "1", workspace.panelOf(workspace.macros()) },
-            { "MPE with dials", "Mod Panels tabs", "2", workspace.panelOf(workspace.modulation()) },
-            { "Math 1", "Math and Random panel", "1", workspace.panelOf(workspace.math()) },
-            { "AMP ENV, LFO 1", "Envelope and LFO groups", "1", workspace.panelOf(workspace.envelopes()) },
-            { "AMP ENV, LFO 1", "Envelope and LFO groups", "2", workspace.panelOf(workspace.lfos()) },
-            { "Shared", "Info and Keytracking panels", "2", workspace.panelOf(workspace.keytracking()) },
+            { "MPE with dials", "Macros, header", "1", &workspace.panel(ui::WorkspacePanel::Macros) },
+            { "MPE with dials", "Mod Panels tabs", "1", &workspace.panel(ui::WorkspacePanel::ModulationTabs) },
+            { "MPE with dials", "Mod Panels tabs", "2", &workspace.panel(ui::WorkspacePanel::ModulationBody) },
+            { "Math 1", "Math and Random panel", "1", &workspace.panel(ui::WorkspacePanel::Math) },
+            { "AMP ENV, LFO 1", "Envelope and LFO groups", "1", &workspace.panel(ui::WorkspacePanel::Envelopes) },
+            { "AMP ENV, LFO 1", "Envelope and LFO groups", "2", &workspace.panel(ui::WorkspacePanel::Lfos) },
+            { "Shared", "Info and Keytracking panels", "1", &workspace.panel(ui::WorkspacePanel::Info) },
+            { "Shared", "Info and Keytracking panels", "2", &workspace.panel(ui::WorkspacePanel::Keytracking) },
+            { "Shared", "Keytracking note strip", "1", &workspace.panel(ui::WorkspacePanel::KeytrackingStrip) },
         });
 
         // The same workspace stays in place under ROUTING and EFFECTS.
         shell.setPage(&routing, "ROUTING", &workspace);
         checkRegions(shell, {
             { "Routing", "Top panel", "1", &routing },
-            { "Shared", "Info and Keytracking panels", "2", workspace.panelOf(workspace.keytracking()) },
+            { "Shared", "Info and Keytracking panels", "2", &workspace.panel(ui::WorkspacePanel::Keytracking) },
         });
 
         shell.setPage(&effects, "EFFECTS", &workspace);
         checkRegions(shell, {
             { "All slots empty", "Top panel", "1", &effects },
-            { "MPE with dials", "Macros, header", "1", workspace.panelOf(workspace.macros()) },
+            { "MPE with dials", "Macros, header", "1", &workspace.panel(ui::WorkspacePanel::Macros) },
         });
 
         shell.setPage(nullptr, {});

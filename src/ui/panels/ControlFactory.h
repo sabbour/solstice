@@ -94,9 +94,10 @@ SelectorMenuStyle selectorMenuStyle(const ControlSpec& spec);
 std::unique_ptr<juce::Component> makeControl(const ControlSpec& spec, ControlModel model, ControlEventCallback callback);
 
 /**
- * Sends a new model to a Knob, Toggle, Stepper, or ComboBox. The primitive
- * keeps its schema ID as the component ID. Returns false and does nothing for
- * another component. Call it on the JUCE message thread.
+ * Sends a new model to a Knob, Toggle, Stepper, ComboBox, or
+ * SegmentedSelector. The primitive keeps its schema ID as the component ID.
+ * Returns false and does nothing for another component. Call it on the JUCE
+ * message thread.
  */
 bool setControlModel(juce::Component& control, ControlModel model);
 
@@ -108,15 +109,17 @@ bool setControlModel(juce::Component& control, ControlModel model);
 bool setControlContextCallback(juce::Component& control, ControlContextCallback callback);
 
 /**
- * Returns the model of a Knob, Toggle, Stepper, or ComboBox, or nullptr for another
- * component. The pointer is valid until the next model update or the
- * destruction of the primitive. Call it on the JUCE message thread.
+ * Returns the model of a Knob, Toggle, Stepper, ComboBox, or
+ * SegmentedSelector, or nullptr for another component. The pointer is valid
+ * until the next model update or the destruction of the primitive. Call it on
+ * the JUCE message thread.
  */
 const ControlModel* controlModel(const juce::Component& control);
 
 /**
- * Returns the preferred height of a Knob, Toggle, Stepper, or ComboBox, or 0 for
- * another component. Call it on the JUCE message thread. It cannot fail.
+ * Returns the preferred height of a Knob, Toggle, Stepper, ComboBox, or
+ * SegmentedSelector, or 0 for another component. Call it on the JUCE message
+ * thread. It cannot fail.
  */
 int controlPreferredHeight(const juce::Component& control);
 } // namespace solstice::ui

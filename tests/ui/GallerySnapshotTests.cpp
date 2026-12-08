@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "GallerySection.h"
+#include "editor/WorkspaceFixture.h"
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
 #include "panels/InstallConfirmation.h"
@@ -311,6 +312,24 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
         checkSnapshot(shell, juce::String("page-global-") + suffix, update);
         shell.closeModal();
         shell.setPage(nullptr, {});
+    }
+}
+
+TEST_CASE("Lower workspace states match the committed snapshots on the full canvas and at 75%")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+
+    for (const auto& state : gallery::editor::workspaceStates())
+    {
+        for (const auto& [suffix, scale] : canvasScales)
+        {
+            gallery::editor::WorkspaceFixture fixture;
+            fixture.setSize(juce::roundToInt(ui::tokens::canvas::width * scale),
+                            juce::roundToInt(ui::tokens::canvas::height * scale));
+            state.apply(fixture);
+            checkSnapshot(fixture.shell(), juce::String(state.name) + "-" + suffix, update);
+        }
     }
 }
 

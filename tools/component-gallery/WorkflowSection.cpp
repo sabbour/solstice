@@ -241,6 +241,12 @@ juce::String iconName(ui::Icon icon)
         case ui::Icon::Error: return "Error";
         case ui::Icon::Information: return "Information";
         case ui::Icon::Chevron: return "Chevron";
+        case ui::Icon::Reset: return "Reset";
+        case ui::Icon::Expand: return "Expand";
+        case ui::Icon::Collapse: return "Collapse";
+        case ui::Icon::Settings: return "Settings";
+        case ui::Icon::Save: return "Save";
+        case ui::Icon::Faders: return "Faders";
     }
 
     return {};

@@ -66,7 +66,6 @@ PENDING_REGIONS = (
     ("D", "SYNTH"),
     ("E", "ROUTING"),
     ("F", "EFFECTS"),
-    ("G", "Lower workspace"),
     ("H", "GLOBAL"),
     ("I", "Modulation pop-up"),
     ("K", "Unsaved dialog"),
@@ -192,6 +191,7 @@ def parse_controls(document):
                             occurrence_value,
                             text(label),
                             control_type,
+                            len(result),
                         )
                     )
 
@@ -281,6 +281,7 @@ def emit(controls, geometry, geometry_rows, output):
         "    std::string_view occurrence;",
         "    std::string_view label;",
         "    std::string_view type;",
+        "    int row; // the table order of the row in its spec",
         "};",
         "",
         "struct Rectangle",
