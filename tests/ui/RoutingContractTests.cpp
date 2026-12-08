@@ -343,10 +343,51 @@ TEST_CASE("A filter configuration tile shows the stored choice and sends no even
     CHECK(canvas.edits.empty());
 }
 
+TEST_CASE("In Serial, the sends to Filter 2 show the disabled state and send no event")
+{
+    RoutingCanvas canvas;
+    auto& routing = canvas.routing;
+    auto& source = routing.source(0);
+    canvas.set("Filter Routing Type", 0.0);
+
+    // The Equator2 manual: in Serial, Filter 1 feeds Filter 2, and all sends to Filter 2 are disabled.
+    const auto check = [&](bool serial)
+    {
+        CHECK(sendKnob(source.sendCell(1)).model().enabled != serial);
+        CHECK(sendKnob(routing.ringModCell(1)).model().enabled != serial);
+        for (const auto send : { 0, 2, 3, 4 })
+        {
+            CAPTURE(send);
+            CHECK(sendKnob(source.sendCell(send)).model().enabled);
+            CHECK(sendKnob(routing.ringModCell(send)).model().enabled);
+        }
+    };
+    check(true);
+    sendKnob(source.sendCell(1)).keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    sendKnob(routing.ringModCell(1)).keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    CHECK(canvas.edits.empty());
+
+    // A new model at another value keeps the state, because the page reads it from the model.
+    canvas.set("Source 1 to Dry Mixer Gain", 0.5);
+    check(true);
+
+    for (const auto configuration : { 1.0, 2.0, 3.0 })
+    {
+        CAPTURE(configuration);
+        canvas.set("Filter Routing Type", configuration);
+        check(false);
+    }
+    REQUIRE(sendKnob(source.sendCell(1)).keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    REQUIRE(canvas.edits.size() == 1);
+    CHECK(canvas.edits[0].id == "Source 1 to Filter 2 Mixer Gain");
+}
+
 TEST_CASE("Sends of a powered-off source or filter show the off state, and a modulated send shows its ring")
 {
     RoutingCanvas canvas;
     auto& routing = canvas.routing;
+    // Parallel keeps the Filter 2 sends live, so this test sees only the power states.
+    canvas.set("Filter Routing Type", 1.0);
 
     // Source 1 plays. Source 2 is off, so its sends show the disabled state and send no event.
     for (int send = 0; send < ui::SourceCard::sendCount; ++send)
