@@ -153,12 +153,15 @@ void drawPreviewWell(juce::Graphics& graphics,
  * Small square button of the SYNTH source rows and filters. It shows a letter
  * or a number, or it draws an arrow, a keyboard, or a pitch bend glyph. The
  * role gives the kind of control: a button sends one press, a toggle shows its
- * model value, and a badge shows the selected state with the accent fill.
+ * model value, and a badge shows the selected state with the accent fill. A
+ * read-only badge looks like a badge, but it takes no click and no keyboard
+ * focus.
  *
  * The model gives the ID, the accessible name, the value, and the state. A
  * toggle sends Commit with the other end of the range. A button sends Commit
  * with the value of its press. A badge sends no event: the owner reads the
- * click through onClick. A disabled, read-only, or busy model sends no event.
+ * click through onClick. A read-only badge sends no event and calls no
+ * onClick. A disabled, read-only, or busy model sends no event.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. It cannot fail and writes no disk state.
@@ -181,7 +184,8 @@ public:
     {
         Button,
         Toggle,
-        Badge
+        Badge,
+        ReadOnlyBadge
     };
 
     /** Construction cannot fail. */
@@ -323,6 +327,40 @@ private:
     std::vector<std::unique_ptr<juce::Component>> owned_;
 
     JUCE_DECLARE_NON_COPYABLE(FieldControls)
+};
+
+/**
+ * One send cell on ROUTING. It holds one Knob and centres it in the cell. A
+ * modulated cell draws a dashed ring around the dial, so a send with a
+ * modulation connection differs from a plain send. The cell has no input of
+ * its own: clicks go to the knob or to the component under the cell.
+ *
+ * Its parent owns it. The knob is a child of the cell, and its owner keeps it
+ * alive while the cell exists. Construct and use it on the JUCE message
+ * thread. It cannot fail.
+ */
+class SendCell final : public juce::Component
+{
+public:
+    /** Construction cannot fail. */
+    SendCell();
+
+    /** Shows or hides the modulation ring. */
+    void setModulated(bool modulated);
+    /** Returns true if the cell shows the modulation ring. */
+    bool modulated() const noexcept { return modulated_; }
+    /** Returns the knob of the cell, or nullptr before the owner adds one. */
+    Knob* knob() const;
+
+    /** Centres the knob. JUCE calls it on the message thread. It cannot fail. */
+    void resized() override;
+    /** Draws the modulation ring over the knob. JUCE calls it on the message thread. It cannot fail. */
+    void paintOverChildren(juce::Graphics&) override;
+
+private:
+    bool modulated_ { false };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SendCell)
 };
 
 /**

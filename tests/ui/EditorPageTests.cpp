@@ -100,12 +100,19 @@ TEST_CASE("Each visible catalog spec appears as exactly one control on one edito
         ++visible;
         REQUIRE(entry != found.end());
         // The SYNTH source row and the expanded source both show the type and the noise fields, as EDITOR_UI.md gives
-        // them. The previous and next arrows of a source filter both set its tone position. Every other field has one
-        // control.
+        // them. The previous and next arrows of a source filter both set its tone position. The ROUTING source header
+        // repeats the power, type, noise type, M, and S fields of the SYNTH row, and the ROUTING filter outputs repeat
+        // the filter power. Every other field has one control.
+        auto header = false;
+        for (int number = 1; number <= 6; ++number)
+            for (const auto* suffix : { " Enabled", " Type", " Noise Type", " Mute", " Solo" })
+                header = header || id == "Source " + juce::String(number) + suffix;
         const auto repeated = (id.startsWith("Source ")
                                && (id.endsWith(" Type") || id.contains(" Noise ")) && !id.contains(" Filter "))
                            || (id.startsWith("Source ") && id.endsWith(" Filter Tone Post Mode Enabled"));
-        REQUIRE(entry->second.size() == (repeated ? 2u : 1u));
+        const auto filterPower = id == "Filter 1 Enabled" || id == "Filter 2 Enabled";
+        const auto count = 1u + (repeated ? 1u : 0u) + (header || filterPower ? 1u : 0u);
+        REQUIRE(entry->second.size() == count);
         for (auto* control : entry->second)
         {
             // A field that a graph or a group shows has no value control of its own.

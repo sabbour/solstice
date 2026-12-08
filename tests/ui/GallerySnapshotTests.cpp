@@ -4,6 +4,7 @@
 #include "editor/EffectsFixture.h"
 #include "editor/PresetBrowserFixture.h"
 #include "editor/WorkspaceFixture.h"
+#include "editor/RoutingFixture.h"
 #include "editor/SynthFixture.h"
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
@@ -279,6 +280,7 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
         ui::SynthPage synth;
         gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
         ui::RoutingPage routing;
+        gallery::editor::applyRoutingFixture(routing);
         ui::EffectsPage effects;
         ui::EffectsPage loadedEffects;
         loadedEffects.setModel({ gallery::editor::effectsLoadedValues(), true });

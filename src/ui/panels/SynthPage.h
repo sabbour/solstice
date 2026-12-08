@@ -88,6 +88,13 @@ public:
     std::optional<int> selectedSource() const noexcept { return selected_; }
     /** Returns the content index of a Wavetable source in the structure list, or -1. */
     int contentIndex(int source) const;
+    /**
+     * Shows another wavetable in a Wavetable source, as its content selector
+     * does: 0 is Source 1, and the content is an index in the structure list.
+     * ROUTING sends the choice of its source header here, so both pages show
+     * the same content. It sends no preset edit.
+     */
+    void chooseContent(int source, int content);
 
     /** Returns a source row: 0 is Source 1. The index must be 0 to 5. The page owns it. */
     SourceCard& source(int index) noexcept { return *sources_[static_cast<std::size_t>(index)]; }
@@ -113,7 +120,6 @@ private:
     void updateComposites();
     void send(const SynthPageAction& action);
     void sendPanel(const EditorPanelAction& action);
-    void chooseContent(int source, int content);
 
     SynthPageModel model_;
     SynthPageCallback callback_;

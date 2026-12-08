@@ -85,23 +85,38 @@ juce::StringArray sourceRowFields(int source)
     return ids;
 }
 
-SourceCard::SourceCard(int source)
+juce::StringArray sourceSendFields(int source)
+{
+    juce::StringArray ids;
+    for (const auto* destination : { "Filter 1", "Filter 2", "FX 1", "FX 2", "Dry" })
+        ids.add("Source " + juce::String(source) + " to " + destination + " Mixer Gain");
+    return ids;
+}
+
+SourceCard::SourceCard(int source, Style style)
     : index_(source - 1),
       section_("Source " + juce::String(source)),
       mirrored_(source > 3),
+      style_(style),
       fields_([this](const ControlEvent& event) { send(event); }),
-      badge_(GlyphButton::Glyph::Text, GlyphButton::Role::Badge, juce::String(source)),
+      sendFields_([this](const ControlEvent& event) { send(event); }),
+      badge_(GlyphButton::Glyph::Text,
+             style == Style::Routing ? GlyphButton::Role::ReadOnlyBadge : GlyphButton::Role::Badge,
+             juce::String(source)),
       clicks_(std::make_unique<RowClicks>(*this))
 {
+    const auto routing = style_ == Style::Routing;
     setComponentID(section_);
     setTitle(section_);
     header_.setTitle("Header");
     sound_.setTitle("Sound");
+    sends_.setTitle("Sends");
     // The groups have no input of their own, so a click on their background reaches the row.
     header_.setInterceptsMouseClicks(false, true);
     sound_.setInterceptsMouseClicks(false, true);
+    sends_.setInterceptsMouseClicks(false, true);
     addAndMakeVisible(header_);
-    addAndMakeVisible(sound_);
+    addAndMakeVisible(routing ? sends_ : sound_);
 
     const auto id = [this](const juce::String& suffix) { return section_ + " " + suffix; };
     if (source >= 1 && source <= 6)
@@ -111,6 +126,21 @@ SourceCard::SourceCard(int source)
         fields_.selector(header_, id("Noise Type"), "Noise type");
         fields_.glyph(header_, id("Mute"), "M", GlyphButton::Glyph::Text, GlyphButton::Role::Toggle, "M");
         fields_.glyph(header_, id("Solo"), "S", GlyphButton::Glyph::Text, GlyphButton::Role::Toggle, "S");
+    }
+
+    if (source >= 1 && source <= 6 && routing)
+    {
+        const auto sends = sourceSendFields(source);
+        const juce::StringArray labels { "Filter 1", "Filter 2", "FX 1", "FX 2", "Dry" };
+        for (int index = 0; index < sendCount; ++index)
+        {
+            auto& cell = cells_[static_cast<std::size_t>(index)];
+            sends_.addAndMakeVisible(cell);
+            sendFields_.knob(cell, sends[index], labels[index]);
+        }
+    }
+    else if (source >= 1 && source <= 6)
+    {
         fields_.knob(sound_, id("Coarse"), "Coarse");
         fields_.knob(sound_, id("Fine"), "Fine");
         fields_.glyph(sound_, id("Pitch Keytracking Enabled"), "Pitch keytracking", GlyphButton::Glyph::Keyboard,
@@ -136,7 +166,8 @@ SourceCard::SourceCard(int source)
     next_.setEventCallback([this](const ControlEvent&) { sendContent(model_.content + 1); });
     header_.addAndMakeVisible(previous_);
     header_.addAndMakeVisible(next_);
-    badge_.onClick = [this] { send(SelectSource { index_, SourceClick::Badge, poweredOff() }); };
+    if (!routing)
+        badge_.onClick = [this] { send(SelectSource { index_, SourceClick::Badge, poweredOff() }); };
     header_.addAndMakeVisible(badge_);
 
     sound_.addAndMakeVisible(pitchBend_);
@@ -191,6 +222,11 @@ void SourceCard::setModel(SourceCardModel model)
 {
     model_ = std::move(model);
     fields_.setValues(model_.values, model_.enabled);
+    // A powered-off source sends no signal, so its sends show the disabled state.
+    sendFields_.setValues(model_.values, model_.enabled && !poweredOff());
+    for (auto& cell : cells_)
+        if (const auto* knob = cell.knob())
+            cell.setModulated(model_.modulated.contains(knob->model().id));
     updateKind();
 
     const auto wavetable = kind_ == SourceKind::Wavetable && !model_.contents.isEmpty();
@@ -300,11 +336,23 @@ void SourceCard::resized()
 {
     const auto gap = tokens::editor::panelGap;
     const auto line = tokens::editor::compactControlHeight;
+    const auto routing = style_ == Style::Routing;
     auto area = getLocalBounds().reduced(tokens::editor::panelPaddingX, tokens::editor::panelPaddingY);
-    // A left row has a title line above its header line, as the SYNTH mock does.
-    header_.setBounds(area.removeFromTop(mirrored_ ? line : line * 2 + gap));
-    area.removeFromTop(gap);
-    sound_.setBounds(area);
+    if (routing)
+    {
+        // The measured send group starts one header line under the row top, so the header uses that line.
+        const auto sends = canvasRectangle(tokens::canvas::sourceSends)
+                         - canvasRectangle(tokens::canvas::leftSources).getPosition();
+        header_.setBounds(sends.getX(), tokens::editor::rowPaddingY, sends.getWidth(), sends.getY() - tokens::editor::rowPaddingY);
+        sends_.setBounds(sends);
+    }
+    else
+    {
+        // A left row has a title line above its header line, as the SYNTH mock does.
+        header_.setBounds(area.removeFromTop(mirrored_ ? line : line * 2 + gap));
+        area.removeFromTop(gap);
+        sound_.setBounds(area);
+    }
 
     const auto id = [this](const juce::String& suffix) { return fields_.placed(section_ + " " + suffix); };
     const auto button = tokens::editor::headerButton;
@@ -324,11 +372,29 @@ void SourceCard::resized()
     {
         layoutLine({ mute, solo, badge, power, type, content, previous, next, noise }, header);
     }
+    else if (routing)
+    {
+        layoutLine({ power, type, content, previous, next, noise, badge, mute, solo }, header);
+    }
     else
     {
         layoutLine({ power }, header.removeFromTop(line));
         header.removeFromTop(gap);
         layoutLine({ type, content, previous, next, noise, badge, mute, solo }, header);
+    }
+
+    if (routing)
+    {
+        // Five equal columns. Each cell has the measured send cell size and sits in the centre of its column.
+        const auto cellSize = juce::Point<int>(tokens::canvas::sendCell.width, tokens::canvas::sendCell.height);
+        for (int index = 0; index < sendCount; ++index)
+        {
+            const auto left = sends_.getWidth() * index / sendCount;
+            const auto right = sends_.getWidth() * (index + 1) / sendCount;
+            const auto column = juce::Rectangle<int>(left, 0, right - left, sends_.getHeight());
+            cells_[static_cast<std::size_t>(index)].setBounds(column.withSizeKeepingCentre(cellSize.x, cellSize.y));
+        }
+        return;
     }
 
     const auto cell = tokens::editor::knobDiameter;
@@ -366,8 +432,8 @@ void SourceCard::paint(juce::Graphics& graphics)
     graphics.drawRoundedRectangle(area.reduced(tokens::size::hairline * 0.5f), tokens::size::tileRadius,
                                   tokens::size::hairline);
 
-    // The title of a left row follows its power switch. A powered-off or disabled row dims it.
-    if (!mirrored_)
+    // The title of a left SYNTH row follows its power switch. A powered-off or disabled row dims it.
+    if (!mirrored_ && style_ == Style::Synth)
     {
         const auto title = header_.getBounds()
                                .removeFromTop(tokens::editor::compactControlHeight)
@@ -376,8 +442,8 @@ void SourceCard::paint(juce::Graphics& graphics)
         drawText(graphics, section_.toUpperCase(), title, tokens::type::sectionTitle, colour(ink));
     }
 
-    // The expanded source has an accent on its left edge.
-    if (model_.selected)
+    // The expanded SYNTH source has an accent on its left edge. On ROUTING the badge shows the selection.
+    if (model_.selected && style_ == Style::Synth)
     {
         graphics.setColour(colour(tokens::colour::primaryInk));
         graphics.fillRect(area.removeFromLeft(static_cast<float>(tokens::editor::selectionAccent)));
@@ -391,6 +457,10 @@ void SourceCard::mouseDown(const juce::MouseEvent& event)
 
 void SourceCard::rowClicked(const juce::MouseEvent& event)
 {
+    // A ROUTING row only names the source. Its selection belongs to SYNTH.
+    if (style_ == Style::Routing)
+        return;
+
     auto* origin = event.originalComponent;
     auto* power = fields_.placed(section_ + " Enabled");
     // The power switch and the badge send their own actions.

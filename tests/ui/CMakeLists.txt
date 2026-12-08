@@ -47,3 +47,8 @@ target_link_libraries(solstice_tests_ui_workspace PRIVATE solstice_gallery_secti
 solstice_add_test(ui NAME ui_synth_contract SOURCES SynthContractTests.cpp "${layout_contract_header}")
 target_include_directories(solstice_tests_ui_synth_contract PRIVATE "${layout_contract_dir}")
 target_link_libraries(solstice_tests_ui_synth_contract PRIVATE solstice_gallery_sections)
+
+# The ROUTING contract cases send input straight to the components. They make no desktop window and take no focus.
+solstice_add_test(ui NAME ui_routing_contract SOURCES RoutingContractTests.cpp "${layout_contract_header}")
+target_include_directories(solstice_tests_ui_routing_contract PRIVATE "${layout_contract_dir}")
+target_link_libraries(solstice_tests_ui_routing_contract PRIVATE solstice_gallery_sections)

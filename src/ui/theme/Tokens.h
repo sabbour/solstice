@@ -281,6 +281,30 @@ inline constexpr Bounds filterTypePanel { 129, 371, 412, 470 };
 /** The first tile in the Filter 1 type panel, measured. The other tiles follow at editor::filterTileStepX and Y. */
 inline constexpr Bounds filterTypeTile { 159, 421, 114, 74 };
 
+/**
+ * ROUTING. The send group and the first send cell of Source 1. Each source row
+ * uses the same offsets from its own corner. The five cells share the group
+ * width in equal columns.
+ */
+inline constexpr Bounds sourceSends { 4, 50, 484, 92 };
+inline constexpr Bounds sendCell { 29, 66, 46, 59 };
+/** The ROUTING center: the filter configuration area with its four tiles, and the ring mod sends in five equal columns. */
+inline constexpr Bounds routingCenter { 493, 30, 474, 334 };
+inline constexpr Bounds filterConfiguration { 493, 53, 473, 176 };
+inline constexpr Bounds configurationTiles[] { { 497, 57, 110, 168 },
+                                               { 616, 57, 110, 168 },
+                                               { 733, 57, 110, 168 },
+                                               { 852, 57, 111, 168 } };
+inline constexpr Bounds ringModSends { 493, 254, 474, 110 };
+/** The ROUTING bottom row: the Filter 1 output, OUTPUTS (VCAS), and the Filter 2 output. */
+inline constexpr Bounds filter1Output { 0, 369, 492, 114 };
+inline constexpr Bounds vcaOutputs { 493, 369, 474, 113 };
+inline constexpr Bounds filter2Output { 968, 369, 493, 113 };
+/** The first cell of a filter output. The three cells spread across the group with the same inset at each end. */
+inline constexpr Bounds filterOutputCell { 12, 393, 87, 85 };
+/** The first cell of OUTPUTS (VCAS). The three cells share the group width. The inset of the first cell is also the gap between cells. */
+inline constexpr Bounds vcaOutputCell { 501, 390, 147, 84 };
+
 inline constexpr Bounds macros { 4, 486, 350, 205 };
 inline constexpr Bounds modulationBody { 357, 508, 745, 183 };
 inline constexpr Bounds math { 1107, 486, 350, 205 };

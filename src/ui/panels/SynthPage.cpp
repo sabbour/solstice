@@ -328,6 +328,9 @@ void SynthPage::sendPanel(const EditorPanelAction& action)
 
 void SynthPage::chooseContent(int source, int content)
 {
+    if (source < 0 || source >= static_cast<int>(sources_.size()))
+        return;
+
     chosenContent_[static_cast<std::size_t>(source)] = content;
     updateComposites();
 }

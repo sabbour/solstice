@@ -48,8 +48,8 @@ struct SourcePanelModel
  *
  * The local filter shows in every state.
  *
- * The source fields that have no place in the row or in these groups, for
- * example the mixer sends, are in a MORE area. The MORE button at the top
+ * The source fields that have no place in the row, in these groups, or in the
+ * ROUTING sends are in a MORE area. The MORE button at the top
  * right opens the area over the groups. The open state is view state. Each
  * field control sends a ControlEvent with its schema ID. A disabled model
  * sends no event. The panel does not store a committed value. The owner

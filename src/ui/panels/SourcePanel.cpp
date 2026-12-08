@@ -161,11 +161,12 @@ SourcePanel::SourcePanel(int source)
     addChildComponent(readOnlyDisplay_);
 
     // The stored Sampler fields show read-only beside the Sampler display. The catalog hides them from the generic list,
-    // so the panel reads the full section. The other leftover fields go to MORE.
+    // so the panel reads the full section. The other leftover fields go to MORE. The mixer sends are on ROUTING.
     std::vector<const ControlSpec*> stored;
     std::vector<const ControlSpec*> more;
     const auto placed = fields_.ids();
     const auto row = sourceRowFields(source);
+    const auto sends = sourceSendFields(source);
     if (valid)
     {
         for (const auto* spec : controlsInSection(section_.toStdString()))
@@ -175,7 +176,7 @@ SourcePanel::SourcePanel(int source)
         {
             const auto field = specText(spec->schemaId);
             if (!isStoredSourceField(field, section_) && !placed.contains(field) && !row.contains(field)
-                && !field.startsWith(filter_.prefix()))
+                && !sends.contains(field) && !field.startsWith(filter_.prefix()))
                 more.push_back(spec);
         }
     }
