@@ -111,7 +111,6 @@ SchemaControlGrid::SchemaControlGrid(std::vector<const ControlSpec*> specs, Cont
 {
     for (const auto* spec : specs_)
     {
-        jassert(spec->placement != ControlPlacement::Hidden);
         Entry entry { spec, label ? label(*spec) : specText(spec->label), nullptr, spec->fixtureValue };
         auto model = makeControlModel(*spec, spec->fixtureValue);
         model.label = entry.label;

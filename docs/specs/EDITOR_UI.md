@@ -191,7 +191,7 @@ The type-specific panel keeps the source row in view. The content selector takes
 | Source type | Controls in order | Types and actions |
 | --- | --- | --- |
 | `NOISE` | Noise graph, noise type, `Width`, `Density`, `FILTER` | The graph shows the source signal. A selector chooses the noise type. Two knobs set its width and density. The source filter uses the same controls as the wavetable source filter. |
-| `SAMPLER`, `GRANULAR` | Type and content name, `READ-ONLY` badge, reason, source controls | The type and content stay visible. The controls use the read-only state. The reason names the V1 source boundary. |
+| `SAMPLER`, `GRANULAR` | Type and content name, `READ-ONLY` badge, reason, stored source controls, `FILTER` | The type and content stay visible. A Sampler source shows its stored `Start Offset` and `Normalisation` beside the display. These controls use the read-only state. The reason names the V1 source boundary. The source filter stays editable, with the same controls as the wavetable source filter. |
 
 #### Shared filter strips
 
@@ -469,7 +469,7 @@ Equator2 does not letterbox and does not scroll the editor. Every panel rectangl
 
 The tables use `(x, y, width, height)`. The origin is the top left of the client area, below the Windows title bar. For accessibility bounds, subtract the client origin and divide each edge by 1.5. Then round the edges and subtract them to get each size.
 
-Rows marked **Reference** record an Equator2 surface that Solstice replaces. The layout test does not check them. Rows marked **Image** use visible edges from the capture and the same normalization. Image estimates guide the mock comparison. The ±2 canvas px bound check applies to rows marked **Bounds**. Rows marked **Not recorded** need a measured rectangle before the slice adds a parity check.
+Rows marked **Reference** record an Equator2 surface that Solstice replaces. The layout test does not check them. Rows marked **Image** use visible edges from the capture and the same normalization. Image estimates guide the mock comparison. The ±2 canvas px bound check applies to rows marked **Bounds**. Rows marked **Not recorded** need a measured rectangle before the slice adds a parity check. Rows marked **Derived** apply the measured offset of a matching surface to a surface that Equator2 did not show in the capture. The layout contract does not generate them. The owning test checks them with the derived rectangle.
 
 Equator2 hides the controls of a powered-off module from UI Automation. The rectangles for those modules come from the capture.
 
@@ -654,6 +654,7 @@ Each row gives the controls of one effect type in reading order. A position is t
 | Solstice unsaved dialog | `Save`, `Discard`, `Cancel` | `75 × 20` each at y 503: `(614, 503, 75, 20)`, `(693, 503, 75, 20)`, `(772, 503, 75, 20)` | Bounds |
 | Filter type panel | Card, body, close icon | `(129, 371, 412, 470)`, `(149, 391, 372, 430)`, `(501, 391, 20, 20)` | Bounds |
 | Filter type panel | Tiles | `114 × 74` at x 159, 277, and 397 and y 421, 500, 579, 658, and 737 | Bounds |
+| Filter type panel | Filter 2 card | `(860, 371, 412, 470)`: the Filter 1 card at the same offset from the Filter 2 strip | Derived |
 | Modulation pop-up with one connection | Card, connection row, amount slider, `DELETE`, new source row | `(329, 425, 800, 122)`, `(329, 481, 800, 36)`, `(816, 490, 175, 18)`, `(1043, 489, 72, 20)`, `(333, 522, 229, 22)` | Bounds |
 
 ## Layout contract
@@ -781,7 +782,7 @@ The left source stack, center panel, and right source stack keep that order at b
 
 ### SYNTH center and filter strips
 
-The `Analyzer` state replaces the expanded source. The source filter appears in the expanded wavetable and expanded Noise states. The two shared filter strips remain below the top panel in every state.
+The `Analyzer` state replaces the expanded source. The source filter appears in every expanded source state: wavetable, Noise, and read-only. The two shared filter strips remain below the top panel in every state.
 
 | Page | State | Region | Side | Occurrence | Label | Type |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -802,18 +803,18 @@ The `Analyzer` state replaces the expanded source. The source filter appears in 
 | SYNTH | Expanded Noise | Expanded source/Noise | Center | — | Noise type | Selector |
 | SYNTH | Expanded Noise | Expanded source/Noise | Center | — | `Width` | Knob |
 | SYNTH | Expanded Noise | Expanded source/Noise | Center | — | `Density` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | Power | Toggle |
-| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | Filter response | Read-only graph |
-| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | Filter type | Selector |
-| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | `Cut` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | `Res` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | `Drive` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | `Key` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | `TONE` | Toggle |
-| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | Previous tone position | Icon button |
-| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | Next tone position | Icon button |
-| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | `HPF` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise | Expanded source/Filter | Center | — | `LPF` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Power | Toggle |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Filter response | Read-only graph |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Filter type | Selector |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Cut` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Res` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Drive` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Key` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `TONE` | Toggle |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Previous tone position | Icon button |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Next tone position | Icon button |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `HPF` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `LPF` | Knob |
 | SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | Source type | Read-only selector |
 | SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | Content name | Read-only selector |
 | SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | `READ-ONLY` | Status badge |

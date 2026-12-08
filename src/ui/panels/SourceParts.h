@@ -276,13 +276,11 @@ public:
                        GlyphButton::Role role,
                        const juce::String& text = {});
     /**
-     * Adds a ComboBox in a LabelClip and returns the clip. Empty options use
-     * the choice labels of the spec in raw order.
+     * Adds the shared selector of makeControl in a LabelClip and returns the
+     * clip. The selector shows the choices of the spec with their stored
+     * values and opens the menu style of the spec.
      */
-    LabelClip* selector(juce::Component& parent,
-                        const juce::String& id,
-                        const juce::String& label,
-                        juce::StringArray options = {});
+    LabelClip* selector(juce::Component& parent, const juce::String& id, const juce::String& label);
     /** Adds a SegmentedSelector with the options in a LabelClip and returns the clip. */
     LabelClip* segments(juce::Component& parent,
                         const juce::String& id,

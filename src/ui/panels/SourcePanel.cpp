@@ -18,15 +18,6 @@ juce::Rectangle<int> local(canvas::Bounds bounds)
     return canvasRectangle(bounds) - canvasRectangle(canvas::synthCenter).getPosition();
 }
 
-juce::StringArray upperChoices(const juce::String& id)
-{
-    juce::StringArray options;
-    if (const auto* spec = findControl(id.toStdString()))
-        for (const auto& choice : spec->choices)
-            options.add(specText(choice.label).toUpperCase());
-    return options;
-}
-
 juce::String kindName(SourceKind kind)
 {
     switch (kind)
@@ -42,7 +33,7 @@ juce::String kindName(SourceKind kind)
 
 bool isStoredSourceField(const juce::String& id, const juce::String& section)
 {
-    return id.startsWith(section + " Sampler ") || id.startsWith(section + " Granular ");
+    return id.startsWith(section + " Sampler ");
 }
 
 int knobHeight(const juce::Component* knob)
@@ -154,7 +145,7 @@ SourcePanel::SourcePanel(int source)
         fields_.selector(noise_, id("Noise Type"), "Noise type");
         fields_.knob(noise_, id("Noise Width"), "Width");
         fields_.knob(noise_, id("Noise Density"), "Density");
-        fields_.selector(readOnly_, id("Type"), "Source type", upperChoices(id("Type")));
+        fields_.selector(readOnly_, id("Type"), "Source type");
     }
 
     auto content = std::make_unique<ComboBox>();
@@ -167,25 +158,32 @@ SourcePanel::SourcePanel(int source)
     readOnly_.addAndMakeVisible(reason_);
     addChildComponent(readOnlyDisplay_);
 
-    // The stored Sampler and Granular fields show under the read-only group. The other leftover fields go to MORE.
+    // The stored Sampler fields show read-only beside the Sampler display. The catalog hides them from the generic list,
+    // so the panel reads the full section. The other leftover fields go to MORE.
     std::vector<const ControlSpec*> stored;
     std::vector<const ControlSpec*> more;
     const auto placed = fields_.ids();
     const auto row = sourceRowFields(source);
     if (valid)
     {
+        for (const auto* spec : controlsInSection(section_.toStdString()))
+            if (isStoredSourceField(specText(spec->schemaId), section_) && spec->editability != Editability::OutOfScope)
+                stored.push_back(spec);
         for (const auto* spec : visibleControls(section_.toStdString()))
         {
             const auto field = specText(spec->schemaId);
-            if (isStoredSourceField(field, section_))
-                stored.push_back(spec);
-            else if (!placed.contains(field) && !row.contains(field) && !field.startsWith(filter_.prefix()))
+            if (!isStoredSourceField(field, section_) && !placed.contains(field) && !row.contains(field)
+                && !field.startsWith(filter_.prefix()))
                 more.push_back(spec);
         }
     }
 
     const auto forward = [this](const ControlEvent& event) { send(event); };
-    storedControls_ = std::make_unique<SchemaControlGrid>(stored, forward);
+    // The labels drop the source kind and the unit word: "Start Offset" and "Normalisation".
+    storedControls_ = std::make_unique<SchemaControlGrid>(stored, forward, [](const ControlSpec& spec)
+    {
+        return specText(spec.label).replace("Sampler ", "").replace(" Gain", "");
+    });
     addChildComponent(*storedControls_);
 
     filter_.setActionCallback(forward);
@@ -263,7 +261,8 @@ void SourcePanel::updateKind()
     noise_.setVisible(noise);
     readOnly_.setVisible(stored);
     readOnlyDisplay_.setVisible(stored);
-    storedControls_->setVisible(stored);
+    // The stored controls are the Sampler fields, so they show only for a Sampler source.
+    storedControls_->setVisible(kind_ == SourceKind::Sampler && !storedControls_->specs().empty());
 }
 
 void SourcePanel::setActionCallback(ControlEventCallback callback)
@@ -377,7 +376,7 @@ void SourcePanel::resized()
     stored.removeFromBottom(gap);
     const auto storedArea = stored + readOnly_.getPosition();
     // The stored controls take the right half. With no stored control to show, the display takes the full width.
-    if (storedControls_->specs().empty())
+    if (!storedControls_->isVisible())
     {
         readOnlyDisplay_.setBounds(storedArea);
         storedControls_->setBounds({});

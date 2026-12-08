@@ -82,10 +82,11 @@ public:
     /** Returns the tone stage group. */
     juce::Component& tone() noexcept { return tone_; }
     /**
-     * Returns the canvas rectangle of the filter type panel of a shared strip,
-     * from the Equator2 geometry. The type selector opens its tile panel in
-     * this rectangle. A source filter returns an empty rectangle, so its panel
-     * opens next to the selector.
+     * Returns the canvas rectangle of the filter type panel of a shared strip.
+     * The Filter 1 panel is the measured Equator2 panel. The Filter 2 panel is
+     * derived: it has the same offset from the Filter 2 strip. The type
+     * selector opens its tile panel in this rectangle. A source filter returns
+     * an empty rectangle, so its panel opens next to the selector.
      */
     juce::Rectangle<int> typePanelBounds() const;
 

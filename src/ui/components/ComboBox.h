@@ -5,6 +5,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -52,6 +53,12 @@ public:
     void setMenuStyle(SelectorMenuStyle style);
     /** Returns the open view style. */
     SelectorMenuStyle menuStyle() const noexcept { return style_; }
+    /**
+     * Sets the function that gives the menu rectangle in the coordinates of
+     * this box when the menu opens. An empty function or an empty rectangle
+     * opens the menu next to the box. The function must not delete the box.
+     */
+    void setMenuArea(std::function<juce::Rectangle<int>()> area);
     /** Shows the closed box text in upper case. The menu keeps the choice labels. The default is false. */
     void setUppercaseText(bool uppercase);
     /** Returns the last model. */
@@ -94,6 +101,7 @@ private:
     juce::StringArray options_;
     bool explicitChoices_ { false };
     SelectorMenuStyle style_ { SelectorMenuStyle::List };
+    std::function<juce::Rectangle<int>()> menuArea_;
     bool uppercase_ { false };
     std::unique_ptr<Box> box_;
     std::unique_ptr<KeyForwarder> keys_;

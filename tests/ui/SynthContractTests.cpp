@@ -6,6 +6,7 @@
 #include "components/StatusBadge.h"
 #include "components/TextLine.h"
 #include "editor/SynthFixture.h"
+#include "panels/ControlFactory.h"
 #include "panels/LowerWorkspace.h"
 #include "panels/SynthPage.h"
 #include "shell/AppShell.h"
@@ -18,6 +19,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -276,6 +278,22 @@ TEST_CASE("Each SYNTH center state matches the layout contract")
         auto& panel = canvas.synth.expanded(3);
         checkRegion(panel.readOnlyGroup(),
                     expected("Expanded source/Read-only", "Center", noSide, { "Expanded read-only source" }), true);
+        checkRegion(panel.filter(), expected("Expanded source/Filter", "Center", noSide, { "Expanded read-only source" }));
+        // The stored Sampler fields show beside the display in the read-only state.
+        for (const auto& [id, label] : { std::pair { "Source 4 Sampler Start Offset", "Start Offset" },
+                                         std::pair { "Source 4 Sampler Normalisation Gain", "Normalisation" } })
+        {
+            CAPTURE(id);
+            auto* control = panel.control(id);
+            REQUIRE(control != nullptr);
+            CHECK(control->isVisible());
+            CHECK(control->getParentComponent()->isVisible());
+            CHECK_FALSE(control->getBounds().isEmpty());
+            const auto* model = ui::controlModel(*control);
+            REQUIRE(model != nullptr);
+            CHECK(model->readOnly);
+            CHECK(model->label == label);
+        }
         CHECK_FALSE(panel.wavetableGroup().isVisible());
         CHECK_FALSE(panel.noiseGroup().isVisible());
     }
@@ -434,6 +452,35 @@ TEST_CASE("CP03: a filter type change updates its response and keeps the expande
     CHECK(filter.typePanelBounds() == juce::Rectangle<int>(card.x, card.y, card.width, card.height));
     CHECK(juce::Rectangle<int>(0, 0, 1461, 972).contains(synth.filter(1).typePanelBounds()));
     CHECK(synth.expanded(0).filter().typePanelBounds().isEmpty());
+
+    // The tile panel opens at the measured card for Filter 1 and at the derived card for Filter 2, at each scale.
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        SynthCanvas scaled(scale);
+        const std::array<std::pair<int, juce::Rectangle<int>>, 2> panels {
+            { { 1, { card.x, card.y, card.width, card.height } }, { 2, { 860, 371, 412, 470 } } }
+        };
+        for (const auto& [number, expectedPanel] : panels)
+        {
+            CAPTURE(number);
+            auto& strip = scaled.synth.filter(number - 1);
+            CHECK(strip.typePanelBounds() == expectedPanel);
+            auto* clip = dynamic_cast<ui::LabelClip*>(strip.control("Filter " + juce::String(number) + " Type"));
+            REQUIRE(clip != nullptr);
+            auto* box = dynamic_cast<ui::ComboBox*>(&clip->control());
+            REQUIRE(box != nullptr);
+            box->showMenu();
+            auto* menu = box->openMenu();
+            REQUIRE(menu != nullptr);
+            CHECK(menu->style() == ui::SelectorMenuStyle::FilterGrid);
+            const auto live = canvasBounds(scaled.shell, *menu);
+            CHECK(std::abs(live.getX() - static_cast<float>(expectedPanel.getX())) <= 2.0f);
+            CHECK(std::abs(live.getY() - static_cast<float>(expectedPanel.getY())) <= 2.0f);
+            CHECK(std::abs(live.getRight() - static_cast<float>(expectedPanel.getRight())) <= 2.0f);
+            CHECK(std::abs(live.getBottom() - static_cast<float>(expectedPanel.getBottom())) <= 2.0f);
+        }
+    }
 
     CHECK(type->control().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
     REQUIRE(canvas.edits.size() == 1);

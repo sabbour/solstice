@@ -89,7 +89,9 @@ TEST_CASE("Each visible catalog spec appears as exactly one control on one edito
             continue;
         }
 
-        if (spec.placement == ControlPlacement::Hidden)
+        // The expanded Sampler source shows its stored fields read-only, though the catalog hides them.
+        const auto storedSampler = id.matchesWildcard("Source ? Sampler *", false);
+        if (spec.placement == ControlPlacement::Hidden && !storedSampler)
         {
             CHECK(entry == found.end());
             continue;
@@ -98,9 +100,11 @@ TEST_CASE("Each visible catalog spec appears as exactly one control on one edito
         ++visible;
         REQUIRE(entry != found.end());
         // The SYNTH source row and the expanded source both show the type and the noise fields, as EDITOR_UI.md gives
-        // them. Every other field has one control.
-        const auto repeated = id.startsWith("Source ")
-                           && (id.endsWith(" Type") || id.contains(" Noise ")) && !id.contains(" Filter ");
+        // them. The previous and next arrows of a source filter both set its tone position. Every other field has one
+        // control.
+        const auto repeated = (id.startsWith("Source ")
+                               && (id.endsWith(" Type") || id.contains(" Noise ")) && !id.contains(" Filter "))
+                           || (id.startsWith("Source ") && id.endsWith(" Filter Tone Post Mode Enabled"));
         REQUIRE(entry->second.size() == (repeated ? 2u : 1u));
         for (auto* control : entry->second)
         {

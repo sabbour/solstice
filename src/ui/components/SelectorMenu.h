@@ -106,7 +106,9 @@ private:
  * into the menu parent of the SolsticeLookAndFeel, the AppShell canvas, so it
  * draws at the canvas scale. Outside a shell it goes into the top-level
  * component of the opener. The menu sits under the opener, or above it if the
- * space under it is too small, and stays inside its parent. A transparent
+ * space under it is too small, and stays inside its parent. An owner with a
+ * fixed panel rectangle, such as the filter type panel, gives that area, and
+ * the menu fills it. A transparent
  * layer under the menu covers the rest of the parent. A click on that layer
  * closes the menu and does not reach the control under the pointer.
  *
@@ -119,8 +121,12 @@ private:
 class SelectorPopup final
 {
 public:
-    /** Takes ownership of the menu and shows it next to the opener. */
-    SelectorPopup(juce::Component& opener, std::unique_ptr<ChoiceMenu> menu);
+    /**
+     * Takes ownership of the menu and shows it. A non-empty area is the menu
+     * rectangle in the coordinates of the opener, moved inside the parent. An
+     * empty area puts the menu next to the opener.
+     */
+    SelectorPopup(juce::Component& opener, std::unique_ptr<ChoiceMenu> menu, juce::Rectangle<int> area = {});
     /** Removes an open menu. */
     ~SelectorPopup();
 

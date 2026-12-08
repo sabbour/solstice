@@ -1,6 +1,7 @@
 #include "panels/SourceParts.h"
 
 #include "components/Icons.h"
+#include "panels/ControlFactory.h"
 #include "theme/SolsticeTheme.h"
 
 #include <algorithm>
@@ -418,24 +419,19 @@ GlyphButton* FieldControls::glyph(juce::Component& parent,
     return button;
 }
 
-LabelClip* FieldControls::selector(juce::Component& parent,
-                                   const juce::String& id,
-                                   const juce::String& label,
-                                   juce::StringArray options)
+LabelClip* FieldControls::selector(juce::Component& parent, const juce::String& id, const juce::String& label)
 {
     auto* entry = add(id, label);
     if (entry == nullptr)
         return nullptr;
 
-    if (options.isEmpty())
-        for (const auto& choice : entry->spec->choices)
-            options.add(specLabel(choice.label));
-
-    auto box = std::make_unique<ComboBox>();
-    box->setOptions(options);
-    box->setEventCallback([this](const ControlEvent& event) { callback_(event); });
-    entry->control = box.get();
-    auto* clip = own(std::make_unique<LabelClip>(std::move(box)));
+    // The shared selector of ControlFactory gives the stored choice values, the menu style, and the closed text case.
+    auto model = makeControlModel(*entry->spec, FieldValue { entry->spec->fixtureValue });
+    model.label = label;
+    model.compact = true;
+    auto control = makeControl(*entry->spec, std::move(model), [this](const ControlEvent& event) { callback_(event); });
+    entry->control = control.get();
+    auto* clip = own(std::make_unique<LabelClip>(std::move(control)));
     parent.addAndMakeVisible(clip);
     entry->placed = clip;
     return clip;

@@ -273,7 +273,10 @@ inline constexpr Bounds filterKnob { 900, 403, 46, 60 };
 inline constexpr int filterKnobX[] { 900, 973, 1047, 1121 };
 inline constexpr Bounds filterTone { 1187, 403, 266, 60 };
 inline constexpr Bounds filterTonePower { 1191, 408, 20, 20 };
-/** The filter type panel of Filter 1. The panel of Filter 2 has the same offset from its own strip. */
+/**
+ * The filter type panel of Filter 1, measured. The panel of Filter 2 is derived: it has the same offset from its own
+ * strip, (860, 371, 412, 470). Equator2 has no measured Filter 2 panel.
+ */
 inline constexpr Bounds filterTypePanel { 129, 371, 412, 470 };
 
 inline constexpr Bounds macros { 4, 486, 350, 205 };

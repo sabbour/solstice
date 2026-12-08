@@ -106,7 +106,10 @@ void checkCoverage(std::initializer_list<juce::Component*> composites, const std
         CAPTURE(id);
         const auto count = ids[id];
         ids.erase(id);
-        if (spec->placement == ControlPlacement::Hidden)
+        // The expanded Sampler source shows its stored fields read-only, though the catalog hides them.
+        if (spec->placement == ControlPlacement::Hidden && id.startsWith(juce::String(section) + " Sampler "))
+            CHECK(count == 1);
+        else if (spec->placement == ControlPlacement::Hidden)
             CHECK(count == 0);
         else if (repeated.contains(id.fromFirstOccurrenceOf(juce::String(section) + " ", false, false)))
             CHECK((count == 1 || count == 2));
@@ -202,9 +205,9 @@ TEST_CASE("Each source row and its expanded panel make one control for each visi
         panel.setSize(tokens::canvas::synthCenter.width, tokens::canvas::synthCenter.height);
         CHECK(row.section() == "Source " + juce::String(source));
         // The row and the expanded Noise or read-only group both show the type and the noise fields, as EDITOR_UI.md
-        // gives them.
+        // gives them. The previous and next arrows of the source filter both set its tone position.
         checkCoverage({ &row, &panel }, "Source " + std::to_string(source),
-                      { "Type", "Noise Type", "Noise Width", "Noise Density" });
+                      { "Type", "Noise Type", "Noise Width", "Noise Density", "Filter Tone Post Mode Enabled" });
     }
 }
 
