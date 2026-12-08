@@ -319,35 +319,35 @@ void SourcePanel::resized()
     auto controls = wavetable_.getLocalBounds().reduced(pad).withLeft(wavetableDisplay_.getRight() + gap);
     controls.removeFromTop(title);
     const auto top = controls.getCentreY() - knobs / 2;
-    // Each cell is as wide as its caption, so a long caption such as Symmetry is not clipped.
-    // The cells share the remaining width equally.
+    // The dials sit at one equal pitch. The first and last captions touch the ends of the row, so the long
+    // Symmetry caption has room between its neighbours and is not clipped.
     const std::pair<const char*, const char*> cells[] { { "Wavetable Position", "WT Pos" },
                                                         { "Wavetable Morph", "MORPH" },
                                                         { "Wavetable Detune", "Detune" },
                                                         { "Wavetable Unison", "Unison" },
                                                         { "Wavetable Symmetry", "Symmetry" },
                                                         { "Wavetable Stereo Spread", "Spread" } };
-    int widths[std::size(cells)] {};
-    auto spare = controls.getWidth();
-    for (size_t i = 0; i < std::size(cells); ++i)
-    {
+    constexpr auto count = static_cast<int>(std::size(cells));
+    int widths[count] {};
+    for (int i = 0; i < count; ++i)
         widths[i] = std::max(dial, static_cast<int>(std::ceil(textWidth(cells[i].second, tokens::type::caption))));
-        spare -= widths[i];
-    }
-    auto x = controls.getX();
-    for (size_t i = 0; i < std::size(cells); ++i)
+    const auto first = controls.getX() + widths[0] / 2.0f;
+    const auto pitch = (controls.getWidth() - widths[0] / 2.0f - widths[count - 1] / 2.0f) / (count - 1);
+    for (int i = 0; i < count; ++i)
     {
-        const auto width = widths[i] + std::max(0, spare) / static_cast<int>(std::size(cells));
+        const auto centre = juce::roundToInt(first + pitch * static_cast<float>(i));
+        // A cell is one pitch wide and stays in the row. A wider caption gets its full width.
+        const auto room = std::min({ juce::roundToInt(pitch) / 2, centre - controls.getX(), controls.getRight() - centre });
+        const auto width = std::max(room * 2, widths[i]);
         if (auto* control = id(cells[i].first))
         {
             // MORPH is a switch at the height of the dials. The panel draws its caption under it.
             if (i == 1)
-                control->setBounds(juce::Rectangle<int>(x, top, width, dial)
+                control->setBounds(juce::Rectangle<int>(centre - width / 2, top, width, dial)
                                        .withSizeKeepingCentre(tokens::size::switchWidth, tokens::size::switchHeight));
             else
-                control->setBounds(x, top, width, knobs);
+                control->setBounds(centre - width / 2, top, width, knobs);
         }
-        x += width;
     }
 
     // FM and RING MOD: a title, then the selectors and the amount knobs on one line.
