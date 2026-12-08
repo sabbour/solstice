@@ -8,6 +8,7 @@
 #include "panels/RoutingPage.h"
 #include "panels/SynthPage.h"
 #include "shell/AppShell.h"
+#include "theme/SolsticeTheme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -313,7 +314,7 @@ TEST_CASE("Each ROUTING send is bound to its own field in reference order and sh
     CHECK(sendKnob(source.sendCell(2)).model().valueText.endsWith(" dB"));
 }
 
-TEST_CASE("A filter configuration tile shows the stored choice and sends its raw value")
+TEST_CASE("A filter configuration tile shows the stored choice and sends no event")
 {
     RoutingCanvas canvas;
     auto& routing = canvas.routing;
@@ -331,30 +332,15 @@ TEST_CASE("A filter configuration tile shows the stored choice and sends its raw
     CHECK(routing.tile(2).selected());
     CHECK_FALSE(routing.tile(0).selected());
 
-    // The schema has no write evidence for this field, so the tiles show it and reject input.
-    CHECK(routing.tile(1).model().readOnly);
-    routing.tile(1).clicked();
+    // The schema has no writer and no Equator2 evidence for this field, so the tiles only show it.
+    for (int index = 0; index < 4; ++index)
+    {
+        CAPTURE(index);
+        auto& tile = routing.tile(index);
+        CHECK_FALSE(tile.getWantsKeyboardFocus());
+        CHECK(static_cast<bool>(tile.getProperties()[ui::property::readOnly]));
+    }
     CHECK(canvas.edits.empty());
-
-    // With a writable field, a tile sends the stored raw value of its choice. The selected tile sends nothing.
-    ui::ConfigurationTile tile(ui::ConfigurationTile::Diagram::Parallel, "PARALLEL", 1.0);
-    std::vector<ui::ControlEvent> events;
-    tile.setEventCallback([&events](const ui::ControlEvent& event) { events.push_back(event); });
-    ui::ControlModel model;
-    model.id = "Filter Routing Type";
-    model.label = "Filter configuration";
-    model.maximum = 3.0;
-    tile.setModel(model);
-    tile.clicked();
-    REQUIRE(events.size() == 1);
-    CHECK(events[0].id == "Filter Routing Type");
-    CHECK(events[0].gesture == ui::ControlGesture::Commit);
-    CHECK(events[0].value == doctest::Approx(1.0));
-    model.value = 1.0;
-    tile.setModel(model);
-    CHECK(tile.selected());
-    tile.clicked();
-    CHECK(events.size() == 1);
 }
 
 TEST_CASE("Sends of a powered-off source or filter show the off state, and a modulated send shows its ring")

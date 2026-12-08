@@ -214,13 +214,13 @@ The source rows reuse the [source header](#source-rows) without its expansion co
 | Section | Controls in order | Types and actions |
 | --- | --- | --- |
 | Source rows | Power, type, content, `<`, `>`, source number, `M`, `S` on the left. `M`, `S`, source number, power, type, content, `<`, `>` on the right. Each row has `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, `Dry`. | Use the header as in `SYNTH`. Drag the five send knobs to set the level into each path. |
-| `FILTER CONFIGURATION` | `SERIAL`, `PARALLEL`, `SUMMED`, `MIXED` | Four selectable diagrams. Click a tile to choose how the two filters connect. |
+| `FILTER CONFIGURATION` | `SERIAL`, `PARALLEL`, `SUMMED`, `MIXED` | Four diagrams that show how the two filters connect. The tile of the stored choice is selected. The tiles accept no click. |
 | `RING MOD` | `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, `Dry` | Five knobs for the summed ring mod signal. |
 | `FILTER 1` | `FX 1`, `FX 2`, `Dry` | Three knobs for the first filter output. |
 | `OUTPUTS (VCAS)` | `FX 1`, `FX 2`, `Dry` | Three knobs for the levels of the summed signals before the effects or dry output. |
 | `FILTER 2` | `FX 1`, `FX 2`, `Dry` | Three knobs for the second filter output. The section dims when the filter is off. |
 
-Filter sends, FX and dry sends, and modulated knobs have distinct ring states. Solstice uses its own visual tokens for these states. A send with a modulation connection has a dashed ring outside its dial. The sends of a source that is off and the outputs of a filter that is off use the disabled state and accept no edit. Their power switches stay live. The `RING MOD` title has no power switch, because Equator2 shows no control for the stored `Ring Mod Enabled` field. Solstice keeps the stored bytes of that field. The `FILTER CONFIGURATION` field is read-only: the tiles show the stored choice and accept no click. The [routing values](FIELD_VALUES.md#routing) give the gain scale for every send. `Input 1` and `Input 2` in the field IDs are the `FILTER 1` and `FILTER 2` outputs.
+Filter sends, FX and dry sends, and modulated knobs have distinct ring states. Solstice uses its own visual tokens for these states. A send with a modulation connection has a dashed ring outside its dial. The sends of a source that is off and the outputs of a filter that is off use the disabled state and accept no edit. Their power switches stay live. The `RING MOD` title has no power switch, because Equator2 shows no control for the stored `Ring Mod Enabled` field. Solstice keeps the stored bytes of that field. The `FILTER CONFIGURATION` tiles show the stored choice and accept no click or key. In Equator2, a click on a tile changes the configuration, as the [interaction record](#equator2-interaction-record) shows. Solstice cannot do this yet, because the schema has no writer and no Equator2 round-trip evidence for `Filter Routing Type`. The [routing values](FIELD_VALUES.md#routing) give the gain scale for every send. `Input 1` and `Input 2` in the field IDs are the `FILTER 1` and `FILTER 2` outputs.
 
 ### EFFECTS
 
