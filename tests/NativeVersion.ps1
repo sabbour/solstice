@@ -80,16 +80,27 @@ function Test-NativeVersion
     }
 }
 
+function Get-TrackedTree
+{
+    $diff = @(& git -C $SourceDirectory diff --binary --no-ext-diff HEAD --)
+    if ($LASTEXITCODE -ne 0)
+    {
+        throw "Git diff failed with exit code $LASTEXITCODE."
+    }
+
+    return [string]::Join("`n", $diff)
+}
+
 # XtaCache can hold the copies from a recent run. A later run removes them.
 Get-ChildItem -LiteralPath $OutputDirectory -Directory -Filter "run-*" -ErrorAction SilentlyContinue |
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 $runDirectory = Join-Path $OutputDirectory ("run-" + [Guid]::NewGuid().ToString("N"))
 
-$originalBytes = [IO.File]::ReadAllBytes($PackageJson)
-$originalText = [Text.Encoding]::UTF8.GetString($originalBytes)
-$package = $originalText | ConvertFrom-Json
+$trackedTreeBefore = Get-TrackedTree
+$package = Get-Content -Raw -LiteralPath $PackageJson | ConvertFrom-Json
 $version = [string] $package.version
 $restoreBuild = $false
+Remove-Item Env:SOLSTICE_VERSION_OVERRIDE -ErrorAction SilentlyContinue
 
 try
 {
@@ -104,18 +115,12 @@ try
     $patch = if ($patch -lt 65535) { $patch + 1 } else { $patch - 1 }
     $refreshVersion = "{0}.{1}.{2}-resource-refresh.1" -f `
         $Matches[1], $Matches[2], $patch
-    $fieldPattern = '("version"\s*:\s*")[^"]+(")'
-    $evaluator = [Text.RegularExpressions.MatchEvaluator] {
-        param($match)
-        $match.Groups[1].Value + $refreshVersion + $match.Groups[2].Value
-    }
-    $refreshText = ([regex] $fieldPattern).Replace($originalText, $evaluator, 1)
-    [IO.File]::WriteAllBytes(
-        $PackageJson,
-        [Text.Encoding]::UTF8.GetBytes($refreshText))
     $restoreBuild = $true
 
-    Invoke-CMake @("-S", $SourceDirectory, "-B", $BuildDirectory)
+    $env:SOLSTICE_VERSION_OVERRIDE = $refreshVersion
+    Invoke-CMake @(
+        "-S", $SourceDirectory,
+        "-B", $BuildDirectory)
     Invoke-CMake @(
         "--build", $BuildDirectory,
         "--target", "Solstice", "solstice-component-gallery")
@@ -123,12 +128,18 @@ try
 }
 finally
 {
-    [IO.File]::WriteAllBytes($PackageJson, $originalBytes)
+    Remove-Item Env:SOLSTICE_VERSION_OVERRIDE -ErrorAction SilentlyContinue
     if ($restoreBuild)
     {
         Invoke-CMake @("-S", $SourceDirectory, "-B", $BuildDirectory)
         Invoke-CMake @(
             "--build", $BuildDirectory,
             "--target", "Solstice", "solstice-component-gallery")
+    }
+
+    $trackedTreeAfter = Get-TrackedTree
+    if ($trackedTreeAfter -ne $trackedTreeBefore)
+    {
+        throw "The native version test changed a tracked file."
     }
 }

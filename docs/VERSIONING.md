@@ -15,6 +15,8 @@ The About Solstice window shows the full version and the seven-character Git com
 - A version change removes the stale JUCE resource files. The next build writes the numeric version in both Windows apps.
 - The release commit includes the matching package version in `package-lock.json`.
 - CTest compares each native app version with the full package version and its executable resource with the numeric part.
+- The native version test uses a one-time CMake version override. The test never changes `package.json`.
+- A configure without the override removes a stale test override and restores the package version.
 - Stable release tags use `v<major>.<minor>.<patch>` and match `package.json`.
 - Closing the `0.1.0` milestone requires one tag, one changelog section, and all milestone issues closed.
 
