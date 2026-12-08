@@ -160,7 +160,7 @@ Tests: Cover CP01–CP03 and CP07. Select Source 3 and check its center panel. C
 
 Branch `ui/eq2-routing`. Owner: Claude Opus 5.5. This slice owns source sends, the four configuration diagrams, ring mod sends, and the filter and output row. It uses the source header from B and keeps each send bound to its existing field.
 
-Tests: Check the send order, gain text, a configuration choice, and the off and modulated states. Edit a send and return to the same `SYNTH` source (CP14). View `page-routing` beside 02.
+Tests: Check the send order, gain text, the display-only configuration tiles, and the off and modulated states. Edit a send and return to the same `SYNTH` source (CP14). View `page-routing` beside 02.
 
 ### Slice F: EFFECTS
 

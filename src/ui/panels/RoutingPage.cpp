@@ -160,9 +160,7 @@ ConfigurationTile::ConfigurationTile(Diagram diagram, juce::String name, double 
 {
     setComponentID(juce::String(filterRouting) + " " + name_);
     setTitle(name_);
-    setWantsKeyboardFocus(true);
-    // A mouse click does not show the focus ring. The ring is for keyboard use.
-    setMouseClickGrabsKeyboardFocus(false);
+    setWantsKeyboardFocus(false);
     setClickingTogglesState(false);
 }
 
@@ -171,15 +169,10 @@ void ConfigurationTile::setModel(ControlModel model)
     model_ = std::move(model);
     setEnabled(model_.enabled);
     setToggleState(selected(), juce::dontSendNotification);
-    setControlFlags(*this, model_.readOnly, model_.invalid, model_.busy, model_.compact);
-    const auto help = model_.label + ": " + name_;
-    setTooltip(model_.readOnly ? help + ". Read-only: Solstice cannot write this field." : help);
+    // The tile only shows the stored choice, so it always uses the read-only state.
+    setControlFlags(*this, true, model_.invalid, model_.busy, model_.compact);
+    setTooltip(model_.label + ": " + name_ + ". Read-only: Solstice cannot write this field.");
     repaint();
-}
-
-void ConfigurationTile::setEventCallback(ControlEventCallback callback)
-{
-    callback_ = std::move(callback);
 }
 
 bool ConfigurationTile::selected() const noexcept
@@ -187,24 +180,12 @@ bool ConfigurationTile::selected() const noexcept
     return std::abs(model_.value - raw_) < 0.5;
 }
 
-bool ConfigurationTile::acceptsInput() const noexcept
-{
-    return model_.enabled && !model_.readOnly && !model_.busy;
-}
-
-void ConfigurationTile::clicked()
-{
-    if (acceptsInput() && callback_ && !selected())
-        callback_({ model_.id, ControlGesture::Commit, raw_ });
-}
-
-void ConfigurationTile::paintButton(juce::Graphics& graphics, bool isMouseOver, bool isButtonDown)
+void ConfigurationTile::paintButton(juce::Graphics& graphics, bool, bool)
 {
     const auto on = selected();
     const auto enabled = isEnabled() && model_.enabled;
-    const auto hover = (isMouseOver || isButtonDown) && acceptsInput() && !on;
     const auto area = getLocalBounds().toFloat().reduced(tokens::size::hairline * 0.5f);
-    graphics.setColour(colour(on ? tokens::colour::activeTrack : hover ? tokens::colour::raisedControl : tokens::colour::controlWell));
+    graphics.setColour(colour(on ? tokens::colour::activeTrack : tokens::colour::controlWell));
     graphics.fillRoundedRectangle(area, tokens::size::controlRadius);
     graphics.setColour(colour(on ? tokens::colour::primaryInk : tokens::colour::hairline));
     graphics.drawRoundedRectangle(area, tokens::size::controlRadius, tokens::size::hairline);
@@ -339,7 +320,6 @@ RoutingPage::RoutingPage()
             auto& tile = tiles_[index];
             tile = std::make_unique<ConfigurationTile>(diagrams[index], specText(choice.label).toUpperCase(),
                                                        specText(choice.raw).getDoubleValue());
-            tile->setEventCallback([this](const ControlEvent& event) { send(event); });
             configuration_.addAndMakeVisible(*tile);
         }
     }

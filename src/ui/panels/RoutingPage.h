@@ -31,11 +31,9 @@ struct RoutingPageModel
  * connect Filter 1 and Filter 2, with its name under the diagram. The tile
  * of the stored choice shows the selected state.
  *
- * The model is the model of the "Filter Routing Type" field. A click, Space,
- * or Return on a tile that is not selected sends Commit with the stored raw
- * value of the tile, not its index or its name. A disabled, read-only, or
- * busy model sends no event. The tile does not store the committed value.
- * The owner sends a new model.
+ * The model is the model of the "Filter Routing Type" field. The tile only
+ * shows the stored choice. It takes no keyboard focus and sends no event,
+ * because Solstice has no writer and no Equator2 evidence for this field.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. It cannot fail and writes no disk state.
@@ -59,8 +57,6 @@ public:
     void setModel(ControlModel model);
     /** Returns the last model. */
     const ControlModel& model() const noexcept { return model_; }
-    /** Sets the one callback for the Commit events. */
-    void setEventCallback(ControlEventCallback callback);
     /** Returns the visible label. */
     const juce::String& name() const noexcept { return name_; }
     /** Returns the stored raw value of the tile. */
@@ -70,17 +66,12 @@ public:
 
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
     void paintButton(juce::Graphics&, bool isMouseOver, bool isButtonDown) override;
-    /** JUCE calls this method on the message thread after a click, Space, or Return. */
-    void clicked() override;
 
 private:
-    bool acceptsInput() const noexcept;
-
     Diagram diagram_;
     juce::String name_;
     double raw_;
     ControlModel model_;
-    ControlEventCallback callback_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ConfigurationTile)
 };
