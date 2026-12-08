@@ -26,7 +26,10 @@ enum class ModulatorKind
     Envelope,
     Lfo, // index 0 to 4 is LFO 1 to LFO 5. Index 5 and 6 are MULTI-MOD 1 and MULTI-MOD 2.
     Macro,
-    Expression
+    Expression, // index 0 to 4 is Strike, Glide, Slide, Press, and Lift
+    Math,       // index 0 to 3 is Math 1 to Math 4
+    Random,     // index 0 to 3 is Random 1 to Random 4
+    Keytracking
 };
 
 /** One modulation source. A value type. Any thread can make and copy it. */

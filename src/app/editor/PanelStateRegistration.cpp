@@ -19,8 +19,9 @@ void followShell(EditorParts& parts)
 {
     if (parts.panel.page != parts.shell.selectedTab())
         static_cast<void>(ui::applyPanelAction(parts.panel, ui::SelectPage { parts.shell.selectedTab() }));
-    // Only GLOBAL is a shell modal now. The modulation pop-up has no shell view until Slice I adds one.
-    if (parts.panel.overlay == ui::EditorOverlay::Global && parts.shell.modal() == nullptr)
+    // GLOBAL and the modulation pop-up are shell modals. A closed modal closes its overlay.
+    if ((parts.panel.overlay == ui::EditorOverlay::Global || parts.panel.overlay == ui::EditorOverlay::Modulation)
+        && parts.shell.modal() == nullptr)
         static_cast<void>(ui::applyPanelAction(parts.panel, ui::CloseOverlay {}));
 }
 

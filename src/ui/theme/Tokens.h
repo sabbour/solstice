@@ -574,6 +574,35 @@ inline constexpr int noteSettingStep { 30 };
 inline constexpr Bounds noteActions { 1027, 508, 28, 28 };
 inline constexpr Bounds noteClose { 1031, 512, 20, 20 };
 } // namespace canvas::lower
+
+/**
+ * The modulation pop-up in canvas px, from the modulation pop-up rows of the
+ * geometry record in docs/specs/EDITOR_UI.md. The card has a fixed x and
+ * width. Its height follows the rows, and it stays centred on the canvas, so
+ * each new connection row makes the card grow up and down. A rectangle with
+ * an "offset" comment has its x and y from the top-left corner of the card or
+ * of its row.
+ */
+namespace canvas::modulation
+{
+inline constexpr int cardX { 329 };
+inline constexpr int cardWidth { 800 };
+inline constexpr Bounds title { 12, 0, 700, 28 }; // offset from the card
+inline constexpr Bounds close { 776, 4, 20, 20 }; // offset from the card
+/** The column header under the title row. */
+inline constexpr int headerTop { 30 };
+inline constexpr int headerHeight { 26 };
+/** The first connection row. The next rows follow at rowHeight. The add row follows the last connection row. */
+inline constexpr int rowsTop { 56 };
+inline constexpr int rowHeight { 36 };
+inline constexpr int addRowHeight { 30 };
+inline constexpr Bounds source { 4, 7, 229, 22 };        // offset from a connection row
+inline constexpr Bounds destination { 241, 7, 238, 22 }; // offset from a connection row
+inline constexpr Bounds amount { 487, 9, 175, 18 };      // offset from a connection row
+inline constexpr Bounds remove { 714, 8, 72, 20 };       // offset from a connection row
+inline constexpr Bounds addSource { 4, 5, 229, 22 };     // offset from the add row
+inline constexpr Bounds add { 241, 6, 160, 20 };         // offset from the add row
+} // namespace canvas::modulation
 } // namespace solstice::ui::tokens
 
 namespace solstice::ui

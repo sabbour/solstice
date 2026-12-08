@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <optional>
 #include <type_traits>
 #include <variant>
 
@@ -119,6 +121,12 @@ juce::String sourceName(const ui::ModulationSourceId& source)
             return "MACRO " + juce::String(source.index + 1);
         case ui::ModulatorKind::Expression:
             return "EXPRESSION " + juce::String(source.index + 1);
+        case ui::ModulatorKind::Math:
+            return "MATH " + juce::String(source.index + 1);
+        case ui::ModulatorKind::Random:
+            return "RANDOM " + juce::String(source.index + 1);
+        case ui::ModulatorKind::Keytracking:
+            return "KEYTRACKING";
     }
     return {};
 }
@@ -240,6 +248,14 @@ void DestinationFixture::mouseDown(const juce::MouseEvent& event)
 {
     if (event.mods.isPopupMenu())
         send_(ui::OpenModulation { { ui::FocusArea::Page, id_ } });
+}
+
+bool DestinationFixture::keyPressed(const juce::KeyPress& key)
+{
+    if (key != juce::KeyPress(juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0))
+        return false;
+    send_(ui::OpenModulation { { ui::FocusArea::Page, id_ } });
+    return true;
 }
 
 void DestinationFixture::mouseUp(const juce::MouseEvent& event)
@@ -536,25 +552,7 @@ PanelStateFixture::PanelStateFixture()
     globalButtons.push_back(makeButton("Close", [this] { send(ui::CloseOverlay {}); }));
     global_ = std::make_unique<Overlay>("GLOBAL PRESET SETTINGS", std::move(globalButtons));
 
-    Buttons popupButtons;
-    popupButtons.push_back(makeButton("ADD NEW CONNECTION", [this]
-    {
-        send(ui::EditConnection { { ui::ConnectionChange::Set,
-                                    { { ui::ModulatorKind::Lfo, 0 }, state_.modulationTarget, 50.0 } } });
-    }));
-    popupButtons.push_back(makeButton("DELETE", [this]
-    {
-        for (const auto& link : connections_)
-        {
-            if (link.destination == state_.modulationTarget)
-            {
-                send(ui::EditConnection { { ui::ConnectionChange::Delete, link } });
-                return;
-            }
-        }
-    }));
-    popupButtons.push_back(makeButton("Close", [this] { send(ui::CloseOverlay {}); }));
-    popup_ = std::make_unique<Overlay>("MODULATION", std::move(popupButtons));
+    popup_.setActionCallback([this](const ui::ModulationPopupAction& action) { apply(action); });
 
     // Source 5 starts powered off, so a click on its row also turns it on.
     for (int source = 1; source <= ui::editorSourceCount; ++source)
@@ -689,7 +687,7 @@ void PanelStateFixture::showOverlay(ui::EditorOverlay before)
     if (state_.overlay == ui::EditorOverlay::Global)
         shell_.showModal(global_.get(), &shell_.globalButton());
     else if (state_.overlay == ui::EditorOverlay::Modulation)
-        shell_.showModal(popup_.get(), destinationFor(state_.modulationTarget));
+        shell_.showModal(&popup_, destinationFor(state_.modulationTarget));
     else
         shell_.closeModal();
 }
@@ -749,6 +747,13 @@ void PanelStateFixture::update()
                               0.5, 0.5, true, false, true };
     workspace.pad->setModel(padModel);
 
+    ui::ModulationPopupModel popup;
+    popup.target = state_.modulationTarget;
+    for (const auto& link : connections_)
+        if (link.destination == popup.target)
+            popup.rows.push_back({ ui::modulationSourceName(link.source), link.source, link.amount });
+    popup_.setModel(std::move(popup));
+
     for (auto* panel : std::initializer_list<juce::Component*> { synth_.get(), routing_.get(), effects_.get(),
                                                                   workspace_.get() })
         panel->resized();
@@ -760,7 +765,7 @@ juce::Component& PanelStateFixture::routingPage() noexcept { return *routing_; }
 juce::Component& PanelStateFixture::effectsPage() noexcept { return *effects_; }
 juce::Component& PanelStateFixture::workspace() noexcept { return *workspace_; }
 juce::Component& PanelStateFixture::globalPanel() noexcept { return *global_; }
-juce::Component& PanelStateFixture::modulationPopup() noexcept { return *popup_; }
+ui::ModulationPopup& PanelStateFixture::modulationPopup() noexcept { return popup_; }
 ui::ActionButton& PanelStateFixture::sourceBadge(int source) { return *synth_->badges.at(static_cast<std::size_t>(source)); }
 ui::ActionButton& PanelStateFixture::sourceRow(int source) { return *synth_->rows.at(static_cast<std::size_t>(source)); }
 ui::ActionButton& PanelStateFixture::analyzerButton() { return *synth_->analyzer; }
@@ -778,9 +783,43 @@ ui::ActionButton& PanelStateFixture::curveEditButton() { return *workspace_->cur
 ui::XyPad& PanelStateFixture::macroPad() { return *workspace_->pad; }
 ui::PianoKeyboard& PanelStateFixture::piano() { return *workspace_->piano; }
 ui::ActionButton& PanelStateFixture::globalCloseButton() { return *global_->buttons.at(0); }
-ui::ActionButton& PanelStateFixture::popupAddButton() { return *popup_->buttons.at(0); }
-ui::ActionButton& PanelStateFixture::popupDeleteButton() { return *popup_->buttons.at(1); }
-ui::ActionButton& PanelStateFixture::popupCloseButton() { return *popup_->buttons.at(2); }
+
+void PanelStateFixture::apply(const ui::ModulationPopupAction& action)
+{
+    const auto target = state_.modulationTarget;
+    std::vector<ui::ModulationLink> links;
+    std::copy_if(connections_.begin(), connections_.end(), std::back_inserter(links),
+                 [&target](const ui::ModulationLink& link) { return link.destination == target; });
+    const auto row = action.row >= 0 && action.row < static_cast<int>(links.size())
+                         ? std::optional<ui::ModulationLink>(links[static_cast<std::size_t>(action.row)])
+                         : std::nullopt;
+
+    switch (action.request)
+    {
+        case ui::ModulationPopupRequest::Add:
+            if (action.source)
+                send(ui::EditConnection { { ui::ConnectionChange::Set, { *action.source, target, action.amount } } });
+            break;
+        case ui::ModulationPopupRequest::Amount:
+            if (row && action.gesture == ui::ControlGesture::Commit)
+                send(ui::EditConnection { { ui::ConnectionChange::Set, { row->source, target, action.amount } } });
+            break;
+        case ui::ModulationPopupRequest::Source:
+            if (row && action.source)
+            {
+                send(ui::EditConnection { { ui::ConnectionChange::Delete, *row } });
+                send(ui::EditConnection { { ui::ConnectionChange::Set, { *action.source, target, row->amount } } });
+            }
+            break;
+        case ui::ModulationPopupRequest::Delete:
+            if (row)
+                send(ui::EditConnection { { ui::ConnectionChange::Delete, *row } });
+            break;
+        case ui::ModulationPopupRequest::Close:
+            send(ui::CloseOverlay {});
+            break;
+    }
+}
 
 ui::ActionButton& PanelStateFixture::expandButton(ui::WorkspaceExpansion panel)
 {

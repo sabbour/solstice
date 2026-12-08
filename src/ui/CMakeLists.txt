@@ -118,6 +118,7 @@ add_library(solstice_ui STATIC
     panels/MacroPad.cpp
     panels/MathEditor.cpp
     panels/ModulationEditor.cpp
+    panels/ModulationPopup.cpp
     panels/OnboardingControls.cpp
     panels/OnboardingView.cpp
     panels/PackDetails.cpp

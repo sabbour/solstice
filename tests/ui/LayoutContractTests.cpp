@@ -218,13 +218,14 @@ TEST_CASE("The generated layout contract covers the spec and keeps later regions
     CHECK(controls.size() > 500);
     CHECK(rectangles.size() > 100);
     CHECK(geometryRules.size() > rectangles.size() / 3);
-    CHECK(pendingRegions.size() == 6);
+    CHECK(pendingRegions.size() == 5);
     // CrossPanelTests.cpp checks the shared selection of Slice N live. The selector menu test below checks Slice J.
     // WorkspaceTests.cpp checks the lower workspace of Slice G live. EffectsContractTests.cpp checks Slice F live.
     // GlobalContractTests.cpp checks the GLOBAL modal of Slice H live. UnsavedDialogTests.cpp checks Slice K live.
+    // CrossPanelTests.cpp checks the modulation pop-up of Slice I live.
     CHECK(std::none_of(pendingRegions.begin(), pendingRegions.end(), [](const auto& region) {
         return region.slice == "B" || region.slice == "N" || region.slice == "J" || region.slice == "G"
-            || region.slice == "F" || region.slice == "H" || region.slice == "K";
+            || region.slice == "F" || region.slice == "H" || region.slice == "K" || region.slice == "I";
     }));
     CHECK(std::all_of(controls.begin(), controls.end(),
                       [](const auto& control)

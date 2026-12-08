@@ -8,6 +8,7 @@
 #include "panels/InstallConfirmation.h"
 #include "panels/InstallPage.h"
 #include "panels/LowerWorkspace.h"
+#include "panels/ModulationPopup.h"
 #include "panels/OnboardingView.h"
 #include "panels/RoutingPage.h"
 #include "panels/SynthPage.h"
@@ -328,6 +329,24 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
         checkSnapshot(shell, juce::String("preset-unsaved-") + suffix, update);
         shell.closeModal();
         shell.setPage(nullptr, {});
+
+        // The modulation pop-up of Source 1 Pan with one connection and the empty add row, over the SYNTH page.
+        ui::AppShell popupShell;
+        ui::ModulationPopup popup;
+        ui::ModulationPopupModel popupModel;
+        popupModel.target = "Source 1 Pan";
+        popupModel.rows.push_back({ "LFO 1", ui::ModulationSourceId { ui::ModulatorKind::Lfo, 0 }, 50.0 });
+        popup.setModel(popupModel);
+        popupShell.setFixedCanvas(true);
+        popupShell.setNavigationVisible(true);
+        popupShell.setHostStatus(readyStatus);
+        popupShell.setSelectedTab(ui::EditorTab::Synth);
+        popupShell.setPage(&synth, "SYNTH", &lower);
+        popupShell.setSize(width, height);
+        popupShell.showModal(&popup, nullptr);
+        checkSnapshot(popupShell, juce::String("modulation-popup-") + suffix, update);
+        popupShell.closeModal();
+        popupShell.setPage(nullptr, {});
     }
 }
 

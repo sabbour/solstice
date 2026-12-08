@@ -212,6 +212,45 @@ PresetWiringResult PresetWiring::synth(
         : this->control(*control);
 }
 
+PresetWiringResult PresetWiring::connectionWeight(
+    const std::size_t index,
+    const std::uint64_t revision,
+    const double weight)
+{
+    if (revision != session_.revision())
+        return { false, "The preset changed. Open the pop-up again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+
+    // The planner accepts a plain decimal: no plus sign and no exponent.
+    auto text = juce::String(juce::jlimit(-1.0, 1.0, weight), 4)
+                    .trimCharactersAtEnd("0")
+                    .trimCharactersAtEnd(".");
+    if (text.isEmpty() || text == "-" || text == "-0")
+        text = "0";
+    const auto plan = preset::planModMatrixWeight(
+        *session_.document(), index, text.toStdString());
+    if (! plan.valid())
+        return { false, planError(plan) };
+    if (noOp(plan))
+    {
+        sync();
+        return {};
+    }
+
+    const auto result = session_.applyEdit(revision, plan);
+    if (! result.ok)
+        return { false, resultError(result) };
+
+    sync();
+    if (host_.reload)
+        host_.reload(
+            session_.document(),
+            presetReadbackFields(*session_.document(), plan),
+            true);
+    return { true, {} };
+}
+
 PresetWiringResult PresetWiring::macro(
     const ui::MacroAction& action)
 {
