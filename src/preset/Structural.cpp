@@ -775,6 +775,116 @@ PlanResult planModMatrixRemove(const PresetDocument& document, std::size_t conne
         "MODMATRIX.connection." + std::to_string(connectionIndex) + ".remove")});
 }
 
+std::optional<RouteDestinationField> routeDestinationField(std::string_view destination)
+{
+    const auto colon = destination.rfind(':');
+    if (colon == std::string_view::npos)
+        return std::nullopt;
+    const auto module = destination.substr(0, colon);
+    const auto indexText = destination.substr(colon + 1);
+    if (indexText.empty() || indexText.size() > 4 || indexText.find_first_not_of("0123456789") != std::string_view::npos
+        || (indexText.size() > 1 && indexText.front() == '0'))
+        return std::nullopt;
+    const auto index = static_cast<std::size_t>(std::stoul(std::string(indexText)));
+
+    // Splits "<prefix><N><suffix>" and returns N as text.
+    const auto instance = [module](std::string_view prefix, std::string_view suffix) -> std::optional<std::string>
+    {
+        if (module.size() <= prefix.size() + suffix.size() || module.substr(0, prefix.size()) != prefix
+            || module.substr(module.size() - suffix.size()) != suffix)
+            return std::nullopt;
+        const auto number = module.substr(prefix.size(), module.size() - prefix.size() - suffix.size());
+        if (number.find_first_not_of("0123456789") != std::string_view::npos || number.front() == '0')
+            return std::nullopt;
+        return std::string(number);
+    };
+    const auto scale = [](bool half) { return half ? 0.5 : 1.0; };
+
+    if (const auto slot = instance("Effect ", ""))
+    {
+        for (const auto& route : provenEffectRoutes)
+            if (route.index == index)
+                return RouteDestinationField { "Effect " + *slot + " " + std::string(route.setting), scale(route.half) };
+        return std::nullopt;
+    }
+
+    using Names = std::vector<std::string_view>;
+    static const Names envelope { "Attack", "Decay", "Sustain", "Release", "Level", "Pluck Off Level", "Pluck Off Width" };
+    static const Names lfo { "Frequency", "Level", "Fade" };
+    static const Names math { "Source 1 Amount", "Source 2 Amount", "Scale Factor", "Quantise Resolution", "Lag Amount" };
+    static const Names multiMod { "Frequency", "Level" };
+    // Equator2 shows other names for some of these settings. For example, index 4 shows Wavetable Offset,
+    // 10 shows Wavetable FM Amount 1, 17 shows Granular Grain Width, and 20 shows Granular Frequency Random Depth.
+    static const Names source { "Level", "Coarse", "Fine", "Pan", "Wavetable Position", "Wavetable Pulse Width",
+        "Wavetable Symmetry", "Wavetable Unison", "Wavetable Detune", "Wavetable Stereo Spread", "FM Source Amount 1",
+        "FM Source Amount 2", "Ring Mod Amount", "Noise Width", "Noise Density", "Granular Rate",
+        "Granular Position", "Granular Grain Size", "Granular Grain Tilt", "Granular Grain Shape",
+        "Granular Pitch Random Depth", "Granular Start Position Random Depth", "Granular Stereo Width",
+        "Granular Sampler Index", "Granular Scan Rate", "Granular Grain Direction", "Sampler Start Offset" };
+    static const Names filter { "Cutoff", "Resonance", "Drive", "Comb Delay", "Comb Mix", "Comb Feedback",
+        "Waveshaper Bias", "Waveshaper Level", "Tone HPF", "Tone LPF" };
+    static const Names fiveOutputs { "Filter 1", "Filter 2", "FX 1", "FX 2", "Dry" };
+    static const Names threeOutputs { "FX 1", "FX 2", "Dry" };
+
+    // proven is the instance in the route index evidence. owner and names give the PARAM ID.
+    struct Family
+    {
+        std::string proven;
+        std::string owner;
+        const Names* names;
+        bool mixer;
+    };
+    std::optional<Family> family;
+    if (module == "Amp Envelope")
+        family = Family { "Amp Envelope", "Amp Envelope", &envelope, false };
+    else if (module == "Ring Modulator Mixer Gain")
+        family = Family { "Ring Modulator Mixer Gain", "Ring Mod", &fiveOutputs, true };
+    else if (module == "Output Mixer Gain")
+        family = Family { "Output Mixer Gain", "Output", &threeOutputs, true };
+    else if (const auto n = instance("Source ", " Mixer Gain"))
+        family = Family { "Source 1 Mixer Gain", "Source " + *n, &fiveOutputs, true };
+    else if (const auto n = instance("Filter ", " Mixer Gain"))
+        family = Family { "Filter 1 Mixer Gain", "Input " + *n, &threeOutputs, true };
+    else if (const auto n = instance("Source ", " Filter"))
+        family = Family { "Source 1 Filter", "Source " + *n + " Filter", &filter, false };
+    else if (const auto n = instance("Envelope ", ""))
+        family = Family { "Envelope 2", "Envelope " + *n, &envelope, false };
+    else if (const auto n = instance("LFO ", ""))
+        family = Family { "LFO 2", "LFO " + *n, &lfo, false };
+    else if (const auto n = instance("Math ", ""))
+        family = Family { "Math 1", "Math " + *n, &math, false };
+    else if (const auto n = instance("Multi-mod ", ""))
+        family = Family { "Multi-mod 1", "Multi-mod " + *n, &multiMod, false };
+    else if (const auto n = instance("Source ", ""))
+        family = Family { "Source 1", "Source " + *n, &source, false };
+    else if (const auto n = instance("Filter ", ""))
+        family = Family { "Filter 1", "Filter " + *n, &filter, false };
+
+    const auto provenHalf = [](const std::string& proven) -> std::optional<bool>
+    {
+        for (const auto& route : provenRoutes)
+            if (route.destination == proven)
+                return route.half;
+        return std::nullopt;
+    };
+    if (module == "FX Routing Gain")
+    {
+        const auto half = provenHalf("FX Routing Gain:" + std::to_string(index));
+        if (!half || index != 0)
+            return std::nullopt;
+        return RouteDestinationField { "Effect Routing Feedback", scale(*half) };
+    }
+    if (!family || index >= family->names->size())
+        return std::nullopt;
+    const auto half = provenHalf(family->proven + ":" + std::to_string(index));
+    if (!half)
+        return std::nullopt;
+    const auto name = std::string((*family->names)[index]);
+    return RouteDestinationField {
+        family->mixer ? family->owner + " to " + name + " Mixer Gain" : family->owner + " " + name, scale(*half)
+    };
+}
+
 PlanResult planSourceType(const PresetDocument& document, std::size_t source, SourceType type)
 {
     if (source < 1 || source > 6)

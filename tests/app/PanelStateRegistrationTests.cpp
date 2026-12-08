@@ -215,12 +215,13 @@ TEST_CASE("The app pop-up reads the document connections and writes only an amou
     const auto before = fixture.bytes();
 
     // The Init preset routes Glidetracking:0 to Source 1:1, which is Source 1 Coarse, with weight 1.0.
+    // Coarse uses half the stored weight, so the pop-up shows 50.
     fixture.parts.panelAction(ui::OpenModulation { { ui::FocusArea::Page, "Source 1 Coarse" } });
     auto* popup = fixture.popup();
     REQUIRE(popup != nullptr);
     REQUIRE(popup->model().rows.size() == 1);
     CHECK(popup->model().rows[0].source == "Glidetracking");
-    CHECK(popup->model().rows[0].amount == doctest::Approx(100.0));
+    CHECK(popup->model().rows[0].amount == doctest::Approx(50.0));
     CHECK(popup->destinationText(0).getText() == "Source 1 - Coarse");
 
     // Add, change source, and delete stay disabled and give the reason. A request that comes anyway writes nothing.
@@ -237,10 +238,12 @@ TEST_CASE("The app pop-up reads the document connections and writes only an amou
     // An arrow key commits a new amount. The weight plan writes it and the host reloads once.
     REQUIRE(popup->amountSlider(0).keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
     const auto amount = popup->model().rows[0].amount;
-    CHECK(amount < 100.0);
+    CHECK(amount < 50.0);
     CHECK(fixture.bytes() != before);
-    CHECK(fixture.session.document()->connections().size()
-          == preset::parse(before).document->connections().size());
+    const auto& connections = fixture.session.document()->connections();
+    CHECK(connections.size() == preset::parse(before).document->connections().size());
+    // The half-scale destination stores twice the shown fraction.
+    CHECK(std::stod(connections[1].weight.value) == doctest::Approx(amount / 50.0).epsilon(0.001));
     CHECK(fixture.reloads == 1);
     CHECK(fixture.messages.empty());
     CHECK(fixture.shell.modal() == popup);
@@ -253,6 +256,34 @@ TEST_CASE("The app pop-up reads the document connections and writes only an amou
     REQUIRE(fixture.messages.size() == 1);
     CHECK(fixture.messages.front() == "The preset changed. Open the pop-up again.");
     // The refresh after the rejection projects the new document.
+    CHECK(popup->model().rows[0].amount == doctest::Approx(50.0));
+}
+
+TEST_CASE("The app pop-up shows non-Source destinations and writes their full-scale weight")
+{
+    Fixture fixture(true);
+
+    // The Init preset routes Strike 1:0 to Amp Envelope:4, which is Amp Envelope Level, with weight 0.79.
+    fixture.parts.panelAction(ui::OpenModulation { { ui::FocusArea::Page, "Amp Envelope Level" } });
+    auto* popup = fixture.popup();
+    REQUIRE(popup != nullptr);
+    REQUIRE(popup->model().rows.size() == 1);
+    CHECK(popup->model().rows[0].amount == doctest::Approx(79.09).epsilon(0.001));
+
+    REQUIRE(popup->amountSlider(0).keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    const auto amount = popup->model().rows[0].amount;
+    CHECK(amount > 79.1);
+    CHECK(std::stod(fixture.session.document()->connections()[0].weight.value)
+          == doctest::Approx(amount / 100.0).epsilon(0.001));
+    CHECK(fixture.reloads == 1);
+    fixture.parts.panelAction(ui::CloseOverlay {});
+
+    // Output Mixer Gain:0 is the Output to FX 1 Mixer Gain on the routing page.
+    fixture.parts.panelAction(ui::OpenModulation { { ui::FocusArea::Page, "Output to FX 1 Mixer Gain" } });
+    popup = fixture.popup();
+    REQUIRE(popup != nullptr);
+    REQUIRE(popup->model().rows.size() == 1);
+    CHECK(popup->model().rows[0].source == "Amp Envelope");
     CHECK(popup->model().rows[0].amount == doctest::Approx(100.0));
 }
 

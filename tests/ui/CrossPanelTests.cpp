@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "DesktopTest.h"
 #include "editor/PanelStateFixture.h"
 
 #include <algorithm>
@@ -432,6 +433,32 @@ TEST_CASE("CP11 the modulation pop-up edits the connections that the matrix and 
         CHECK(fixture->state().focus == ui::FocusTarget { ui::FocusArea::Page, "Source 1 Pan" });
         CHECK(fixture->state().source == source);
     }
+}
+
+TEST_CASE("CP11 DELETE moves the keyboard focus to the next source selector")
+{
+    // Keyboard focus needs a desktop peer.
+    if (!solstice::test::desktopTestsEnabled())
+        return;
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture(1.0);
+    solstice::test::DesktopTestWindow window(*fixture);
+    auto& pan = fixture->destination(1);
+    click(*fixture, fixture->sourceRow(1));
+    click(*fixture, pan, juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier));
+    auto& popup = fixture->modulationPopup();
+    chooseSource(popup, popup.addSourceSelector(), "LFO", "LFO 1");
+    click(*fixture, popup.addButton());
+    REQUIRE(popup.model().rows.size() == 2);
+
+    click(*fixture, popup.deleteButton(0));
+    REQUIRE(popup.model().rows.size() == 1);
+    CHECK(popup.sourceSelector(0).hasKeyboardFocus(true));
+
+    // After the last row goes, the focus moves to the source selector of the add row.
+    click(*fixture, popup.deleteButton(0));
+    CHECK(popup.model().rows.empty());
+    CHECK(popup.addSourceSelector().hasKeyboardFocus(true));
 }
 
 TEST_CASE("CP12 the X/Y pad keeps both macros in step and sends live values without a preset write")
