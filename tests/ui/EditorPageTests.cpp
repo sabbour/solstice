@@ -85,27 +85,25 @@ TEST_CASE("GLOBAL opens as a modal, Escape closes it, and the focus returns to t
     shell.setNavigationVisible(true);
     shell.setPage(&effects, "EFFECTS");
     shell.setBounds(0, 0, 1024, 700);
-    shell.addToDesktop(0);
-    shell.setVisible(true);
 
     shell.globalButton().onClick();
     REQUIRE(shell.modal() == &global);
     CHECK(global.getBounds() == shell.getLocalBounds());
-    auto* focused = juce::Component::getCurrentlyFocusedComponent();
-    REQUIRE(focused != nullptr);
-    CHECK(global.isParentOf(focused));
+    auto* defaultFocus = global.createKeyboardFocusTraverser()->getDefaultComponent(&global);
+    REQUIRE(defaultFocus != nullptr);
+    CHECK(global.isParentOf(defaultFocus));
+    CHECK(shell.focusedControl() == defaultFocus);
 
     // Tab stays in the card, because the panel is a focus container.
-    const auto traverser = focused->createKeyboardFocusTraverser();
+    const auto traverser = defaultFocus->createKeyboardFocusTraverser();
     for (auto* component : traverser->getAllComponents(&global))
         CHECK(global.isParentOf(component));
 
-    // The peer sends the key to the focused control. A control without a drag gives Escape to the panel.
-    REQUIRE(shell.getPeer() != nullptr);
-    CHECK(shell.getPeer()->handleKeyPress(juce::KeyPress(juce::KeyPress::escapeKey)));
+    // A control without a drag gives Escape to the panel.
+    CHECK(global.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
     CHECK(shell.modal() == nullptr);
     CHECK(global.getParentComponent() == nullptr);
-    CHECK(juce::Component::getCurrentlyFocusedComponent() == &shell.globalButton());
+    CHECK(shell.focusedControl() == &shell.globalButton());
 
     // The Close button also sends the close request.
     shell.globalButton().onClick();
@@ -113,7 +111,6 @@ TEST_CASE("GLOBAL opens as a modal, Escape closes it, and the focus returns to t
     global.closeButton().press();
     CHECK(shell.modal() == nullptr);
 
-    shell.removeFromDesktop();
 }
 
 TEST_CASE("The lower workspace follows the editor pages and leaving them ends each piano gesture")

@@ -435,16 +435,15 @@ TEST_CASE("Cancel, Close, and Escape keep the old crop and return the focus to t
     shell.setSelectedTab(EditorTab::Install);
     shell.setPage(&page, "INSTALL");
     shell.setBounds(0, 0, 1024, 700);
-    shell.addToDesktop(0);
-    shell.setVisible(true);
-    REQUIRE(shell.getPeer() != nullptr);
 
     opener.onClick();
     REQUIRE(shell.modal() == &panel);
     // The first handle has the focus. Tab stays in the card in the documented order.
-    CHECK(juce::Component::getCurrentlyFocusedComponent() == &panel.cropEditor().handle(CropCorner::TopLeft));
     const auto order = panel.createKeyboardFocusTraverser()->getAllComponents(&panel);
     REQUIRE(order.size() == 9);
+    CHECK(panel.createKeyboardFocusTraverser()->getDefaultComponent(&panel)
+          == &panel.cropEditor().handle(CropCorner::TopLeft));
+    CHECK(shell.focusedControl() == &panel.cropEditor().handle(CropCorner::TopLeft));
     for (std::size_t index = 0; index < cropCorners.size(); ++index)
         CHECK(order[index] == &panel.cropEditor().handle(cropCorners[index]));
     CHECK(panel.zoomSlider().isParentOf(order[4]));
@@ -454,15 +453,15 @@ TEST_CASE("Cancel, Close, and Escape keep the old crop and return the focus to t
     CHECK(order[8] == &panel.closeButton());
 
     // The keys go from the focused handle to the editor. Escape goes to the panel.
-    CHECK(shell.getPeer()->handleKeyPress(key(juce::KeyPress::rightKey)));
+    CHECK(panel.cropEditor().keyPressed(key(juce::KeyPress::rightKey)));
     CHECK(panel.candidate() != fixture().crop);
-    CHECK(shell.getPeer()->handleKeyPress(key(juce::KeyPress::escapeKey)));
+    CHECK(panel.keyPressed(key(juce::KeyPress::escapeKey)));
     REQUIRE(events.size() == 1);
     CHECK(events[0].action == CoverCropAction::Cancel);
     CHECK(events[0].crop == fixture().crop);
     CHECK(panel.candidate() == fixture().crop);
     CHECK(shell.modal() == nullptr);
-    CHECK(juce::Component::getCurrentlyFocusedComponent() == &opener);
+    CHECK(shell.focusedControl() == &opener);
 
     // Cancel and Close do the same.
     opener.onClick();
@@ -473,7 +472,7 @@ TEST_CASE("Cancel, Close, and Escape keep the old crop and return the focus to t
     CHECK(events.back().crop == fixture().crop);
     CHECK(panel.candidate() == fixture().crop);
     CHECK(shell.modal() == nullptr);
-    CHECK(juce::Component::getCurrentlyFocusedComponent() == &opener);
+    CHECK(shell.focusedControl() == &opener);
 
     opener.onClick();
     panel.cropEditor().keyPressed(key(juce::KeyPress::downKey));
@@ -481,8 +480,6 @@ TEST_CASE("Cancel, Close, and Escape keep the old crop and return the focus to t
     CHECK(events.back().action == CoverCropAction::Cancel);
     CHECK(panel.candidate() == fixture().crop);
     CHECK(shell.modal() == nullptr);
-    CHECK(juce::Component::getCurrentlyFocusedComponent() == &opener);
+    CHECK(shell.focusedControl() == &opener);
     CHECK(events.size() == 3);
-
-    shell.removeFromDesktop();
 }

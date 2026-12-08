@@ -189,6 +189,13 @@ public:
      * the canvas.
      */
     juce::Component& canvas() noexcept;
+    /**
+     * Scrolls a focused control into view and redraws the focus ring.
+     * Call it on the JUCE message thread. It cannot fail.
+     */
+    void setFocusedControl(juce::Component* focused);
+    /** Returns the last focus input from the app or desktop listener. */
+    juce::Component* focusedControl() const noexcept { return focusedControl_.getComponent(); }
     /** Returns the viewport that scrolls the canvas in the fixed mode. The shell owns it. */
     juce::Viewport& canvasViewport() noexcept { return viewport_; }
 
@@ -314,6 +321,7 @@ private:
     IconButton menu_;
     juce::Component::SafePointer<juce::Component> modal_;
     juce::Component::SafePointer<juce::Component> opener_;
+    juce::Component::SafePointer<juce::Component> focusedControl_;
     std::function<void(EditorTab)> tabCallback_;
     std::function<void()> globalCallback_;
     std::function<void()> selectPluginCallback_;

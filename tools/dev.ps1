@@ -43,6 +43,12 @@ $ninja = Join-Path $cmakeRoot 'Ninja'
 $vsInstaller = Split-Path -Parent $vswhere
 
 function Invoke-SolsticeCommand([string] $Action) {
+    if ($Action -eq 'test') {
+        & python (Join-Path $root 'tools\repo\check_headless_tests.py')
+        if ($LASTEXITCODE -ne 0) {
+            throw 'The headless test check failed.'
+        }
+    }
     $tool = if ($Action -eq 'test') { $ctest } else { $cmake }
     $verb = switch ($Action) {
         'configure' { '--preset' }

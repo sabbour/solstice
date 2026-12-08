@@ -5,15 +5,6 @@
 #include <algorithm>
 #include <memory>
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#define NOGDI
-#include <windows.h>
-
 namespace
 {
 using namespace solstice;
@@ -90,31 +81,6 @@ bool isPrimary(const juce::Component& button)
     return button.getProperties()["solstice.variant"].toString() == "primary";
 }
 
-// Runs the posted window messages, so the asynchronous focus callbacks arrive.
-void dispatchPostedMessages()
-{
-    MSG message;
-    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0)
-    {
-        TranslateMessage(&message);
-        DispatchMessageW(&message);
-    }
-}
-
-// Puts the fixture on the desktop, so it can take the keyboard focus.
-struct Desktop
-{
-    explicit Desktop(PanelStateFixture& fixture) : fixture_(fixture)
-    {
-        fixture_.addToDesktop(0);
-        fixture_.setVisible(true);
-        dispatchPostedMessages();
-    }
-
-    ~Desktop() { fixture_.removeFromDesktop(); }
-
-    PanelStateFixture& fixture_;
-};
 } // namespace
 
 TEST_CASE("CP01 a source row click shows the source and a second badge click shows the analyzer")
@@ -319,7 +285,6 @@ TEST_CASE("CP09 pointer and focus help replace the readout until the control los
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
     auto fixture = makeFixture(1.0);
-    Desktop desktop(*fixture);
     auto& level = fixture->destination(0);
     const auto readout = juce::String("VOICE MODE  PRESET SLIDE MODE");
     REQUIRE(fixture->helpText() == readout);
@@ -331,9 +296,8 @@ TEST_CASE("CP09 pointer and focus help replace the readout until the control los
     level.mouseExit(mouseEvent(level, centre, centre, none));
     CHECK(fixture->helpText() == readout);
 
-    level.grabKeyboardFocus();
-    dispatchPostedMessages();
-    REQUIRE(level.hasKeyboardFocus(false));
+    fixture->setFocusedControl(&level);
+    REQUIRE(fixture->state().focus == ui::FocusTarget { ui::FocusArea::Page, "Source 1 Level" });
     CHECK(fixture->helpText() == "HELP Source 1 Level");
 
     // The pointer wins over the focus while it is on a control.
@@ -343,8 +307,7 @@ TEST_CASE("CP09 pointer and focus help replace the readout until the control los
     pan.mouseExit(mouseEvent(pan, centre, centre, none));
     CHECK(fixture->helpText() == "HELP Source 1 Level");
 
-    level.giveAwayKeyboardFocus();
-    dispatchPostedMessages();
+    fixture->setFocusedControl(nullptr);
     CHECK_FALSE(fixture->state().focus.has_value());
     CHECK(fixture->helpText() == readout);
     CHECK(fixture->presetWrites() == 0);
@@ -488,7 +451,6 @@ TEST_CASE("CP15 EFFECTS and back keeps the shared selections and gives a valid f
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
     auto fixture = makeFixture(1.0);
-    Desktop desktop(*fixture);
 
     click(*fixture, fixture->analyzerButton());
     click(*fixture, fixture->envelopeTab(1));
@@ -505,22 +467,17 @@ TEST_CASE("CP15 EFFECTS and back keeps the shared selections and gives a valid f
 
     // A focused page control leaves with its page. The focus goes to the tab of the new page.
     auto& level = fixture->destination(0);
-    level.grabKeyboardFocus();
-    dispatchPostedMessages();
-    REQUIRE(level.hasKeyboardFocus(false));
+    fixture->setFocusedControl(&level);
+    REQUIRE(fixture->state().focus == ui::FocusTarget { ui::FocusArea::Page, "Source 1 Level" });
     clickTab(*fixture, ui::EditorTab::Effects);
-    dispatchPostedMessages();
-    CHECK(juce::Component::getCurrentlyFocusedComponent() == &fixture->shell().tabButton(ui::EditorTab::Effects));
     CHECK(fixture->state().focus == ui::FocusTarget { ui::FocusArea::TopBar, "tab.effects" });
 
     // A focused control in the shared workspace keeps the focus.
     auto& tab = fixture->envelopeTab(0);
-    tab.grabKeyboardFocus();
-    dispatchPostedMessages();
-    REQUIRE(tab.hasKeyboardFocus(false));
+    fixture->setFocusedControl(&tab);
+    REQUIRE(fixture->state().focus == ui::FocusTarget { ui::FocusArea::Workspace, "AMP ENV" });
     clickTab(*fixture, ui::EditorTab::Synth);
-    dispatchPostedMessages();
-    CHECK(tab.hasKeyboardFocus(false));
+    CHECK(fixture->state().focus == ui::FocusTarget { ui::FocusArea::Workspace, "AMP ENV" });
     CHECK(fixture->presetWrites() == 0);
     CHECK(fixture->hostCalls() == 0);
 }
@@ -550,7 +507,6 @@ TEST_CASE("CP17 GLOBAL keeps the editor state and gives the focus back to GLOBAL
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
     auto fixture = makeFixture(1.0);
-    Desktop desktop(*fixture);
     click(*fixture, fixture->sourceRow(2));
     click(*fixture, fixture->lfoTab(4));
     const auto underlying = fixture->state();
@@ -574,9 +530,7 @@ TEST_CASE("CP17 GLOBAL keeps the editor state and gives the focus back to GLOBAL
         {
             click(*fixture, fixture->globalCloseButton());
         }
-        dispatchPostedMessages();
         CHECK(fixture->shell().modal() == nullptr);
-        CHECK(juce::Component::getCurrentlyFocusedComponent() == &global);
         CHECK(fixture->state().focus == ui::FocusTarget { ui::FocusArea::TopBar, "GLOBAL" });
         CHECK(fixture->state().source == underlying.source);
         CHECK(fixture->state().lfo == underlying.lfo);

@@ -53,6 +53,9 @@ Run `./tools/dev.ps1 all -Preset x64-debug` to perform all three steps. Use `x64
 
 CTest skips tests labeled `realhost` unless `SOLSTICE_REAL_HOST=1`. A real-host test executable must return 77 to report this skip.
 
+Tests run without desktop windows by default. Tests that prove native desktop integration run when `SOLSTICE_DESKTOP_TESTS=1`.
+CI sets this variable. The headless test check rejects desktop APIs outside `tests/ui/DesktopTest.h`.
+
 ### Local host acceptance
 
 Run host acceptance from a clean tracked checkout before you submit a host change:
