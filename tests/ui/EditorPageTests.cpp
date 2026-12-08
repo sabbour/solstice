@@ -15,6 +15,7 @@
 #include "shell/AppShell.h"
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <vector>
 
@@ -40,6 +41,10 @@ void collect(juce::Component& component, std::map<juce::String, std::vector<juce
     for (auto* child : component.getChildren())
         collect(*child, found);
 }
+
+const std::array<juce::String, 7> withoutPlace { "FMEnabled", "Pressure Mapping Coef", "Strike Mapping Coef",
+                                                 "Pitch Bend Mapping Coef", "Filter Routing Type",
+                                                 "Modulation Legacy Mode", "Effect Routing Feedback" };
 } // namespace
 
 TEST_CASE("Each visible catalog spec appears as exactly one control on one editor page")
@@ -61,6 +66,13 @@ TEST_CASE("Each visible catalog spec appears as exactly one control on one edito
         const auto id = text(spec.schemaId);
         CAPTURE(id);
         const auto entry = found.find(id);
+
+        // EDITOR_UI.md: these Global fields have no place in the Equator2 pages or the GLOBAL card.
+        if (std::find(withoutPlace.begin(), withoutPlace.end(), id) != withoutPlace.end())
+        {
+            CHECK(entry == found.end());
+            continue;
+        }
 
         if (spec.placement == ControlPlacement::Hidden)
         {

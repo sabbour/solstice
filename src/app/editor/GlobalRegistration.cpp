@@ -2,7 +2,7 @@
 
 namespace solstice::app::editor
 {
-// Slice H connects the GLOBAL modal here.
+// Main.cpp connects the GLOBAL modal: the GLOBAL button opens it, and its close request closes it.
 void registerGlobal(EditorParts&)
 {
 }

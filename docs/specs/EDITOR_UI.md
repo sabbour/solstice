@@ -319,7 +319,9 @@ When the graph has keyboard focus, `Insert` adds a point and the arrow keys move
 | 3 | `VOICE MODE`, `FX MOD`, `PRESET SLIDE MODE`, voice count | Select the voice behavior, which notes drive FX modulation, the slide behavior, and how many voices play in `Poly`. |
 | 4 | `PORTAMENTO DURATION` with `Time`, `TIME SYNC` | Use the knob to set the glide time. Toggle between seconds and beat divisions. Both controls dim in `Poly`. |
 
-In `Poly`, the voice count shows a choice such as `16 Voices`. Press Down on `Poly` to select `Mono Retrigger`. The voice count disappears in mono mode and the portamento controls become available. [Global values](FIELD_VALUES.md#global) gives the preset value formats. Click `X` or press Escape to close the modal and return focus to `GLOBAL`.
+In `Poly`, the voice count shows a choice such as `16 Voices`. Press Down on `Poly` to select `Mono Retrigger`. The voice count disappears in mono mode and the portamento controls become available. [Global values](FIELD_VALUES.md#global) gives the preset value formats. Click `X`, press Escape, or click outside the card to close the modal and return focus to `GLOBAL`.
+
+Preset format 2.0.11 has no clock or tempo field. Solstice shows `CLOCK`, `TEMPO`, and `TAP` at their Equator2 places, but the controls are disabled, and their tooltip gives the reason. The format marks `FX MOD` and the voice count as read-only, so they show the stored value and do not open a menu. The Global fields `FMEnabled`, `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend Mapping Coef`, `Filter Routing Type`, `Modulation Legacy Mode`, and `Effect Routing Feedback` have no place in the Equator2 pages or in this card. The editor does not show them, and a save keeps their preset bytes.
 
 ### Preset browser
 

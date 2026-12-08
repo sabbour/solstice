@@ -314,6 +314,9 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
         shell.setSize(width, height);
         shell.showModal(&global, &shell.globalButton());
         checkSnapshot(shell, juce::String("page-global-") + suffix, update);
+        // In a mono voice mode, the voice count goes away and the portamento controls are available.
+        global.setModel({ { { "Voice Mode", 1.0 } }, true });
+        checkSnapshot(shell, juce::String("page-global-mono-") + suffix, update);
         shell.closeModal();
         shell.setPage(nullptr, {});
     }

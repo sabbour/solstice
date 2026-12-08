@@ -351,6 +351,9 @@ EffectsPage::EffectsPage() : parts_(std::make_unique<Parts>())
     const auto forward = [this](const ControlEvent& event) { send(event); };
 
     parts.header.setRegion("Chain header", "Full");
+    // The header controls have page IDs. Their fields property names the schema field for the coverage checks.
+    parts.bypass.control.getProperties().set(fieldsKey, bypassField);
+    parts.configuration.control.getProperties().set(fieldsKey, configurationField);
     parts.bypass.control.setEventCallback(forward);
     parts.configuration.control.setOptions(choiceLabels(catalogSpec(configurationField)));
     parts.configuration.control.setEventCallback(forward);

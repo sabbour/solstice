@@ -311,6 +311,56 @@ inline constexpr std::array<Bounds, 6> bitcrusherKnobs { { { 1148, 217, 100, 64 
 } // namespace canvas::effects
 
 /**
+ * The GLOBAL modal in canvas px, from the GLOBAL geometry record in
+ * docs/specs/EDITOR_UI.md. The record measures the card, the rows, the
+ * arrows, the knob dials, the selectors, and the mono portamento controls.
+ * The captions, the clock segments, and the frames of the octave and tempo
+ * values have no measured bounds. They use the free space of their rows.
+ */
+namespace canvas::global
+{
+inline constexpr Bounds card { 493, 30, 474, 338 };
+inline constexpr Bounds title { 493, 30, 474, 20 };
+inline constexpr Bounds close { 947, 30, 20, 20 };
+
+inline constexpr Bounds clockRow { 493, 51, 474, 66 };
+inline constexpr Bounds clockCaption { 509, 62, 144, 16 };
+inline constexpr std::array<Bounds, 2> clockSegments { { { 509, 84, 72, 20 }, { 581, 84, 72, 20 } } };
+inline constexpr Bounds tempoCaption { 753, 62, 104, 16 };
+inline constexpr Bounds tempoField { 753, 84, 104, 20 };
+inline constexpr Bounds tempoPrevious { 759, 89, 10, 10 };
+inline constexpr Bounds tempoNext { 843, 89, 10, 10 };
+inline constexpr Bounds tap { 907, 57, 54, 54 };
+
+inline constexpr Bounds tuningRow { 493, 118, 474, 66 };
+inline constexpr Bounds octaveCaption { 505, 129, 101, 16 };
+inline constexpr Bounds octaveField { 515, 151, 81, 20 };
+inline constexpr Bounds octavePrevious { 520, 156, 10, 10 };
+inline constexpr Bounds octaveNext { 581, 156, 10, 10 };
+inline constexpr Bounds adjustmentsCaption { 621, 136, 148, 16 };
+/** The dials of Fine, Coarse, and Level. The knob text line is under each dial. */
+inline constexpr std::array<Bounds, 3> adjustmentKnobs { { { 777, 128, 39, 32 },
+                                                          { 844, 128, 39, 32 },
+                                                          { 909, 128, 39, 32 } } };
+
+inline constexpr Bounds modesRow { 493, 185, 474, 116 };
+/** VOICE MODE, FX MOD, and PRESET SLIDE MODE. The caption of each selector is above its box. */
+inline constexpr std::array<Bounds, 3> modeSelectors { { { 497, 222, 151, 22 },
+                                                        { 657, 222, 165, 22 },
+                                                        { 829, 222, 133, 22 } } };
+inline constexpr int modeCaptionY { 202 };
+inline constexpr Bounds voiceCount { 497, 262, 151, 22 };
+
+inline constexpr Bounds portamentoRow { 493, 302, 474, 66 };
+/** The Time group and the TIME SYNC group. */
+inline constexpr std::array<Bounds, 2> portamentoGroups { { { 497, 306, 230, 58 }, { 732, 306, 231, 58 } } };
+inline constexpr Bounds portamentoCaption { 505, 312, 150, 32 };
+inline constexpr Bounds portamentoTime { 664, 312, 32, 32 };
+inline constexpr Bounds syncCaption { 740, 325, 112, 19 };
+inline constexpr Bounds sync { 860, 325, 32, 19 };
+} // namespace canvas::global
+
+/**
  * The controls of the lower workspace in canvas px. The panel and graph
  * rectangles come from the geometry record in docs/specs/EDITOR_UI.md. The
  * other rectangles put the controls in those panels. A rectangle with an

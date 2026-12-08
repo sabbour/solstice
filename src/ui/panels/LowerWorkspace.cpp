@@ -1233,10 +1233,12 @@ public:
         : index_(index),
           dot_(WorkspaceButton::Style::SourceDot, "workspace.random.dot." + juce::String(index),
                index < 4 ? "RANDOM " + juce::String(index + 1) : juce::String("FLIP FLOP")),
-          // GLOBAL owns the Flip Flop field. This row shows the same field with its own component ID.
+          // The Flip Flop row has its own component ID. Its fields property names the Flip Flop field.
           polarity_(index < 4 ? controls.selector("Randomise " + juce::String(index + 1), "Output polarity", true)
                               : controls.selector("Flip Flop 1", "Output polarity", true, "workspace.random.flipflop"))
     {
+        if (index >= 4)
+            polarity_.getProperties().set(fieldsKey, "Flip Flop 1");
         region_.setRegion("Math and Random/Random", "Right", juce::String(index + 1));
         setChildren(region_, { &dot_, &polarity_ });
         // The editor state has no Random source yet, so the dot cannot become the active source.
