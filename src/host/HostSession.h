@@ -69,6 +69,16 @@ struct ParameterValueResult : HostResult
 };
 
 /**
+ * The text that the plugin gives for one normalized parameter value, with
+ * its unit label, for example "-6.0 dB". The result owns the text. The
+ * message thread receives it. Invalid indexes return an error.
+ */
+struct ParameterTextResult : HostResult
+{
+    std::string text;
+};
+
+/**
  * One timed MIDI render event. The event owns its MIDI bytes.
  * The caller uses it on the render thread. Invalid offsets return an error.
  */
@@ -132,6 +142,11 @@ public:
     // The function returns an error for an invalid index.
     [[nodiscard]] ParameterValueResult readParameterValue (
         const PerformanceParameter& parameter) const;
+
+    // Message thread. Returns the plugin text of one parameter at a normalized value.
+    // The function returns an error for an invalid index or value.
+    [[nodiscard]] ParameterTextResult parameterText (
+        const PerformanceParameter& parameter, float value) const;
 
     // Message thread. Returns owned state bytes or an error with no bytes.
     [[nodiscard]] PluginStateBlob getState() const;

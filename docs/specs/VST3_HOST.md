@@ -20,7 +20,7 @@ If the plugin fails to load, the top bar shows `VST3 Error` and a `Select VST3` 
 
 You can play notes from a MIDI input or the [Keytracking piano strip](MPE_PIANO.md). The host uses live VST3 parameters for Macros 1–3, X, and Y. The plugin has five synth macros and no parameter with the name X or Y, so X uses `Synth Macro 4` and Y uses `Synth Macro 5`. For all other synth controls, Solstice sends the updated `.equatorpreset` state on control release.
 
-`MASTER` in the top bar sets the live `Volume` parameter of the plugin. Solstice stores the level in its settings, not in the preset, and writes it again after each plugin load. Before you first move `MASTER`, it shows the plugin value. The MIDI reset button releases the notes of the piano strip and sends All Notes Off and All Sound Off on each MIDI channel. Neither control changes the preset or adds the `*` marker.
+`MASTER` in the top bar sets the live `Volume` parameter of the plugin. Solstice stores the level in its settings, not in the preset, and writes it again after each plugin load. Before you first move `MASTER`, it shows the plugin value. `MASTER` shows the text that the plugin gives for the `Volume` value, for example `-6.0 dB`. If the plugin gives no text, `MASTER` shows a percent. The MIDI reset button releases the notes of the piano strip and sends All Notes Off and All Sound Off on each MIDI channel. Neither control changes the preset or adds the `*` marker.
 
 The plugin applies a state change after a delay. On startup, it can also replace the requested preset with its own startup preset. Solstice reads the state back to make sure that the requested preset is ready to play.
 

@@ -972,3 +972,41 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
     }).accepted);
     CHECK(commands.size() == 6);
 }
+
+TEST_CASE("the output level text comes from the plugin Volume parameter")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    std::vector<float> asked;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&) { return std::string(); };
+    hooks.load = [](std::uint64_t, const std::filesystem::path&, bool) {};
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [] { return playerState(); };
+    hooks.setState = [](const solstice::host::PluginStateBlob&) { return solstice::host::HostResult {}; };
+    hooks.parameterText = [&asked](const solstice::host::PerformanceParameter& parameter, float value)
+    {
+        asked.push_back(value);
+        // The fake plugin knows the text of the Volume parameter only.
+        return parameter.id == 1335647034 ? solstice::host::ParameterTextResult { {}, "-6.0 dB" }
+                                          : solstice::host::ParameterTextResult { { "No text." }, {} };
+    };
+
+    app::HostService service(testSettings.get(), std::move(hooks));
+    const auto format = service.outputLevelFormat();
+    // Before a load, the text is empty, so the top bar shows a percent.
+    CHECK(format(0.5).isEmpty());
+
+    service.loadBundle("C:\\Current.vst3", true);
+    // The hash worker can be slow on a busy machine, so the test waits for the discovery.
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (!service.performanceParameters().has_value() && std::chrono::steady_clock::now() < end)
+        pumpMessages(20);
+    REQUIRE(service.performanceParameters().has_value());
+
+    CHECK(format(0.5) == "-6.0 dB");
+    REQUIRE_FALSE(asked.empty());
+    CHECK(asked.back() == doctest::Approx(0.5f));
+    CHECK(format(1.5).isEmpty());
+}

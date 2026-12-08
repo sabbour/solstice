@@ -12,6 +12,8 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 
 #include <memory>
+#include <optional>
+#include <vector>
 
 namespace solstice::app::editor
 {
@@ -22,10 +24,11 @@ const juce::String stepReason { "The preset browser adds the previous and next p
 const juce::String animationReason { "Solstice has no interface motion to turn off." };
 const juce::String audioClosedText { "Audio output opens when the VST3 plugin is ready." };
 
-// The chooser offers one template: a blank Standard preset. The blank preset is init MPE.
+// The first template is a blank Standard preset. The blank row is init MPE. The Factory Library templates follow.
 const ui::PresetTemplateModel standardTemplate { "standard", "init Standard", "Standard" };
 
-// Solstice marks ROLI controllers as MPE inputs. Other inputs show Standard.
+// Solstice marks ROLI controllers as MPE inputs. Other inputs show Standard. This is the one place that decides,
+// so a rule from Studio Player or Equator2 can replace it.
 bool isMpeInput(const juce::String& name)
 {
     for (const auto* word : { "ROLI", "Seaboard", "LUMI", "Lightpad", "BLOCK" })
@@ -141,6 +144,10 @@ public:
         applyPendingTemplate();
         history_.observe(parts_.session);
 
+        // The main window names a new preset init MPE. A preset from a template keeps the template name.
+        if (templateName_.isNotEmpty() && !parts_.session.path() && parts_.session.revision() == templateRevision_)
+            parts_.shell.setDocument({ templateName_, parts_.session.unsaved(), parts_.session.canSave() });
+
         ui::TopBarModel model;
         model.canUndo = history_.canUndo() && parts_.session.editable();
         model.canRedo = history_.canRedo() && parts_.session.editable();
@@ -150,7 +157,12 @@ public:
         model.master.value = level.value_or(0.0);
         model.master.defaultValue = model.master.value;
         model.master.enabled = level.has_value();
-        model.master.format = [](double value) { return juce::String(juce::roundToInt(value * 100.0)) + "%"; };
+        // MASTER shows the text of the plugin Volume parameter, for example -6.0 dB. Without it, MASTER shows a percent.
+        model.master.format = [text = parts_.host.outputLevelFormat()](double value)
+        {
+            const auto shown = text(value);
+            return shown.isNotEmpty() ? shown : juce::String(juce::roundToInt(value * 100.0)) + "%";
+        };
         parts_.shell.setTopBarModel(model);
     }
 
@@ -217,7 +229,13 @@ private:
     {
         ui::NewPresetModel model;
         model.blankDetail = juce::String::fromUTF8("init MPE \xc2\xb7 MPE");
+        // The list reads the Factory Library each time, so a new install shows at once.
+        templates_ = findPresetTemplates(parts_.session.factoryRoot());
         model.templates = { standardTemplate };
+        for (const auto& item : templates_)
+            model.templates.push_back({ juce::String(juce::CharPointer_UTF8(item.file.u8string().c_str())),
+                                        juce::String(juce::CharPointer_UTF8(item.name.c_str())),
+                                        juce::String(juce::CharPointer_UTF8(item.type.c_str())) });
         model.unsaved = parts_.session.unsaved();
         newPreset_.setModel(model);
         parts_.shell.showModal(&newPreset_, &parts_.shell.newButton());
@@ -239,9 +257,9 @@ private:
                 return;
             case ui::NewPresetAction::Kind::Create:
                 parts_.shell.closeModal();
-                // The main window asks about unsaved edits and makes init MPE. The Standard template then sets the
-                // type of that new preset before its history starts.
-                pendingStandard_ = action.index == 0;
+                // The main window asks about unsaved edits and makes init MPE. A template then replaces that new
+                // preset before its history starts.
+                pending_ = action.index >= 0 ? std::optional<int>(action.index) : std::nullopt;
                 pendingRevision_ = parts_.session.revision();
                 sendDocument(ui::DocumentCommand::New);
                 return;
@@ -250,23 +268,31 @@ private:
 
     void applyPendingTemplate()
     {
-        if (!pendingStandard_ || parts_.session.revision() == pendingRevision_)
+        if (!pending_ || parts_.session.revision() == pendingRevision_)
             return;
 
-        pendingStandard_ = false;
+        const auto index = *pending_;
+        pending_.reset();
         // Only a new preset takes the template. An Open after a canceled Create has a path.
         if (parts_.session.path())
             return;
 
-        const auto result = parts_.session.applyEdit(
-            parts_.session.revision(),
-            preset::planRootPresetType(*parts_.session.document(), preset::PresetType::Standard));
+        // Index 0 sets the Standard type on init MPE. A higher index copies a Factory Library template.
+        const auto fromFile = index > 0 && static_cast<std::size_t>(index) <= templates_.size();
+        const auto result = fromFile
+            ? parts_.session.newFromTemplate(templates_[static_cast<std::size_t>(index - 1)].file)
+            : parts_.session.applyEdit(
+                  parts_.session.revision(),
+                  preset::planRootPresetType(*parts_.session.document(), preset::PresetType::Standard));
         if (!result.ok)
         {
             if (parts_.showMessage)
                 parts_.showMessage(errorText(result));
             return;
         }
+        templateName_ = fromFile ? juce::String(juce::CharPointer_UTF8(templates_[static_cast<std::size_t>(index - 1)].name.c_str()))
+                                 : standardTemplate.name;
+        templateRevision_ = parts_.session.revision();
         history_ = PresetHistory();
         parts_.wiring.documentReplaced();
         if (parts_.refresh)
@@ -443,8 +469,11 @@ private:
     ui::AudioMidiSettings audio_;
     ui::NewPresetPanel newPreset_;
     juce::AudioDeviceManager::LevelMeter::Ptr meter_;
-    bool pendingStandard_ { false };
+    std::vector<PresetTemplate> templates_;
+    std::optional<int> pending_;
     std::uint64_t pendingRevision_ { 0 };
+    juce::String templateName_;
+    std::uint64_t templateRevision_ { 0 };
 };
 } // namespace
 

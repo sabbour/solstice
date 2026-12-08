@@ -609,3 +609,69 @@ TEST_CASE("Play-only Save As fails without changing files")
     CHECK_FALSE(std::filesystem::exists(copy));
     CHECK(read(path) == original);
 }
+
+TEST_CASE("The Factory Library templates list by type and name")
+{
+    TempDirectory directory("templates");
+    const auto root = directory.path() / "Factory Library";
+    CHECK(app::findPresetTemplates(root).empty());
+
+    const auto templates = root / "Preset Templates";
+    REQUIRE(std::filesystem::create_directories(templates / "MPE"));
+    REQUIRE(std::filesystem::create_directories(templates / "Standard"));
+    write(templates / "MPE" / "Wavetable Sweep.equatorpreset", fixture());
+    write(templates / "MPE" / "FM Pluck.equatorpreset", fixture());
+    write(templates / "Standard" / "Piano.equatorpreset", fixture());
+    write(templates / "Standard" / "notes.txt", "not a preset");
+
+    const auto found = app::findPresetTemplates(root);
+    REQUIRE(found.size() == 3);
+    CHECK(found[0].name == "FM Pluck");
+    CHECK(found[0].type == "MPE");
+    CHECK(found[1].name == "Wavetable Sweep");
+    CHECK(found[2].name == "Piano");
+    CHECK(found[2].type == "Standard");
+    CHECK(found[2].file == templates / "Standard" / "Piano.equatorpreset");
+}
+
+TEST_CASE("A template opens as a new unsaved preset with its own UUID")
+{
+    TempDirectory directory("template-new");
+    app::PresetSession session(directory.path() / "factory");
+    const auto file = fixtureFile(directory, "template.equatorpreset");
+    const auto revision = session.revision();
+
+    REQUIRE(session.newFromTemplate(file).ok);
+    CHECK(session.revision() == revision + 1);
+    CHECK_FALSE(session.path().has_value());
+    CHECK(session.source() == app::PresetSource::Draft);
+    CHECK(session.unsaved());
+    CHECK(session.editable());
+    CHECK(session.document()->uuid().value != preset::parse(fixture()).document->uuid().value);
+    // Only the UUID differs from the template bytes.
+    CHECK(session.document()->bytes()->size() == fixture().size());
+    CHECK(read(file) == fixture());
+}
+
+TEST_CASE("An older template stays play-only, and an unreadable template changes nothing")
+{
+    TempDirectory directory("template-old");
+    app::PresetSession session(directory.path() / "factory");
+    const auto old = directory.path() / "old.equatorpreset";
+    write(old, playOnlyFixture());
+
+    REQUIRE(session.newFromTemplate(old).ok);
+    CHECK(*session.document()->bytes() == playOnlyFixture());
+    CHECK_FALSE(session.editable());
+    CHECK_FALSE(session.canSave());
+    CHECK(session.unsaved());
+
+    const auto before = session.document();
+    const auto revision = session.revision();
+    const auto broken = directory.path() / "broken.equatorpreset";
+    write(broken, "not a preset");
+    CHECK_FALSE(session.newFromTemplate(broken).ok);
+    CHECK_FALSE(session.newFromTemplate(directory.path() / "missing.equatorpreset").ok);
+    CHECK(session.document() == before);
+    CHECK(session.revision() == revision);
+}

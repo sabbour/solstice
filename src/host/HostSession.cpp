@@ -231,6 +231,42 @@ ParameterValueResult HostSession::readParameterValue (
     }
 }
 
+ParameterTextResult HostSession::parameterText (
+    const PerformanceParameter& parameter,
+    const float value) const
+{
+    if (! std::isfinite (value) || value < 0.0F || value > 1.0F)
+        return {{"VST3 parameter value is not normalized."}, {}};
+    if (impl == nullptr || impl->instance == nullptr)
+        return {{"Host session is not loaded."}, {}};
+    try
+    {
+        if (parameter.index
+            > static_cast<std::size_t> (
+                std::numeric_limits<int>::max()))
+            return {{"VST3 parameter index is out of range."}, {}};
+        const auto index = static_cast<int> (parameter.index);
+        const auto& parameters = impl->instance->getParameters();
+        if (index < 0 || index >= parameters.size())
+            return {{"VST3 parameter index is out of range."}, {}};
+
+        // VST3 gives the value text and the unit label apart.
+        auto text = parameters[index]->getText (value, 32).trim();
+        const auto label = parameters[index]->getLabel().trim();
+        if (text.isNotEmpty() && label.isNotEmpty() && ! text.endsWithIgnoreCase (label))
+            text << " " << label;
+        return {{}, text.toStdString()};
+    }
+    catch (const std::exception& exception)
+    {
+        return {{std::string ("Parameter text failed: ") + exception.what()}, {}};
+    }
+    catch (...)
+    {
+        return {{exceptionMessage ("Parameter text")}, {}};
+    }
+}
+
 HostResult HostSession::setState (const PluginStateBlob& state)
 {
     if (! state.ok())

@@ -121,6 +121,10 @@ public:
     /** Replaces the live MIDI feedback read. The message thread calls it. */
     using FeedbackStep =
         std::function<host::HostMidiFeedbackSnapshot()>;
+    /** Replaces one parameter text read. The message thread calls it. */
+    using ParameterTextStep =
+        std::function<host::ParameterTextResult(
+            const host::PerformanceParameter&, float)>;
 
     /**
      * Replaces host work in app tests. The message thread calls each step,
@@ -139,6 +143,7 @@ public:
         OpenAudioStep openAudio;
         MidiStep midi;
         FeedbackStep feedback;
+        ParameterTextStep parameterText;
     };
 
     /** Borrows settings. Construction performs no I/O and cannot report a failure. */
@@ -209,6 +214,14 @@ public:
      * the first load. It is empty before both. The message thread calls it.
      */
     [[nodiscard]] std::optional<double> outputLevel() const;
+    /**
+     * Returns a function that gives the plugin text of an output level, for
+     * example "-6.0 dB". The function returns empty text while no plugin is
+     * loaded, when the plugin gives no text, and after the service is gone.
+     * The caller can keep the function. Call it and the function on the
+     * message thread.
+     */
+    [[nodiscard]] std::function<juce::String(double)> outputLevelFormat() const;
     /**
      * Sends a MIDI reset to the plugin: note-off for each local note, then
      * All Notes Off and All Sound Off on each channel. It changes no preset
@@ -322,6 +335,7 @@ private:
     ParameterReadStep parameterReadStep_;
     MidiStep midiStep_;
     FeedbackStep feedbackStep_;
+    ParameterTextStep parameterTextStep_;
     RevisionGuard revisions_;
     std::uint64_t timerRevision_ = 0;
     bool started_ = false;

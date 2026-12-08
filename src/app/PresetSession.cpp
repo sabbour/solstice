@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 namespace solstice::app
@@ -218,6 +219,31 @@ preset::PlanResult blocked(const char* code, std::string message)
 
 } // namespace
 
+std::vector<PresetTemplate> findPresetTemplates(const std::filesystem::path& factoryRoot)
+{
+    std::vector<PresetTemplate> result;
+    const auto folder = factoryRoot / "Preset Templates";
+    std::error_code error;
+    if (factoryRoot.empty() || !std::filesystem::is_directory(folder, error))
+        return result;
+
+    for (std::filesystem::recursive_directory_iterator entry(folder, error), end; !error && entry != end;
+         entry.increment(error))
+    {
+        std::error_code fileError;
+        if (!entry->is_regular_file(fileError) || entry->path().extension() != ".equatorpreset")
+            continue;
+        const auto parent = entry->path().parent_path();
+        result.push_back({ entry->path(), entry->path().stem().u8string(),
+                           parent == folder ? std::string() : parent.filename().u8string() });
+    }
+
+    std::sort(result.begin(), result.end(), [](const PresetTemplate& left, const PresetTemplate& right) {
+        return std::tie(left.type, left.name) < std::tie(right.type, right.name);
+    });
+    return result;
+}
+
 PresetAccess presetAccess(const preset::PresetDocument& document, const PresetSource source)
 {
     if (! preset::playable(document))
@@ -309,6 +335,39 @@ PresetSessionResult PresetSession::newDocument()
     if (!parsed.valid())
         return diagnosticsFailure(parsed.document->diagnostics());
     document_ = parsed.document;
+    path_.reset();
+    source_ = PresetSource::Draft;
+    savedBytes_.reset();
+    ++revision_;
+    return { true, {}, {} };
+}
+
+PresetSessionResult PresetSession::newFromTemplate(const std::filesystem::path& file)
+{
+    bool ok = false;
+    auto bytes = readBytes(file, ok);
+    if (!ok)
+        return failure("The template file did not open.");
+
+    const auto parsed = preset::parse(std::move(bytes));
+    const auto access = presetAccess(*parsed.document, PresetSource::Draft);
+    if (access == PresetAccess::Unreadable)
+        return diagnosticsFailure(parsed.diagnostics());
+
+    auto document = parsed.document;
+    // A copy of an editable template is a new preset, so it gets its own UUID.
+    if (access == PresetAccess::Editable)
+    {
+        const auto plan = preset::planRootUuid(*document, preset::newPresetUuid());
+        if (!plan.valid())
+            return diagnosticsFailure(plan.diagnostics);
+        const auto copy = preset::apply(*document, plan.plan);
+        if (!copy.valid())
+            return diagnosticsFailure(copy.diagnostics);
+        document = copy.document;
+    }
+
+    document_ = document;
     path_.reset();
     source_ = PresetSource::Draft;
     savedBytes_.reset();
