@@ -509,6 +509,7 @@ TEST_CASE("Space plays the selected key with the Space defaults")
     std::vector<PianoGestureAction> actions;
     keyboard.setGestureCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
     keyboard.setSize(710, keyboard.preferredHeight());
+    keyboard.setSpaceKeyState([] { return false; });
 
     CHECK(keyboard.keyPressed(key(juce::KeyPress::rightKey)));
     CHECK(keyboard.keyPressed(key(juce::KeyPress::upKey)));
@@ -544,6 +545,34 @@ TEST_CASE("Space plays the selected key with the Space defaults")
     CHECK(actions[3].phase == PianoGesturePhase::End);
     CHECK(actions[3].note == 78);
     CHECK(keyboard.selectedNote() == 79);
+}
+
+TEST_CASE("Space ends its gesture only when the key state reports Space up")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PianoKeyboard keyboard;
+    std::vector<PianoGestureAction> actions;
+    keyboard.setGestureCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
+    keyboard.setSize(710, keyboard.preferredHeight());
+    auto spaceDown = true;
+    keyboard.setSpaceKeyState([&spaceDown] { return spaceDown; });
+
+    CHECK(keyboard.keyPressed(key(juce::KeyPress::spaceKey)));
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].phase == PianoGesturePhase::Start);
+
+    // A different key goes up while Space stays down.
+    keyboard.keyStateChanged(false);
+    CHECK(actions.size() == 1);
+    CHECK(keyboard.isNoteDown(60));
+
+    spaceDown = false;
+    keyboard.keyStateChanged(false);
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[1].phase == PianoGesturePhase::End);
+    CHECK(actions[1].pointer == pianoSpacePointer);
+    CHECK(actions[1].note == 60);
+    CHECK_FALSE(keyboard.isNoteDown(60));
 }
 
 TEST_CASE("Two pointers play two notes at the same time")
