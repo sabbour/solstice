@@ -143,6 +143,7 @@ HostResult LiveAudio::open (HostSession& session, const LiveAudioSettings& setti
             impl->enableMidiInput (device.identifier);
         }
         impl->deviceManager.addAudioCallback (&impl->player);
+        impl->router.setLayout (settings.mpe);
         auto configuration = impl->router.configurationMessages();
         for (const auto event : configuration)
         {
@@ -281,6 +282,21 @@ void LiveAudio::setMidiInputEnabled (const juce::String& identifier,
         impl->enableMidiInput (identifier);
     else
         impl->disableMidiInput (identifier);
+}
+
+void LiveAudio::setMpeLayout (const MpeLayout& layout)
+{
+    releaseLocalNotes();
+    impl->router.setLayout (layout);
+    if (impl->session == nullptr)
+        return;
+    const auto now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    for (const auto event : impl->router.configurationMessages())
+    {
+        auto message = event.getMessage();
+        message.setTimeStamp (now);
+        impl->player.getMidiMessageCollector().addMessageToQueue (message);
+    }
 }
 
 void LiveAudio::resetMidi()

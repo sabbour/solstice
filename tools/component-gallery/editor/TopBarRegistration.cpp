@@ -36,9 +36,9 @@ ui::AudioMidiModel audioMidiFixture()
     model.sampleRate = { { "44100 Hz", "48000 Hz" }, 1 };
     model.bufferSize = { { "128 samples (2.7 ms)", "256 samples (5.3 ms)", "512 samples (10.7 ms)" }, 1 };
     model.level = 0.3;
-    model.inputs = { { "seaboard", "ROLI Seaboard RISE 2", true, true, true },
-                     { "lumi", "LUMI Keys", true, true, false },
-                     { "keystep", "Arturia KeyStep 37", false, false, false } };
+    model.inputs = { { "seaboard", "ROLI Seaboard RISE 2", true, true },
+                     { "lumi", "LUMI Keys", true, false },
+                     { "keystep", "Arturia KeyStep 37", false, false } };
     return model;
 }
 

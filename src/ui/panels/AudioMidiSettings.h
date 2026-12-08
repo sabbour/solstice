@@ -3,7 +3,7 @@
 #include "components/ActionButton.h"
 #include "components/Checkbox.h"
 #include "components/ComboBox.h"
-#include "components/StatusBadge.h"
+#include "components/Toggle.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -26,18 +26,29 @@ struct AudioChoice
 };
 
 /**
- * One MIDI input row. The ID is the device identifier. MPE shows the MPE
- * badge, and the other inputs show Standard. Active shows the dot for incoming
- * notes. A value type. Any thread can make and copy it. Copy can throw an
- * allocation exception.
+ * One MIDI input row. The ID is the device identifier. Active shows the dot
+ * for incoming notes. A value type. Any thread can make and copy it. Copy can
+ * throw an allocation exception.
  */
 struct MidiInputModel
 {
     juce::String id;
     juce::String name;
     bool enabled { false };
-    bool mpe { false };
     bool active { false };
+};
+
+/**
+ * The one MPE layout for all MIDI inputs: MPE on or off, the lower or the
+ * upper zone, and 1 to 15 member channels. The default is the Studio Player
+ * default: MPE on, the lower zone, and 15 member channels. A value type. Any
+ * thread can make and copy it. It cannot fail.
+ */
+struct MpeSettingsModel
+{
+    bool enabled { true };
+    bool upperZone { false };
+    int memberChannels { 15 };
 };
 
 /**
@@ -56,13 +67,16 @@ struct AudioMidiModel
     bool available { true };
     juce::String unavailableText;
     double level { 0.0 };
+    MpeSettingsModel mpe;
     std::vector<MidiInputModel> inputs;
 };
 
 /**
  * One action from Audio and MIDI Settings. A selector action carries the
- * option index. A MIDI input action carries the device ID and the new enabled
- * state. Any thread can copy it.
+ * option index: 0 for the lower zone and 1 for the upper zone, or the member
+ * channel count minus 1. MpeEnabled carries the new state in enabled. A MIDI
+ * input action carries the device ID and the new enabled state. Any thread can
+ * copy it.
  */
 struct AudioMidiAction
 {
@@ -73,6 +87,9 @@ struct AudioMidiAction
         SampleRate,
         BufferSize,
         PlayTestTone,
+        MpeEnabled,
+        MpeZone,
+        MpeChannels,
         MidiInput,
         ResetDefaults,
         Done
@@ -89,8 +106,10 @@ struct AudioMidiAction
  * shows one card of tokens::canvas::dialogWidth at the centre. The card has
  * the AUDIO OUTPUT group with the driver type, output device, sample rate,
  * and buffer size selectors, Play Test Tone, and the output level meter. The
- * MIDI INPUTS group has one row for each input with a checkbox, the MPE or
- * Standard badge, and a dot for incoming notes. Reset to Defaults and Done
+ * MIDI INPUTS group has the MPE switch, the zone and member channel selectors
+ * for all inputs, and one row for each input with a checkbox and a dot for
+ * incoming notes. The selectors are disabled while MPE is off. Reset to
+ * Defaults and Done
  * end the card. AppShell::showModal shows the panel. The panel is a keyboard
  * focus container, so Tab stays in the card.
  *
@@ -129,6 +148,12 @@ public:
     juce::Button& testToneButton() noexcept { return testTone_; }
     /** Returns the output level meter. The panel owns it. */
     juce::Component& meter() noexcept;
+    /** Returns the MPE switch. The panel owns it. */
+    Toggle& mpeToggle() noexcept { return mpe_; }
+    /** Returns the zone selector: 0 is the lower zone. The panel owns it. */
+    ComboBox& zoneSelector() noexcept { return zone_; }
+    /** Returns the member channel selector: index 0 is one channel. The panel owns it. */
+    ComboBox& channelSelector() noexcept { return channels_; }
     /** Returns the checkbox of one MIDI input row. The panel owns it. */
     Checkbox& inputCheckbox(std::size_t index) noexcept;
     /** Returns Reset to Defaults. The panel owns it. */
@@ -155,6 +180,9 @@ private:
     std::array<ComboBox, 4> selectors_;
     ActionButton testTone_ { "Play Test Tone", ActionButton::Variant::Secondary };
     std::unique_ptr<Meter> meter_;
+    Toggle mpe_;
+    ComboBox zone_;
+    ComboBox channels_;
     std::vector<std::unique_ptr<InputRow>> inputs_;
     ActionButton reset_ { "Reset to Defaults", ActionButton::Variant::Secondary };
     ActionButton done_ { "Done", ActionButton::Variant::Primary };

@@ -33,7 +33,7 @@ struct TopBarViewEntry
 /** Returns the Slice C canvas states in snapshot order. Static data. Call it on the JUCE message thread. */
 const std::vector<TopBarViewEntry>& topBarViews();
 
-/** The fixture model of the Audio and MIDI Settings view: three MIDI inputs, two of them MPE. */
+/** The fixture model of the Audio and MIDI Settings view: the default MPE layout and three MIDI inputs. */
 ui::AudioMidiModel audioMidiFixture();
 /** The fixture model of the New preset view: the init Standard template and unsaved edits. */
 ui::NewPresetModel newPresetFixture();

@@ -23,6 +23,29 @@ inline constexpr std::size_t hostMidiSourceIdCapacity = 64;
 inline constexpr std::size_t hostMidiFeedbackCapacity = 80;
 
 /**
+ * The one MPE layout for all MIDI inputs and the piano strip. ROLI Studio
+ * Player keeps the same settings in its state: MPE on, the lower zone, and
+ * 15 member channels by default. A lower zone has master channel 1 and
+ * member channels 2 to 1 + memberChannels. An upper zone has master channel
+ * 16 and member channels 16 - memberChannels to 15. With MPE off, each
+ * channel from 1 to 16 plays one note at a time. A value type. Any thread can
+ * copy it. It cannot fail.
+ */
+struct MpeLayout
+{
+    bool enabled = true;
+    bool upperZone = false;
+    int memberChannels = 15;
+
+    // Any thread. Returns the first channel that the piano strip uses.
+    [[nodiscard]] int firstChannel() const noexcept;
+    // Any thread. Returns the last channel that the piano strip uses.
+    [[nodiscard]] int lastChannel() const noexcept;
+    // Any thread. Returns memberChannels held between 1 and 15.
+    [[nodiscard]] int members() const noexcept;
+};
+
+/**
  * One local MPE command. The value owns no host resource.
  * The message thread creates each command. Invalid fields return an error.
  */
@@ -125,7 +148,14 @@ public:
     // Message thread. Clears all feedback and channel ownership.
     void clear();
 
-    // Message thread. Returns the lower-zone configuration messages.
+    // Message thread. Sets the layout for the next notes. Call releaseLocalNotes first.
+    void setLayout (const MpeLayout& layout);
+
+    // Any thread. Returns the current layout.
+    [[nodiscard]] MpeLayout layout() const;
+
+    // Message thread. Returns the MPE Configuration Message of the layout. With MPE off,
+    // it returns the messages that clear both zones.
     [[nodiscard]] juce::MidiBuffer configurationMessages() const;
 
     // Any thread. Returns the per-note pitch bend range in semitones.

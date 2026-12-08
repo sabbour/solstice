@@ -27,7 +27,7 @@ const juce::String subtitleText { "Solstice plays the hosted VST3 through these 
 const juce::String audioTitle { "AUDIO OUTPUT" };
 const juce::String midiTitle { "MIDI INPUTS" };
 const juce::String noInputsText { "No MIDI inputs are connected." };
-const juce::String mpeNoteText { "MPE inputs send per-note Strike, Press, Glide, Slide, and Lift." };
+const juce::String mpeNoteText { "Each input and the piano strip use this MPE layout." };
 
 constexpr int meterSegments { 30 };
 constexpr int rowHeight { tokens::size::compactControlHeight };
@@ -76,11 +76,10 @@ private:
     int lit_ { -1 };
 };
 
-// One MIDI input: the checkbox with the input name and the type badge.
+// One MIDI input: the checkbox with the input name and the dot for incoming notes.
 struct AudioMidiSettings::InputRow
 {
     Checkbox checkbox;
-    StatusBadge badge;
     bool active { false };
 };
 
@@ -97,6 +96,26 @@ AudioMidiSettings::AudioMidiSettings() : meter_(std::make_unique<Meter>())
                 send({ kind, juce::roundToInt(event.value), {}, false });
         });
     testTone_.onClick = [this] { send({ AudioMidiAction::Kind::PlayTestTone, 0, {}, false }); };
+    mpe_.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture == ControlGesture::Commit)
+            send({ AudioMidiAction::Kind::MpeEnabled, 0, {}, event.value >= 0.5 });
+    });
+    zone_.setOptions({ "Lower", "Upper" });
+    zone_.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture == ControlGesture::Commit)
+            send({ AudioMidiAction::Kind::MpeZone, juce::roundToInt(event.value), {}, false });
+    });
+    juce::StringArray counts;
+    for (auto count = 1; count <= 15; ++count)
+        counts.add(juce::String(count));
+    channels_.setOptions(counts);
+    channels_.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture == ControlGesture::Commit)
+            send({ AudioMidiAction::Kind::MpeChannels, juce::roundToInt(event.value), {}, false });
+    });
     reset_.onClick = [this] { send({ AudioMidiAction::Kind::ResetDefaults, 0, {}, false }); };
     done_.onClick = [this] { send({ AudioMidiAction::Kind::Done, 0, {}, false }); };
     for (auto* button : { &testTone_, &reset_, &done_ })
@@ -106,6 +125,9 @@ AudioMidiSettings::AudioMidiSettings() : meter_(std::make_unique<Meter>())
         addAndMakeVisible(selector);
     addAndMakeVisible(testTone_);
     addAndMakeVisible(*meter_);
+    addAndMakeVisible(mpe_);
+    addAndMakeVisible(zone_);
+    addAndMakeVisible(channels_);
     addAndMakeVisible(reset_);
     addAndMakeVisible(done_);
     setModel({});
@@ -136,6 +158,34 @@ void AudioMidiSettings::setModel(AudioMidiModel model)
     }
     testTone_.setEnabled(model_.available);
 
+    ControlModel mpe;
+    mpe.id = "midi.mpe";
+    mpe.label = "MPE";
+    mpe.value = model_.mpe.enabled ? 1.0 : 0.0;
+    mpe.step = 1.0;
+    mpe.compact = true;
+    mpe_.setModel(mpe);
+
+    ControlModel zone;
+    zone.id = "midi.mpeZone";
+    zone.label = "Zone";
+    zone.maximum = 1.0;
+    zone.step = 1.0;
+    zone.value = model_.mpe.upperZone ? 1.0 : 0.0;
+    zone.compact = true;
+    zone.enabled = model_.mpe.enabled;
+    zone_.setModel(zone);
+
+    ControlModel channels;
+    channels.id = "midi.mpeMemberChannels";
+    channels.label = "Member channels";
+    channels.maximum = 14.0;
+    channels.step = 1.0;
+    channels.value = juce::jlimit(1, 15, model_.mpe.memberChannels) - 1;
+    channels.compact = true;
+    channels.enabled = model_.mpe.enabled;
+    channels_.setModel(channels);
+
     updateInputs();
     meter_->setLevel(model_.level);
     if (relayout)
@@ -158,7 +208,6 @@ void AudioMidiSettings::updateInputs()
                 send({ AudioMidiAction::Kind::MidiInput, static_cast<int>(index), model_.inputs[index].id, event.value >= 0.5 });
         });
         addAndMakeVisible(row->checkbox);
-        addAndMakeVisible(row->badge);
         inputs_.push_back(std::move(row));
     }
 
@@ -178,7 +227,6 @@ void AudioMidiSettings::updateInputs()
         checkbox.step = 1.0;
         checkbox.compact = true;
         row.checkbox.setModel(checkbox);
-        row.badge.setStatus(input.mpe ? "MPE" : "Standard", input.mpe ? StatusTone::Information : StatusTone::Caption);
         row.active = input.active;
     }
 }
@@ -211,12 +259,10 @@ void AudioMidiSettings::send(AudioMidiAction action)
 
 std::vector<juce::Component*> AudioMidiSettings::controls()
 {
-    std::vector<juce::Component*> result { &selectors_[0], &selectors_[1], &selectors_[2], &selectors_[3], &testTone_, meter_.get() };
+    std::vector<juce::Component*> result { &selectors_[0], &selectors_[1], &selectors_[2], &selectors_[3], &testTone_,
+                                           meter_.get(), &mpe_, &zone_, &channels_ };
     for (auto& row : inputs_)
-    {
         result.push_back(&row->checkbox);
-        result.push_back(&row->badge);
-    }
     result.push_back(&reset_);
     result.push_back(&done_);
     return result;
@@ -245,7 +291,8 @@ int AudioMidiSettings::cardHeight() const
     const auto selectorRow = selectors_[0].preferredHeight();
     const auto inputRows = juce::jmax<int>(1, static_cast<int>(inputs_.size())) * rowHeight;
     return padding + title + tokens::space::xs + line + tokens::space::md + title + tokens::space::xs + selectorRow * 2
-         + tokens::space::sm + rowHeight + tokens::space::md + title + tokens::space::xs + inputRows + tokens::space::xs + line
+         + tokens::space::sm + rowHeight + tokens::space::md + title + tokens::space::xs + selectorRow + tokens::space::sm
+         + inputRows + tokens::space::xs + line
          + tokens::space::md * 2 + rowHeight + padding;
 }
 
@@ -275,7 +322,7 @@ void AudioMidiSettings::paint(juce::Graphics& graphics)
     // The MIDI title and the MPE note sit around the input rows.
     const auto midiTop = selectors_[0].getY() + selectors_[0].getHeight() * 2 + tokens::space::sm + rowHeight + tokens::space::md;
     drawText(graphics, midiTitle, area.withY(midiTop).withHeight(title), tokens::type::sectionTitle);
-    const auto rowsTop = midiTop + title + tokens::space::xs;
+    const auto rowsTop = midiTop + title + tokens::space::xs + selectors_[0].getHeight() + tokens::space::sm;
     if (inputs_.empty())
         drawText(graphics, noInputsText, area.withY(rowsTop).withHeight(rowHeight), tokens::type::detail);
 
@@ -283,7 +330,7 @@ void AudioMidiSettings::paint(juce::Graphics& graphics)
     {
         if (!row->active)
             continue;
-        const auto centre = row->badge.getBounds().getCentre().withX(card.getRight() - padding - tokens::space::xs);
+        const auto centre = row->checkbox.getBounds().getCentre().withX(card.getRight() - padding - tokens::space::xs);
         drawStatusDot(graphics, centre.toFloat(), StatusTone::Success);
     }
 
@@ -321,15 +368,23 @@ void AudioMidiSettings::resized()
     meter_->setBounds(tone);
     area.removeFromTop(tokens::space::md + title + tokens::space::xs);
 
+    // The MPE switch sits on the line of the selector boxes, under their labels.
+    auto layout = area.removeFromTop(selectorHeight);
+    const auto third = (layout.getWidth() - tokens::space::md * 2) / 3;
+    const auto boxTop = layout.getY() + tokens::type::controlLabel.lineHeight + tokens::space::xs;
+    mpe_.setBounds(layout.removeFromLeft(third).withY(boxTop).withHeight(mpe_.preferredHeight()));
+    layout.removeFromLeft(tokens::space::md);
+    zone_.setBounds(layout.removeFromLeft(third));
+    layout.removeFromLeft(tokens::space::md);
+    channels_.setBounds(layout);
+    area.removeFromTop(tokens::space::sm);
+
     auto rows = area.removeFromTop(juce::jmax<int>(1, static_cast<int>(inputs_.size())) * rowHeight);
     for (auto& input : inputs_)
     {
         auto row = rows.removeFromTop(rowHeight);
-        // The dot of incoming notes takes the right end. The badge sits before it.
+        // The dot of incoming notes takes the right end.
         row.removeFromRight(tokens::space::md);
-        const auto badgeWidth = input->badge.preferredWidth();
-        input->badge.setBounds(row.removeFromRight(badgeWidth).withSizeKeepingCentre(badgeWidth, tokens::type::detail.lineHeight));
-        row.removeFromRight(tokens::space::sm);
         input->checkbox.setBounds(row);
     }
 

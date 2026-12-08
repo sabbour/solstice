@@ -16,7 +16,8 @@ namespace solstice::host
 /**
  * Stored device choices for one live audio open. The device state is the XML
  * text of juce::AudioDeviceManager::createStateXml, or empty for the default
- * devices. The disabled inputs are MIDI device identifiers that stay off. A
+ * devices. The disabled inputs are MIDI device identifiers that stay off. The
+ * MPE layout applies to all inputs and the piano strip. A
  * value type. Any thread can make and copy it. Copy can throw an allocation
  * exception.
  */
@@ -24,6 +25,7 @@ struct LiveAudioSettings
 {
     juce::String deviceState;
     std::vector<juce::String> disabledMidiInputs;
+    MpeLayout mpe;
 };
 /**
  * One live audio and MIDI connection. The instance owns its devices and player.
@@ -57,6 +59,10 @@ public:
     // Message thread. Turns one MIDI input on or off while live audio is open.
     // A closed connection or an unknown device performs no work and reports no error.
     void setMidiInputEnabled (const juce::String& identifier, bool enabled);
+
+    // Message thread. Releases each local note, uses the layout for the next notes, and sends
+    // its MPE Configuration Message. A closed connection only stores the layout.
+    void setMpeLayout (const MpeLayout& layout);
 
     // Message thread. Releases each local note, then sends All Notes Off and All Sound Off
     // on all 16 channels. A closed connection only clears the local notes.

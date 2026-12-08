@@ -264,3 +264,73 @@ TEST_CASE("local MIDI configures the lower MPE zone")
     CHECK(messageCount (block) == messageCount (configuration));
     CHECK(router.pitchBendRange() == 48);
 }
+
+TEST_CASE("one MPE layout sets the piano channels and the configuration message")
+{
+    using solstice::host::MpeLayout;
+    const auto start = [] (HostMidiRouter& router, std::uint64_t voice)
+    {
+        return router.send ({ HostMidiCommand::Kind::NoteStart, voice, 60, 100 });
+    };
+    const auto rpnChannels = [] (const juce::MidiBuffer& messages)
+    {
+        std::vector<int> channels;
+        for (const auto event : messages)
+            channels.push_back (event.getMessage().getChannel());
+        return channels;
+    };
+
+    SUBCASE("the default is the lower zone with 15 member channels")
+    {
+        const MpeLayout layout;
+        CHECK(layout.firstChannel() == 2);
+        CHECK(layout.lastChannel() == 16);
+        HostMidiRouter router;
+        // The MPE Configuration Message comes first, on the master channel.
+        const auto channels = rpnChannels (router.configurationMessages());
+        REQUIRE_FALSE(channels.empty());
+        CHECK(channels.front() == 1);
+    }
+
+    SUBCASE("a lower zone with four members plays four notes on channels 2 to 5")
+    {
+        HostMidiRouter router;
+        router.setLayout ({ true, false, 4 });
+        for (std::uint64_t voice = 1; voice <= 4; ++voice)
+        {
+            REQUIRE(start (router, voice).accepted);
+            CHECK(channel (router.feedback(), voice) == static_cast<int> (voice) + 1);
+        }
+        CHECK_FALSE(start (router, 5).accepted);
+    }
+
+    SUBCASE("an upper zone uses master channel 16 and the member channels under it")
+    {
+        HostMidiRouter router;
+        router.setLayout ({ true, true, 3 });
+        const auto channels = rpnChannels (router.configurationMessages());
+        REQUIRE_FALSE(channels.empty());
+        CHECK(channels.front() == 16);
+        for (std::uint64_t voice = 1; voice <= 3; ++voice)
+        {
+            REQUIRE(start (router, voice).accepted);
+            CHECK(channel (router.feedback(), voice) == 12 + static_cast<int> (voice));
+        }
+        CHECK_FALSE(start (router, 4).accepted);
+
+        // External notes outside the zone give no feedback.
+        router.receiveExternal ("keys", juce::MidiMessage::noteOn (2, 64, static_cast<juce::uint8> (90)));
+        CHECK(router.feedback().noteCount == 3);
+    }
+
+    SUBCASE("with MPE off, each channel from 1 to 16 plays")
+    {
+        HostMidiRouter router;
+        router.setLayout ({ false, false, 15 });
+        CHECK(router.configurationMessages().getNumEvents() > 0);
+        REQUIRE(start (router, 1).accepted);
+        CHECK(channel (router.feedback(), 1) == 1);
+        router.receiveExternal ("keys", juce::MidiMessage::noteOn (1, 64, static_cast<juce::uint8> (90)));
+        CHECK(router.feedback().noteCount == 2);
+    }
+}

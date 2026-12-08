@@ -1,6 +1,7 @@
 #include "PerformanceParameters.h"
 
 #include <array>
+#include <utility>
 #include <string_view>
 
 namespace solstice::host
@@ -50,5 +51,41 @@ PerformanceParameters findPerformanceParameters (
         }
     }
     return result;
+}
+MpeParameters findMpeParameters (const ParameterResult& parameters)
+{
+    MpeParameters result;
+    const std::array<std::pair<std::string_view, PerformanceParameter*>, 5> slots {{
+        {"MPE Enabled", &result.enabled},
+        {"MPE Zone Type", &result.zoneType},
+        {"MPE Number of Channels", &result.channels},
+        {"MIDI First Channel", &result.firstChannel},
+        {"MIDI Last Channel", &result.lastChannel}}};
+    if (! parameters.ok())
+        return result;
+
+    auto found = 0;
+    for (const auto& [name, slot] : slots)
+        for (const auto& parameter : parameters.parameters)
+            if (parameter.name == name)
+            {
+                slot->index = parameter.index;
+                slot->id = parameter.id;
+                ++found;
+                break;
+            }
+    result.found = found == static_cast<int> (slots.size());
+    return result;
+}
+
+std::array<float, 5> mpeParameterValues (const MpeLayout& layout)
+{
+    const auto channel = [] (int number) { return static_cast<float> (number - 1) / 15.0F; };
+    return {
+        layout.enabled ? 1.0F : 0.0F,
+        layout.upperZone ? 1.0F : 0.0F,
+        static_cast<float> (layout.members() - 1) / 14.0F,
+        channel (1),
+        channel (layout.enabled ? 1 : 16)};
 }
 } // namespace solstice::host
