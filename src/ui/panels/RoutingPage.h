@@ -89,7 +89,10 @@ private:
  * Each control is bound to its schema field. "Input N" is the output of
  * Filter N. A send of a powered-off source and an output of a powered-off
  * filter show the disabled state and send no event. The power switches stay
- * live. The page shows no control for "Ring Mod Enabled", as in Equator2.
+ * live. In the Serial configuration, Filter 1 feeds Filter 2, so the sends
+ * of the sources and of the ring mod to Filter 2 show the disabled state and
+ * send no event, as the Equator2 manual says. The page shows no control for
+ * "Ring Mod Enabled", as in Equator2.
  * The preset keeps the stored bytes of that field.
  *
  * Each ControlEvent goes to the control callback. The page does not store a

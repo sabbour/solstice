@@ -223,7 +223,7 @@ void SourceCard::setModel(SourceCardModel model)
     model_ = std::move(model);
     fields_.setValues(model_.values, model_.enabled);
     // A powered-off source sends no signal, so its sends show the disabled state.
-    sendFields_.setValues(model_.values, model_.enabled && !poweredOff());
+    sendFields_.setValues(model_.values, model_.enabled && !poweredOff(), model_.unavailable);
     for (auto& cell : cells_)
         if (const auto* knob = cell.knob())
             cell.setModulated(model_.modulated.contains(knob->model().id));

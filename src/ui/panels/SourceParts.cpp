@@ -535,10 +535,10 @@ void FieldControls::apply(Entry& entry, const ControlValues& values, bool enable
     entry.placed->setVisible(entry.shown && entry.present);
 }
 
-void FieldControls::setValues(const ControlValues& values, bool enabled)
+void FieldControls::setValues(const ControlValues& values, bool enabled, const juce::StringArray& unavailable)
 {
     for (auto& entry : entries_)
-        apply(entry, values, enabled);
+        apply(entry, values, enabled && !unavailable.contains(specLabel(entry.spec->schemaId)));
 }
 
 void FieldControls::show(const juce::String& id, bool shown)

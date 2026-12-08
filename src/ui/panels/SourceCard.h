@@ -33,6 +33,7 @@ struct SourceCardModel
     int content { -1 };
     juce::String contentName;
     juce::StringArray modulated; // ROUTING: the schema IDs of the sends with a modulation connection
+    juce::StringArray unavailable; // ROUTING: the schema IDs of the sends that show the disabled state and accept no edit
     bool selected { false };
     bool enabled { true };
 };

@@ -291,8 +291,12 @@ public:
                         const juce::String& label,
                         juce::StringArray options);
 
-    /** Sends a model to each control. A disabled set sends no event. */
-    void setValues(const ControlValues& values, bool enabled);
+    /**
+     * Sends a model to each control. A disabled set sends no event. The
+     * controls of the unavailable schema IDs show the disabled state and send
+     * no event.
+     */
+    void setValues(const ControlValues& values, bool enabled, const juce::StringArray& unavailable = {});
     /** Shows or hides each control of an ID. The control of a missing field stays hidden. */
     void show(const juce::String& id, bool shown);
     /** Returns the first placed component of an ID: the control, or its LabelClip. Returns nullptr for an unknown ID. */

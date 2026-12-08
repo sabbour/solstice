@@ -36,6 +36,25 @@ juce::String filterPower(int filter)
 
 constexpr auto filterRouting { "Filter Routing Type" };
 
+// The Equator2 manual: in Serial, Filter 1 feeds Filter 2, and all sends to Filter 2 are disabled.
+juce::StringArray serialUnavailable(const ControlValues& values)
+{
+    const auto* spec = findControl(filterRouting);
+    if (spec == nullptr || !fieldValue(values, *spec).present)
+        return {};
+    for (const auto& choice : spec->choices)
+        if (specText(choice.label) == "Serial"
+            && std::abs(controlValue(values, *spec) - specText(choice.raw).getDoubleValue()) < 0.5)
+        {
+            juce::StringArray ids;
+            for (int source = 1; source <= 6; ++source)
+                ids.add("Source " + juce::String(source) + " to Filter 2 Mixer Gain");
+            ids.add("Ring Mod to Filter 2 Mixer Gain");
+            return ids;
+        }
+    return {};
+}
+
 bool fieldOn(const ControlValues& values, const juce::String& id)
 {
     const auto* spec = findControl(id.toStdString());
@@ -432,7 +451,7 @@ void RoutingPage::setSelectedSource(std::optional<int> source)
 
 void RoutingPage::send(const ControlEvent& event)
 {
-    if (callback_ && model_.enabled)
+    if (callback_ && model_.enabled && !serialUnavailable(model_.values).contains(event.id))
         callback_(event);
 }
 
@@ -478,6 +497,7 @@ void RoutingPage::updateSources()
         if (index < structure.sourceContent.size())
             card.contentName = structure.sourceContent[index];
         card.modulated = modulated;
+        card.unavailable = serialUnavailable(model_.values);
         sources_[index]->setModel(std::move(card));
     }
 
@@ -508,7 +528,7 @@ void RoutingPage::updatePanels()
     }
 
     powerFields_.setValues(values, enabled);
-    ringFields_.setValues(values, enabled);
+    ringFields_.setValues(values, enabled, serialUnavailable(values));
     for (int group = 0; group < 3; ++group)
     {
         // A filter that is off passes no signal, so its outputs show the disabled state.
