@@ -212,6 +212,7 @@ HostService::HostService(
       parameterReadStep_(std::move(hooks.readParameter)),
       midiStep_(std::move(hooks.midi)),
       feedbackStep_(std::move(hooks.feedback)),
+      parameterTextStep_(std::move(hooks.parameterText)),
       reload_(std::make_unique<host::PresetReload>()),
       liveAudio_(std::make_unique<host::LiveAudio>())
 {
@@ -377,6 +378,24 @@ std::optional<double> HostService::outputLevel() const
     if (auto* file = userSettings(settings_); file != nullptr && file->containsKey(outputLevelKey))
         return juce::jlimit(0.0, 1.0, file->getDoubleValue(outputLevelKey));
     return std::nullopt;
+}
+
+std::function<juce::String(double)> HostService::outputLevelFormat() const
+{
+    // The weak lifetime keeps a function that outlives the service from reading it.
+    return [this, lifetime = std::weak_ptr<int>(lifetime_)](double value)
+    {
+        if (lifetime.expired() || ! performanceParameters_.has_value() || ! hasSession()
+            || ! std::isfinite(value) || value < 0.0 || value > 1.0)
+            return juce::String();
+        const auto& parameter = performanceParameters_->level;
+        const auto result = parameterTextStep_
+            ? parameterTextStep_(parameter, static_cast<float>(value))
+            : session_ != nullptr
+                ? session_->parameterText(parameter, static_cast<float>(value))
+                : host::ParameterTextResult {{"The host session is not loaded."}, {}};
+        return result.ok() ? juce::String(result.text) : juce::String();
+    };
 }
 
 host::HostResult HostService::applyOutputLevel()

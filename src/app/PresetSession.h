@@ -53,6 +53,23 @@ struct PresetMetadata
     std::string description;
 };
 
+/// One preset template of the Equator2 Factory Library. The value owns the
+/// path and the strings. The type is the name of the template folder, for
+/// example "MPE" or "Standard". It cannot fail.
+struct PresetTemplate
+{
+    std::filesystem::path file;
+    std::string name;
+    std::string type;
+};
+
+/// Lists the .equatorpreset files in the "Preset Templates" folder of a
+/// Factory Library and its subfolders, sorted by type and then by name. Equator2
+/// starts a preset FROM TEMPLATE with these files. The message thread calls it.
+/// It reads only the folder entries. A missing or unreadable folder gives an
+/// empty list. Allocation can throw an exception.
+std::vector<PresetTemplate> findPresetTemplates(const std::filesystem::path& factoryRoot);
+
 /// One current preset and its file state.
 ///
 /// The app owns the session and all returned documents remain valid while their
@@ -91,6 +108,11 @@ public:
 
     /// Replaces the current document with an unsaved New document.
     PresetSessionResult newDocument();
+    /// Replaces the current document with an unsaved copy of a template file.
+    /// The copy has no path. An editable template gets a new UUID. A
+    /// play-only template keeps its bytes and stays play-only. Unreadable
+    /// bytes leave the session unchanged.
+    PresetSessionResult newFromTemplate(const std::filesystem::path& file);
     /// Opens one playable preset file. Unreadable bytes leave the session unchanged.
     PresetSessionResult open(const std::filesystem::path& file);
     /// Saves to the current path. A pathless draft returns need-path. A changed

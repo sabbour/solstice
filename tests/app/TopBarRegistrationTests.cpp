@@ -5,6 +5,9 @@
 
 #include <doctest/doctest.h>
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
@@ -44,7 +47,7 @@ ui::ControlEvent levelEdit(double value)
 // The editor parts of the main window. The document callback stands in for the file commands of the main window.
 struct Fixture
 {
-    Fixture()
+    explicit Fixture(std::filesystem::path root = {}) : factoryRoot(std::move(root))
     {
         shell.setFixedCanvas(true);
         shell.setNavigationVisible(true);
@@ -83,7 +86,9 @@ struct Fixture
     ui::EffectsPage effects;
     ui::LowerWorkspace workspace;
     ui::GlobalPanel global;
-    app::PresetSession session;
+    // An empty Factory Library root keeps the tests away from the templates of the machine.
+    std::filesystem::path factoryRoot;
+    app::PresetSession session { factoryRoot };
     app::EditorViewState state { app::makeEditorViewState() };
     int reloads { 0 };
     std::vector<std::string> messages;
@@ -252,4 +257,54 @@ TEST_CASE("The Standard template sets the type of the new preset before its hist
     REQUIRE(type.has_value());
     CHECK(*type == preset::PresetType::Standard);
     CHECK_FALSE(fixture.shell.undoButton().isEnabled());
+}
+
+TEST_CASE("A Factory Library template opens as a new preset with the template name")
+{
+    const auto root = std::filesystem::temp_directory_path() / ("solstice-top-bar-templates-" + std::to_string(juce::Time::currentTimeMillis()));
+    std::filesystem::remove_all(root);
+    const auto folder = root / "Preset Templates" / "MPE";
+    REQUIRE(std::filesystem::create_directories(folder));
+    std::ifstream source(std::filesystem::path(SOLSTICE_SOURCE_DIR) / "test-data" / "equator2-2.0.11" / "init-mpe.equatorpreset",
+                         std::ios::binary);
+    const std::string bytes { std::istreambuf_iterator<char>(source), std::istreambuf_iterator<char>() };
+    REQUIRE_FALSE(bytes.empty());
+    std::ofstream(folder / "FM Pluck.equatorpreset", std::ios::binary) << bytes;
+
+    {
+        Fixture fixture(root);
+        fixture.shell.newButton().onClick();
+        auto* chooser = dynamic_cast<ui::NewPresetPanel*>(fixture.shell.modal());
+        REQUIRE(chooser != nullptr);
+        REQUIRE(chooser->model().templates.size() == 2);
+        CHECK(chooser->model().templates[0].name == "init Standard");
+        CHECK(chooser->model().templates[1].name == "FM Pluck");
+        CHECK(chooser->model().templates[1].type == "MPE");
+
+        chooser->row(1).select();
+        chooser->createButton().onClick();
+        REQUIRE(fixture.documents == std::vector { ui::DocumentCommand::New });
+
+        // The main window makes init MPE for NEW. The template then replaces it.
+        REQUIRE(fixture.session.newDocument().ok);
+        fixture.wiring.documentReplaced();
+        fixture.parts.refresh();
+        CHECK(fixture.session.document()->bytes()->size() == bytes.size());
+        CHECK_FALSE(fixture.session.path().has_value());
+        CHECK(fixture.session.unsaved());
+        CHECK(fixture.shell.document().name == "FM Pluck");
+        CHECK(fixture.shell.presetNameText() == "FM Pluck *");
+        CHECK_FALSE(fixture.shell.undoButton().isEnabled());
+    }
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("MASTER shows a percent while the plugin gives no Volume text")
+{
+    Fixture fixture;
+    REQUIRE(fixture.hostService.setOutputLevel(0.5).ok());
+    fixture.parts.refresh();
+    const auto& master = fixture.shell.topBarModel().master;
+    REQUIRE(master.format);
+    CHECK(master.format(0.5) == "50%");
 }
