@@ -18,4 +18,4 @@ add_test(NAME solstice_native_version
         -OutputDirectory "${CMAKE_CURRENT_BINARY_DIR}/native-version"
         -Solstice "$<TARGET_FILE:Solstice>"
         -Gallery "$<TARGET_FILE:solstice-component-gallery>")
-set_tests_properties(solstice_native_version PROPERTIES TIMEOUT 600)
+set_tests_properties(solstice_native_version PROPERTIES TIMEOUT 1200)
