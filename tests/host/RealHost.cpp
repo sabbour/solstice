@@ -890,6 +890,68 @@ TEST_CASE("real host finds performance parameters")
     CHECK(performance.level.id == 1335647034);
 }
 
+TEST_CASE("real host readbacks the global MPE layout")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+
+    const auto parameters = loaded.session->listParameters();
+    REQUIRE(parameters.ok());
+    const auto mpe =
+        solstice::host::findMpeParameters (parameters);
+    REQUIRE(mpe.found);
+
+    const solstice::host::MpeLayout upperLayout {true, true, 8};
+    const auto upperValues =
+        solstice::host::mpeParameterValues (upperLayout);
+    const std::array<const solstice::host::PerformanceParameter*, 5> upperParameters {
+        &mpe.enabled, &mpe.zoneType, &mpe.channels,
+        &mpe.firstChannel, &mpe.lastChannel};
+    for (std::size_t index = 0; index < upperParameters.size(); ++index)
+        CHECK(loaded.session->setParameterValue (
+                  *upperParameters[index], upperValues[index])
+                  .ok());
+
+    std::array<float, 5> upperRead {};
+    for (std::size_t index = 0; index < upperParameters.size(); ++index)
+    {
+        const auto read =
+            loaded.session->readParameterValue (*upperParameters[index]);
+        REQUIRE_MESSAGE(read.ok(), read.error);
+        upperRead[index] = read.value;
+        CHECK(read.value
+              == doctest::Approx (upperValues[index]).epsilon (0.001));
+    }
+
+    const solstice::host::MpeLayout offLayout {false, false, 15};
+    const auto offValues =
+        solstice::host::mpeParameterValues (offLayout);
+    for (std::size_t index = 0; index < upperParameters.size(); ++index)
+        CHECK(loaded.session->setParameterValue (
+                  *upperParameters[index], offValues[index])
+                  .ok());
+
+    std::array<float, 5> offRead {};
+    for (std::size_t index = 0; index < upperParameters.size(); ++index)
+    {
+        const auto read =
+            loaded.session->readParameterValue (*upperParameters[index]);
+        REQUIRE_MESSAGE(read.ok(), read.error);
+        offRead[index] = read.value;
+        CHECK(read.value
+              == doctest::Approx (offValues[index]).epsilon (0.001));
+    }
+
+    std::cout << "MPE readback enabled="
+              << upperRead[0]
+              << " zone=" << upperRead[1]
+              << " channels=" << upperRead[2]
+              << " offEnabled=" << offRead[0]
+              << " offLastChannel=" << offRead[4]
+              << '\n';
+}
+
 TEST_CASE("real host moves five live performance parameters")
 {
     juce::ScopedJuceInitialiser_GUI initializer;
