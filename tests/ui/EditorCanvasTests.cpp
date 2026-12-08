@@ -384,18 +384,17 @@ TEST_CASE("A 1366 x 768 display at 125% scale scrolls the canvas and Tab scrolls
     REQUIRE(viewport.getViewPositionY() == 0);
 
     // The keytracking piano is at the bottom of the canvas. Tab to it scrolls the canvas to show it.
-    auto& piano = workspace.keytracking().keyboard();
+    auto& piano = workspace.piano();
     auto* before = shell.createKeyboardFocusTraverser()->getPreviousComponent(&piano);
     REQUIRE(before != nullptr);
     CHECK(shell.createKeyboardFocusTraverser()->getNextComponent(before) == &piano);
     shell.setFocusedControl(&piano);
 
-    // The keytracking panel scrolls first, then the canvas. The visible part of the piano is in the client.
+    // The canvas scrolls so that the piano at the bottom of the canvas is in the client.
     CHECK(viewport.getViewPositionY() > 0);
     const auto visible = shell.getLocalArea(&viewport, viewport.getLocalBounds()).toFloat();
-    auto* panel = workspace.panelOf(workspace.keytracking());
-    REQUIRE(panel != nullptr);
-    const auto shown = shellArea(shell, piano).getIntersection(shellArea(shell, *panel));
+    auto& panel = workspace.panel(WorkspacePanel::Keytracking);
+    const auto shown = shellArea(shell, piano).getIntersection(shellArea(shell, panel));
     CHECK_FALSE(shown.isEmpty());
     CHECK(visible.expanded(0.5f).contains(shown));
 

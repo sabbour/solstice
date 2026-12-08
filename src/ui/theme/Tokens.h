@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 /**
@@ -123,6 +124,10 @@ inline constexpr int switchHeight { 20 };
 inline constexpr int checkboxSize { 16 };
 inline constexpr int verticalSliderLength { 96 };
 inline constexpr int compactVerticalSliderLength { 64 };
+/** Vertical drag that moves a fader through its full range, in canvas px. Equator2 moves 0.86% for each px. */
+inline constexpr int faderDragTravel { 116 };
+/** Part of the range that one wheel notch moves a fader. Equator2 moves 3.5% for each notch. */
+inline constexpr double faderWheelStep { 0.035 };
 inline constexpr int tooltipMaxWidth { 240 };
 
 inline constexpr int graphHeight { 112 };
@@ -252,6 +257,205 @@ inline constexpr Bounds lfos { 732, 695, 725, 192 };
 inline constexpr Bounds info { 4, 891, 247, 77 };
 inline constexpr Bounds keytracking { 255, 891, 1198, 77 };
 } // namespace canvas
+
+/**
+ * The controls of the lower workspace in canvas px. The panel and graph
+ * rectangles come from the geometry record in docs/specs/EDITOR_UI.md. The
+ * other rectangles put the controls in those panels. A rectangle with an
+ * "offset" comment has its x, or its x and y, from the left or top edge of
+ * its own panel or row. A "step" is the distance from one repeated item to
+ * the next.
+ */
+namespace canvas::lower
+{
+inline constexpr Bounds macrosTitle { 32, 486, 120, 28 };
+inline constexpr Bounds macroReset { 10, 490, 20, 20 };
+inline constexpr Bounds macroLayout { 330, 490, 20, 20 };
+/** Macro 1, Macro 2, Macro 3, Macro X, and Macro Y in the dial layout. */
+inline constexpr std::array<Bounds, 5> macroDials { { { 8, 528, 110, 64 },
+                                                      { 123, 528, 111, 64 },
+                                                      { 239, 528, 110, 64 },
+                                                      { 8, 612, 110, 64 },
+                                                      { 239, 612, 110, 64 } } };
+/**
+ * Macro 1, Macro 2, Macro 3, Macro X, and Macro Y in the fader layout. The pad is between Macro X and Macro Y. Four
+ * faders share the space left of the measured pad.
+ */
+inline constexpr std::array<Bounds, 5> macroFaders { { { 5, 530, 41, 140 },
+                                                       { 46, 530, 41, 140 },
+                                                       { 87, 530, 41, 140 },
+                                                       { 128, 530, 41, 140 },
+                                                       { 307, 530, 46, 140 } } };
+inline constexpr Bounds dialPad { 140, 606, 77, 77 };
+inline constexpr Bounds faderPad { 171, 520, 135, 134 };
+
+inline constexpr Bounds modulationTabs { 581, 484, 298, 22 };
+inline constexpr Bounds panelsTab { 581, 484, 149, 22 };
+inline constexpr Bounds matrixTab { 730, 484, 149, 22 };
+inline constexpr Bounds expressionHeader { 357, 508, 745, 26 };
+inline constexpr Bounds bankMpe { 363, 511, 64, 20 };
+inline constexpr Bounds bankStandard { 427, 511, 84, 20 };
+inline constexpr Bounds noteSettings { 1056, 511, 20, 20 };
+inline constexpr Bounds expandExpression { 1078, 511, 20, 20 };
+inline constexpr Bounds expandedModulation { 4, 508, 1449, 379 };
+inline constexpr Bounds expandedExpressionHeader { 4, 508, 1449, 28 };
+inline constexpr Bounds expandedBankMpe { 10, 512, 64, 20 };
+inline constexpr Bounds expandedBankStandard { 74, 512, 84, 20 };
+inline constexpr Bounds expandedNoteSettings { 1405, 512, 20, 20 };
+inline constexpr Bounds collapseExpression { 1427, 512, 20, 20 };
+
+/** The STRIKE panel. The other four follow at curveStep. The last panel is lastCurveWidth wide. */
+inline constexpr Bounds curvePanel { 361, 534, 144, 153 };
+inline constexpr int curveStep { 148 };
+inline constexpr int lastCurveWidth { 145 };
+inline constexpr Bounds curveGraph { 2, 554, 140, 131 }; // x offset, and the width is less than the panel by 2 x
+inline constexpr std::array<int, 5> expandedCurveX { 9, 299, 588, 877, 1165 };
+inline constexpr Bounds expandedCurvePanel { 0, 536, 281, 345 }; // x offset
+inline constexpr Bounds expandedCurveGraph { 0, 554, 281, 263 }; // x offset
+inline constexpr Bounds curveDot { 3, 4, 12, 12 };               // offset
+inline constexpr Bounds curveTitle { 16, 1, 52, 18 };            // offset
+inline constexpr Bounds curveSquare { 70, 6, 7, 7 };             // offset
+inline constexpr int curveSquareStep { 9 };
+/** The load and save icons. The x is from the right edge of the panel. */
+inline constexpr Bounds curveLoad { 38, 1, 18, 18 };
+inline constexpr Bounds curveSave { 19, 1, 18, 18 };
+
+inline constexpr Bounds matrixViewport { 357, 530, 745, 159 };
+inline constexpr int matrixCaptionY { 510 };
+inline constexpr int matrixCaptionHeight { 16 };
+inline constexpr int matrixContentTop { 530 };
+/** The first connection row. The next rows and the add row follow at matrixRowStep. */
+inline constexpr Bounds matrixRow { 357, 540, 745, 24 };
+inline constexpr int matrixRowStep { 30 };
+inline constexpr Bounds matrixSource { 363, 0, 170, 24 };      // y offset
+inline constexpr Bounds matrixDestination { 539, 0, 190, 24 }; // y offset
+inline constexpr Bounds matrixAmount { 735, 0, 212, 24 };      // y offset
+inline constexpr Bounds matrixCurve { 953, 1, 68, 22 };        // y offset
+inline constexpr Bounds matrixDelete { 1027, 1, 66, 22 };      // y offset
+inline constexpr Bounds addConnection { 363, 1, 180, 22 };     // y offset
+
+inline constexpr Bounds mathTabs { 1107, 486, 350, 22 };
+/** MATH 1. MATH 2 to MATH 4 and RANDOM follow at mathTabStep. */
+inline constexpr Bounds mathTab { 1107, 486, 70, 22 };
+inline constexpr int mathTabStep { 70 };
+inline constexpr Bounds mathBody { 1111, 512, 342, 175 };
+inline constexpr Bounds mathOperation { 1119, 524, 160, 24 };
+/** The Lag amount or the Quantise resolution. */
+inline constexpr Bounds mathExtra { 1339, 514, 110, 64 };
+inline constexpr Bounds mathKnob { 1115, 600, 110, 64 };
+inline constexpr int mathKnobStep { 112 };
+/** RANDOM 1. The other rows follow at randomStep. */
+inline constexpr Bounds randomRow { 1111, 512, 342, 35 };
+inline constexpr int randomStep { 35 };
+inline constexpr Bounds randomDot { 1117, 8, 200, 19 };      // y offset
+inline constexpr Bounds randomPolarity { 1375, 6, 70, 24 }; // y offset
+
+inline constexpr Bounds envelopeTabs { 4, 695, 724, 22 };
+/** AMP ENV. ENV 2 to ENV 5 follow at envelopeTabStep. */
+inline constexpr Bounds envelopeTab { 8, 697, 134, 20 };
+inline constexpr int envelopeTabStep { 138 };
+inline constexpr Bounds expandEnvelopes { 704, 697, 20, 20 };
+inline constexpr Bounds envelopeInstance { 4, 717, 724, 170 };
+inline constexpr Bounds envelopeMode { 10, 723, 122, 24 };
+inline constexpr Bounds envelopeSync { 140, 723, 80, 24 };
+inline constexpr Bounds envelopeGraph { 332, 719, 394, 166 };
+/** The knob row. Each shown knob gets an equal part of the width less knobGap. */
+inline constexpr Bounds envelopeKnobs { 8, 800, 320, 64 };
+inline constexpr int knobGap { 2 };
+
+/** The row of an expanded envelope or LFO group, and its header. */
+inline constexpr Bounds expandedRow { 4, 695, 1453, 192 };
+inline constexpr Bounds expandedHeader { 4, 695, 1453, 22 };
+inline constexpr Bounds envelopesTitle { 12, 695, 200, 22 };
+inline constexpr Bounds collapseEnvelopes { 1435, 697, 20, 20 };
+/** The five panels of an expanded envelope or LFO row. */
+inline constexpr std::array<Bounds, 5> expandedPanels { { { 5, 719, 286, 166 },
+                                                          { 296, 719, 287, 166 },
+                                                          { 587, 719, 286, 166 },
+                                                          { 877, 719, 287, 166 },
+                                                          { 1168, 719, 287, 166 } } };
+inline constexpr Bounds expandedDot { 4, 721, 92, 20 };            // x offset
+inline constexpr Bounds expandedEnvelopeMode { 98, 721, 104, 24 }; // x offset
+inline constexpr Bounds expandedEnvelopeSync { 206, 721, 76, 24 }; // x offset
+inline constexpr Bounds expandedEnvelopeGraph { 2, 747, 148, 134 }; // x offset
+/** The knob grid in the first row: three or four columns. The second row follows at expandedKnobRowStep. */
+inline constexpr Bounds expandedEnvelopeKnobs { 154, 749, 132, 56 }; // x offset
+inline constexpr int expandedKnobRowStep { 66 };
+
+inline constexpr Bounds lfoTabs { 732, 695, 725, 22 };
+/** LFO 1. The other LFO and Multi-mod tabs follow at lfoTabStep. */
+inline constexpr Bounds lfoTab { 736, 697, 95, 20 };
+inline constexpr int lfoTabStep { 99 };
+inline constexpr Bounds expandLfos { 1433, 697, 20, 20 };
+inline constexpr Bounds lfosAllTab { 4, 695, 452, 22 };
+inline constexpr Bounds multiModTab1 { 456, 695, 489, 22 };
+inline constexpr Bounds multiModTab2 { 945, 695, 491, 22 };
+inline constexpr Bounds collapseLfos { 1437, 695, 20, 20 };
+inline constexpr Bounds lfoInstance { 732, 717, 725, 170 };
+inline constexpr Bounds lfoWave { 738, 723, 128, 24 };
+inline constexpr Bounds lfoSync { 872, 723, 80, 24 };
+inline constexpr Bounds lfoTrigger { 956, 723, 100, 24 };
+inline constexpr Bounds lfoPolarity { 738, 756, 96, 24 };
+/** Fade. Freq and Level follow at lfoKnobStep. */
+inline constexpr Bounds lfoKnob { 736, 800, 100, 64 };
+inline constexpr int lfoKnobStep { 104 };
+inline constexpr Bounds lfoWaveform { 1059, 728, 384, 148 };
+inline constexpr Bounds expandedLfoWave { 4, 745, 278, 24 };     // x offset
+inline constexpr Bounds expandedLfoSync { 4, 773, 90, 24 };      // x offset
+inline constexpr Bounds expandedLfoTrigger { 100, 773, 110, 24 }; // x offset
+inline constexpr Bounds expandedLfoPolarity { 4, 799, 128, 24 }; // x offset
+/** Fade, Freq, and Level share the width in three columns. */
+inline constexpr Bounds expandedLfoKnobs { 4, 827, 278, 56 }; // x offset
+
+inline constexpr Bounds multiModControls { 732, 717, 362, 170 };
+inline constexpr Bounds multiModGraphArea { 1095, 717, 362, 170 };
+inline constexpr Bounds multiModMode { 738, 723, 140, 24 };
+inline constexpr Bounds multiModSync { 884, 723, 80, 24 };
+inline constexpr Bounds multiModTrigger { 968, 723, 100, 24 };
+inline constexpr Bounds multiModRelease { 738, 753, 100, 24 };
+inline constexpr Bounds multiModPolarity { 846, 753, 96, 24 };
+inline constexpr Bounds multiModFreq { 736, 800, 100, 64 };
+inline constexpr Bounds multiModLevel { 840, 800, 100, 64 };
+inline constexpr Bounds multiModGraph { 1097, 719, 358, 166 };
+inline constexpr Bounds expandedMultiModControls { 4, 717, 404, 170 };
+inline constexpr Bounds expandedMultiModGraphArea { 410, 717, 1047, 170 };
+inline constexpr Bounds expandedMultiModMode { 8, 723, 196, 24 };
+inline constexpr Bounds expandedMultiModSync { 8, 753, 80, 24 };
+inline constexpr Bounds expandedMultiModTrigger { 96, 753, 100, 24 };
+inline constexpr Bounds expandedMultiModRelease { 204, 753, 100, 24 };
+inline constexpr Bounds expandedMultiModPolarity { 8, 783, 112, 24 };
+inline constexpr Bounds expandedMultiModFreq { 8, 814, 100, 64 };
+inline constexpr Bounds expandedMultiModLevel { 112, 814, 100, 64 };
+inline constexpr Bounds expandedMultiModGraph { 412, 719, 1043, 166 };
+
+inline constexpr Bounds voiceMode { 14, 899, 110, 40 };
+inline constexpr Bounds slideMode { 132, 899, 116, 40 };
+
+inline constexpr Bounds keytrackingTitle { 261, 894, 104, 16 };
+inline constexpr Bounds keytrackingDot { 261, 914, 12, 12 };
+/** Curve 1. Curves 2 to 4 follow at keytrackingSquareStep. */
+inline constexpr Bounds keytrackingSquare { 279, 916, 8, 8 };
+inline constexpr int keytrackingSquareStep { 10 };
+inline constexpr Bounds keytrackingMode { 261, 936, 104, 24 };
+/** The shared note axis: the curve row over the piano. */
+inline constexpr Bounds keytrackingStrip { 369, 896, 1079, 67 };
+inline constexpr Bounds keytrackingCurve { 376, 896, 1065, 22 };
+inline constexpr Bounds keytrackingPiano { 376, 918, 1065, 45 };
+
+inline constexpr Bounds noteCard { 739, 492, 340, 247 };
+inline constexpr Bounds noteTitle { 759, 512, 240, 20 };
+inline constexpr Bounds noteModes { 759, 536, 300, 28 };
+inline constexpr Bounds noteMpe { 771, 540, 138, 20 };
+inline constexpr Bounds noteStandard { 909, 540, 138, 20 };
+inline constexpr Bounds noteChannels { 759, 566, 300, 60 };
+inline constexpr Bounds noteBends { 759, 626, 300, 60 };
+/** GLOBAL CHANNEL and its selector. The other three settings follow at noteSettingStep. */
+inline constexpr Bounds noteLabel { 771, 568, 214, 22 };
+inline constexpr Bounds noteSelector { 993, 567, 49, 24 };
+inline constexpr int noteSettingStep { 30 };
+inline constexpr Bounds noteActions { 1027, 508, 28, 28 };
+inline constexpr Bounds noteClose { 1031, 512, 20, 20 };
+} // namespace canvas::lower
 } // namespace solstice::ui::tokens
 
 namespace solstice::ui

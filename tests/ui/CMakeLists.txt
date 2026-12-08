@@ -38,3 +38,8 @@ add_custom_command(
     COMMAND "$<TARGET_FILE:solstice_tests_ui_layout_contract>"
     VERBATIM
 )
+
+# The lower workspace tests read the same contract. They put no window on the desktop.
+solstice_add_test(ui NAME ui_workspace SOURCES WorkspaceTests.cpp "${layout_contract_header}")
+target_include_directories(solstice_tests_ui_workspace PRIVATE "${layout_contract_dir}")
+target_link_libraries(solstice_tests_ui_workspace PRIVATE solstice_gallery_sections)

@@ -2,6 +2,7 @@
 
 #include "components/ComboBox.h"
 #include "components/Knob.h"
+#include "components/SegmentedSelector.h"
 #include "components/Stepper.h"
 #include "components/Toggle.h"
 #include "schema/ControlValue.h"
@@ -37,6 +38,8 @@ Result withPrimitive(const juce::Component& control, Result fallback, Function&&
         return function(*stepper);
     if (auto* selector = dynamic_cast<const ComboBox*>(&control))
         return function(*selector);
+    if (auto* segments = dynamic_cast<const SegmentedSelector*>(&control))
+        return function(*segments);
     return fallback;
 }
 
@@ -189,6 +192,8 @@ bool setControlModel(juce::Component& control, ControlModel model)
         return update(*stepper);
     if (auto* selector = dynamic_cast<ComboBox*>(&control))
         return update(*selector);
+    if (auto* segments = dynamic_cast<SegmentedSelector*>(&control))
+        return update(*segments);
     return false;
 }
 

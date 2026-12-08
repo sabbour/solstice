@@ -1,6 +1,9 @@
 #include <doctest/doctest.h>
 
 #include "components/ComboBox.h"
+#include "components/CurveGraph.h"
+#include "components/Knob.h"
+#include "components/PianoKeyboard.h"
 #include "components/TextField.h"
 #include "panels/ControlFactory.h"
 #include "panels/EffectsPage.h"
@@ -24,11 +27,15 @@ juce::String text(std::string_view value)
     return juce::String::fromUTF8(value.data(), static_cast<int>(value.size()));
 }
 
-// Each component in the tree, by component ID.
+// Each component in the tree, by component ID. A graph or a group that shows fields in place of value controls lists
+// their IDs in its "solstice.fields" property.
 void collect(juce::Component& component, std::map<juce::String, std::vector<juce::Component*>>& found)
 {
     if (component.getComponentID().isNotEmpty())
         found[component.getComponentID()].push_back(&component);
+    for (const auto& field : juce::StringArray::fromLines(component.getProperties()["solstice.fields"].toString()))
+        if (field.isNotEmpty())
+            found[field].push_back(&component);
 
     for (auto* child : component.getChildren())
         collect(*child, found);
@@ -64,6 +71,9 @@ TEST_CASE("Each visible catalog spec appears as exactly one control on one edito
         ++visible;
         REQUIRE(entry != found.end());
         REQUIRE(entry->second.size() == 1);
+        // A field that a graph or a group shows has no value control of its own.
+        if (entry->second.front()->getComponentID() != id)
+            continue;
         const auto* model = controlModel(*entry->second.front());
         REQUIRE(model != nullptr);
         CHECK(model->id == id);
@@ -127,7 +137,7 @@ TEST_CASE("The lower workspace follows the editor pages and leaving them ends ea
     shell.setPage(&synth, "SYNTH", &workspace);
     shell.setBounds(0, 0, 1461, 972);
 
-    workspace.keytracking().keyboard().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
+    workspace.piano().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
     REQUIRE(actions.size() == 1);
     CHECK(actions[0].phase == PianoGesturePhase::Start);
 
@@ -152,7 +162,7 @@ TEST_CASE("The lower workspace keeps the 5D and keytracking curves read-only and
     synth.setActionCallback([&actions](const SynthPageAction& action) { actions.push_back(action); });
 
     // The 2.0.11 schema has no edit evidence for the MODMATRIX, 5D curve, or keytracking blocks.
-    auto* strike = synth.modulation().curveGraph(MpeDimension::Strike);
+    auto* strike = dynamic_cast<CurveGraph*>(synth.findControl("workspace.expression.graph.0"));
     REQUIRE(strike != nullptr);
     CHECK(strike->model().readOnly);
     strike->selectNode(1);
@@ -160,7 +170,7 @@ TEST_CASE("The lower workspace keeps the 5D and keytracking curves read-only and
     strike->beginDrag(1);
     CHECK(strike->draggedNode() == -1);
 
-    auto* curve = synth.keytracking().graph(0);
+    auto* curve = dynamic_cast<CurveGraph*>(synth.findControl("workspace.keytracking.graph"));
     REQUIRE(curve != nullptr);
     CHECK(curve->model().readOnly);
     curve->selectNode(0);
@@ -168,7 +178,7 @@ TEST_CASE("The lower workspace keeps the 5D and keytracking curves read-only and
     CHECK(actions.empty());
 
     // A curve edit is separate from the piano. The piano still plays.
-    CHECK(synth.keytracking().keyboard().model().enabled);
+    CHECK(synth.piano().model().enabled);
 }
 
 TEST_CASE("A filter card draws no response for a missing Cutoff field")
@@ -248,13 +258,6 @@ TEST_CASE("A live feedback tick without a change requests no repaint in the lowe
     note.strike = 90;
     page.setLiveMacros(live);
     page.setPianoFeedback({ note });
-    // The macro knob and the piano can be below the fold of their panels. The test scrolls each panel to show them.
-    for (auto* control : std::initializer_list<juce::Component*> { &page.macros().liveKnob(0), &page.keytracking().keyboard() })
-    {
-        auto* panel = control->findParentComponentOfClass<juce::Viewport>();
-        REQUIRE(panel != nullptr);
-        panel->setViewPosition(0, panel->getViewedComponent()->getLocalArea(control, control->getLocalBounds()).getY());
-    }
     recorder->areas.clear();
 
     // The app sends the same values on each tick while nothing plays.
@@ -262,12 +265,15 @@ TEST_CASE("A live feedback tick without a change requests no repaint in the lowe
     page.setPianoFeedback({ note });
     CHECK(recorder->areas.empty());
 
-    // A changed live macro repaints only the macro pad. It does not rebuild the rest of the page.
+    // A changed live macro repaints only the MACROS panel. It does not rebuild the rest of the page.
     live.values[0] = 0.7;
     page.setLiveMacros(live);
-    CHECK(page.macros().liveKnob(0).model().value == doctest::Approx(0.7));
+    auto* knob = dynamic_cast<Knob*>(page.findControl(liveMacroId(0)));
+    REQUIRE(knob != nullptr);
+    CHECK(knob->model().value == doctest::Approx(0.7));
     REQUIRE_FALSE(recorder->areas.empty());
-    const auto pad = parent.getLocalArea(&page.macros(), page.macros().getLocalBounds());
+    auto& macros = page.panel(WorkspacePanel::Macros);
+    const auto pad = parent.getLocalArea(&macros, macros.getLocalBounds());
     for (const auto& area : recorder->areas)
         CHECK(pad.contains(area));
 
@@ -276,7 +282,7 @@ TEST_CASE("A live feedback tick without a change requests no repaint in the lowe
     note.press = 64;
     page.setPianoFeedback({ note });
     REQUIRE_FALSE(recorder->areas.empty());
-    auto& piano = page.keytracking().keyboard();
+    auto& piano = page.piano();
     const auto keys = parent.getLocalArea(&piano, piano.getLocalBounds());
     for (const auto& area : recorder->areas)
         CHECK(keys.contains(area));

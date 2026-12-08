@@ -7,15 +7,26 @@
 namespace solstice::ui
 {
 /**
- * Vertical linear value control. It shows the label, a vertical track, the
- * value, and the error text. A bipolar range fills from zero.
+ * Vertical linear value control. It shows the value, a vertical track, the
+ * label, and the error text. A bipolar range fills from zero. These are the
+ * Equator2 fader gestures:
+ *
+ * - A click, a double-click, and an Alt+click keep the value.
+ * - A vertical drag changes the value by the drag distance, not the start
+ *   point. A drag of tokens::size::faderDragTravel px in the fader
+ *   coordinates covers the full range at each canvas scale. Shift+drag has
+ *   the same rate.
+ * - Ctrl+drag hides the pointer and changes the value by the drag speed, for
+ *   fine steps.
+ * - One wheel notch moves tokens::size::faderWheelStep of the range, with or
+ *   without Shift or Ctrl.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. It sends Preview during a drag and one Commit on release. Escape
- * during a drag sends Cancel. A double-click or Delete sends Reset. The arrow
- * keys send Commit. A disabled, read-only, or busy model sends no event. It
- * does not store the committed value. The owner sends a new model. It cannot
- * fail and writes no disk state.
+ * during a drag sends Cancel. Delete sends Reset. The arrow keys and each
+ * wheel notch send Commit. A disabled, read-only, or busy model sends no
+ * event. It does not store the committed value. The owner sends a new model.
+ * It cannot fail and writes no disk state.
  */
 class VerticalSlider final : public juce::Component, public juce::SettableTooltipClient
 {
@@ -36,9 +47,11 @@ public:
     void paint(juce::Graphics&) override;
     /** JUCE calls this method on the message thread for layout. It cannot fail. */
     void resized() override;
-    /** A double-click on the control sends Reset. JUCE calls it on the message thread. */
-    void mouseDoubleClick(const juce::MouseEvent&) override;
-    /** Passes a wheel event to the parent unless the inner control sent it. JUCE calls it on the message thread. */
+    /**
+     * One wheel notch sends Commit with faderWheelStep of the range. A fader
+     * that refuses input passes the wheel to its parent. JUCE calls it on the
+     * message thread.
+     */
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     /** Handles the value keys. JUCE and the inner slider call it on the message thread. */
     bool keyPressed(const juce::KeyPress& key) override;

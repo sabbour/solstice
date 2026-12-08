@@ -41,14 +41,20 @@ juce_add_binary_data(solstice_ui_icons
         ${solstice_icon_dir}/chevron.svg
         ${solstice_icon_dir}/clear.svg
         ${solstice_icon_dir}/close.svg
+        ${solstice_icon_dir}/collapse.svg
         ${solstice_icon_dir}/duplicate.svg
         ${solstice_icon_dir}/error.svg
+        ${solstice_icon_dir}/expand.svg
+        ${solstice_icon_dir}/faders.svg
         ${solstice_icon_dir}/folder.svg
         ${solstice_icon_dir}/import.svg
         ${solstice_icon_dir}/info.svg
         ${solstice_icon_dir}/menu.svg
         ${solstice_icon_dir}/remove.svg
+        ${solstice_icon_dir}/reset.svg
+        ${solstice_icon_dir}/save.svg
         ${solstice_icon_dir}/search.svg
+        ${solstice_icon_dir}/settings.svg
         ${solstice_icon_dir}/warning.svg
 )
 
