@@ -1,9 +1,9 @@
 #pragma once
 
+#include "components/CurveGraph.h"
 #include "panels/MacroPad.h"
 #include "panels/ModulationEditor.h"
 #include "panels/PianoKeytracking.h"
-#include "panels/WavetableSlots.h"
 
 #include <functional>
 #include <variant>
@@ -12,16 +12,31 @@
 namespace solstice::ui
 {
 /**
+ * One wavetable that a Wavetable source can load. The preview is a fixture
+ * shape in graph space. It shows no audio. Plain data. Any thread can make or
+ * copy it. It cannot fail.
+ */
+struct WavetableSlot
+{
+    juce::String name;
+    std::vector<GraphPoint> preview;
+};
+
+/**
  * Structural editor data that has no schema field. The SYNTH page reads the
- * source previews and the wavetable slots. The lower workspace reads the
- * macros, the modulation, and the keytracking. Phase 2 fills it from
- * synthStructureFixture. Issue #6 reads it from the preset. Plain data. Any
- * thread can make or copy it. Allocation can throw an exception.
+ * source previews, the wavetable list, and the stored content names. The
+ * lower workspace reads the macros, the modulation, and the keytracking.
+ * Phase 2 fills it from synthStructureFixture. Issue #6 reads it from the
+ * preset. Plain data. Any thread can make or copy it. Allocation can throw an
+ * exception.
  */
 struct SynthStructure
 {
     std::vector<std::vector<GraphPoint>> sourcePreviews; // index 0 is Source 1. A missing entry draws a flat line.
-    std::vector<WavetableSlot> wavetableSlots;           // slot list of each source
+    std::vector<WavetableSlot> wavetableSlots;           // the wavetables that the content selector lists
+    // The stored content name of each source: index 0 is Source 1. A Wavetable source starts at the wavetable with
+    // this name. A Sampler or Granular source shows the name. An empty name shows the first wavetable.
+    std::vector<juce::String> sourceContent;
     std::vector<MacroDescription> macroDescriptions;
     XyPadModel macroPad;
     ModulationModel modulation;

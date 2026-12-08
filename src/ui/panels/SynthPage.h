@@ -1,16 +1,31 @@
 #pragma once
 
-#include "components/ScrollPanel.h"
+#include "components/CurveGraph.h"
+#include "panels/EditorPanelState.h"
 #include "panels/FilterCard.h"
 #include "panels/SourceCard.h"
+#include "panels/SourcePanel.h"
 #include "panels/SynthStructure.h"
-#include "panels/WavetableSlots.h"
 
 #include <array>
 #include <memory>
+#include <optional>
 
 namespace solstice::ui
 {
+/**
+ * One snapshot of the output for the SYNTH analyzer. The waveform is the
+ * signal over time in graph space. The spectrum is the level over frequency
+ * in graph space: X spans 20 Hz to 20 kHz on a log axis, and Y spans -72 dB
+ * to 0 dB. An empty list shows that no output is available. Plain data. Any
+ * thread can make or copy it. Allocation can throw an exception.
+ */
+struct AnalyzerSnapshot
+{
+    std::vector<GraphPoint> waveform;
+    std::vector<GraphPoint> spectrum;
+};
+
 /**
  * View model for SynthPage. The owner makes a copy for each update. Plain
  * data. Any thread can make or copy it. Allocation can throw an exception.
@@ -20,26 +35,35 @@ struct SynthPageModel
     ControlValues values; // a missing ID shows the fixture value
     SynthStructure structure;
     bool enabled { true };
+    AnalyzerSnapshot analyzer;
 };
 
 /**
  * SYNTH page. It fills the top panel of the fixed editor canvas. Sources 1 to
- * 3 are in the left stack and Sources 4 to 6 in the right stack, one
- * SourceCard in each source row. The center shows a static analyzer well
- * above the WavetableSlots of the selected source. The two FilterCards are in
- * the filter strips under the stacks. The rectangles come from
- * tokens::canvas. A composite that needs more height than its rectangle
- * scrolls in its own panel. The analyzer shows no audio in Phase 2. The lower
- * workspace is a separate component that AppShell places under the page.
+ * 3 are in the left stack and Sources 4 to 6 in the right stack, one compact
+ * SourceCard in each source row. The center shows the SourcePanel of the
+ * selected source. With no selected source, the center shows the analyzer:
+ * the WAVEFORM and SPECTRUM graphs of the last AnalyzerSnapshot. The two
+ * shared FilterCards are in the filter strips under the stacks. The
+ * rectangles come from tokens::canvas. The lower workspace is a separate
+ * component that AppShell places under the page.
  *
- * The page owns the presentation state: the selected source, the selected
- * wavetable slot of each source, and the open advanced areas. It sends each
- * edit to the callback. It does not store an edit. The owner sends a new
- * model.
+ * A source row click goes to the panel callback as a SelectSource action.
+ * The owner applies it to the shared EditorPanelState and sends the new
+ * selection with setSelectedSource. Without a panel callback, the page applies
+ * the action to its own selection with applyPanelAction and sends the power
+ * edit of a powered-off row to the edit callback.
  *
- * The app owns the page. Construct, update, and use it on the JUCE message
- * thread. It writes no disk state and calls no plugin. A disabled model sends
- * no edit. Allocation can throw an exception. Other operations cannot fail.
+ * The content selector of a Wavetable source chooses a wavetable from the
+ * structure list. The choice is view state of the page, as the slot list was
+ * before it, because the preset format has no field for it. The row, its
+ * waveform, and the expanded source show the chosen wavetable at once.
+ *
+ * The page sends each preset edit to the edit callback. It does not store an
+ * edit. The owner sends a new model. The app owns the page. Construct,
+ * update, and use it on the JUCE message thread. It writes no disk state and
+ * calls no plugin. A disabled model sends no edit and no panel action.
+ * Allocation can throw an exception. Other operations cannot fail.
  */
 class SynthPage final : public juce::Component
 {
@@ -53,23 +77,32 @@ public:
     void setModel(SynthPageModel model);
     /** Returns the last model. The reference is valid until the next setModel. */
     const SynthPageModel& model() const noexcept { return model_; }
-    /** Sets the one callback for all edits. An empty callback drops each edit. */
+    /** Sets the one callback for all preset edits. An empty callback drops each edit. */
     void setActionCallback(SynthPageCallback callback);
+    /** Sets the callback for source selections. An empty callback makes the page keep its own selection. */
+    void setPanelCallback(EditorPanelCallback callback);
 
-    /** Returns the index of the selected source: 0 is Source 1. */
-    int selectedSource() const noexcept { return selectedSource_; }
-    /** Returns a source card: 0 is Source 1. The index must be 0 to 5. The page owns it. */
+    /** Shows a source in the center: 0 is Source 1. No value, or an index outside 0 to 5, shows the analyzer. */
+    void setSelectedSource(std::optional<int> source);
+    /** Returns the selected source, or no value while the analyzer shows. */
+    std::optional<int> selectedSource() const noexcept { return selected_; }
+    /** Returns the content index of a Wavetable source in the structure list, or -1. */
+    int contentIndex(int source) const;
+
+    /** Returns a source row: 0 is Source 1. The index must be 0 to 5. The page owns it. */
     SourceCard& source(int index) noexcept { return *sources_[static_cast<std::size_t>(index)]; }
-    /** Returns the panel of a source row: 0 is Source 1. The index must be 0 to 5. The page owns it. */
-    ScrollPanel& sourcePanel(int index) noexcept { return *sourcePanels_[static_cast<std::size_t>(index)]; }
+    /** Returns the expanded panel of a source: 0 is Source 1. The index must be 0 to 5. The page owns it. */
+    SourcePanel& expanded(int index) noexcept { return *panels_[static_cast<std::size_t>(index)]; }
     /** Returns the left stack (0) or the right stack (1). The page owns it. */
     juce::Component& sourceStack(int side) noexcept { return stacks_[static_cast<std::size_t>(side)]; }
     /** Returns the center panel. The page owns it. */
     juce::Component& center() noexcept { return center_; }
-    /** Returns the panel of Filter 1 (0) or Filter 2 (1). The page owns it. */
-    ScrollPanel& filterPanel(int index) noexcept { return *filterPanels_[static_cast<std::size_t>(index)]; }
-    /** Returns the wavetable slot list. The page owns it. */
-    WavetableSlots& wavetableSlots() noexcept { return slots_; }
+    /** Returns the analyzer in the center. The page owns it. */
+    juce::Component& analyzer() noexcept;
+    /** Returns the WAVEFORM graph (0) or the SPECTRUM graph (1) of the analyzer. The page owns it. */
+    CurveGraph& analyzerGraph(int index) noexcept;
+    /** Returns the strip of Filter 1 (0) or Filter 2 (1). The page owns it. */
+    FilterCard& filter(int index) noexcept { return *filters_[static_cast<std::size_t>(index)]; }
 
     /** Places the panels at their canvas rectangles. JUCE calls it on the message thread. */
     void resized() override;
@@ -78,27 +111,23 @@ private:
     class Analyzer;
 
     void updateComposites();
-    void relayout();
     void send(const SynthPageAction& action);
-    void selectSource(int index);
+    void sendPanel(const EditorPanelAction& action);
+    void chooseContent(int source, int content);
 
     SynthPageModel model_;
     SynthPageCallback callback_;
-    int selectedSource_ { 0 };
-    std::array<int, 6> selectedSlots_ {};
-    std::array<bool, 6> sourceAdvanced_ {};
-    std::array<bool, 2> filterAdvanced_ {};
+    EditorPanelCallback panelCallback_;
+    std::optional<int> selected_ { 0 };
+    std::array<std::optional<int>, 6> chosenContent_ {};
 
     std::array<std::unique_ptr<SourceCard>, 6> sources_;
+    std::array<std::unique_ptr<SourcePanel>, 6> panels_;
     std::unique_ptr<Analyzer> analyzer_;
-    WavetableSlots slots_;
     std::array<std::unique_ptr<FilterCard>, 2> filters_;
 
     std::array<juce::Component, 2> stacks_;
     juce::Component center_;
-    std::array<std::unique_ptr<ScrollPanel>, 6> sourcePanels_;
-    std::unique_ptr<ScrollPanel> slotsPanel_;
-    std::array<std::unique_ptr<ScrollPanel>, 2> filterPanels_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SynthPage)
 };

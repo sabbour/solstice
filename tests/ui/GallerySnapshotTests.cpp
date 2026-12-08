@@ -4,6 +4,7 @@
 #include "editor/EffectsFixture.h"
 #include "editor/PresetBrowserFixture.h"
 #include "editor/WorkspaceFixture.h"
+#include "editor/SynthFixture.h"
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
 #include "panels/InstallConfirmation.h"
@@ -276,6 +277,7 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
     for (const auto& [suffix, scale] : canvasScales)
     {
         ui::SynthPage synth;
+        gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
         ui::RoutingPage routing;
         ui::EffectsPage effects;
         ui::EffectsPage loadedEffects;
@@ -302,6 +304,25 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
             shell.setPage(page, ui::editorTabName(tab), &lower);
             shell.setSize(width, height);
             checkSnapshot(shell, juce::String(name) + "-" + suffix, update);
+            shell.setPage(nullptr, {});
+        }
+
+        // The other SYNTH states: the Noise and read-only sources of mock 13 and the analyzer of mock 59.
+        for (const auto& fixture : gallery::editor::synthFixtures())
+        {
+            if (fixture.state == gallery::editor::SynthState::ExpandedWavetable)
+                continue;
+
+            ui::SynthPage state;
+            gallery::editor::applySynthFixture(state, fixture.state);
+            ui::AppShell shell;
+            shell.setFixedCanvas(true);
+            shell.setNavigationVisible(true);
+            shell.setHostStatus(readyStatus);
+            shell.setSelectedTab(ui::EditorTab::Synth);
+            shell.setPage(&state, "SYNTH", &lower);
+            shell.setSize(width, height);
+            checkSnapshot(shell, juce::String(fixture.name) + "-" + suffix, update);
             shell.setPage(nullptr, {});
         }
 

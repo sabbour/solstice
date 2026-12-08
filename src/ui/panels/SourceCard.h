@@ -1,7 +1,7 @@
 #pragma once
 
 #include "components/CurveGraph.h"
-#include "components/SectionTile.h"
+#include "panels/EditorPanelState.h"
 #include "panels/SchemaControls.h"
 #include "panels/SourceParts.h"
 
@@ -17,87 +17,139 @@ namespace solstice::ui
 /**
  * View model for a SourceCard. The owner makes a copy for each update and
  * sends it with setModel. The preview is a fixture shape in graph space. It
- * shows no audio. An empty preview draws a flat line. Plain data. Any thread
- * can make or copy it. It cannot fail.
+ * shows no audio. An empty preview draws a flat line.
+ *
+ * A Wavetable source lists the contents and shows the one at the content
+ * index. A content index outside the list, and each other source type, shows
+ * the content name. Plain data. Any thread can make or copy it. Allocation
+ * can throw an exception.
  */
 struct SourceCardModel
 {
     ControlValues values;
     std::vector<GraphPoint> preview;
+    juce::StringArray contents;
+    int content { -1 };
+    juce::String contentName;
     bool selected { false };
     bool enabled { true };
-    bool advancedOpen { false };
+};
+
+/**
+ * Request to show another content in a Wavetable source. The source is 0 for
+ * Source 1. The content is an index in the content list of the model. The
+ * row sends it on the JUCE message thread. The event is a copy. The receiver
+ * can keep it.
+ */
+struct ContentEvent
+{
+    int source { 0 };
+    int content { 0 };
 };
 
 /** One user action from a SourceCard. */
-using SourceCardAction = std::variant<ControlEvent, AdvancedEvent, SelectEvent>;
-/** Receives each action from a SourceCard. */
+using SourceCardAction = std::variant<ControlEvent, SelectSource, ContentEvent>;
+/** Receives each action from a SourceCard. The callback must not delete the row. */
 using SourceCardCallback = std::function<void(const SourceCardAction&)>;
 
 /**
- * Card for one "Source N" catalog section. It makes one value control for
- * each visible spec of the section through SchemaControlGrid. The header row
- * holds the type and the switches of the source. The body holds a static
- * waveform preview and one captioned grid for each label group: Main,
- * Wavetable, Filter, and Sends. The AdvancedArea holds the Advanced specs. A
- * Hidden spec has no control.
+ * The compact row of one SYNTH source. Sources 1 to 3 read from left to
+ * right. Sources 4 to 6 mirror the order. The header holds the power switch,
+ * the source type, the content selector and its arrows, the number badge, M,
+ * and S. A left row shows the power switch and the source title on a line of
+ * their own, as the SYNTH mock does. The sound row holds Coarse, Fine, the
+ * pitch icons, the source waveform, Pan, and Level. A Noise source shows the
+ * noise type in place of the content and Width and Density in place of the
+ * pitch controls. The EDITOR_UI.md source row table gives the order. ROUTING
+ * can use the same header later.
  *
- * Each control sends a ControlEvent with its schema ID. The advanced button
- * sends an AdvancedEvent. A click on the card background sends a SelectEvent.
- * The ID of each AdvancedEvent and SelectEvent is the section name. A
- * disabled model sends no event. The card does not store a committed value.
+ * Each field control sends a ControlEvent with its schema ID. The content
+ * selector and the arrows send a ContentEvent. A click on the badge sends a
+ * SelectSource with the Badge click. A click on the row background, or any
+ * click in a powered-off row, sends a SelectSource with the Row click. The
+ * Pitch Bend or Glide switch has no preset field, so it stays disabled. A
+ * disabled model sends no event. The row does not store a committed value.
  * The owner sends a new model.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
- * thread. The callback can send a new model. The callback must not delete the
- * card. A source number outside 1 to 6 gives a card with no controls. It
- * cannot fail and writes no disk state.
+ * thread. The callback can send a new model. A source number outside 1 to 6
+ * gives a row with no field controls. It cannot fail and writes no disk
+ * state.
  */
-class SourceCard final : public SectionTile
+class SourceCard final : public juce::Component
 {
 public:
-    /** Makes the controls of the section "Source N". Allocation can throw an exception. */
+    /** Makes the row of "Source N". Allocation can throw an exception. */
     explicit SourceCard(int source);
     /** Destruction cannot fail. */
     ~SourceCard() override;
 
     /** Returns the catalog section name, for example "Source 1". It is also the component ID. */
     const juce::String& section() const noexcept { return section_; }
+    /** Returns true for Sources 4 to 6, which mirror the order. */
+    bool mirrored() const noexcept { return mirrored_; }
     /** Shows a model. Each control gets its value from the model, or the fixture value. */
     void setModel(SourceCardModel model);
     /** Returns the last model. The reference is valid until the next setModel. */
     const SourceCardModel& model() const noexcept { return model_; }
+    /** Returns the source kind of the last model. */
+    SourceKind kind() const noexcept { return kind_; }
     /** Sets the one callback for all actions. An empty callback drops each action. */
     void setActionCallback(SourceCardCallback callback);
-    /** Returns the generated control with a schema ID, or nullptr. */
+
+    /** Returns the field control or its LabelClip for a schema ID, or nullptr. */
     juce::Component* control(const juce::String& schemaId) const;
-    /** Returns the advanced area. */
-    AdvancedArea& advanced() noexcept { return *advanced_; }
-    /** Returns the card height for a width and the current model. */
-    int heightForWidth(int width) const;
+    /** Returns the header group. */
+    juce::Component& header() noexcept { return header_; }
+    /** Returns the sound control group. */
+    juce::Component& sound() noexcept { return sound_; }
+    /** Returns the content selector. */
+    ComboBox& content() noexcept { return *content_; }
+    /** Returns the content arrow: false is Previous, true is Next. */
+    GlyphButton& contentArrow(bool next) noexcept { return next ? next_ : previous_; }
+    /** Returns the number badge. */
+    GlyphButton& badge() noexcept { return badge_; }
+    /** Returns the source waveform. */
+    CurveGraph& waveform() noexcept { return waveform_; }
 
     /** JUCE calls this method on the message thread for layout. It cannot fail. */
     void resized() override;
-    /** Draws the group captions. JUCE calls it on the message thread. It cannot fail. */
+    /** Draws the row surface, the title of a left row, and the selection accent. JUCE calls it on the message thread. */
     void paint(juce::Graphics&) override;
-    /** Sends a SelectEvent for a click on the background. JUCE calls it on the message thread. */
+    /** Sends the click on the row background. JUCE calls it on the message thread. */
     void mouseDown(const juce::MouseEvent&) override;
 
 private:
-    class Preview;
+    class RowClicks;
 
-    int layout(juce::Rectangle<int> content, bool apply) const;
-    void send(SourceCardAction action);
+    bool poweredOff() const;
+    void rowClicked(const juce::MouseEvent& event);
+    void send(const SourceCardAction& action);
+    void sendContent(int content);
+    void updateKind();
 
+    int index_;
     juce::String section_;
+    bool mirrored_;
     SourceCardModel model_;
+    SourceKind kind_ { SourceKind::Wavetable };
     SourceCardCallback callback_;
-    std::unique_ptr<SchemaControlGrid> header_;
-    std::unique_ptr<Preview> preview_;
-    std::vector<std::unique_ptr<SchemaControlGrid>> grids_;
-    std::unique_ptr<AdvancedArea> advanced_;
-    mutable std::vector<FlowItem> body_;
+
+    juce::Component header_;
+    juce::Component sound_;
+    FieldControls fields_;
+    std::unique_ptr<LabelClip> contentClip_;
+    ComboBox* content_ { nullptr };
+    GlyphButton previous_ { GlyphButton::Glyph::Previous, GlyphButton::Role::Button };
+    GlyphButton next_ { GlyphButton::Glyph::Next, GlyphButton::Role::Button };
+    GlyphButton badge_;
+    GlyphButton pitchBend_ { GlyphButton::Glyph::PitchBend, GlyphButton::Role::Toggle };
+    CurveGraph waveform_;
+    std::unique_ptr<RowClicks> clicks_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SourceCard)
 };
+
+/** Returns the schema IDs that the row of a source can show. 1 is Source 1. Any thread can call it. */
+juce::StringArray sourceRowFields(int source);
 } // namespace solstice::ui

@@ -117,7 +117,7 @@ Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/
 - Instance tab: 96 px maximum width for one segment of an instance selector
 - Split panel: 640 px minimum content width for a graph beside its controls. A narrower composite puts the graph under the controls.
 - Curve thumbnail: 48 px wide, compact control height
-- Analyzer: 224 px minimum display well height
+- Analyzer: the SYNTH center panel, with a 140 px `WAVEFORM` graph over a 142 px `SPECTRUM` graph
 - Modal panel: 720 px maximum width. The scrim covers the window behind it.
 
 ### Editor canvas
@@ -184,13 +184,13 @@ Every primitive receives a typed view model and exposes:
 Compose primitives into these domain controls:
 
 - `SourceCard`
+- `SourcePanel`
 - `FilterCard`
 - `EnvelopeEditor`
 - `LfoEditor`
 - `ModulationEditor`
 - `RoutingMatrix`
 - `EffectChain`
-- `WavetableSlots`
 - `MacroPad`
 - `GlobalSettings`
 - `PianoKeytracking`
@@ -203,7 +203,7 @@ A composite owns layout and grouping. It does not open files, call a plugin, pat
 ## Screen grammar
 
 - `ONBOARDING`: verify EXE and VST3 state, patch as one explicit transaction, confirm preset and Soundpack folders, continue only when ready.
-- `SYNTH`: a recessed analyzer and the wavetable slots of the selected source above six source cards, then filters, macros, math, modulation, envelopes, LFOs, and full-width piano keytracking.
+- `SYNTH`: six compact source rows around one center panel, as in the [SYNTH mock](.impeccable/mocks/01-synth.png). Sources 1 to 3 sit at the left, and Sources 4 to 6 mirror them at the right. Each row has a header with power, type, content, the content arrows, the number badge, `M`, and `S`, and one line of sound controls around the source waveform. The center shows the expanded source of the selected row: the Wavetable, `FM`, `RING MOD`, and local filter groups, the Noise group, or the read-only Sampler and Granular group. With no selected row, the center shows the `WAVEFORM` and `SPECTRUM` analyzer. A content selector in the row replaces the permanent wavetable slot list. `FILTER 1` and `FILTER 2` run under the three columns. The lower workspace holds the macros, math, modulation, envelopes, LFOs, and full-width piano keytracking.
 - `ROUTING`: source-to-filter/FX/dry routing, filter topology, ring modulation, and output gains.
 - `EFFECTS`: FX 1, FX 2, dry input, 12 effect slots, and the selected effect inspector.
 - `GLOBAL`: a modal panel over the current page. It holds tempo, tuning, level, voice mode, FX modulation, slide mode, portamento, and sync.

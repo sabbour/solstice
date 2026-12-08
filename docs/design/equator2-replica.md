@@ -152,7 +152,7 @@ Tests: Check the single row at both scales with edits, a long preset name, and `
 
 ### Slice D: SYNTH
 
-Branch `ui/eq2-synth`. Owner: Claude Opus 5.5. This slice owns the source sound strips, center panels, analyzer, and shared filter strips. It replaces the permanent slot list with a content selector. It uses the source header from B and the selectors from J.
+Branch `ui/eq2-synth`. Owner: Claude Opus 5.5. This slice owns the source sound strips, center panels, analyzer, and shared filter strips. It replaces the permanent slot list with a content selector. It uses the source header from B and the selectors from J. Each shared filter strip gives the measured rectangle of its filter type panel, so the tile grid of J opens at the Equator2 position.
 
 Tests: Cover CP01–CP03 and CP07. Select Source 3 and check its center panel. Check the source row bounds and analyzer replacement. In Noise, check that pitch controls and content arrows are absent. View `page-synth` beside 01, the Noise and read-only states beside 13, and the analyzer beside 59.
 

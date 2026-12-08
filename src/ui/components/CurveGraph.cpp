@@ -39,9 +39,10 @@ int labelRowHeight(const CurveModel& model)
 
 juce::Rectangle<float> wellBounds(const juce::Component& graph, const CurveModel& model)
 {
+    // The well fills the height over the label row, so a measured graph rectangle shows its full well.
     return graph.getLocalBounds()
         .withTrimmedLeft(axisWidth(model))
-        .withHeight(tokens::size::graphHeight)
+        .withTrimmedBottom(labelRowHeight(model))
         .toFloat();
 }
 

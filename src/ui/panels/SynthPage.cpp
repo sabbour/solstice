@@ -16,7 +16,8 @@ enum class Wave
     Noise,
     Digital,
     Harmonic,
-    Formant
+    Formant,
+    Pluck
 };
 
 // Fixture waves for the previews. They are drawn shapes, not audio. A fixed seed keeps the noise the same in each render.
@@ -53,6 +54,9 @@ std::vector<GraphPoint> wave(Wave shape, double cycles)
             case Wave::Formant:
                 value = std::sin(angle) * std::sin(angle * 4.0);
                 break;
+            case Wave::Pluck:
+                value = std::exp(-4.0 * x) * std::sin(angle);
+                break;
         }
 
         points.push_back({ x, 0.5 + 0.42 * juce::jlimit(-1.0, 1.0, value) });
@@ -60,18 +64,35 @@ std::vector<GraphPoint> wave(Wave shape, double cycles)
 
     return points;
 }
+
+// The axes of the spectrum graph: -72 dB to 0 dB and 20 Hz to 20 kHz on a log axis.
+constexpr double spectrumFloorDecibels { -72.0 };
+constexpr double spectrumLowHertz { 20.0 };
+constexpr double spectrumHighHertz { 20000.0 };
+
+double spectrumX(double hertz)
+{
+    return std::log10(hertz / spectrumLowHertz) / std::log10(spectrumHighHertz / spectrumLowHertz);
+}
 } // namespace
 
 SynthStructure synthStructureFixture()
 {
     SynthStructure structure;
-    // Sources 1 to 3 and 4 to 6 show the same shapes, as the SYNTH mock does.
-    for (const auto shape : { Wave::Digital, Wave::Saw, Wave::Noise, Wave::Digital, Wave::Saw, Wave::Noise })
-        structure.sourcePreviews.push_back(wave(shape, shape == Wave::Saw ? 4.0 : 2.0));
+    // The SYNTH mock: two Wavetable sources, a Granular source, two Sampler sources, and a Noise source.
+    for (const auto& [shape, cycles] : std::initializer_list<std::pair<Wave, double>> {
+             { Wave::Digital, 2.0 }, { Wave::Harmonic, 4.0 }, { Wave::Noise, 1.0 },
+             { Wave::Pluck, 12.0 }, { Wave::Saw, 6.0 }, { Wave::Noise, 1.0 } })
+        structure.sourcePreviews.push_back(wave(shape, cycles));
 
-    structure.wavetableSlots = { { "Basic Saw", wave(Wave::Saw, 2.0) },   { "Digital", wave(Wave::Digital, 1.0) },
-                                 { "Harmonic", wave(Wave::Harmonic, 1.0) }, { "Noise", wave(Wave::Noise, 1.0) },
-                                 { "Formant", wave(Wave::Formant, 1.0) },   { "User", wave(Wave::Sine, 1.0) } };
+    structure.wavetableSlots = { { "Basic Saw", wave(Wave::Saw, 2.0) },
+                                 { "Digital", wave(Wave::Digital, 2.0) },
+                                 { "Formant", wave(Wave::Formant, 2.0) },
+                                 { "Harmonic Back and Forth", wave(Wave::Harmonic, 4.0) },
+                                 { "Noise", wave(Wave::Noise, 1.0) },
+                                 { "User", wave(Wave::Sine, 2.0) } };
+    structure.sourceContent = { "Digital", "Harmonic Back and Forth", "Granular - Textures", "Nylon Guitar",
+                                "OBXa - Big Unison Stack", "" };
     structure.macroDescriptions = { { "Macro 1", "Filter Motion" },
                                     { "Macro 2", "Harmonic Brightness" },
                                     { "Macro 3", "Spatial Width" } };
@@ -87,20 +108,83 @@ SynthStructure synthStructureFixture()
     return structure;
 }
 
-// The analyzer is a static display well in Phase 2. Issue #5 connects the VST3 host, which gives it audio.
-class SynthPage::Analyzer final : public SectionTile
+// The analyzer: a title strip, the WAVEFORM graph, and the SPECTRUM graph with its axis labels.
+class SynthPage::Analyzer final : public juce::Component
 {
 public:
-    Analyzer() : SectionTile("Analyzer") {}
+    Analyzer()
+    {
+        setTitle("Analyzer");
+        setInterceptsMouseClicks(false, true);
+        for (auto* graph : { &waveform_, &spectrum_ })
+        {
+            graph->setWantsKeyboardFocus(false);
+            graph->setInterceptsMouseClicks(false, false);
+            addAndMakeVisible(*graph);
+        }
+        setSnapshot({}, true);
+    }
+
+    CurveGraph& graph(int index) noexcept { return index == 0 ? waveform_ : spectrum_; }
+
+    void setSnapshot(const AnalyzerSnapshot& snapshot, bool enabled)
+    {
+        const auto model = [enabled](const char* id, const char* label, const std::vector<GraphPoint>& trace, bool fill)
+        {
+            CurveModel shown;
+            shown.id = id;
+            shown.label = label;
+            shown.trace = trace;
+            shown.fillUnderTrace = fill;
+            shown.readOnly = true;
+            shown.enabled = enabled;
+            return shown;
+        };
+        waveform_.setModel(model("Analyzer Waveform", "WAVEFORM", snapshot.waveform, false));
+        auto spectrum = model("Analyzer Spectrum", "SPECTRUM", snapshot.spectrum, true);
+        for (const auto decibels : { 0, -24, -48, -72 })
+            spectrum.yLabels.push_back({ 1.0 - decibels / spectrumFloorDecibels, juce::String(decibels) });
+        for (const auto& [hertz, text] : { std::pair { 100.0, "100 Hz" }, { 1000.0, "1 kHz" }, { 10000.0, "10 kHz" } })
+            spectrum.xLabels.push_back({ spectrumX(hertz), text });
+        spectrum_.setModel(std::move(spectrum));
+        repaint();
+    }
+
+    void resized() override
+    {
+        const auto origin = canvasRectangle(tokens::canvas::synthCenter).getPosition();
+        waveform_.setBounds(canvasRectangle(tokens::canvas::analyzerWaveform) - origin);
+        spectrum_.setBounds(canvasRectangle(tokens::canvas::analyzerSpectrum) - origin);
+    }
 
     void paint(juce::Graphics& graphics) override
     {
-        SectionTile::paint(graphics);
-        const auto well = contentBounds();
-        drawPreviewWell(graphics, well.toFloat(), {}, true);
-        drawText(graphics, "No audio", well.withTrimmedTop(well.getHeight() / 2 + tokens::space::sm), tokens::type::caption,
-                 juce::Justification::centredTop);
+        graphics.fillAll(colour(tokens::colour::window));
+        const auto origin = canvasRectangle(tokens::canvas::synthCenter).getPosition();
+        const auto strip = canvasRectangle(tokens::canvas::analyzerTabs) - origin;
+        drawText(graphics, "WAVEFORM", strip.reduced(tokens::editor::panelPaddingX, 0), tokens::type::sectionTitle);
     }
+
+    void paintOverChildren(juce::Graphics& graphics) override
+    {
+        const auto& role = tokens::type::caption;
+        const auto ink = colour(tokens::colour::secondaryInk);
+        const auto empty = [&](const CurveGraph& graph)
+        {
+            if (graph.model().trace.empty())
+                drawText(graphics, "No output", graph.getBounds(), role, ink, juce::Justification::centred);
+        };
+        empty(waveform_);
+        empty(spectrum_);
+
+        // The spectrum title sits in the top left corner of its well, right of the dB labels.
+        const auto title = spectrum_.getBounds().withTrimmedLeft(tokens::space::xl).reduced(tokens::editor::panelPaddingX);
+        drawText(graphics, "SPECTRUM", title.withHeight(tokens::type::sectionTitle.lineHeight), tokens::type::sectionTitle);
+    }
+
+private:
+    CurveGraph waveform_;
+    CurveGraph spectrum_;
 };
 
 SynthPage::SynthPage()
@@ -110,72 +194,46 @@ SynthPage::SynthPage()
 
     for (int index = 0; index < static_cast<int>(sources_.size()); ++index)
     {
-        sources_[static_cast<std::size_t>(index)] = std::make_unique<SourceCard>(index + 1);
-        sources_[static_cast<std::size_t>(index)]->setActionCallback([this, index](const SourceCardAction& action)
+        auto& row = sources_[static_cast<std::size_t>(index)];
+        row = std::make_unique<SourceCard>(index + 1);
+        row->setActionCallback([this, index](const SourceCardAction& action)
         {
             if (const auto* event = std::get_if<ControlEvent>(&action))
                 send(*event);
-            else if (const auto* advanced = std::get_if<AdvancedEvent>(&action))
-            {
-                sourceAdvanced_[static_cast<std::size_t>(index)] = advanced->open;
-                updateComposites();
-                relayout();
-            }
-            else
-                selectSource(index);
+            else if (const auto* select = std::get_if<SelectSource>(&action))
+                sendPanel(*select);
+            else if (const auto* content = std::get_if<ContentEvent>(&action))
+                chooseContent(index, content->content);
         });
+
+        auto& panel = panels_[static_cast<std::size_t>(index)];
+        panel = std::make_unique<SourcePanel>(index + 1);
+        panel->setActionCallback([this](const ControlEvent& event) { send(event); });
     }
 
     for (int index = 0; index < static_cast<int>(filters_.size()); ++index)
     {
-        filters_[static_cast<std::size_t>(index)] = std::make_unique<FilterCard>(index + 1);
-        filters_[static_cast<std::size_t>(index)]->setActionCallback([this, index](const FilterCardAction& action)
-        {
-            if (const auto* event = std::get_if<ControlEvent>(&action))
-                send(*event);
-            else if (const auto* advanced = std::get_if<AdvancedEvent>(&action))
-            {
-                filterAdvanced_[static_cast<std::size_t>(index)] = advanced->open;
-                updateComposites();
-                relayout();
-            }
-        });
+        auto& strip = filters_[static_cast<std::size_t>(index)];
+        strip = std::make_unique<FilterCard>(FilterCard::Style::Shared, index + 1);
+        strip->setActionCallback([this](const ControlEvent& event) { send(event); });
     }
-
-    // The wavetable slot selection is presentation state, so it does not mark the preset as changed.
-    slots_.setActionCallback([this](const SlotEvent& event)
-    {
-        selectedSlots_[static_cast<std::size_t>(selectedSource_)] = event.slot;
-        updateComposites();
-    });
-
-    const auto panel = [](auto& composite)
-    {
-        return std::make_unique<ScrollPanel>(composite, [&composite](int width) { return composite.heightForWidth(width); });
-    };
 
     // Sources 1 to 3 are in the left stack and 4 to 6 in the right stack, as in the SYNTH mock.
     stacks_[0].setTitle("Sources 1-3");
     stacks_[1].setTitle("Sources 4-6");
     for (std::size_t index = 0; index < sources_.size(); ++index)
-    {
-        sourcePanels_[index] = panel(*sources_[index]);
-        stacks_[index < 3 ? 0 : 1].addAndMakeVisible(*sourcePanels_[index]);
-    }
+        stacks_[index < 3 ? 0 : 1].addAndMakeVisible(*sources_[index]);
     for (auto& stack : stacks_)
         addAndMakeVisible(stack);
 
     center_.setTitle("Center");
-    slotsPanel_ = panel(slots_);
-    center_.addAndMakeVisible(*analyzer_);
-    center_.addAndMakeVisible(*slotsPanel_);
+    center_.addChildComponent(*analyzer_);
+    for (auto& panel : panels_)
+        center_.addChildComponent(*panel);
     addAndMakeVisible(center_);
 
-    for (std::size_t index = 0; index < filters_.size(); ++index)
-    {
-        filterPanels_[index] = panel(*filters_[index]);
-        addAndMakeVisible(*filterPanels_[index]);
-    }
+    for (auto& strip : filters_)
+        addAndMakeVisible(*strip);
 
     model_.structure = synthStructureFixture();
     updateComposites();
@@ -183,16 +241,62 @@ SynthPage::SynthPage()
 
 SynthPage::~SynthPage() = default;
 
+juce::Component& SynthPage::analyzer() noexcept
+{
+    return *analyzer_;
+}
+
+CurveGraph& SynthPage::analyzerGraph(int index) noexcept
+{
+    return analyzer_->graph(index);
+}
+
 void SynthPage::setModel(SynthPageModel model)
 {
     model_ = std::move(model);
     updateComposites();
-    relayout();
 }
 
 void SynthPage::setActionCallback(SynthPageCallback callback)
 {
     callback_ = std::move(callback);
+}
+
+void SynthPage::setPanelCallback(EditorPanelCallback callback)
+{
+    panelCallback_ = std::move(callback);
+}
+
+void SynthPage::setSelectedSource(std::optional<int> source)
+{
+    if (source && (*source < 0 || *source >= static_cast<int>(sources_.size())))
+        source.reset();
+    if (source == selected_)
+        return;
+
+    selected_ = source;
+    updateComposites();
+}
+
+int SynthPage::contentIndex(int source) const
+{
+    if (source < 0 || source >= static_cast<int>(sources_.size())
+        || sourceKind(model_.values, source + 1) != SourceKind::Wavetable)
+        return -1;
+
+    const auto& slots = model_.structure.wavetableSlots;
+    if (slots.empty())
+        return -1;
+    if (const auto chosen = chosenContent_[static_cast<std::size_t>(source)])
+        return juce::jlimit(0, static_cast<int>(slots.size()) - 1, *chosen);
+
+    // A Wavetable source starts at the wavetable with its stored name. An unknown or empty name shows the first one.
+    const auto& names = model_.structure.sourceContent;
+    if (static_cast<std::size_t>(source) < names.size())
+        for (std::size_t index = 0; index < slots.size(); ++index)
+            if (slots[index].name == names[static_cast<std::size_t>(source)])
+                return static_cast<int>(index);
+    return 0;
 }
 
 void SynthPage::send(const SynthPageAction& action)
@@ -201,51 +305,76 @@ void SynthPage::send(const SynthPageAction& action)
         callback_(action);
 }
 
-void SynthPage::selectSource(int index)
+void SynthPage::sendPanel(const EditorPanelAction& action)
 {
-    selectedSource_ = juce::jlimit(0, static_cast<int>(sources_.size()) - 1, index);
+    if (!model_.enabled)
+        return;
+
+    if (panelCallback_)
+    {
+        panelCallback_(action);
+        return;
+    }
+
+    // Without an owner of the shared state, the page applies the same rules to its own selection.
+    EditorPanelState state;
+    state.source = selected_;
+    const auto result = applyPanelAction(state, action);
+    if (result.stateChanged)
+        setSelectedSource(state.source);
+    if (const auto* edit = std::get_if<SynthPageAction>(&result.request))
+        send(*edit);
+}
+
+void SynthPage::chooseContent(int source, int content)
+{
+    chosenContent_[static_cast<std::size_t>(source)] = content;
     updateComposites();
 }
 
 void SynthPage::updateComposites()
 {
     const auto& structure = model_.structure;
+    juce::StringArray contents;
+    for (const auto& slot : structure.wavetableSlots)
+        contents.add(slot.name);
 
     for (std::size_t index = 0; index < sources_.size(); ++index)
     {
+        const auto source = static_cast<int>(index);
         SourceCardModel card;
         card.values = model_.values;
+        card.enabled = model_.enabled;
+        card.selected = selected_ == source;
+        card.contents = contents;
+        if (index < structure.sourceContent.size())
+            card.contentName = structure.sourceContent[index];
         if (index < structure.sourcePreviews.size())
             card.preview = structure.sourcePreviews[index];
-        card.selected = static_cast<int>(index) == selectedSource_;
-        card.enabled = model_.enabled;
-        card.advancedOpen = sourceAdvanced_[index];
-        sources_[index]->setModel(std::move(card));
+        card.content = contentIndex(source);
+        if (card.content >= 0)
+            card.preview = structure.wavetableSlots[static_cast<std::size_t>(card.content)].preview;
+        sources_[index]->setModel(card);
+
+        SourcePanelModel panel;
+        panel.values = model_.values;
+        panel.enabled = model_.enabled;
+        panel.display = card.preview;
+        panel.contentName = card.contentName;
+        panels_[index]->setModel(std::move(panel));
+        panels_[index]->setVisible(card.selected);
     }
 
-    // One slot list shows the slots of the selected source, so a source selection changes the list ID.
-    const auto source = juce::String(selectedSource_ + 1);
-    WavetableSlotsModel slots;
-    slots.id = "Source " + source + " Wavetable Slots";
-    slots.label = "Source " + source + " wavetable slots";
-    slots.slots = structure.wavetableSlots;
-    slots.selectedSlot = selectedSlots_[static_cast<std::size_t>(selectedSource_)];
-    slots.enabled = model_.enabled;
-    slots_.setModel(std::move(slots));
+    analyzer_->setSnapshot(model_.analyzer, model_.enabled);
+    analyzer_->setVisible(!selected_.has_value());
 
-    for (std::size_t index = 0; index < filters_.size(); ++index)
+    for (auto& strip : filters_)
     {
         FilterCardModel card;
         card.values = model_.values;
         card.enabled = model_.enabled;
-        card.advancedOpen = filterAdvanced_[index];
-        filters_[index]->setModel(std::move(card));
+        strip->setModel(std::move(card));
     }
-}
-
-void SynthPage::relayout()
-{
-    resized();
 }
 
 void SynthPage::resized()
@@ -259,24 +388,19 @@ void SynthPage::resized()
 
     place(stacks_[0], tokens::canvas::leftSources);
     place(stacks_[1], tokens::canvas::rightSources);
-    for (std::size_t index = 0; index < sourcePanels_.size(); ++index)
+    for (std::size_t index = 0; index < sources_.size(); ++index)
     {
         const auto row = static_cast<int>(index % 3);
-        sourcePanels_[index]->setBounds(0, row * (tokens::canvas::sourceRowHeight + tokens::editor::sourceRowGap),
-                                        tokens::canvas::sourceRowWidth, tokens::canvas::sourceRowHeight);
-        sourcePanels_[index]->relayout();
+        sources_[index]->setBounds(0, row * (tokens::canvas::sourceRowHeight + tokens::editor::sourceRowGap),
+                                   tokens::canvas::sourceRowWidth, tokens::canvas::sourceRowHeight);
     }
 
-    // The analyzer takes the upper half of the center. The slot list of the selected source takes the lower half.
     place(center_, tokens::canvas::synthCenter);
-    auto center = center_.getLocalBounds();
-    analyzer_->setBounds(center.removeFromTop(center.getHeight() / 2));
-    slotsPanel_->setBounds(center);
-    slotsPanel_->relayout();
+    analyzer_->setBounds(center_.getLocalBounds());
+    for (auto& panel : panels_)
+        panel->setBounds(center_.getLocalBounds());
 
-    place(*filterPanels_[0], tokens::canvas::filter1);
-    place(*filterPanels_[1], tokens::canvas::filter2);
-    for (auto& filter : filterPanels_)
-        filter->relayout();
+    place(*filters_[0], tokens::canvas::filter1);
+    place(*filters_[1], tokens::canvas::filter2);
 }
 } // namespace solstice::ui
