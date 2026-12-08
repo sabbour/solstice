@@ -234,11 +234,11 @@ void ConfigurationTile::paintButton(juce::Graphics& graphics, bool, bool)
         graphics.fillPath(tip);
     };
     // Draws a filter box at a centre point and returns its left and right edge points.
-    const auto filter = [&](juce::Point<float> centre, const juce::String& text)
+    const auto filter = [&](juce::Point<float> centre, const juce::String& label)
     {
         const auto frame = juce::Rectangle<float>(boxWidth, boxHeight).withCentre(centre);
         graphics.drawRoundedRectangle(frame, tokens::size::controlRadius, tokens::size::hairline);
-        drawText(graphics, text, frame.toNearestInt(), tokens::type::caption, ink, juce::Justification::centred);
+        drawText(graphics, label, frame.toNearestInt(), tokens::type::caption, ink, juce::Justification::centred);
         return std::pair { frame.getCentre().withX(frame.getX()), frame.getCentre().withX(frame.getRight()) };
     };
 
