@@ -1,13 +1,16 @@
 #include <doctest/doctest.h>
 
+#include "components/ComboBox.h"
+#include "components/SegmentedSelector.h"
 #include "panels/ControlFactory.h"
 #include "panels/FilterCard.h"
 #include "panels/MacroPad.h"
 #include "panels/PianoKeytracking.h"
 #include "panels/SourceCard.h"
-#include "panels/WavetableSlots.h"
+#include "panels/SourcePanel.h"
 
 #include <algorithm>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -22,11 +25,19 @@ juce::String text(std::string_view value)
     return juce::String::fromUTF8(value.data(), static_cast<int>(value.size()));
 }
 
+// A value control of the source composites: a generated primitive, a selector, or a glyph button.
+bool isControl(const juce::Component& component)
+{
+    return controlModel(component) != nullptr || dynamic_cast<const ComboBox*>(&component) != nullptr
+        || dynamic_cast<const SegmentedSelector*>(&component) != nullptr
+        || dynamic_cast<const GlyphButton*>(&component) != nullptr;
+}
+
 void collectControls(juce::Component& component, std::vector<juce::Component*>& result)
 {
     for (auto* child : component.getChildren())
     {
-        if (controlModel(*child) != nullptr)
+        if (isControl(*child))
             result.push_back(child);
         else
             collectControls(*child, result);
@@ -70,69 +81,52 @@ bool shows(const juce::Component& control, const juce::Component& root)
     return true;
 }
 
-// Checks that the composite has one control for each visible spec of the section, with the schema ID as its ID.
-// Primary controls show. Advanced controls show only in an open advanced area.
-void checkCoverage(juce::Component& composite, const std::string& section, bool advancedOpen)
+// Returns the catalog IDs of the controls, with the count of each ID. Other controls, such as the content arrows, have
+// no catalog ID.
+std::map<juce::String, int> catalogIds(std::initializer_list<juce::Component*> composites)
+{
+    std::map<juce::String, int> ids;
+    for (auto* composite : composites)
+        for (auto* control : controlsOf(*composite))
+            if (findControl(control->getComponentID().toStdString()) != nullptr)
+                ++ids[control->getComponentID()];
+    return ids;
+}
+
+// Checks that the composites have one control for each visible spec of the section and no control for a hidden spec.
+// The repeated suffixes are fields that both the source row and the expanded source show.
+void checkCoverage(std::initializer_list<juce::Component*> composites, const std::string& section,
+                   const juce::StringArray& repeated = {})
 {
     CAPTURE(section);
-    const auto controls = controlsOf(composite);
-    std::set<juce::String> ids;
-    auto visibleSpecs = 0;
-
-    for (auto* control : controls)
-        CHECK(ids.insert(control->getComponentID()).second);
-
+    auto ids = catalogIds(composites);
     for (const auto* spec : controlsInSection(section))
     {
         const auto id = text(spec->schemaId);
         CAPTURE(id);
-
+        const auto count = ids[id];
+        ids.erase(id);
         if (spec->placement == ControlPlacement::Hidden)
-        {
-            CHECK(ids.count(id) == 0);
-            continue;
-        }
-
-        ++visibleSpecs;
-        REQUIRE(ids.count(id) == 1);
-        const auto found = std::find_if(controls.begin(), controls.end(),
-                                        [&id](juce::Component* control) { return control->getComponentID() == id; });
-        CHECK(shows(**found, composite) == (spec->placement == ControlPlacement::Primary || advancedOpen));
+            CHECK(count == 0);
+        else if (repeated.contains(id.fromFirstOccurrenceOf(juce::String(section) + " ", false, false)))
+            CHECK((count == 1 || count == 2));
+        else
+            CHECK(count == 1);
     }
-
-    CHECK(static_cast<int>(controls.size()) == visibleSpecs);
-}
-
-bool hasHiddenSpec(const std::string& section)
-{
-    for (const auto* spec : controlsInSection(section))
-        if (spec->placement == ControlPlacement::Hidden)
-            return true;
-    return false;
-}
-} // namespace
-
-TEST_CASE("Each source card makes one control for each visible spec of its section")
-{
-    juce::ScopedJuceInitialiser_GUI juceInitialiser;
-
-    for (int source = 1; source <= 6; ++source)
+    // A control of another section does not belong in these composites.
+    for (const auto& [id, count] : ids)
     {
-        SourceCard card(source);
-        const auto section = "Source " + std::to_string(source);
-        CHECK(card.section() == juce::String(section));
-        card.setSize(1024, card.heightForWidth(1024));
-        checkCoverage(card, section, false);
-
-        SourceCardModel open;
-        open.advancedOpen = true;
-        card.setModel(open);
-        checkCoverage(card, section, true);
+        CAPTURE(id);
+        CHECK(count == 0);
     }
-
-    // Source 3 has Granular specs. The card must leave them out.
-    CHECK(hasHiddenSpec("Source 3"));
 }
+
+void checkCoverage(juce::Component& composite, const std::string& section, bool)
+{
+    checkCoverage({ &composite }, section);
+}
+
+} // namespace
 
 TEST_CASE("Each filter card and the macro pad make one control for each visible spec")
 {
@@ -140,8 +134,8 @@ TEST_CASE("Each filter card and the macro pad make one control for each visible 
 
     for (int filter = 1; filter <= 2; ++filter)
     {
-        FilterCard card(filter);
-        card.setSize(480, card.heightForWidth(480));
+        FilterCard card(FilterCard::Style::Shared, filter);
+        card.setSize(tokens::canvas::filter1.width, tokens::canvas::filter1.height);
         checkCoverage(card, "Filter " + std::to_string(filter), false);
     }
 
@@ -163,53 +157,13 @@ TEST_CASE("Each filter card and the macro pad make one control for each visible 
     CHECK(pad.control("Macro 4")->getTitle() == "Saved Macro X");
 }
 
-TEST_CASE("A source card forwards control events with the schema ID and sends its own actions")
-{
-    juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    SourceCard card(1);
-    std::vector<SourceCardAction> actions;
-    card.setActionCallback([&actions](const SourceCardAction& action) { actions.push_back(action); });
-    card.setSize(1024, card.heightForWidth(1024));
-
-    auto* level = card.control("Source 1 Level");
-    REQUIRE(level != nullptr);
-    CHECK(level->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
-    REQUIRE(actions.size() == 1);
-    const auto* event = std::get_if<ControlEvent>(&actions[0]);
-    REQUIRE(event != nullptr);
-    CHECK(event->id == "Source 1 Level");
-    CHECK(event->gesture == ControlGesture::Commit);
-
-    // The owner commits the value. The card then shows the modified value in the control.
-    SourceCardModel next;
-    next.values[event->id] = event->value;
-    card.setModel(next);
-    REQUIRE(controlModel(*level) != nullptr);
-    CHECK(controlModel(*level)->value == event->value);
-    CHECK(card.isModified());
-    CHECK_FALSE(card.isSelected());
-
-    card.advanced().disclosure().onClick();
-    REQUIRE(actions.size() == 2);
-    const auto* open = std::get_if<AdvancedEvent>(&actions[1]);
-    REQUIRE(open != nullptr);
-    CHECK(open->id == "Source 1");
-    CHECK(open->open);
-
-    // A disabled card sends no event.
-    next.enabled = false;
-    card.setModel(next);
-    level->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
-    CHECK(actions.size() == 2);
-}
-
 TEST_CASE("A filter card draws the response from its Cutoff value")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    FilterCard card(1);
-    std::vector<FilterCardAction> actions;
-    card.setActionCallback([&actions](const FilterCardAction& action) { actions.push_back(action); });
-    card.setSize(480, card.heightForWidth(480));
+    FilterCard card(FilterCard::Style::Shared, 1);
+    std::vector<ControlEvent> actions;
+    card.setActionCallback([&actions](const ControlEvent& event) { actions.push_back(event); });
+    card.setSize(tokens::canvas::filter1.width, tokens::canvas::filter1.height);
 
     // The response falls after the cutoff, so a higher cutoff keeps a higher level at the same point.
     const auto levelAt = [&card](double x)
@@ -233,8 +187,109 @@ TEST_CASE("A filter card draws the response from its Cutoff value")
     REQUIRE(cutoff != nullptr);
     CHECK(cutoff->keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
     REQUIRE(actions.size() == 1);
-    REQUIRE(std::get_if<ControlEvent>(&actions[0]) != nullptr);
-    CHECK(std::get<ControlEvent>(actions[0]).id == "Filter 1 Cutoff");
+    CHECK(actions[0].id == "Filter 1 Cutoff");
+}
+
+TEST_CASE("Each source row and its expanded panel make one control for each visible spec of the source")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+
+    for (int source = 1; source <= 6; ++source)
+    {
+        SourceCard row(source);
+        SourcePanel panel(source);
+        row.setSize(tokens::canvas::sourceRowWidth, tokens::canvas::sourceRowHeight);
+        panel.setSize(tokens::canvas::synthCenter.width, tokens::canvas::synthCenter.height);
+        CHECK(row.section() == "Source " + juce::String(source));
+        // The row and the expanded Noise or read-only group both show the type and the noise fields, as EDITOR_UI.md
+        // gives them.
+        checkCoverage({ &row, &panel }, "Source " + std::to_string(source),
+                      { "Type", "Noise Type", "Noise Width", "Noise Density" });
+    }
+}
+
+TEST_CASE("A source row sends control events, content steps, and source clicks")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SourceCard row(1);
+    std::vector<SourceCardAction> actions;
+    row.setActionCallback([&actions](const SourceCardAction& action) { actions.push_back(action); });
+    SourceCardModel model;
+    model.values = { { "Source 1 Type", 0.0 }, { "Source 1 Enabled", 1.0 } };
+    model.contents = { "Basic Saw", "Digital", "Formant" };
+    model.content = 1;
+    row.setModel(model);
+    row.setSize(tokens::canvas::sourceRowWidth, tokens::canvas::sourceRowHeight);
+
+    auto* level = row.control("Source 1 Level");
+    REQUIRE(level != nullptr);
+    CHECK(level->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    REQUIRE(actions.size() == 1);
+    CHECK(std::get<ControlEvent>(actions[0]).id == "Source 1 Level");
+
+    // The arrows step through the content list. The row sends the new index and keeps its own model.
+    row.contentArrow(true).clicked();
+    REQUIRE(actions.size() == 2);
+    CHECK(std::get<ContentEvent>(actions[1]).source == 0);
+    CHECK(std::get<ContentEvent>(actions[1]).content == 2);
+    CHECK(row.content().model().value == doctest::Approx(1.0));
+
+    // The badge and the row background select the source.
+    REQUIRE(row.badge().onClick);
+    row.badge().onClick();
+    REQUIRE(actions.size() == 3);
+    CHECK(std::get<SelectSource>(actions[2]).click == SourceClick::Badge);
+    row.mouseDown(mouseEvent(row, { 2.0f, 2.0f }));
+    REQUIRE(actions.size() == 4);
+    CHECK(std::get<SelectSource>(actions[3]).click == SourceClick::Row);
+    CHECK_FALSE(std::get<SelectSource>(actions[3]).poweredOff);
+
+    // A powered-off row tells the owner to turn the source on.
+    model.values["Source 1 Enabled"] = 0.0;
+    row.setModel(model);
+    row.mouseDown(mouseEvent(row, { 2.0f, 2.0f }));
+    REQUIRE(actions.size() == 5);
+    CHECK(std::get<SelectSource>(actions[4]).poweredOff);
+
+    // A disabled row sends nothing.
+    model.enabled = false;
+    row.setModel(model);
+    row.contentArrow(false).clicked();
+    row.mouseDown(mouseEvent(row, { 2.0f, 2.0f }));
+    CHECK(actions.size() == 5);
+}
+
+TEST_CASE("A Noise source row has no content arrows and no pitch controls")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SourceCard row(6);
+    SourceCardModel model;
+    model.values = { { "Source 6 Type", 2.0 } };
+    row.setModel(model);
+    row.setSize(tokens::canvas::sourceRowWidth, tokens::canvas::sourceRowHeight);
+
+    CHECK(row.kind() == SourceKind::Noise);
+    CHECK(row.mirrored());
+    CHECK_FALSE(row.contentArrow(false).isVisible());
+    CHECK_FALSE(row.contentArrow(true).isVisible());
+    CHECK_FALSE(row.content().getParentComponent()->isVisible());
+    for (const auto* id : { "Source 6 Coarse", "Source 6 Fine", "Source 6 Pitch Keytracking Enabled" })
+    {
+        CAPTURE(id);
+        REQUIRE(row.control(id) != nullptr);
+        CHECK_FALSE(row.control(id)->isVisible());
+    }
+    for (const auto* id : { "Source 6 Noise Type", "Source 6 Noise Width", "Source 6 Noise Density" })
+    {
+        CAPTURE(id);
+        REQUIRE(row.control(id) != nullptr);
+        CHECK(row.control(id)->isVisible());
+    }
+
+    // The mirrored row reads Level, Pan, the waveform, Width, and Density from left to right.
+    CHECK(row.control("Source 6 Level")->getX() < row.control("Source 6 Pan")->getX());
+    CHECK(row.control("Source 6 Pan")->getX() < row.waveform().getX());
+    CHECK(row.waveform().getRight() <= row.control("Source 6 Noise Width")->getX());
 }
 
 TEST_CASE("The macro pad shows descriptions and forwards document control events")
@@ -351,40 +406,6 @@ TEST_CASE("A macro gesture sends live macro actions and no document action")
     REQUIRE(pad.control("Randomise 1") != nullptr);
     CHECK(pad.control("Randomise 1")->isEnabled());
 }
-TEST_CASE("Wavetable slots send the selected slot from the mouse and the keyboard")
-{
-    juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    WavetableSlots slots;
-    std::vector<SlotEvent> events;
-    slots.setActionCallback([&events](const SlotEvent& event) { events.push_back(event); });
-
-    WavetableSlotsModel model;
-    model.id = "Source 1 Wavetable Slots";
-    model.slots = { { "Basic Saw", {} }, { "Digital", {} }, { "Noise", {} } };
-    model.selectedSlot = 0;
-    slots.setModel(model);
-    slots.setSize(240, slots.heightForWidth(240));
-    CHECK(slots.list().getComponentID() == "Source 1 Wavetable Slots");
-
-    CHECK(slots.list().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
-    REQUIRE(events.size() == 1);
-    CHECK(events[0].id == "Source 1 Wavetable Slots");
-    CHECK(events[0].slot == 1);
-
-    CHECK(slots.list().keyPressed(juce::KeyPress(juce::KeyPress::endKey)));
-    REQUIRE(events.size() == 2);
-    CHECK(events[1].slot == 2);
-
-    // Up at the first row has no row to select, so it sends no event.
-    CHECK(slots.list().keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
-    CHECK(events.size() == 2);
-
-    model.readOnly = true;
-    slots.setModel(model);
-    slots.list().keyPressed(juce::KeyPress(juce::KeyPress::downKey));
-    CHECK(events.size() == 2);
-}
-
 TEST_CASE("Piano keytracking forwards curve node events and piano gestures")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

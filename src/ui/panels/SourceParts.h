@@ -1,6 +1,10 @@
 #pragma once
 
+#include "components/ComboBox.h"
 #include "components/CurveGraph.h"
+#include "components/Knob.h"
+#include "components/SegmentedSelector.h"
+#include "components/Toggle.h"
 #include "panels/SchemaControls.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -9,10 +13,10 @@
 #include <vector>
 
 /**
- * Parts that SourceCard, FilterCard, MacroPad, WavetableSlots, and
- * PianoKeytracking share: their action events, the label groups, the
- * captioned flow of grids, and the static waveform preview. The generated
- * controls come from SchemaControls.
+ * Parts that the SYNTH composites, MacroPad, and PianoKeytracking share:
+ * their action events, the label groups, the captioned flow of grids, the
+ * static waveform preview, the glyph buttons, and the fixed field controls.
+ * The generated controls come from SchemaControls.
  */
 namespace solstice::ui
 {
@@ -144,4 +148,198 @@ void drawPreviewWell(juce::Graphics& graphics,
                      juce::Rectangle<float> area,
                      const std::vector<GraphPoint>& points,
                      bool enabled);
+
+/**
+ * Small square button of the SYNTH source rows and filters. It shows a letter
+ * or a number, or it draws an arrow, a keyboard, or a pitch bend glyph. The
+ * role gives the kind of control: a button sends one press, a toggle shows its
+ * model value, and a badge shows the selected state with the accent fill.
+ *
+ * The model gives the ID, the accessible name, the value, and the state. A
+ * toggle sends Commit with the other end of the range. A button sends Commit
+ * with the value of its press. A badge sends no event: the owner reads the
+ * click through onClick. A disabled, read-only, or busy model sends no event.
+ *
+ * Its parent owns it. Construct, update, and use it on the JUCE message
+ * thread. It cannot fail and writes no disk state.
+ */
+class GlyphButton final : public juce::Button
+{
+public:
+    /** The drawn content. Text draws the text of the constructor. */
+    enum class Glyph
+    {
+        Text,
+        Previous,
+        Next,
+        Keyboard,
+        PitchBend
+    };
+
+    /** The kind of control. */
+    enum class Role
+    {
+        Button,
+        Toggle,
+        Badge
+    };
+
+    /** Construction cannot fail. */
+    GlyphButton(Glyph glyph, Role role, juce::String text = {});
+
+    /** Shows a model. The model ID is the component ID. The label is the accessible title and the tooltip. */
+    void setModel(ControlModel model);
+    /** Returns the last model. */
+    const ControlModel& model() const noexcept { return model_; }
+    /** Sets the value that a Button role sends on a press. */
+    void setPressValue(double value) noexcept { pressValue_ = value; }
+    /** Sets the one callback for the events of the Toggle and Button roles. */
+    void setEventCallback(ControlEventCallback callback);
+    /** Returns the glyph. */
+    Glyph glyph() const noexcept { return glyph_; }
+    /** Returns the role. */
+    Role role() const noexcept { return role_; }
+    /** Returns true if a toggle is on or a badge is selected. */
+    bool isOn() const noexcept;
+
+    /** JUCE calls this method on the message thread for painting. It cannot fail. */
+    void paintButton(juce::Graphics&, bool isMouseOver, bool isButtonDown) override;
+    /** JUCE calls this method on the message thread after a click. */
+    void clicked() override;
+
+private:
+    bool acceptsInput() const noexcept;
+
+    Glyph glyph_;
+    Role role_;
+    juce::String text_;
+    ControlModel model_;
+    double pressValue_ { 0.0 };
+    ControlEventCallback callback_;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GlyphButton)
+};
+
+/**
+ * Holds one ComboBox or SegmentedSelector without its label line. The
+ * editor rows have no space for the label line, so the holder clips it. The
+ * control keeps its label as the accessible name. The holder passes clicks
+ * to the control and to the component under it.
+ *
+ * Its parent owns it. The holder owns the control. Construct and use it on the
+ * JUCE message thread. It cannot fail.
+ */
+class LabelClip final : public juce::Component
+{
+public:
+    /** Takes ownership of the control. */
+    explicit LabelClip(std::unique_ptr<juce::Component> control);
+    /** Returns the control. */
+    juce::Component& control() const noexcept { return *control_; }
+    /** JUCE calls this method on the message thread for layout. It cannot fail. */
+    void resized() override;
+
+private:
+    std::unique_ptr<juce::Component> control_;
+};
+
+/**
+ * The value controls of a fixed editor layout. Each control binds one schema
+ * ID from the catalog and shows a fixed label. The label is also the
+ * accessible name. setValues sends each control its model from
+ * makeControlModel, in the compact state. A control of a field that the
+ * preset does not have is not visible. The owner can also hide a control with
+ * show.
+ *
+ * The object owns each control and its LabelClip. The parent component of
+ * each function shows the control, so the parent must stay alive while the
+ * object exists, or the object must go first. A function that finds no
+ * visible catalog spec for its ID makes no control and returns nullptr. Each
+ * control event goes to the callback. Construct and use it on the JUCE
+ * message thread. Allocation can throw an exception.
+ */
+class FieldControls
+{
+public:
+    /** Copies the callback. */
+    explicit FieldControls(ControlEventCallback callback);
+
+    /** Adds a Knob. */
+    Knob* knob(juce::Component& parent, const juce::String& id, const juce::String& label);
+    /** Adds a Toggle switch. Its label shows at the right of the switch if the bounds have space for it. */
+    Toggle* toggle(juce::Component& parent, const juce::String& id, const juce::String& label);
+    /** Adds a GlyphButton with the Toggle or the Button role. */
+    GlyphButton* glyph(juce::Component& parent,
+                       const juce::String& id,
+                       const juce::String& label,
+                       GlyphButton::Glyph glyph,
+                       GlyphButton::Role role,
+                       const juce::String& text = {});
+    /**
+     * Adds a ComboBox in a LabelClip and returns the clip. Empty options use
+     * the choice labels of the spec in raw order.
+     */
+    LabelClip* selector(juce::Component& parent,
+                        const juce::String& id,
+                        const juce::String& label,
+                        juce::StringArray options = {});
+    /** Adds a SegmentedSelector with the options in a LabelClip and returns the clip. */
+    LabelClip* segments(juce::Component& parent,
+                        const juce::String& id,
+                        const juce::String& label,
+                        juce::StringArray options);
+
+    /** Sends a model to each control. A disabled set sends no event. */
+    void setValues(const ControlValues& values, bool enabled);
+    /** Shows or hides each control of an ID. The control of a missing field stays hidden. */
+    void show(const juce::String& id, bool shown);
+    /** Returns the first placed component of an ID: the control, or its LabelClip. Returns nullptr for an unknown ID. */
+    juce::Component* placed(const juce::String& id) const;
+    /** Returns the IDs of all controls, in the order of their creation. */
+    juce::StringArray ids() const;
+
+private:
+    struct Entry
+    {
+        const ControlSpec* spec;
+        juce::String label;
+        juce::Component* control;
+        juce::Component* placed;
+        bool shown;
+        bool present;
+    };
+
+    Entry* add(const juce::String& id, const juce::String& label);
+    void apply(Entry& entry, const ControlValues& values, bool enabled);
+
+    template <typename Control>
+    Control* own(std::unique_ptr<Control> control)
+    {
+        auto* raw = control.get();
+        owned_.push_back(std::move(control));
+        return raw;
+    }
+
+    ControlEventCallback callback_;
+    std::vector<Entry> entries_;
+    std::vector<std::unique_ptr<juce::Component>> owned_;
+
+    JUCE_DECLARE_NON_COPYABLE(FieldControls)
+};
+
+/**
+ * The kind of a SYNTH source from its "Source N Type" field. A missing field
+ * or an unknown value gives Unknown. Any thread can call it. It cannot fail.
+ */
+enum class SourceKind
+{
+    Wavetable,
+    Sampler,
+    Noise,
+    Granular,
+    Unknown
+};
+
+/** Returns the kind of a source: 1 is Source 1. Any thread can call it. Allocation can throw an exception. */
+SourceKind sourceKind(const ControlValues& values, int source);
 } // namespace solstice::ui

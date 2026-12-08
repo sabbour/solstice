@@ -1,113 +1,115 @@
 #pragma once
 
 #include "components/CurveGraph.h"
-#include "components/SectionTile.h"
 #include "panels/SchemaControls.h"
 #include "panels/SourceParts.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-#include <functional>
-#include <memory>
-#include <variant>
+#include <array>
 #include <vector>
 
 namespace solstice::ui
 {
 /**
- * View model for a FilterCard. The owner makes a copy for each update and
- * sends it with setModel. Plain data. Any thread can make or copy it. It
- * cannot fail.
+ * Returns the response trace of a filter type in graph space. X is the
+ * frequency over ten octaves. The cutoff is the X of the corner in 0 to 1.
+ * The resonance adds a peak at the cutoff. The type is the raw Filter Type
+ * value: low-pass, band-pass, notch, and high-pass types bend the line. The
+ * comb and waveshaper types give a flat line. Any thread can call it.
+ * Allocation can throw an exception.
+ */
+std::vector<GraphPoint> filterResponse(double cutoff, double resonance, int type = 0);
+
+/**
+ * View model for a FilterCard. The owner makes a copy for each update. Plain
+ * data. Any thread can make or copy it. Allocation can throw an exception.
  */
 struct FilterCardModel
 {
     ControlValues values;
-    bool selected { false };
     bool enabled { true };
-    bool advancedOpen { false };
 };
 
-/** One user action from a FilterCard. */
-using FilterCardAction = std::variant<ControlEvent, AdvancedEvent, SelectEvent>;
-/** Receives each action from a FilterCard. */
-using FilterCardCallback = std::function<void(const FilterCardAction&)>;
-
 /**
- * Returns the response trace of a 24 dB low-pass filter in graph space. X is
- * the raw cutoff scale from 0 to 1. Y maps -60 dB to 0 and +12 dB to 1.
- * Values outside 0 to 1 move to the nearest end. The trace is a display aid.
- * Issue #6 adds the real filter types and ranges. Any thread can call it.
- * Allocation can throw an exception.
- */
-std::vector<GraphPoint> filterResponse(double cutoff, double resonance);
-
-/**
- * Card for one "Filter N" catalog section. It makes one value control for
- * each visible spec of the section through SchemaControlGrid. The header row
- * holds the type and the switch of the filter. The body holds a response
- * graph and the Main grid. The AdvancedArea holds the Advanced specs. A
- * Hidden spec has no control.
+ * One filter strip. The Shared style is FILTER 1 or FILTER 2 under the SYNTH
+ * sources. The Source style is the local filter of an expanded source. Both
+ * read from left to right: the power switch and the title, the response well
+ * with the type selector, four knobs, and the tone stage. The knobs follow
+ * the filter type: COMB shows Delay, Mix, Feedback, and Key. SATURATION and
+ * WAVEFOLDER show Drive, Level, and Bias. The other types show Cut, Res,
+ * Drive, and Key. The shared strip selects the tone position with PRE and
+ * POST. The source filter uses two arrows. The response graph shows
+ * filterResponse for the Type, Cutoff, and Resonance values. A missing
+ * Cutoff or Resonance field gives no response line.
  *
- * The response graph shows filterResponse for the Cutoff and Resonance
- * values. It is display only. It takes no focus and sends no event.
- *
- * Each control sends a ControlEvent with its schema ID. The advanced button
- * sends an AdvancedEvent. A click on the card background sends a SelectEvent.
- * The ID of each AdvancedEvent and SelectEvent is the section name. A
- * disabled model sends no event. The card does not store a committed value.
- * The owner sends a new model.
+ * Each control sends a ControlEvent with its schema ID. A disabled model
+ * sends no event. The strip does not store a committed value. The owner
+ * sends a new model.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
- * thread. The callback can send a new model. The callback must not delete the
- * card. A filter number outside 1 to 2 gives a card with no controls and a
- * flat response. It cannot fail and writes no disk state.
+ * thread. The callback must not delete the strip. A number outside the
+ * catalog gives a strip with no controls. It cannot fail and writes no disk
+ * state.
  */
-class FilterCard final : public SectionTile
+class FilterCard final : public juce::Component
 {
 public:
-    /** Makes the controls of the section "Filter N". Allocation can throw an exception. */
-    explicit FilterCard(int filter);
+    /** The placement of the strip. */
+    enum class Style
+    {
+        Shared, // "Filter N" under the SYNTH sources
+        Source  // "Source N Filter" in the expanded source
+    };
+
+    /** Makes the strip of "Filter N" or of "Source N Filter". Allocation can throw an exception. */
+    FilterCard(Style style, int number);
     /** Destruction cannot fail. */
     ~FilterCard() override;
 
-    /** Returns the catalog section name, for example "Filter 1". It is also the component ID. */
-    const juce::String& section() const noexcept { return section_; }
+    /** Returns the schema ID prefix, for example "Filter 1 " or "Source 1 Filter ". */
+    const juce::String& prefix() const noexcept { return prefix_; }
     /** Shows a model. Each control gets its value from the model, or the fixture value. */
     void setModel(FilterCardModel model);
     /** Returns the last model. The reference is valid until the next setModel. */
     const FilterCardModel& model() const noexcept { return model_; }
-    /** Sets the one callback for all actions. An empty callback drops each action. */
-    void setActionCallback(FilterCardCallback callback);
-    /** Returns the generated control with a schema ID, or nullptr. */
+    /** Sets the one callback for all control events. An empty callback drops each event. */
+    void setActionCallback(ControlEventCallback callback);
+    /** Returns the field control or its LabelClip for a schema ID, or nullptr. */
     juce::Component* control(const juce::String& schemaId) const;
     /** Returns the response graph. */
     const CurveGraph& response() const noexcept { return response_; }
-    /** Returns the advanced area. */
-    AdvancedArea& advanced() noexcept { return *advanced_; }
-    /** Returns the card height for a width and the current model. */
-    int heightForWidth(int width) const;
+    /** Returns the tone stage group. */
+    juce::Component& tone() noexcept { return tone_; }
+    /**
+     * Returns the canvas rectangle of the filter type panel of a shared strip,
+     * from the Equator2 geometry. The type selector opens its tile panel in
+     * this rectangle. A source filter returns an empty rectangle, so its panel
+     * opens next to the selector.
+     */
+    juce::Rectangle<int> typePanelBounds() const;
 
     /** JUCE calls this method on the message thread for layout. It cannot fail. */
     void resized() override;
-    /** Draws the group captions. JUCE calls it on the message thread. It cannot fail. */
+    /** Draws the strip surface and the title. JUCE calls it on the message thread. */
     void paint(juce::Graphics&) override;
-    /** Sends a SelectEvent for a click on the background. JUCE calls it on the message thread. */
-    void mouseDown(const juce::MouseEvent&) override;
 
 private:
-    int layout(juce::Rectangle<int> content, bool apply) const;
-    void send(FilterCardAction action);
-    const ControlSpec* specWithLabel(const juce::String& label) const;
+    juce::String field(const juce::String& suffix) const { return prefix_ + suffix; }
+    std::vector<juce::Component*> shownKnobs() const;
+    void send(const ControlEvent& event);
 
-    juce::String section_;
-    std::vector<const ControlSpec*> specs_;
+    Style style_;
+    int number_;
+    juce::String prefix_;
+    juce::String title_;
     FilterCardModel model_;
-    FilterCardCallback callback_;
+    ControlEventCallback callback_;
+    FieldControls fields_;
     CurveGraph response_;
-    std::unique_ptr<SchemaControlGrid> header_;
-    std::vector<std::unique_ptr<SchemaControlGrid>> grids_;
-    std::unique_ptr<AdvancedArea> advanced_;
-    mutable std::vector<FlowItem> body_;
+    juce::Component tone_;
+    GlyphButton previousTone_ { GlyphButton::Glyph::Previous, GlyphButton::Role::Button };
+    GlyphButton nextTone_ { GlyphButton::Glyph::Next, GlyphButton::Role::Button };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FilterCard)
 };

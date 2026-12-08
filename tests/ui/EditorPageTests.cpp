@@ -4,6 +4,7 @@
 #include "components/CurveGraph.h"
 #include "components/Knob.h"
 #include "components/PianoKeyboard.h"
+#include "components/SegmentedSelector.h"
 #include "components/TextField.h"
 #include "panels/ControlFactory.h"
 #include "panels/EffectsPage.h"
@@ -26,6 +27,20 @@ using namespace solstice::ui;
 juce::String text(std::string_view value)
 {
     return juce::String::fromUTF8(value.data(), static_cast<int>(value.size()));
+}
+
+// Returns the model of a value control: a generated primitive, a selector, or a glyph button.
+const ControlModel* modelOf(const juce::Component& control)
+{
+    if (const auto* model = controlModel(control))
+        return model;
+    if (const auto* box = dynamic_cast<const ComboBox*>(&control))
+        return &box->model();
+    if (const auto* segments = dynamic_cast<const SegmentedSelector*>(&control))
+        return &segments->model();
+    if (const auto* glyph = dynamic_cast<const GlyphButton*>(&control))
+        return &glyph->model();
+    return nullptr;
 }
 
 // Each component in the tree, by component ID. A graph or a group that shows fields in place of value controls lists
@@ -82,13 +97,20 @@ TEST_CASE("Each visible catalog spec appears as exactly one control on one edito
 
         ++visible;
         REQUIRE(entry != found.end());
-        REQUIRE(entry->second.size() == 1);
-        // A field that a graph or a group shows has no value control of its own.
-        if (entry->second.front()->getComponentID() != id)
-            continue;
-        const auto* model = controlModel(*entry->second.front());
-        REQUIRE(model != nullptr);
-        CHECK(model->id == id);
+        // The SYNTH source row and the expanded source both show the type and the noise fields, as EDITOR_UI.md gives
+        // them. Every other field has one control.
+        const auto repeated = id.startsWith("Source ")
+                           && (id.endsWith(" Type") || id.contains(" Noise ")) && !id.contains(" Filter ");
+        REQUIRE(entry->second.size() == (repeated ? 2u : 1u));
+        for (auto* control : entry->second)
+        {
+            // A field that a graph or a group shows has no value control of its own.
+            if (control->getComponentID() != id)
+                continue;
+            const auto* model = modelOf(*control);
+            REQUIRE(model != nullptr);
+            CHECK(model->id == id);
+        }
     }
 
     CHECK(visible > 0);
@@ -196,7 +218,7 @@ TEST_CASE("The lower workspace keeps the 5D and keytracking curves read-only and
 TEST_CASE("A filter card draws no response for a missing Cutoff field")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    FilterCard card(1);
+    FilterCard card(FilterCard::Style::Shared, 1);
     CHECK_FALSE(card.response().model().trace.empty());
     FilterCardModel model;
     FieldValue missing;
@@ -204,30 +226,6 @@ TEST_CASE("A filter card draws no response for a missing Cutoff field")
     model.values["Filter 1 Cutoff"] = missing;
     card.setModel(model);
     CHECK(card.response().model().trace.empty());
-}
-
-TEST_CASE("A source selection on the SYNTH page shows the slot list of that source")
-{
-    juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    SynthPage page;
-    page.setSize(1024, 768);
-    CHECK(page.selectedSource() == 0);
-    CHECK(page.source(0).model().selected);
-
-    // A click on the card background selects the source. It is presentation state, so the page sends no edit.
-    auto edits = 0;
-    page.setActionCallback([&edits](const SynthPageAction&) { ++edits; });
-    const auto now = juce::Time::getCurrentTime();
-    auto& card = page.source(4);
-    const juce::Point<float> corner { 2.0f, 2.0f };
-    card.mouseDown({ juce::Desktop::getInstance().getMainMouseSource(), corner, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &card,
-                     &card, now, corner, now, 1, false });
-
-    CHECK(page.selectedSource() == 4);
-    CHECK(page.source(4).model().selected);
-    CHECK_FALSE(page.source(0).model().selected);
-    CHECK(page.wavetableSlots().model().id == "Source 5 Wavetable Slots");
-    CHECK(edits == 0);
 }
 
 namespace

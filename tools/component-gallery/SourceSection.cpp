@@ -4,7 +4,7 @@
 #include "panels/MacroPad.h"
 #include "panels/PianoKeytracking.h"
 #include "panels/SourceCard.h"
-#include "panels/WavetableSlots.h"
+#include "panels/SourcePanel.h"
 #include "theme/SolsticeTheme.h"
 
 #include <algorithm>
@@ -108,9 +108,9 @@ public:
     {
         setTitle(title_);
         groups_.push_back(sourceGroup());
+        groups_.push_back(expandedGroup());
         groups_.push_back(filterGroup());
         groups_.push_back(macroGroup());
-        groups_.push_back(slotGroup());
         groups_.push_back(keytrackingGroup());
 
         for (auto& group : groups_)
@@ -241,51 +241,147 @@ private:
         return { std::move(caption), std::move(card), [raw](int width) { return raw->heightForWidth(width); } };
     }
 
+    // A source row also sends content and selection actions. The gallery applies them to its own model.
+    static bool applyAction(ui::SourceCardModel& next, const ui::SourceCardAction& action)
+    {
+        if (const auto* control = std::get_if<ui::ControlEvent>(&action))
+            return applyControl(next, *control);
+        if (const auto* content = std::get_if<ui::ContentEvent>(&action))
+        {
+            next.content = content->content;
+            next.preview = wave(content->content % 2 == 0 ? Wave::Saw : Wave::Harmonic, 4.0);
+            return true;
+        }
+        next.selected = !next.selected;
+        return true;
+    }
+
+    template <typename Model>
+    static bool applyAction(Model& next, const ui::ControlEvent& event)
+    {
+        return applyControl(next, event);
+    }
+
+    // The source rows, the expanded panels, and the filter strips have the fixed size of their canvas rectangles.
+    template <typename Component, typename Model>
+    Cell fixedCell(juce::String caption, std::unique_ptr<Component> component, Model model, int height)
+    {
+        auto* raw = component.get();
+        raw->setModel(std::move(model));
+        raw->setActionCallback([raw](const auto& action)
+        {
+            auto next = raw->model();
+            if (applyAction(next, action))
+                raw->setModel(next);
+        });
+        return { std::move(caption), std::move(component), [height](int) { return height; } };
+    }
+
+    static ui::ControlValues sourceValues(int source, double kind, bool on)
+    {
+        const auto prefix = "Source " + juce::String(source) + " ";
+        return { { prefix + "Type", kind }, { prefix + "Enabled", on ? 1.0 : 0.0 } };
+    }
+
     Group sourceGroup()
     {
-        Group group { oneColumn, {} };
+        // Two rows fit side by side at the editor width, as the left and right source stacks do.
+        Group group { tokens::canvas::sourceRowWidth, {} };
+        const auto row = tokens::canvas::sourceRowHeight;
+        const juce::StringArray contents { "Basic Saw", "Digital", "Harmonic Back and Forth" };
 
-        ui::SourceCardModel normal;
-        normal.preview = wave(Wave::Sine, 2.5);
-        group.cells.push_back(cardCell("Normal", std::make_unique<ui::SourceCard>(1), normal));
+        ui::SourceCardModel expanded;
+        expanded.values = sourceValues(1, 0.0, true);
+        expanded.contents = contents;
+        expanded.content = 1;
+        expanded.preview = wave(Wave::Digital, 2.0);
+        expanded.selected = true;
+        group.cells.push_back(fixedCell("Wavetable, expanded", std::make_unique<ui::SourceCard>(1), expanded, row));
 
-        ui::SourceCardModel selected;
-        selected.preview = wave(Wave::Saw, 4.0);
-        selected.selected = true;
-        selected.advancedOpen = true;
-        group.cells.push_back(cardCell("Selected, advanced open", std::make_unique<ui::SourceCard>(2), selected));
+        ui::SourceCardModel sampler;
+        sampler.values = sourceValues(4, 1.0, true);
+        sampler.contentName = "Nylon Guitar";
+        sampler.preview = wave(Wave::Noise, 1.0);
+        group.cells.push_back(fixedCell("Sampler, mirrored", std::make_unique<ui::SourceCard>(4), sampler, row));
+
+        ui::SourceCardModel off;
+        off.values = sourceValues(2, 0.0, false);
+        off.contents = contents;
+        off.content = 2;
+        off.preview = wave(Wave::Harmonic, 4.0);
+        group.cells.push_back(fixedCell("Powered off", std::make_unique<ui::SourceCard>(2), off, row));
+
+        ui::SourceCardModel noise;
+        noise.values = sourceValues(6, 2.0, true);
+        noise.preview = wave(Wave::Noise, 1.0);
+        group.cells.push_back(fixedCell("Noise", std::make_unique<ui::SourceCard>(6), noise, row));
 
         ui::SourceCardModel disabled;
+        disabled.values = sourceValues(3, 3.0, true);
+        disabled.contentName = "Granular - Textures";
         disabled.preview = wave(Wave::Noise, 1.0);
         disabled.enabled = false;
-        group.cells.push_back(cardCell("Disabled", std::make_unique<ui::SourceCard>(3), disabled));
+        group.cells.push_back(fixedCell("Disabled", std::make_unique<ui::SourceCard>(3), disabled, row));
 
         ui::SourceCardModel modified;
-        modified.preview = wave(Wave::Digital, 2.0);
-        modified.values = { { "Source 4 Level", 0.82 }, { "Source 4 Coarse", 7.0 }, { "Source 4 Mute", 1.0 } };
-        group.cells.push_back(cardCell("Modified", std::make_unique<ui::SourceCard>(4), modified));
+        modified.values = sourceValues(5, 0.0, true);
+        modified.values["Source 5 Level"] = 0.82;
+        modified.values["Source 5 Mute"] = 1.0;
+        modified.contents = contents;
+        modified.preview = wave(Wave::Saw, 4.0);
+        group.cells.push_back(fixedCell("Modified", std::make_unique<ui::SourceCard>(5), modified, row));
+        return group;
+    }
+
+    Group expandedGroup()
+    {
+        // Each expanded panel has the size of the SYNTH center.
+        Group group { tokens::canvas::synthCenter.width, {} };
+        const auto height = tokens::canvas::synthCenter.height;
+
+        ui::SourcePanelModel wavetable;
+        wavetable.values = sourceValues(1, 0.0, true);
+        wavetable.display = wave(Wave::Digital, 2.0);
+        group.cells.push_back(fixedCell("Wavetable", std::make_unique<ui::SourcePanel>(1), wavetable, height));
+
+        ui::SourcePanelModel noise;
+        noise.values = sourceValues(6, 2.0, true);
+        noise.display = wave(Wave::Noise, 1.0);
+        group.cells.push_back(fixedCell("Noise", std::make_unique<ui::SourcePanel>(6), noise, height));
+
+        ui::SourcePanelModel sampler;
+        sampler.values = sourceValues(4, 1.0, true);
+        sampler.display = wave(Wave::Noise, 1.0);
+        sampler.contentName = "Nylon Guitar";
+        group.cells.push_back(fixedCell("Sampler, read-only", std::make_unique<ui::SourcePanel>(4), sampler, height));
         return group;
     }
 
     Group filterGroup()
     {
-        // Two filter cards fit side by side at the editor width, the same as the SYNTH mock.
-        Group group { tokens::size::graphHeight * 4, {} };
+        Group group { tokens::canvas::filter1.width, {} };
+        const auto height = tokens::canvas::filter1.height;
 
-        group.cells.push_back(cardCell("Normal", std::make_unique<ui::FilterCard>(1), ui::FilterCardModel {}));
+        ui::FilterCardModel on;
+        on.values = { { "Filter 1 Enabled", 1.0 } };
+        group.cells.push_back(fixedCell("Filter 1 on", std::make_unique<ui::FilterCard>(ui::FilterCard::Style::Shared, 1),
+                                        on, height));
 
-        ui::FilterCardModel selected;
-        selected.selected = true;
-        selected.advancedOpen = true;
-        group.cells.push_back(cardCell("Selected, advanced open", std::make_unique<ui::FilterCard>(2), selected));
+        ui::FilterCardModel comb;
+        comb.values = { { "Filter 2 Type", 6.0 }, { "Filter 2 Tone Enabled", 1.0 }, { "Filter 2 Tone Post Mode Enabled", 1.0 } };
+        group.cells.push_back(fixedCell("COMB, tone after the filter",
+                                        std::make_unique<ui::FilterCard>(ui::FilterCard::Style::Shared, 2), comb, height));
 
         ui::FilterCardModel disabled;
         disabled.enabled = false;
-        group.cells.push_back(cardCell("Disabled", std::make_unique<ui::FilterCard>(1), disabled));
+        group.cells.push_back(fixedCell("Disabled", std::make_unique<ui::FilterCard>(ui::FilterCard::Style::Shared, 1),
+                                        disabled, height));
 
-        ui::FilterCardModel modified;
-        modified.values = { { "Filter 2 Cutoff", 0.42 }, { "Filter 2 Resonance", 0.6 }, { "Filter 2 Enabled", 1.0 } };
-        group.cells.push_back(cardCell("Modified", std::make_unique<ui::FilterCard>(2), modified));
+        ui::FilterCardModel source;
+        source.values = { { "Source 1 Filter Enabled", 1.0 }, { "Source 1 Filter Type", 13.0 } };
+        group.cells.push_back(fixedCell("Source filter, SATURATION",
+                                        std::make_unique<ui::FilterCard>(ui::FilterCard::Style::Source, 1), source,
+                                        tokens::canvas::sourceFilter.height));
         return group;
     }
 
@@ -361,54 +457,6 @@ private:
         modified.values = { { "Randomise 1", 0.4 }, { "Randomise 2", 0.6 } };
         modified.live.values = { 0.62, 0.38, 0.71, 0.7, 0.3 };
         group.cells.push_back(macroCell("Modified", modified));
-        return group;
-    }
-
-    static ui::WavetableSlotsModel slotModel()
-    {
-        ui::WavetableSlotsModel model;
-        model.id = "Source 1 Wavetable Slots";
-        model.label = "Source 1 wavetable slots";
-        model.slots = { { "Basic Saw", wave(Wave::Saw, 2.0) },   { "Digital", wave(Wave::Digital, 1.0) },
-                        { "Harmonic", wave(Wave::Harmonic, 1.0) }, { "Noise", wave(Wave::Noise, 1.0) },
-                        { "Formant", wave(Wave::Formant, 1.0) },   { "User", wave(Wave::Sine, 1.0) } };
-        return model;
-    }
-
-    Cell slotCell(juce::String caption, ui::WavetableSlotsModel model)
-    {
-        auto slots = std::make_unique<ui::WavetableSlots>();
-        auto* raw = slots.get();
-        raw->setModel(std::move(model));
-        raw->setActionCallback([raw](const ui::SlotEvent& event)
-        {
-            auto next = raw->model();
-            next.selectedSlot = event.slot;
-            next.modified = true;
-            raw->setModel(next);
-        });
-        return { std::move(caption), std::move(slots), [raw](int width) { return raw->heightForWidth(width); } };
-    }
-
-    Group slotGroup()
-    {
-        Group group { tokens::size::graphHeight * 2, {} };
-        group.cells.push_back(slotCell("Normal", slotModel()));
-
-        auto selected = slotModel();
-        selected.selectedSlot = 2;
-        group.cells.push_back(slotCell("Selected", selected));
-
-        auto disabled = slotModel();
-        disabled.enabled = false;
-        disabled.selectedSlot = 0;
-        group.cells.push_back(slotCell("Disabled", disabled));
-
-        auto modified = slotModel();
-        modified.selectedSlot = 1;
-        modified.modified = true;
-        modified.slots[1].name = "Digital Fold";
-        group.cells.push_back(slotCell("Modified", modified));
         return group;
     }
 
@@ -503,7 +551,7 @@ private:
         return group;
     }
 
-    const juce::String title_ { "Source, filter, and macros" };
+    const juce::String title_ { "Source rows, expanded sources, filters, and macros" };
     std::vector<Group> groups_;
 };
 } // namespace

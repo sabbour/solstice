@@ -176,8 +176,6 @@ inline constexpr int workflowNarrowWidth { 960 };
 inline constexpr int knobDragTravel { 110 };
 /** Part of the range that one wheel notch moves a knob. Equator2 moves 3.5% for each notch. */
 inline constexpr double knobWheelStep { 0.035 };
-/** Minimum height of the analyzer display well on the SYNTH page. */
-inline constexpr int analyzerHeight { 224 };
 /** Maximum width of a modal panel, for example GLOBAL. */
 inline constexpr int modalMaxWidth { 720 };
 } // namespace size
@@ -208,6 +206,10 @@ inline constexpr int filterTileWidth { 114 };
 inline constexpr int filterTileHeight { 74 };
 inline constexpr int filterTileStepX { 118 };
 inline constexpr int filterTileStepY { 79 };
+/** Square button in a source header: the arrows, the number badge, M, and S. */
+inline constexpr int headerButton { 20 };
+/** Accent line at the top of the SYNTH center and at the left edge of the expanded source row. */
+inline constexpr int selectionAccent { 3 };
 } // namespace editor
 
 /**
@@ -248,6 +250,31 @@ inline constexpr int sourceRowHeight { 112 };
 inline constexpr Bounds synthCenter { 493, 30, 474, 338 };
 inline constexpr Bounds filter1 { 0, 369, 730, 114 };
 inline constexpr Bounds filter2 { 731, 369, 730, 113 };
+
+/** The analyzer in the SYNTH center: the title strip, the waveform graph, and the spectrum graph. */
+inline constexpr Bounds analyzerTabs { 493, 30, 474, 22 };
+inline constexpr Bounds analyzerWaveform { 493, 56, 474, 140 };
+inline constexpr Bounds analyzerSpectrum { 493, 196, 474, 142 };
+/** The groups of an expanded Wavetable source in the SYNTH center. */
+inline constexpr Bounds wavetableGroup { 493, 33, 473, 121 };
+inline constexpr Bounds wavetableDisplay { 497, 37, 219, 113 };
+inline constexpr Bounds fmGroup { 497, 158, 290, 105 };
+inline constexpr Bounds ringModGroup { 795, 158, 167, 105 };
+inline constexpr Bounds sourceFilter { 493, 268, 473, 100 };
+/** The display of an expanded Noise, Sampler, or Granular source, and the local filter under it. */
+inline constexpr Bounds sourceDisplay { 493, 33, 474, 233 };
+inline constexpr Bounds displaySourceFilter { 493, 267, 474, 101 };
+/** Parts of the Filter 2 strip. Filter 1 uses the same offsets from its own corner. */
+inline constexpr int filterHeaderHeight { 20 };
+inline constexpr Bounds filterResponse { 737, 391, 142, 84 };
+inline constexpr Bounds filterTypeLabel { 741, 453, 112, 22 };
+/** The Cut knob of Filter 2. Res, Drive, and Key follow at the next x positions with the same size. */
+inline constexpr Bounds filterKnob { 900, 403, 46, 60 };
+inline constexpr int filterKnobX[] { 900, 973, 1047, 1121 };
+inline constexpr Bounds filterTone { 1187, 403, 266, 60 };
+inline constexpr Bounds filterTonePower { 1191, 408, 20, 20 };
+/** The filter type panel of Filter 1. The panel of Filter 2 has the same offset from its own strip. */
+inline constexpr Bounds filterTypePanel { 129, 371, 412, 470 };
 
 inline constexpr Bounds macros { 4, 486, 350, 205 };
 inline constexpr Bounds modulationBody { 357, 508, 745, 183 };

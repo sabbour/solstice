@@ -1,5 +1,6 @@
 #include "panels/SourceParts.h"
 
+#include "components/Icons.h"
 #include "theme/SolsticeTheme.h"
 
 #include <algorithm>
@@ -206,5 +207,336 @@ void drawPreviewWell(juce::Graphics& graphics,
     graphics.setColour(colour(enabled ? tokens::colour::secondaryInk : tokens::colour::activeTrack));
     graphics.strokePath(path, juce::PathStrokeType(tokens::size::indicatorWidth * 0.75f, juce::PathStrokeType::curved,
                                                    juce::PathStrokeType::rounded));
+}
+
+namespace
+{
+juce::Path glyphPath(GlyphButton::Glyph glyph, juce::Rectangle<float> area)
+{
+    juce::Path path;
+    const auto left = area.getX();
+    const auto right = area.getRight();
+    const auto top = area.getY();
+    const auto bottom = area.getBottom();
+    const auto middle = area.getCentreY();
+    const auto centre = area.getCentreX();
+
+    switch (glyph)
+    {
+        case GlyphButton::Glyph::Previous:
+            path.startNewSubPath(centre + area.getWidth() * 0.25f, top);
+            path.lineTo(centre - area.getWidth() * 0.25f, middle);
+            path.lineTo(centre + area.getWidth() * 0.25f, bottom);
+            break;
+        case GlyphButton::Glyph::Next:
+            path.startNewSubPath(centre - area.getWidth() * 0.25f, top);
+            path.lineTo(centre + area.getWidth() * 0.25f, middle);
+            path.lineTo(centre - area.getWidth() * 0.25f, bottom);
+            break;
+        case GlyphButton::Glyph::Keyboard:
+        {
+            // A key bed with three black keys, as on a piano.
+            path.addRectangle(area);
+            const auto key = area.getWidth() / 4.0f;
+            for (int index = 1; index <= 3; ++index)
+            {
+                path.startNewSubPath(left + key * static_cast<float>(index), middle);
+                path.lineTo(left + key * static_cast<float>(index), top);
+            }
+            break;
+        }
+        case GlyphButton::Glyph::PitchBend:
+            path.startNewSubPath(left + area.getWidth() * 0.4f, top);
+            path.lineTo(left, middle);
+            path.lineTo(left + area.getWidth() * 0.4f, bottom);
+            path.startNewSubPath(right - area.getWidth() * 0.4f, top);
+            path.lineTo(right, middle);
+            path.lineTo(right - area.getWidth() * 0.4f, bottom);
+            break;
+        case GlyphButton::Glyph::Text:
+            break;
+    }
+
+    return path;
+}
+
+juce::String specLabel(std::string_view text)
+{
+    return juce::String::fromUTF8(text.data(), static_cast<int>(text.size()));
+}
+} // namespace
+
+GlyphButton::GlyphButton(Glyph glyph, Role role, juce::String text)
+    : juce::Button(text), glyph_(glyph), role_(role), text_(std::move(text))
+{
+    setWantsKeyboardFocus(true);
+    // A mouse click does not show the focus ring. The ring is for keyboard use, as with IconButton.
+    setMouseClickGrabsKeyboardFocus(false);
+    setClickingTogglesState(false);
+    model_.maximum = 1.0;
+}
+
+void GlyphButton::setModel(ControlModel model)
+{
+    model_ = std::move(model);
+    setComponentID(model_.id);
+    setTitle(model_.label);
+    setTooltip(model_.label);
+    setEnabled(model_.enabled);
+    setToggleState(isOn(), juce::dontSendNotification);
+    setControlFlags(*this, model_.readOnly, model_.invalid, model_.busy, model_.compact);
+    repaint();
+}
+
+void GlyphButton::setEventCallback(ControlEventCallback callback)
+{
+    callback_ = std::move(callback);
+}
+
+bool GlyphButton::isOn() const noexcept
+{
+    return role_ != Role::Button && model_.value >= (model_.minimum + model_.maximum) * 0.5;
+}
+
+bool GlyphButton::acceptsInput() const noexcept
+{
+    return model_.enabled && !model_.readOnly && !model_.busy;
+}
+
+void GlyphButton::clicked()
+{
+    if (!acceptsInput() || !callback_ || role_ == Role::Badge)
+        return;
+
+    const auto value = role_ == Role::Toggle ? (isOn() ? model_.minimum : model_.maximum) : pressValue_;
+    callback_({ model_.id, ControlGesture::Commit, value });
+}
+
+void GlyphButton::paintButton(juce::Graphics& graphics, bool isMouseOver, bool isButtonDown)
+{
+    const auto area = getLocalBounds().toFloat().reduced(tokens::size::hairline * 0.5f);
+    const auto enabled = isEnabled() && model_.enabled;
+    const auto hover = (isMouseOver || isButtonDown) && enabled && acceptsInput();
+    const auto on = isOn();
+    // The selected badge uses the accent fill. An on toggle uses the selected surface.
+    const auto accent = role_ == Role::Badge && on;
+    const auto fill = accent              ? tokens::colour::primaryInk
+                    : !enabled            ? tokens::colour::controlWell
+                    : on || hover         ? tokens::colour::activeTrack
+                                          : tokens::colour::raisedControl;
+    const auto ink = accent ? tokens::colour::window
+                   : !enabled ? tokens::colour::disabledInk
+                   : on || hover ? tokens::colour::primaryInk
+                                 : tokens::colour::secondaryInk;
+
+    graphics.setColour(colour(fill));
+    graphics.fillRoundedRectangle(area, tokens::size::controlRadius);
+    graphics.setColour(colour(tokens::colour::hairline));
+    graphics.drawRoundedRectangle(area, tokens::size::controlRadius, tokens::size::hairline);
+
+    if (glyph_ == Glyph::Text)
+    {
+        drawText(graphics, text_, getLocalBounds(), tokens::type::compactButton, colour(ink), juce::Justification::centred);
+        return;
+    }
+
+    const auto size = static_cast<float>(iconSize(true));
+    const auto box = area.withSizeKeepingCentre(size, size * 0.75f);
+    graphics.setColour(colour(ink));
+    graphics.strokePath(glyphPath(glyph_, box),
+                        juce::PathStrokeType(tokens::size::hairline, juce::PathStrokeType::mitered,
+                                             juce::PathStrokeType::rounded));
+}
+
+LabelClip::LabelClip(std::unique_ptr<juce::Component> control) : control_(std::move(control))
+{
+    // The holder has no input of its own. A click outside the control reaches the component under the holder.
+    setInterceptsMouseClicks(false, true);
+    addAndMakeVisible(*control_);
+}
+
+void LabelClip::resized()
+{
+    // The label line and its space sit above the visible area, so only the field shows.
+    const auto label = tokens::type::controlLabel.lineHeight + tokens::space::xs;
+    control_->setBounds(0, -label, getWidth(), label + getHeight());
+}
+
+FieldControls::FieldControls(ControlEventCallback callback) : callback_(std::move(callback)) {}
+
+FieldControls::Entry* FieldControls::add(const juce::String& id, const juce::String& label)
+{
+    const auto* spec = findControl(id.toStdString());
+    if (spec == nullptr || spec->placement == ControlPlacement::Hidden)
+        return nullptr;
+
+    entries_.push_back({ spec, label, nullptr, nullptr, true, true });
+    return &entries_.back();
+}
+
+Knob* FieldControls::knob(juce::Component& parent, const juce::String& id, const juce::String& label)
+{
+    auto* entry = add(id, label);
+    if (entry == nullptr)
+        return nullptr;
+
+    auto* knob = own(std::make_unique<Knob>());
+    knob->setEventCallback([this](const ControlEvent& event) { callback_(event); });
+    parent.addAndMakeVisible(knob);
+    entry->control = entry->placed = knob;
+    return knob;
+}
+
+Toggle* FieldControls::toggle(juce::Component& parent, const juce::String& id, const juce::String& label)
+{
+    auto* entry = add(id, label);
+    if (entry == nullptr)
+        return nullptr;
+
+    auto* toggle = own(std::make_unique<Toggle>());
+    toggle->setEventCallback([this](const ControlEvent& event) { callback_(event); });
+    parent.addAndMakeVisible(toggle);
+    entry->control = entry->placed = toggle;
+    return toggle;
+}
+
+GlyphButton* FieldControls::glyph(juce::Component& parent,
+                                  const juce::String& id,
+                                  const juce::String& label,
+                                  GlyphButton::Glyph glyph,
+                                  GlyphButton::Role role,
+                                  const juce::String& text)
+{
+    auto* entry = add(id, label);
+    if (entry == nullptr)
+        return nullptr;
+
+    auto* button = own(std::make_unique<GlyphButton>(glyph, role, text));
+    button->setEventCallback([this](const ControlEvent& event) { callback_(event); });
+    parent.addAndMakeVisible(button);
+    entry->control = entry->placed = button;
+    return button;
+}
+
+LabelClip* FieldControls::selector(juce::Component& parent,
+                                   const juce::String& id,
+                                   const juce::String& label,
+                                   juce::StringArray options)
+{
+    auto* entry = add(id, label);
+    if (entry == nullptr)
+        return nullptr;
+
+    if (options.isEmpty())
+        for (const auto& choice : entry->spec->choices)
+            options.add(specLabel(choice.label));
+
+    auto box = std::make_unique<ComboBox>();
+    box->setOptions(options);
+    box->setEventCallback([this](const ControlEvent& event) { callback_(event); });
+    entry->control = box.get();
+    auto* clip = own(std::make_unique<LabelClip>(std::move(box)));
+    parent.addAndMakeVisible(clip);
+    entry->placed = clip;
+    return clip;
+}
+
+LabelClip* FieldControls::segments(juce::Component& parent,
+                                   const juce::String& id,
+                                   const juce::String& label,
+                                   juce::StringArray options)
+{
+    auto* entry = add(id, label);
+    if (entry == nullptr)
+        return nullptr;
+
+    auto selector = std::make_unique<SegmentedSelector>();
+    selector->setOptions(std::move(options));
+    selector->setEventCallback([this](const ControlEvent& event) { callback_(event); });
+    entry->control = selector.get();
+    auto* clip = own(std::make_unique<LabelClip>(std::move(selector)));
+    parent.addAndMakeVisible(clip);
+    entry->placed = clip;
+    return clip;
+}
+
+void FieldControls::apply(Entry& entry, const ControlValues& values, bool enabled)
+{
+    const auto field = fieldValue(values, *entry.spec);
+    auto model = makeControlModel(*entry.spec, field);
+    model.label = entry.label;
+    model.compact = true;
+    model.enabled = model.enabled && enabled;
+    entry.present = field.present;
+
+    if (auto* knob = dynamic_cast<Knob*>(entry.control))
+        knob->setModel(std::move(model));
+    else if (auto* toggle = dynamic_cast<Toggle*>(entry.control))
+        toggle->setModel(std::move(model));
+    else if (auto* button = dynamic_cast<GlyphButton*>(entry.control))
+        button->setModel(std::move(model));
+    else if (auto* box = dynamic_cast<ComboBox*>(entry.control))
+        box->setModel(std::move(model));
+    else if (auto* segments = dynamic_cast<SegmentedSelector*>(entry.control))
+        segments->setModel(std::move(model));
+
+    entry.placed->setVisible(entry.shown && entry.present);
+}
+
+void FieldControls::setValues(const ControlValues& values, bool enabled)
+{
+    for (auto& entry : entries_)
+        apply(entry, values, enabled);
+}
+
+void FieldControls::show(const juce::String& id, bool shown)
+{
+    for (auto& entry : entries_)
+        if (specLabel(entry.spec->schemaId) == id)
+        {
+            entry.shown = shown;
+            entry.placed->setVisible(entry.shown && entry.present);
+        }
+}
+
+juce::Component* FieldControls::placed(const juce::String& id) const
+{
+    for (const auto& entry : entries_)
+        if (specLabel(entry.spec->schemaId) == id)
+            return entry.placed;
+    return nullptr;
+}
+
+juce::StringArray FieldControls::ids() const
+{
+    juce::StringArray result;
+    for (const auto& entry : entries_)
+        result.addIfNotAlreadyThere(specLabel(entry.spec->schemaId));
+    return result;
+}
+
+SourceKind sourceKind(const ControlValues& values, int source)
+{
+    const auto* spec = findControl(("Source " + juce::String(source) + " Type").toStdString());
+    if (spec == nullptr)
+        return SourceKind::Unknown;
+
+    const auto field = fieldValue(values, *spec);
+    if (!field.present)
+        return SourceKind::Unknown;
+
+    switch (juce::roundToInt(field.raw))
+    {
+        case 0:
+            return SourceKind::Wavetable;
+        case 1:
+            return SourceKind::Sampler;
+        case 2:
+            return SourceKind::Noise;
+        case 3:
+            return SourceKind::Granular;
+        default:
+            return SourceKind::Unknown;
+    }
 }
 } // namespace solstice::ui
