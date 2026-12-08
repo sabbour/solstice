@@ -5,6 +5,8 @@
 #include "theme/SolsticeTheme.h"
 
 #include <algorithm>
+#include <cmath>
+#include <iterator>
 #include <utility>
 
 namespace solstice::ui
@@ -316,16 +318,30 @@ void SourcePanel::resized()
     wavetableDisplay_.setBounds(local(canvas::wavetableDisplay) - group.getPosition());
     auto controls = wavetable_.getLocalBounds().reduced(pad).withLeft(wavetableDisplay_.getRight() + gap);
     controls.removeFromTop(title);
-    const auto width = controls.getWidth() / 6;
     const auto top = controls.getCentreY() - knobs / 2;
-    auto x = controls.getX();
-    for (const auto& suffix : { "Wavetable Position", "Wavetable Morph", "Wavetable Detune", "Wavetable Unison",
-                                "Wavetable Symmetry", "Wavetable Stereo Spread" })
+    // Each cell is as wide as its caption, so a long caption such as Symmetry is not clipped.
+    // The cells share the remaining width equally.
+    const std::pair<const char*, const char*> cells[] { { "Wavetable Position", "WT Pos" },
+                                                        { "Wavetable Morph", "MORPH" },
+                                                        { "Wavetable Detune", "Detune" },
+                                                        { "Wavetable Unison", "Unison" },
+                                                        { "Wavetable Symmetry", "Symmetry" },
+                                                        { "Wavetable Stereo Spread", "Spread" } };
+    int widths[std::size(cells)] {};
+    auto spare = controls.getWidth();
+    for (size_t i = 0; i < std::size(cells); ++i)
     {
-        if (auto* control = id(suffix))
+        widths[i] = std::max(dial, static_cast<int>(std::ceil(textWidth(cells[i].second, tokens::type::caption))));
+        spare -= widths[i];
+    }
+    auto x = controls.getX();
+    for (size_t i = 0; i < std::size(cells); ++i)
+    {
+        const auto width = widths[i] + std::max(0, spare) / static_cast<int>(std::size(cells));
+        if (auto* control = id(cells[i].first))
         {
             // MORPH is a switch at the height of the dials. The panel draws its caption under it.
-            if (juce::String(suffix) == "Wavetable Morph")
+            if (i == 1)
                 control->setBounds(juce::Rectangle<int>(x, top, width, dial)
                                        .withSizeKeepingCentre(tokens::size::switchWidth, tokens::size::switchHeight));
             else

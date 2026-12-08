@@ -332,6 +332,25 @@ TEST_CASE("The SYNTH rows, the expanded Wavetable groups, the analyzer, and Filt
         checkBounds(shell, expanded.ringModGroup(), measured("Wavetable expanded", groups, "2"));
         checkBounds(shell, expanded.filter(), measured("Wavetable expanded", groups, "3"));
 
+        // Each Wavetable knob is wide enough for its full caption, and the knobs stay in the group.
+        const auto group = canvasBounds(shell, expanded.wavetableGroup());
+        auto right = canvasBounds(shell, expanded.wavetableDisplay()).getRight();
+        for (const auto& [suffix, caption] : { std::pair { "Wavetable Position", "WT Pos" },
+                                               std::pair { "Wavetable Detune", "Detune" },
+                                               std::pair { "Wavetable Unison", "Unison" },
+                                               std::pair { "Wavetable Symmetry", "Symmetry" },
+                                               std::pair { "Wavetable Stereo Spread", "Spread" } })
+        {
+            CAPTURE(caption);
+            auto* knob = expanded.control(juce::String("Source 1 ") + suffix);
+            REQUIRE(knob != nullptr);
+            const auto live = canvasBounds(shell, *knob);
+            CHECK(live.getWidth() >= ui::textWidth(caption, ui::tokens::type::caption));
+            CHECK(live.getX() >= right - 1.0f);
+            CHECK(live.getRight() <= group.getRight() + 1.0f);
+            right = live.getRight();
+        }
+
         auto& filter = synth.filter(1);
         const auto well = "Filter 2 response well and type label";
         checkBounds(shell, const_cast<ui::CurveGraph&>(filter.response()), measured("Analyzer", well, "1"));
