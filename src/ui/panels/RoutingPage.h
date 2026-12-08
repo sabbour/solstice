@@ -98,8 +98,8 @@ private:
  * Each control is bound to its schema field. "Input N" is the output of
  * Filter N. A send of a powered-off source and an output of a powered-off
  * filter show the disabled state and send no event. The power switches stay
- * live. The read-only "Ring Mod Enabled" field shows its state beside the
- * RING MOD title.
+ * live. The page shows no control for "Ring Mod Enabled", as in Equator2.
+ * The preset keeps the stored bytes of that field.
  *
  * Each ControlEvent goes to the control callback. The page does not store a
  * committed value. The owner sends a new model. A content choice in a source

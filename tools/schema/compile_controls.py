@@ -46,6 +46,8 @@ ADVANCED_TOKENS = (
     "Modulation Legacy",
     "Flip Flop",
 )
+# Equator2 shows no control for these fields. Solstice keeps their bytes and shows no control either.
+HIDDEN_IDS = ("Ring Mod Enabled",)
 BIPOLAR_SUFFIXES = ("Pan", "Fine", "Fine Tune", "Waveshaper Bias")
 EDITABILITY = {
     "editable": "Editable",
@@ -153,7 +155,7 @@ def classify(schema_id):
 
 
 def placement(schema_id):
-    if "Sampler" in schema_id or "Granular" in schema_id:
+    if "Sampler" in schema_id or "Granular" in schema_id or schema_id in HIDDEN_IDS:
         return "Hidden"
     if any(token in schema_id for token in ADVANCED_TOKENS):
         return "Advanced"

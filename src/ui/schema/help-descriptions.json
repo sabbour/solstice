@@ -339,8 +339,8 @@
     {
       "match": "Ring Mod Enabled",
       "title": "RING MOD",
-      "summary": "Stores a ring mod switch. Changing it from 0.0 to 1.0 did not change the tested render with ring modulation sent to Dry.",
-      "detail": "Changing the ring mod amount changed that render. Use the Ring mod source selector, Amount knob, and RING MOD sends on the ROUTING page."
+      "summary": "Keeps a stored ring mod switch. Changing it from 0.0 to 1.0 did not change the tested render with ring modulation sent to Dry.",
+      "detail": "Equator2 shows no control for it, so Solstice keeps the stored value and shows no control. To set ring modulation, use the Ring mod source selector, the Amount knob, and the RING MOD sends on the ROUTING page."
     },
     {
       "match": "Filter Routing Type",

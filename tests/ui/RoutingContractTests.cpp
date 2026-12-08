@@ -291,6 +291,9 @@ TEST_CASE("Each ROUTING send is bound to its own field in reference order and sh
                   == outputs[static_cast<std::size_t>(group)][static_cast<std::size_t>(index)]);
     REQUIRE(routing.control("Filter 1 Enabled") != nullptr);
     REQUIRE(routing.control("Filter 2 Enabled") != nullptr);
+    // Equator2 shows no control for the stored Ring Mod Enabled field.
+    CHECK(routing.control("Ring Mod Enabled") == nullptr);
+    CHECK(ui::findControl("Ring Mod Enabled")->placement == ui::ControlPlacement::Hidden);
 
     // The gain scale of FIELD_VALUES.md: 1.0 is 0 dB, and 0.0 is silence.
     canvas.set("Source 1 to Filter 1 Mixer Gain", 1.0);
