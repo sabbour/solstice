@@ -1326,6 +1326,22 @@ private:
     ActionButton delete_;
 };
 
+/**
+ * Runs a function after each pointer release in a macro control and its
+ * children. A dial or a fader sends no Commit when a drag ends at its start
+ * value, so the workspace closes the live gesture here.
+ */
+class GestureEnd final : public juce::MouseListener
+{
+public:
+    explicit GestureEnd(std::function<void()> end) : end_(std::move(end)) {}
+
+    void mouseUp(const juce::MouseEvent&) override { end_(); }
+
+private:
+    std::function<void()> end_;
+};
+
 // The start value of a macro from Macro 1 to Macro 5. A missing field gives 0.
 double savedMacro(const ControlValues& values, int macro)
 {
@@ -1392,6 +1408,8 @@ struct LowerWorkspace::Parts
     Box macros { Box::Fill::Tile };
     Box macroRegion;
     IconButton reset;
+    // Declared before the macro controls, so the listeners outlive the controls that hold them.
+    std::vector<std::unique_ptr<GestureEnd>> gestureEnds;
     std::array<Knob, liveMacroCount> dials;
     std::array<VerticalSlider, liveMacroCount> faders;
     XyPad pad;
@@ -1511,12 +1529,21 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
         const auto live = [&workspace, macro](const ControlEvent& event) { workspace.sendLive(macro, event.gesture, event.value); };
         dials[static_cast<std::size_t>(macro)].setEventCallback(live);
         faders[static_cast<std::size_t>(macro)].setEventCallback(live);
+        gestureEnds.push_back(std::make_unique<GestureEnd>([&workspace, macro] { workspace.endLive(macro); }));
+        dials[static_cast<std::size_t>(macro)].addMouseListener(gestureEnds.back().get(), true);
+        faders[static_cast<std::size_t>(macro)].addMouseListener(gestureEnds.back().get(), true);
     }
     pad.setEventCallback([&workspace](const XyEvent& event)
     {
         workspace.sendLive(macroX, event.gesture, event.x);
         workspace.sendLive(macroY, event.gesture, event.y);
     });
+    gestureEnds.push_back(std::make_unique<GestureEnd>([&workspace]
+    {
+        workspace.endLive(macroX);
+        workspace.endLive(macroY);
+    }));
+    pad.addMouseListener(gestureEnds.back().get(), true);
     macroLayout.setEventCallback([&workspace](const ItemEvent&)
     {
         auto view = workspace.view_;
@@ -2320,6 +2347,13 @@ void LowerWorkspace::sendLive(int macro, ControlGesture gesture, double value)
         macroGestures_[index] = 0;
     if (macroCallback_)
         macroCallback_(MacroAction { macro, gesture, shownMacros_[index], gestureId });
+}
+
+void LowerWorkspace::endLive(int macro)
+{
+    // A gesture that is still open sent Previews and no terminal event. Cancel at the shown value closes it.
+    if (macroGestures_[static_cast<std::size_t>(macro)] != 0)
+        sendLive(macro, ControlGesture::Cancel, shownMacros_[static_cast<std::size_t>(macro)]);
 }
 
 void LowerWorkspace::changeView(WorkspaceView view)
