@@ -1,0 +1,460 @@
+#include <doctest/doctest.h>
+
+#include "GeneratedLayoutContract.h"
+#include "components/ComboBox.h"
+#include "components/IconButton.h"
+#include "components/Knob.h"
+#include "components/SelectorMenu.h"
+#include "components/Toggle.h"
+#include "panels/EffectsPage.h"
+#include "panels/GlobalPanel.h"
+#include "shell/AppShell.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <string>
+#include <tuple>
+#include <vector>
+
+namespace
+{
+using namespace solstice;
+using namespace solstice::layout_contract;
+
+struct Entry
+{
+    std::string region;
+    std::string side;
+    std::string occurrence;
+    std::string label;
+    std::string type;
+};
+
+std::string text(const juce::String& value)
+{
+    return value.toStdString();
+}
+
+std::string typeOf(const juce::Component& component)
+{
+    const auto property = component.getProperties()["solstice.control"].toString();
+    if (property.isNotEmpty())
+        return text(property);
+    if (dynamic_cast<const ui::Knob*>(&component) != nullptr)
+        return "Knob";
+    if (dynamic_cast<const ui::IconButton*>(&component) != nullptr)
+        return "Icon button";
+    if (dynamic_cast<const ui::ComboBox*>(&component) != nullptr)
+        return "Selector";
+    if (dynamic_cast<const ui::Toggle*>(&component) != nullptr)
+        return "Toggle";
+    return {};
+}
+
+std::string labelOf(const juce::Component& component)
+{
+    if (auto* knob = dynamic_cast<const ui::Knob*>(&component))
+        return text(knob->model().label);
+    if (auto* icon = dynamic_cast<const ui::IconButton*>(&component))
+        return text(icon->model().label);
+    if (auto* box = dynamic_cast<const ui::ComboBox*>(&component))
+        return text(box->model().label);
+    if (auto* toggle = dynamic_cast<const ui::Toggle*>(&component))
+        return text(toggle->model().label);
+    if (auto* button = dynamic_cast<const juce::Button*>(&component))
+        return text(button->getButtonText());
+    return text(component.getTitle());
+}
+
+// Reads the visible controls in tree order. Each region component names the region of the controls under it.
+void collect(const juce::Component& component, Entry region, std::vector<Entry>& result)
+{
+    if (!component.isVisible())
+        return;
+
+    const auto& properties = component.getProperties();
+    if (properties.contains("solstice.region"))
+    {
+        region.region = text(properties["solstice.region"].toString());
+        region.side = text(properties["solstice.side"].toString());
+        region.occurrence = text(properties["solstice.occurrence"].toString());
+    }
+
+    if (const auto type = typeOf(component); !type.empty())
+    {
+        result.push_back({ region.region, region.side, region.occurrence, labelOf(component), type });
+        return;
+    }
+
+    for (const auto* child : component.getChildren())
+        collect(*child, region, result);
+}
+
+// Compares the live controls of the card with the generated Global contract rows of a state, in contract order.
+void checkContract(ui::GlobalPanel& panel, std::string_view state)
+{
+    std::vector<Entry> actual;
+    collect(panel, {}, actual);
+
+    std::vector<Entry> expected;
+    for (const auto& control : controls)
+        if (control.page == "Global" && (control.state == "All" || control.state == state))
+            expected.push_back({ std::string(control.region), std::string(control.side), std::string(control.occurrence),
+                                 std::string(control.label), std::string(control.type) });
+
+    REQUIRE(!expected.empty());
+    REQUIRE(actual.size() == expected.size());
+    for (std::size_t index = 0; index < expected.size(); ++index)
+    {
+        CAPTURE(index);
+        CHECK(actual[index].region == expected[index].region);
+        CHECK(actual[index].side == expected[index].side);
+        CHECK(actual[index].occurrence == expected[index].occurrence);
+        CHECK(actual[index].label == expected[index].label);
+        CHECK(actual[index].type == expected[index].type);
+    }
+}
+
+const Rectangle& measured(std::string_view state, std::string_view panelPrefix, std::string_view occurrence)
+{
+    const auto found = std::find_if(rectangles.begin(), rectangles.end(), [&](const Rectangle& rectangle)
+    {
+        return rectangle.state == state && rectangle.panel.substr(0, panelPrefix.size()) == panelPrefix
+            && rectangle.occurrence == occurrence;
+    });
+    REQUIRE_MESSAGE(found != rectangles.end(), std::string(state) << " / " << std::string(panelPrefix));
+    return *found;
+}
+
+juce::Rectangle<int> expectedBounds(const Rectangle& rectangle)
+{
+    return { rectangle.x, rectangle.y, rectangle.width, rectangle.height };
+}
+
+// Checks the live bounds of a component, read through the canvas transform, against canvas px.
+void checkBounds(ui::AppShell& shell, const juce::Component& component, juce::Rectangle<int> canvas)
+{
+    auto* holder = shell.canvas().getParentComponent();
+    REQUIRE(holder != nullptr);
+    REQUIRE(shell.canvas().isParentOf(&component));
+    const auto scale = static_cast<float>(shell.canvasScale());
+    const auto area = holder->getLocalArea(&component, component.getLocalBounds().toFloat());
+    CAPTURE(text(component.getComponentID() + " " + component.getTitle()));
+    CAPTURE(text(canvas.toString()));
+    CAPTURE(text(area.toString()));
+    constexpr float tolerance { 2.0f };
+    CHECK(std::abs(area.getX() - static_cast<float>(canvas.getX()) * scale) <= tolerance);
+    CHECK(std::abs(area.getY() - static_cast<float>(canvas.getY()) * scale) <= tolerance);
+    CHECK(std::abs(area.getRight() - static_cast<float>(canvas.getRight()) * scale) <= tolerance);
+    CHECK(std::abs(area.getBottom() - static_cast<float>(canvas.getBottom()) * scale) <= tolerance);
+}
+
+// A knob has its text line under the measured dial, so the check uses the knob height.
+void checkKnob(ui::AppShell& shell, const juce::Component& knob, juce::Rectangle<int> dial)
+{
+    checkBounds(shell, knob, dial.withHeight(knob.getHeight()));
+    CHECK(knob.getHeight() >= dial.getHeight());
+}
+
+juce::Component* findId(juce::Component& node, const juce::String& id)
+{
+    if (node.getComponentID() == id)
+        return &node;
+    for (auto* child : node.getChildren())
+        if (auto* found = findId(*child, id))
+            return found;
+    return nullptr;
+}
+
+template <typename Type = juce::Component>
+Type& byId(juce::Component& root, const juce::String& id)
+{
+    auto* found = dynamic_cast<Type*>(findId(root, id));
+    REQUIRE_MESSAGE(found != nullptr, "no component of the type with ID " << text(id));
+    return *found;
+}
+
+juce::Component& region(juce::Component& root, const juce::String& name, const juce::String& side)
+{
+    std::vector<juce::Component*> stack { &root };
+    while (!stack.empty())
+    {
+        auto* node = stack.back();
+        stack.pop_back();
+        const auto& properties = node->getProperties();
+        if (properties["solstice.region"].toString() == name && properties["solstice.side"].toString() == side)
+            return *node;
+        for (auto* child : node->getChildren())
+            stack.push_back(child);
+    }
+    FAIL("no region " << text(name) << " " << text(side));
+    return root;
+}
+
+juce::MouseEvent mouseEvent(juce::Component& component, juce::Point<float> position)
+{
+    const auto now = juce::Time::getCurrentTime();
+    return { juce::Desktop::getInstance().getMainMouseSource(),
+             position,
+             juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
+             juce::MouseInputSource::defaultPressure,
+             juce::MouseInputSource::defaultOrientation,
+             juce::MouseInputSource::defaultRotation,
+             juce::MouseInputSource::defaultTiltX,
+             juce::MouseInputSource::defaultTiltY,
+             &component,
+             &component,
+             now,
+             position,
+             now,
+             1,
+             false };
+}
+
+ui::GlobalPanelModel monoModel()
+{
+    return { { { "Voice Mode", 1.0 } }, true };
+}
+
+// Opens the panel the same way as the app: the GLOBAL button shows it, and a close request closes it.
+struct Fixture
+{
+    explicit Fixture(double scale)
+    {
+        shell.setGlobalCallback([this] { shell.showModal(&global, &shell.globalButton()); });
+        global.setCloseCallback([this] { shell.closeModal(); });
+        global.setControlCallback([this](const ui::ControlEvent& event) { events.push_back(event); });
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setPage(&effects, "EFFECTS");
+        shell.setSize(juce::roundToInt(1461 * scale), juce::roundToInt(972 * scale));
+        shell.globalButton().onClick();
+        REQUIRE(shell.modal() == &global);
+    }
+
+    ~Fixture()
+    {
+        shell.closeModal();
+        shell.setPage(nullptr, {});
+    }
+
+    ui::AppShell shell;
+    ui::EffectsPage effects;
+    ui::GlobalPanel global;
+    std::vector<ui::ControlEvent> events;
+};
+} // namespace
+
+TEST_CASE("GLOBAL shows the card rows at the measured bounds at both scales")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        Fixture fixture(scale);
+        auto& shell = fixture.shell;
+        auto& global = fixture.global;
+
+        const std::string_view poly { "GLOBAL Poly" };
+        checkBounds(shell, global.card(), expectedBounds(measured(poly, "Visible card and title strip", "1")));
+        checkBounds(shell, region(global, "Title", "Right"), expectedBounds(measured(poly, "Visible card and title strip", "2")));
+        checkBounds(shell, global.closeButton(), expectedBounds(measured(poly, "Close icon", "1")));
+        checkBounds(shell, *region(global, "Tempo", "Right").getChildComponent(0),
+                    expectedBounds(measured(poly, "Tempo field and arrows", "1")));
+        checkBounds(shell, byId(global, "global.tempo.previous"), expectedBounds(measured(poly, "Tempo field and arrows", "2")));
+        checkBounds(shell, byId(global, "global.tempo.next"), expectedBounds(measured(poly, "Tempo field and arrows", "3")));
+        checkBounds(shell, byId(global, "global.tap"), expectedBounds(measured(poly, "Tempo field and arrows", "4")));
+        checkBounds(shell, *region(global, "Octave switch", "Left").getChildComponent(0),
+                    expectedBounds(measured(poly, "Octave stepper", "1")));
+        checkBounds(shell, byId(global, "global.octave.previous"), expectedBounds(measured(poly, "Octave stepper", "2")));
+        checkBounds(shell, byId(global, "global.octave.next"), expectedBounds(measured(poly, "Octave stepper", "3")));
+        checkKnob(shell, byId(global, "Fine Tune"), expectedBounds(measured(poly, "Octave stepper", "4")));
+        checkKnob(shell, byId(global, "Transpose"), expectedBounds(measured(poly, "Octave stepper", "5")));
+        checkKnob(shell, byId(global, "Preset Level"), expectedBounds(measured(poly, "Octave stepper", "6")));
+        checkBounds(shell, region(global, "Modes", "Full"), expectedBounds(measured(poly, "Mode row and portamento row", "1")));
+        const std::array<const char*, 4> selectors { "Voice Mode", "Effect Modulation Mode",
+                                                     "Slide Absolute To Relative Mode Enabled", "Voice Count" };
+        for (std::size_t index = 0; index < selectors.size(); ++index)
+        {
+            CAPTURE(selectors[index]);
+            checkBounds(shell, *byId(global, selectors[index]).getParentComponent(),
+                        expectedBounds(measured(poly, "Voice mode, effects mode", std::to_string(index + 1))));
+        }
+        // The clock and tempo row and the octave row hold their groups, so each group is in its measured row.
+        const auto card = global.card().getBounds();
+        for (const auto& [name, side, row] : { std::tuple { "Clock", "Left", "Clock and tempo row" },
+                                               std::tuple { "Tempo", "Right", "Clock and tempo row" },
+                                               std::tuple { "Octave switch", "Left", "Octave and preset adjustments row" },
+                                               std::tuple { "Preset adjustments", "Right",
+                                                            "Octave and preset adjustments row" } })
+        {
+            CAPTURE(name);
+            const auto bounds = region(global, name, side).getBounds() + card.getPosition();
+            CHECK(expectedBounds(measured(poly, row, "1")).contains(bounds));
+        }
+
+        global.setModel(monoModel());
+        const std::string_view mono { "GLOBAL mono" };
+        checkBounds(shell, *region(global, "Portamento", "Left").getParentComponent(),
+                    expectedBounds(measured(mono, "Portamento row and groups", "1")));
+        checkBounds(shell, region(global, "Portamento", "Left"), expectedBounds(measured(mono, "Portamento row and groups", "2")));
+        checkBounds(shell, region(global, "Portamento", "Right"), expectedBounds(measured(mono, "Portamento row and groups", "3")));
+        checkKnob(shell, byId(global, "Portamento Duration"), expectedBounds(measured(mono, "Portamento time knob", "1")));
+        checkBounds(shell, *byId(global, "Portamento Sync").getParentComponent(),
+                    expectedBounds(measured(mono, "Portamento time knob", "2")));
+        CHECK_FALSE(byId(global, "Voice Count").getParentComponent()->isVisible());
+    }
+}
+
+TEST_CASE("GLOBAL controls match the layout contract in Poly and mono at both scales")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        Fixture fixture(scale);
+        checkContract(fixture.global, "Poly");
+        fixture.global.setModel(monoModel());
+        checkContract(fixture.global, "Mono");
+    }
+}
+
+TEST_CASE("GLOBAL voice mode, octave, and portamento send their schema events")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        Fixture fixture(scale);
+        auto& global = fixture.global;
+        auto& events = fixture.events;
+
+        // In Poly, the voice count shows the stored count and the portamento controls are dimmed.
+        auto& voice = byId<ui::ComboBox>(global, "Voice Mode");
+        auto& count = byId<ui::ComboBox>(global, "Voice Count");
+        CHECK(voice.model().valueText == "Poly");
+        CHECK(count.getParentComponent()->isVisible());
+        CHECK(count.model().valueText == "16 Voices");
+        CHECK_FALSE(byId<ui::Knob>(global, "Portamento Duration").model().enabled);
+        CHECK_FALSE(byId<ui::Toggle>(global, "Portamento Sync").model().enabled);
+
+        // The voice menu lists the three modes and marks Poly. Escape closes only the menu.
+        voice.showMenu();
+        auto* menu = voice.openMenu();
+        REQUIRE(menu != nullptr);
+        REQUIRE(menu->choiceCount() == 3);
+        CHECK(menu->choice(0).getTitle() == "Poly");
+        CHECK(menu->choice(0).getToggleState());
+        CHECK(menu->choice(1).getTitle() == "Mono Retrigger");
+        CHECK_FALSE(menu->choice(1).getToggleState());
+        CHECK(menu->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+        CHECK(voice.openMenu() == nullptr);
+        CHECK(fixture.shell.modal() == &global);
+
+        // Down on Poly selects Mono Retrigger.
+        CHECK(voice.keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+        REQUIRE(events.size() == 1);
+        CHECK(events.back().id == "Voice Mode");
+        CHECK(events.back().gesture == ui::ControlGesture::Commit);
+        CHECK(events.back().value == doctest::Approx(1.0));
+
+        // The octave arrows step Octave Shift by one, and stop at the ends of the range.
+        auto& previous = byId<juce::Button>(global, "global.octave.previous");
+        auto& next = byId<juce::Button>(global, "global.octave.next");
+        CHECK(byId(global, "global.octave").getDescription() == "0 Oct");
+        next.onClick();
+        REQUIRE(events.size() == 2);
+        CHECK(events.back().id == "Octave Shift");
+        CHECK(events.back().gesture == ui::ControlGesture::Commit);
+        CHECK(events.back().value == doctest::Approx(1.0));
+        previous.onClick();
+        REQUIRE(events.size() == 3);
+        CHECK(events.back().value == doctest::Approx(-1.0));
+
+        global.setModel({ { { "Octave Shift", 3.0 } }, true });
+        CHECK(byId(global, "global.octave").getDescription() == "+3 Oct");
+        CHECK_FALSE(next.isEnabled());
+        next.onClick();
+        CHECK(events.size() == 3);
+        CHECK(previous.isEnabled());
+        global.setModel({ {}, false });
+        CHECK_FALSE(previous.isEnabled());
+        CHECK_FALSE(next.isEnabled());
+
+        // The preset format has no clock or tempo field, so these controls are disabled and send nothing.
+        for (const auto* id : { "global.clock.external", "global.clock.internal", "global.tempo.previous",
+                                "global.tempo.next", "global.tap" })
+        {
+            CAPTURE(id);
+            auto& button = byId<juce::Button>(global, id);
+            CHECK_FALSE(button.isEnabled());
+            CHECK(button.getTooltip().isNotEmpty());
+        }
+        CHECK(byId<juce::Button>(global, "global.clock.internal").getToggleState());
+        CHECK(byId(global, "global.tempo").getDescription() == "120 BPM");
+
+        // In mono, the voice count goes away and the portamento controls send their fields.
+        events.clear();
+        global.setModel(monoModel());
+        CHECK_FALSE(count.getParentComponent()->isVisible());
+        auto& time = byId<ui::Knob>(global, "Portamento Duration");
+        auto& sync = byId<ui::Toggle>(global, "Portamento Sync");
+        CHECK(time.model().enabled);
+        CHECK(sync.model().enabled);
+        CHECK(sync.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+        REQUIRE(events.size() == 1);
+        CHECK(events.back().id == "Portamento Sync");
+        CHECK(events.back().value == doctest::Approx(1.0));
+
+        // A disabled model sends no event.
+        events.clear();
+        global.setModel({ monoModel().values, false });
+        CHECK_FALSE(time.model().enabled);
+        sync.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
+        CHECK(events.empty());
+    }
+}
+
+TEST_CASE("GLOBAL closes on Escape, Close, and a click outside the card, and the focus returns to GLOBAL")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        Fixture fixture(scale);
+        auto& shell = fixture.shell;
+        auto& global = fixture.global;
+
+        // The focus opens on Close, and Tab stays in the card.
+        CHECK(shell.focusedControl() == &global.closeButton());
+        auto* defaultFocus = global.createKeyboardFocusTraverser()->getDefaultComponent(&global);
+        CHECK(defaultFocus == &global.closeButton());
+        for (auto* component : global.createKeyboardFocusTraverser()->getAllComponents(&global))
+            CHECK(global.card().isParentOf(component));
+
+        // Escape from a control in the card goes to the panel.
+        CHECK(global.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+        CHECK(shell.modal() == nullptr);
+        CHECK(shell.focusedControl() == &shell.globalButton());
+
+        shell.globalButton().onClick();
+        REQUIRE(shell.modal() == &global);
+        global.closeButton().press();
+        CHECK(shell.modal() == nullptr);
+        CHECK(shell.focusedControl() == &shell.globalButton());
+
+        // A click on the card keeps the modal open. A click on the scrim closes it.
+        shell.globalButton().onClick();
+        REQUIRE(shell.modal() == &global);
+        global.mouseDown(mouseEvent(global, global.card().getBounds().getCentre().toFloat()));
+        CHECK(shell.modal() == &global);
+        global.mouseDown(mouseEvent(global, { 100.0f, 600.0f }));
+        CHECK(shell.modal() == nullptr);
+        CHECK(shell.focusedControl() == &shell.globalButton());
+    }
+}
