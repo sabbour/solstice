@@ -347,6 +347,8 @@ private:
         confirmPanel_.setEventCallback([this](const ui::ConfirmationEvent& event)
                                        { soundpacks_.handle(event); });
 
+        editorParts_.saveDocument = [this](std::function<void()> after) { saveDocument(std::move(after)); };
+
         // Each Equator2 replica slice connects its views in its own registration, in this fixed order.
         app::editor::registerPanelState(editorParts_);
         app::editor::registerTopBar(editorParts_);
@@ -772,35 +774,10 @@ private:
 
     void continueAfterUnsaved(std::function<void()> action)
     {
-        if (! session_.unsaved())
-        {
+        if (editorParts_.continueAfterUnsaved)
+            editorParts_.continueAfterUnsaved(std::move(action));
+        else
             action();
-            return;
-        }
-
-        auto* alert = new juce::AlertWindow(
-            "Unsaved preset",
-            "Save the current preset before this action?",
-            juce::MessageBoxIconType::QuestionIcon,
-            this);
-        alert->addButton("Save", 1);
-        alert->addButton("Discard", 2);
-        alert->addButton(
-            "Cancel", 0,
-            juce::KeyPress(juce::KeyPress::escapeKey), {});
-        const auto safe = juce::Component::SafePointer<MainWindow>(this);
-        alert->enterModalState(
-            true,
-            juce::ModalCallbackFunction::create(
-                [safe, action = std::move(action)](int choice)
-                {
-                    if (safe == nullptr || choice == 0)
-                        return;
-                    if (choice == 2)
-                        action();
-                    else
-                        safe->saveDocument(std::move(action));
-                }));
     }
 
     void handleDocumentCommand(const ui::DocumentCommand command)
@@ -864,6 +841,7 @@ private:
     bool hiddenPagesLaidOut_ { false };
     bool limitsCheckPending_ { false };
     ui::GlobalPanel globalPanel_;
+    ui::UnsavedDialog unsavedDialog_;
     ui::CoverCropPanel cropPanel_;
     ui::InstallConfirmation confirmPanel_;
     ui::OnboardingViewModel viewModel_;
@@ -893,7 +871,7 @@ private:
     };
     app::PianoFeedbackMapper pianoFeedback_;
     app::editor::EditorParts editorParts_ {
-        shell_, synthPage_, routingPage_, effectsPage_, workspace_, globalPanel_,
+        shell_, synthPage_, routingPage_, effectsPage_, workspace_, globalPanel_, unsavedDialog_,
         session_, editorState_, presetWiring_, hostService_, {},
         [this] { updateEditorPages(); },
         [this](const std::string& message) { showMessage(message); }

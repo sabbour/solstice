@@ -361,6 +361,22 @@ inline constexpr Bounds sync { 860, 325, 32, 19 };
 } // namespace canvas::global
 
 /**
+ * The unsaved dialog in canvas px, from the Solstice unsaved dialog rows of
+ * the geometry record in docs/specs/EDITOR_UI.md. The card keeps the
+ * Equator2 margin around the body. The body is the visible tile.
+ */
+namespace canvas::unsaved
+{
+inline constexpr Bounds card { 583, 396, 295, 180 };
+inline constexpr Bounds body { 603, 416, 255, 140 };
+inline constexpr Bounds title { 603, 416, 255, 30 };
+inline constexpr Bounds close { 837, 416, 20, 20 };
+inline constexpr Bounds message { 613, 458, 235, 33 };
+/** Save, Discard, and Cancel, from left to right. */
+inline constexpr std::array<Bounds, 3> actions { { { 614, 503, 75, 20 }, { 693, 503, 75, 20 }, { 772, 503, 75, 20 } } };
+} // namespace canvas::unsaved
+
+/**
  * The controls of the lower workspace in canvas px. The panel and graph
  * rectangles come from the geometry record in docs/specs/EDITOR_UI.md. The
  * other rectangles put the controls in those panels. A rectangle with an

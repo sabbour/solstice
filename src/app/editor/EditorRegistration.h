@@ -11,6 +11,7 @@
 #include "panels/LowerWorkspace.h"
 #include "panels/RoutingPage.h"
 #include "panels/SynthPage.h"
+#include "panels/UnsavedDialog.h"
 #include "shell/AppShell.h"
 
 #include <functional>
@@ -37,6 +38,15 @@ namespace solstice::app::editor
  * gives panelAction to its views and reads panel in its model update. Only
  * panelAction changes panel.
  *
+ * saveDocument writes the current preset and then calls its continuation.
+ * The main window sets it before the first registration. It calls the
+ * continuation one time after a successful write. After a write error or a
+ * cancelled file choice, it does not call it, and the preset keeps its
+ * edits. registerUnsaved sets continueAfterUnsaved. A browser load, the
+ * preset arrows, NEW, Open, and the window close give their action to it. It
+ * runs the action at once if the preset has no edits. Otherwise it shows the
+ * unsaved dialog and keeps the action pending until the user chooses.
+ *
  * The main window makes one instance and calls every registration on the
  * JUCE message thread before the window shows. A registration must not
  * delete an object. It cannot fail. Allocation can throw an exception.
@@ -49,6 +59,7 @@ struct EditorParts
     ui::EffectsPage& effects;
     ui::LowerWorkspace& workspace;
     ui::GlobalPanel& global;
+    ui::UnsavedDialog& unsaved;
     PresetSession& session;
     EditorViewState& state;
     PresetWiring& wiring;
@@ -58,6 +69,8 @@ struct EditorParts
     std::function<void(const std::string&)> showMessage;
     ui::EditorPanelState panel;
     ui::EditorPanelCallback panelAction;
+    std::function<void(std::function<void()>)> saveDocument;
+    std::function<void(std::function<void()>)> continueAfterUnsaved;
 };
 
 // The main window calls the registrations in this order. Each comment names the slice of

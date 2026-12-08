@@ -63,6 +63,7 @@ struct Fixture
     ui::EffectsPage effects;
     ui::LowerWorkspace workspace;
     ui::GlobalPanel global;
+    ui::UnsavedDialog unsaved;
     app::PresetSession session;
     app::EditorViewState state { app::makeEditorViewState() };
     int reloads { 0 };
@@ -78,7 +79,7 @@ struct Fixture
     };
     app::HostService hostService { settings.get() };
     app::editor::EditorParts parts {
-        shell, synth, routing, effects, workspace, global, session, state, wiring, hostService, {},
+        shell, synth, routing, effects, workspace, global, unsaved, session, state, wiring, hostService, {},
         [this]
         {
             ++refreshes;
