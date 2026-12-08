@@ -35,6 +35,95 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DesktopTestWindow)
 };
 
+/**
+ * A desktop peer without a native window. A native hit test depends on the
+ * other windows on the screen. This peer contains each point in its bounds.
+ * PointerHost creates and owns it.
+ */
+class TestPeer final : public juce::ComponentPeer
+{
+public:
+    TestPeer(juce::Component& component, int styleFlags) : juce::ComponentPeer(component, styleFlags) {}
+
+    void* getNativeHandle() const override { return nullptr; }
+    void setVisible(bool) override {}
+    void setTitle(const juce::String&) override {}
+    void setBounds(const juce::Rectangle<int>& bounds, bool) override { bounds_ = bounds; }
+    juce::Rectangle<int> getBounds() const override { return bounds_; }
+    juce::Point<float> localToGlobal(juce::Point<float> point) override { return point + bounds_.getPosition().toFloat(); }
+    juce::Point<float> globalToLocal(juce::Point<float> point) override { return point - bounds_.getPosition().toFloat(); }
+    void setMinimised(bool) override {}
+    bool isMinimised() const override { return false; }
+    bool isShowing() const override { return true; }
+    void setFullScreen(bool) override {}
+    bool isFullScreen() const override { return false; }
+    void setIcon(const juce::Image&) override {}
+    bool contains(juce::Point<int> point, bool) const override { return bounds_.withZeroOrigin().contains(point); }
+    OptionalBorderSize getFrameSizeIfPresent() const override { return {}; }
+    juce::BorderSize<int> getFrameSize() const override { return {}; }
+    bool setAlwaysOnTop(bool) override { return false; }
+    void toFront(bool) override {}
+    void toBehind(juce::ComponentPeer*) override {}
+    bool isFocused() const override { return false; }
+    void grabFocus() override {}
+    void repaint(const juce::Rectangle<int>&) override {}
+    void performAnyPendingRepaintsNow() override {}
+    void setAlpha(float) override {}
+    juce::StringArray getAvailableRenderingEngines() override { return {}; }
+
+private:
+    void textInputRequired(juce::Point<int>, juce::TextInputTarget&) override {}
+
+    juce::Rectangle<int> bounds_;
+};
+
+/**
+ * Holds a component on a TestPeer and sends left-button events through JUCE
+ * to its mouse listeners. The owner must enable SOLSTICE_DESKTOP_TESTS before
+ * construction. The content must stay alive until this host is destroyed.
+ * Construct, use, and destroy it on the JUCE message thread.
+ */
+class PointerHost final : public juce::Component
+{
+public:
+    explicit PointerHost(juce::Component& content) : content_(content)
+    {
+        setBounds(content.getLocalBounds());
+        addAndMakeVisible(content);
+        setVisible(true);
+        addToDesktop(0);
+    }
+
+    ~PointerHost() override
+    {
+        removeFromDesktop();
+        removeChildComponent(&content_);
+    }
+
+    juce::ComponentPeer* createNewPeer(int styleFlags, void*) override { return new TestPeer(*this, styleFlags); }
+
+    /** Sends one event at a point of the target. Returns false if the host has no peer. */
+    bool send(juce::Component& target, juce::Point<float> point, bool down)
+    {
+        auto* peer = getPeer();
+        if (peer == nullptr)
+            return false;
+        // A second press 1 s after the first one is not a double-click.
+        time_ += 1000;
+        peer->handleMouseEvent(juce::MouseInputSource::InputSourceType::mouse, getLocalPoint(&target, point),
+                               down ? juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier) : juce::ModifierKeys(),
+                               juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                               time_);
+        return true;
+    }
+
+private:
+    juce::Component& content_;
+    juce::int64 time_ { juce::Time::currentTimeMillis() };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PointerHost)
+};
+
 /** Creates distinct synthetic touch sources. Returns none unless desktop tests are enabled. */
 inline std::vector<juce::MouseInputSource> touchSources(int count)
 {

@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "DesktopTest.h"
 #include "GeneratedLayoutContract.h"
 #include "editor/WorkspaceFixture.h"
 
@@ -151,81 +152,6 @@ juce::Component& visibleMacro(WorkspaceFixture& fixture, int macro)
     REQUIRE(result != nullptr);
     return *result;
 }
-
-// A desktop peer without a native window. A native hit test depends on the other windows on the screen.
-// This peer contains each point in its bounds. A pointer event then goes through JUCE to the mouse listeners.
-class TestPeer final : public juce::ComponentPeer
-{
-public:
-    TestPeer(juce::Component& component, int styleFlags) : juce::ComponentPeer(component, styleFlags) {}
-
-    void* getNativeHandle() const override { return nullptr; }
-    void setVisible(bool) override {}
-    void setTitle(const juce::String&) override {}
-    void setBounds(const juce::Rectangle<int>& bounds, bool) override { bounds_ = bounds; }
-    juce::Rectangle<int> getBounds() const override { return bounds_; }
-    juce::Point<float> localToGlobal(juce::Point<float> point) override { return point + bounds_.getPosition().toFloat(); }
-    juce::Point<float> globalToLocal(juce::Point<float> point) override { return point - bounds_.getPosition().toFloat(); }
-    void setMinimised(bool) override {}
-    bool isMinimised() const override { return false; }
-    bool isShowing() const override { return true; }
-    void setFullScreen(bool) override {}
-    bool isFullScreen() const override { return false; }
-    void setIcon(const juce::Image&) override {}
-    bool contains(juce::Point<int> point, bool) const override { return bounds_.withZeroOrigin().contains(point); }
-    OptionalBorderSize getFrameSizeIfPresent() const override { return {}; }
-    juce::BorderSize<int> getFrameSize() const override { return {}; }
-    bool setAlwaysOnTop(bool) override { return false; }
-    void toFront(bool) override {}
-    void toBehind(juce::ComponentPeer*) override {}
-    bool isFocused() const override { return false; }
-    void grabFocus() override {}
-    void repaint(const juce::Rectangle<int>&) override {}
-    void performAnyPendingRepaintsNow() override {}
-    void setAlpha(float) override {}
-    juce::StringArray getAvailableRenderingEngines() override { return {}; }
-
-private:
-    void textInputRequired(juce::Point<int>, juce::TextInputTarget&) override {}
-
-    juce::Rectangle<int> bounds_;
-};
-
-// Holds the fixture on a TestPeer and sends left-button events to points of the fixture.
-class PointerHost final : public juce::Component
-{
-public:
-    explicit PointerHost(WorkspaceFixture& fixture) : fixture_(fixture)
-    {
-        setBounds(fixture.getLocalBounds());
-        addAndMakeVisible(fixture);
-        setVisible(true);
-        addToDesktop(0);
-    }
-
-    ~PointerHost() override
-    {
-        removeFromDesktop();
-        removeChildComponent(&fixture_);
-    }
-
-    juce::ComponentPeer* createNewPeer(int styleFlags, void*) override { return new TestPeer(*this, styleFlags); }
-
-    void send(juce::Component& target, juce::Point<float> point, bool down)
-    {
-        REQUIRE(getPeer() != nullptr);
-        // A second press 1 s after the first one is not a double-click.
-        time_ += 1000;
-        getPeer()->handleMouseEvent(juce::MouseInputSource::InputSourceType::mouse, getLocalPoint(&target, point),
-                                    down ? juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier) : juce::ModifierKeys(),
-                                    juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
-                                    time_);
-    }
-
-private:
-    WorkspaceFixture& fixture_;
-    juce::int64 time_ { juce::Time::currentTimeMillis() };
-};
 } // namespace
 
 TEST_CASE("CP04 an envelope tab shows that envelope in the same rectangles and keeps the rest of the workspace")
@@ -470,9 +396,11 @@ TEST_CASE("A macro fader uses the Equator2 fader gestures at both scales")
 
 TEST_CASE("A macro drag that ends while live macros are unavailable gives the next drag a new gesture ID")
 {
+    if (!solstice::test::desktopTestsEnabled())
+        return;
     juce::ScopedJuceInitialiser_GUI initialiser;
     auto fixture = makeFixture();
-    PointerHost host(*fixture);
+    solstice::test::PointerHost host(*fixture);
     auto& dial = visibleMacro(*fixture, 0);
     REQUIRE(dynamic_cast<ui::Knob*>(&dial) != nullptr);
     auto* slider = dynamic_cast<juce::Slider*>(dial.getChildComponent(0));
@@ -489,8 +417,8 @@ TEST_CASE("A macro drag that ends while live macros are unavailable gives the ne
         return actions.back().gestureId;
     };
 
-    host.send(*slider, start, true);
-    host.send(*slider, end, true);
+    REQUIRE(host.send(*slider, start, true));
+    REQUIRE(host.send(*slider, end, true));
     const auto first = lastPreview();
 
     // The host goes away before the release. The release sends no event with the old ID.
@@ -498,17 +426,17 @@ TEST_CASE("A macro drag that ends while live macros are unavailable gives the ne
     live.available = false;
     fixture->workspace().setLiveMacros(live);
     const auto sent = fixture->macroActions().size();
-    host.send(*slider, end, false);
+    REQUIRE(host.send(*slider, end, false));
     CHECK(fixture->macroActions().size() == sent);
 
     // After the host comes back, the next drag is a new gesture.
     live.available = true;
     fixture->workspace().setLiveMacros(live);
-    host.send(*slider, start, true);
-    host.send(*slider, end, true);
+    REQUIRE(host.send(*slider, start, true));
+    REQUIRE(host.send(*slider, end, true));
     const auto second = lastPreview();
     CHECK(second != first);
-    host.send(*slider, end, false);
+    REQUIRE(host.send(*slider, end, false));
     CHECK(fixture->macroActions().back().gesture == ui::ControlGesture::Commit);
     CHECK(fixture->macroActions().back().gestureId == second);
 }
