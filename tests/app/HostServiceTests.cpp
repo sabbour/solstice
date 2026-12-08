@@ -1000,10 +1000,8 @@ TEST_CASE("the output level text comes from the plugin Volume parameter")
     CHECK(format(0.5).isEmpty());
 
     service.loadBundle("C:\\Current.vst3", true);
-    // The hash worker can be slow on a busy machine, so the test waits for the discovery.
-    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-    while (!service.performanceParameters().has_value() && std::chrono::steady_clock::now() < end)
-        pumpMessages(20);
+    pumpUntil([&service] { return service.performanceParameters().has_value(); },
+              "performance parameter discovery");
     REQUIRE(service.performanceParameters().has_value());
 
     CHECK(format(0.5) == "-6.0 dB");
@@ -1047,9 +1045,8 @@ TEST_CASE("the MPE layout is stored and written to the plugin MPE parameters")
     CHECK(initial.memberChannels == 15);
 
     service.loadBundle("C:\\Current.vst3", true);
-    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-    while (!service.performanceParameters().has_value() && std::chrono::steady_clock::now() < end)
-        pumpMessages(20);
+    pumpUntil([&service] { return service.performanceParameters().has_value(); },
+              "performance parameter discovery");
     REQUIRE(service.performanceParameters().has_value());
 
     writes.clear();
