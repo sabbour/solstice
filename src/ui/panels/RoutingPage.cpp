@@ -34,7 +34,6 @@ juce::String filterPower(int filter)
     return "Filter " + juce::String(filter) + " Enabled";
 }
 
-constexpr auto ringModPower { "Ring Mod Enabled" };
 constexpr auto filterRouting { "Filter Routing Type" };
 
 bool fieldOn(const ControlValues& values, const juce::String& id)
@@ -116,8 +115,7 @@ private:
     bool dimmed_ { false };
 };
 
-// The center: the FILTER CONFIGURATION panel above the RING MOD panel. The RING MOD title shows the read-only
-// "Ring Mod Enabled" switch before it.
+// The center: the FILTER CONFIGURATION panel above the RING MOD panel.
 class RoutingPage::Center final : public juce::Component
 {
 public:
@@ -126,8 +124,6 @@ public:
         setTitle("Center");
         setInterceptsMouseClicks(false, true);
     }
-
-    void setRingPower(juce::Component* power) { ringPower_ = power; }
 
     juce::Rectangle<int> configurationPanel() const
     {
@@ -147,13 +143,6 @@ public:
         return ringPanel().withBottom(sends.getY()).withTrimmedLeft(tokens::space::sm);
     }
 
-    void resized() override
-    {
-        if (ringPower_ != nullptr)
-            ringPower_->setBounds(ringTitle().removeFromLeft(tokens::size::switchWidth)
-                                      .withSizeKeepingCentre(tokens::size::switchWidth, tokens::size::switchHeight));
-    }
-
     void paint(juce::Graphics& graphics) override
     {
         paintPanel(graphics, configurationPanel().toFloat());
@@ -162,14 +151,8 @@ public:
         const auto configuration = relative(canvas::filterConfiguration, canvas::routingCenter);
         const auto title = configurationPanel().withBottom(configuration.getY()).withTrimmedLeft(tokens::space::sm);
         drawText(graphics, "FILTER CONFIGURATION", title, tokens::type::sectionTitle);
-        auto ring = ringTitle();
-        if (ringPower_ != nullptr)
-            ring.removeFromLeft(tokens::size::switchWidth + tokens::space::sm);
-        drawText(graphics, "RING MOD", ring, tokens::type::sectionTitle);
+        drawText(graphics, "RING MOD", ringTitle(), tokens::type::sectionTitle);
     }
-
-private:
-    juce::Component* ringPower_ { nullptr };
 };
 
 ConfigurationTile::ConfigurationTile(Diagram diagram, juce::String name, double raw)
@@ -362,8 +345,7 @@ RoutingPage::RoutingPage()
     }
     center_->addAndMakeVisible(configuration_);
 
-    // RING MOD: five sends in equal columns, and the read-only power state before the title.
-    center_->setRingPower(powerFields_.toggle(*center_, ringModPower, "Ring mod power"));
+    // RING MOD: five sends in equal columns. Equator2 shows no Ring Mod power switch.
     ringMod_.setTitle("Ring mod");
     ringMod_.setInterceptsMouseClicks(false, true);
     for (int index = 0; index < static_cast<int>(ringCells_.size()); ++index)
