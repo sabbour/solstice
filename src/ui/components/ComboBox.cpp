@@ -89,6 +89,11 @@ void ComboBox::setMenuStyle(SelectorMenuStyle style)
     style_ = style;
 }
 
+void ComboBox::setMenuArea(std::function<juce::Rectangle<int>()> area)
+{
+    menuArea_ = std::move(area);
+}
+
 void ComboBox::setUppercaseText(bool uppercase)
 {
     uppercase_ = uppercase;
@@ -171,7 +176,8 @@ void ComboBox::showMenu()
 
         auto menu = std::make_unique<ChoiceMenu>(style_, labels, selectedIndex());
         menu->setChooseCallback([this](int index) { choose(index); });
-        popup_ = std::make_unique<SelectorPopup>(*box_, std::move(menu));
+        const auto area = menuArea_ ? box_->getLocalArea(this, menuArea_()) : juce::Rectangle<int> {};
+        popup_ = std::make_unique<SelectorPopup>(*box_, std::move(menu), area);
         // juce::ComboBox marks its menu as active when it asks for a menu. hidePopup clears that mark.
         popup_->setClosedCallback([this] { box_->hidePopup(); });
         if (popup_->isOpen())

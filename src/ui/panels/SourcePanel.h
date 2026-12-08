@@ -42,8 +42,11 @@ struct SourcePanelModel
  * - Noise: the noise display, the noise type, Width, and Density, then the
  *   local filter.
  * - Sampler, Granular, or an unknown type: the type and the content in the
- *   read-only state, a READ-ONLY badge, and the reason. The stored source
- *   controls and the local filter show under them.
+ *   read-only state, a READ-ONLY badge, and the reason. A Sampler source also
+ *   shows its stored Start Offset and Normalisation as read-only controls
+ *   beside the display.
+ *
+ * The local filter shows in every state.
  *
  * The source fields that have no place in the row or in these groups, for
  * example the mixer sends, are in a MORE area. The MORE button at the top

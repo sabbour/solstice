@@ -18,15 +18,6 @@ const juce::StringArray& rowSuffixes()
     return suffixes;
 }
 
-juce::StringArray upperChoices(const juce::String& id)
-{
-    juce::StringArray options;
-    if (const auto* spec = findControl(id.toStdString()))
-        for (const auto& choice : spec->choices)
-            options.add(specText(choice.label).toUpperCase());
-    return options;
-}
-
 // One item of a row line. A width of zero takes a share of the space that the fixed items leave. The weight sets the
 // share.
 struct LineItem
@@ -116,7 +107,7 @@ SourceCard::SourceCard(int source)
     if (source >= 1 && source <= 6)
     {
         fields_.toggle(header_, id("Enabled"), "Power");
-        fields_.selector(header_, id("Type"), "Source type", upperChoices(id("Type")));
+        fields_.selector(header_, id("Type"), "Source type");
         fields_.selector(header_, id("Noise Type"), "Noise type");
         fields_.glyph(header_, id("Mute"), "M", GlyphButton::Glyph::Text, GlyphButton::Role::Toggle, "M");
         fields_.glyph(header_, id("Solo"), "S", GlyphButton::Glyph::Text, GlyphButton::Role::Toggle, "S");
@@ -130,7 +121,7 @@ SourceCard::SourceCard(int source)
         fields_.knob(sound_, id("Level"), "Level");
     }
 
-    // The content selector is a ComboBox until the shared selector menus of Slice J replace it.
+    // The content name is not a schema field, so the card fills the shared ComboBox with the names of the view model.
     auto content = std::make_unique<ComboBox>();
     content_ = content.get();
     content_->setEventCallback([this](const ControlEvent& event)

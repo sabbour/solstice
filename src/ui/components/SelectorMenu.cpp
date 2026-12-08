@@ -429,7 +429,7 @@ juce::Component* menuParentFor(juce::Component& opener)
 }
 } // namespace
 
-SelectorPopup::SelectorPopup(juce::Component& opener, std::unique_ptr<ChoiceMenu> menu)
+SelectorPopup::SelectorPopup(juce::Component& opener, std::unique_ptr<ChoiceMenu> menu, juce::Rectangle<int> area)
     : opener_(&opener), parent_(menuParentFor(opener)), layer_(std::make_unique<Layer>(*this)), menu_(std::move(menu))
 {
     menu_->setDismissCallback([this] { close(); });
@@ -437,21 +437,30 @@ SelectorPopup::SelectorPopup(juce::Component& opener, std::unique_ptr<ChoiceMenu
         return;
 
     auto& parent = *parent_;
-    const auto anchor = parent.getLocalArea(&opener, opener.getLocalBounds());
-    const auto width = juce::jmin(parent.getWidth(),
-                                  juce::jmax(menu_->preferredWidth(),
-                                             menu_->style() == SelectorMenuStyle::List ? anchor.getWidth() : 0));
-    const auto height = juce::jmin(parent.getHeight(), menu_->preferredHeight(width));
+    juce::Rectangle<int> bounds;
+    if (!area.isEmpty())
+    {
+        bounds = parent.getLocalArea(&opener, area).constrainedWithin(parent.getLocalBounds());
+    }
+    else
+    {
+        const auto anchor = parent.getLocalArea(&opener, opener.getLocalBounds());
+        const auto width = juce::jmin(parent.getWidth(),
+                                      juce::jmax(menu_->preferredWidth(),
+                                                 menu_->style() == SelectorMenuStyle::List ? anchor.getWidth() : 0));
+        const auto height = juce::jmin(parent.getHeight(), menu_->preferredHeight(width));
 
-    // The menu opens under the opener. If it does not fit there, it opens above. It stays inside the parent.
-    auto y = anchor.getBottom();
-    if (y + height > parent.getHeight() && anchor.getY() - height >= 0)
-        y = anchor.getY() - height;
-    y = juce::jlimit(0, juce::jmax(0, parent.getHeight() - height), y);
-    const auto x = juce::jlimit(0, juce::jmax(0, parent.getWidth() - width), anchor.getX());
+        // The menu opens under the opener. If it does not fit there, it opens above. It stays inside the parent.
+        auto y = anchor.getBottom();
+        if (y + height > parent.getHeight() && anchor.getY() - height >= 0)
+            y = anchor.getY() - height;
+        y = juce::jlimit(0, juce::jmax(0, parent.getHeight() - height), y);
+        const auto x = juce::jlimit(0, juce::jmax(0, parent.getWidth() - width), anchor.getX());
+        bounds = { x, y, width, height };
+    }
 
     layer_->setBounds(parent.getLocalBounds());
-    menu_->setBounds(x, y, width, height);
+    menu_->setBounds(bounds);
     for (auto* component : { static_cast<juce::Component*>(layer_.get()), static_cast<juce::Component*>(menu_.get()) })
     {
         component->setAlwaysOnTop(true);

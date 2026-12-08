@@ -113,7 +113,11 @@ using SchemaPanelCallback = std::function<void(const SchemaPanelAction&)>;
 class SchemaControlGrid final : public juce::Component
 {
 public:
-    /** Makes the controls at their fixture values. Hidden specs must not be in the list. */
+    /**
+     * Makes the controls at their fixture values. The owner selects the specs:
+     * visibleControls gives the generic list, and an owner can list a Hidden
+     * spec that it shows on purpose, such as a stored Sampler field.
+     */
     SchemaControlGrid(std::vector<const ControlSpec*> specs, ControlEventCallback callback, ControlLabel label = {});
     /** Destroys the controls. */
     ~SchemaControlGrid() override;
