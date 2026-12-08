@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Check the route index evidence and generate the proven route table for the planner.
+
+`route-indexes.json` records what Equator2 showed in its MOD MATRIX for each route of the input
+presets. `effectIndexes` names the setting that each `Effect N:<index>` destination reaches for
+one effect type. This tool checks those facts against the preset bytes and writes the planner table.
+"""
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+RECORD = Path("test-data/equator2-2.0.11/evidence/mpe-init-route-indexes/route-indexes.json")
+OUTPUT = Path("src/preset/RouteIndexes.inc")
+ROUTE = re.compile(r'<CONNECTION source="LFO 1:0" dest="([^"]+)" weight="([^"]+)">')
+EFFECT = re.compile(r"^Effect (\d+):(\d+)$")
+
+
+def slot_types(text):
+    return {int(slot): int(float(value)) for slot, value in
+            re.findall(r'<PARAM id="Effect (\d+) Type" value="([^"]+)"/>', text)}
+
+
+def shown_setting(shown):
+    return shown.split(" - ", 1)[1] if shown and " - " in shown else None
+
+
+def check(record, repo):
+    errors = []
+    observed = {}
+    other_observed = {}
+    for item in record.get("inputs", []):
+        path = repo / item["path"]
+        if not path.is_file():
+            errors.append(f"{item['path']}: input preset is missing")
+            continue
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != item["sha256"]:
+            errors.append(f"{item['path']}: sha256 differs from the bytes")
+        text = data.decode("utf-8")
+        routes = [(route["dest"], route["weight"]) for route in item["routes"]]
+        if routes != ROUTE.findall(text):
+            errors.append(f"{item['path']}: routes differ from the LFO 1:0 connections in the bytes")
+        types = slot_types(text)
+        for route in item["routes"]:
+            if "shown" in route and route.get("amount") not in ("full", "half"):
+                errors.append(f"{item['path']}: {route['dest']} has no amount scale")
+            match = EFFECT.match(route["dest"])
+            if match and "shown" in route:
+                slot, index = int(match.group(1)), int(match.group(2))
+                if not route["shown"].startswith(f"Effect {slot} - "):
+                    errors.append(f"{item['path']}: {route['dest']} shows {route['shown']!r}")
+                observed.setdefault(index, []).append(
+                    (types.get(slot), slot, shown_setting(route["shown"]), text, item["path"]))
+            elif "shown" in route:
+                module = route["dest"].split(":", 1)[0]
+                if not route["shown"].startswith(module + " - "):
+                    display = route["shown"]
+                    if module == "Ring Modulator Mixer Gain":
+                        display = "Ring Modulator Routing - " + shown_setting(route["shown"])
+                    elif module.endswith(" Mixer Gain"):
+                        display = module.removesuffix(" Mixer Gain") + " Routing - " + shown_setting(route["shown"])
+                    elif module == "FX Routing Gain":
+                        display = "FX Routing - " + shown_setting(route["shown"])
+                    if display != route["shown"]:
+                        errors.append(
+                            f"{item['path']}: {route['dest']} shows {route['shown']!r}")
+                other_observed.setdefault(route["dest"], []).append(route["shown"])
+
+    listed = set()
+    for entry in record.get("effectIndexes", []):
+        label = f"effect type {entry['type']} index {entry['index']}"
+        key = (entry["type"], entry["index"])
+        if key in listed:
+            errors.append(f"{label}: listed twice")
+        listed.add(key)
+        seen = observed.get(entry["index"], [])
+        if {name for _, _, name, _, _ in seen} != {entry["shown"]}:
+            errors.append(f"{label}: Equator2 does not show {entry['shown']!r} for every route to this index")
+        typed = [item for item in seen if item[0] == entry["type"]
+                 and f'<PARAM id="Effect {item[1]} {entry["setting"]}"' in item[3]]
+        if not typed:
+            errors.append(f"{label}: no input routes this index on a slot of this type"
+                          f" that has the {entry['setting']} record")
+    listed_indexes = {index for _, index in listed}
+    for index in observed:
+        if index not in listed_indexes:
+            errors.append(f"index {index}: Equator2 shows a name but effectIndexes does not list it")
+    expected_indexes = set(range(122)) - {102}
+    if listed_indexes != expected_indexes:
+        errors.append("effectIndexes must list indexes 0 to 121 except 102")
+    for destination, names in other_observed.items():
+        if len(set(names)) != 1:
+            errors.append(f"{destination}: Equator2 shows more than one name")
+    return errors
+
+
+def generate(record):
+    names = record["effectTypes"]
+    lines = [
+        f"// Generated by tools/schema/route_indexes.py from {RECORD.as_posix()}.",
+        "// Do not edit. Run python tools/schema/route_indexes.py --write.",
+        "struct ProvenEffectRoute { int type; std::size_t index; };",
+        "",
+        "static constexpr ProvenEffectRoute provenEffectRoutes[] = {",
+    ]
+    for entry in sorted(record["effectIndexes"], key=lambda item: (item["type"], item["index"])):
+        lines.append(f"    {{{entry['type']}, {entry['index']}}}, // {names[str(entry['type'])]}: {entry['setting']}")
+    lines.append("};")
+    lines.extend([
+        "",
+        "struct ProvenRoute { std::string_view destination; };",
+        "",
+        "static constexpr ProvenRoute provenRoutes[] = {",
+    ])
+    other = {}
+    for item in record["inputs"]:
+        for route in item["routes"]:
+            if not EFFECT.match(route["dest"]) and "shown" in route:
+                other.setdefault(route["dest"], route["shown"])
+    for destination, shown in sorted(other.items()):
+        lines.append(f'    {{"{destination}"}}, // {shown}')
+    lines.append("};")
+    return "\n".join(lines) + "\n"
+
+
+def run(repo, write):
+    record = json.loads((repo / RECORD).read_text(encoding="utf-8"))
+    errors = check(record, repo)
+    text = generate(record)
+    output = repo / OUTPUT
+    if write:
+        if not errors:
+            output.write_text(text, encoding="utf-8", newline="\n")
+    elif not output.is_file() or output.read_text(encoding="utf-8") != text:
+        errors.append(f"{OUTPUT.as_posix()} is out of date. Run route_indexes.py --write.")
+    return errors
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", type=Path, default=Path("."))
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--write", action="store_true")
+    mode.add_argument("--check", action="store_true")
+    args = parser.parse_args(argv)
+    errors = run(args.repo, args.write)
+    for error in errors:
+        print(error, file=sys.stderr)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

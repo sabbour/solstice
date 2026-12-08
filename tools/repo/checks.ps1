@@ -28,6 +28,16 @@ try {
         throw "The structural fixture tests failed."
     }
 
+    python tools/schema/route_indexes.py --check --repo .
+    if ($LASTEXITCODE -ne 0) {
+        throw "The route index check failed."
+    }
+
+    python tools/schema/test_route_indexes.py
+    if ($LASTEXITCODE -ne 0) {
+        throw "The route index tests failed."
+    }
+
     python tools/repo/validate_assets.py
     if ($LASTEXITCODE -ne 0) {
         throw "The asset check failed."

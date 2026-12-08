@@ -21,6 +21,27 @@ namespace
 {
 
 #include "StructuralDefaults.inc"
+#include "RouteIndexes.inc"
+
+bool provenEffectRoute(std::optional<EffectType> type, std::string_view index)
+{
+    if (!type || index.empty() || index.find_first_not_of("0123456789") != std::string_view::npos
+        || (index.size() > 1 && index.front() == '0') || index.size() > 4)
+        return false;
+    const std::size_t value = static_cast<std::size_t>(std::stoul(std::string(index)));
+    return std::any_of(std::begin(provenEffectRoutes), std::end(provenEffectRoutes),
+        [&](const ProvenEffectRoute& route) {
+            return route.type == static_cast<int>(*type) && route.index == value;
+        });
+}
+
+bool provenRoute(std::string_view destination)
+{
+    return std::any_of(std::begin(provenRoutes), std::end(provenRoutes),
+        [destination](const ProvenRoute& route) {
+            return route.destination == destination;
+        });
+}
 
 Diagnostic blocked(std::string message, std::size_t offset = 0)
 {
@@ -279,24 +300,46 @@ std::optional<DestinationRank> destinationRank(std::string_view destination)
     const std::string_view group = destination.substr(0, colon);
     if (group == "Amp Envelope")
         return std::tuple<std::size_t, std::size_t, std::size_t>{0, 0, index};
+    if (group == "Envelope 2")
+        return std::tuple<std::size_t, std::size_t, std::size_t>{1, 0, index};
+    if (group == "LFO 2")
+        return std::tuple<std::size_t, std::size_t, std::size_t>{2, 0, index};
+    if (group == "Math 1")
+        return std::tuple<std::size_t, std::size_t, std::size_t>{3, 0, index};
+    if (group == "Multi-mod 1")
+        return std::tuple<std::size_t, std::size_t, std::size_t>{4, 0, index};
+    if (group == "Source 1 Filter")
+        return std::tuple<std::size_t, std::size_t, std::size_t>{8, 0, index};
+    if (group == "Source 1 Mixer Gain")
+        return std::tuple<std::size_t, std::size_t, std::size_t>{9, 0, index};
     if (group.compare(0, 7, "Source ") == 0)
     {
         const auto source = number(group.substr(7));
         if (source && *source >= 1 && *source <= 6 && std::floor(*source) == *source)
             return std::tuple<std::size_t, std::size_t, std::size_t>{
-                1, static_cast<std::size_t>(*source), index};
+                5, static_cast<std::size_t>(*source), index};
         return std::nullopt;
     }
+    if (group == "Filter 1")
+        return std::tuple<std::size_t, std::size_t, std::size_t>{6, 0, index};
+    if (group == "Filter 2")
+        return std::tuple<std::size_t, std::size_t, std::size_t>{7, 0, index};
+    if (group == "Ring Modulator Mixer Gain")
+        return std::tuple<std::size_t, std::size_t, std::size_t>{10, 0, index};
+    if (group == "Filter 1 Mixer Gain")
+        return std::tuple<std::size_t, std::size_t, std::size_t>{11, 0, index};
     if (group.compare(0, 7, "Effect ") == 0)
     {
         const auto slot = number(group.substr(7));
         if (slot && *slot >= 1 && *slot <= 12 && std::floor(*slot) == *slot)
             return std::tuple<std::size_t, std::size_t, std::size_t>{
-                2, static_cast<std::size_t>(*slot), index};
+                12, static_cast<std::size_t>(*slot), index};
         return std::nullopt;
     }
     if (group == "Output Mixer Gain")
-        return std::tuple<std::size_t, std::size_t, std::size_t>{3, 0, index};
+        return std::tuple<std::size_t, std::size_t, std::size_t>{13, 0, index};
+    if (group == "FX Routing Gain")
+        return std::tuple<std::size_t, std::size_t, std::size_t>{14, 0, index};
     return std::nullopt;
 }
 
@@ -488,9 +531,7 @@ std::optional<Diagnostic> appendRouteMoves(std::vector<Edit>& edits, const Prese
             continue;
         const auto type = parsedEffectType(document, static_cast<std::size_t>(*slotValue));
         const std::string index = connection.destination.substr(colon + 1);
-        const bool proven = (type == EffectType::Bitcrusher && index == "0")
-            || (type == EffectType::Chorus && index == "13");
-        if (!proven)
+        if (!provenEffectRoute(type, index))
             return blocked("A moved effect has a route with an unproven setting index.");
         const std::string destination = "Effect " + std::to_string(mapped->second)
             + connection.destination.substr(colon);
@@ -696,11 +737,12 @@ PlanResult planModMatrixAdd(const PresetDocument& document, std::string source, 
         const std::size_t slot = static_cast<std::size_t>(*slotValue);
         const auto type = parsedEffectType(document, slot);
         const std::string index = destination.substr(colon + 1);
-        const bool proven = (type == EffectType::Bitcrusher && index == "0")
-            || (type == EffectType::Chorus && index == "13");
-        if (!proven)
-            return {{}, {blocked("Only Bitcrusher Drive (0) and Chorus Depth (13) have proven effect route indexes.")}};
+        if (!provenEffectRoute(type, index))
+            return {{}, {blocked("The effect route index is not proven for the effect type in slot "
+                + std::to_string(slot) + ".")}};
     }
+    else if (!provenRoute(destination))
+        return {{}, {blocked("The destination \"" + destination + "\" is not proven in route evidence.")}};
     if (routePairExists(document, source, destination))
         return plan(document, {});
     const std::size_t insertion = routeInsertionPoint(document, *rank);

@@ -33,6 +33,8 @@ A structural fixture is a pair of exports, one before and one after a single Equ
 | [mpe-init-keytracking](mpe-init-keytracking/README.md) | `mpe-init-sources/s02-source1-noise-to-wavetable` | Add and move a Keytracking point | 2 |
 | [mpe-init-dangling-routes](mpe-init-dangling-routes/README.md) | `init MPE` | Routes to settings that a type change, a change to Empty, or a source switch removes | 5 |
 
+[mpe-init-route-indexes](mpe-init-route-indexes/README.md) is not a pair batch. It gives the setting that each route destination index reaches, as the Equator2 MOD MATRIX shows it. `route-indexes.json` holds the readings and the table of effect indexes that the structural planner accepts.
+
 Each batch has a `structural.json` file. Each entry in `pairs` names the before and after exports with SHA-256, the edit `kind`, and the Equator2 `gesture`. `tools/schema/structural_fixtures.py --write` computes the other facts of each pair from the bytes:
 
 - `changedSpans` gives the byte range and the records of each change in the before and after export. A `CONNECTION` block is one record. The root `uuid` is a separate span.
