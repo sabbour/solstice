@@ -63,7 +63,6 @@ CONTROL_TYPES = {
 
 PENDING_REGIONS = (
     ("C", "Shell controls and overlays after dirty file actions"),
-    ("E", "ROUTING"),
     ("M", "SAVE AS"),
 )
 

@@ -209,7 +209,7 @@ The two filter strips use the same controls. `FILTER 1` sits to the left of `FIL
 
 The top panel puts Sources `1` to `3` on the left and Sources `4` to `6` on the right. The center shows filter topology above ring modulation. The last row shows filter sends and output gains. The [lower workspace](#lower-workspace) stays below this panel, as it does in Equator2.
 
-The source rows reuse the [source header](#source-rows) without its expansion control. A source number identifies the row. The rows omit the sound graph and pitch controls. Noise still uses its noise type selector in place of content and arrows.
+The source rows reuse the [source header](#source-rows) without its expansion control. A source number identifies the row. The number shows the selected `SYNTH` source, but a click on it or on the row selects nothing. The header uses one line on both sides, so the rows have no title. The rows omit the sound graph and pitch controls. Noise still uses its noise type selector in place of content and arrows. A content choice in a `ROUTING` header changes the same source content as in `SYNTH`. The source sends are only on `ROUTING`.
 
 | Section | Controls in order | Types and actions |
 | --- | --- | --- |
@@ -220,7 +220,7 @@ The source rows reuse the [source header](#source-rows) without its expansion co
 | `OUTPUTS (VCAS)` | `FX 1`, `FX 2`, `Dry` | Three knobs for the levels of the summed signals before the effects or dry output. |
 | `FILTER 2` | `FX 1`, `FX 2`, `Dry` | Three knobs for the second filter output. The section dims when the filter is off. |
 
-Filter sends, FX and dry sends, and modulated knobs have distinct ring states. Solstice uses its own visual tokens for these states. The [routing values](FIELD_VALUES.md#routing) give the gain scale for every send.
+Filter sends, FX and dry sends, and modulated knobs have distinct ring states. Solstice uses its own visual tokens for these states. A send with a modulation connection has a dashed ring outside its dial. The sends of a source that is off and the outputs of a filter that is off use the disabled state and accept no edit. Their power switches stay live. The preset stores the `Ring Mod Enabled` state, but the schema gives no edit for it, so a read-only switch before the `RING MOD` title shows it. The `FILTER CONFIGURATION` field is read-only for the same reason: the tiles show the stored choice and accept no click. The [routing values](FIELD_VALUES.md#routing) give the gain scale for every send. `Input 1` and `Input 2` in the field IDs are the `FILTER 1` and `FILTER 2` outputs.
 
 ### EFFECTS
 

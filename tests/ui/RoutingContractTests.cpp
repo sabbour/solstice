@@ -1,0 +1,512 @@
+#include <doctest/doctest.h>
+
+#include "GeneratedLayoutContract.h"
+#include "components/ComboBox.h"
+#include "editor/RoutingFixture.h"
+#include "editor/SynthFixture.h"
+#include "panels/LowerWorkspace.h"
+#include "panels/RoutingPage.h"
+#include "panels/SynthPage.h"
+#include "shell/AppShell.h"
+
+#include <algorithm>
+#include <cmath>
+#include <initializer_list>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace
+{
+using namespace solstice;
+using namespace solstice::layout_contract;
+
+constexpr std::string_view noSide { "\xE2\x80\x94" };
+
+struct Row
+{
+    std::string label;
+    std::string type;
+
+    bool operator==(const Row& other) const { return label == other.label && type == other.type; }
+};
+
+std::string describe(const std::vector<Row>& rows)
+{
+    std::ostringstream stream;
+    for (const auto& row : rows)
+        stream << "[" << row.label << " | " << row.type << "] ";
+    return stream.str();
+}
+
+std::vector<Row> expected(std::string_view region, std::string_view side, std::string_view occurrence,
+                          std::string_view state = "All")
+{
+    std::vector<Row> result;
+    for (const auto& control : controls)
+        if (control.page == "ROUTING" && control.region == region && control.side == side
+            && control.occurrence == occurrence && (control.state == "All" || control.state == state))
+            result.push_back({ std::string(control.label), std::string(control.type) });
+    return result;
+}
+
+std::string text(const juce::String& value)
+{
+    return value.toStdString();
+}
+
+// Reads the visible controls of one production container in child order. The child order is the layout order.
+void read(const juce::Component& component, std::vector<Row>& rows)
+{
+    for (auto* child : component.getChildren())
+    {
+        if (!child->isVisible())
+            continue;
+
+        if (const auto* knob = dynamic_cast<const ui::Knob*>(child))
+            rows.push_back({ text(knob->model().label), "Knob" });
+        else if (const auto* toggle = dynamic_cast<const ui::Toggle*>(child))
+            rows.push_back({ text(toggle->model().label), "Toggle" });
+        else if (const auto* glyph = dynamic_cast<const ui::GlyphButton*>(child))
+        {
+            using Glyph = ui::GlyphButton::Glyph;
+            using Role = ui::GlyphButton::Role;
+            const auto type = glyph->role() == Role::ReadOnlyBadge ? "Read-only badge"
+                            : glyph->role() == Role::Badge         ? "Selectable badge"
+                            : glyph->role() == Role::Button        ? "Icon button"
+                            : glyph->glyph() == Glyph::Text        ? "Toggle"
+                                                                   : "Icon toggle";
+            rows.push_back({ text(glyph->model().label), type });
+        }
+        else if (const auto* box = dynamic_cast<const ui::ComboBox*>(child))
+            rows.push_back({ text(box->model().label), "Selector" });
+        else if (const auto* tile = dynamic_cast<const ui::ConfigurationTile*>(child))
+            rows.push_back({ text(tile->name()), "Diagram tile" });
+        else
+            read(*child, rows);
+    }
+}
+
+void checkRegion(const juce::Component& container, const std::vector<Row>& expectedRows)
+{
+    REQUIRE_FALSE(expectedRows.empty());
+    CHECK(container.isVisible());
+    std::vector<Row> actualRows;
+    read(container, actualRows);
+    CHECK_MESSAGE(actualRows == expectedRows,
+                  "expected " << describe(expectedRows) << "\nactual   " << describe(actualRows));
+}
+
+// Fixture: the production ROUTING page in an AppShell canvas at one scale, at the values of mock 02. Like the app, the
+// fixture commits each value edit and sends a new model.
+struct RoutingCanvas
+{
+    explicit RoutingCanvas(double scale = 1.0)
+    {
+        gallery::editor::applyRoutingFixture(routing);
+        routing.setControlCallback([this](const ui::ControlEvent& event)
+        {
+            edits.push_back(event);
+            if (event.gesture != ui::ControlGesture::Commit)
+                return;
+            auto model = routing.model();
+            model.values[event.id] = event.value;
+            routing.setModel(std::move(model));
+        });
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setSize(juce::roundToInt(1461 * scale), juce::roundToInt(972 * scale));
+        shell.setPage(&routing, "ROUTING", &workspace);
+    }
+
+    ~RoutingCanvas()
+    {
+        shell.setPage(nullptr, {});
+    }
+
+    void set(const juce::String& id, double value)
+    {
+        auto model = routing.model();
+        model.values[id] = value;
+        routing.setModel(std::move(model));
+    }
+
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    ui::RoutingPage routing;
+    ui::LowerWorkspace workspace;
+    ui::AppShell shell;
+    std::vector<ui::ControlEvent> edits;
+};
+
+// The live bounds of a panel in canvas px, read through the canvas transform.
+juce::Rectangle<float> canvasBounds(ui::AppShell& shell, juce::Component& panel)
+{
+    auto* holder = shell.canvas().getParentComponent();
+    REQUIRE(holder != nullptr);
+    const auto scale = static_cast<float>(shell.canvasScale());
+    const auto area = holder->getLocalArea(&panel, panel.getLocalBounds().toFloat());
+    return { area.getX() / scale, area.getY() / scale, area.getWidth() / scale, area.getHeight() / scale };
+}
+
+const Rectangle& measured(std::string_view panel, std::string_view occurrence)
+{
+    const auto found = std::find_if(rectangles.begin(), rectangles.end(), [&](const Rectangle& rectangle)
+    {
+        return rectangle.state == "Routing" && rectangle.panel == panel && rectangle.occurrence == occurrence;
+    });
+    REQUIRE_MESSAGE(found != rectangles.end(), std::string(panel) << " / " << std::string(occurrence));
+    return *found;
+}
+
+void checkBounds(ui::AppShell& shell, juce::Component& component, const Rectangle& expectedBounds)
+{
+    CAPTURE(std::string(expectedBounds.panel));
+    CAPTURE(std::string(expectedBounds.occurrence));
+    CHECK(expectedBounds.evidence == "Bounds");
+    REQUIRE(shell.canvas().isParentOf(&component));
+    const auto live = canvasBounds(shell, component);
+    CHECK(std::abs(live.getX() - static_cast<float>(expectedBounds.x)) <= 2.0f);
+    CHECK(std::abs(live.getY() - static_cast<float>(expectedBounds.y)) <= 2.0f);
+    CHECK(std::abs(live.getRight() - static_cast<float>(expectedBounds.x + expectedBounds.width)) <= 2.0f);
+    CHECK(std::abs(live.getBottom() - static_cast<float>(expectedBounds.y + expectedBounds.height)) <= 2.0f);
+}
+
+ui::Knob& sendKnob(ui::SendCell& cell)
+{
+    auto* knob = cell.knob();
+    REQUIRE(knob != nullptr);
+    return *knob;
+}
+} // namespace
+
+TEST_CASE("The ROUTING rows, center, and output row match the layout contract at both canvas scales")
+{
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        RoutingCanvas canvas(scale);
+        auto& routing = canvas.routing;
+        // Mock 02: two Wavetable sources, a Granular source, two Sampler sources, and a Noise source.
+        CHECK(routing.source(5).kind() == ui::SourceKind::Noise);
+        CHECK(routing.source(3).kind() == ui::SourceKind::Sampler);
+        for (int index = 0; index < 6; ++index)
+        {
+            CAPTURE(index);
+            auto& row = routing.source(index);
+            CHECK(row.style() == ui::SourceCard::Style::Routing);
+            const auto side = index < 3 ? "Left" : "Right";
+            const auto occurrence = std::to_string(index + 1);
+            const auto state = row.kind() == ui::SourceKind::Noise ? "Noise" : "Pitched";
+            checkRegion(row.header(), expected("Source/Header", side, occurrence, state));
+            checkRegion(row.sends(), expected("Source/Sends", side, occurrence));
+            CHECK_FALSE(row.sound().isVisible());
+        }
+
+        checkRegion(routing.configuration(), expected("Filter configuration", "Center", noSide));
+        checkRegion(routing.ringMod(), expected("Ring mod", "Center", noSide));
+        checkRegion(routing.output(0), expected("Filter 1 output", "Left", noSide));
+        checkRegion(routing.output(1), expected("Outputs (VCAs)", "Center", noSide));
+        checkRegion(routing.output(2), expected("Filter 2 output", "Right", noSide));
+    }
+}
+
+TEST_CASE("The ROUTING panels and send cells match the measured bounds at both canvas scales")
+{
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        RoutingCanvas canvas(scale);
+        auto& routing = canvas.routing;
+        auto& shell = canvas.shell;
+
+        checkBounds(shell, routing, measured("Top panel", "1"));
+        checkBounds(shell, routing.sourceStack(0), measured("Left stack, right stack", "1"));
+        checkBounds(shell, routing.sourceStack(1), measured("Left stack, right stack", "2"));
+        for (int index = 0; index < 6; ++index)
+            checkBounds(shell, routing.source(index), measured("Source rows", std::to_string(index + 1)));
+
+        auto& source = routing.source(0);
+        checkBounds(shell, source.sends(), measured("Send group of Source 1", "1"));
+        const auto cells = "Source 1 send cells Filter 1, FX 1, FX 2, Dry";
+        checkBounds(shell, source.sendCell(0), measured(cells, "1"));
+        checkBounds(shell, source.sendCell(2), measured(cells, "2"));
+        checkBounds(shell, source.sendCell(3), measured(cells, "3"));
+        checkBounds(shell, source.sendCell(4), measured(cells, "4"));
+
+        checkBounds(shell, routing.center(), measured("Center", "1"));
+        const auto tiles = "Filter configuration area and tiles";
+        checkBounds(shell, routing.configuration(), measured(tiles, "1"));
+        for (int index = 0; index < 4; ++index)
+            checkBounds(shell, routing.tile(index), measured(tiles, std::to_string(index + 2)));
+        const auto ring = "Ring Mod sends and their five cells";
+        checkBounds(shell, routing.ringMod(), measured(ring, "1"));
+        for (int index = 0; index < 5; ++index)
+            checkBounds(shell, routing.ringModCell(index), measured(ring, std::to_string(index + 2)));
+
+        const auto filter = "Filter 1 output and its three cells";
+        checkBounds(shell, routing.output(0), measured(filter, "1"));
+        const auto outputs = "OUTPUTS (VCAS) and its three cells";
+        checkBounds(shell, routing.output(1), measured(outputs, "1"));
+        for (int index = 0; index < 3; ++index)
+        {
+            checkBounds(shell, routing.outputCell(0, index), measured(filter, std::to_string(index + 2)));
+            checkBounds(shell, routing.outputCell(1, index), measured(outputs, std::to_string(index + 2)));
+        }
+        checkBounds(shell, routing.output(2), measured("Filter 2 output", "1"));
+
+        // The three bottom groups fill the measured bottom row from edge to edge.
+        const auto& row = measured("Bottom row", "1");
+        CHECK(std::abs(canvasBounds(shell, routing.output(0)).getX() - static_cast<float>(row.x)) <= 2.0f);
+        CHECK(std::abs(canvasBounds(shell, routing.output(2)).getRight() - static_cast<float>(row.x + row.width)) <= 2.0f);
+    }
+}
+
+TEST_CASE("Each ROUTING send is bound to its own field in reference order and shows its gain in dB")
+{
+    RoutingCanvas canvas;
+    auto& routing = canvas.routing;
+    for (int index = 0; index < 6; ++index)
+    {
+        CAPTURE(index);
+        const auto fields = ui::sourceSendFields(index + 1);
+        for (int send = 0; send < ui::SourceCard::sendCount; ++send)
+            CHECK(sendKnob(routing.source(index).sendCell(send)).model().id == fields[send]);
+    }
+
+    const std::vector<std::string> ring { "Ring Mod to Filter 1 Mixer Gain", "Ring Mod to Filter 2 Mixer Gain",
+                                          "Ring Mod to FX 1 Mixer Gain", "Ring Mod to FX 2 Mixer Gain",
+                                          "Ring Mod to Dry Mixer Gain" };
+    for (int index = 0; index < 5; ++index)
+        CHECK(text(sendKnob(routing.ringModCell(index)).model().id) == ring[static_cast<std::size_t>(index)]);
+
+    // "Input N" is the output of Filter N. OUTPUTS (VCAS) sets the summed signal before the effects or dry output.
+    const std::vector<std::vector<std::string>> outputs {
+        { "Input 1 to FX 1 Mixer Gain", "Input 1 to FX 2 Mixer Gain", "Input 1 to Dry Mixer Gain" },
+        { "Output to FX 1 Mixer Gain", "Output to FX 2 Mixer Gain", "Output to Dry Mixer Gain" },
+        { "Input 2 to FX 1 Mixer Gain", "Input 2 to FX 2 Mixer Gain", "Input 2 to Dry Mixer Gain" } };
+    for (int group = 0; group < 3; ++group)
+        for (int index = 0; index < 3; ++index)
+            CHECK(text(sendKnob(routing.outputCell(group, index)).model().id)
+                  == outputs[static_cast<std::size_t>(group)][static_cast<std::size_t>(index)]);
+    REQUIRE(routing.control("Filter 1 Enabled") != nullptr);
+    REQUIRE(routing.control("Filter 2 Enabled") != nullptr);
+
+    // The gain scale of FIELD_VALUES.md: 1.0 is 0 dB, and 0.0 is silence.
+    canvas.set("Source 1 to Filter 1 Mixer Gain", 1.0);
+    canvas.set("Source 1 to Dry Mixer Gain", 0.0);
+    auto& source = routing.source(0);
+    CHECK(sendKnob(source.sendCell(0)).model().valueText == "0.0 dB");
+    CHECK(sendKnob(source.sendCell(4)).model().valueText == "-INF dB");
+    CHECK(sendKnob(source.sendCell(0)).model().unit == "dB");
+
+    // An arrow key commits a new gain for that send alone.
+    REQUIRE(sendKnob(source.sendCell(2)).keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    REQUIRE(canvas.edits.size() == 1);
+    CHECK(canvas.edits[0].id == "Source 1 to FX 1 Mixer Gain");
+    CHECK(canvas.edits[0].gesture == ui::ControlGesture::Commit);
+    CHECK(canvas.edits[0].value > 0.0);
+    CHECK(sendKnob(source.sendCell(2)).model().value == doctest::Approx(canvas.edits[0].value));
+    CHECK(sendKnob(source.sendCell(2)).model().valueText.endsWith(" dB"));
+}
+
+TEST_CASE("A filter configuration tile shows the stored choice and sends its raw value")
+{
+    RoutingCanvas canvas;
+    auto& routing = canvas.routing;
+    CHECK(routing.tile(0).name() == "SERIAL");
+    CHECK(routing.tile(1).name() == "PARALLEL");
+    CHECK(routing.tile(2).name() == "SUMMED");
+    CHECK(routing.tile(3).name() == "MIXED");
+
+    canvas.set("Filter Routing Type", 0.0);
+    CHECK(routing.tile(0).selected());
+    CHECK(routing.tile(0).getToggleState());
+    CHECK_FALSE(routing.tile(1).selected());
+
+    canvas.set("Filter Routing Type", 2.0);
+    CHECK(routing.tile(2).selected());
+    CHECK_FALSE(routing.tile(0).selected());
+
+    // The schema has no write evidence for this field, so the tiles show it and reject input.
+    CHECK(routing.tile(1).model().readOnly);
+    routing.tile(1).clicked();
+    CHECK(canvas.edits.empty());
+
+    // With a writable field, a tile sends the stored raw value of its choice. The selected tile sends nothing.
+    ui::ConfigurationTile tile(ui::ConfigurationTile::Diagram::Parallel, "PARALLEL", 1.0);
+    std::vector<ui::ControlEvent> events;
+    tile.setEventCallback([&events](const ui::ControlEvent& event) { events.push_back(event); });
+    ui::ControlModel model;
+    model.id = "Filter Routing Type";
+    model.label = "Filter configuration";
+    model.maximum = 3.0;
+    tile.setModel(model);
+    tile.clicked();
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].id == "Filter Routing Type");
+    CHECK(events[0].gesture == ui::ControlGesture::Commit);
+    CHECK(events[0].value == doctest::Approx(1.0));
+    model.value = 1.0;
+    tile.setModel(model);
+    CHECK(tile.selected());
+    tile.clicked();
+    CHECK(events.size() == 1);
+}
+
+TEST_CASE("Sends of a powered-off source or filter show the off state, and a modulated send shows its ring")
+{
+    RoutingCanvas canvas;
+    auto& routing = canvas.routing;
+
+    // Source 1 plays. Source 2 is off, so its sends show the disabled state and send no event.
+    for (int send = 0; send < ui::SourceCard::sendCount; ++send)
+    {
+        CHECK(sendKnob(routing.source(0).sendCell(send)).model().enabled);
+        CHECK_FALSE(sendKnob(routing.source(1).sendCell(send)).model().enabled);
+    }
+    sendKnob(routing.source(1).sendCell(0)).keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    CHECK(canvas.edits.empty());
+
+    // The power switch stays live. Its commit turns the sends on.
+    auto* power = dynamic_cast<ui::Toggle*>(routing.source(1).control("Source 2 Enabled"));
+    REQUIRE(power != nullptr);
+    CHECK(power->model().enabled);
+    REQUIRE(power->keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    REQUIRE(canvas.edits.size() == 1);
+    CHECK(canvas.edits[0].id == "Source 2 Enabled");
+    CHECK(sendKnob(routing.source(1).sendCell(0)).model().enabled);
+
+    // Filter 2 is off, so its outputs are off. Filter 1 and OUTPUTS (VCAS) stay on.
+    for (int index = 0; index < 3; ++index)
+    {
+        CHECK(sendKnob(routing.outputCell(0, index)).model().enabled);
+        CHECK(sendKnob(routing.outputCell(1, index)).model().enabled);
+        CHECK_FALSE(sendKnob(routing.outputCell(2, index)).model().enabled);
+    }
+    auto* filterPower = dynamic_cast<ui::Toggle*>(routing.control("Filter 2 Enabled"));
+    REQUIRE(filterPower != nullptr);
+    CHECK(filterPower->model().enabled);
+    canvas.set("Filter 2 Enabled", 1.0);
+    CHECK(sendKnob(routing.outputCell(2, 0)).model().enabled);
+
+    // The fixture connects a modulation source to the Filter 1 output to FX 1. Only that send shows the ring.
+    CHECK(routing.outputCell(0, 0).modulated());
+    CHECK_FALSE(routing.outputCell(0, 1).modulated());
+    CHECK_FALSE(routing.outputCell(1, 0).modulated());
+    for (int index = 0; index < 5; ++index)
+        CHECK_FALSE(routing.ringModCell(index).modulated());
+
+    // A connection to a source send marks that send in its row.
+    auto model = routing.model();
+    model.structure.modulation.destinations.add("Source 4 to Dry Mixer Gain");
+    ui::ModulationConnectionModel connection;
+    connection.id = "Source 4 Dry";
+    connection.destination = model.structure.modulation.destinations.size() - 1;
+    model.structure.modulation.connections.push_back(connection);
+    routing.setModel(model);
+    CHECK(routing.source(3).sendCell(4).modulated());
+    CHECK_FALSE(routing.source(3).sendCell(3).modulated());
+}
+
+TEST_CASE("CP14: a ROUTING send edit keeps the selected SYNTH source and the lower workspace")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    ui::SynthPage synth;
+    ui::RoutingPage routing;
+    ui::LowerWorkspace workspace;
+    ui::AppShell shell;
+    ui::EditorPanelState panel;
+    std::vector<ui::ControlEvent> edits;
+    gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
+    gallery::editor::applyRoutingFixture(routing);
+
+    // Like the app registrations: one set of values, one shared selection, and SYNTH owns the content choice.
+    auto values = synth.model().values;
+    const auto commit = [&](const ui::ControlEvent& event)
+    {
+        edits.push_back(event);
+        if (event.gesture != ui::ControlGesture::Commit)
+            return;
+        values[event.id] = event.value;
+        auto synthModel = synth.model();
+        synthModel.values = values;
+        synth.setModel(std::move(synthModel));
+        auto routingModel = routing.model();
+        routingModel.values = values;
+        routing.setModel(std::move(routingModel));
+    };
+    const auto select = [&](const ui::EditorPanelAction& action)
+    {
+        const auto result = ui::applyPanelAction(panel, action);
+        synth.setSelectedSource(panel.source);
+        routing.setSelectedSource(panel.source);
+        if (const auto* edit = std::get_if<ui::SynthPageAction>(&result.request))
+            if (const auto* event = std::get_if<ui::ControlEvent>(edit))
+                commit(*event);
+    };
+    synth.setActionCallback([&](const ui::SynthPageAction& action)
+    {
+        if (const auto* event = std::get_if<ui::ControlEvent>(&action))
+            commit(*event);
+    });
+    synth.setPanelCallback(select);
+    routing.setControlCallback(commit);
+    routing.setContentLookup([&synth](int source) { return synth.contentIndex(source); });
+    routing.setContentCallback([&synth](const ui::ContentEvent& event) { synth.chooseContent(event.source, event.content); });
+    commit({ "Filter 1 Enabled", ui::ControlGesture::Commit, 1.0 });
+    edits.clear();
+
+    shell.setFixedCanvas(true);
+    shell.setNavigationVisible(true);
+    shell.setSize(1461, 972);
+    shell.setPage(&synth, "SYNTH", &workspace);
+
+    // Select Source 2 on SYNTH. It is off, so the click also turns it on.
+    synth.source(1).badge().onClick();
+    REQUIRE(panel.source == 1);
+    REQUIRE(synth.expanded(1).isVisible());
+    REQUIRE(edits.size() == 1);
+    CHECK(edits[0].id == "Source 2 Enabled");
+
+    // ROUTING replaces the top panel. The lower workspace stays, and the Source 2 badge shows the selection.
+    select(ui::SelectPage { ui::EditorTab::Routing });
+    shell.setPage(&routing, "ROUTING", &workspace);
+    CHECK(workspace.getParentComponent() == &shell.canvas());
+    CHECK(routing.selectedSource() == 1);
+    CHECK(routing.source(1).badge().isOn());
+    CHECK_FALSE(routing.source(0).badge().isOn());
+    CHECK(routing.source(1).badge().role() == ui::GlyphButton::Role::ReadOnlyBadge);
+
+    // Edit the Source 2 send to FX 1.
+    auto* send = routing.source(1).sendCell(2).knob();
+    REQUIRE(send != nullptr);
+    REQUIRE(send->model().enabled);
+    REQUIRE(send->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    REQUIRE(edits.size() == 2);
+    CHECK(edits[1].id == "Source 2 to FX 1 Mixer Gain");
+    const auto sent = edits[1].value;
+    CHECK(send->model().value == doctest::Approx(sent));
+
+    // A ROUTING content choice goes to SYNTH, and both pages show it.
+    const auto before = synth.contentIndex(0);
+    REQUIRE(before >= 0);
+    CHECK(routing.source(0).content().model().value == doctest::Approx(before));
+    REQUIRE(routing.source(0).content().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    CHECK(synth.contentIndex(0) == before + 1);
+    CHECK(routing.source(0).content().model().value == doctest::Approx(before + 1));
+    CHECK(edits.size() == 2);
+
+    // Return to SYNTH: Source 2 is still selected, the analyzer stays closed, and the send keeps its value.
+    select(ui::SelectPage { ui::EditorTab::Synth });
+    shell.setPage(&synth, "SYNTH", &workspace);
+    CHECK(panel.source == 1);
+    CHECK(synth.selectedSource() == 1);
+    CHECK(synth.expanded(1).isVisible());
+    CHECK_FALSE(synth.analyzer().isVisible());
+    CHECK(synth.source(1).model().selected);
+    CHECK(static_cast<double>(synth.model().values.at("Source 2 to FX 1 Mixer Gain")) == doctest::Approx(sent));
+    CHECK(synth.source(0).content().model().value == doctest::Approx(before + 1));
+    CHECK(workspace.getParentComponent() == &shell.canvas());
+    CHECK(edits.size() == 2);
+}

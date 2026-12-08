@@ -7,6 +7,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <variant>
@@ -31,6 +32,7 @@ struct SourceCardModel
     juce::StringArray contents;
     int content { -1 };
     juce::String contentName;
+    juce::StringArray modulated; // ROUTING: the schema IDs of the sends with a modulation connection
     bool selected { false };
     bool enabled { true };
 };
@@ -60,12 +62,19 @@ using SourceCardCallback = std::function<void(const SourceCardAction&)>;
  * their own, as the SYNTH mock does. The sound row holds Coarse, Fine, the
  * pitch icons, the source waveform, Pan, and Level. A Noise source shows the
  * noise type in place of the content and Width and Density in place of the
- * pitch controls. The EDITOR_UI.md source row table gives the order. ROUTING
- * can use the same header later.
+ * pitch controls. The EDITOR_UI.md source row table gives the order.
+ *
+ * The Routing style is the ROUTING row. It keeps the same header, on one line
+ * on each side and with no title, because the number badge names the row.
+ * The badge is read-only and shows the selected SYNTH source. A send group
+ * replaces the sound row. It holds the Filter 1, Filter 2, FX 1, FX 2, and Dry
+ * send knobs in five equal SendCell columns. A send of a powered-off source
+ * shows the disabled state and sends no event. A send in the modulated list of
+ * the model shows the modulation ring. A row click sends nothing.
  *
  * Each field control sends a ControlEvent with its schema ID. The content
- * selector and the arrows send a ContentEvent. A click on the badge sends a
- * SelectSource with the Badge click. A click on the row background, or any
+ * selector and the arrows send a ContentEvent. In the Synth style, a click on
+ * the badge sends a SelectSource with the Badge click. A click on the row background, or any
  * click in a powered-off row, sends a SelectSource with the Row click. The
  * Pitch Bend or Glide switch has no preset field, so it stays disabled. A
  * disabled model sends no event. The row does not store a committed value.
@@ -79,8 +88,18 @@ using SourceCardCallback = std::function<void(const SourceCardAction&)>;
 class SourceCard final : public juce::Component
 {
 public:
+    /** The page that shows the row. */
+    enum class Style
+    {
+        Synth,
+        Routing
+    };
+
+    /** Number of send knobs in a Routing row. */
+    static constexpr int sendCount { 5 };
+
     /** Makes the row of "Source N". Allocation can throw an exception. */
-    explicit SourceCard(int source);
+    explicit SourceCard(int source, Style style = Style::Synth);
     /** Destruction cannot fail. */
     ~SourceCard() override;
 
@@ -88,6 +107,8 @@ public:
     const juce::String& section() const noexcept { return section_; }
     /** Returns true for Sources 4 to 6, which mirror the order. */
     bool mirrored() const noexcept { return mirrored_; }
+    /** Returns the style. */
+    Style style() const noexcept { return style_; }
     /** Shows a model. Each control gets its value from the model, or the fixture value. */
     void setModel(SourceCardModel model);
     /** Returns the last model. The reference is valid until the next setModel. */
@@ -101,8 +122,12 @@ public:
     juce::Component* control(const juce::String& schemaId) const;
     /** Returns the header group. */
     juce::Component& header() noexcept { return header_; }
-    /** Returns the sound control group. */
+    /** Returns the sound control group. A Routing row does not show it. */
     juce::Component& sound() noexcept { return sound_; }
+    /** Returns the send group. Only a Routing row shows it. */
+    juce::Component& sends() noexcept { return sends_; }
+    /** Returns a send cell: 0 is Filter 1, then Filter 2, FX 1, FX 2, and Dry. The index must be 0 to 4. */
+    SendCell& sendCell(int index) noexcept { return cells_[static_cast<std::size_t>(index)]; }
     /** Returns the content selector. */
     ComboBox& content() noexcept { return *content_; }
     /** Returns the content arrow: false is Previous, true is Next. */
@@ -131,6 +156,7 @@ private:
     int index_;
     juce::String section_;
     bool mirrored_;
+    Style style_;
     SourceCardModel model_;
     SourceKind kind_ { SourceKind::Wavetable };
     SourceCardCallback callback_;
@@ -138,6 +164,9 @@ private:
     juce::Component header_;
     juce::Component sound_;
     FieldControls fields_;
+    juce::Component sends_;
+    std::array<SendCell, sendCount> cells_;
+    FieldControls sendFields_;
     std::unique_ptr<LabelClip> contentClip_;
     ComboBox* content_ { nullptr };
     GlyphButton previous_ { GlyphButton::Glyph::Previous, GlyphButton::Role::Button };
@@ -152,4 +181,6 @@ private:
 
 /** Returns the schema IDs that the row of a source can show. 1 is Source 1. Any thread can call it. */
 juce::StringArray sourceRowFields(int source);
+/** Returns the schema IDs of the five sends of a source in row order. 1 is Source 1. Any thread can call it. */
+juce::StringArray sourceSendFields(int source);
 } // namespace solstice::ui

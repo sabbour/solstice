@@ -270,7 +270,10 @@ juce::String specLabel(std::string_view text)
 GlyphButton::GlyphButton(Glyph glyph, Role role, juce::String text)
     : juce::Button(text), glyph_(glyph), role_(role), text_(std::move(text))
 {
-    setWantsKeyboardFocus(true);
+    // A read-only badge only names its row, so it takes no focus and no click.
+    setWantsKeyboardFocus(role_ != Role::ReadOnlyBadge);
+    if (role_ == Role::ReadOnlyBadge)
+        setInterceptsMouseClicks(false, false);
     // A mouse click does not show the focus ring. The ring is for keyboard use, as with IconButton.
     setMouseClickGrabsKeyboardFocus(false);
     setClickingTogglesState(false);
@@ -306,7 +309,7 @@ bool GlyphButton::acceptsInput() const noexcept
 
 void GlyphButton::clicked()
 {
-    if (!acceptsInput() || !callback_ || role_ == Role::Badge)
+    if (!acceptsInput() || !callback_ || role_ == Role::Badge || role_ == Role::ReadOnlyBadge)
         return;
 
     const auto value = role_ == Role::Toggle ? (isOn() ? model_.minimum : model_.maximum) : pressValue_;
@@ -320,7 +323,7 @@ void GlyphButton::paintButton(juce::Graphics& graphics, bool isMouseOver, bool i
     const auto hover = (isMouseOver || isButtonDown) && enabled && acceptsInput();
     const auto on = isOn();
     // The selected badge uses the accent fill. An on toggle uses the selected surface.
-    const auto accent = role_ == Role::Badge && on;
+    const auto accent = (role_ == Role::Badge || role_ == Role::ReadOnlyBadge) && on;
     const auto fill = accent              ? tokens::colour::primaryInk
                     : !enabled            ? tokens::colour::controlWell
                     : on || hover         ? tokens::colour::activeTrack
@@ -347,6 +350,59 @@ void GlyphButton::paintButton(juce::Graphics& graphics, bool isMouseOver, bool i
     graphics.strokePath(glyphPath(glyph_, box),
                         juce::PathStrokeType(tokens::size::hairline, juce::PathStrokeType::mitered,
                                              juce::PathStrokeType::rounded));
+}
+
+SendCell::SendCell()
+{
+    setInterceptsMouseClicks(false, true);
+}
+
+void SendCell::setModulated(bool modulated)
+{
+    if (modulated_ == modulated)
+        return;
+
+    modulated_ = modulated;
+    repaint();
+}
+
+Knob* SendCell::knob() const
+{
+    for (auto* child : getChildren())
+        if (auto* found = dynamic_cast<Knob*>(child))
+            return found;
+    return nullptr;
+}
+
+void SendCell::resized()
+{
+    if (auto* control = knob())
+    {
+        const auto height = juce::jmin(getHeight(), control->preferredHeight());
+        control->setBounds(0, (getHeight() - height) / 2, getWidth(), height);
+    }
+}
+
+void SendCell::paintOverChildren(juce::Graphics& graphics)
+{
+    const auto* control = knob();
+    if (!modulated_ || control == nullptr || !control->isVisible())
+        return;
+
+    // The ring circles the dial outside the focus ring. The dial is the top square of the knob.
+    const auto diameter = static_cast<float>(control->model().compact ? tokens::size::compactKnobDiameter
+                                                                      : tokens::size::knobDiameter);
+    const auto bounds = control->getBounds().toFloat();
+    const auto dial = juce::Rectangle<float>(diameter, diameter)
+                          .withCentre({ bounds.getCentreX(), bounds.getY() + diameter * 0.5f })
+                          .expanded(static_cast<float>(tokens::space::xs) + tokens::size::hairline);
+    juce::Path ring;
+    ring.addEllipse(dial);
+    const float dashes[] { tokens::size::trackWidth, tokens::size::indicatorWidth };
+    juce::Path dashed;
+    juce::PathStrokeType(tokens::size::hairline).createDashedStroke(dashed, ring, dashes, 2);
+    graphics.setColour(colour(control->model().enabled ? tokens::colour::primaryInk : tokens::colour::disabledInk));
+    graphics.fillPath(dashed);
 }
 
 LabelClip::LabelClip(std::unique_ptr<juce::Component> control) : control_(std::move(control))
