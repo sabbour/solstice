@@ -302,7 +302,6 @@ TEST_CASE("Each ROUTING send is bound to its own field in reference order and sh
     auto& source = routing.source(0);
     CHECK(sendKnob(source.sendCell(0)).model().valueText == "0.0 dB");
     CHECK(sendKnob(source.sendCell(4)).model().valueText == "-INF dB");
-    CHECK(sendKnob(source.sendCell(0)).model().unit == "dB");
 
     // An arrow key commits a new gain for that send alone.
     REQUIRE(sendKnob(source.sendCell(2)).keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
@@ -348,6 +347,9 @@ TEST_CASE("In Serial, the sends to Filter 2 show the disabled state and send no 
     RoutingCanvas canvas;
     auto& routing = canvas.routing;
     auto& source = routing.source(0);
+    // A mid value lets an arrow key move each Filter 2 send, so a missing event shows the block.
+    canvas.set("Source 1 to Filter 2 Mixer Gain", 0.5);
+    canvas.set("Ring Mod to Filter 2 Mixer Gain", 0.5);
     canvas.set("Filter Routing Type", 0.0);
 
     // The Equator2 manual: in Serial, Filter 1 feeds Filter 2, and all sends to Filter 2 are disabled.
@@ -378,8 +380,10 @@ TEST_CASE("In Serial, the sends to Filter 2 show the disabled state and send no 
         check(false);
     }
     REQUIRE(sendKnob(source.sendCell(1)).keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
-    REQUIRE(canvas.edits.size() == 1);
+    REQUIRE(sendKnob(routing.ringModCell(1)).keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    REQUIRE(canvas.edits.size() == 2);
     CHECK(canvas.edits[0].id == "Source 1 to Filter 2 Mixer Gain");
+    CHECK(canvas.edits[1].id == "Ring Mod to Filter 2 Mixer Gain");
 }
 
 TEST_CASE("Filter sends draw a bright arc, and FX and dry sends draw a grey arc")

@@ -94,9 +94,10 @@ std::map<juce::String, int> catalogIds(std::initializer_list<juce::Component*> c
 }
 
 // Checks that the composites have one control for each visible spec of the section and no control for a hidden spec.
-// The repeated suffixes are fields that both the source row and the expanded source show.
+// The repeated suffixes are fields that both the source row and the expanded source show. The elsewhere suffixes are
+// fields that another page owns, so these composites show no control for them.
 void checkCoverage(std::initializer_list<juce::Component*> composites, const std::string& section,
-                   const juce::StringArray& repeated = {})
+                   const juce::StringArray& repeated = {}, const juce::StringArray& elsewhere = {})
 {
     CAPTURE(section);
     auto ids = catalogIds(composites);
@@ -106,12 +107,13 @@ void checkCoverage(std::initializer_list<juce::Component*> composites, const std
         CAPTURE(id);
         const auto count = ids[id];
         ids.erase(id);
+        const auto suffix = id.fromFirstOccurrenceOf(juce::String(section) + " ", false, false);
         // The expanded Sampler source shows its stored fields read-only, though the catalog hides them.
         if (spec->placement == ControlPlacement::Hidden && id.startsWith(juce::String(section) + " Sampler "))
             CHECK(count == 1);
-        else if (spec->placement == ControlPlacement::Hidden)
+        else if (spec->placement == ControlPlacement::Hidden || elsewhere.contains(suffix))
             CHECK(count == 0);
-        else if (repeated.contains(id.fromFirstOccurrenceOf(juce::String(section) + " ", false, false)))
+        else if (repeated.contains(suffix))
             CHECK((count == 1 || count == 2));
         else
             CHECK(count == 1);
@@ -207,7 +209,10 @@ TEST_CASE("Each source row and its expanded panel make one control for each visi
         // The row and the expanded Noise or read-only group both show the type and the noise fields, as EDITOR_UI.md
         // gives them. The previous and next arrows of the source filter both set its tone position.
         checkCoverage({ &row, &panel }, "Source " + std::to_string(source),
-                      { "Type", "Noise Type", "Noise Width", "Noise Density", "Filter Tone Post Mode Enabled" });
+                      { "Type", "Noise Type", "Noise Width", "Noise Density", "Filter Tone Post Mode Enabled" },
+                      // The ROUTING page owns the source sends.
+                      { "to Filter 1 Mixer Gain", "to Filter 2 Mixer Gain", "to FX 1 Mixer Gain", "to FX 2 Mixer Gain",
+                        "to Dry Mixer Gain" });
     }
 }
 
