@@ -154,7 +154,9 @@ public:
 
     /**
      * Handles a key from the preset rows. Up and Down send LoadPreset for the
-     * previous or next readable row. With no loaded row in the list, Down
+     * previous or next readable row. In PLAYLISTS and EDIT PLAYLIST with an
+     * open playlist, the rows are the playlist entries in playlist order.
+     * Otherwise they are the library rows. With no loaded row in the list, Down
      * loads the first readable row and Up loads the last. Enter does
      * nothing. Returns true if the key was used.
      */

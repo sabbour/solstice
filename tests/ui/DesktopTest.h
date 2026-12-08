@@ -38,12 +38,16 @@ private:
 /**
  * A desktop peer without a native window. A native hit test depends on the
  * other windows on the screen. This peer contains each point in its bounds.
- * PointerHost creates and owns it.
+ * A focused peer lets a component take the keyboard focus without a native
+ * window. PointerHost creates and owns it.
  */
 class TestPeer final : public juce::ComponentPeer
 {
 public:
-    TestPeer(juce::Component& component, int styleFlags) : juce::ComponentPeer(component, styleFlags) {}
+    TestPeer(juce::Component& component, int styleFlags, bool focused = false)
+        : juce::ComponentPeer(component, styleFlags), focused_(focused)
+    {
+    }
 
     void* getNativeHandle() const override { return nullptr; }
     void setVisible(bool) override {}
@@ -64,7 +68,7 @@ public:
     bool setAlwaysOnTop(bool) override { return false; }
     void toFront(bool) override {}
     void toBehind(juce::ComponentPeer*) override {}
-    bool isFocused() const override { return false; }
+    bool isFocused() const override { return focused_; }
     void grabFocus() override {}
     void repaint(const juce::Rectangle<int>&) override {}
     void performAnyPendingRepaintsNow() override {}
@@ -75,18 +79,19 @@ private:
     void textInputRequired(juce::Point<int>, juce::TextInputTarget&) override {}
 
     juce::Rectangle<int> bounds_;
+    bool focused_;
 };
 
 /**
  * Holds a component on a TestPeer and sends left-button events through JUCE
- * to its mouse listeners. The owner must enable SOLSTICE_DESKTOP_TESTS before
- * construction. The content must stay alive until this host is destroyed.
+ * to its mouse listeners. With focused set, its peer reports the keyboard
+ * focus. The owner must enable SOLSTICE_DESKTOP_TESTS before construction. The content must stay alive until this host is destroyed.
  * Construct, use, and destroy it on the JUCE message thread.
  */
 class PointerHost final : public juce::Component
 {
 public:
-    explicit PointerHost(juce::Component& content) : content_(content)
+    explicit PointerHost(juce::Component& content, bool focused = false) : content_(content), focused_(focused)
     {
         setBounds(content.getLocalBounds());
         addAndMakeVisible(content);
@@ -100,7 +105,7 @@ public:
         removeChildComponent(&content_);
     }
 
-    juce::ComponentPeer* createNewPeer(int styleFlags, void*) override { return new TestPeer(*this, styleFlags); }
+    juce::ComponentPeer* createNewPeer(int styleFlags, void*) override { return new TestPeer(*this, styleFlags, focused_); }
 
     /** Sends one event at a point of the target. Returns false if the host has no peer. */
     bool send(juce::Component& target, juce::Point<float> point, bool down)
@@ -119,6 +124,7 @@ public:
 
 private:
     juce::Component& content_;
+    bool focused_;
     juce::int64 time_ { juce::Time::currentTimeMillis() };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PointerHost)

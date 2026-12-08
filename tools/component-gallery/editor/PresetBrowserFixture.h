@@ -93,9 +93,10 @@ inline std::vector<PresetBrowserState> presetBrowserStates()
 
     ui::PresetBrowserPageModel base;
     base.library = presetBrowserLibrary();
+    // The live playlist is not in library order, so the tests can tell the two orders apart.
     base.playlists = {
-        { "live", "Live Set", { { "uuid-Afterglow Pad", "Afterglow Pad", base.library.rows[0].id },
-                                { "uuid-Echo Bells", "Echo Bells", base.library.rows[4].id },
+        { "live", "Live Set", { { "uuid-Echo Bells", "Echo Bells", base.library.rows[4].id },
+                                { "uuid-Afterglow Pad", "Afterglow Pad", base.library.rows[0].id },
                                 { "uuid-Harbor Lead", "Harbor Lead", base.library.rows[7].id } } },
         { "factory", "Factory Favorites", { { "uuid-Init MPE", "Init MPE", base.library.rows[8].id } }, true, true },
     };
