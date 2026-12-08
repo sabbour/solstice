@@ -1,2052 +1,2796 @@
 {
- "a-effect-types-1-to-12": {
-  "path": "test-data/equator2-2.0.11/evidence/mpe-init-route-indexes/a-effect-types-1-to-12.equatorpreset",
-  "sha256": "1fbc5b95fedeff9ddf3a3f247f55720e261aecc7f5b09299a6b14b3ae8140077",
-  "start": "mpe-init-effect-defaults/01-types-1-to-12.equatorpreset",
-  "routes": [
-   {
-    "dest": "Effect 1:0",
-    "weight": "0.0001",
-    "shown": "Effect 1 - Bitcrusher Drive",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:1",
-    "weight": "0.0003",
-    "shown": "Effect 1 - Bitcrusher Crush",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:2",
-    "weight": "0.0005",
-    "shown": "Effect 1 - Bitcrusher Reduce",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:3",
-    "weight": "0.0007",
-    "shown": "Effect 1 - Bitcrusher Tone",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:4",
-    "weight": "0.0009",
-    "shown": "Effect 1 - Bitcrusher Blend",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:5",
-    "weight": "0.0011",
-    "shown": "Effect 1 - Bitcrusher Level",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 2:6",
-    "weight": "0.0013",
-    "shown": "Effect 2 - Distortion Drive",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 2:7",
-    "weight": "0.0015",
-    "shown": "Effect 2 - Distortion Bass",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 2:8",
-    "weight": "0.0017",
-    "shown": "Effect 2 - Distortion Tone",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 2:9",
-    "weight": "0.0019",
-    "shown": "Effect 2 - Distortion Fuzz",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 2:10",
-    "weight": "0.0021",
-    "shown": "Effect 2 - Distortion Bite",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 2:11",
-    "weight": "0.0023",
-    "shown": "Effect 2 - Distortion Blend",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 2:12",
-    "weight": "0.0025",
-    "shown": "Effect 2 - Distortion Level",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:81",
-    "weight": "0.0027",
-    "shown": "Effect 3 - EQ Freq 1",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:82",
-    "weight": "0.0029",
-    "shown": "Effect 3 - EQ Gain 1",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 3:83",
-    "weight": "0.0031",
-    "shown": "Effect 3 - EQ Q 1",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:84",
-    "weight": "0.0033",
-    "shown": "Effect 3 - EQ Freq 2",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:85",
-    "weight": "0.0035",
-    "shown": "Effect 3 - EQ Gain 2",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 3:86",
-    "weight": "0.0037",
-    "shown": "Effect 3 - EQ Q 2",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:87",
-    "weight": "0.0039",
-    "shown": "Effect 3 - EQ Freq 3",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:88",
-    "weight": "0.0041",
-    "shown": "Effect 3 - EQ Gain 3",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 3:89",
-    "weight": "0.0043",
-    "shown": "Effect 3 - EQ Q 3",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:90",
-    "weight": "0.0045",
-    "shown": "Effect 3 - EQ Freq 4",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:91",
-    "weight": "0.0047",
-    "shown": "Effect 3 - EQ Gain 4",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 3:92",
-    "weight": "0.0049",
-    "shown": "Effect 3 - EQ Q 4",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:93",
-    "weight": "0.0051",
-    "shown": "Effect 3 - EQ Freq 5",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:94",
-    "weight": "0.0053",
-    "shown": "Effect 3 - EQ Gain 5",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 3:95",
-    "weight": "0.0055",
-    "shown": "Effect 3 - EQ Q 5",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 4:13",
-    "weight": "0.0057",
-    "shown": "Effect 4 - Chorus Depth",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 4:14",
-    "weight": "0.0059",
-    "shown": "Effect 4 - Chorus Speed",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 4:15",
-    "weight": "0.0061",
-    "shown": "Effect 4 - Chorus Width",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 4:16",
-    "weight": "0.0063",
-    "shown": "Effect 4 - Chorus Wet",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 5:17",
-    "weight": "0.0065",
-    "shown": "Effect 5 - Delay Time Left",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 5:18",
-    "weight": "0.0067",
-    "shown": "Effect 5 - Delay Feedback Left",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 5:19",
-    "weight": "0.0069",
-    "shown": "Effect 5 - Delay Level Left",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 5:20",
-    "weight": "0.0071",
-    "shown": "Effect 5 - Delay Time Right",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 5:21",
-    "weight": "0.0073",
-    "shown": "Effect 5 - Delay Feedback Right",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 5:22",
-    "weight": "0.0075",
-    "shown": "Effect 5 - Delay Level Right",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 6:23",
-    "weight": "0.0077",
-    "shown": "Effect 6 - Model Delay LPF Frequency",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 6:24",
-    "weight": "0.0079",
-    "shown": "Effect 6 - Model Delay HPF Frequency",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 6:25",
-    "weight": "0.0081",
-    "shown": "Effect 6 - Model Delay Input Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 6:26",
-    "weight": "0.0083",
-    "shown": "Effect 6 - Model Delay Slew",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 6:27",
-    "weight": "0.0085",
-    "shown": "Effect 6 - Model Delay Feedback",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 6:28",
-    "weight": "0.0087",
-    "shown": "Effect 6 - Model Delay XFeedback",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 6:29",
-    "weight": "0.0089",
-    "shown": "Effect 6 - Model Delay Tone",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 6:30",
-    "weight": "0.0091",
-    "shown": "Effect 6 - Model Delay Width",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 6:31",
-    "weight": "0.0093",
-    "shown": "Effect 6 - Model Delay Mix",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 6:32",
-    "weight": "0.0095",
-    "shown": "Effect 6 - Model Delay Drive",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 7:33",
-    "weight": "0.0097",
-    "shown": "Effect 7 - Grain Delay Time",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 7:34",
-    "weight": "0.0099",
-    "shown": "Effect 7 - Grain Delay Rate",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 7:35",
-    "weight": "0.0101",
-    "shown": "Effect 7 - Grain Delay Density",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 7:36",
-    "weight": "0.0103",
-    "shown": "Effect 7 - Grain Delay Tilt",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 7:37",
-    "weight": "0.0105",
-    "shown": "Effect 7 - Grain Delay Spread",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 7:38",
-    "weight": "0.0107",
-    "shown": "Effect 7 - Grain Delay Detune",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 7:39",
-    "weight": "0.0109",
-    "shown": "Effect 7 - Grain Delay Pitch",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 7:40",
-    "weight": "0.0111",
-    "shown": "Effect 7 - Grain Delay Width",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 7:41",
-    "weight": "0.0113",
-    "shown": "Effect 7 - Grain Delay Dry",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 7:42",
-    "weight": "0.0115",
-    "shown": "Effect 7 - Grain Delay Wet",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 7:43",
-    "weight": "0.0117",
-    "shown": "Effect 7 - Grain Delay Feedback",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 8:44",
-    "weight": "0.0119",
-    "shown": "Effect 8 - Reverb Delay",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 8:45",
-    "weight": "0.0121",
-    "shown": "Effect 8 - Reverb Size",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 8:46",
-    "weight": "0.0123",
-    "shown": "Effect 8 - Reverb Damp",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 8:47",
-    "weight": "0.0125",
-    "shown": "Effect 8 - Reverb Wet",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 9:48",
-    "weight": "0.0127",
-    "shown": "Effect 9 - Big Reverb Room Size",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 9:49",
-    "weight": "0.0129",
-    "shown": "Effect 9 - Big Reverb Decay",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 9:50",
-    "weight": "0.0131",
-    "shown": "Effect 9 - Big Reverb Density",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 9:51",
-    "weight": "0.0133",
-    "shown": "Effect 9 - Big Reverb Damping Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 9:52",
-    "weight": "0.0135",
-    "shown": "Effect 9 - Big Reverb Damping Freq",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 9:53",
-    "weight": "0.0137",
-    "shown": "Effect 9 - Big Reverb Pre Delay",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 9:54",
-    "weight": "0.0139",
-    "shown": "Effect 9 - Big Reverb Early Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 9:55",
-    "weight": "0.0141",
-    "shown": "Effect 9 - Big Reverb Late Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 9:56",
-    "weight": "0.0143",
-    "shown": "Effect 9 - Big Reverb Width",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 9:57",
-    "weight": "0.0145",
-    "shown": "Effect 9 - Big Reverb Mix",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 10:58",
-    "weight": "0.0147",
-    "shown": "Effect 10 - Filter Cutoff",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 10:59",
-    "weight": "0.0149",
-    "shown": "Effect 10 - Filter Resonance",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 10:60",
-    "weight": "0.0151",
-    "shown": "Effect 10 - Filter Drive",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 10:61",
-    "weight": "0.0153",
-    "shown": "Effect 10 - Filter Comb Delay",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 10:62",
-    "weight": "0.0155",
-    "shown": "Effect 10 - Filter Comb Mix",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 10:63",
-    "weight": "0.0157",
-    "shown": "Effect 10 - Filter Comb Feedback",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 10:64",
-    "weight": "0.0159",
-    "shown": "Effect 10 - Filter Waveshaper Bias",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 10:65",
-    "weight": "0.0161",
-    "shown": "Effect 10 - Filter Waveshaper Level",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 10:66",
-    "weight": "0.0163",
-    "shown": "Effect 10 - Filter Tone HPF",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 10:67",
-    "weight": "0.0165",
-    "shown": "Effect 10 - Filter Tone LPF",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 10:121",
-    "weight": "0.0167",
-    "shown": "Effect 10 - Filter Mix",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 11:68",
-    "weight": "0.0169",
-    "shown": "Effect 11 - Compressor Attack",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 11:69",
-    "weight": "0.0171",
-    "shown": "Effect 11 - Compressor Release",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 11:70",
-    "weight": "0.0173",
-    "shown": "Effect 11 - Compressor Threshold",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 11:71",
-    "weight": "0.0175",
-    "shown": "Effect 11 - Compressor Ratio",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 11:72",
-    "weight": "0.0177",
-    "shown": "Effect 11 - Compressor In Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 11:73",
-    "weight": "0.0179",
-    "shown": "Effect 11 - Compressor Out Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 11:74",
-    "weight": "0.0181",
-    "shown": "Effect 11 - Compressor Mix",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 12:75",
-    "weight": "0.0183",
-    "shown": "Effect 12 - Model Distortion Drive",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 12:76",
-    "weight": "0.0185",
-    "shown": "Effect 12 - Model Distortion Low Cut",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 12:77",
-    "weight": "0.0187",
-    "shown": "Effect 12 - Model Distortion High Cut",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 12:78",
-    "weight": "0.0189",
-    "shown": "Effect 12 - Model Distortion Input Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 12:79",
-    "weight": "0.0191",
-    "shown": "Effect 12 - Model Distortion Output Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 12:80",
-    "weight": "0.0193",
-    "shown": "Effect 12 - Model Distortion Mix",
-    "amount": "full"
-   }
+  "version": "2.0.11",
+  "host": "Equator2 2.5.1",
+  "inputs": [
+    {
+      "path": "test-data/equator2-2.0.11/evidence/mpe-init-route-indexes/a-effect-types-1-to-12.equatorpreset",
+      "sha256": "1fbc5b95fedeff9ddf3a3f247f55720e261aecc7f5b09299a6b14b3ae8140077",
+      "start": "mpe-init-effect-defaults/01-types-1-to-12.equatorpreset",
+      "routes": [
+        {
+          "dest": "Effect 1:0",
+          "weight": "0.0001",
+          "shown": "Effect 1 - Bitcrusher Drive",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:1",
+          "weight": "0.0003",
+          "shown": "Effect 1 - Bitcrusher Crush",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:2",
+          "weight": "0.0005",
+          "shown": "Effect 1 - Bitcrusher Reduce",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:3",
+          "weight": "0.0007",
+          "shown": "Effect 1 - Bitcrusher Tone",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:4",
+          "weight": "0.0009",
+          "shown": "Effect 1 - Bitcrusher Blend",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:5",
+          "weight": "0.0011",
+          "shown": "Effect 1 - Bitcrusher Level",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 2:6",
+          "weight": "0.0013",
+          "shown": "Effect 2 - Distortion Drive",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 2:7",
+          "weight": "0.0015",
+          "shown": "Effect 2 - Distortion Bass",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 2:8",
+          "weight": "0.0017",
+          "shown": "Effect 2 - Distortion Tone",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 2:9",
+          "weight": "0.0019",
+          "shown": "Effect 2 - Distortion Fuzz",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 2:10",
+          "weight": "0.0021",
+          "shown": "Effect 2 - Distortion Bite",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 2:11",
+          "weight": "0.0023",
+          "shown": "Effect 2 - Distortion Blend",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 2:12",
+          "weight": "0.0025",
+          "shown": "Effect 2 - Distortion Level",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:81",
+          "weight": "0.0027",
+          "shown": "Effect 3 - EQ Freq 1",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:82",
+          "weight": "0.0029",
+          "shown": "Effect 3 - EQ Gain 1",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 3:83",
+          "weight": "0.0031",
+          "shown": "Effect 3 - EQ Q 1",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:84",
+          "weight": "0.0033",
+          "shown": "Effect 3 - EQ Freq 2",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:85",
+          "weight": "0.0035",
+          "shown": "Effect 3 - EQ Gain 2",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 3:86",
+          "weight": "0.0037",
+          "shown": "Effect 3 - EQ Q 2",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:87",
+          "weight": "0.0039",
+          "shown": "Effect 3 - EQ Freq 3",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:88",
+          "weight": "0.0041",
+          "shown": "Effect 3 - EQ Gain 3",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 3:89",
+          "weight": "0.0043",
+          "shown": "Effect 3 - EQ Q 3",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:90",
+          "weight": "0.0045",
+          "shown": "Effect 3 - EQ Freq 4",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:91",
+          "weight": "0.0047",
+          "shown": "Effect 3 - EQ Gain 4",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 3:92",
+          "weight": "0.0049",
+          "shown": "Effect 3 - EQ Q 4",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:93",
+          "weight": "0.0051",
+          "shown": "Effect 3 - EQ Freq 5",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:94",
+          "weight": "0.0053",
+          "shown": "Effect 3 - EQ Gain 5",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 3:95",
+          "weight": "0.0055",
+          "shown": "Effect 3 - EQ Q 5",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 4:13",
+          "weight": "0.0057",
+          "shown": "Effect 4 - Chorus Depth",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 4:14",
+          "weight": "0.0059",
+          "shown": "Effect 4 - Chorus Speed",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 4:15",
+          "weight": "0.0061",
+          "shown": "Effect 4 - Chorus Width",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 4:16",
+          "weight": "0.0063",
+          "shown": "Effect 4 - Chorus Wet",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 5:17",
+          "weight": "0.0065",
+          "shown": "Effect 5 - Delay Time Left",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 5:18",
+          "weight": "0.0067",
+          "shown": "Effect 5 - Delay Feedback Left",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 5:19",
+          "weight": "0.0069",
+          "shown": "Effect 5 - Delay Level Left",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 5:20",
+          "weight": "0.0071",
+          "shown": "Effect 5 - Delay Time Right",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 5:21",
+          "weight": "0.0073",
+          "shown": "Effect 5 - Delay Feedback Right",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 5:22",
+          "weight": "0.0075",
+          "shown": "Effect 5 - Delay Level Right",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 6:23",
+          "weight": "0.0077",
+          "shown": "Effect 6 - Model Delay LPF Frequency",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 6:24",
+          "weight": "0.0079",
+          "shown": "Effect 6 - Model Delay HPF Frequency",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 6:25",
+          "weight": "0.0081",
+          "shown": "Effect 6 - Model Delay Input Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 6:26",
+          "weight": "0.0083",
+          "shown": "Effect 6 - Model Delay Slew",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 6:27",
+          "weight": "0.0085",
+          "shown": "Effect 6 - Model Delay Feedback",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 6:28",
+          "weight": "0.0087",
+          "shown": "Effect 6 - Model Delay XFeedback",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 6:29",
+          "weight": "0.0089",
+          "shown": "Effect 6 - Model Delay Tone",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 6:30",
+          "weight": "0.0091",
+          "shown": "Effect 6 - Model Delay Width",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 6:31",
+          "weight": "0.0093",
+          "shown": "Effect 6 - Model Delay Mix",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 6:32",
+          "weight": "0.0095",
+          "shown": "Effect 6 - Model Delay Drive",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 7:33",
+          "weight": "0.0097",
+          "shown": "Effect 7 - Grain Delay Time",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 7:34",
+          "weight": "0.0099",
+          "shown": "Effect 7 - Grain Delay Rate",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 7:35",
+          "weight": "0.0101",
+          "shown": "Effect 7 - Grain Delay Density",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 7:36",
+          "weight": "0.0103",
+          "shown": "Effect 7 - Grain Delay Tilt",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 7:37",
+          "weight": "0.0105",
+          "shown": "Effect 7 - Grain Delay Spread",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 7:38",
+          "weight": "0.0107",
+          "shown": "Effect 7 - Grain Delay Detune",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 7:39",
+          "weight": "0.0109",
+          "shown": "Effect 7 - Grain Delay Pitch",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 7:40",
+          "weight": "0.0111",
+          "shown": "Effect 7 - Grain Delay Width",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 7:41",
+          "weight": "0.0113",
+          "shown": "Effect 7 - Grain Delay Dry",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 7:42",
+          "weight": "0.0115",
+          "shown": "Effect 7 - Grain Delay Wet",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 7:43",
+          "weight": "0.0117",
+          "shown": "Effect 7 - Grain Delay Feedback",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 8:44",
+          "weight": "0.0119",
+          "shown": "Effect 8 - Reverb Delay",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 8:45",
+          "weight": "0.0121",
+          "shown": "Effect 8 - Reverb Size",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 8:46",
+          "weight": "0.0123",
+          "shown": "Effect 8 - Reverb Damp",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 8:47",
+          "weight": "0.0125",
+          "shown": "Effect 8 - Reverb Wet",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 9:48",
+          "weight": "0.0127",
+          "shown": "Effect 9 - Big Reverb Room Size",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 9:49",
+          "weight": "0.0129",
+          "shown": "Effect 9 - Big Reverb Decay",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 9:50",
+          "weight": "0.0131",
+          "shown": "Effect 9 - Big Reverb Density",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 9:51",
+          "weight": "0.0133",
+          "shown": "Effect 9 - Big Reverb Damping Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 9:52",
+          "weight": "0.0135",
+          "shown": "Effect 9 - Big Reverb Damping Freq",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 9:53",
+          "weight": "0.0137",
+          "shown": "Effect 9 - Big Reverb Pre Delay",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 9:54",
+          "weight": "0.0139",
+          "shown": "Effect 9 - Big Reverb Early Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 9:55",
+          "weight": "0.0141",
+          "shown": "Effect 9 - Big Reverb Late Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 9:56",
+          "weight": "0.0143",
+          "shown": "Effect 9 - Big Reverb Width",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 9:57",
+          "weight": "0.0145",
+          "shown": "Effect 9 - Big Reverb Mix",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 10:58",
+          "weight": "0.0147",
+          "shown": "Effect 10 - Filter Cutoff",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 10:59",
+          "weight": "0.0149",
+          "shown": "Effect 10 - Filter Resonance",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 10:60",
+          "weight": "0.0151",
+          "shown": "Effect 10 - Filter Drive",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 10:61",
+          "weight": "0.0153",
+          "shown": "Effect 10 - Filter Comb Delay",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 10:62",
+          "weight": "0.0155",
+          "shown": "Effect 10 - Filter Comb Mix",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 10:63",
+          "weight": "0.0157",
+          "shown": "Effect 10 - Filter Comb Feedback",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 10:64",
+          "weight": "0.0159",
+          "shown": "Effect 10 - Filter Waveshaper Bias",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 10:65",
+          "weight": "0.0161",
+          "shown": "Effect 10 - Filter Waveshaper Level",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 10:66",
+          "weight": "0.0163",
+          "shown": "Effect 10 - Filter Tone HPF",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 10:67",
+          "weight": "0.0165",
+          "shown": "Effect 10 - Filter Tone LPF",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 10:121",
+          "weight": "0.0167",
+          "shown": "Effect 10 - Filter Mix",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 11:68",
+          "weight": "0.0169",
+          "shown": "Effect 11 - Compressor Attack",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 11:69",
+          "weight": "0.0171",
+          "shown": "Effect 11 - Compressor Release",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 11:70",
+          "weight": "0.0173",
+          "shown": "Effect 11 - Compressor Threshold",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 11:71",
+          "weight": "0.0175",
+          "shown": "Effect 11 - Compressor Ratio",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 11:72",
+          "weight": "0.0177",
+          "shown": "Effect 11 - Compressor In Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 11:73",
+          "weight": "0.0179",
+          "shown": "Effect 11 - Compressor Out Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 11:74",
+          "weight": "0.0181",
+          "shown": "Effect 11 - Compressor Mix",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 12:75",
+          "weight": "0.0183",
+          "shown": "Effect 12 - Model Distortion Drive",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 12:76",
+          "weight": "0.0185",
+          "shown": "Effect 12 - Model Distortion Low Cut",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 12:77",
+          "weight": "0.0187",
+          "shown": "Effect 12 - Model Distortion High Cut",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 12:78",
+          "weight": "0.0189",
+          "shown": "Effect 12 - Model Distortion Input Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 12:79",
+          "weight": "0.0191",
+          "shown": "Effect 12 - Model Distortion Output Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 12:80",
+          "weight": "0.0193",
+          "shown": "Effect 12 - Model Distortion Mix",
+          "amount": "full"
+        }
+      ]
+    },
+    {
+      "path": "test-data/equator2-2.0.11/evidence/mpe-init-route-indexes/b-effect-types-13-to-16.equatorpreset",
+      "sha256": "b988d4193fd82c411f11b85eb455d1596635a16c6fbad01d89b5f103be0da137",
+      "start": "mpe-init-effect-defaults/02-types-13-to-16.equatorpreset",
+      "routes": [
+        {
+          "dest": "Effect 1:96",
+          "weight": "0.0001",
+          "shown": "Effect 1 - Flanger Frequency",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:97",
+          "weight": "0.0003",
+          "shown": "Effect 1 - Flanger Depth",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:98",
+          "weight": "0.0005",
+          "shown": "Effect 1 - Flanger Position",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:99",
+          "weight": "0.0007",
+          "shown": "Effect 1 - Flanger Feedback",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:100",
+          "weight": "0.0009",
+          "shown": "Effect 1 - Flanger Spread",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:101",
+          "weight": "0.0011",
+          "shown": "Effect 1 - Flanger Phase",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:103",
+          "weight": "0.0013",
+          "shown": "Effect 1 - Flanger Mix",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 2:104",
+          "weight": "0.0015",
+          "shown": "Effect 2 - Phaser Pitch",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 2:105",
+          "weight": "0.0017",
+          "shown": "Effect 2 - Phaser Resonance",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 2:106",
+          "weight": "0.0019",
+          "shown": "Effect 2 - Phaser Depth",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 2:107",
+          "weight": "0.0021",
+          "shown": "Effect 2 - Phaser Rate",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 2:108",
+          "weight": "0.0023",
+          "shown": "Effect 2 - Phaser Phase",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 2:109",
+          "weight": "0.0025",
+          "shown": "Effect 2 - Phaser Mix",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:110",
+          "weight": "0.0027",
+          "shown": "Effect 3 - Noise Gate Attack",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:111",
+          "weight": "0.0029",
+          "shown": "Effect 3 - Noise Gate Hold",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:112",
+          "weight": "0.0031",
+          "shown": "Effect 3 - Noise Gate Release",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:113",
+          "weight": "0.0033",
+          "shown": "Effect 3 - Noise Gate Threshold",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:114",
+          "weight": "0.0035",
+          "shown": "Effect 3 - Noise Gate Hysteresis",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:115",
+          "weight": "0.0037",
+          "shown": "Effect 3 - Noise Gate Mix",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:116",
+          "weight": "0.0039",
+          "shown": "Effect 3 - Noise Gate Low Pass",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 3:117",
+          "weight": "0.0041",
+          "shown": "Effect 3 - Noise Gate High Pass",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 4:118",
+          "weight": "0.0043",
+          "shown": "Effect 4 - Utility Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 4:119",
+          "weight": "0.0045",
+          "shown": "Effect 4 - Utility Pan",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 4:120",
+          "weight": "0.0047",
+          "shown": "Effect 4 - Utility Width",
+          "amount": "full"
+        }
+      ]
+    },
+    {
+      "path": "test-data/equator2-2.0.11/evidence/mpe-init-route-indexes/c-effect-1-all-indexes.equatorpreset",
+      "sha256": "9ccdfbb549fe265136825b3be38e46a4191eac1ccafd2681dcd3a61e75338fa2",
+      "start": "mpe-init-effect-defaults/01-types-1-to-12.equatorpreset",
+      "routes": [
+        {
+          "dest": "Effect 1:0",
+          "weight": "0.0001",
+          "shown": "Effect 1 - Bitcrusher Drive",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:1",
+          "weight": "0.0003",
+          "shown": "Effect 1 - Bitcrusher Crush",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:2",
+          "weight": "0.0005",
+          "shown": "Effect 1 - Bitcrusher Reduce",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:3",
+          "weight": "0.0007",
+          "shown": "Effect 1 - Bitcrusher Tone",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:4",
+          "weight": "0.0009",
+          "shown": "Effect 1 - Bitcrusher Blend",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:5",
+          "weight": "0.0011",
+          "shown": "Effect 1 - Bitcrusher Level",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:6",
+          "weight": "0.0013",
+          "shown": "Effect 1 - Distortion Drive",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:7",
+          "weight": "0.0015",
+          "shown": "Effect 1 - Distortion Bass",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:8",
+          "weight": "0.0017",
+          "shown": "Effect 1 - Distortion Tone",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:9",
+          "weight": "0.0019",
+          "shown": "Effect 1 - Distortion Fuzz",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:10",
+          "weight": "0.0021",
+          "shown": "Effect 1 - Distortion Bite",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:11",
+          "weight": "0.0023",
+          "shown": "Effect 1 - Distortion Blend",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:12",
+          "weight": "0.0025",
+          "shown": "Effect 1 - Distortion Level",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:13",
+          "weight": "0.0027",
+          "shown": "Effect 1 - Chorus Depth",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:14",
+          "weight": "0.0029",
+          "shown": "Effect 1 - Chorus Speed",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:15",
+          "weight": "0.0031",
+          "shown": "Effect 1 - Chorus Width",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:16",
+          "weight": "0.0033",
+          "shown": "Effect 1 - Chorus Wet",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:17",
+          "weight": "0.0035",
+          "shown": "Effect 1 - Delay Time Left",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:18",
+          "weight": "0.0037",
+          "shown": "Effect 1 - Delay Feedback Left",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:19",
+          "weight": "0.0039",
+          "shown": "Effect 1 - Delay Level Left",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:20",
+          "weight": "0.0041",
+          "shown": "Effect 1 - Delay Time Right",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:21",
+          "weight": "0.0043",
+          "shown": "Effect 1 - Delay Feedback Right",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:22",
+          "weight": "0.0045",
+          "shown": "Effect 1 - Delay Level Right",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:23",
+          "weight": "0.0047",
+          "shown": "Effect 1 - Model Delay LPF Frequency",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:24",
+          "weight": "0.0049",
+          "shown": "Effect 1 - Model Delay HPF Frequency",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:25",
+          "weight": "0.0051",
+          "shown": "Effect 1 - Model Delay Input Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:26",
+          "weight": "0.0053",
+          "shown": "Effect 1 - Model Delay Slew",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:27",
+          "weight": "0.0055",
+          "shown": "Effect 1 - Model Delay Feedback",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:28",
+          "weight": "0.0057",
+          "shown": "Effect 1 - Model Delay XFeedback",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:29",
+          "weight": "0.0059",
+          "shown": "Effect 1 - Model Delay Tone",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:30",
+          "weight": "0.0061",
+          "shown": "Effect 1 - Model Delay Width",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:31",
+          "weight": "0.0063",
+          "shown": "Effect 1 - Model Delay Mix",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:32",
+          "weight": "0.0065",
+          "shown": "Effect 1 - Model Delay Drive",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:33",
+          "weight": "0.0067",
+          "shown": "Effect 1 - Grain Delay Time",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:34",
+          "weight": "0.0069",
+          "shown": "Effect 1 - Grain Delay Rate",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:35",
+          "weight": "0.0071",
+          "shown": "Effect 1 - Grain Delay Density",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:36",
+          "weight": "0.0073",
+          "shown": "Effect 1 - Grain Delay Tilt",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:37",
+          "weight": "0.0075",
+          "shown": "Effect 1 - Grain Delay Spread",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:38",
+          "weight": "0.0077",
+          "shown": "Effect 1 - Grain Delay Detune",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:39",
+          "weight": "0.0079",
+          "shown": "Effect 1 - Grain Delay Pitch",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:40",
+          "weight": "0.0081",
+          "shown": "Effect 1 - Grain Delay Width",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:41",
+          "weight": "0.0083",
+          "shown": "Effect 1 - Grain Delay Dry",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:42",
+          "weight": "0.0085",
+          "shown": "Effect 1 - Grain Delay Wet",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:43",
+          "weight": "0.0087",
+          "shown": "Effect 1 - Grain Delay Feedback",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:44",
+          "weight": "0.0089",
+          "shown": "Effect 1 - Reverb Delay",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:45",
+          "weight": "0.0091",
+          "shown": "Effect 1 - Reverb Size",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:46",
+          "weight": "0.0093",
+          "shown": "Effect 1 - Reverb Damp",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:47",
+          "weight": "0.0095",
+          "shown": "Effect 1 - Reverb Wet",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:48",
+          "weight": "0.0097",
+          "shown": "Effect 1 - Big Reverb Room Size",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:49",
+          "weight": "0.0099",
+          "shown": "Effect 1 - Big Reverb Decay",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:50",
+          "weight": "0.0101",
+          "shown": "Effect 1 - Big Reverb Density",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:51",
+          "weight": "0.0103",
+          "shown": "Effect 1 - Big Reverb Damping Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:52",
+          "weight": "0.0105",
+          "shown": "Effect 1 - Big Reverb Damping Freq",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:53",
+          "weight": "0.0107",
+          "shown": "Effect 1 - Big Reverb Pre Delay",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:54",
+          "weight": "0.0109",
+          "shown": "Effect 1 - Big Reverb Early Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:55",
+          "weight": "0.0111",
+          "shown": "Effect 1 - Big Reverb Late Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:56",
+          "weight": "0.0113",
+          "shown": "Effect 1 - Big Reverb Width",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:57",
+          "weight": "0.0115",
+          "shown": "Effect 1 - Big Reverb Mix",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:58",
+          "weight": "0.0117",
+          "shown": "Effect 1 - Filter Cutoff",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:59",
+          "weight": "0.0119",
+          "shown": "Effect 1 - Filter Resonance",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:60",
+          "weight": "0.0121",
+          "shown": "Effect 1 - Filter Drive",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:61",
+          "weight": "0.0123",
+          "shown": "Effect 1 - Filter Comb Delay",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:62",
+          "weight": "0.0125",
+          "shown": "Effect 1 - Filter Comb Mix",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 1:63",
+          "weight": "0.0127",
+          "shown": "Effect 1 - Filter Comb Feedback",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 1:64",
+          "weight": "0.0129",
+          "shown": "Effect 1 - Filter Waveshaper Bias",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:65",
+          "weight": "0.0131",
+          "shown": "Effect 1 - Filter Waveshaper Level",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:66",
+          "weight": "0.0133",
+          "shown": "Effect 1 - Filter Tone HPF",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:67",
+          "weight": "0.0135",
+          "shown": "Effect 1 - Filter Tone LPF",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:68",
+          "weight": "0.0137",
+          "shown": "Effect 1 - Compressor Attack",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:69",
+          "weight": "0.0139",
+          "shown": "Effect 1 - Compressor Release",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:70",
+          "weight": "0.0141",
+          "shown": "Effect 1 - Compressor Threshold",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:71",
+          "weight": "0.0143",
+          "shown": "Effect 1 - Compressor Ratio",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:72",
+          "weight": "0.0145",
+          "shown": "Effect 1 - Compressor In Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:73",
+          "weight": "0.0147",
+          "shown": "Effect 1 - Compressor Out Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:74",
+          "weight": "0.0149",
+          "shown": "Effect 1 - Compressor Mix",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:75",
+          "weight": "0.0151",
+          "shown": "Effect 1 - Model Distortion Drive",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:76",
+          "weight": "0.0153",
+          "shown": "Effect 1 - Model Distortion Low Cut",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:77",
+          "weight": "0.0155",
+          "shown": "Effect 1 - Model Distortion High Cut",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:78",
+          "weight": "0.0157",
+          "shown": "Effect 1 - Model Distortion Input Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:79",
+          "weight": "0.0159",
+          "shown": "Effect 1 - Model Distortion Output Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:80",
+          "weight": "0.0161",
+          "shown": "Effect 1 - Model Distortion Mix",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:81",
+          "weight": "0.0163",
+          "shown": "Effect 1 - EQ Freq 1",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:82",
+          "weight": "0.0165",
+          "shown": "Effect 1 - EQ Gain 1",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 1:83",
+          "weight": "0.0167",
+          "shown": "Effect 1 - EQ Q 1",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:84",
+          "weight": "0.0169",
+          "shown": "Effect 1 - EQ Freq 2",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:85",
+          "weight": "0.0171",
+          "shown": "Effect 1 - EQ Gain 2",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 1:86",
+          "weight": "0.0173",
+          "shown": "Effect 1 - EQ Q 2",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:87",
+          "weight": "0.0175",
+          "shown": "Effect 1 - EQ Freq 3",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:88",
+          "weight": "0.0177",
+          "shown": "Effect 1 - EQ Gain 3",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 1:89",
+          "weight": "0.0179",
+          "shown": "Effect 1 - EQ Q 3",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:90",
+          "weight": "0.0181",
+          "shown": "Effect 1 - EQ Freq 4",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:91",
+          "weight": "0.0183",
+          "shown": "Effect 1 - EQ Gain 4",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 1:92",
+          "weight": "0.0185",
+          "shown": "Effect 1 - EQ Q 4",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:93",
+          "weight": "0.0187",
+          "shown": "Effect 1 - EQ Freq 5",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:94",
+          "weight": "0.0189",
+          "shown": "Effect 1 - EQ Gain 5",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 1:95",
+          "weight": "0.0191",
+          "shown": "Effect 1 - EQ Q 5",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:96",
+          "weight": "0.0193",
+          "shown": "Effect 1 - Flanger Frequency",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:97",
+          "weight": "0.0195",
+          "shown": "Effect 1 - Flanger Depth",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:98",
+          "weight": "0.0197",
+          "shown": "Effect 1 - Flanger Position",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:99",
+          "weight": "0.0199",
+          "shown": "Effect 1 - Flanger Feedback",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:100",
+          "weight": "0.0201",
+          "shown": "Effect 1 - Flanger Spread",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:101",
+          "weight": "0.0203",
+          "shown": "Effect 1 - Flanger Phase",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:102",
+          "weight": "0.0205"
+        },
+        {
+          "dest": "Effect 1:103",
+          "weight": "0.0207",
+          "shown": "Effect 1 - Flanger Mix",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:104",
+          "weight": "0.0209",
+          "shown": "Effect 1 - Phaser Pitch",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:105",
+          "weight": "0.0211",
+          "shown": "Effect 1 - Phaser Resonance",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:106",
+          "weight": "0.0213",
+          "shown": "Effect 1 - Phaser Depth",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:107",
+          "weight": "0.0215",
+          "shown": "Effect 1 - Phaser Rate",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:108",
+          "weight": "0.0217",
+          "shown": "Effect 1 - Phaser Phase",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:109",
+          "weight": "0.0219",
+          "shown": "Effect 1 - Phaser Mix",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:110",
+          "weight": "0.0221",
+          "shown": "Effect 1 - Noise Gate Attack",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:111",
+          "weight": "0.0223",
+          "shown": "Effect 1 - Noise Gate Hold",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:112",
+          "weight": "0.0225",
+          "shown": "Effect 1 - Noise Gate Release",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:113",
+          "weight": "0.0227",
+          "shown": "Effect 1 - Noise Gate Threshold",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:114",
+          "weight": "0.0229",
+          "shown": "Effect 1 - Noise Gate Hysteresis",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:115",
+          "weight": "0.0231",
+          "shown": "Effect 1 - Noise Gate Mix",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:116",
+          "weight": "0.0233",
+          "shown": "Effect 1 - Noise Gate Low Pass",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:117",
+          "weight": "0.0235",
+          "shown": "Effect 1 - Noise Gate High Pass",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:118",
+          "weight": "0.0237",
+          "shown": "Effect 1 - Utility Gain",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:119",
+          "weight": "0.0239",
+          "shown": "Effect 1 - Utility Pan",
+          "amount": "half"
+        },
+        {
+          "dest": "Effect 1:120",
+          "weight": "0.0241",
+          "shown": "Effect 1 - Utility Width",
+          "amount": "full"
+        },
+        {
+          "dest": "Effect 1:121",
+          "weight": "0.0243",
+          "shown": "Effect 1 - Filter Mix",
+          "amount": "full"
+        }
+      ]
+    },
+    {
+      "path": "test-data/equator2-2.0.11/evidence/mpe-init-route-indexes/d-other-destinations.equatorpreset",
+      "sha256": "e7784271146f3b1506479681a7ddb936e55dfbdc87f995804d8c2f1a07d19496",
+      "start": "../init-mpe.equatorpreset",
+      "routes": [
+        {
+          "dest": "Amp Envelope:0",
+          "weight": "0.0001",
+          "shown": "Amp Envelope - Attack",
+          "amount": "full"
+        },
+        {
+          "dest": "Amp Envelope:1",
+          "weight": "0.0003",
+          "shown": "Amp Envelope - Decay",
+          "amount": "full"
+        },
+        {
+          "dest": "Amp Envelope:2",
+          "weight": "0.0005",
+          "shown": "Amp Envelope - Sustain",
+          "amount": "full"
+        },
+        {
+          "dest": "Amp Envelope:3",
+          "weight": "0.0007",
+          "shown": "Amp Envelope - Release",
+          "amount": "full"
+        },
+        {
+          "dest": "Amp Envelope:4",
+          "weight": "0.0009",
+          "shown": "Amp Envelope - Level",
+          "amount": "full"
+        },
+        {
+          "dest": "Amp Envelope:5",
+          "weight": "0.0011",
+          "shown": "Amp Envelope - Pluck Off Level",
+          "amount": "full"
+        },
+        {
+          "dest": "Amp Envelope:6",
+          "weight": "0.0013",
+          "shown": "Amp Envelope - Pluck Off Width",
+          "amount": "full"
+        },
+        {
+          "dest": "Envelope 2:0",
+          "weight": "0.0015",
+          "shown": "Envelope 2 - Attack",
+          "amount": "full"
+        },
+        {
+          "dest": "Envelope 2:1",
+          "weight": "0.0017",
+          "shown": "Envelope 2 - Decay",
+          "amount": "full"
+        },
+        {
+          "dest": "Envelope 2:2",
+          "weight": "0.0019",
+          "shown": "Envelope 2 - Sustain",
+          "amount": "full"
+        },
+        {
+          "dest": "Envelope 2:3",
+          "weight": "0.0021",
+          "shown": "Envelope 2 - Release",
+          "amount": "full"
+        },
+        {
+          "dest": "Envelope 2:4",
+          "weight": "0.0023",
+          "shown": "Envelope 2 - Level",
+          "amount": "full"
+        },
+        {
+          "dest": "Envelope 2:5",
+          "weight": "0.0025",
+          "shown": "Envelope 2 - Pluck Off Level",
+          "amount": "full"
+        },
+        {
+          "dest": "Envelope 2:6",
+          "weight": "0.0027",
+          "shown": "Envelope 2 - Pluck Off Width",
+          "amount": "full"
+        },
+        {
+          "dest": "LFO 2:0",
+          "weight": "0.0029",
+          "shown": "LFO 2 - Frequency",
+          "amount": "full"
+        },
+        {
+          "dest": "LFO 2:1",
+          "weight": "0.0031",
+          "shown": "LFO 2 - Level",
+          "amount": "full"
+        },
+        {
+          "dest": "LFO 2:2",
+          "weight": "0.0033",
+          "shown": "LFO 2 - Fade",
+          "amount": "full"
+        },
+        {
+          "dest": "Math 1:0",
+          "weight": "0.0035",
+          "shown": "Math 1 - Source 1",
+          "amount": "full"
+        },
+        {
+          "dest": "Math 1:1",
+          "weight": "0.0037",
+          "shown": "Math 1 - Source 2",
+          "amount": "full"
+        },
+        {
+          "dest": "Math 1:2",
+          "weight": "0.0039",
+          "shown": "Math 1 - Scale Factor",
+          "amount": "full"
+        },
+        {
+          "dest": "Math 1:3",
+          "weight": "0.0041",
+          "shown": "Math 1 - Quantise Resolution",
+          "amount": "full"
+        },
+        {
+          "dest": "Math 1:4",
+          "weight": "0.0043",
+          "shown": "Math 1 - Lag Amount",
+          "amount": "full"
+        },
+        {
+          "dest": "Math 1:5",
+          "weight": "0.0045"
+        },
+        {
+          "dest": "Multi-mod 1:0",
+          "weight": "0.0047",
+          "shown": "Multi-mod 1 - Frequency",
+          "amount": "full"
+        },
+        {
+          "dest": "Multi-mod 1:1",
+          "weight": "0.0049",
+          "shown": "Multi-mod 1 - Level",
+          "amount": "full"
+        },
+        {
+          "dest": "Multi-mod 1:2",
+          "weight": "0.0051"
+        },
+        {
+          "dest": "Source 1:0",
+          "weight": "0.0053",
+          "shown": "Source 1 - Level",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:1",
+          "weight": "0.0055",
+          "shown": "Source 1 - Coarse",
+          "amount": "half"
+        },
+        {
+          "dest": "Source 1:2",
+          "weight": "0.0057",
+          "shown": "Source 1 - Fine",
+          "amount": "half"
+        },
+        {
+          "dest": "Source 1:3",
+          "weight": "0.0059",
+          "shown": "Source 1 - Pan",
+          "amount": "half"
+        },
+        {
+          "dest": "Source 1:4",
+          "weight": "0.0061",
+          "shown": "Source 1 - Wavetable Offset",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:5",
+          "weight": "0.0063",
+          "shown": "Source 1 - Wavetable Pulse Width",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:6",
+          "weight": "0.0065",
+          "shown": "Source 1 - Wavetable Symmetry",
+          "amount": "half"
+        },
+        {
+          "dest": "Source 1:7",
+          "weight": "0.0067",
+          "shown": "Source 1 - Wavetable Unison",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:8",
+          "weight": "0.0069",
+          "shown": "Source 1 - Wavetable Detune",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:9",
+          "weight": "0.0071",
+          "shown": "Source 1 - Wavetable Stereo Spread",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:10",
+          "weight": "0.0073",
+          "shown": "Source 1 - Wavetable FM Amount 1",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:11",
+          "weight": "0.0075",
+          "shown": "Source 1 - Wavetable FM Amount 2",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:12",
+          "weight": "0.0077",
+          "shown": "Source 1 - Wavetable Ring Mod Amount",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:13",
+          "weight": "0.0079",
+          "shown": "Source 1 - Noise Width",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:14",
+          "weight": "0.0081",
+          "shown": "Source 1 - Noise Density",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:15",
+          "weight": "0.0083",
+          "shown": "Source 1 - Granular Rate",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:16",
+          "weight": "0.0085",
+          "shown": "Source 1 - Granular Position",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:17",
+          "weight": "0.0087",
+          "shown": "Source 1 - Granular Grain Width",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:18",
+          "weight": "0.0089",
+          "shown": "Source 1 - Granular Grain Tilt",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:19",
+          "weight": "0.0091",
+          "shown": "Source 1 - Granular Grain Shape",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:20",
+          "weight": "0.0093",
+          "shown": "Source 1 - Granular Frequency Random Depth",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:21",
+          "weight": "0.0095",
+          "shown": "Source 1 - Granular Start Position Random Depth",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:22",
+          "weight": "0.0097",
+          "shown": "Source 1 - Granular Stereo Width",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:23",
+          "weight": "0.0099",
+          "shown": "Source 1 - Granular Sampler Index",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:24",
+          "weight": "0.0101",
+          "shown": "Source 1 - Granular Scan Rate",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:25",
+          "weight": "0.0103",
+          "shown": "Source 1 - Granular Grain Direction",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:26",
+          "weight": "0.0105",
+          "shown": "Source 1 - Sampler Start Offset",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1:27",
+          "weight": "0.0107"
+        },
+        {
+          "dest": "Source 1:28",
+          "weight": "0.0109"
+        },
+        {
+          "dest": "Source 1:29",
+          "weight": "0.0111"
+        },
+        {
+          "dest": "Filter 1:0",
+          "weight": "0.0113",
+          "shown": "Filter 1 - Cutoff",
+          "amount": "full"
+        },
+        {
+          "dest": "Filter 1:1",
+          "weight": "0.0115",
+          "shown": "Filter 1 - Resonance",
+          "amount": "full"
+        },
+        {
+          "dest": "Filter 1:2",
+          "weight": "0.0117",
+          "shown": "Filter 1 - Drive",
+          "amount": "full"
+        },
+        {
+          "dest": "Filter 1:3",
+          "weight": "0.0119",
+          "shown": "Filter 1 - Comb Delay",
+          "amount": "full"
+        },
+        {
+          "dest": "Filter 1:4",
+          "weight": "0.0121",
+          "shown": "Filter 1 - Comb Mix",
+          "amount": "half"
+        },
+        {
+          "dest": "Filter 1:5",
+          "weight": "0.0123",
+          "shown": "Filter 1 - Comb Feedback",
+          "amount": "half"
+        },
+        {
+          "dest": "Filter 1:6",
+          "weight": "0.0125",
+          "shown": "Filter 1 - Waveshaper Bias",
+          "amount": "full"
+        },
+        {
+          "dest": "Filter 1:7",
+          "weight": "0.0127",
+          "shown": "Filter 1 - Waveshaper Level",
+          "amount": "full"
+        },
+        {
+          "dest": "Filter 1:8",
+          "weight": "0.0129",
+          "shown": "Filter 1 - Tone HPF",
+          "amount": "full"
+        },
+        {
+          "dest": "Filter 1:9",
+          "weight": "0.0131",
+          "shown": "Filter 1 - Tone LPF",
+          "amount": "full"
+        },
+        {
+          "dest": "Filter 2:0",
+          "weight": "0.0133",
+          "shown": "Filter 2 - Cutoff",
+          "amount": "full"
+        },
+        {
+          "dest": "Filter 2:1",
+          "weight": "0.0135",
+          "shown": "Filter 2 - Resonance",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1 Filter:0",
+          "weight": "0.0137",
+          "shown": "Source 1 Filter - Cutoff",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1 Filter:1",
+          "weight": "0.0139",
+          "shown": "Source 1 Filter - Resonance",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1 Filter:2",
+          "weight": "0.0141",
+          "shown": "Source 1 Filter - Drive",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1 Filter:3",
+          "weight": "0.0143",
+          "shown": "Source 1 Filter - Comb Delay",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1 Filter:4",
+          "weight": "0.0145",
+          "shown": "Source 1 Filter - Comb Mix",
+          "amount": "half"
+        },
+        {
+          "dest": "Source 1 Filter:5",
+          "weight": "0.0147",
+          "shown": "Source 1 Filter - Comb Feedback",
+          "amount": "half"
+        },
+        {
+          "dest": "Source 1 Filter:6",
+          "weight": "0.0149",
+          "shown": "Source 1 Filter - Waveshaper Bias",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1 Filter:7",
+          "weight": "0.0151",
+          "shown": "Source 1 Filter - Waveshaper Level",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1 Filter:8",
+          "weight": "0.0153",
+          "shown": "Source 1 Filter - Tone HPF",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1 Filter:9",
+          "weight": "0.0155",
+          "shown": "Source 1 Filter - Tone LPF",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1 Mixer Gain:0",
+          "weight": "0.0157",
+          "shown": "Source 1 Routing - Filter 1",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1 Mixer Gain:1",
+          "weight": "0.0159",
+          "shown": "Source 1 Routing - Filter 2",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1 Mixer Gain:2",
+          "weight": "0.0161",
+          "shown": "Source 1 Routing - FX 1",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1 Mixer Gain:3",
+          "weight": "0.0163",
+          "shown": "Source 1 Routing - FX 2",
+          "amount": "full"
+        },
+        {
+          "dest": "Source 1 Mixer Gain:4",
+          "weight": "0.0165",
+          "shown": "Source 1 Routing - Dry",
+          "amount": "full"
+        },
+        {
+          "dest": "Ring Modulator Mixer Gain:0",
+          "weight": "0.0167",
+          "shown": "Ring Modulator Routing - Filter 1",
+          "amount": "full"
+        },
+        {
+          "dest": "Ring Modulator Mixer Gain:1",
+          "weight": "0.0169",
+          "shown": "Ring Modulator Routing - Filter 2",
+          "amount": "full"
+        },
+        {
+          "dest": "Ring Modulator Mixer Gain:2",
+          "weight": "0.0171",
+          "shown": "Ring Modulator Routing - FX 1",
+          "amount": "full"
+        },
+        {
+          "dest": "Ring Modulator Mixer Gain:3",
+          "weight": "0.0173",
+          "shown": "Ring Modulator Routing - FX 2",
+          "amount": "full"
+        },
+        {
+          "dest": "Ring Modulator Mixer Gain:4",
+          "weight": "0.0175",
+          "shown": "Ring Modulator Routing - Dry",
+          "amount": "full"
+        },
+        {
+          "dest": "Filter 1 Mixer Gain:0",
+          "weight": "0.0177",
+          "shown": "Filter 1 Routing - FX 1",
+          "amount": "full"
+        },
+        {
+          "dest": "Filter 1 Mixer Gain:1",
+          "weight": "0.0179",
+          "shown": "Filter 1 Routing - FX 2",
+          "amount": "full"
+        },
+        {
+          "dest": "Filter 1 Mixer Gain:2",
+          "weight": "0.0181",
+          "shown": "Filter 1 Routing - Dry",
+          "amount": "full"
+        },
+        {
+          "dest": "Output Mixer Gain:0",
+          "weight": "0.0183",
+          "shown": "Output Routing - FX 1",
+          "amount": "full"
+        },
+        {
+          "dest": "Output Mixer Gain:1",
+          "weight": "0.0185",
+          "shown": "Output Routing - FX 2",
+          "amount": "full"
+        },
+        {
+          "dest": "Output Mixer Gain:2",
+          "weight": "0.0187",
+          "shown": "Output Routing - Dry",
+          "amount": "full"
+        },
+        {
+          "dest": "FX Routing Gain:0",
+          "weight": "0.0189",
+          "shown": "FX Routing - Feedback",
+          "amount": "full"
+        }
+      ]
+    }
+  ],
+  "effectTypes": {
+    "1": "Bitcrusher",
+    "2": "Simple Dist",
+    "3": "EQ",
+    "4": "Chorus",
+    "5": "Simple Delay",
+    "6": "Model Delay",
+    "7": "Grain Delay",
+    "8": "Room Reverb",
+    "9": "Big Reverb",
+    "10": "Filter",
+    "11": "Compressor",
+    "12": "Model Dist",
+    "13": "Flanger",
+    "14": "Phaser",
+    "15": "Noise Gate",
+    "16": "Utility Gain"
+  },
+  "effectIndexes": [
+    {
+      "type": 1,
+      "index": 0,
+      "shown": "Bitcrusher Drive",
+      "setting": "Bitcrusher Drive"
+    },
+    {
+      "type": 1,
+      "index": 1,
+      "shown": "Bitcrusher Crush",
+      "setting": "Bitcrusher Crush"
+    },
+    {
+      "type": 1,
+      "index": 2,
+      "shown": "Bitcrusher Reduce",
+      "setting": "Bitcrusher Reduce"
+    },
+    {
+      "type": 1,
+      "index": 3,
+      "shown": "Bitcrusher Tone",
+      "setting": "Bitcrusher Tone"
+    },
+    {
+      "type": 1,
+      "index": 4,
+      "shown": "Bitcrusher Blend",
+      "setting": "Bitcrusher Dry / Wet"
+    },
+    {
+      "type": 1,
+      "index": 5,
+      "shown": "Bitcrusher Level",
+      "setting": "Bitcrusher Level"
+    },
+    {
+      "type": 2,
+      "index": 6,
+      "shown": "Distortion Drive",
+      "setting": "Simple Distortion Drive"
+    },
+    {
+      "type": 2,
+      "index": 7,
+      "shown": "Distortion Bass",
+      "setting": "Simple Distortion Bass"
+    },
+    {
+      "type": 2,
+      "index": 8,
+      "shown": "Distortion Tone",
+      "setting": "Simple Distortion Tone"
+    },
+    {
+      "type": 2,
+      "index": 9,
+      "shown": "Distortion Fuzz",
+      "setting": "Simple Distortion Fuzz"
+    },
+    {
+      "type": 2,
+      "index": 10,
+      "shown": "Distortion Bite",
+      "setting": "Simple Distortion Bite"
+    },
+    {
+      "type": 2,
+      "index": 11,
+      "shown": "Distortion Blend",
+      "setting": "Simple Distortion Dry / Wet"
+    },
+    {
+      "type": 2,
+      "index": 12,
+      "shown": "Distortion Level",
+      "setting": "Simple Distortion Level"
+    },
+    {
+      "type": 3,
+      "index": 81,
+      "shown": "EQ Freq 1",
+      "setting": "EQ Frequency 1"
+    },
+    {
+      "type": 3,
+      "index": 82,
+      "shown": "EQ Gain 1",
+      "setting": "EQ Gain 1"
+    },
+    {
+      "type": 3,
+      "index": 83,
+      "shown": "EQ Q 1",
+      "setting": "EQ Q 1"
+    },
+    {
+      "type": 3,
+      "index": 84,
+      "shown": "EQ Freq 2",
+      "setting": "EQ Frequency 2"
+    },
+    {
+      "type": 3,
+      "index": 85,
+      "shown": "EQ Gain 2",
+      "setting": "EQ Gain 2"
+    },
+    {
+      "type": 3,
+      "index": 86,
+      "shown": "EQ Q 2",
+      "setting": "EQ Q 2"
+    },
+    {
+      "type": 3,
+      "index": 87,
+      "shown": "EQ Freq 3",
+      "setting": "EQ Frequency 3"
+    },
+    {
+      "type": 3,
+      "index": 88,
+      "shown": "EQ Gain 3",
+      "setting": "EQ Gain 3"
+    },
+    {
+      "type": 3,
+      "index": 89,
+      "shown": "EQ Q 3",
+      "setting": "EQ Q 3"
+    },
+    {
+      "type": 3,
+      "index": 90,
+      "shown": "EQ Freq 4",
+      "setting": "EQ Frequency 4"
+    },
+    {
+      "type": 3,
+      "index": 91,
+      "shown": "EQ Gain 4",
+      "setting": "EQ Gain 4"
+    },
+    {
+      "type": 3,
+      "index": 92,
+      "shown": "EQ Q 4",
+      "setting": "EQ Q 4"
+    },
+    {
+      "type": 3,
+      "index": 93,
+      "shown": "EQ Freq 5",
+      "setting": "EQ Frequency 5"
+    },
+    {
+      "type": 3,
+      "index": 94,
+      "shown": "EQ Gain 5",
+      "setting": "EQ Gain 5"
+    },
+    {
+      "type": 3,
+      "index": 95,
+      "shown": "EQ Q 5",
+      "setting": "EQ Q 5"
+    },
+    {
+      "type": 4,
+      "index": 13,
+      "shown": "Chorus Depth",
+      "setting": "Chorus Depth"
+    },
+    {
+      "type": 4,
+      "index": 14,
+      "shown": "Chorus Speed",
+      "setting": "Chorus Speed"
+    },
+    {
+      "type": 4,
+      "index": 15,
+      "shown": "Chorus Width",
+      "setting": "Chorus Stereo Width"
+    },
+    {
+      "type": 4,
+      "index": 16,
+      "shown": "Chorus Wet",
+      "setting": "Chorus Dry / Wet"
+    },
+    {
+      "type": 5,
+      "index": 17,
+      "shown": "Delay Time Left",
+      "setting": "Delay Left Length"
+    },
+    {
+      "type": 5,
+      "index": 18,
+      "shown": "Delay Feedback Left",
+      "setting": "Simple Delay Left Feedback"
+    },
+    {
+      "type": 5,
+      "index": 19,
+      "shown": "Delay Level Left",
+      "setting": "Simple Delay Left Wet"
+    },
+    {
+      "type": 5,
+      "index": 20,
+      "shown": "Delay Time Right",
+      "setting": "Delay Right Length"
+    },
+    {
+      "type": 5,
+      "index": 21,
+      "shown": "Delay Feedback Right",
+      "setting": "Simple Delay Right Feedback"
+    },
+    {
+      "type": 5,
+      "index": 22,
+      "shown": "Delay Level Right",
+      "setting": "Simple Delay Right Wet"
+    },
+    {
+      "type": 6,
+      "index": 23,
+      "shown": "Model Delay LPF Frequency",
+      "setting": "Model Delay LPF Frequency"
+    },
+    {
+      "type": 6,
+      "index": 24,
+      "shown": "Model Delay HPF Frequency",
+      "setting": "Model Delay HPF Frequency"
+    },
+    {
+      "type": 6,
+      "index": 25,
+      "shown": "Model Delay Input Gain",
+      "setting": "Model Delay Input Gain"
+    },
+    {
+      "type": 6,
+      "index": 26,
+      "shown": "Model Delay Slew",
+      "setting": "Model Delay Slew"
+    },
+    {
+      "type": 6,
+      "index": 27,
+      "shown": "Model Delay Feedback",
+      "setting": "Model Delay Feedback"
+    },
+    {
+      "type": 6,
+      "index": 28,
+      "shown": "Model Delay XFeedback",
+      "setting": "Model Delay Crossover"
+    },
+    {
+      "type": 6,
+      "index": 29,
+      "shown": "Model Delay Tone",
+      "setting": "Model Delay Tone"
+    },
+    {
+      "type": 6,
+      "index": 30,
+      "shown": "Model Delay Width",
+      "setting": "Model Delay Width"
+    },
+    {
+      "type": 6,
+      "index": 31,
+      "shown": "Model Delay Mix",
+      "setting": "Model Delay Dry / Wet"
+    },
+    {
+      "type": 6,
+      "index": 32,
+      "shown": "Model Delay Drive",
+      "setting": "Model Delay Drive"
+    },
+    {
+      "type": 7,
+      "index": 33,
+      "shown": "Grain Delay Time",
+      "setting": "Grain Delay Time"
+    },
+    {
+      "type": 7,
+      "index": 34,
+      "shown": "Grain Delay Rate",
+      "setting": "Grain Delay Rate"
+    },
+    {
+      "type": 7,
+      "index": 35,
+      "shown": "Grain Delay Density",
+      "setting": "Grain Delay Density"
+    },
+    {
+      "type": 7,
+      "index": 36,
+      "shown": "Grain Delay Tilt",
+      "setting": "Grain Delay Tilt"
+    },
+    {
+      "type": 7,
+      "index": 37,
+      "shown": "Grain Delay Spread",
+      "setting": "Grain Delay Spread"
+    },
+    {
+      "type": 7,
+      "index": 38,
+      "shown": "Grain Delay Detune",
+      "setting": "Grain Delay Detune"
+    },
+    {
+      "type": 7,
+      "index": 39,
+      "shown": "Grain Delay Pitch",
+      "setting": "Grain Delay Pitch"
+    },
+    {
+      "type": 7,
+      "index": 40,
+      "shown": "Grain Delay Width",
+      "setting": "Grain Delay Width"
+    },
+    {
+      "type": 7,
+      "index": 41,
+      "shown": "Grain Delay Dry",
+      "setting": "Grain Delay Dry"
+    },
+    {
+      "type": 7,
+      "index": 42,
+      "shown": "Grain Delay Wet",
+      "setting": "Grain Delay Wet"
+    },
+    {
+      "type": 7,
+      "index": 43,
+      "shown": "Grain Delay Feedback",
+      "setting": "Grain Delay Feedback"
+    },
+    {
+      "type": 8,
+      "index": 44,
+      "shown": "Reverb Delay",
+      "setting": "Room Reverb Delay"
+    },
+    {
+      "type": 8,
+      "index": 45,
+      "shown": "Reverb Size",
+      "setting": "Room Reverb Size"
+    },
+    {
+      "type": 8,
+      "index": 46,
+      "shown": "Reverb Damp",
+      "setting": "Room Reverb Damping"
+    },
+    {
+      "type": 8,
+      "index": 47,
+      "shown": "Reverb Wet",
+      "setting": "Room Reverb Dry / Wet"
+    },
+    {
+      "type": 9,
+      "index": 48,
+      "shown": "Big Reverb Room Size",
+      "setting": "Big Reverb Room Size"
+    },
+    {
+      "type": 9,
+      "index": 49,
+      "shown": "Big Reverb Decay",
+      "setting": "Big Reverb Decay"
+    },
+    {
+      "type": 9,
+      "index": 50,
+      "shown": "Big Reverb Density",
+      "setting": "Big Reverb Density"
+    },
+    {
+      "type": 9,
+      "index": 51,
+      "shown": "Big Reverb Damping Gain",
+      "setting": "Big Reverb Damping Gain"
+    },
+    {
+      "type": 9,
+      "index": 52,
+      "shown": "Big Reverb Damping Freq",
+      "setting": "Big Reverb Damping Frequency"
+    },
+    {
+      "type": 9,
+      "index": 53,
+      "shown": "Big Reverb Pre Delay",
+      "setting": "Big Reverb Pre Delay"
+    },
+    {
+      "type": 9,
+      "index": 54,
+      "shown": "Big Reverb Early Gain",
+      "setting": "Big Reverb Early Gain"
+    },
+    {
+      "type": 9,
+      "index": 55,
+      "shown": "Big Reverb Late Gain",
+      "setting": "Big Reverb Late Gain"
+    },
+    {
+      "type": 9,
+      "index": 56,
+      "shown": "Big Reverb Width",
+      "setting": "Big Reverb Stereo Width"
+    },
+    {
+      "type": 9,
+      "index": 57,
+      "shown": "Big Reverb Mix",
+      "setting": "Big Reverb Dry / Wet"
+    },
+    {
+      "type": 10,
+      "index": 58,
+      "shown": "Filter Cutoff",
+      "setting": "Filter Cutoff"
+    },
+    {
+      "type": 10,
+      "index": 59,
+      "shown": "Filter Resonance",
+      "setting": "Filter Resonance"
+    },
+    {
+      "type": 10,
+      "index": 60,
+      "shown": "Filter Drive",
+      "setting": "Filter Drive"
+    },
+    {
+      "type": 10,
+      "index": 61,
+      "shown": "Filter Comb Delay",
+      "setting": "Filter Comb Delay"
+    },
+    {
+      "type": 10,
+      "index": 62,
+      "shown": "Filter Comb Mix",
+      "setting": "Filter Comb Mix"
+    },
+    {
+      "type": 10,
+      "index": 63,
+      "shown": "Filter Comb Feedback",
+      "setting": "Filter Comb Feedback"
+    },
+    {
+      "type": 10,
+      "index": 64,
+      "shown": "Filter Waveshaper Bias",
+      "setting": "Filter Waveshaper Bias"
+    },
+    {
+      "type": 10,
+      "index": 65,
+      "shown": "Filter Waveshaper Level",
+      "setting": "Filter Waveshaper Level"
+    },
+    {
+      "type": 10,
+      "index": 66,
+      "shown": "Filter Tone HPF",
+      "setting": "Filter Tone HPF"
+    },
+    {
+      "type": 10,
+      "index": 67,
+      "shown": "Filter Tone LPF",
+      "setting": "Filter Tone LPF"
+    },
+    {
+      "type": 10,
+      "index": 121,
+      "shown": "Filter Mix",
+      "setting": "Filter Dry / Wet"
+    },
+    {
+      "type": 11,
+      "index": 68,
+      "shown": "Compressor Attack",
+      "setting": "Compressor Attack"
+    },
+    {
+      "type": 11,
+      "index": 69,
+      "shown": "Compressor Release",
+      "setting": "Compressor Release"
+    },
+    {
+      "type": 11,
+      "index": 70,
+      "shown": "Compressor Threshold",
+      "setting": "Compressor Threshold"
+    },
+    {
+      "type": 11,
+      "index": 71,
+      "shown": "Compressor Ratio",
+      "setting": "Compressor Ratio"
+    },
+    {
+      "type": 11,
+      "index": 72,
+      "shown": "Compressor In Gain",
+      "setting": "Compressor In Gain"
+    },
+    {
+      "type": 11,
+      "index": 73,
+      "shown": "Compressor Out Gain",
+      "setting": "Compressor Out Gain"
+    },
+    {
+      "type": 11,
+      "index": 74,
+      "shown": "Compressor Mix",
+      "setting": "Compressor Dry / Wet"
+    },
+    {
+      "type": 12,
+      "index": 75,
+      "shown": "Model Distortion Drive",
+      "setting": "Model Distortion Drive"
+    },
+    {
+      "type": 12,
+      "index": 76,
+      "shown": "Model Distortion Low Cut",
+      "setting": "Model Distortion Low Cut"
+    },
+    {
+      "type": 12,
+      "index": 77,
+      "shown": "Model Distortion High Cut",
+      "setting": "Model Distortion High Cut"
+    },
+    {
+      "type": 12,
+      "index": 78,
+      "shown": "Model Distortion Input Gain",
+      "setting": "Model Distortion Input Gain"
+    },
+    {
+      "type": 12,
+      "index": 79,
+      "shown": "Model Distortion Output Gain",
+      "setting": "Model Distortion Output Gain"
+    },
+    {
+      "type": 12,
+      "index": 80,
+      "shown": "Model Distortion Mix",
+      "setting": "Model Distortion Dry / Wet"
+    },
+    {
+      "type": 13,
+      "index": 96,
+      "shown": "Flanger Frequency",
+      "setting": "Flanger Rate"
+    },
+    {
+      "type": 13,
+      "index": 97,
+      "shown": "Flanger Depth",
+      "setting": "Flanger Depth"
+    },
+    {
+      "type": 13,
+      "index": 98,
+      "shown": "Flanger Position",
+      "setting": "Flanger Position"
+    },
+    {
+      "type": 13,
+      "index": 99,
+      "shown": "Flanger Feedback",
+      "setting": "Flanger Feedback"
+    },
+    {
+      "type": 13,
+      "index": 100,
+      "shown": "Flanger Spread",
+      "setting": "Flanger Stereo Width"
+    },
+    {
+      "type": 13,
+      "index": 101,
+      "shown": "Flanger Phase",
+      "setting": "Flanger Phase"
+    },
+    {
+      "type": 13,
+      "index": 103,
+      "shown": "Flanger Mix",
+      "setting": "Flanger Dry / Wet"
+    },
+    {
+      "type": 14,
+      "index": 104,
+      "shown": "Phaser Pitch",
+      "setting": "Phaser Pitch"
+    },
+    {
+      "type": 14,
+      "index": 105,
+      "shown": "Phaser Resonance",
+      "setting": "Phaser Resonance"
+    },
+    {
+      "type": 14,
+      "index": 106,
+      "shown": "Phaser Depth",
+      "setting": "Phaser Depth"
+    },
+    {
+      "type": 14,
+      "index": 107,
+      "shown": "Phaser Rate",
+      "setting": "Phaser Rate"
+    },
+    {
+      "type": 14,
+      "index": 108,
+      "shown": "Phaser Phase",
+      "setting": "Phaser Phase Offset"
+    },
+    {
+      "type": 14,
+      "index": 109,
+      "shown": "Phaser Mix",
+      "setting": "Phaser Dry / Wet"
+    },
+    {
+      "type": 15,
+      "index": 110,
+      "shown": "Noise Gate Attack",
+      "setting": "Noise Gate Attack"
+    },
+    {
+      "type": 15,
+      "index": 111,
+      "shown": "Noise Gate Hold",
+      "setting": "Noise Gate Hold"
+    },
+    {
+      "type": 15,
+      "index": 112,
+      "shown": "Noise Gate Release",
+      "setting": "Noise Gate Release"
+    },
+    {
+      "type": 15,
+      "index": 113,
+      "shown": "Noise Gate Threshold",
+      "setting": "Noise Gate Threshold"
+    },
+    {
+      "type": 15,
+      "index": 114,
+      "shown": "Noise Gate Hysteresis",
+      "setting": "Noise Gate Hysteresis"
+    },
+    {
+      "type": 15,
+      "index": 115,
+      "shown": "Noise Gate Mix",
+      "setting": "Noise Gate Dry / Wet"
+    },
+    {
+      "type": 15,
+      "index": 116,
+      "shown": "Noise Gate Low Pass",
+      "setting": "Noise Gate Low Pass"
+    },
+    {
+      "type": 15,
+      "index": 117,
+      "shown": "Noise Gate High Pass",
+      "setting": "Noise Gate High Pass"
+    },
+    {
+      "type": 16,
+      "index": 118,
+      "shown": "Utility Gain",
+      "setting": "Utility Gain"
+    },
+    {
+      "type": 16,
+      "index": 119,
+      "shown": "Utility Pan",
+      "setting": "Utility Pan"
+    },
+    {
+      "type": 16,
+      "index": 120,
+      "shown": "Utility Width",
+      "setting": "Utility Width"
+    }
   ]
- },
- "b-effect-types-13-to-16": {
-  "path": "test-data/equator2-2.0.11/evidence/mpe-init-route-indexes/b-effect-types-13-to-16.equatorpreset",
-  "sha256": "b988d4193fd82c411f11b85eb455d1596635a16c6fbad01d89b5f103be0da137",
-  "start": "mpe-init-effect-defaults/02-types-13-to-16.equatorpreset",
-  "routes": [
-   {
-    "dest": "Effect 1:96",
-    "weight": "0.0001",
-    "shown": "Effect 1 - Flanger Frequency",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:97",
-    "weight": "0.0003",
-    "shown": "Effect 1 - Flanger Depth",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:98",
-    "weight": "0.0005",
-    "shown": "Effect 1 - Flanger Position",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:99",
-    "weight": "0.0007",
-    "shown": "Effect 1 - Flanger Feedback",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:100",
-    "weight": "0.0009",
-    "shown": "Effect 1 - Flanger Spread",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:101",
-    "weight": "0.0011",
-    "shown": "Effect 1 - Flanger Phase",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:103",
-    "weight": "0.0013",
-    "shown": "Effect 1 - Flanger Mix",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 2:104",
-    "weight": "0.0015",
-    "shown": "Effect 2 - Phaser Pitch",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 2:105",
-    "weight": "0.0017",
-    "shown": "Effect 2 - Phaser Resonance",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 2:106",
-    "weight": "0.0019",
-    "shown": "Effect 2 - Phaser Depth",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 2:107",
-    "weight": "0.0021",
-    "shown": "Effect 2 - Phaser Rate",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 2:108",
-    "weight": "0.0023",
-    "shown": "Effect 2 - Phaser Phase",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 2:109",
-    "weight": "0.0025",
-    "shown": "Effect 2 - Phaser Mix",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:110",
-    "weight": "0.0027",
-    "shown": "Effect 3 - Noise Gate Attack",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:111",
-    "weight": "0.0029",
-    "shown": "Effect 3 - Noise Gate Hold",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:112",
-    "weight": "0.0031",
-    "shown": "Effect 3 - Noise Gate Release",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:113",
-    "weight": "0.0033",
-    "shown": "Effect 3 - Noise Gate Threshold",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:114",
-    "weight": "0.0035",
-    "shown": "Effect 3 - Noise Gate Hysteresis",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:115",
-    "weight": "0.0037",
-    "shown": "Effect 3 - Noise Gate Mix",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:116",
-    "weight": "0.0039",
-    "shown": "Effect 3 - Noise Gate Low Pass",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 3:117",
-    "weight": "0.0041",
-    "shown": "Effect 3 - Noise Gate High Pass",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 4:118",
-    "weight": "0.0043",
-    "shown": "Effect 4 - Utility Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 4:119",
-    "weight": "0.0045",
-    "shown": "Effect 4 - Utility Pan",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 4:120",
-    "weight": "0.0047",
-    "shown": "Effect 4 - Utility Width",
-    "amount": "full"
-   }
-  ]
- },
- "c-effect-1-all-indexes": {
-  "path": "test-data/equator2-2.0.11/evidence/mpe-init-route-indexes/c-effect-1-all-indexes.equatorpreset",
-  "sha256": "9ccdfbb549fe265136825b3be38e46a4191eac1ccafd2681dcd3a61e75338fa2",
-  "start": "mpe-init-effect-defaults/01-types-1-to-12.equatorpreset",
-  "routes": [
-   {
-    "dest": "Effect 1:0",
-    "weight": "0.0001",
-    "shown": "Effect 1 - Bitcrusher Drive",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:1",
-    "weight": "0.0003",
-    "shown": "Effect 1 - Bitcrusher Crush",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:2",
-    "weight": "0.0005",
-    "shown": "Effect 1 - Bitcrusher Reduce",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:3",
-    "weight": "0.0007",
-    "shown": "Effect 1 - Bitcrusher Tone",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:4",
-    "weight": "0.0009",
-    "shown": "Effect 1 - Bitcrusher Blend",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:5",
-    "weight": "0.0011",
-    "shown": "Effect 1 - Bitcrusher Level",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:6",
-    "weight": "0.0013",
-    "shown": "Effect 1 - Distortion Drive",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:7",
-    "weight": "0.0015",
-    "shown": "Effect 1 - Distortion Bass",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:8",
-    "weight": "0.0017",
-    "shown": "Effect 1 - Distortion Tone",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:9",
-    "weight": "0.0019",
-    "shown": "Effect 1 - Distortion Fuzz",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:10",
-    "weight": "0.0021",
-    "shown": "Effect 1 - Distortion Bite",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:11",
-    "weight": "0.0023",
-    "shown": "Effect 1 - Distortion Blend",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:12",
-    "weight": "0.0025",
-    "shown": "Effect 1 - Distortion Level",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:13",
-    "weight": "0.0027",
-    "shown": "Effect 1 - Chorus Depth",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:14",
-    "weight": "0.0029",
-    "shown": "Effect 1 - Chorus Speed",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:15",
-    "weight": "0.0031",
-    "shown": "Effect 1 - Chorus Width",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:16",
-    "weight": "0.0033",
-    "shown": "Effect 1 - Chorus Wet",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:17",
-    "weight": "0.0035",
-    "shown": "Effect 1 - Delay Time Left",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:18",
-    "weight": "0.0037",
-    "shown": "Effect 1 - Delay Feedback Left",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:19",
-    "weight": "0.0039",
-    "shown": "Effect 1 - Delay Level Left",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:20",
-    "weight": "0.0041",
-    "shown": "Effect 1 - Delay Time Right",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:21",
-    "weight": "0.0043",
-    "shown": "Effect 1 - Delay Feedback Right",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:22",
-    "weight": "0.0045",
-    "shown": "Effect 1 - Delay Level Right",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:23",
-    "weight": "0.0047",
-    "shown": "Effect 1 - Model Delay LPF Frequency",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:24",
-    "weight": "0.0049",
-    "shown": "Effect 1 - Model Delay HPF Frequency",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:25",
-    "weight": "0.0051",
-    "shown": "Effect 1 - Model Delay Input Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:26",
-    "weight": "0.0053",
-    "shown": "Effect 1 - Model Delay Slew",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:27",
-    "weight": "0.0055",
-    "shown": "Effect 1 - Model Delay Feedback",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:28",
-    "weight": "0.0057",
-    "shown": "Effect 1 - Model Delay XFeedback",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:29",
-    "weight": "0.0059",
-    "shown": "Effect 1 - Model Delay Tone",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:30",
-    "weight": "0.0061",
-    "shown": "Effect 1 - Model Delay Width",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:31",
-    "weight": "0.0063",
-    "shown": "Effect 1 - Model Delay Mix",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:32",
-    "weight": "0.0065",
-    "shown": "Effect 1 - Model Delay Drive",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:33",
-    "weight": "0.0067",
-    "shown": "Effect 1 - Grain Delay Time",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:34",
-    "weight": "0.0069",
-    "shown": "Effect 1 - Grain Delay Rate",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:35",
-    "weight": "0.0071",
-    "shown": "Effect 1 - Grain Delay Density",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:36",
-    "weight": "0.0073",
-    "shown": "Effect 1 - Grain Delay Tilt",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:37",
-    "weight": "0.0075",
-    "shown": "Effect 1 - Grain Delay Spread",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:38",
-    "weight": "0.0077",
-    "shown": "Effect 1 - Grain Delay Detune",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:39",
-    "weight": "0.0079",
-    "shown": "Effect 1 - Grain Delay Pitch",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:40",
-    "weight": "0.0081",
-    "shown": "Effect 1 - Grain Delay Width",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:41",
-    "weight": "0.0083",
-    "shown": "Effect 1 - Grain Delay Dry",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:42",
-    "weight": "0.0085",
-    "shown": "Effect 1 - Grain Delay Wet",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:43",
-    "weight": "0.0087",
-    "shown": "Effect 1 - Grain Delay Feedback",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:44",
-    "weight": "0.0089",
-    "shown": "Effect 1 - Reverb Delay",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:45",
-    "weight": "0.0091",
-    "shown": "Effect 1 - Reverb Size",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:46",
-    "weight": "0.0093",
-    "shown": "Effect 1 - Reverb Damp",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:47",
-    "weight": "0.0095",
-    "shown": "Effect 1 - Reverb Wet",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:48",
-    "weight": "0.0097",
-    "shown": "Effect 1 - Big Reverb Room Size",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:49",
-    "weight": "0.0099",
-    "shown": "Effect 1 - Big Reverb Decay",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:50",
-    "weight": "0.0101",
-    "shown": "Effect 1 - Big Reverb Density",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:51",
-    "weight": "0.0103",
-    "shown": "Effect 1 - Big Reverb Damping Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:52",
-    "weight": "0.0105",
-    "shown": "Effect 1 - Big Reverb Damping Freq",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:53",
-    "weight": "0.0107",
-    "shown": "Effect 1 - Big Reverb Pre Delay",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:54",
-    "weight": "0.0109",
-    "shown": "Effect 1 - Big Reverb Early Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:55",
-    "weight": "0.0111",
-    "shown": "Effect 1 - Big Reverb Late Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:56",
-    "weight": "0.0113",
-    "shown": "Effect 1 - Big Reverb Width",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:57",
-    "weight": "0.0115",
-    "shown": "Effect 1 - Big Reverb Mix",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:58",
-    "weight": "0.0117",
-    "shown": "Effect 1 - Filter Cutoff",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:59",
-    "weight": "0.0119",
-    "shown": "Effect 1 - Filter Resonance",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:60",
-    "weight": "0.0121",
-    "shown": "Effect 1 - Filter Drive",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:61",
-    "weight": "0.0123",
-    "shown": "Effect 1 - Filter Comb Delay",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:62",
-    "weight": "0.0125",
-    "shown": "Effect 1 - Filter Comb Mix",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 1:63",
-    "weight": "0.0127",
-    "shown": "Effect 1 - Filter Comb Feedback",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 1:64",
-    "weight": "0.0129",
-    "shown": "Effect 1 - Filter Waveshaper Bias",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:65",
-    "weight": "0.0131",
-    "shown": "Effect 1 - Filter Waveshaper Level",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:66",
-    "weight": "0.0133",
-    "shown": "Effect 1 - Filter Tone HPF",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:67",
-    "weight": "0.0135",
-    "shown": "Effect 1 - Filter Tone LPF",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:68",
-    "weight": "0.0137",
-    "shown": "Effect 1 - Compressor Attack",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:69",
-    "weight": "0.0139",
-    "shown": "Effect 1 - Compressor Release",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:70",
-    "weight": "0.0141",
-    "shown": "Effect 1 - Compressor Threshold",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:71",
-    "weight": "0.0143",
-    "shown": "Effect 1 - Compressor Ratio",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:72",
-    "weight": "0.0145",
-    "shown": "Effect 1 - Compressor In Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:73",
-    "weight": "0.0147",
-    "shown": "Effect 1 - Compressor Out Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:74",
-    "weight": "0.0149",
-    "shown": "Effect 1 - Compressor Mix",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:75",
-    "weight": "0.0151",
-    "shown": "Effect 1 - Model Distortion Drive",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:76",
-    "weight": "0.0153",
-    "shown": "Effect 1 - Model Distortion Low Cut",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:77",
-    "weight": "0.0155",
-    "shown": "Effect 1 - Model Distortion High Cut",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:78",
-    "weight": "0.0157",
-    "shown": "Effect 1 - Model Distortion Input Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:79",
-    "weight": "0.0159",
-    "shown": "Effect 1 - Model Distortion Output Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:80",
-    "weight": "0.0161",
-    "shown": "Effect 1 - Model Distortion Mix",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:81",
-    "weight": "0.0163",
-    "shown": "Effect 1 - EQ Freq 1",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:82",
-    "weight": "0.0165",
-    "shown": "Effect 1 - EQ Gain 1",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 1:83",
-    "weight": "0.0167",
-    "shown": "Effect 1 - EQ Q 1",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:84",
-    "weight": "0.0169",
-    "shown": "Effect 1 - EQ Freq 2",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:85",
-    "weight": "0.0171",
-    "shown": "Effect 1 - EQ Gain 2",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 1:86",
-    "weight": "0.0173",
-    "shown": "Effect 1 - EQ Q 2",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:87",
-    "weight": "0.0175",
-    "shown": "Effect 1 - EQ Freq 3",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:88",
-    "weight": "0.0177",
-    "shown": "Effect 1 - EQ Gain 3",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 1:89",
-    "weight": "0.0179",
-    "shown": "Effect 1 - EQ Q 3",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:90",
-    "weight": "0.0181",
-    "shown": "Effect 1 - EQ Freq 4",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:91",
-    "weight": "0.0183",
-    "shown": "Effect 1 - EQ Gain 4",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 1:92",
-    "weight": "0.0185",
-    "shown": "Effect 1 - EQ Q 4",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:93",
-    "weight": "0.0187",
-    "shown": "Effect 1 - EQ Freq 5",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:94",
-    "weight": "0.0189",
-    "shown": "Effect 1 - EQ Gain 5",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 1:95",
-    "weight": "0.0191",
-    "shown": "Effect 1 - EQ Q 5",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:96",
-    "weight": "0.0193",
-    "shown": "Effect 1 - Flanger Frequency",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:97",
-    "weight": "0.0195",
-    "shown": "Effect 1 - Flanger Depth",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:98",
-    "weight": "0.0197",
-    "shown": "Effect 1 - Flanger Position",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:99",
-    "weight": "0.0199",
-    "shown": "Effect 1 - Flanger Feedback",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:100",
-    "weight": "0.0201",
-    "shown": "Effect 1 - Flanger Spread",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:101",
-    "weight": "0.0203",
-    "shown": "Effect 1 - Flanger Phase",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:102",
-    "weight": "0.0205",
-    "shown": null
-   },
-   {
-    "dest": "Effect 1:103",
-    "weight": "0.0207",
-    "shown": "Effect 1 - Flanger Mix",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:104",
-    "weight": "0.0209",
-    "shown": "Effect 1 - Phaser Pitch",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:105",
-    "weight": "0.0211",
-    "shown": "Effect 1 - Phaser Resonance",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:106",
-    "weight": "0.0213",
-    "shown": "Effect 1 - Phaser Depth",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:107",
-    "weight": "0.0215",
-    "shown": "Effect 1 - Phaser Rate",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:108",
-    "weight": "0.0217",
-    "shown": "Effect 1 - Phaser Phase",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:109",
-    "weight": "0.0219",
-    "shown": "Effect 1 - Phaser Mix",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:110",
-    "weight": "0.0221",
-    "shown": "Effect 1 - Noise Gate Attack",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:111",
-    "weight": "0.0223",
-    "shown": "Effect 1 - Noise Gate Hold",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:112",
-    "weight": "0.0225",
-    "shown": "Effect 1 - Noise Gate Release",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:113",
-    "weight": "0.0227",
-    "shown": "Effect 1 - Noise Gate Threshold",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:114",
-    "weight": "0.0229",
-    "shown": "Effect 1 - Noise Gate Hysteresis",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:115",
-    "weight": "0.0231",
-    "shown": "Effect 1 - Noise Gate Mix",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:116",
-    "weight": "0.0233",
-    "shown": "Effect 1 - Noise Gate Low Pass",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:117",
-    "weight": "0.0235",
-    "shown": "Effect 1 - Noise Gate High Pass",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:118",
-    "weight": "0.0237",
-    "shown": "Effect 1 - Utility Gain",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:119",
-    "weight": "0.0239",
-    "shown": "Effect 1 - Utility Pan",
-    "amount": "half"
-   },
-   {
-    "dest": "Effect 1:120",
-    "weight": "0.0241",
-    "shown": "Effect 1 - Utility Width",
-    "amount": "full"
-   },
-   {
-    "dest": "Effect 1:121",
-    "weight": "0.0243",
-    "shown": "Effect 1 - Filter Mix",
-    "amount": "full"
-   }
-  ]
- },
- "d-other-destinations": {
-  "path": "test-data/equator2-2.0.11/evidence/mpe-init-route-indexes/d-other-destinations.equatorpreset",
-  "sha256": "e7784271146f3b1506479681a7ddb936e55dfbdc87f995804d8c2f1a07d19496",
-  "start": "../init-mpe.equatorpreset",
-  "routes": [
-   {
-    "dest": "Amp Envelope:0",
-    "weight": "0.0001",
-    "shown": "Amp Envelope - Attack",
-    "amount": "full"
-   },
-   {
-    "dest": "Amp Envelope:1",
-    "weight": "0.0003",
-    "shown": "Amp Envelope - Decay",
-    "amount": "full"
-   },
-   {
-    "dest": "Amp Envelope:2",
-    "weight": "0.0005",
-    "shown": "Amp Envelope - Sustain",
-    "amount": "full"
-   },
-   {
-    "dest": "Amp Envelope:3",
-    "weight": "0.0007",
-    "shown": "Amp Envelope - Release",
-    "amount": "full"
-   },
-   {
-    "dest": "Amp Envelope:4",
-    "weight": "0.0009",
-    "shown": "Amp Envelope - Level",
-    "amount": "full"
-   },
-   {
-    "dest": "Amp Envelope:5",
-    "weight": "0.0011",
-    "shown": "Amp Envelope - Pluck Off Level",
-    "amount": "full"
-   },
-   {
-    "dest": "Amp Envelope:6",
-    "weight": "0.0013",
-    "shown": "Amp Envelope - Pluck Off Width",
-    "amount": "full"
-   },
-   {
-    "dest": "Envelope 2:0",
-    "weight": "0.0015",
-    "shown": "Envelope 2 - Attack",
-    "amount": "full"
-   },
-   {
-    "dest": "Envelope 2:1",
-    "weight": "0.0017",
-    "shown": "Envelope 2 - Decay",
-    "amount": "full"
-   },
-   {
-    "dest": "Envelope 2:2",
-    "weight": "0.0019",
-    "shown": "Envelope 2 - Sustain",
-    "amount": "full"
-   },
-   {
-    "dest": "Envelope 2:3",
-    "weight": "0.0021",
-    "shown": "Envelope 2 - Release",
-    "amount": "full"
-   },
-   {
-    "dest": "Envelope 2:4",
-    "weight": "0.0023",
-    "shown": "Envelope 2 - Level",
-    "amount": "full"
-   },
-   {
-    "dest": "Envelope 2:5",
-    "weight": "0.0025",
-    "shown": "Envelope 2 - Pluck Off Level",
-    "amount": "full"
-   },
-   {
-    "dest": "Envelope 2:6",
-    "weight": "0.0027",
-    "shown": "Envelope 2 - Pluck Off Width",
-    "amount": "full"
-   },
-   {
-    "dest": "LFO 2:0",
-    "weight": "0.0029",
-    "shown": "LFO 2 - Frequency",
-    "amount": "full"
-   },
-   {
-    "dest": "LFO 2:1",
-    "weight": "0.0031",
-    "shown": "LFO 2 - Level",
-    "amount": "full"
-   },
-   {
-    "dest": "LFO 2:2",
-    "weight": "0.0033",
-    "shown": "LFO 2 - Fade",
-    "amount": "full"
-   },
-   {
-    "dest": "Math 1:0",
-    "weight": "0.0035",
-    "shown": "Math 1 - Source 1",
-    "amount": "full"
-   },
-   {
-    "dest": "Math 1:1",
-    "weight": "0.0037",
-    "shown": "Math 1 - Source 2",
-    "amount": "full"
-   },
-   {
-    "dest": "Math 1:2",
-    "weight": "0.0039",
-    "shown": "Math 1 - Scale Factor",
-    "amount": "full"
-   },
-   {
-    "dest": "Math 1:3",
-    "weight": "0.0041",
-    "shown": "Math 1 - Quantise Resolution",
-    "amount": "full"
-   },
-   {
-    "dest": "Math 1:4",
-    "weight": "0.0043",
-    "shown": "Math 1 - Lag Amount",
-    "amount": "full"
-   },
-   {
-    "dest": "Math 1:5",
-    "weight": "0.0045",
-    "shown": null
-   },
-   {
-    "dest": "Multi-mod 1:0",
-    "weight": "0.0047",
-    "shown": "Multi-mod 1 - Frequency",
-    "amount": "full"
-   },
-   {
-    "dest": "Multi-mod 1:1",
-    "weight": "0.0049",
-    "shown": "Multi-mod 1 - Level",
-    "amount": "full"
-   },
-   {
-    "dest": "Multi-mod 1:2",
-    "weight": "0.0051",
-    "shown": null
-   },
-   {
-    "dest": "Source 1:0",
-    "weight": "0.0053",
-    "shown": "Source 1 - Level",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:1",
-    "weight": "0.0055",
-    "shown": "Source 1 - Coarse",
-    "amount": "half"
-   },
-   {
-    "dest": "Source 1:2",
-    "weight": "0.0057",
-    "shown": "Source 1 - Fine",
-    "amount": "half"
-   },
-   {
-    "dest": "Source 1:3",
-    "weight": "0.0059",
-    "shown": "Source 1 - Pan",
-    "amount": "half"
-   },
-   {
-    "dest": "Source 1:4",
-    "weight": "0.0061",
-    "shown": "Source 1 - Wavetable Offset",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:5",
-    "weight": "0.0063",
-    "shown": "Source 1 - Wavetable Pulse Width",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:6",
-    "weight": "0.0065",
-    "shown": "Source 1 - Wavetable Symmetry",
-    "amount": "half"
-   },
-   {
-    "dest": "Source 1:7",
-    "weight": "0.0067",
-    "shown": "Source 1 - Wavetable Unison",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:8",
-    "weight": "0.0069",
-    "shown": "Source 1 - Wavetable Detune",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:9",
-    "weight": "0.0071",
-    "shown": "Source 1 - Wavetable Stereo Spread",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:10",
-    "weight": "0.0073",
-    "shown": "Source 1 - Wavetable FM Amount 1",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:11",
-    "weight": "0.0075",
-    "shown": "Source 1 - Wavetable FM Amount 2",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:12",
-    "weight": "0.0077",
-    "shown": "Source 1 - Wavetable Ring Mod Amount",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:13",
-    "weight": "0.0079",
-    "shown": "Source 1 - Noise Width",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:14",
-    "weight": "0.0081",
-    "shown": "Source 1 - Noise Density",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:15",
-    "weight": "0.0083",
-    "shown": "Source 1 - Granular Rate",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:16",
-    "weight": "0.0085",
-    "shown": "Source 1 - Granular Position",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:17",
-    "weight": "0.0087",
-    "shown": "Source 1 - Granular Grain Width",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:18",
-    "weight": "0.0089",
-    "shown": "Source 1 - Granular Grain Tilt",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:19",
-    "weight": "0.0091",
-    "shown": "Source 1 - Granular Grain Shape",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:20",
-    "weight": "0.0093",
-    "shown": "Source 1 - Granular Frequency Random Depth",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:21",
-    "weight": "0.0095",
-    "shown": "Source 1 - Granular Start Position Random Depth",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:22",
-    "weight": "0.0097",
-    "shown": "Source 1 - Granular Stereo Width",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:23",
-    "weight": "0.0099",
-    "shown": "Source 1 - Granular Sampler Index",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:24",
-    "weight": "0.0101",
-    "shown": "Source 1 - Granular Scan Rate",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:25",
-    "weight": "0.0103",
-    "shown": "Source 1 - Granular Grain Direction",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:26",
-    "weight": "0.0105",
-    "shown": "Source 1 - Sampler Start Offset",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1:27",
-    "weight": "0.0107",
-    "shown": null
-   },
-   {
-    "dest": "Source 1:28",
-    "weight": "0.0109",
-    "shown": null
-   },
-   {
-    "dest": "Source 1:29",
-    "weight": "0.0111",
-    "shown": null
-   },
-   {
-    "dest": "Filter 1:0",
-    "weight": "0.0113",
-    "shown": "Filter 1 - Cutoff",
-    "amount": "full"
-   },
-   {
-    "dest": "Filter 1:1",
-    "weight": "0.0115",
-    "shown": "Filter 1 - Resonance",
-    "amount": "full"
-   },
-   {
-    "dest": "Filter 1:2",
-    "weight": "0.0117",
-    "shown": "Filter 1 - Drive",
-    "amount": "full"
-   },
-   {
-    "dest": "Filter 1:3",
-    "weight": "0.0119",
-    "shown": "Filter 1 - Comb Delay",
-    "amount": "full"
-   },
-   {
-    "dest": "Filter 1:4",
-    "weight": "0.0121",
-    "shown": "Filter 1 - Comb Mix",
-    "amount": "half"
-   },
-   {
-    "dest": "Filter 1:5",
-    "weight": "0.0123",
-    "shown": "Filter 1 - Comb Feedback",
-    "amount": "half"
-   },
-   {
-    "dest": "Filter 1:6",
-    "weight": "0.0125",
-    "shown": "Filter 1 - Waveshaper Bias",
-    "amount": "full"
-   },
-   {
-    "dest": "Filter 1:7",
-    "weight": "0.0127",
-    "shown": "Filter 1 - Waveshaper Level",
-    "amount": "full"
-   },
-   {
-    "dest": "Filter 1:8",
-    "weight": "0.0129",
-    "shown": "Filter 1 - Tone HPF",
-    "amount": "full"
-   },
-   {
-    "dest": "Filter 1:9",
-    "weight": "0.0131",
-    "shown": "Filter 1 - Tone LPF",
-    "amount": "full"
-   },
-   {
-    "dest": "Filter 2:0",
-    "weight": "0.0133",
-    "shown": "Filter 2 - Cutoff",
-    "amount": "full"
-   },
-   {
-    "dest": "Filter 2:1",
-    "weight": "0.0135",
-    "shown": "Filter 2 - Resonance",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1 Filter:0",
-    "weight": "0.0137",
-    "shown": "Source 1 Filter - Cutoff",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1 Filter:1",
-    "weight": "0.0139",
-    "shown": "Source 1 Filter - Resonance",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1 Filter:2",
-    "weight": "0.0141",
-    "shown": "Source 1 Filter - Drive",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1 Filter:3",
-    "weight": "0.0143",
-    "shown": "Source 1 Filter - Comb Delay",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1 Filter:4",
-    "weight": "0.0145",
-    "shown": "Source 1 Filter - Comb Mix",
-    "amount": "half"
-   },
-   {
-    "dest": "Source 1 Filter:5",
-    "weight": "0.0147",
-    "shown": "Source 1 Filter - Comb Feedback",
-    "amount": "half"
-   },
-   {
-    "dest": "Source 1 Filter:6",
-    "weight": "0.0149",
-    "shown": "Source 1 Filter - Waveshaper Bias",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1 Filter:7",
-    "weight": "0.0151",
-    "shown": "Source 1 Filter - Waveshaper Level",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1 Filter:8",
-    "weight": "0.0153",
-    "shown": "Source 1 Filter - Tone HPF",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1 Filter:9",
-    "weight": "0.0155",
-    "shown": "Source 1 Filter - Tone LPF",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1 Mixer Gain:0",
-    "weight": "0.0157",
-    "shown": "Source 1 Routing - Filter 1",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1 Mixer Gain:1",
-    "weight": "0.0159",
-    "shown": "Source 1 Routing - Filter 2",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1 Mixer Gain:2",
-    "weight": "0.0161",
-    "shown": "Source 1 Routing - FX 1",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1 Mixer Gain:3",
-    "weight": "0.0163",
-    "shown": "Source 1 Routing - FX 2",
-    "amount": "full"
-   },
-   {
-    "dest": "Source 1 Mixer Gain:4",
-    "weight": "0.0165",
-    "shown": "Source 1 Routing - Dry",
-    "amount": "full"
-   },
-   {
-    "dest": "Ring Modulator Mixer Gain:0",
-    "weight": "0.0167",
-    "shown": "Ring Modulator Routing - Filter 1",
-    "amount": "full"
-   },
-   {
-    "dest": "Ring Modulator Mixer Gain:1",
-    "weight": "0.0169",
-    "shown": "Ring Modulator Routing - Filter 2",
-    "amount": "full"
-   },
-   {
-    "dest": "Ring Modulator Mixer Gain:2",
-    "weight": "0.0171",
-    "shown": "Ring Modulator Routing - FX 1",
-    "amount": "full"
-   },
-   {
-    "dest": "Ring Modulator Mixer Gain:3",
-    "weight": "0.0173",
-    "shown": "Ring Modulator Routing - FX 2",
-    "amount": "full"
-   },
-   {
-    "dest": "Ring Modulator Mixer Gain:4",
-    "weight": "0.0175",
-    "shown": "Ring Modulator Routing - Dry",
-    "amount": "full"
-   },
-   {
-    "dest": "Filter 1 Mixer Gain:0",
-    "weight": "0.0177",
-    "shown": "Filter 1 Routing - FX 1",
-    "amount": "full"
-   },
-   {
-    "dest": "Filter 1 Mixer Gain:1",
-    "weight": "0.0179",
-    "shown": "Filter 1 Routing - FX 2",
-    "amount": "full"
-   },
-   {
-    "dest": "Filter 1 Mixer Gain:2",
-    "weight": "0.0181",
-    "shown": "Filter 1 Routing - Dry",
-    "amount": "full"
-   },
-   {
-    "dest": "Output Mixer Gain:0",
-    "weight": "0.0183",
-    "shown": "Output Routing - FX 1",
-    "amount": "full"
-   },
-   {
-    "dest": "Output Mixer Gain:1",
-    "weight": "0.0185",
-    "shown": "Output Routing - FX 2",
-    "amount": "full"
-   },
-   {
-    "dest": "Output Mixer Gain:2",
-    "weight": "0.0187",
-    "shown": "Output Routing - Dry",
-    "amount": "full"
-   },
-   {
-    "dest": "FX Routing Gain:0",
-    "weight": "0.0189",
-    "shown": "FX Routing - Feedback",
-    "amount": "full"
-   }
-  ]
- }
 }

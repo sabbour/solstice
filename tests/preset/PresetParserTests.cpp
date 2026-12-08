@@ -2,14 +2,18 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace
 {
+
+#include "../../src/preset/RouteIndexes.inc"
 
 std::string readFixture()
 {
@@ -555,9 +559,61 @@ TEST_CASE("route planner blocks unproven destinations and settings")
     CHECK_FALSE(solstice::preset::planModMatrixAdd(
         *parsed.document, "LFO 1:0", "Filter 1 Cutoff:0").valid());
     CHECK_FALSE(solstice::preset::planModMatrixAdd(
-        *parsed.document, "LFO 1:0", "Effect 1:1").valid());
+        *parsed.document, "LFO 1:0", "Effect 1:13").valid());
+    CHECK_FALSE(solstice::preset::planModMatrixAdd(
+        *parsed.document, "LFO 1:0", "Effect 7:102").valid());
+    CHECK_FALSE(solstice::preset::planModMatrixAdd(
+        *parsed.document, "LFO 1:0", "Effect 1:01").valid());
+    CHECK_FALSE(solstice::preset::planModMatrixAdd(
+        *parsed.document, "LFO 1:0", "Effect 3:0").valid());
+    CHECK_FALSE(solstice::preset::planModMatrixAdd(
+        *parsed.document, "LFO 1:0", "Amp Envelope:7").valid());
+    CHECK_FALSE(solstice::preset::planModMatrixAdd(
+        *parsed.document, "LFO 1:0", "Math 1:5").valid());
+    CHECK_FALSE(solstice::preset::planModMatrixAdd(
+        *parsed.document, "LFO 1:0", "Multi-mod 1:2").valid());
+    CHECK_FALSE(solstice::preset::planModMatrixAdd(
+        *parsed.document, "LFO 1:0", "Source 1:27").valid());
+    CHECK_FALSE(solstice::preset::planModMatrixAdd(
+        *parsed.document, "LFO 1:0", "Source 2:0").valid());
     CHECK(hasDiagnostic(solstice::preset::apply(*parsed.document,
         {parsed.document->revision() + 1, {}}), "stale-revision"));
+}
+
+TEST_CASE("route planners accept every proven destination")
+{
+    const auto firstTypes = solstice::preset::parse(readEvidence(
+        "mpe-init-route-indexes/a-effect-types-1-to-12.equatorpreset"));
+    const auto lastTypes = solstice::preset::parse(readEvidence(
+        "mpe-init-route-indexes/b-effect-types-13-to-16.equatorpreset"));
+    REQUIRE(firstTypes.valid());
+    REQUIRE(lastTypes.valid());
+    CHECK(std::size(provenEffectRoutes) == 121);
+    for (const auto& route : provenEffectRoutes)
+    {
+        const auto* document = route.type <= 12 ? firstTypes.document.get() : lastTypes.document.get();
+        const std::size_t slot = route.type <= 12
+            ? static_cast<std::size_t>(route.type)
+            : static_cast<std::size_t>(route.type - 12);
+        const std::string destination = "Effect " + std::to_string(slot) + ":"
+            + std::to_string(route.index);
+        INFO(destination);
+        CHECK(solstice::preset::planModMatrixAdd(
+            *document, "LFO 1:0", destination).valid());
+        CHECK(solstice::preset::planEffectMove(
+            *document, slot, slot == 12 ? 11 : 12).valid());
+    }
+
+    const auto other = solstice::preset::parse(readEvidence(
+        "mpe-init-route-indexes/d-other-destinations.equatorpreset"));
+    REQUIRE(other.valid());
+    CHECK(std::size(provenRoutes) == 90);
+    for (const auto& route : provenRoutes)
+    {
+        INFO(std::string(route.destination));
+        CHECK(solstice::preset::planModMatrixAdd(
+            *other.document, "LFO 1:0", std::string(route.destination)).valid());
+    }
 }
 
 TEST_CASE("setting removal keeps routes and returns warnings")
@@ -650,9 +706,9 @@ TEST_CASE("route add works at both MODMATRIX boundaries")
     CHECK(firstAdded.document->connections().front().destination == "Amp Envelope:4");
 
     const auto lastAdded = applyPlan(parsed.document, solstice::preset::planModMatrixAdd(
-        *parsed.document, "LFO 1:0", "Output Mixer Gain:9"));
+        *parsed.document, "LFO 1:0", "FX Routing Gain:0"));
     REQUIRE(lastAdded.valid());
-    CHECK(lastAdded.document->connections().back().destination == "Output Mixer Gain:9");
+    CHECK(lastAdded.document->connections().back().destination == "FX Routing Gain:0");
 }
 
 TEST_CASE("route removal refuses unknown connection bytes")

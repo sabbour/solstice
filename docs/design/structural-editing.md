@@ -72,7 +72,7 @@ Routes to the moved settings move with them and keep their amounts and curves. I
 
 ### Add or remove a route
 
-A route connects a modulation source to a destination control. In the file, each route is a `CONNECTION` in `MODMATRIX` with a source, a destination, an amount (`weight`), and a curve. To add a route, the planner first makes sure that Solstice supports both the source and the destination. The fixture gives the position of the new connection and its default amount and curve.
+A route connects a modulation source to a destination control. In the file, each route is a `CONNECTION` in `MODMATRIX` with a source, a destination, an amount (`weight`), and a curve. To add a route, the planner first makes sure that Solstice supports both the source and the destination. For an effect destination, the index must belong to the effect type in the slot. The [route index batch](../../test-data/equator2-2.0.11/evidence/mpe-init-route-indexes/README.md) gives 121 effect indexes and 90 indexes in the other destination families. A generated table limits the planner to the exact observed indexes and instances. The fixture gives the position of the new connection and its default amount and curve.
 
 No surveyed preset repeats a source and destination pair. Thus a request to add a pair that already exists selects the existing route and adds no copy.
 
