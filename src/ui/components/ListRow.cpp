@@ -195,8 +195,10 @@ void ListRow::resized()
     check_.setBounds(content.withWidth(tokens::size::checkboxSize)
                          .withSizeKeepingCentre(tokens::size::checkboxSize, tokens::size::checkboxSize));
 
-    const auto badgeWidth = StatusBadge::textOffset()
-                          + static_cast<int>(std::ceil(textWidth(model_.statusText, tokens::type::detail)));
+    // A long status keeps at most half of the row, so the title stays in view.
+    const auto badgeWidth = std::min(content.getWidth() / 2,
+                                     StatusBadge::textOffset()
+                                         + static_cast<int>(std::ceil(textWidth(model_.statusText, tokens::type::detail))));
     badge_.setBounds(content.withTrimmedLeft(content.getWidth() - badgeWidth)
                          .withSizeKeepingCentre(badgeWidth, tokens::type::detail.lineHeight));
 }

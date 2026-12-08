@@ -3,6 +3,7 @@
 #include "GeneratedLayoutContract.h"
 #include "components/IconButton.h"
 #include "components/ListRow.h"
+#include "components/StatusBadge.h"
 #include "editor/PresetBrowserFixture.h"
 #include "panels/PresetBrowserPage.h"
 #include "shell/AppShell.h"
@@ -324,6 +325,14 @@ TEST_CASE("An unreadable row shows its file and error and sends no load, and a p
     CHECK(broken.model().invalid);
     CHECK(broken.model().title == "Broken Pad.equatorpreset");
     CHECK(broken.model().detail == "The file is not a preset.");
+    // A compact row does not draw its detail, so the badge in the row shows the error.
+    const auto badges = broken.getChildren();
+    const auto badge = std::find_if(badges.begin(), badges.end(),
+                                    [](auto* child) { return dynamic_cast<ui::StatusBadge*>(child) != nullptr; });
+    REQUIRE(badge != badges.end());
+    CHECK((*badge)->isVisible());
+    CHECK(static_cast<ui::StatusBadge*>(*badge)->text() == "The file is not a preset.");
+    CHECK(broken.getLocalBounds().contains((*badge)->getBounds()));
     broken.select();
     CHECK(fixture.loads().empty());
 
@@ -341,4 +350,70 @@ TEST_CASE("An unreadable row shows its file and error and sends no load, and a p
     CHECK(playOnly.model().selected);
     row(readOnly.page, readOnly.rowId(0)).select();
     CHECK(readOnly.loads() == std::vector<std::string> { readOnly.rowId(0) });
+}
+
+TEST_CASE("In an open playlist, Up and Down load the previous or next entry in playlist order")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    for (const auto* name : { "playlists", "edit-playlist" })
+    {
+        CAPTURE(std::string(name));
+        Fixture fixture(name);
+        auto& page = fixture.page;
+        // The live playlist is Echo Bells, Afterglow Pad, Harbor Lead, and Afterglow Pad is loaded.
+        REQUIRE(page.model().library.loadedId == fixture.rowId(0));
+
+        CHECK(page.listKeyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+        CHECK(page.listKeyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+        CHECK(fixture.loads() == std::vector<std::string> { fixture.rowId(7), fixture.rowId(4) });
+
+        // Harbor Lead is the last entry, so Down does nothing. Library order would load Init MPE.
+        auto model = page.model();
+        model.library.loadedId = fixture.rowId(7);
+        page.setModel(model);
+        fixture.actions.clear();
+        CHECK(page.listKeyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+        CHECK(fixture.loads().empty());
+    }
+}
+
+TEST_CASE("Escape in the pack filter field shows the pack tiles of the text from before the edit")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture("browser");
+    auto& page = fixture.page;
+    const auto visibleTiles = [&page]
+    {
+        auto count = 0;
+        for (auto* tile : find(page, "browser.packs").getChildren())
+        {
+            std::vector<juce::Component*> stack { tile };
+            while (!stack.empty())
+            {
+                auto* node = stack.back();
+                stack.pop_back();
+                if (auto* button = dynamic_cast<juce::Button*>(node); button != nullptr && button->isVisible() && button->getButtonText().isNotEmpty())
+                    ++count;
+                for (auto* child : node->getChildren())
+                    stack.push_back(child);
+            }
+        }
+        return count;
+    };
+    const auto all = visibleTiles();
+    REQUIRE(all > 1);
+
+    auto& field = find(page, "browser.librarySearch");
+    juce::TextEditor* editor = nullptr;
+    for (auto* child : field.getChildren())
+        if (auto* found = dynamic_cast<juce::TextEditor*>(child))
+            editor = found;
+    REQUIRE(editor != nullptr);
+
+    editor->insertTextAtCaret("Glass");
+    CHECK(visibleTiles() == 1);
+
+    CHECK(editor->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+    CHECK(editor->getText().isEmpty());
+    CHECK(visibleTiles() == all);
 }

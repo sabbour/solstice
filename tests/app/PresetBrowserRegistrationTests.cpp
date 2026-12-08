@@ -1,6 +1,7 @@
 #include "editor/EditorRegistration.h"
 #include "Win.h"
 #include "components/ListRow.h"
+#include "../ui/DesktopTest.h"
 
 #include <doctest/doctest.h>
 #include <Windows.h>
@@ -183,6 +184,17 @@ TEST_CASE("The browser opens over the editor page, and Escape shows the same pag
     CHECK(fixture.shell.selectedTab() == ui::EditorTab::Routing);
 }
 
+TEST_CASE("The browser takes the keyboard focus when it opens")
+{
+    if (!solstice::test::desktopTestsEnabled())
+        return;
+
+    Fixture fixture;
+    // The focused test peer lets JUCE give the focus without a native window.
+    solstice::test::PointerHost host(fixture.shell, true);
+    fixture.parts.openPresetBrowser();
+    CHECK(fixture.browser.hasKeyboardFocus(true));
+}
 TEST_CASE("Without edits, one click on a row loads the file and moves the highlight to it")
 {
     Fixture fixture;

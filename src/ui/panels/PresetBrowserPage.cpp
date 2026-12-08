@@ -501,7 +501,8 @@ ListRowModel rowModel(const PresetRowModel& row, bool loaded)
     {
         model.title = fileName(row.id);
         model.detail = toString(row.error);
-        model.statusText = "Did not open";
+        // A compact row does not draw its detail, so the badge shows the read error.
+        model.statusText = row.error.empty() ? juce::String("Did not open") : toString(row.error);
         model.statusTone = StatusTone::Error;
         model.enabled = false;
         model.invalid = true;
@@ -522,7 +523,8 @@ ListRowModel rowModel(const PresetRowModel& row, bool loaded)
 PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
 {
     setTitle("Preset browser");
-    setWantsKeyboardFocus(false);
+    // The page takes the focus when it opens, so Escape closes it before the user clicks a row.
+    setWantsKeyboardFocus(true);
     auto& parts = *parts_;
 
     // Library and Soundpacks
@@ -540,7 +542,8 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
     parts.librarySearch.setEventCallback(
         [this](const TextEvent& event)
         {
-            parts_->packSearch = event.gesture == TextGesture::Cancel ? parts_->packSearch : event.text;
+            // Cancel gives the text from before the edit. The pack filter uses that text again.
+            parts_->packSearch = event.text;
             update();
         });
     parts.libraryClear.setModel(iconModel("browser.libraryClear", "Clear library search", Icon::Clear));
@@ -879,15 +882,34 @@ bool PresetBrowserPage::listKeyPressed(const juce::KeyPress& key)
     if (!up && !key.isKeyCode(juce::KeyPress::downKey))
         return false;
 
-    const auto& rows = model_.library.rows;
+    // An open playlist in PLAYLISTS or EDIT PLAYLIST gives the order. Otherwise the library list gives it.
+    std::vector<const PresetRowModel*> rows;
+    const auto open = std::find_if(model_.playlists.begin(), model_.playlists.end(),
+                                   [this](const auto& playlist) { return playlist.id == openPlaylist_; });
+    if (view_ != PresetBrowserView::Presets && open != model_.playlists.end())
+    {
+        for (const auto& entry : open->entries)
+        {
+            const auto source = std::find_if(model_.library.rows.begin(), model_.library.rows.end(),
+                                             [&entry](const auto& row) { return entry.rowId && row.id == *entry.rowId; });
+            if (source != model_.library.rows.end())
+                rows.push_back(&*source);
+        }
+    }
+    else
+    {
+        for (const auto& row : model_.library.rows)
+            rows.push_back(&row);
+    }
+
     const auto loaded = std::find_if(rows.begin(), rows.end(),
-                                     [this](const auto& row) { return row.id == model_.library.loadedId; });
+                                     [this](const auto* row) { return row->id == model_.library.loadedId; });
     auto index = loaded == rows.end() ? (up ? static_cast<std::ptrdiff_t>(rows.size()) : -1)
                                       : std::distance(rows.begin(), loaded);
     const auto step = up ? -1 : 1;
     for (index += step; index >= 0 && index < static_cast<std::ptrdiff_t>(rows.size()); index += step)
     {
-        const auto& row = rows[static_cast<std::size_t>(index)];
+        const auto& row = *rows[static_cast<std::size_t>(index)];
         if (readable(row))
         {
             load(row.id);
