@@ -278,6 +278,8 @@ inline constexpr Bounds filterTonePower { 1191, 408, 20, 20 };
  * strip, (860, 371, 412, 470). Equator2 has no measured Filter 2 panel.
  */
 inline constexpr Bounds filterTypePanel { 129, 371, 412, 470 };
+/** The first tile in the Filter 1 type panel, measured. The other tiles follow at editor::filterTileStepX and Y. */
+inline constexpr Bounds filterTypeTile { 159, 421, 114, 74 };
 
 inline constexpr Bounds macros { 4, 486, 350, 205 };
 inline constexpr Bounds modulationBody { 357, 508, 745, 183 };

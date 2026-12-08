@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace solstice::ui
@@ -59,6 +60,8 @@ public:
      * opens the menu next to the box. The function must not delete the box.
      */
     void setMenuArea(std::function<juce::Rectangle<int>()> area);
+    /** Sets the first filter tile position in the open menu. See ChoiceMenu::setGridOrigin. */
+    void setMenuGridOrigin(juce::Point<int> origin);
     /** Shows the closed box text in upper case. The menu keeps the choice labels. The default is false. */
     void setUppercaseText(bool uppercase);
     /** Returns the last model. */
@@ -102,6 +105,7 @@ private:
     bool explicitChoices_ { false };
     SelectorMenuStyle style_ { SelectorMenuStyle::List };
     std::function<juce::Rectangle<int>()> menuArea_;
+    std::optional<juce::Point<int>> gridOrigin_;
     bool uppercase_ { false };
     std::unique_ptr<Box> box_;
     std::unique_ptr<KeyForwarder> keys_;
