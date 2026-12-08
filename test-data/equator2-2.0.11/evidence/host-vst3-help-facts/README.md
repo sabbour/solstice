@@ -19,14 +19,15 @@ The Studio Player VST3 shows no synth setting as a host parameter. Thus the host
 
 ## Modulation Legacy Mode on load
 
-The parser of Solstice accepts only preset format 2.0.11. Thus these two cases load a plugin state, not a preset file. `state-2.0.16` is the plugin state after a load of `init MPE`, without a change. `state-2.0.01` is the same state with the root `version` changed to `2.0.01`.
+The parser of Solstice accepts only preset format 2.0.11. Thus these three cases load a plugin state, not a preset file. `state-2.0.16` is the plugin state after a load of `init MPE`, without a change. `state-2.0.01` and `state-2.0.02` are the same state with the root `version` changed to `2.0.01` and `2.0.02`.
 
 | Case | Root `version` in the state | Readback `Modulation Legacy Mode` |
 | --- | --- | --- |
 | `state-2.0.16` | `2.0.16` | `0.0` |
 | `state-2.0.01` | `2.0.01` | `1.0` |
+| `state-2.0.02` | `2.0.02` | `0.0` |
 
-The host turns Modulation Legacy Mode on when it loads a preset with a `version` before 2.0.2. Both cases give the same render as `init2`.
+The host turns Modulation Legacy Mode on when it loads a preset with a `version` before 2.0.2. The three cases give the same render as `init2`.
 
 ## Mixer inputs
 
@@ -69,4 +70,4 @@ At slope `0.0`, the level moves in a straight line. A negative slope bends the c
 
 ## How the batch was made
 
-`solstice-vst3-probe` from the `x64-release` build ran each case with `--load-preset`, `--dump-state`, and `--render`. The state cases used `--set-state-file` and `--pump-ms 8000`. The cases ran in five plugin instances. The render plays middle C at velocity 100 on MIDI channel 1 for one second and lasts two seconds at 48,000 Hz with 512-sample blocks. The envelope is the maximum sample level of both channels in a 30 ms window. The batch keeps no state dumps and no audio.
+`solstice-vst3-probe` from the `x64-release` build ran each case with `--load-preset`, `--dump-state`, and `--render`. The state cases used `--set-state-file` and `--pump-ms 8000` or `--pump-ms 15000`. The cases ran in five plugin instances. The render plays middle C at velocity 100 on MIDI channel 1 for one second and lasts two seconds at 48,000 Hz with 512-sample blocks. The envelope is the maximum sample level of both channels in a 30 ms window. The batch keeps no state dumps and no audio.
