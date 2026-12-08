@@ -425,7 +425,14 @@ private:
         // A new device gets a new level meter. The settings keep the choice for the next start.
         meter_ = nullptr;
         parts_.host.saveAudioSettings();
-        audio_.setModel(audioModel());
+        // The control that sent the action is still in its callback. A new model can remove that control, so the
+        // panel gets the model after the callback returns.
+        const juce::Component::SafePointer<ui::AudioMidiSettings> safe { &audio_ };
+        juce::MessageManager::callAsync([this, safe]
+        {
+            if (safe != nullptr)
+                audio_.setModel(audioModel());
+        });
     }
 
     EditorParts& parts_;
