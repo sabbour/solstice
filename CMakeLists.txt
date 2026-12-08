@@ -51,6 +51,25 @@ endif()
 
 set(SOLSTICE_NUMERIC_VERSION
     "${SOLSTICE_VERSION_MAJOR}.${SOLSTICE_VERSION_MINOR}.${SOLSTICE_VERSION_PATCH}")
+
+# Use sccache when it is installed. Set CMAKE_CXX_COMPILER_LAUNCHER to an empty value to stop it.
+if (NOT DEFINED CMAKE_C_COMPILER_LAUNCHER AND NOT DEFINED CMAKE_CXX_COMPILER_LAUNCHER)
+    file(GLOB SOLSTICE_SCCACHE_WINGET_DIRS LIST_DIRECTORIES true
+        "$ENV{LOCALAPPDATA}/Microsoft/WinGet/Packages/Mozilla.sccache_Microsoft.Winget.Source_8wekyb3d8bbwe/sccache-*")
+    find_program(SOLSTICE_SCCACHE sccache HINTS ${SOLSTICE_SCCACHE_WINGET_DIRS})
+    if (SOLSTICE_SCCACHE)
+        set(CMAKE_C_COMPILER_LAUNCHER "${SOLSTICE_SCCACHE}")
+        set(CMAKE_CXX_COMPILER_LAUNCHER "${SOLSTICE_SCCACHE}")
+    endif()
+endif()
+if (CMAKE_CXX_COMPILER_LAUNCHER MATCHES "sccache")
+    # sccache cannot cache /Zi objects that share one PDB. /Z7 puts debug data in each object.
+    cmake_policy(SET CMP0141 NEW)
+    set(CMAKE_POLICY_DEFAULT_CMP0141 NEW)
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
+    message(STATUS "Compiler launcher: ${CMAKE_CXX_COMPILER_LAUNCHER}")
+endif()
+
 project(Solstice VERSION "${SOLSTICE_NUMERIC_VERSION}" LANGUAGES C CXX)
 
 set(SOLSTICE_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
