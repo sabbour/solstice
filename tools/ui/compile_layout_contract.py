@@ -65,7 +65,6 @@ PENDING_REGIONS = (
     ("C", "Shell controls and overlays after dirty file actions"),
     ("D", "SYNTH"),
     ("E", "ROUTING"),
-    ("F", "EFFECTS"),
     ("H", "GLOBAL"),
     ("I", "Modulation pop-up"),
     ("K", "Unsaved dialog"),

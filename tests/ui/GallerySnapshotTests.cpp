@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "GallerySection.h"
+#include "editor/EffectsFixture.h"
 #include "editor/WorkspaceFixture.h"
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
@@ -274,6 +275,8 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
         ui::SynthPage synth;
         ui::RoutingPage routing;
         ui::EffectsPage effects;
+        ui::EffectsPage loadedEffects;
+        loadedEffects.setModel({ gallery::editor::effectsLoadedValues(), true });
         ui::LowerWorkspace lower;
         const auto width = juce::roundToInt(ui::tokens::canvas::width * scale);
         const auto height = juce::roundToInt(ui::tokens::canvas::height * scale);
@@ -282,6 +285,7 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
             { "page-synth", ui::EditorTab::Synth, &synth },
             { "page-routing", ui::EditorTab::Routing, &routing },
             { "page-effects", ui::EditorTab::Effects, &effects },
+            { "page-effects-loaded", ui::EditorTab::Effects, &loadedEffects },
         };
 
         for (const auto& [name, tab, page] : pages)

@@ -259,6 +259,58 @@ inline constexpr Bounds keytracking { 255, 891, 1198, 77 };
 } // namespace canvas
 
 /**
+ * The EFFECTS page in canvas px, from the EFFECTS geometry record and the
+ * effect inspector table in docs/specs/EDITOR_UI.md. An "offset" rectangle has
+ * its x and y from the top-left corner of its slot card.
+ */
+namespace canvas::effects
+{
+inline constexpr Bounds chainAndLanes { 0, 30, 1139, 452 };
+/** The chain settings above the input rail and the lanes. */
+inline constexpr Bounds chainHeader { 0, 30, 1139, 81 };
+inline constexpr Bounds chainBypass { 217, 59, 117, 22 };
+inline constexpr Bounds configurationCaption { 343, 59, 92, 22 };
+inline constexpr Bounds configuration { 439, 59, 160, 22 };
+inline constexpr Bounds chainLoad { 656, 59, 245, 22 };
+inline constexpr Bounds chainSave { 905, 60, 20, 20 };
+
+inline constexpr Bounds inputRail { 12, 111, 86, 359 };
+/** FX 1, FX 2, and DRY. */
+inline constexpr std::array<Bounds, 3> gainGroups { { { 12, 119, 86, 117 }, { 12, 236, 86, 117 }, { 12, 353, 86, 117 } } };
+/** The dial of each gain knob. The knob text line is under it. */
+inline constexpr std::array<Bounds, 3> gainKnobs { { { 12, 156, 86, 46 }, { 12, 273, 86, 46 }, { 12, 390, 86, 46 } } };
+
+/** Slots 1 to 6, then slots 7 to 12. */
+inline constexpr std::array<Bounds, 2> lanes { { { 185, 126, 926, 124 }, { 185, 282, 926, 124 } } };
+inline constexpr std::array<int, 6> cardX { 191, 344, 497, 651, 804, 957 };
+inline constexpr std::array<int, 6> cardWidth { 147, 147, 148, 147, 147, 148 };
+inline constexpr int cardHeight { 124 };
+/** The slot toggle of an empty slot. Its y is from the card top. */
+inline constexpr std::array<int, 6> slotToggleX { 253, 407, 561, 713, 867, 1021 };
+inline constexpr int slotToggleY { 108 };
+inline constexpr int slotToggleWidth { 20 };
+inline constexpr int slotToggleHeight { 16 };
+/** The card header of a loaded slot. */
+inline constexpr Bounds loadedPower { 0, 1, 20, 20 }; // offset
+inline constexpr Bounds loadedType { 20, 0, 127, 22 }; // offset
+
+inline constexpr Bounds inspector { 1140, 30, 321, 452 };
+inline constexpr Bounds inspectorHeader { 1140, 30, 321, 22 };
+inline constexpr Bounds inspectorPower { 1140, 30, 20, 22 };
+inline constexpr Bounds inspectorType { 1160, 30, 101, 22 };
+inline constexpr Bounds effectLoad { 1261, 30, 176, 22 };
+inline constexpr Bounds effectSave { 1437, 31, 20, 20 };
+inline constexpr Bounds inspectorBody { 1140, 52, 321, 430 };
+/** Drive, Reduce, Crush, Tone, Level, and Dry / Wet. Each cell holds a knob and its text line. */
+inline constexpr std::array<Bounds, 6> bitcrusherKnobs { { { 1148, 217, 100, 64 },
+                                                          { 1353, 217, 100, 64 },
+                                                          { 1251, 282, 100, 64 },
+                                                          { 1148, 307, 100, 64 },
+                                                          { 1353, 307, 100, 64 },
+                                                          { 1251, 371, 100, 64 } } };
+} // namespace canvas::effects
+
+/**
  * The controls of the lower workspace in canvas px. The panel and graph
  * rectangles come from the geometry record in docs/specs/EDITOR_UI.md. The
  * other rectangles put the controls in those panels. A rectangle with an
