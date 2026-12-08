@@ -533,6 +533,47 @@ TEST_CASE("CP15 a page change keeps the workspace selections, choices, and place
     }
 }
 
+TEST_CASE("The Random polarity boxes show UNI or BI, select the stored choice, and commit only a change")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture(1.0, "mod-random");
+    const juce::StringArray labels { "UNI", "BI" };
+
+    auto& flipFlop = dynamic_cast<ui::ComboBox&>(control(*fixture, "workspace.random.flipflop"));
+    CHECK(labels.contains(flipFlop.shownText()));
+    REQUIRE(flipFlop.selectedIndex() >= 0);
+    CHECK(flipFlop.choices()[static_cast<std::size_t>(flipFlop.selectedIndex())].value == flipFlop.model().value);
+
+    const juce::String id = "Randomise 1";
+    auto& box = dynamic_cast<ui::ComboBox&>(control(*fixture, id));
+    CHECK(labels.contains(box.shownText()));
+    const auto stored = box.selectedIndex();
+    REQUIRE(stored >= 0);
+    CHECK(box.choices()[static_cast<std::size_t>(stored)].value == box.model().value);
+    CHECK(box.shownText() == box.choices()[static_cast<std::size_t>(stored)].label);
+
+    box.showMenu();
+    REQUIRE(box.openMenu() != nullptr);
+    CHECK(box.openMenu()->selectedIndex() == stored);
+    box.openMenu()->choice(stored).onClick();
+    CHECK(fixture->edits().empty());
+    CHECK(fixture->presetWrites() == 0);
+
+    const auto other = 1 - stored;
+    box.showMenu();
+    REQUIRE(box.openMenu() != nullptr);
+    box.openMenu()->choice(other).onClick();
+    REQUIRE(fixture->edits().size() == 1);
+    const auto* event = std::get_if<ui::ControlEvent>(&fixture->edits().front());
+    REQUIRE(event != nullptr);
+    CHECK(event->id == id);
+    CHECK(event->gesture == ui::ControlGesture::Commit);
+    CHECK(event->value == box.choices()[static_cast<std::size_t>(other)].value);
+    CHECK(box.selectedIndex() == other);
+    CHECK(box.shownText() == box.choices()[static_cast<std::size_t>(other)].label);
+    CHECK(labels.contains(box.shownText()));
+}
+
 TEST_CASE("CP09 the Info panel shows the voice and slide modes of the preset at its measured place")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;

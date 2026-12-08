@@ -451,17 +451,20 @@ struct Binding
     bool compact { false };
     juce::Component* control { nullptr }; // a Knob, Toggle, ComboBox, or SegmentedSelector
     juce::String id;                      // a component ID in place of the schema ID, or empty
+    bool shortLabels { false };           // the choices show UNI and BI
 };
+
+// Equator2 shows the polarity choices as UNI and BI.
+juce::String shortChoiceLabel(const juce::String& label)
+{
+    return label == "Unipolar" ? juce::String("UNI") : label == "Bipolar" ? juce::String("BI") : label;
+}
 
 juce::StringArray choiceLabels(const ControlSpec& spec, bool shortLabels)
 {
     juce::StringArray result;
-    // Equator2 shows the polarity choices as UNI and BI.
     for (const auto& choice : spec.choices)
-        result.add(!shortLabels ? specText(choice.label)
-                                : choice.label == "Unipolar" ? juce::String("UNI")
-                                : choice.label == "Bipolar"  ? juce::String("BI")
-                                                             : specText(choice.label));
+        result.add(shortLabels ? shortChoiceLabel(specText(choice.label)) : specText(choice.label));
     return result;
 }
 
@@ -519,6 +522,9 @@ public:
             model.label = binding.label;
             model.compact = binding.compact;
             model.enabled = model.enabled && enabled;
+            // The box selects a choice only if the value text is the label of that choice.
+            if (binding.shortLabels)
+                model.valueText = shortChoiceLabel(model.valueText);
             if (binding.id.isNotEmpty())
             {
                 model.id = binding.id;
@@ -548,7 +554,7 @@ private:
             result.control.setModel(std::move(model));
         }
         result.control.setEventCallback(send_);
-        bindings_.push_back({ spec, label, true, &result.control, componentId });
+        bindings_.push_back({ spec, label, true, &result.control, componentId, shortLabels });
         owned_.push_back(std::move(frame));
         return result;
     }
