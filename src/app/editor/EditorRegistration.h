@@ -9,6 +9,7 @@
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
 #include "panels/LowerWorkspace.h"
+#include "panels/PresetBrowserPage.h"
 #include "panels/RoutingPage.h"
 #include "panels/SynthPage.h"
 #include "panels/UnsavedDialog.h"
@@ -47,6 +48,11 @@ namespace solstice::app::editor
  * runs the action at once if the preset has no edits. Otherwise it shows the
  * unsaved dialog and keeps the action pending until the user chooses.
  *
+ * The main window sets browser before the first registration. A null
+ * browser gives no preset browser. registerPresetBrowser sets
+ * openPresetBrowser. It shows the browser page in place of the editor
+ * page. Escape in the browser shows the last editor page again.
+ *
  * The main window makes one instance and calls every registration on the
  * JUCE message thread before the window shows. A registration must not
  * delete an object. It cannot fail. Allocation can throw an exception.
@@ -71,6 +77,8 @@ struct EditorParts
     ui::EditorPanelCallback panelAction;
     std::function<void(std::function<void()>)> saveDocument;
     std::function<void(std::function<void()>)> continueAfterUnsaved;
+    ui::PresetBrowserPage* browser { nullptr };
+    std::function<void()> openPresetBrowser;
 };
 
 // The main window calls the registrations in this order. Each comment names the slice of

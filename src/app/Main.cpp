@@ -16,6 +16,7 @@
 #include "panels/InstallPage.h"
 #include "panels/LowerWorkspace.h"
 #include "panels/OnboardingView.h"
+#include "panels/PresetBrowserPage.h"
 #include "panels/RoutingPage.h"
 #include "panels/SynthPage.h"
 #include "shell/AppShell.h"
@@ -348,6 +349,7 @@ private:
                                        { soundpacks_.handle(event); });
 
         editorParts_.saveDocument = [this](std::function<void()> after) { saveDocument(std::move(after)); };
+        editorParts_.browser = &presetBrowser_;
 
         // Each Equator2 replica slice connects its views in its own registration, in this fixed order.
         app::editor::registerPanelState(editorParts_);
@@ -842,6 +844,7 @@ private:
     bool limitsCheckPending_ { false };
     ui::GlobalPanel globalPanel_;
     ui::UnsavedDialog unsavedDialog_;
+    ui::PresetBrowserPage presetBrowser_;
     ui::CoverCropPanel cropPanel_;
     ui::InstallConfirmation confirmPanel_;
     ui::OnboardingViewModel viewModel_;

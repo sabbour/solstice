@@ -377,6 +377,70 @@ inline constexpr std::array<Bounds, 3> actions { { { 614, 503, 75, 20 }, { 693, 
 } // namespace canvas::unsaved
 
 /**
+ * The preset browser in canvas px. The page replaces the top panel and the
+ * lower workspace. The column, header, list, info, mode box, and piano
+ * rectangles come from the Preset browser rows of the geometry record in
+ * docs/specs/EDITOR_UI.md. The rectangles with a "derived" comment have no
+ * measured bounds. They use the free space of the measured columns.
+ */
+namespace canvas::browser
+{
+inline constexpr Bounds page { 0, 30, 1461, 942 };
+
+inline constexpr Bounds library { 11, 38, 43, 21 };
+inline constexpr Bounds librarySearch { 87, 38, 162, 22 };
+inline constexpr Bounds libraryClear { 255, 39, 20, 20 }; // derived
+inline constexpr Bounds reload { 282, 39, 25, 20 };
+inline constexpr Bounds packs { 7, 69, 312, 712 };
+inline constexpr Bounds promotion { 39, 787, 240, 65 };
+/** The caption and the store button in the promotion panel. */
+inline constexpr Bounds promotionCaption { 39, 791, 240, 22 }; // derived
+inline constexpr Bounds store { 39, 821, 240, 24 };            // derived
+/** The gap between two pack tiles in a row and in a column. Three tiles fill one row. */
+inline constexpr int packGap { 8 }; // derived
+
+inline constexpr Bounds filters { 321, 69, 423, 809 };
+/** The FILTERS caption, the active filter count, and the clear button above the groups. */
+inline constexpr Bounds filtersCaption { 329, 71, 120, 20 }; // derived
+inline constexpr Bounds filterCount { 560, 71, 150, 20 };    // derived
+inline constexpr Bounds filterClear { 716, 71, 20, 20 };     // derived
+/** TYPE, ENGINE, LOCATION, SOURCE, INSTRUMENT, ARTICULATION, and TIMBRE. */
+inline constexpr std::array<Bounds, 7> groups { { { 321, 93, 240, 52 },
+                                                  { 561, 93, 181, 52 },
+                                                  { 321, 187, 422, 52 },
+                                                  { 321, 280, 422, 76 },
+                                                  { 321, 398, 422, 124 },
+                                                  { 321, 563, 422, 100 },
+                                                  { 321, 705, 422, 148 } } };
+/** The group caption height at the top of a group. The chips fill the rest. */
+inline constexpr int groupCaptionHeight { 22 }; // derived
+inline constexpr int chipHeight { 20 };         // derived
+inline constexpr int chipGap { 4 };             // derived
+
+/** PRESETS, PLAYLISTS, and EDIT PLAYLIST. */
+inline constexpr std::array<Bounds, 3> tabs { { { 753, 39, 57, 20 }, { 817, 39, 64, 20 }, { 889, 39, 84, 20 } } };
+inline constexpr Bounds resultsSearch { 781, 77, 191, 22 };
+inline constexpr Bounds resultsClear { 978, 78, 20, 20 }; // derived
+inline constexpr Bounds sort { 1005, 78, 25, 20 };
+inline constexpr Bounds favorites { 1038, 78, 25, 20 };
+inline constexpr Bounds random { 1071, 78, 25, 20 };
+inline constexpr Bounds list { 745, 108, 364, 770 };
+/** The first preset or playlist row, the distance from one row to the next, and the footer under the rows. */
+inline constexpr Bounds playlistList { 745, 108, 356, 736 };
+inline constexpr Bounds firstRow { 755, 118, 336, 20 };
+inline constexpr int rowStep { 24 };
+inline constexpr Bounds footer { 745, 844, 364, 34 };          // derived
+inline constexpr Bounds playlistName { 755, 118, 260, 22 };    // derived
+inline constexpr Bounds playlistDelete { 1021, 118, 70, 22 };  // derived
+inline constexpr Bounds playlistEntries { 755, 150, 336, 20 }; // derived: the first entry row
+
+inline constexpr Bounds info { 1109, 69, 351, 243 };
+inline constexpr Bounds macros { 1109, 549, 351, 216 };
+inline constexpr Bounds modeBox { 1109, 766, 351, 112 };
+inline constexpr Bounds piano { 3, 882, 1453, 86 };
+} // namespace canvas::browser
+
+/**
  * The controls of the lower workspace in canvas px. The panel and graph
  * rectangles come from the geometry record in docs/specs/EDITOR_UI.md. The
  * other rectangles put the controls in those panels. A rectangle with an
