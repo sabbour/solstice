@@ -555,7 +555,16 @@ TEST_CASE("Space ends its gesture only when the key state reports Space up")
     keyboard.setGestureCallback([&actions](const PianoGestureAction& action) { actions.push_back(action); });
     keyboard.setSize(710, keyboard.preferredHeight());
     auto spaceDown = true;
-    keyboard.setSpaceKeyState([&spaceDown] { return spaceDown; });
+    auto queries = 0;
+    keyboard.setSpaceKeyState([&spaceDown, &queries] {
+        ++queries;
+        return spaceDown;
+    });
+
+    // With no Space gesture, a key change does not read the Space state.
+    keyboard.keyStateChanged(false);
+    CHECK(queries == 0);
+    CHECK(actions.empty());
 
     CHECK(keyboard.keyPressed(key(juce::KeyPress::spaceKey)));
     REQUIRE(actions.size() == 1);
@@ -563,6 +572,7 @@ TEST_CASE("Space ends its gesture only when the key state reports Space up")
 
     // A different key goes up while Space stays down.
     keyboard.keyStateChanged(false);
+    CHECK(queries == 1);
     CHECK(actions.size() == 1);
     CHECK(keyboard.isNoteDown(60));
 
@@ -573,6 +583,9 @@ TEST_CASE("Space ends its gesture only when the key state reports Space up")
     CHECK(actions[1].pointer == pianoSpacePointer);
     CHECK(actions[1].note == 60);
     CHECK_FALSE(keyboard.isNoteDown(60));
+
+    keyboard.keyStateChanged(false);
+    CHECK(queries == 2);
 }
 
 TEST_CASE("Two pointers play two notes at the same time")
