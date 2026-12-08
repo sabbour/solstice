@@ -3,14 +3,14 @@
     {
       "match": "FMEnabled",
       "title": "FM",
-      "summary": "Keeps a stored FM switch that the sound engine does not use.",
-      "detail": "The sound is the same at every value. To add frequency modulation to a source, use the FM selectors and Amount knobs of Source 1 or Source 2."
+      "summary": "Stores an FM switch. In the tested Source 1 setup, changing it from 0 to 1.0 did not change the render.",
+      "detail": "The test used Source 2 as the FM source at amount 0.5. Changing the amount changed the render. Use the FM selectors and Amount knobs to set frequency modulation."
     },
     {
       "match": "* Mapping Coef",
       "title": "Mapping",
-      "summary": "Keeps a stored gesture response setting that the sound engine does not use.",
-      "detail": "The sound is the same at every value. To change how a gesture shapes the sound, edit its expression curve in MOD PANELS."
+      "summary": "Stores a value for the named MPE gesture. A single-note render at 0 and 1.0 did not test that gesture.",
+      "detail": "The test did not send Pressure, Strike, or Pitch Bend input. Use the expression curve in MOD PANELS to shape a gesture."
     },
     {
       "match": "Octave Shift",
@@ -339,8 +339,8 @@
     {
       "match": "Ring Mod Enabled",
       "title": "RING MOD",
-      "summary": "Keeps a stored ring mod switch that the sound engine does not use.",
-      "detail": "The sound is the same at every value. To set ring modulation, use the Ring mod source selector, the Amount knob, and the RING MOD sends on the ROUTING page."
+      "summary": "Stores a ring mod switch. Changing it from 0.0 to 1.0 did not change the tested render with ring modulation sent to Dry.",
+      "detail": "Changing the ring mod amount changed that render. Use the Ring mod source selector, Amount knob, and RING MOD sends on the ROUTING page."
     },
     {
       "match": "Filter Routing Type",
@@ -352,7 +352,7 @@
       "match": "Modulation Legacy Mode",
       "title": "Modulation legacy mode",
       "summary": "Turns the legacy modulation behavior of Equator2 on or off for this preset.",
-      "detail": "The sound engine turns this switch on when it loads a preset from a format before 2.0.2. The Init preset has it Off. Keep the stored value to hear the preset as its author made it."
+      "detail": "The tested state with version 2.0.01 read back On. States with versions 2.0.02 and 2.0.16 read back Off. The Init preset has it Off."
     },
     {
       "match": "Preset Level",

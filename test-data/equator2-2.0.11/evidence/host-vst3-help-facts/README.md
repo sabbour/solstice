@@ -15,7 +15,7 @@ The Studio Player VST3 shows no synth setting as a host parameter. Thus the host
 | `init2` and `mapping-coef-1` | `Pressure Mapping Coef`, `Strike Mapping Coef`, and `Pitch Bend Mapping Coef` from `0` to `1.0` | 0 |
 | `init2` and `legacy-1` | `Modulation Legacy Mode` from `0.0` to `1.0` | 0 |
 
-`init2` is `init MPE` with a new root `uuid`. In each changed case, the readback keeps the changed value. Thus the host keeps `FMEnabled`, `Ring Mod Enabled`, and the three `Mapping Coef` fields, but the sound engine does not use them. The reference pairs show that the FM and ring mod settings of the same cases change the sound.
+`init2` is `init MPE` with a new root `uuid`. In each changed case, the readback keeps the changed value. In the FM case, changing `FMEnabled` from `0` to `1.0` did not change the render with Source 2 selected as the Source 1 FM source and its amount at `0.5`. Changing that amount to `0.0` did change the render. In the ring mod case, changing `Ring Mod Enabled` from `0.0` to `1.0` did not change the render with ring modulation sent to Dry. Changing the ring mod amount to `0.0` did change the render. Setting the three mapping coefficients to `1.0` did not change this single-note render. This test did not send Pressure, Strike, or Pitch Bend input.
 
 ## Modulation Legacy Mode on load
 
@@ -27,7 +27,7 @@ The parser of Solstice accepts only preset format 2.0.11. Thus these three cases
 | `state-2.0.01` | `2.0.01` | `1.0` |
 | `state-2.0.02` | `2.0.02` | `0.0` |
 
-The host turns Modulation Legacy Mode on when it loads a preset with a `version` before 2.0.2. All three cases have the same render RMS as `init2`.
+The tested state with version `2.0.01` read back Modulation Legacy Mode as On. The tested states with versions `2.0.02` and `2.0.16` read it back as Off. Each state rendered RMS `0.06989`. The recorded comparison between `state-2.0.16` and `state-2.0.01` has a difference RMS of `0`.
 
 ## Mixer inputs
 
