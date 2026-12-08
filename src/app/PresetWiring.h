@@ -86,6 +86,18 @@ public:
      */
     [[nodiscard]] PresetWiringResult macro(const ui::MacroAction& action);
     /**
+     * Sets the weight of one modulation matrix connection through
+     * planModMatrixWeight and reloads the host with the new readback field.
+     * index is the connection index in the document. revision is the session
+     * revision that the caller read the index from. weight is the raw value,
+     * -1 to 1. A different revision returns an error, because the index can
+     * name a different connection. A read-only session or a failed plan
+     * returns an error and keeps the document. Call it on the message thread.
+     * Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult connectionWeight(
+        std::size_t index, std::uint64_t revision, double weight);
+    /**
      * Publishes a new or opened document. It cancels live gestures and reloads
      * the host without restoring the old live values.
      */

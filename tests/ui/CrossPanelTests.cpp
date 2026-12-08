@@ -76,6 +76,31 @@ void clickTab(PanelStateFixture& fixture, ui::EditorTab tab)
     REQUIRE(fixture.state().page == tab);
 }
 
+// Chooses a category in a SOURCE selector of the pop-up and then an instance in its submenu.
+void chooseSource(ui::ModulationPopup& popup, ui::ComboBox& selector, const juce::String& category,
+                  const juce::String& instance)
+{
+    selector.showMenu();
+    auto* menu = selector.openMenu();
+    REQUIRE(menu != nullptr);
+    const auto& categories = ui::modulationSourceCategories();
+    const auto found = std::find_if(categories.begin(), categories.end(),
+                                    [&category](const auto& entry) { return entry.name == category; });
+    REQUIRE(found != categories.end());
+    menu->choice(static_cast<int>(std::distance(categories.begin(), found))).onClick();
+    auto* submenu = popup.instanceMenu();
+    REQUIRE(submenu != nullptr);
+    for (int index = 0; index < submenu->choiceCount(); ++index)
+    {
+        if (submenu->choice(index).getTitle() == instance)
+        {
+            submenu->choice(index).onClick();
+            return;
+        }
+    }
+    FAIL("The submenu has no " << instance.toStdString());
+}
+
 bool isPrimary(const juce::Component& button)
 {
     return button.getProperties()["solstice.variant"].toString() == "primary";
@@ -338,6 +363,12 @@ TEST_CASE("CP10 a ring drag with an active source sets the amount in the shared 
         CHECK(fixture->matrixText().contains("LFO 1 > Source 1 Level 18"));
         CHECK(fixture->value("Source 1 Level") == 0.8);
         CHECK(fixture->presetWrites() == 1);
+
+        // The pop-up of the knob reads the same connection list.
+        click(*fixture, level, juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier));
+        const auto& rows = fixture->modulationPopup().model().rows;
+        CHECK(std::count_if(rows.begin(), rows.end(), [](const ui::ModulationPopupRow& row)
+                            { return row.source == "LFO 1" && row.amount == doctest::Approx(18.0); }) == 1);
     }
 }
 
@@ -351,22 +382,51 @@ TEST_CASE("CP11 the modulation pop-up edits the connections that the matrix and 
         auto& pan = fixture->destination(1);
         click(*fixture, fixture->sourceRow(1));
         const auto source = fixture->state().source;
+        auto& popup = fixture->modulationPopup();
+
+        // Shift+F10 opens the same pop-up as a right-click, and Escape closes it.
+        CHECK(pan.keyPressed(juce::KeyPress(juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0)));
+        CHECK(fixture->state().overlay == ui::EditorOverlay::Modulation);
+        CHECK(fixture->shell().modal() == &popup);
+        CHECK(popup.titleText() == "Source 1 - Pan");
+        CHECK(popup.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+        CHECK(fixture->state().overlay == ui::EditorOverlay::None);
+        CHECK(fixture->shell().modal() == nullptr);
 
         click(*fixture, pan, juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier));
         CHECK(fixture->state().overlay == ui::EditorOverlay::Modulation);
         CHECK(fixture->state().modulationTarget == "Source 1 Pan");
-        CHECK(fixture->shell().modal() == &fixture->modulationPopup());
+        CHECK(fixture->shell().modal() == &popup);
+        REQUIRE(popup.model().rows.size() == 1);
+        CHECK(popup.model().rows[0].source == "Envelope 2");
 
-        click(*fixture, fixture->popupAddButton());
+        // ADD NEW CONNECTION stays disabled until the add row has a source.
+        CHECK_FALSE(popup.addButton().isEnabled());
+        chooseSource(popup, popup.addSourceSelector(), "LFO", "LFO 1");
+        REQUIRE(popup.addButton().isEnabled());
+        click(*fixture, popup.addButton());
         CHECK(pan.ring() == doctest::Approx(75.0));
         CHECK(fixture->matrixText().contains("LFO 1 > Source 1 Pan 50"));
+        REQUIRE(popup.model().rows.size() == 2);
+        CHECK(popup.model().rows[1].source == "LFO 1");
+        CHECK_FALSE(popup.addButton().isEnabled());
 
-        click(*fixture, fixture->popupDeleteButton());
-        CHECK(pan.ring() == doctest::Approx(50.0));
-        CHECK_FALSE(fixture->matrixText().contains("ENV 2 > Source 1 Pan"));
+        // An arrow key on the amount slider commits a new amount for the LFO 1 row.
+        const auto ring = pan.ring();
+        CHECK(popup.amountSlider(1).keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+        const auto amount = popup.model().rows[1].amount;
+        CHECK(amount > 50.0);
+        CHECK(fixture->matrixText().contains("LFO 1 > Source 1 Pan " + juce::String(juce::roundToInt(amount))));
+        CHECK(pan.ring() > ring);
         CHECK(fixture->presetWrites() == 2);
 
-        click(*fixture, fixture->popupCloseButton());
+        click(*fixture, popup.deleteButton(0));
+        CHECK_FALSE(fixture->matrixText().contains("ENV 2 > Source 1 Pan"));
+        REQUIRE(popup.model().rows.size() == 1);
+        CHECK(popup.model().rows[0].source == "LFO 1");
+        CHECK(fixture->presetWrites() == 3);
+
+        click(*fixture, popup.closeButton());
         CHECK(fixture->state().overlay == ui::EditorOverlay::None);
         CHECK(fixture->shell().modal() == nullptr);
         CHECK(fixture->state().focus == ui::FocusTarget { ui::FocusArea::Page, "Source 1 Pan" });

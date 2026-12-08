@@ -1,7 +1,11 @@
 #include "editor/EditorRegistration.h"
 
+#include "panels/ModulationPopup.h"
+
 #include <doctest/doctest.h>
 
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -35,13 +39,20 @@ private:
 // The editor parts of the main window with a host that counts reloads.
 struct Fixture
 {
-    Fixture()
+    explicit Fixture(bool popup = false)
     {
         shell.setNavigationVisible(true);
         shell.setPage(&synth, "SYNTH", &workspace);
         shell.setSize(1461, 972);
         parts.modelUpdates.push_back([this] { ++updates; });
         app::editor::registerPanelState(parts);
+        if (popup)
+            app::editor::registerModulationPopup(parts);
+    }
+
+    ui::ModulationPopup* popup() const
+    {
+        return dynamic_cast<ui::ModulationPopup*>(shell.modal());
     }
 
     ~Fixture()
@@ -175,15 +186,108 @@ TEST_CASE("GLOBAL opens through the shared state and the state follows a modal t
 
 TEST_CASE("The modulation pop-up stays open in the shared state after later actions")
 {
-    Fixture fixture;
+    Fixture fixture(true);
 
     fixture.parts.panelAction(ui::OpenModulation { { ui::FocusArea::Page, "Source 1 Pan" } });
     fixture.parts.panelAction(ui::PointControl { "Source 1 Level", true });
     fixture.parts.panelAction(ui::FocusControl {});
     CHECK(fixture.parts.panel.overlay == ui::EditorOverlay::Modulation);
     CHECK(fixture.parts.panel.modulationTarget == "Source 1 Pan");
+    REQUIRE(fixture.popup() != nullptr);
+    CHECK(fixture.popup()->titleText() == "Source 1 - Pan");
 
     fixture.parts.panelAction(ui::CloseOverlay {});
     CHECK(fixture.parts.panel.overlay == ui::EditorOverlay::None);
+    CHECK(fixture.shell.modal() == nullptr);
     CHECK(fixture.parts.panel.focus == ui::FocusTarget { ui::FocusArea::Page, "Source 1 Pan" });
+
+    // The close icon sends CloseOverlay through the shared state.
+    fixture.parts.panelAction(ui::OpenModulation { { ui::FocusArea::Page, "Source 1 Pan" } });
+    REQUIRE(fixture.popup() != nullptr);
+    fixture.popup()->requestClose();
+    CHECK(fixture.parts.panel.overlay == ui::EditorOverlay::None);
+    CHECK(fixture.shell.modal() == nullptr);
+}
+
+TEST_CASE("The app pop-up reads the document connections and writes only an amount through the weight plan")
+{
+    Fixture fixture(true);
+    const auto before = fixture.bytes();
+
+    // The Init preset routes Glidetracking:0 to Source 1:1, which is Source 1 Coarse, with weight 1.0.
+    fixture.parts.panelAction(ui::OpenModulation { { ui::FocusArea::Page, "Source 1 Coarse" } });
+    auto* popup = fixture.popup();
+    REQUIRE(popup != nullptr);
+    REQUIRE(popup->model().rows.size() == 1);
+    CHECK(popup->model().rows[0].source == "Glidetracking");
+    CHECK(popup->model().rows[0].amount == doctest::Approx(100.0));
+    CHECK(popup->destinationText(0).getText() == "Source 1 - Coarse");
+
+    // Add, change source, and delete stay disabled and give the reason. A request that comes anyway writes nothing.
+    CHECK_FALSE(popup->addSourceSelector().isEnabled());
+    CHECK_FALSE(popup->sourceSelector(0).isEnabled());
+    CHECK_FALSE(popup->addButton().isEnabled());
+    CHECK_FALSE(popup->deleteButton(0).isEnabled());
+    CHECK(popup->deleteButton(0).getTooltip().contains("#108"));
+    popup->deleteButton(0).onClick();
+    popup->addButton().onClick();
+    CHECK(fixture.bytes() == before);
+    CHECK(fixture.reloads == 0);
+
+    // An arrow key commits a new amount. The weight plan writes it and the host reloads once.
+    REQUIRE(popup->amountSlider(0).keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    const auto amount = popup->model().rows[0].amount;
+    CHECK(amount < 100.0);
+    CHECK(fixture.bytes() != before);
+    CHECK(fixture.session.document()->connections().size()
+          == preset::parse(before).document->connections().size());
+    CHECK(fixture.reloads == 1);
+    CHECK(fixture.messages.empty());
+    CHECK(fixture.shell.modal() == popup);
+
+    // A document that opens after the last projection makes the row index stale, so the amount change is rejected.
+    REQUIRE(fixture.session.newDocument().ok);
+    const auto opened = fixture.bytes();
+    REQUIRE(popup->amountSlider(0).keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    CHECK(fixture.bytes() == opened);
+    REQUIRE(fixture.messages.size() == 1);
+    CHECK(fixture.messages.front() == "The preset changed. Open the pop-up again.");
+    // The refresh after the rejection projects the new document.
+    CHECK(popup->model().rows[0].amount == doctest::Approx(100.0));
+}
+
+TEST_CASE("The app pop-up rejects an amount change in a read-only preset")
+{
+    Fixture fixture(true);
+    auto bytes = fixture.bytes();
+    const auto replace = [&bytes](const std::string& from, const std::string& to)
+    {
+        const auto found = bytes.find(from);
+        REQUIRE(found != std::string::npos);
+        bytes.replace(found, from.size(), to);
+    };
+    // Preset format 2.0.9 opens as play-only.
+    replace("2.0.11", "2.0.9");
+    replace(" description=\"\"", "");
+    const auto macros = bytes.find("  <MacroValues/>");
+    if (macros != std::string::npos)
+        bytes.erase(macros, bytes.find('\n', macros) + 1 - macros);
+    const auto path = std::filesystem::current_path() / "modulation-popup-read-only.equatorpreset";
+    {
+        std::ofstream output(path, std::ios::binary);
+        output << bytes;
+    }
+    const auto opened = fixture.session.open(path);
+    std::filesystem::remove(path);
+    REQUIRE(opened.ok);
+    REQUIRE_FALSE(fixture.session.editable());
+
+    fixture.parts.panelAction(ui::OpenModulation { { ui::FocusArea::Page, "Source 1 Coarse" } });
+    auto* popup = fixture.popup();
+    REQUIRE(popup != nullptr);
+    CHECK(popup->model().readOnly);
+    CHECK(popup->amountSlider(0).model().readOnly);
+    static_cast<void>(popup->amountSlider(0).keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    CHECK(fixture.bytes() == bytes);
+    CHECK(fixture.reloads == 0);
 }

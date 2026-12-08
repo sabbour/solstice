@@ -381,6 +381,8 @@ Right-click a modulation target knob or use its keyboard context action to open 
 
 Click `X` or press Escape to close the pop-up and return focus to the knob. After removal, focus moves to the next row or to the source selector of the empty row if no row follows. The pop-up, `MOD MATRIX`, and destination ring update from the same committed route list.
 
+In the app, the pop-up reads the connections of the open preset. An amount change writes the connection weight to the preset. The source selectors, `ADD NEW CONNECTION`, and `DELETE` stay disabled until [#108](../design/structural-editing.md) binds route add, change, and delete. Their tooltip gives this reason. In a read-only preset, the amount sliders are also disabled.
+
 ### INSTALL
 
 `INSTALL` remains a Solstice page. It shows a pack library, the selected pack's details and cover art, preset selection, and the install target. The library offers New, Duplicate, Delete, and Import. Search for presets, select the rows with checkboxes, and choose `MPE` or `Standard` for each preset.

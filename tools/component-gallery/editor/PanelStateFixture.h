@@ -7,6 +7,7 @@
 #include "components/TextLine.h"
 #include "components/XyPad.h"
 #include "panels/EditorPanelState.h"
+#include "panels/ModulationPopup.h"
 #include "shell/AppShell.h"
 
 #include <array>
@@ -43,6 +44,8 @@ public:
     void mouseUp(const juce::MouseEvent&) override;
     void mouseEnter(const juce::MouseEvent&) override;
     void mouseExit(const juce::MouseEvent&) override;
+    /** Shift+F10 opens the modulation pop-up, as a right-click does. */
+    bool keyPressed(const juce::KeyPress&) override;
 
 private:
     juce::String id_;
@@ -62,7 +65,9 @@ private:
  * file or calls a plugin. A desktop focus listener sends FocusControl for the
  * control that gets the keyboard focus.
  *
- * The page slices replace these fixture pages with the production views. The
+ * The modulation pop-up is the production ModulationPopup. The fixture turns
+ * its requests into connection edits. The page slices replace the fixture
+ * pages with the production views. The
  * cross-panel tests drive CP01 to CP17 through these controls.
  *
  * Construct and use it on the JUCE message thread. It cannot fail.
@@ -99,7 +104,7 @@ public:
     juce::Component& effectsPage() noexcept;
     juce::Component& workspace() noexcept;
     juce::Component& globalPanel() noexcept;
-    juce::Component& modulationPopup() noexcept;
+    ui::ModulationPopup& modulationPopup() noexcept;
 
     /** Returns the controls of the SYNTH fixture page. */
     ui::ActionButton& sourceBadge(int source);
@@ -138,11 +143,8 @@ public:
     juce::String matrixText() const;
     juce::String macroText() const;
 
-    /** Returns the buttons of the overlays. */
+    /** Returns the close button of the GLOBAL fixture overlay. */
     ui::ActionButton& globalCloseButton();
-    ui::ActionButton& popupAddButton();
-    ui::ActionButton& popupDeleteButton();
-    ui::ActionButton& popupCloseButton();
 
     /** GallerySection overrides. JUCE calls them on the message thread. */
     int heightForWidth(int width) override;
@@ -160,6 +162,7 @@ private:
     void showPage();
     void showOverlay(ui::EditorOverlay before);
     void update();
+    void apply(const ui::ModulationPopupAction& action);
     juce::Component* pageFor(ui::EditorTab tab) noexcept;
     DestinationFixture* destinationFor(const juce::String& id) noexcept;
 
@@ -176,7 +179,7 @@ private:
     std::unique_ptr<EffectsPage> effects_;
     std::unique_ptr<Workspace> workspace_;
     std::unique_ptr<Overlay> global_;
-    std::unique_ptr<Overlay> popup_;
+    ui::ModulationPopup popup_;
     juce::Component install_;
 };
 } // namespace solstice::gallery::editor
