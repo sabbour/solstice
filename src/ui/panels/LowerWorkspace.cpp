@@ -2352,8 +2352,12 @@ void LowerWorkspace::sendLive(int macro, ControlGesture gesture, double value)
 void LowerWorkspace::endLive(int macro)
 {
     // A gesture that is still open sent Previews and no terminal event. Cancel at the shown value closes it.
-    if (macroGestures_[static_cast<std::size_t>(macro)] != 0)
-        sendLive(macro, ControlGesture::Cancel, shownMacros_[static_cast<std::size_t>(macro)]);
+    const auto index = static_cast<std::size_t>(macro);
+    if (macroGestures_[index] == 0)
+        return;
+    sendLive(macro, ControlGesture::Cancel, shownMacros_[index]);
+    // Without live macros, sendLive sends nothing and keeps the ID. The next drag must get a new ID.
+    macroGestures_[index] = 0;
 }
 
 void LowerWorkspace::changeView(WorkspaceView view)
