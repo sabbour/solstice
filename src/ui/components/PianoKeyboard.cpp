@@ -348,6 +348,11 @@ void PianoKeyboard::setRampClock(std::function<double()> clock)
     rampClock_ = std::move(clock);
 }
 
+void PianoKeyboard::setSpaceKeyState(std::function<bool()> isSpaceDown)
+{
+    isSpaceDown_ = std::move(isSpaceDown);
+}
+
 double PianoKeyboard::rampNow() const
 {
     return rampClock_ ? rampClock_() : juce::Time::getMillisecondCounterHiRes();
@@ -771,7 +776,8 @@ bool PianoKeyboard::keyPressed(const juce::KeyPress& key)
 
 bool PianoKeyboard::keyStateChanged(bool)
 {
-    if (findGesture(pianoSpacePointer) != nullptr && !juce::KeyPress::isKeyCurrentlyDown(juce::KeyPress::spaceKey))
+    const auto spaceDown = isSpaceDown_ ? isSpaceDown_() : juce::KeyPress::isKeyCurrentlyDown(juce::KeyPress::spaceKey);
+    if (findGesture(pianoSpacePointer) != nullptr && !spaceDown)
         endSpaceGesture();
 
     return false;

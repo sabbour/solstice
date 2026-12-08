@@ -458,6 +458,7 @@ TEST_CASE("A read-only preset blocks curve edits and still plays the keytracking
     CHECK(actions.empty());
 
     CHECK(tile.keyboard().model().enabled);
+    tile.keyboard().setSpaceKeyState([] { return false; });
     tile.keyboard().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
     tile.keyboard().keyStateChanged(false);
     REQUIRE(actions.size() == 2);

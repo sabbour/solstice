@@ -198,6 +198,13 @@ public:
      */
     void setRampClock(std::function<double()> clock);
     /**
+     * Sets the function that tells if Space is down. keyStateChanged reads it
+     * to end the Space gesture. An empty function selects
+     * juce::KeyPress::isKeyCurrentlyDown, which reads the desktop keyboard.
+     * Tests use it to make the Space state independent of the desktop.
+     */
+    void setSpaceKeyState(std::function<bool()> isSpaceDown);
+    /**
      * Sends an Update for each gesture whose ramp Press increased. The timer
      * calls it while a gesture ramps. A test can call it to step the timer.
      */
@@ -311,6 +318,7 @@ private:
     PianoKeyboardModel model_;
     PianoGestureCallback callback_;
     std::function<double()> rampClock_;
+    std::function<bool()> isSpaceDown_;
     std::vector<Gesture> gestures_;
     std::vector<PianoNoteFeedback> feedback_;
     int selected_ { 60 };
