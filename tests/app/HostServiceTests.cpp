@@ -10,6 +10,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <thread>
 #include <utility>
@@ -63,27 +64,59 @@ private:
     juce::ApplicationProperties settings_;
 };
 
-void waitUntil(const std::atomic<bool>& condition)
+// A busy machine can delay the hash worker and the message thread for
+// seconds. Tests wait for the event, and this deadline only stops a hang.
+constexpr auto eventDeadline = std::chrono::seconds(30);
+
+void dispatchPendingMessages()
 {
-    for (int wait = 0; wait < 200 && ! condition.load(); ++wait)
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    REQUIRE(condition.load());
+    MSG message {};
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0)
+    {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
 }
 
-void pumpMessages(const int milliseconds = 100)
+template <typename Condition>
+void pumpUntil(Condition condition, const char* event)
 {
-    const auto end = std::chrono::steady_clock::now()
-                     + std::chrono::milliseconds(milliseconds);
-    while (std::chrono::steady_clock::now() < end)
+    const auto deadline = std::chrono::steady_clock::now() + eventDeadline;
+    while (! condition())
     {
-        MSG message {};
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0)
-        {
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
+        if (std::chrono::steady_clock::now() >= deadline)
+            FAIL("No " << event << " after 30 seconds.");
+        dispatchPendingMessages();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+}
+
+void waitUntil(const std::atomic<bool>& condition, const char* event)
+{
+    pumpUntil([&condition] { return condition.load(); }, event);
+}
+
+// Runs all messages that are queued now. The JUCE queue is first in, first
+// out, so the marker runs after them.
+void drainMessages()
+{
+    const auto drained = std::make_shared<bool>(false);
+    juce::MessageManager::callAsync([drained] { *drained = true; });
+    pumpUntil([&drained] { return *drained; }, "drained message queue");
+}
+
+app::HostService::LoadStep countLoads(int& count)
+{
+    return [&count](std::uint64_t, const std::filesystem::path&, bool)
+    { ++count; };
+}
+
+// The load hook runs on the message thread in the same message as the hash
+// result. When the count changes, the service has handled all of that result.
+void pumpUntilLoaded(const int& loadCount, const int expected)
+{
+    pumpUntil([&loadCount, expected] { return loadCount == expected; },
+              "hash result on the message thread");
 }
 
 solstice::host::PluginStateBlob playerState()
@@ -234,7 +267,8 @@ TEST_CASE("unpatched selection reports an error and keeps the setting")
         { statuses.push_back(status); });
 
     service.loadBundle(std::filesystem::path(L"C:\\New Plugin.vst3"), true);
-    pumpMessages();
+    pumpUntil([&statuses] { return statuses.size() >= 2; },
+              "hash error status");
 
     REQUIRE(statuses.size() == 2);
     CHECK(statuses[0].state == solstice::ui::HostState::Loading);
@@ -281,20 +315,22 @@ TEST_CASE("a stale hash result changes no service state")
         { statuses.push_back(status); });
 
     service.loadBundle("C:\\First.vst3", true);
-    waitUntil(firstStarted);
+    waitUntil(firstStarted, "start of the first hash");
     service.loadBundle("C:\\Second.vst3", true);
     REQUIRE(statuses.size() == 2);
 
     releaseFirst = true;
-    waitUntil(secondStarted);
-    pumpMessages();
+    // The one worker posts the first result before it starts the second hash.
+    waitUntil(secondStarted, "start of the second hash");
+    drainMessages();
 
     CHECK(statuses.size() == 2);
     CHECK(loadCount == 0);
     CHECK(statuses[1].state == solstice::ui::HostState::Loading);
 
     releaseSecond = true;
-    pumpMessages();
+    pumpUntil([&statuses] { return statuses.size() >= 3; },
+              "second hash error status");
     REQUIRE(statuses.size() == 3);
     CHECK(statuses[2].state == solstice::ui::HostState::Error);
 }
@@ -304,13 +340,14 @@ TEST_CASE("host service keeps discovered performance parameters")
     juce::ScopedJuceInitialiser_GUI initializer;
     TestSettings testSettings;
     std::vector<solstice::ui::HostStatusModel> statuses;
+    int loadCount = 0;
     int listCount = 0;
     int setStateCount = 0;
     int openAudioCount = 0;
 
     app::HostService::TestHooks hooks;
     hooks.hash = [](const std::filesystem::path&) { return std::string(); };
-    hooks.load = [](std::uint64_t, const std::filesystem::path&, bool) {};
+    hooks.load = countLoads(loadCount);
     hooks.parameterList = [&listCount]
     {
         ++listCount;
@@ -334,7 +371,7 @@ TEST_CASE("host service keeps discovered performance parameters")
         { statuses.push_back(status); });
 
     service.loadBundle("C:\\Current.vst3", true);
-    pumpMessages();
+    pumpUntilLoaded(loadCount, 1);
 
     REQUIRE(statuses.size() == 1);
     CHECK(statuses[0].state == solstice::ui::HostState::Loading);
@@ -351,6 +388,7 @@ TEST_CASE("host service reloads original play-only preset bytes")
     juce::ScopedJuceInitialiser_GUI initializer;
     TestSettings testSettings;
     auto currentState = playerState();
+    int loadCount = 0;
     const auto document = playOnlyDocument();
     int setStateCount = 0;
     std::vector<solstice::host::PluginStateBlob> writes;
@@ -358,8 +396,7 @@ TEST_CASE("host service reloads original play-only preset bytes")
     app::HostService::TestHooks hooks;
     hooks.hash = [](const std::filesystem::path&)
     { return std::string(); };
-    hooks.load = [](std::uint64_t,
-                    const std::filesystem::path&, bool) {};
+    hooks.load = countLoads(loadCount);
     hooks.parameterList = [] { return performanceParameterList(); };
     hooks.state = [&currentState] { return currentState; };
     hooks.setState =
@@ -380,7 +417,7 @@ TEST_CASE("host service reloads original play-only preset bytes")
 
     app::HostService service(testSettings.get(), std::move(hooks));
     service.loadBundle("C:\\Current.vst3", false);
-    pumpMessages();
+    pumpUntilLoaded(loadCount, 1);
     service.reloadActionForTesting(
         service.generation(),
         { solstice::host::PresetReloadAction::Kind::Done,
@@ -400,6 +437,7 @@ TEST_CASE("plugin load uses a play-only document selected while loading")
     juce::ScopedJuceInitialiser_GUI initializer;
     TestSettings testSettings;
     auto currentState = playerState();
+    int loadCount = 0;
     const auto document = playOnlyDocument();
     std::atomic<bool> hashStarted = false;
     std::atomic<bool> releaseHash = false;
@@ -413,8 +451,7 @@ TEST_CASE("plugin load uses a play-only document selected while loading")
             std::this_thread::yield();
         return std::string();
     };
-    hooks.load = [](std::uint64_t,
-                    const std::filesystem::path&, bool) {};
+    hooks.load = countLoads(loadCount);
     hooks.parameterList = [] { return performanceParameterList(); };
     hooks.state = [&currentState] { return currentState; };
     hooks.setState =
@@ -428,10 +465,10 @@ TEST_CASE("plugin load uses a play-only document selected while loading")
 
     app::HostService service(testSettings.get(), std::move(hooks));
     service.loadBundle("C:\\Current.vst3", false);
-    waitUntil(hashStarted);
+    waitUntil(hashStarted, "start of the hash");
     REQUIRE(service.setDocument(document).ok());
     releaseHash = true;
-    pumpMessages();
+    pumpUntilLoaded(loadCount, 1);
 
     REQUIRE(setStateCount == 1);
     CHECK(solstice::host::PresetStateAdapter::loadedPresetUuid(currentState)
@@ -446,13 +483,14 @@ TEST_CASE("host service stops when parameter discovery fails")
     properties->setValue("host.pluginPath",
                          juce::String(L"C:\\Old Plugin.vst3"));
     std::vector<solstice::ui::HostStatusModel> statuses;
+    int loadCount = 0;
     int stateCount = 0;
     int setStateCount = 0;
     int openAudioCount = 0;
 
     app::HostService::TestHooks hooks;
     hooks.hash = [](const std::filesystem::path&) { return std::string(); };
-    hooks.load = [](std::uint64_t, const std::filesystem::path&, bool) {};
+    hooks.load = countLoads(loadCount);
     hooks.parameterList = []
     {
         auto result = performanceParameterList();
@@ -481,7 +519,7 @@ TEST_CASE("host service stops when parameter discovery fails")
         { statuses.push_back(status); });
 
     service.loadBundle("C:\\New Plugin.vst3", true);
-    pumpMessages();
+    pumpUntilLoaded(loadCount, 1);
 
     REQUIRE(statuses.size() == 2);
     CHECK(statuses[1].state == solstice::ui::HostState::Error);
@@ -538,12 +576,12 @@ TEST_CASE("revision one timer and reload actions have no effect")
         { statuses.push_back(status); });
 
     service.loadBundle("C:\\First.vst3", true);
-    pumpMessages();
+    pumpUntilLoaded(loadCount, 1);
     REQUIRE(loadCount == 1);
     REQUIRE(setStateCount == 1);
 
     service.loadBundle("C:\\Second.vst3", true);
-    pumpMessages();
+    pumpUntilLoaded(loadCount, 2);
     REQUIRE(loadCount == 2);
     REQUIRE(setStateCount == 2);
     REQUIRE(stateCount == 2);
@@ -569,6 +607,7 @@ TEST_CASE("active reload keeps one pending snapshot with all later edits")
     juce::ScopedJuceInitialiser_GUI initializer;
     TestSettings testSettings;
     auto currentState = playerState();
+    int loadCount = 0;
     int setStateCount = 0;
     int openAudioCount = 0;
     std::vector<solstice::ui::HostStatusModel> statuses;
@@ -590,8 +629,7 @@ TEST_CASE("active reload keeps one pending snapshot with all later edits")
     app::HostService::TestHooks hooks;
     hooks.hash = [](const std::filesystem::path&)
     { return std::string(); };
-    hooks.load = [](std::uint64_t,
-                    const std::filesystem::path&, bool) {};
+    hooks.load = countLoads(loadCount);
     hooks.parameterList = [] { return performanceParameterList(); };
     hooks.state = [&currentState] { return currentState; };
     hooks.setState =
@@ -623,7 +661,7 @@ TEST_CASE("active reload keeps one pending snapshot with all later edits")
         { statuses.push_back(status); });
     REQUIRE(service.setDocument(first).ok());
     service.loadBundle("C:\\Current.vst3", false);
-    pumpMessages();
+    pumpUntilLoaded(loadCount, 1);
     REQUIRE(setStateCount == 1);
 
     const auto generation = service.generation();
@@ -674,14 +712,14 @@ TEST_CASE("failed reload leaves the edited document available to save")
     juce::ScopedJuceInitialiser_GUI initializer;
     TestSettings testSettings;
     auto currentState = playerState();
+    int loadCount = 0;
     bool failReload = false;
     std::vector<solstice::ui::HostStatusModel> statuses;
 
     app::HostService::TestHooks hooks;
     hooks.hash = [](const std::filesystem::path&)
     { return std::string(); };
-    hooks.load = [](std::uint64_t,
-                    const std::filesystem::path&, bool) {};
+    hooks.load = countLoads(loadCount);
     hooks.parameterList = [] { return performanceParameterList(); };
     hooks.state = [&currentState] { return currentState; };
     hooks.setState =
@@ -709,7 +747,7 @@ TEST_CASE("failed reload leaves the edited document available to save")
     app::PresetSession session;
     REQUIRE(service.setDocument(session.document()).ok());
     service.loadBundle("C:\\Current.vst3", false);
-    pumpMessages();
+    pumpUntilLoaded(loadCount, 1);
     const auto generation = service.generation();
     service.reloadActionForTesting(
         generation,
@@ -743,14 +781,14 @@ TEST_CASE("a pending reload failure keeps its error")
     juce::ScopedJuceInitialiser_GUI initializer;
     TestSettings testSettings;
     auto currentState = playerState();
+    int loadCount = 0;
     std::vector<solstice::ui::HostStatusModel> statuses;
     int setStateCount = 0;
 
     app::HostService::TestHooks hooks;
     hooks.hash = [](const std::filesystem::path&)
     { return std::string(); };
-    hooks.load = [](std::uint64_t,
-                    const std::filesystem::path&, bool) {};
+    hooks.load = countLoads(loadCount);
     hooks.parameterList = [] { return performanceParameterList(); };
     hooks.state = [&currentState] { return currentState; };
     hooks.setState =
@@ -778,7 +816,7 @@ TEST_CASE("a pending reload failure keeps its error")
         { statuses.push_back(status); });
     REQUIRE(service.setDocument(session.document()).ok());
     service.loadBundle("C:\\Current.vst3", false);
-    pumpMessages();
+    pumpUntilLoaded(loadCount, 1);
     const auto revision = service.generation();
     service.reloadActionForTesting(
         revision,
@@ -808,12 +846,12 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
     juce::ScopedJuceInitialiser_GUI initializer;
     TestSettings testSettings;
     auto currentState = playerState();
+    int loadCount = 0;
     std::vector<solstice::host::HostMidiCommand> commands;
     app::HostService::TestHooks hooks;
     hooks.hash = [](const std::filesystem::path&)
     { return std::string(); };
-    hooks.load = [](std::uint64_t,
-                    const std::filesystem::path&, bool) {};
+    hooks.load = countLoads(loadCount);
     hooks.parameterList = [] { return performanceParameterList(); };
     hooks.state = [&currentState] { return currentState; };
     hooks.setState =
@@ -854,7 +892,7 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
     CHECK(commands.empty());
 
     service.loadBundle("C:\\Current.vst3", false);
-    pumpMessages();
+    pumpUntilLoaded(loadCount, 1);
     service.reloadActionForTesting(
         service.generation(),
         { solstice::host::PresetReloadAction::Kind::Done,
