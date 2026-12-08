@@ -350,6 +350,7 @@ RoutingPage::RoutingPage()
     for (int index = 0; index < static_cast<int>(ringCells_.size()); ++index)
     {
         auto& cell = ringCells_[static_cast<std::size_t>(index)];
+        cell.setRole(index < 2 ? SendCell::Role::FilterSend : SendCell::Role::OutputSend);
         ringMod_.addAndMakeVisible(cell);
         ringFields_.knob(cell, "Ring Mod to " + sendLabels()[index] + " Mixer Gain", sendLabels()[index]);
     }
