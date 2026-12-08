@@ -278,7 +278,7 @@ The global fields control tuning, voice mode, glide, and the preset output level
 | `Modulation Legacy Mode` | Enum `0..1` | 1 | 1 | Off, On |
 | `Slide Absolute To Relative Mode Enabled` | Enum `0..1` | 1 | 1 | Absolute, Relative |
 
-In `init MPE`, Modulation Legacy Mode is Off instead of On. The Studio Player VST3 sets it to On when it loads a preset with a `version` before 2.0.2. In `init MPE`, On gives the same render as Off.
+In `init MPE`, Modulation Legacy Mode is Off instead of On. The VST3 readback test set the state version to `2.0.01`, `2.0.02`, and `2.0.16`. The first state read back On; the other two read back Off. Their render RMS values were all `0.06989`. The comparison between the `2.0.16` and `2.0.01` states had a difference RMS of `0`.
 
 ## Open facts
 
@@ -294,9 +294,9 @@ The family tables cover 434 IDs. This table gives the known values and the open 
 | `<Filter> Comb Delay` | Continuous `0..1`. Default `0.5`. The display uses ms. | Transform to ms | — |
 | `Math N Scale Factor`, N = 1 to 4 | Continuous `0..1`. Default `0.5`. The display uses percent. | Transform to percent | — |
 | `Voice Count` | Integer with minimum `2` and step `1`. A voice limit sets both the maximum and the default. `init MPE` stores `16`. The display adds `Voices`. | Voice limit in each context | — |
-| `Ring Mod Enabled` | Equator2 reads this as a legacy name. `init MPE` stores `0`. The sound engine does not use it: the Studio Player VST3 keeps `1.0` and renders the same audio. | Accepted values and default | [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) |
-| `FMEnabled` | Equator2 reads this preset field outside its parameter list. `init MPE` stores `0`. The sound engine does not use it: the Studio Player VST3 keeps `1.0` and renders the same audio. | Accepted values and default | [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) |
-| `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend Mapping Coef` | Equator2 reads these fields as MPE settings. `init MPE` stores `0`. The sound engine does not use them: the Studio Player VST3 keeps `1.0` and renders the same audio. | Accepted values and defaults | [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) |
+| `Ring Mod Enabled` | Equator2 reads this as a legacy name. `init MPE` stores `0`. In one test, the VST3 kept `1.0` and the render difference RMS was `0` with ring modulation sent to Dry. Changing the ring mod amount changed that render. | Accepted values, default, and behavior in other presets or signal paths | [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) |
+| `FMEnabled` | Equator2 reads this preset field outside its parameter list. `init MPE` stores `0`. In one test, the VST3 kept `1.0` and the render difference RMS was `0` with Source 2 modulating Source 1 at amount `0.5`. Changing the FM amount changed that render. | Accepted values, default, and behavior in other presets or signal paths | [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) |
+| `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend Mapping Coef` | Equator2 reads these fields as MPE settings. `init MPE` stores `0`. One test set all three to `1.0` and recorded render difference RMS `0` for a single note. It did not send Pressure, Strike, or Pitch Bend input. | Accepted values, defaults, and behavior with the named gestures | [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) |
 
 The family tables also leave two display details open. One is the frequency display for LFO and Multi-mod with BPM Sync Enabled On. The other is how the Quantise Resolution display converts a fractional step count to an integer.
 
