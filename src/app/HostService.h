@@ -240,11 +240,25 @@ public:
      * The message thread calls it. Closed live audio only stores the choice.
      */
     void setMidiInputEnabled(const juce::String& identifier, bool enabled);
+    /**
+     * Returns the stored MPE layout for all MIDI inputs, or the Studio Player
+     * default: MPE on, the lower zone, and 15 member channels. The message
+     * thread calls it.
+     */
+    [[nodiscard]] host::MpeLayout mpeLayout() const;
+    /**
+     * Stores one MPE layout for all MIDI inputs. Live audio sends its MPE
+     * Configuration Message, and the plugin gets the same MPE parameters now
+     * and after each load, so it does not keep another layout. The message
+     * thread calls it. A failed parameter write returns its error and keeps
+     * the stored layout.
+     */
+    [[nodiscard]] host::HostResult setMpeLayout(const host::MpeLayout& layout);
     /** Stores the current audio device state for the next start. The message thread calls it. */
     void saveAudioSettings();
     /**
      * Clears the stored audio and MIDI choices and opens the default devices
-     * with every MIDI input on. The message thread calls it. Closed live
+     * with every MIDI input on and the default MPE layout. The message thread calls it. Closed live
      * audio only clears the choices.
      */
     void resetAudioSettings();
@@ -310,6 +324,7 @@ private:
     [[nodiscard]] host::HostResult writeMacroValues();
     [[nodiscard]] host::HostResult readMacroValues();
     [[nodiscard]] host::HostResult applyOutputLevel();
+    [[nodiscard]] host::HostResult applyMpeLayout();
     [[nodiscard]] host::HostResult writeParameter(const host::PerformanceParameter& parameter, double value);
     [[nodiscard]] host::LiveAudioSettings audioSettings() const;
     void finishPluginLoad(std::uint64_t revision,
@@ -361,6 +376,7 @@ private:
     bool activePreservesLiveValues_ = false;
     bool pendingPreservesLiveValues_ = true;
     std::optional<double> outputLevel_;
+    host::MpeParameters mpeParameters_;
     std::shared_ptr<int> lifetime_ { std::make_shared<int>(0) };
 };
 } // namespace solstice::app

@@ -6,6 +6,7 @@
 #include <juce_data_structures/juce_data_structures.h>
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -1009,4 +1010,69 @@ TEST_CASE("the output level text comes from the plugin Volume parameter")
     REQUIRE_FALSE(asked.empty());
     CHECK(asked.back() == doctest::Approx(0.5f));
     CHECK(format(1.5).isEmpty());
+}
+
+TEST_CASE("the MPE layout is stored and written to the plugin MPE parameters")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    std::vector<std::pair<std::int64_t, float>> writes;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&) { return std::string(); };
+    hooks.load = [](std::uint64_t, const std::filesystem::path&, bool) {};
+    hooks.parameterList = []
+    {
+        auto list = performanceParameterList();
+        list.parameters.push_back({ 66, 2062236232, "MPE Zone Type", 0.0F });
+        list.parameters.push_back({ 67, 1338910258, "MPE Number of Channels", 1.0F });
+        list.parameters.push_back({ 68, 630827508, "MIDI First Channel", 0.0F });
+        list.parameters.push_back({ 69, 959611820, "MIDI Last Channel", 0.0F });
+        list.parameters.push_back({ 70, 1616155071, "MPE Enabled", 1.0F });
+        return list;
+    };
+    hooks.state = [] { return playerState(); };
+    hooks.setState = [](const solstice::host::PluginStateBlob&) { return solstice::host::HostResult {}; };
+    hooks.setParameter = [&writes](const solstice::host::PerformanceParameter& parameter, float value)
+    {
+        writes.emplace_back(parameter.id, value);
+        return solstice::host::HostResult {};
+    };
+
+    app::HostService service(testSettings.get(), std::move(hooks));
+    // The default is the Studio Player default.
+    const auto initial = service.mpeLayout();
+    CHECK(initial.enabled);
+    CHECK_FALSE(initial.upperZone);
+    CHECK(initial.memberChannels == 15);
+
+    service.loadBundle("C:\\Current.vst3", true);
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (!service.performanceParameters().has_value() && std::chrono::steady_clock::now() < end)
+        pumpMessages(20);
+    REQUIRE(service.performanceParameters().has_value());
+
+    writes.clear();
+    REQUIRE(service.setMpeLayout({ true, true, 8 }).ok());
+    const auto stored = service.mpeLayout();
+    CHECK(stored.upperZone);
+    CHECK(stored.memberChannels == 8);
+
+    const auto value = [&writes](std::int64_t id)
+    {
+        const auto found = std::find_if(writes.begin(), writes.end(), [id](const auto& write) { return write.first == id; });
+        REQUIRE(found != writes.end());
+        return found->second;
+    };
+    CHECK(value(1616155071) == doctest::Approx(1.0f));
+    CHECK(value(2062236232) == doctest::Approx(1.0f));
+    CHECK(value(1338910258) == doctest::Approx(7.0f / 14.0f));
+    CHECK(value(630827508) == doctest::Approx(0.0f));
+    CHECK(value(959611820) == doctest::Approx(0.0f));
+
+    // With MPE off, the plugin takes every channel from 1 to 16.
+    writes.clear();
+    REQUIRE(service.setMpeLayout({ false, false, 15 }).ok());
+    CHECK(value(1616155071) == doctest::Approx(0.0f));
+    CHECK(value(959611820) == doctest::Approx(1.0f));
 }

@@ -795,10 +795,7 @@ TEST_CASE("About, the app menu, Audio and MIDI Settings, and New preset match th
             gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::AudioMidi, scale);
             std::vector<std::string> inputs;
             for (const auto& input : gallery::editor::audioMidiFixture().inputs)
-            {
                 inputs.push_back(input.name.toStdString());
-                inputs.push_back(input.mpe ? "MPE" : "Standard");
-            }
             checkOverlay("Audio and MIDI settings", {}, fixture.audioMidi().controls(), inputs);
         }
         {

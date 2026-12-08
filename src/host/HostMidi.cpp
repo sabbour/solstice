@@ -44,6 +44,25 @@ bool validMidi7Bit (const int value)
 }
 } // namespace
 
+int MpeLayout::members() const noexcept
+{
+    return std::clamp (memberChannels, 1, 15);
+}
+
+int MpeLayout::firstChannel() const noexcept
+{
+    if (! enabled)
+        return 1;
+    return upperZone ? 16 - members() : mpeFirstMemberChannel;
+}
+
+int MpeLayout::lastChannel() const noexcept
+{
+    if (! enabled)
+        return 16;
+    return upperZone ? 15 : mpeMasterChannel + members();
+}
+
 void queueMidiMessages(
     const juce::MidiBuffer& messages,
     juce::MidiMessageCollector& collector)
@@ -60,6 +79,7 @@ public:
     std::array<int, 17> localNotes {};
     std::array<HostMidiFeedbackNote, hostMidiFeedbackCapacity> notes {};
     std::size_t noteCount = 0;
+    MpeLayout layout;
 
     HostMidiFeedbackNote* findLocal (const std::uint64_t voiceId)
     {
@@ -111,7 +131,7 @@ HostMidiCommandResult HostMidiRouter::send (
     auto findLocal = [&]
     {
         return std::find (
-            impl->localVoices.begin() + mpeFirstMemberChannel,
+            impl->localVoices.begin() + 1,
             impl->localVoices.end(),
             command.voiceId);
     };
@@ -139,8 +159,8 @@ HostMidiCommandResult HostMidiRouter::send (
         }
 
         int channel = 0;
-        for (int candidate = mpeFirstMemberChannel;
-             candidate <= mpeLastMemberChannel;
+        for (int candidate = impl->layout.firstChannel();
+             candidate <= impl->layout.lastChannel();
              ++candidate)
         {
             const bool externalBusy = std::any_of (
@@ -270,11 +290,11 @@ void HostMidiRouter::receiveExternal (
     const juce::MidiMessage& message)
 {
     const auto channel = message.getChannel();
-    if (channel < mpeFirstMemberChannel
-        || channel > mpeLastMemberChannel)
+    const std::lock_guard<std::mutex> guard (impl->lock);
+    if (channel < impl->layout.firstChannel()
+        || channel > impl->layout.lastChannel())
         return;
 
-    const std::lock_guard<std::mutex> guard (impl->lock);
     auto* note = impl->findExternal (sourceId, channel);
 
     if (message.isNoteOn())
@@ -336,9 +356,8 @@ juce::MidiBuffer HostMidiRouter::releaseLocalNotes()
 {
     juce::MidiBuffer messages;
     const std::lock_guard<std::mutex> guard (impl->lock);
-    for (int channel = mpeFirstMemberChannel;
-         channel <= mpeLastMemberChannel;
-         ++channel)
+    // A layout change can leave a local voice outside the new range, so the release reads every channel.
+    for (int channel = 1; channel <= 16; ++channel)
     {
         if (impl->localVoices[channel] == 0)
             continue;
@@ -370,12 +389,26 @@ void HostMidiRouter::clear()
     impl->noteCount = 0;
 }
 
+void HostMidiRouter::setLayout (const MpeLayout& layout)
+{
+    const std::lock_guard<std::mutex> guard (impl->lock);
+    impl->layout = layout;
+}
+
+MpeLayout HostMidiRouter::layout() const
+{
+    const std::lock_guard<std::mutex> guard (impl->lock);
+    return impl->layout;
+}
+
 juce::MidiBuffer HostMidiRouter::configurationMessages() const
 {
-    return juce::MPEMessages::setLowerZone (
-        mpeLastMemberChannel - mpeMasterChannel,
-        mpeMemberPitchBendRange,
-        2);
+    const auto current = layout();
+    if (! current.enabled)
+        return juce::MPEMessages::clearAllZones();
+    return current.upperZone
+        ? juce::MPEMessages::setUpperZone (current.members(), mpeMemberPitchBendRange, 2)
+        : juce::MPEMessages::setLowerZone (current.members(), mpeMemberPitchBendRange, 2);
 }
 
 int HostMidiRouter::pitchBendRange() noexcept

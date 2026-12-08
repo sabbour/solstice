@@ -1,6 +1,8 @@
 #include "editor/EditorRegistration.h"
 
 #include "PresetHistory.h"
+#include "panels/AppMenu.h"
+#include "panels/AudioMidiSettings.h"
 #include "panels/NewPresetPanel.h"
 
 #include <doctest/doctest.h>
@@ -307,4 +309,29 @@ TEST_CASE("MASTER shows a percent while the plugin gives no Volume text")
     const auto& master = fixture.shell.topBarModel().master;
     REQUIRE(master.format);
     CHECK(master.format(0.5) == "50%");
+}
+
+TEST_CASE("Audio and MIDI Settings sets one MPE layout for all inputs")
+{
+    Fixture fixture;
+    fixture.shell.menuButton().press();
+    auto* menu = dynamic_cast<ui::AppMenu*>(fixture.shell.modal());
+    REQUIRE(menu != nullptr);
+    menu->row(ui::AppMenuCommand::AudioMidiSettings).onClick();
+    auto* settings = dynamic_cast<ui::AudioMidiSettings*>(fixture.shell.modal());
+    REQUIRE(settings != nullptr);
+
+    // The defaults are the Studio Player defaults. The layout does not wait for an open audio device.
+    CHECK(settings->model().mpe.enabled);
+    CHECK_FALSE(settings->model().mpe.upperZone);
+    CHECK(settings->model().mpe.memberChannels == 15);
+    CHECK(settings->zoneSelector().isEnabled());
+
+    // Down on the zone selector picks Upper. Up on the channel selector moves from 15 down to 14.
+    CHECK(settings->zoneSelector().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    CHECK(settings->channelSelector().keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    const auto layout = fixture.hostService.mpeLayout();
+    CHECK(layout.enabled);
+    CHECK(layout.upperZone);
+    CHECK(layout.memberChannels == 14);
 }

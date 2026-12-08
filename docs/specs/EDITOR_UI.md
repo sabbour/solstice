@@ -52,12 +52,12 @@ The top bar opens four related surfaces. Their control groups are in this order:
 | --- | --- | --- |
 | `About Solstice` | Banner, `Close`, version, build, credits and `Licenses`, feedback and `GitHub Issues`, trademark note | The banner shows the wordmark. The text lines are read-only. The two links open in the browser. `Close` and Esc close the window and return focus to the wordmark. |
 | App menu | `Open…`, `Audio and MIDI Settings…`, `Animation`, `Manual`, `Support` | The first two items open a file chooser and the settings modal. `Animation` toggles interface motion. `Manual` and `Support` open in the browser. |
-| Audio and MIDI settings | `AUDIO OUTPUT`: driver, device, sample rate, buffer size, `Play Test Tone`, meter. `MIDI INPUTS`: checkbox and `MPE` or `Standard` badge for each input. Then `Reset to Defaults` and `Done`. | Select the output settings and play a tone to see its level. Use the checkboxes to enable inputs. A dot shows incoming notes. `Done` closes the modal. |
+| Audio and MIDI settings | `AUDIO OUTPUT`: driver, device, sample rate, buffer size, `Play Test Tone`, meter. `MIDI INPUTS`: `MPE`, `Zone`, `Member channels`, and a checkbox for each input. Then `Reset to Defaults` and `Done`. | Select the output settings and play a tone to see its level. Set one MPE layout for all inputs. Use the checkboxes to enable inputs. A dot shows incoming notes. `Done` closes the modal. |
 | New preset | `Blank preset`, `TEMPLATES`, unsaved note, `Cancel`, `Create` | `Blank preset` is selected first and uses `init MPE`. A template row shows its type. The first template is `init Standard`, the blank preset with the Standard type, as the `STANDARD` item of the Equator2 `NEW` menu. The other templates are the presets in the `Preset Templates` folder of the Equator2 Factory Library, which the `FROM TEMPLATE` item of Equator2 uses. The folder name gives the type. A template opens as a new unsaved preset with the template name and a new UUID. A template in an older format opens play-only. `Create` asks before it replaces unsaved edits. `Cancel` keeps the current preset. |
 
 The app menu opens under its icon without a scrim. A click outside the menu, a click on the menu icon, and Esc close it. The settings and New preset modals stay over the active page. Esc closes each of them, and `Done` and `Cancel` close them too. Each surface gives the focus back to the control that opened it.
 
-In `Audio and MIDI Settings`, Solstice marks the inputs of ROLI controllers as `MPE` and the other inputs as `Standard`. The audio selectors stay disabled until the VST3 plugin is ready and the audio output is open.
+`Audio and MIDI Settings` sets one MPE layout for all MIDI inputs and the piano strip. ROLI Studio Player keeps one layout for all inputs too. A readback of its default state gives `mpeEnabled` on, `mpeZoneType` Lower, `mpeNumberOfChannels` 15, and `midiFirstChannel` and `midiLastChannel` 1. Solstice uses the same defaults. A lower zone has master channel 1 and member channels from 2. An upper zone has master channel 16 and member channels down from 15. `Member channels` sets 1 to 15 member channels, and `Zone` and `Member channels` are disabled while `MPE` is off. Solstice sends the MPE Configuration Message of the layout and sets the same `MPE Enabled`, `MPE Zone Type`, `MPE Number of Channels`, `MIDI First Channel`, and `MIDI Last Channel` parameters of the plugin, so the plugin keeps the same layout. With `MPE` off, the channel range is 1 to 16, so each input channel plays. A plain keyboard on channel 1 plays in the default lower zone. The settings file keeps the layout. The audio selectors stay disabled until the VST3 plugin is ready and the audio output is open.
 
 `About Solstice` is a modal panel over the active page. It tells the user which build runs, which licenses apply, and where to send feedback. Its accessible name is `About Solstice`. The banner at the top is [`assets/about/solstice-about-banner.svg`](../../assets/about/README.md). It carries the `SOLSTICE` wordmark, so the panel has no separate title. `Close` is an icon button in the top-right corner of the banner. Under the banner, the panel shows these lines in this order, centered:
 
@@ -724,8 +724,10 @@ The shell reads in table order at every scale. `Dirty` shows `SAVE` for a preset
 | Audio and MIDI settings | All | Audio output | Center | — | Buffer size | Selector |
 | Audio and MIDI settings | All | Audio output | Center | — | `Play Test Tone` | Button |
 | Audio and MIDI settings | All | Audio output | Center | — | Output level | Meter |
+| Audio and MIDI settings | All | MIDI inputs | Center | — | `MPE` | Toggle |
+| Audio and MIDI settings | All | MIDI inputs | Center | — | `Zone` | Selector |
+| Audio and MIDI settings | All | MIDI inputs | Center | — | `Member channels` | Selector |
 | Audio and MIDI settings | All | MIDI inputs | Center | Each input | Enable MIDI input | Checkbox |
-| Audio and MIDI settings | All | MIDI inputs | Center | Each input | MIDI input type | Status badge |
 | Audio and MIDI settings | All | Actions | Center | — | `Reset to Defaults` | Button |
 | Audio and MIDI settings | All | Actions | Center | — | `Done` | Button |
 | New preset | All | Preset type | Center | — | `Blank preset` | Selectable row |

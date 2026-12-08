@@ -27,16 +27,6 @@ const juce::String audioClosedText { "Audio output opens when the VST3 plugin is
 // The first template is a blank Standard preset. The blank row is init MPE. The Factory Library templates follow.
 const ui::PresetTemplateModel standardTemplate { "standard", "init Standard", "Standard" };
 
-// Solstice marks ROLI controllers as MPE inputs. Other inputs show Standard. This is the one place that decides,
-// so a rule from Studio Player or Equator2 can replace it.
-bool isMpeInput(const juce::String& name)
-{
-    for (const auto* word : { "ROLI", "Seaboard", "LUMI", "Lightpad", "BLOCK" })
-        if (name.containsIgnoreCase(word))
-            return true;
-    return false;
-}
-
 juce::String sampleRateText(double rate)
 {
     return juce::String(juce::roundToInt(rate)) + " Hz";
@@ -356,10 +346,11 @@ private:
             row.id = input.identifier;
             row.name = input.name;
             row.enabled = devices != nullptr && devices->isMidiInputDeviceEnabled(input.identifier);
-            row.mpe = isMpeInput(input.name);
             row.active = hasActiveNote(feedback, input.identifier);
             model.inputs.push_back(row);
         }
+        const auto layout = parts_.host.mpeLayout();
+        model.mpe = { layout.enabled, layout.upperZone, layout.memberChannels };
         model.level = level();
         return model;
     }
@@ -435,6 +426,22 @@ private:
                 if (devices != nullptr)
                     devices->playTestSound();
                 return;
+            case ui::AudioMidiAction::Kind::MpeEnabled:
+            case ui::AudioMidiAction::Kind::MpeZone:
+            case ui::AudioMidiAction::Kind::MpeChannels:
+            {
+                // One layout applies to every input and the piano strip.
+                auto layout = parts_.host.mpeLayout();
+                if (action.kind == ui::AudioMidiAction::Kind::MpeEnabled)
+                    layout.enabled = action.enabled;
+                else if (action.kind == ui::AudioMidiAction::Kind::MpeZone)
+                    layout.upperZone = action.index == 1;
+                else
+                    layout.memberChannels = juce::jlimit(1, 15, action.index + 1);
+                if (const auto result = parts_.host.setMpeLayout(layout); !result.ok() && parts_.showMessage)
+                    parts_.showMessage(result.error);
+                break;
+            }
             case ui::AudioMidiAction::Kind::MidiInput:
                 parts_.host.setMidiInputEnabled(action.id, action.enabled);
                 break;

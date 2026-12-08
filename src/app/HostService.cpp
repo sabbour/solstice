@@ -76,6 +76,9 @@ void mergeFields(
 constexpr const char* outputLevelKey = "host.outputLevel";
 constexpr const char* deviceStateKey = "audio.deviceState";
 constexpr const char* disabledInputsKey = "audio.disabledMidiInputs";
+constexpr const char* mpeEnabledKey = "midi.mpeEnabled";
+constexpr const char* mpeUpperZoneKey = "midi.mpeUpperZone";
+constexpr const char* mpeChannelsKey = "midi.mpeMemberChannels";
 
 juce::PropertiesFile* userSettings(juce::ApplicationProperties& settings)
 {
@@ -432,9 +435,53 @@ juce::AudioDeviceManager* HostService::audioDevices() noexcept
     return audioOpen_ && session_ != nullptr ? &liveAudio_->devices() : nullptr;
 }
 
+host::MpeLayout HostService::mpeLayout() const
+{
+    host::MpeLayout layout;
+    if (auto* file = userSettings(settings_))
+    {
+        layout.enabled = file->getBoolValue(mpeEnabledKey, layout.enabled);
+        layout.upperZone = file->getBoolValue(mpeUpperZoneKey, layout.upperZone);
+        layout.memberChannels = file->getIntValue(mpeChannelsKey, layout.memberChannels);
+    }
+    layout.memberChannels = layout.members();
+    return layout;
+}
+
+host::HostResult HostService::setMpeLayout(const host::MpeLayout& layout)
+{
+    if (auto* file = userSettings(settings_))
+    {
+        file->setValue(mpeEnabledKey, layout.enabled);
+        file->setValue(mpeUpperZoneKey, layout.upperZone);
+        file->setValue(mpeChannelsKey, layout.members());
+        file->saveIfNeeded();
+    }
+    ignoredPianoVoices_.insert(activePianoVoices_.begin(), activePianoVoices_.end());
+    activePianoVoices_.clear();
+    liveAudio_->setMpeLayout(mpeLayout());
+    return performanceParameters_.has_value() && hasSession() ? applyMpeLayout() : host::HostResult {};
+}
+
+host::HostResult HostService::applyMpeLayout()
+{
+    // A plugin without the MPE parameters keeps its own settings. The MPE Configuration Message still applies.
+    if (! mpeParameters_.found)
+        return {};
+    const auto values = host::mpeParameterValues(mpeLayout());
+    const std::array<const host::PerformanceParameter*, 5> parameters {
+        &mpeParameters_.enabled, &mpeParameters_.zoneType, &mpeParameters_.channels,
+        &mpeParameters_.firstChannel, &mpeParameters_.lastChannel };
+    for (std::size_t index = 0; index < parameters.size(); ++index)
+        if (const auto result = writeParameter(*parameters[index], values[index]); ! result.ok())
+            return result;
+    return {};
+}
+
 host::LiveAudioSettings HostService::audioSettings() const
 {
     host::LiveAudioSettings result;
+    result.mpe = mpeLayout();
     if (auto* file = userSettings(settings_))
         result.deviceState = file->getValue(deviceStateKey);
     result.disabledMidiInputs = disabledInputs(settings_);
@@ -479,8 +526,14 @@ void HostService::resetAudioSettings()
     {
         file->removeValue(deviceStateKey);
         file->removeValue(disabledInputsKey);
+        file->removeValue(mpeEnabledKey);
+        file->removeValue(mpeUpperZoneKey);
+        file->removeValue(mpeChannelsKey);
         file->saveIfNeeded();
     }
+    liveAudio_->setMpeLayout(mpeLayout());
+    if (performanceParameters_.has_value() && hasSession())
+        static_cast<void>(applyMpeLayout());
     auto* devices = audioDevices();
     if (devices == nullptr)
         return;
@@ -751,6 +804,7 @@ void HostService::finishPluginLoad(
         return;
     }
     performanceParameters_ = performance;
+    mpeParameters_ = host::findMpeParameters(parameters);
 
     if (document_ == nullptr)
     {
@@ -830,6 +884,11 @@ void HostService::runReloadAction(
         if (const auto level = applyOutputLevel(); ! level.ok())
         {
             showError(level.error);
+            return;
+        }
+        if (const auto mpe = applyMpeLayout(); ! mpe.ok())
+        {
+            showError(mpe.error);
             return;
         }
 
@@ -914,6 +973,7 @@ void HostService::stopAndClose()
     activeExpectedFields_.clear();
     pendingExpectedFields_.clear();
     performanceParameters_.reset();
+    mpeParameters_ = {};
     audioOpen_ = false;
     pianoReady_ = false;
 }
