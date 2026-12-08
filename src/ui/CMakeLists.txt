@@ -126,7 +126,6 @@ add_library(solstice_ui STATIC
     panels/PianoKeytracking.cpp
     panels/PresetBrowserPage.cpp
     panels/PresetList.cpp
-    panels/RoutingMatrix.cpp
     panels/RoutingPage.cpp
     panels/SchemaControls.cpp
     panels/SoundpackLibrary.cpp

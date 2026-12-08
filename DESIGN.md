@@ -189,7 +189,6 @@ Compose primitives into these domain controls:
 - `EnvelopeEditor`
 - `LfoEditor`
 - `ModulationEditor`
-- `RoutingMatrix`
 - `EffectChain`
 - `MacroPad`
 - `GlobalSettings`

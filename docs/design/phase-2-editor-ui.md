@@ -210,7 +210,7 @@ An envelope graph node sends a `ControlEvent` for each schema field it changes. 
 
 ### Slice H: routing, effects, and global composites
 
-A Claude Opus 5.5 agent added `RoutingMatrix`, `EffectChain`, and `GlobalSettings` with the generation and coverage rules from Slice F. `SchemaControls` holds the shared control grid, advanced area, group tile, and tile row layout. `RoutingMatrix` derives the graph rows and columns from `<source> to <destination> Mixer Gain` labels. A cell without a gain field is unavailable.
+A Claude Opus 5.5 agent added `RoutingMatrix`, `EffectChain`, and `GlobalSettings` with the generation and coverage rules from Slice F. `SchemaControls` holds the shared control grid, advanced area, group tile, and tile row layout. `RoutingMatrix` derives the graph rows and columns from `<source> to <destination> Mixer Gain` labels. A cell without a gain field is unavailable. Slice E of the [Equator2 replica](equator2-replica.md) removed `RoutingMatrix`, because the `ROUTING` replica in `RoutingPage` replaced it and no app code used it.
 
 `EffectChain` shows the type and state of 12 `Effect N Type` and `Effect N Enabled` pairs. The inspector shows the generated controls for the selected slot. `GlobalSettings` groups controls by words in their labels. The slice added `RoutingSection` to the gallery. The tests cover schema IDs on routing events and how slot selection changes the effect inspector.
 

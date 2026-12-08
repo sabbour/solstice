@@ -3,7 +3,6 @@
 #include "panels/ControlFactory.h"
 #include "panels/EffectChain.h"
 #include "panels/GlobalSettings.h"
-#include "panels/RoutingMatrix.h"
 
 #include <map>
 #include <set>
@@ -75,21 +74,11 @@ bool shows(const juce::Component* control, const juce::Component& composite)
             return false;
     return control != nullptr;
 }
-
-RoutingIndex findCell(RoutingMatrix& matrix, const juce::String& source, const juce::String& destination)
-{
-    const auto& model = matrix.graph().model();
-    return { model.sources.indexOf(source), model.destinations.indexOf(destination) };
-}
 } // namespace
 
 TEST_CASE("Each composite makes one control for each visible spec of its sections")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-
-    RoutingMatrix routing;
-    checkCoverage(routing, { "Routing" });
-    CHECK(routing.specs().size() == visibleIds({ "Routing" }).size());
 
     GlobalSettings global;
     checkCoverage(global, { "Global" });
@@ -159,73 +148,6 @@ TEST_CASE("A read-only composite control shows its raw token and sends no Contro
     CHECK(controlModel(*voices)->valueText == "16.0");
     voices->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
     CHECK(actions.empty());
-}
-
-TEST_CASE("Routing cells show the fixture gains and take no edit for a read-only gain field")
-{
-    juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    RoutingMatrix matrix;
-    std::vector<SchemaPanelAction> actions;
-    matrix.setActionCallback([&actions](const SchemaPanelAction& action) { actions.push_back(action); });
-    auto& graph = matrix.graph();
-    const auto& model = graph.model();
-
-    CHECK(model.sources == juce::StringArray { "Input 1", "Input 2", "Output", "Ring Mod" });
-    CHECK(model.destinations.contains("Filter 1"));
-
-    // Each cell with a route maps to the gain field named by its row and column.
-    auto routes = 0;
-    for (int source = 0; source < model.sources.size(); ++source)
-        for (int destination = 0; destination < model.destinations.size(); ++destination)
-        {
-            const auto id = matrix.cellSchemaId({ source, destination });
-            const auto cell = model.cell(source, destination);
-            CHECK(cell.available == id.isNotEmpty());
-            if (id.isEmpty())
-                continue;
-
-            ++routes;
-            CHECK(id == model.sources[source] + " to " + model.destinations[destination] + " Mixer Gain");
-            const auto* spec = findControl(id.toStdString());
-            REQUIRE(spec != nullptr);
-            CHECK(cell.active == (spec->fixtureValue > spec->minimum));
-            // A route is read-only when the VST3 proof did not pass for its gain field.
-            CHECK(cell.readOnly == (spec->editability == Editability::ReadOnly));
-        }
-    CHECK(routes == 14);
-
-    // Output to Dry Mixer Gain failed its render check, so its route takes the edit keys and sends no event.
-    const auto outputToDry = findCell(matrix, "Output", "Dry");
-    REQUIRE(model.cell(outputToDry.source, outputToDry.destination).readOnly);
-    graph.setSelectedCell(outputToDry);
-    CHECK(graph.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
-    CHECK(graph.keyPressed(juce::KeyPress('+', {}, '+')));
-    CHECK(graph.announcement().endsWith("read-only"));
-
-    // A cell without a route sends nothing.
-    graph.setSelectedCell(findCell(matrix, "Input 1", "Filter 1"));
-    CHECK(graph.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
-    CHECK(actions.empty());
-
-    // A gain field that the preset does not have shows no route.
-    const auto ringToFilter = findCell(matrix, "Ring Mod", "Filter 2");
-    const auto inputToFx2 = findCell(matrix, "Input 1", "FX 2");
-    RoutingMatrixModel absent;
-    FieldValue missing;
-    missing.present = false;
-    absent.values["Ring Mod to Filter 2 Mixer Gain"] = missing;
-    matrix.setModel(absent);
-    CHECK_FALSE(graph.model().cell(ringToFilter.source, ringToFilter.destination).available);
-
-    // A new model value shows in the cell and in the knob.
-    RoutingMatrixModel next;
-    next.values["Input 1 to FX 2 Mixer Gain"] = 0.5;
-    matrix.setModel(next);
-    const auto cell = graph.model().cell(inputToFx2.source, inputToFx2.destination);
-    CHECK(cell.active);
-    CHECK(cell.amount == doctest::Approx(0.5));
-    REQUIRE(matrix.control("Input 1 to FX 2 Mixer Gain") != nullptr);
-    CHECK(controlModel(*matrix.control("Input 1 to FX 2 Mixer Gain"))->value == 0.5);
 }
 
 TEST_CASE("Slot selection switches the effect inspector and slots show their state")
