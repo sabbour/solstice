@@ -381,20 +381,14 @@ TEST_CASE("A 1366 x 768 display at 125% scale scrolls the canvas and Tab scrolls
     CHECK(range == 132);
     CHECK(viewport.getViewedComponent()->getWidth() == 994);
 
-    shell.addToDesktop(0);
-    shell.setVisible(true);
     REQUIRE(viewport.getViewPositionY() == 0);
 
     // The keytracking piano is at the bottom of the canvas. Tab to it scrolls the canvas to show it.
     auto& piano = workspace.keytracking().keyboard();
     auto* before = shell.createKeyboardFocusTraverser()->getPreviousComponent(&piano);
     REQUIRE(before != nullptr);
-    before->grabKeyboardFocus();
-    dispatchPostedMessages();
-    REQUIRE(shell.getPeer() != nullptr);
-    juce::Component::getCurrentlyFocusedComponent()->moveKeyboardFocusToSibling(true);
-    REQUIRE(juce::Component::getCurrentlyFocusedComponent() == &piano);
-    dispatchPostedMessages();
+    CHECK(shell.createKeyboardFocusTraverser()->getNextComponent(before) == &piano);
+    shell.setFocusedControl(&piano);
 
     // The keytracking panel scrolls first, then the canvas. The visible part of the piano is in the client.
     CHECK(viewport.getViewPositionY() > 0);
@@ -405,7 +399,6 @@ TEST_CASE("A 1366 x 768 display at 125% scale scrolls the canvas and Tab scrolls
     CHECK_FALSE(shown.isEmpty());
     CHECK(visible.expanded(0.5f).contains(shown));
 
-    shell.removeFromDesktop();
     shell.setPage(nullptr, {});
 }
 

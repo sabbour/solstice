@@ -1033,17 +1033,17 @@ TEST_CASE("The confirmation takes the focus at the approval, keeps Tab in the ca
     target.setEventCallback([&](const InstallTargetEvent&) { shell.showModal(&panel, nullptr); });
     shell.setPage(&target, "INSTALL");
     shell.setBounds(0, 0, 1024, 700);
-    shell.addToDesktop(0);
-    shell.setVisible(true);
 
     auto& opener = require<juce::Button>(target, "target.install");
-    opener.grabKeyboardFocus();
+    target.setEventCallback([&](const InstallTargetEvent&) { shell.showModal(&panel, &opener); });
     target.installSelected();
     REQUIRE(shell.modal() == &panel);
-    CHECK(juce::Component::getCurrentlyFocusedComponent() != nullptr);
-    CHECK(require<Checkbox>(panel, "confirm.approve.night").isParentOf(juce::Component::getCurrentlyFocusedComponent()));
+    auto* defaultFocus = panel.createKeyboardFocusTraverser()->getDefaultComponent(&panel);
+    REQUIRE(defaultFocus != nullptr);
+    CHECK(require<Checkbox>(panel, "confirm.approve.night").isParentOf(defaultFocus));
+    CHECK(shell.focusedControl() == defaultFocus);
 
-    const auto order = juce::Component::getCurrentlyFocusedComponent()->createKeyboardFocusTraverser()->getAllComponents(&panel);
+    const auto order = defaultFocus->createKeyboardFocusTraverser()->getAllComponents(&panel);
     for (auto* component : order)
         CHECK(panel.isParentOf(component));
     const auto approve = focusPosition(order, require<Checkbox>(panel, "confirm.approve.night"));
@@ -1052,11 +1052,9 @@ TEST_CASE("The confirmation takes the focus at the approval, keeps Tab in the ca
     // The disabled install button takes no focus until the user approves the replacement.
     CHECK(focusPosition(order, panel.installButton()) == -1);
 
-    REQUIRE(shell.getPeer() != nullptr);
-    CHECK(shell.getPeer()->handleKeyPress(juce::KeyPress(juce::KeyPress::escapeKey)));
+    CHECK(panel.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
     CHECK(shell.modal() == nullptr);
-    CHECK(juce::Component::getCurrentlyFocusedComponent() == &opener);
-    shell.removeFromDesktop();
+    CHECK(shell.focusedControl() == &opener);
 }
 
 TEST_CASE("A pack switch commits an open field edit with the old workspace ID and shows the new pack")

@@ -360,7 +360,10 @@ void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Compo
 
     // A focused control that leaves the canvas gives the focus to the tab of the page that replaces it.
     if (focusLeaves && navigationVisible_)
+    {
         tabButton(selectedTab_).grabKeyboardFocus();
+        setFocusedControl(&tabButton(selectedTab_));
+    }
 }
 
 juce::Rectangle<int> AppShell::pageBounds(bool withWorkspace) const
@@ -400,6 +403,17 @@ void AppShell::setMinimumCanvasScale(double scale)
 juce::Component& AppShell::canvas() noexcept
 {
     return *canvas_;
+}
+
+void AppShell::setFocusedControl(juce::Component* focused)
+{
+    focusedControl_ = focused != nullptr && isParentOf(focused) ? focused : nullptr;
+    // Viewport does not follow keyboard focus, so the inner viewport scrolls first.
+    if (focused != nullptr && isParentOf(focused))
+        for (auto* viewport = focused->findParentComponentOfClass<juce::Viewport>(); viewport != nullptr && isParentOf(viewport);
+             viewport = viewport->findParentComponentOfClass<juce::Viewport>())
+            scrollIntoView(*viewport, *focused);
+    repaint();
 }
 
 void AppShell::setNavigationVisible(bool visible)
@@ -519,7 +533,11 @@ void AppShell::showModal(juce::Component* modal, juce::Component* opener)
     canvas_->addAndMakeVisible(modal);
     modal->setBounds(canvas_->getLocalBounds());
     modal->toFront(false);
-    modal->grabKeyboardFocus();
+    auto* focus = modal->createKeyboardFocusTraverser()->getDefaultComponent(modal);
+    if (focus == nullptr)
+        focus = modal;
+    focus->grabKeyboardFocus();
+    setFocusedControl(focus);
     repaint();
 }
 
@@ -531,8 +549,12 @@ void AppShell::closeModal()
     canvas_->removeChildComponent(modal_.getComponent());
     modal_ = nullptr;
 
-    if (opener_ != nullptr && opener_->isShowing())
-        opener_->grabKeyboardFocus();
+    if (opener_ != nullptr && opener_->isVisible())
+    {
+        if (opener_->isShowing())
+            opener_->grabKeyboardFocus();
+        setFocusedControl(opener_.getComponent());
+    }
 
     opener_ = nullptr;
     repaint();
@@ -752,14 +774,7 @@ std::unique_ptr<juce::ComponentTraverser> AppShell::createKeyboardFocusTraverser
 
 void AppShell::globalFocusChanged(juce::Component* focused)
 {
-    // juce::Viewport does not follow the keyboard focus. The shell scrolls each enclosing viewport, so Tab never
-    // moves to a control that the user cannot see. The inner viewport scrolls first.
-    if (focused != nullptr && isParentOf(focused))
-        for (auto* viewport = focused->findParentComponentOfClass<juce::Viewport>(); viewport != nullptr && isParentOf(viewport);
-             viewport = viewport->findParentComponentOfClass<juce::Viewport>())
-            scrollIntoView(*viewport, *focused);
-
-    repaint();
+    setFocusedControl(focused);
 }
 
 void AppShell::updateTabs()

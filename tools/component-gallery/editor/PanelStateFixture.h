@@ -75,6 +75,8 @@ public:
 
     /** Applies one action as the app does and updates every fixture view. */
     void send(const ui::EditorPanelAction& action);
+    /** Sends the same focus input that the desktop listener sends. */
+    void setFocusedControl(juce::Component* focused);
 
     /** Returns the shared state. */
     const ui::EditorPanelState& state() const noexcept { return state_; }

@@ -591,6 +591,11 @@ void PanelStateFixture::send(const ui::EditorPanelAction& action)
     update();
 }
 
+void PanelStateFixture::setFocusedControl(juce::Component* focused)
+{
+    globalFocusChanged(focused);
+}
+
 void PanelStateFixture::globalFocusChanged(juce::Component* focused)
 {
     send(ui::FocusControl { ui::focusTargetOf(shell_, focused) });

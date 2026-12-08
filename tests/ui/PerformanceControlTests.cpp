@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "DesktopTest.h"
 #include "components/PianoKeyboard.h"
 #include "components/RoutingGraph.h"
 #include "components/XyPad.h"
@@ -83,33 +84,6 @@ juce::MouseEvent sourceEvent(juce::Component& component, const juce::MouseInputS
              when,
              1,
              false };
-}
-
-// JUCE makes a touch source for each touch index at its first event. A hit test on a desktop window
-// depends on the other windows on the screen, so the tests send the piano events directly.
-std::vector<juce::MouseInputSource> touchSources(int count)
-{
-    juce::Component window;
-    window.setSize(10, 10);
-    window.addToDesktop(0);
-    if (auto* peer = window.getPeer())
-        for (int index = 0; index < count; ++index)
-            peer->handleMouseEvent(juce::MouseInputSource::InputSourceType::touch, {}, {},
-                                   juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
-                                   juce::Time::currentTimeMillis(), {}, index);
-    window.removeFromDesktop();
-
-    std::vector<juce::MouseInputSource> touches(static_cast<std::size_t>(count),
-                                                juce::Desktop::getInstance().getMainMouseSource());
-    auto found = 0;
-    for (const auto& source : juce::Desktop::getInstance().getMouseSources())
-        if (source.isTouch() && source.getIndex() < count)
-        {
-            touches[static_cast<std::size_t>(source.getIndex())] = source;
-            ++found;
-        }
-
-    return found == count ? touches : std::vector<juce::MouseInputSource> {};
 }
 
 int countPhase(const std::vector<PianoGestureAction>& actions, PianoGesturePhase phase)
@@ -574,9 +548,11 @@ TEST_CASE("Space plays the selected key with the Space defaults")
 
 TEST_CASE("Two pointers play two notes at the same time")
 {
+    if (!solstice::test::desktopTestsEnabled())
+        return;
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     const auto time = juce::Time::currentTimeMillis();
-    const auto touches = touchSources(2);
+    const auto touches = solstice::test::touchSources(2);
     REQUIRE(touches.size() == 2);
 
     PianoKeyboard keyboard;
@@ -698,8 +674,10 @@ TEST_CASE("Two notes on one pitch from two inputs show two sets of marks")
 
 TEST_CASE("The mouse and the first finger play separate gestures")
 {
+    if (!solstice::test::desktopTestsEnabled())
+        return;
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    const auto touches = touchSources(1);
+    const auto touches = solstice::test::touchSources(1);
     REQUIRE(touches.size() == 1);
     const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
     // JUCE gives index 0 to both sources.

@@ -122,6 +122,8 @@ jobs:
 
       - name: Build and test x64 release
         shell: pwsh
+        env:
+          SOLSTICE_DESKTOP_TESTS: "1"
         run: ./tools/dev.ps1 all -Preset x64-release
 
       - name: Package release artifacts

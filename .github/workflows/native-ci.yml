@@ -46,6 +46,8 @@ jobs:
 
       - name: Test
         shell: pwsh
+        env:
+          SOLSTICE_DESKTOP_TESTS: "1"
         run: |
           Remove-Item Env:SOLSTICE_REAL_HOST -ErrorAction SilentlyContinue
           ./tools/dev.ps1 test -Preset x64-debug

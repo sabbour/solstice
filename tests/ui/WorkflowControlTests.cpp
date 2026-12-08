@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "DesktopTest.h"
 #include "components/FileSelector.h"
 #include "components/IconButton.h"
 #include "components/ListRow.h"
@@ -192,6 +193,8 @@ TEST_CASE("A search field previews each edit and the clear button commits empty 
 
 TEST_CASE("An assistive tool click gives a text field keyboard focus and a new value replaces an open edit")
 {
+    if (!solstice::test::desktopTestsEnabled())
+        return;
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     juce::Component window;
     TextField first;
@@ -206,8 +209,7 @@ TEST_CASE("An assistive tool click gives a text field keyboard focus and a new v
     first.setBounds(0, 0, 240, first.preferredHeight());
     second.setBounds(0, first.getBottom(), 240, second.preferredHeight());
     window.setBounds(0, 0, 240, second.getBottom());
-    window.addToDesktop(0);
-    window.setVisible(true);
+    solstice::test::DesktopTestWindow desktop(window);
 
     // UI Automation sends Invoke as Press and SetFocus as Focus.
     auto& firstEditor = editorOf(first);
@@ -239,7 +241,6 @@ TEST_CASE("An assistive tool click gives a text field keyboard focus and a new v
     CHECK(recorder.events[2].text == "Bass Line");
     CHECK_FALSE(first.isDirty());
 
-    window.removeFromDesktop();
 }
 
 TEST_CASE("A tag input adds tags on Return and comma and removes them with Backspace or the remove button")
