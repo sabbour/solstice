@@ -616,6 +616,70 @@ TEST_CASE("route planners accept every proven destination")
     }
 }
 
+TEST_CASE("route destinations map to their PARAM records and the MOD MATRIX amount scale")
+{
+    using solstice::preset::routeDestinationField;
+    const auto hasParameter = [](const solstice::preset::PresetDocument& document, const std::string& id)
+    {
+        return std::any_of(document.parameters().begin(), document.parameters().end(),
+            [&id](const auto& record) { return record.id == id; });
+    };
+
+    const auto firstTypes = solstice::preset::parse(readEvidence(
+        "mpe-init-route-indexes/a-effect-types-1-to-12.equatorpreset"));
+    const auto lastTypes = solstice::preset::parse(readEvidence(
+        "mpe-init-route-indexes/b-effect-types-13-to-16.equatorpreset"));
+    REQUIRE(firstTypes.valid());
+    REQUIRE(lastTypes.valid());
+    for (const auto& route : provenEffectRoutes)
+    {
+        const auto* document = route.type <= 12 ? firstTypes.document.get() : lastTypes.document.get();
+        const auto slot = route.type <= 12 ? route.type : route.type - 12;
+        const auto destination = "Effect " + std::to_string(slot) + ":" + std::to_string(route.index);
+        INFO(destination);
+        const auto field = routeDestinationField(destination);
+        REQUIRE(field.has_value());
+        CHECK(hasParameter(*document, field->field));
+        CHECK(field->amountScale == (route.half ? 0.5 : 1.0));
+    }
+
+    const auto other = solstice::preset::parse(readEvidence(
+        "mpe-init-route-indexes/d-other-destinations.equatorpreset"));
+    REQUIRE(other.valid());
+    const auto init = solstice::preset::parse(readFixture());
+    REQUIRE(init.valid());
+    for (const auto& route : provenRoutes)
+    {
+        INFO(std::string(route.destination));
+        const auto field = routeDestinationField(route.destination);
+        REQUIRE(field.has_value());
+        INFO(field->field);
+        // Source 1 is a Wavetable source in the evidence file. The Init preset has a Granular, a Sampler, and a
+        // Noise source, so the type settings are present on another source number.
+        auto found = hasParameter(*other.document, field->field);
+        for (int source = 2; !found && source <= 6 && field->field.rfind("Source 1 ", 0) == 0; ++source)
+            found = hasParameter(*init.document, "Source " + std::to_string(source) + field->field.substr(8));
+        CHECK(found);
+        CHECK(field->amountScale == (route.half ? 0.5 : 1.0));
+    }
+
+    // The same index names the same setting in another instance.
+    CHECK(routeDestinationField("Source 2:3")->field == "Source 2 Pan");
+    CHECK(routeDestinationField("Source 2:3")->amountScale == 0.5);
+    CHECK(routeDestinationField("Source 3:4")->field == "Source 3 Wavetable Position");
+    CHECK(routeDestinationField("Filter 2:5")->field == "Filter 2 Comb Feedback");
+    CHECK(routeDestinationField("Filter 2 Mixer Gain:2")->field == "Input 2 to Dry Mixer Gain");
+    CHECK(routeDestinationField("Source 4 Mixer Gain:1")->field == "Source 4 to Filter 2 Mixer Gain");
+    CHECK(routeDestinationField("Effect 7:119")->field == "Effect 7 Utility Pan");
+    CHECK(routeDestinationField("FX Routing Gain:0")->field == "Effect Routing Feedback");
+    for (const auto* unknown : { "Math 1:5", "Multi-mod 1:2", "Source 1:27", "Effect 1:102", "Effect 1:122",
+                                 "Source 01:1", "Source 1:", "Bogus 1:0", "Source 1:x" })
+    {
+        INFO(unknown);
+        CHECK_FALSE(routeDestinationField(unknown).has_value());
+    }
+}
+
 TEST_CASE("setting removal keeps routes and returns warnings")
 {
     const auto effect = solstice::preset::parse(readEvidence(

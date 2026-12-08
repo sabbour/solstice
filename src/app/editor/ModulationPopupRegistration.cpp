@@ -5,7 +5,8 @@
 #include "panels/ModulationPopup.h"
 #include "schema/ControlCatalog.h"
 
-#include <array>
+#include "Preset.h"
+
 #include <memory>
 #include <optional>
 
@@ -17,30 +18,6 @@ namespace
 const juce::String structuralReason {
     "The app cannot add, change, or delete a connection yet. Issue #108 adds these edits."
 };
-
-// The schema names of the Source N:k route indexes in docs/specs/PRESET_FORMAT.md.
-constexpr std::array<const char*, 27> sourceRouteNames {
-    "Level", "Coarse", "Fine", "Pan", "Wavetable Position", "Wavetable Pulse Width", "Wavetable Symmetry",
-    "Wavetable Unison", "Wavetable Detune", "Wavetable Stereo Spread", "Wavetable FM Amount 1",
-    "Wavetable FM Amount 2", "Wavetable Ring Mod Amount", "Noise Width", "Noise Density", "Granular Rate",
-    "Granular Position", "Granular Grain Width", "Granular Grain Tilt", "Granular Grain Shape",
-    "Granular Frequency Random Depth", "Granular Start Position Random Depth", "Granular Stereo Width",
-    "Granular Sampler Index", "Granular Scan Rate", "Granular Grain Direction", "Sampler Start Offset"
-};
-
-// Returns the schema ID of a document destination such as "Source 1:3", or an empty string.
-juce::String destinationSchemaId(const std::string& destination)
-{
-    const auto text = juce::String(destination);
-    const auto owner = text.upToLastOccurrenceOf(":", false, false);
-    const auto index = text.fromLastOccurrenceOf(":", false, false);
-    if (!owner.startsWith("Source ") || !index.containsOnly("0123456789") || index.isEmpty())
-        return {};
-    const auto route = index.getIntValue();
-    if (route < 0 || route >= static_cast<int>(sourceRouteNames.size()))
-        return {};
-    return owner + " " + sourceRouteNames[static_cast<std::size_t>(route)];
-}
 
 std::optional<ui::ModulationSourceId> sourceId(const juce::String& name)
 {
@@ -55,7 +32,7 @@ std::optional<ui::ModulationSourceId> sourceId(const juce::String& name)
 struct Connection
 {
     std::size_t index { 0 };
-    double weight { 0.0 };
+    double amountScale { 1.0 }; // the shown percent is weight * 100 * amountScale
 };
 
 struct PopupState
@@ -80,7 +57,8 @@ ui::ModulationPopupModel project(const EditorParts& parts, PopupState& state)
     for (std::size_t index = 0; index < document.connections().size(); ++index)
     {
         const auto& connection = document.connections()[index];
-        if (destinationSchemaId(connection.destination) != model.target)
+        const auto field = preset::routeDestinationField(connection.destination);
+        if (!field || juce::String(field->field) != model.target)
             continue;
         // A document source has an output index, for example "LFO 1:0". The pop-up shows the modulator name.
         auto source = juce::String(connection.source);
@@ -88,8 +66,8 @@ ui::ModulationPopupModel project(const EditorParts& parts, PopupState& state)
             source = source.upToLastOccurrenceOf(":", false, false);
         const auto weight = juce::String(connection.weight.value).getDoubleValue();
         const auto id = sourceId(source);
-        model.rows.push_back({ id ? ui::modulationSourceName(*id) : source, id, weight * 100.0 });
-        state.connections.push_back({ index, weight });
+        model.rows.push_back({ id ? ui::modulationSourceName(*id) : source, id, weight * 100.0 * field->amountScale });
+        state.connections.push_back({ index, field->amountScale });
     }
     return model;
 }
@@ -150,7 +128,10 @@ void registerModulationPopup(EditorParts& parts)
             return;
 
         const auto& connection = state->connections[static_cast<std::size_t>(action.row)];
-        const auto result = parts.wiring.connectionWeight(connection.index, state->revision, action.amount / 100.0);
+        // The slider gives -100 to 100 percent. A half-scale destination stores up to twice that weight.
+        const auto amount = juce::jlimit(-100.0, 100.0, action.amount);
+        const auto result = parts.wiring.connectionWeight(connection.index, state->revision,
+                                                          amount / 100.0 / connection.amountScale);
         if (!result.ok() && parts.showMessage)
             parts.showMessage(result.error);
         if (parts.refresh)

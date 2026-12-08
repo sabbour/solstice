@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Exact preset format 2.0.11 byte-level preset module.
@@ -299,6 +300,19 @@ PlanResult planEffectMove(const PresetDocument& document, std::size_t fromSlot, 
 PlanResult planModMatrixAdd(const PresetDocument& document, std::string source, std::string destination);
 /// Removes one connection by its position in the source revision.
 PlanResult planModMatrixRemove(const PresetDocument& document, std::size_t connectionIndex);
+/// The PARAM ID that one MODMATRIX destination modulates, and the scale of the
+/// Equator2 MOD MATRIX AMOUNT. The shown amount in percent is weight * 100 * amountScale.
+struct RouteDestinationField
+{
+    std::string field;
+    double amountScale { 1.0 };
+};
+/// Maps a destination such as "Source 2:3" or "Effect 4:119" to its PARAM ID, for example
+/// "Source 2 Pan" or "Effect 4 Utility Pan". The route index evidence gives the names and the
+/// scales for instance 1 of each module. The same index names the same setting in each instance.
+/// Returns no value for an unknown module or an index without a proven setting.
+/// Pure function. Any thread can call it.
+std::optional<RouteDestinationField> routeDestinationField(std::string_view destination);
 /// Changes one source between Wavetable and Noise. Routes to removed settings stay in place.
 /// Source numbers are one-based. Warnings use settings-reset for settings and missing-destination for routes.
 PlanResult planSourceType(const PresetDocument& document, std::size_t source, SourceType type);

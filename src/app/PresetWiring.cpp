@@ -222,8 +222,9 @@ PresetWiringResult PresetWiring::connectionWeight(
     if (! session_.editable())
         return { false, "This preset is read-only." };
 
-    // The planner accepts a plain decimal: no plus sign and no exponent.
-    auto text = juce::String(juce::jlimit(-1.0, 1.0, weight), 4)
+    // The planner accepts a plain decimal: no plus sign and no exponent. The preset survey observed weights
+    // from -1 to 2. A half-scale destination stores 2 for an amount of 100%.
+    auto text = juce::String(juce::jlimit(-2.0, 2.0, weight), 4)
                     .trimCharactersAtEnd("0")
                     .trimCharactersAtEnd(".");
     if (text.isEmpty() || text == "-" || text == "-0")

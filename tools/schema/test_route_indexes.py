@@ -64,7 +64,7 @@ class RouteIndexTest(unittest.TestCase):
     def test_check_rejects_a_hand_edited_table(self):
         repo = self.copy_repo()
         output = repo / ri.OUTPUT
-        output.write_text(output.read_text(encoding="utf-8").replace("{4, 13}", "{4, 14}"),
+        output.write_text(output.read_text(encoding="utf-8").replace("{4, 13,", "{4, 14,"),
                           encoding="utf-8")
         self.assertTrue(any("out of date" in error for error in ri.run(repo, write=False)))
 

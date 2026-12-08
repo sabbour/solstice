@@ -89,8 +89,9 @@ public:
      * Sets the weight of one modulation matrix connection through
      * planModMatrixWeight and reloads the host with the new readback field.
      * index is the connection index in the document. revision is the session
-     * revision that the caller read the index from. weight is the raw value,
-     * -1 to 1. A different revision returns an error, because the index can
+     * revision that the caller read the index from. weight is the stored value,
+     * -2 to 2. A value outside that range is clamped. The caller converts the
+     * shown amount with preset::routeDestinationField. A different revision returns an error, because the index can
      * name a different connection. A read-only session or a failed plan
      * returns an error and keeps the document. Call it on the message thread.
      * Allocation can throw an exception.
