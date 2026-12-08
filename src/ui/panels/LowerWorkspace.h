@@ -197,6 +197,7 @@ private:
     void send(const SynthPageAction& action);
     void sendPanel(const EditorPanelAction& action);
     void sendLive(int macro, ControlGesture gesture, double value);
+    void endLive(int macro);
     void changeView(WorkspaceView view);
     void update();
 
