@@ -198,9 +198,14 @@ public:
      */
     void setRampClock(std::function<double()> clock);
     /**
-     * Sets the function that tells if Space is down. keyStateChanged reads it
-     * to end the Space gesture. An empty function selects
+     * Sets the function that tells if Space is down. The keyboard keeps the
+     * function until the next call or its destruction. Objects that the
+     * function captures by reference must stay valid for that time.
+     * keyStateChanged calls it on the JUCE message thread, and only while a
+     * Space gesture is active. An empty function selects
      * juce::KeyPress::isKeyCurrentlyDown, which reads the desktop keyboard.
+     * Call the setter on the message thread. The setter cannot fail. An
+     * exception from the function goes to the caller of keyStateChanged.
      * Tests use it to make the Space state independent of the desktop.
      */
     void setSpaceKeyState(std::function<bool()> isSpaceDown);

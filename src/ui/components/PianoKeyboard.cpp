@@ -776,8 +776,11 @@ bool PianoKeyboard::keyPressed(const juce::KeyPress& key)
 
 bool PianoKeyboard::keyStateChanged(bool)
 {
+    if (findGesture(pianoSpacePointer) == nullptr)
+        return false;
+
     const auto spaceDown = isSpaceDown_ ? isSpaceDown_() : juce::KeyPress::isKeyCurrentlyDown(juce::KeyPress::spaceKey);
-    if (findGesture(pianoSpacePointer) != nullptr && !spaceDown)
+    if (!spaceDown)
         endSpaceGesture();
 
     return false;
