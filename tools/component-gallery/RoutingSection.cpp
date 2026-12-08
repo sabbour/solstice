@@ -2,7 +2,6 @@
 
 #include "panels/EffectChain.h"
 #include "panels/GlobalSettings.h"
-#include "panels/RoutingMatrix.h"
 #include "theme/SolsticeTheme.h"
 
 namespace solstice::gallery
@@ -54,7 +53,6 @@ public:
     RoutingSection()
     {
         setTitle(title_);
-        addGroup(routingGroup());
         addGroup(effectsGroup());
         addGroup(globalGroup());
     }
@@ -150,28 +148,6 @@ private:
                                                [raw](int width) { return raw->heightForWidth(width); });
     }
 
-    CompositeGroup routingGroup()
-    {
-        CompositeGroup group { "Routing matrix", {} };
-        group.cells.push_back(cell<ui::RoutingMatrix>("Normal", ui::RoutingMatrixModel {}));
-        group.cells.push_back(cell<ui::RoutingMatrix>("Selected cell", ui::RoutingMatrixModel {},
-                                                      [](ui::RoutingMatrix& matrix)
-                                                      { matrix.graph().setSelectedCell({ 3, 3 }); }));
-
-        ui::RoutingMatrixModel disabled;
-        disabled.enabled = false;
-        group.cells.push_back(cell<ui::RoutingMatrix>("Disabled", disabled));
-
-        ui::RoutingMatrixModel modified;
-        modified.values = { { "Input 1 to FX 1 Mixer Gain", 0.0 },
-                            { "Input 1 to FX 2 Mixer Gain", 0.5 },
-                            { "Output to Dry Mixer Gain", 0.75 },
-                            { "Ring Mod to FX 1 Mixer Gain", 0.35 },
-                            { "Ring Mod Enabled", 1.0 } };
-        group.cells.push_back(cell<ui::RoutingMatrix>("Modified", modified));
-        return group;
-    }
-
     CompositeGroup effectsGroup()
     {
         CompositeGroup group { "Effect chain", {} };
@@ -215,7 +191,7 @@ private:
         return group;
     }
 
-    const juce::String title_ { "Routing, effects, and global" };
+    const juce::String title_ { "Effects and global" };
     std::vector<CompositeGroup> groups_;
 };
 } // namespace

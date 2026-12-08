@@ -19,7 +19,7 @@
 /**
  * Shared parts of the schema composites: the value map, the generated control
  * grid, the advanced area, the group tile, and the tile row layout.
- * RoutingMatrix, EffectChain, and GlobalSettings use them.
+ * EffectChain and GlobalSettings use them.
  */
 namespace solstice::ui
 {

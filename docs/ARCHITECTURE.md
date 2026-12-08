@@ -129,7 +129,7 @@ Primitive controls live in `src/ui/components`:
 
 `ComboBox` opens its choices in a `ChoiceMenu` that a `SelectorPopup` puts on the canvas next to the box: a text list, the filter type tiles, or the LFO waveform buttons. A click outside the menu closes it and goes nowhere else. `IconButton` and `ValidationMessage` draw fixed SVG icons from `assets/icons`. Each icon is a 24 px square in black. The theme replaces black with a token color. `FileSelector` and `PathField` send `BrowseRequested`. The owner opens the dialog.
 
-Domain composites live in `src/ui/panels`: `SourceCard`, `SourcePanel`, `FilterCard`, `EnvelopeEditor`, `LfoEditor`, `ModulationEditor`, `RoutingMatrix`, `EffectChain`, `MacroPad`, `GlobalSettings`, `PianoKeytracking`, `LowerWorkspace`, `PresetList`, `SoundpackLibrary`, and `InstallTarget`.
+Domain composites live in `src/ui/panels`: `SourceCard`, `SourcePanel`, `FilterCard`, `EnvelopeEditor`, `LfoEditor`, `ModulationEditor`, `EffectChain`, `MacroPad`, `GlobalSettings`, `PianoKeytracking`, `LowerWorkspace`, `PresetList`, `SoundpackLibrary`, and `InstallTarget`.
 
 Use composition and typed props. Avoid deep component inheritance. Each control exposes stable `schemaId`, accessibility description, focus behavior, disabled/error state, unit or enum, and reset behavior.
 

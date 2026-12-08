@@ -137,7 +137,7 @@ std::unique_ptr<GallerySection> makeGraphSection();
 std::unique_ptr<GallerySection> makePerformanceSection();
 /** Makes the workflow control section. */
 std::unique_ptr<GallerySection> makeWorkflowSection();
-/** Makes the routing, effects, and global composite section. */
+/** Makes the effects and global composite section. Its ID stays "routing", so the snapshot names do not change. */
 std::unique_ptr<GallerySection> makeRoutingSection();
 /** Makes the source, filter, and macro composite section. */
 std::unique_ptr<GallerySection> makeSourceSection();
