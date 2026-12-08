@@ -1219,7 +1219,7 @@ This dialog keeps the requested action pending until the user chooses how to han
 
 | Page | State | Region | Side | Occurrence | Label | Type |
 | --- | --- | --- | --- | --- | --- | --- |
-| Unsaved dialog | All | Title | Right | — | `X` | Icon button |
+| Unsaved dialog | All | Title | Right | — | Close | Icon button |
 | Unsaved dialog | All | Message | Center | — | `Save the current preset before this action?` | Read-only text |
 | Unsaved dialog | All | Actions | Center | — | `Save` | Button |
 | Unsaved dialog | All | Actions | Center | — | `Discard` | Button |

@@ -28,7 +28,7 @@ add_custom_command(
     VERBATIM
 )
 
-solstice_add_test(ui NAME ui_layout_contract SOURCES LayoutContractTests.cpp CrossPanelTests.cpp EffectsContractTests.cpp GlobalContractTests.cpp "${layout_contract_header}")
+solstice_add_test(ui NAME ui_layout_contract SOURCES LayoutContractTests.cpp CrossPanelTests.cpp EffectsContractTests.cpp GlobalContractTests.cpp UnsavedDialogTests.cpp "${layout_contract_header}")
 target_include_directories(solstice_tests_ui_layout_contract PRIVATE "${layout_contract_dir}")
 # The editor slices register their gallery fixtures in the gallery library. The contract test reads the same fixtures.
 target_link_libraries(solstice_tests_ui_layout_contract PRIVATE solstice_gallery_sections)

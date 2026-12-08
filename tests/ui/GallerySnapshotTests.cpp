@@ -11,6 +11,7 @@
 #include "panels/OnboardingView.h"
 #include "panels/RoutingPage.h"
 #include "panels/SynthPage.h"
+#include "panels/UnsavedDialog.h"
 #include "shell/AppShell.h"
 
 #include <algorithm>
@@ -317,6 +318,14 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
         // In a mono voice mode, the voice count goes away and the portamento controls are available.
         global.setModel({ { { "Voice Mode", 1.0 } }, true });
         checkSnapshot(shell, juce::String("page-global-mono-") + suffix, update);
+        shell.closeModal();
+
+        // The unsaved dialog opens over the editor page that has edits, as in mock 08.
+        ui::UnsavedDialog unsavedDialog;
+        shell.setSelectedTab(ui::EditorTab::Synth);
+        shell.setPage(&synth, "SYNTH", &lower);
+        shell.showModal(&unsavedDialog, &shell.newButton());
+        checkSnapshot(shell, juce::String("preset-unsaved-") + suffix, update);
         shell.closeModal();
         shell.setPage(nullptr, {});
     }

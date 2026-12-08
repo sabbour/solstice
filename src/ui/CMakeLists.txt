@@ -131,6 +131,7 @@ add_library(solstice_ui STATIC
     panels/SourceParts.cpp
     panels/SourceCard.cpp
     panels/SynthPage.cpp
+    panels/UnsavedDialog.cpp
     panels/WavetableSlots.cpp
     schema/ControlValue.cpp
     "${ui_control_catalog_source}"

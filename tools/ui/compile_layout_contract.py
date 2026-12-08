@@ -66,7 +66,6 @@ PENDING_REGIONS = (
     ("D", "SYNTH"),
     ("E", "ROUTING"),
     ("I", "Modulation pop-up"),
-    ("K", "Unsaved dialog"),
     ("L", "Preset browser"),
     ("M", "SAVE AS"),
 )
