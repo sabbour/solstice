@@ -322,6 +322,25 @@
       "renderRms": 0.06989
     },
     {
+      "case": "state-2.0.02",
+      "check": "legacy mode load",
+      "source": {
+        "path": "test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        "sha256": "6712ce6c3393e71306bd0e005c47eb4aa7008d670b71e7bf78084af51b3daaf7"
+      },
+      "load": "Plugin state after a load of init MPE, root version changed to 2.0.02.",
+      "readback": {
+        "version": "2.0.16",
+        "FMEnabled": "0",
+        "Ring Mod Enabled": "0.0",
+        "Pressure Mapping Coef": "0",
+        "Strike Mapping Coef": "0",
+        "Pitch Bend Mapping Coef": "0",
+        "Modulation Legacy Mode": "0.0"
+      },
+      "renderRms": 0.06989
+    },
+    {
       "case": "in-f1-only",
       "check": "mixer input",
       "source": {
