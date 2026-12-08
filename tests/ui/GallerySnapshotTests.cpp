@@ -2,6 +2,7 @@
 
 #include "GallerySection.h"
 #include "editor/EffectsFixture.h"
+#include "editor/PresetBrowserFixture.h"
 #include "editor/WorkspaceFixture.h"
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
@@ -347,6 +348,19 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
         checkSnapshot(popupShell, juce::String("modulation-popup-") + suffix, update);
         popupShell.closeModal();
         popupShell.setPage(nullptr, {});
+
+        // The preset browser replaces the top panel and the lower workspace, as in mocks 08 and 43 to 46.
+        for (const auto& state : gallery::editor::presetBrowserStates())
+        {
+            ui::PresetBrowserPage browser;
+            browser.setModel(state.model);
+            if (!state.playlist.empty())
+                browser.openPlaylist(state.playlist);
+            browser.showView(state.view);
+            shell.setPage(&browser, "PRESETS", nullptr);
+            checkSnapshot(shell, juce::String("page-preset-") + state.name + "-" + suffix, update);
+            shell.setPage(nullptr, {});
+        }
     }
 }
 

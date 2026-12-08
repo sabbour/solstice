@@ -63,6 +63,7 @@ add_library(solstice_ui STATIC
     theme/SolsticeTheme.cpp
     shell/AppShell.cpp
     components/ActionButton.cpp
+    components/Chip.cpp
     components/Announcement.cpp
     components/ComboBox.cpp
     components/CropEditor.cpp
@@ -123,6 +124,7 @@ add_library(solstice_ui STATIC
     panels/OnboardingView.cpp
     panels/PackDetails.cpp
     panels/PianoKeytracking.cpp
+    panels/PresetBrowserPage.cpp
     panels/PresetList.cpp
     panels/RoutingMatrix.cpp
     panels/RoutingPage.cpp
