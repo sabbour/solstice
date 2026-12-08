@@ -479,6 +479,29 @@ TEST_CASE("CP03: a filter type change updates its response and keeps the expande
             CHECK(std::abs(live.getY() - static_cast<float>(expectedPanel.getY())) <= 2.0f);
             CHECK(std::abs(live.getRight() - static_cast<float>(expectedPanel.getRight())) <= 2.0f);
             CHECK(std::abs(live.getBottom() - static_cast<float>(expectedPanel.getBottom())) <= 2.0f);
+
+            // EDITOR_UI.md measures the Filter 1 tiles. Filter 2 moves them by the offset between the two strips.
+            namespace canvas = ui::tokens::canvas;
+            const auto shift = number == 1 ? juce::Point<int>()
+                                           : ui::canvasRectangle(canvas::filter2).getPosition()
+                                                 - ui::canvasRectangle(canvas::filter1).getPosition();
+            constexpr std::array<int, 3> tileX { 159, 277, 397 };
+            constexpr std::array<int, 5> tileY { 421, 500, 579, 658, 737 };
+            REQUIRE(menu->choiceCount() == static_cast<int>(tileX.size() * tileY.size()));
+            for (int index = 0; index < menu->choiceCount(); ++index)
+            {
+                CAPTURE(index);
+                const juce::Rectangle<float> expectedTile {
+                    static_cast<float>(tileX[static_cast<size_t>(index % 3)] + shift.x),
+                    static_cast<float>(tileY[static_cast<size_t>(index / 3)] + shift.y),
+                    static_cast<float>(canvas::filterTypeTile.width), static_cast<float>(canvas::filterTypeTile.height)
+                };
+                const auto tile = canvasBounds(scaled.shell, menu->choice(index));
+                CHECK(std::abs(tile.getX() - expectedTile.getX()) <= 2.0f);
+                CHECK(std::abs(tile.getY() - expectedTile.getY()) <= 2.0f);
+                CHECK(std::abs(tile.getRight() - expectedTile.getRight()) <= 2.0f);
+                CHECK(std::abs(tile.getBottom() - expectedTile.getBottom()) <= 2.0f);
+            }
         }
     }
 

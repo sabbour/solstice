@@ -70,6 +70,13 @@ public:
     /** Moves the accent mark and the check to a choice. -1 or an index out of range clears them. */
     void setSelectedIndex(int index);
 
+    /**
+     * Sets the top-left corner of the first filter tile, in menu coordinates.
+     * The other tiles follow at the tile steps of Tokens.h. The default is the
+     * menu padding. Other styles ignore it.
+     */
+    void setGridOrigin(juce::Point<int> origin);
+
     /** Returns the width that shows each label in full. A filter grid gets the count of tiles in a row. */
     int preferredWidth(int gridColumns = 3) const;
     /** Returns the height for a width. A filter grid puts as many tiles in a row as the width holds. */
@@ -94,6 +101,7 @@ private:
 
     SelectorMenuStyle style_;
     int selected_;
+    juce::Point<int> gridOrigin_;
     std::vector<std::unique_ptr<Choice>> choices_;
     std::function<void(int)> chooseCallback_;
     std::function<void()> dismissCallback_;

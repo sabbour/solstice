@@ -118,6 +118,10 @@ FilterCard::FilterCard(Style style, int number)
     addAndMakeVisible(response_);
     if (auto* type = fields_.selector(*this, field("Type"), "Filter type"); type != nullptr && style_ == Style::Shared)
         if (auto* box = dynamic_cast<ComboBox*>(&type->control()))
+        {
+            namespace canvas = tokens::canvas;
+            box->setMenuGridOrigin(canvasRectangle(canvas::filterTypeTile).getPosition()
+                                   - canvasRectangle(canvas::filterTypePanel).getPosition());
             box->setMenuArea([this, box]
             {
                 // The tile panel opens at the measured type panel of the card, not under the selector.
@@ -127,6 +131,7 @@ FilterCard::FilterCard(Style style, int number)
                 const auto origin = canvasRectangle(number_ == 1 ? tokens::canvas::filter1 : tokens::canvas::filter2);
                 return box->getLocalArea(this, panel - origin.getPosition());
             });
+        }
     fields_.knob(*this, field("Cutoff"), "Cut");
     fields_.knob(*this, field("Comb Delay"), "Delay");
     fields_.knob(*this, field("Resonance"), "Res");

@@ -233,7 +233,7 @@ private:
 };
 
 ChoiceMenu::ChoiceMenu(SelectorMenuStyle style, const juce::StringArray& labels, int selected)
-    : style_(style), selected_(selected >= 0 && selected < labels.size() ? selected : -1)
+    : style_(style), selected_(selected >= 0 && selected < labels.size() ? selected : -1), gridOrigin_(padding, padding)
 {
     // The canvas tests and the help shell find an open menu by this name, the same name as a JUCE menu window.
     setName("menu");
@@ -286,13 +286,19 @@ int ChoiceMenu::preferredWidth(int gridColumns) const
     return padding * 2 + tokens::space::sm * 2 + textSpan + tokens::space::xs + tokens::size::compactIcon;
 }
 
+void ChoiceMenu::setGridOrigin(juce::Point<int> origin)
+{
+    gridOrigin_ = origin;
+    resized();
+}
+
 int ChoiceMenu::columns(int width) const
 {
     if (style_ != SelectorMenuStyle::FilterGrid)
         return 1;
 
     const auto gap = editor::filterTileStepX - editor::filterTileWidth;
-    return juce::jmax(1, (width - padding * 2 + gap) / editor::filterTileStepX);
+    return juce::jmax(1, (width - gridOrigin_.x - padding + gap) / editor::filterTileStepX);
 }
 
 juce::Rectangle<int> ChoiceMenu::choiceBounds(int index, int width) const
@@ -304,8 +310,8 @@ juce::Rectangle<int> ChoiceMenu::choiceBounds(int index, int width) const
         case SelectorMenuStyle::FilterGrid:
         {
             const auto count = columns(width);
-            return { padding + (index % count) * editor::filterTileStepX,
-                     padding + (index / count) * editor::filterTileStepY,
+            return { gridOrigin_.x + (index % count) * editor::filterTileStepX,
+                     gridOrigin_.y + (index / count) * editor::filterTileStepY,
                      editor::filterTileWidth,
                      editor::filterTileHeight };
         }
