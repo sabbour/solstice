@@ -67,6 +67,11 @@ inline constexpr const char* style { "solstice.style" };
 inline constexpr const char* focusRound { "solstice.focusRound" };
 /** Fixture override on a component or an ancestor: "hover" or "active". */
 inline constexpr const char* visualState { "solstice.visualState" };
+/**
+ * If true on a rotary slider or an ancestor, an enabled value arc that is not
+ * read-only, busy, or invalid uses the bright ink. The default arc is grey.
+ */
+inline constexpr const char* brightArc { "solstice.brightArc" };
 } // namespace property
 
 /** Visual state of one control. */

@@ -369,7 +369,13 @@ void SolsticeLookAndFeel::drawRotarySlider(juce::Graphics& graphics,
                                            float endAngle,
                                            juce::Slider& slider)
 {
-    const auto palette = controlPalette(controlState(slider));
+    const auto state = controlState(slider);
+    auto palette = controlPalette(state);
+    auto bright = false;
+    for (const juce::Component* item = &slider; item != nullptr && !bright; item = item->getParentComponent())
+        bright = item->getProperties()[property::brightArc];
+    if (bright && state.enabled && !state.readOnly && !state.busy && !state.invalid)
+        palette.fill = colour(tokens::colour::primaryInk);
     const auto diameter = static_cast<float>(juce::jmin(width, height));
     const auto area = juce::Rectangle<float>(static_cast<float>(x), static_cast<float>(y),
                                              static_cast<float>(width), static_cast<float>(height))

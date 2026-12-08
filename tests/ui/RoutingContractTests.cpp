@@ -382,6 +382,59 @@ TEST_CASE("In Serial, the sends to Filter 2 show the disabled state and send no 
     CHECK(canvas.edits[0].id == "Source 1 to Filter 2 Mixer Gain");
 }
 
+TEST_CASE("Filter sends draw a bright arc, and FX and dry sends draw a grey arc")
+{
+    RoutingCanvas canvas;
+    auto& routing = canvas.routing;
+    const auto bright = [](ui::SendCell& cell)
+    {
+        return static_cast<bool>(cell.getProperties()[ui::property::brightArc]);
+    };
+    for (int send = 0; send < 5; ++send)
+    {
+        CAPTURE(send);
+        const auto filter = send < 2;
+        const auto role = filter ? ui::SendCell::Role::FilterSend : ui::SendCell::Role::OutputSend;
+        for (int source = 0; source < 6; ++source)
+        {
+            CHECK(routing.source(source).sendCell(send).role() == role);
+            CHECK(bright(routing.source(source).sendCell(send)) == filter);
+        }
+        CHECK(routing.ringModCell(send).role() == role);
+        CHECK(bright(routing.ringModCell(send)) == filter);
+    }
+    for (int group = 0; group < 3; ++group)
+        for (int index = 0; index < 3; ++index)
+        {
+            CHECK(routing.outputCell(group, index).role() == ui::SendCell::Role::OutputSend);
+            CHECK_FALSE(bright(routing.outputCell(group, index)));
+        }
+
+    // At the same gain, the dial of a filter send has more bright pixels than the dial of an FX send.
+    canvas.set("Source 1 to Filter 1 Mixer Gain", 1.0);
+    canvas.set("Source 1 to FX 1 Mixer Gain", 1.0);
+    const auto brightPixels = [](ui::SendCell& cell)
+    {
+        const auto& knob = sendKnob(cell);
+        const auto diameter = static_cast<int>(ui::tokens::size::compactKnobDiameter);
+        const auto dial = juce::Rectangle<int>(diameter, diameter)
+                              .withCentre({ knob.getBounds().getCentreX(), knob.getY() + diameter / 2 });
+        const auto image = cell.createComponentSnapshot(dial, true, 1.0f);
+        const auto ink = ui::colour(ui::tokens::colour::primaryInk);
+        auto count = 0;
+        for (int y = 0; y < image.getHeight(); ++y)
+            for (int x = 0; x < image.getWidth(); ++x)
+            {
+                const auto pixel = image.getPixelAt(x, y);
+                count += std::abs(pixel.getRed() - ink.getRed()) < 12 && std::abs(pixel.getGreen() - ink.getGreen()) < 12
+                         && std::abs(pixel.getBlue() - ink.getBlue()) < 12;
+            }
+        return count;
+    };
+    auto& source = routing.source(0);
+    CHECK(brightPixels(source.sendCell(0)) > brightPixels(source.sendCell(2)) + 20);
+}
+
 TEST_CASE("Sends of a powered-off source or filter show the off state, and a modulated send shows its ring")
 {
     RoutingCanvas canvas;

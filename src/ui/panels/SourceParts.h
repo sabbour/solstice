@@ -346,9 +346,23 @@ private:
 class SendCell final : public juce::Component
 {
 public:
-    /** Construction cannot fail. */
+    /**
+     * The destination of the send. A FilterSend draws a bright value arc and
+     * an OutputSend a grey arc, as the ROUTING mock shows.
+     */
+    enum class Role
+    {
+        FilterSend,
+        OutputSend
+    };
+
+    /** Construction cannot fail. The cell starts with the OutputSend role. */
     SendCell();
 
+    /** Sets the role and repaints. */
+    void setRole(Role role);
+    /** Returns the role. */
+    Role role() const noexcept { return role_; }
     /** Shows or hides the modulation ring. */
     void setModulated(bool modulated);
     /** Returns true if the cell shows the modulation ring. */
@@ -362,6 +376,7 @@ public:
     void paintOverChildren(juce::Graphics&) override;
 
 private:
+    Role role_ { Role::OutputSend };
     bool modulated_ { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SendCell)

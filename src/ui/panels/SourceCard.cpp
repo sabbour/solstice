@@ -135,6 +135,8 @@ SourceCard::SourceCard(int source, Style style)
         for (int index = 0; index < sendCount; ++index)
         {
             auto& cell = cells_[static_cast<std::size_t>(index)];
+            // The first two sends go to Filter 1 and Filter 2.
+            cell.setRole(index < 2 ? SendCell::Role::FilterSend : SendCell::Role::OutputSend);
             sends_.addAndMakeVisible(cell);
             sendFields_.knob(cell, sends[index], labels[index]);
         }

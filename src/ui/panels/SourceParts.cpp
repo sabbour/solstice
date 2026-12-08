@@ -357,6 +357,14 @@ SendCell::SendCell()
     setInterceptsMouseClicks(false, true);
 }
 
+void SendCell::setRole(Role role)
+{
+    role_ = role;
+    // The look and feel reads the property from an ancestor of the dial.
+    getProperties().set(property::brightArc, role_ == Role::FilterSend);
+    repaint();
+}
+
 void SendCell::setModulated(bool modulated)
 {
     if (modulated_ == modulated)
