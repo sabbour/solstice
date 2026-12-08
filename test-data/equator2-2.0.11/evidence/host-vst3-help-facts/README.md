@@ -27,7 +27,7 @@ The parser of Solstice accepts only preset format 2.0.11. Thus these three cases
 | `state-2.0.01` | `2.0.01` | `1.0` |
 | `state-2.0.02` | `2.0.02` | `0.0` |
 
-The host turns Modulation Legacy Mode on when it loads a preset with a `version` before 2.0.2. The three cases give the same render as `init2`.
+The host turns Modulation Legacy Mode on when it loads a preset with a `version` before 2.0.2. All three cases have the same render RMS as `init2`.
 
 ## Mixer inputs
 
