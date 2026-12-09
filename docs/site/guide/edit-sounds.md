@@ -27,7 +27,7 @@ Use the tabs in the top bar to switch between `SYNTH`, `ROUTING`, and `EFFECTS`.
 - A Noise source shows the noise type, `Width`, and `Density`.
 - A Sampler or Granular source shows a `READ-ONLY` badge.
 
-Click the number of the selected source again to show the `WAVEFORM` and `SPECTRUM` analyzer. `FILTER 1` and `FILTER 2` run under the three columns.
+Click the number of the selected source again to show the `WAVEFORM` and `SPECTRUM` analyzer. `FILTER 1` and `FILTER 2` run under the three columns. Read [Sources](/guide/sources) and [Filters](/guide/filters) for details on every control and its 0.1.0 access.
 
 ## ROUTING
 
@@ -35,7 +35,7 @@ Click the number of the selected source again to show the `WAVEFORM` and `SPECTR
   <img src="/images/routing.png" alt="The ROUTING page with send knobs for each source and the filter configuration diagrams">
 </figure>
 
-Each source row has `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, and `Dry` send knobs. The center shows the stored filter configuration. In the `SERIAL` configuration, sends to `Filter 2` are dimmed. A dashed ring marks a send with a modulation connection.
+Each source row has `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, and `Dry` send knobs. The center shows the stored filter configuration. In the `SERIAL` configuration, sends to `Filter 2` are dimmed. A dashed ring marks a send with a modulation connection. Read [Routing](/guide/routing) to follow the full signal path.
 
 ## EFFECTS
 
@@ -43,7 +43,7 @@ Each source row has `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, and `Dry` send knobs
   <img src="/images/effects.png" alt="The EFFECTS page with the input rail, effect slots, and the inspector">
 </figure>
 
-`EFFECTS` shows the `FX 1`, `FX 2`, and `DRY` input rail, two lanes of six effect slots, and the inspector of the selected slot. Select a slot to show its controls in the inspector.
+`EFFECTS` shows the `FX 1`, `FX 2`, and `DRY` input rail, two lanes of six effect slots, and the inspector of the selected slot. Select a slot to show its controls in the inspector. Read [Effects](/guide/effects) for lane configurations and the 17 effect types.
 
 ## GLOBAL
 
@@ -60,7 +60,7 @@ Each source row has `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, and `Dry` send knobs
   </figure>
 </div>
 
-The `GLOBAL PRESET SETTINGS` panel sets clock, tempo, octave shift, tuning, level, voice mode, and portamento. Press Escape to close the panel.
+The `GLOBAL PRESET SETTINGS` panel sets clock, tempo, octave shift, tuning, level, voice mode, and portamento. Press Escape to close the panel. Read [Global settings](/guide/global-settings) for voice modes, portamento, and slide options.
 
 ## Lower workspace
 
@@ -68,7 +68,7 @@ The `GLOBAL PRESET SETTINGS` panel sets clock, tempo, octave shift, tuning, leve
   <img src="/images/lower-workspace.png" alt="The lower workspace with macros, modulation panels, envelopes, LFOs, and the keytracking piano">
 </figure>
 
-The lower workspace stays visible across `SYNTH`, `ROUTING`, and `EFFECTS`. It holds the five macros, the MPE and Standard modulation curves, the `MOD MATRIX`, `MATH` and `RANDOM`, five envelopes, five LFOs, two multi-mods, and the keytracking piano.
+The lower workspace stays visible across `SYNTH`, `ROUTING`, and `EFFECTS`. It holds the five macros, the MPE and Standard modulation curves, the `MOD MATRIX`, `MATH` and `RANDOM`, five envelopes, five LFOs, two multi-mods, and the keytracking piano. Read [Modulation and expression](/guide/modulation) for modulation sources and the five MPE gestures.
 
 ## Modulation pop-up
 

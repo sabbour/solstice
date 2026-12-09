@@ -24,6 +24,8 @@ The keytracking piano in the lower workspace sends MPE notes on separate MIDI ch
 - **Press:** a fill from the bottom of the key.
 - **Lift:** an up arrow for 200 ms after release.
 
+Read [Modulation and expression](/guide/modulation) to see how MPE gestures, expression curves, and `KEYTRACKING` shape each sound. For the rest of the synth engine, see [Sources](/guide/sources), [Filters](/guide/filters), [Routing](/guide/routing), [Effects](/guide/effects), and [Global settings](/guide/global-settings).
+
 ## Connect a controller
 
 <figure class="sol-frame">

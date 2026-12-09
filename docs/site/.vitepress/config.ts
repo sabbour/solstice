@@ -41,6 +41,18 @@ export default defineConfig({
             { text: 'Troubleshoot', link: '/guide/troubleshoot' },
             { text: 'Release 0.1.0', link: '/release-0.1.0' }
           ]
+        },
+        {
+          text: 'Sound Design Reference',
+          collapsed: false,
+          items: [
+            { text: 'Sources', link: '/guide/sources' },
+            { text: 'Filters', link: '/guide/filters' },
+            { text: 'Routing', link: '/guide/routing' },
+            { text: 'Effects', link: '/guide/effects' },
+            { text: 'Global settings', link: '/guide/global-settings' },
+            { text: 'Modulation and expression', link: '/guide/modulation' }
+          ]
         }
       ]
     },
