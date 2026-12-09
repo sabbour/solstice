@@ -2,12 +2,14 @@
 
 #include "GeneratedLayoutContract.h"
 #include "components/ComboBox.h"
+#include "components/HelpModel.h"
 #include "components/IconButton.h"
 #include "components/Knob.h"
 #include "components/Toggle.h"
 #include "editor/EffectsFixture.h"
 #include "panels/EffectsPage.h"
 #include "panels/LowerWorkspace.h"
+#include "schema/ControlCatalog.h"
 #include "shell/AppShell.h"
 
 #include <algorithm>
@@ -426,4 +428,286 @@ TEST_CASE("A Bitcrusher shows its six read-only knobs in the measured order")
               == corners[static_cast<std::size_t>(index)] - juce::Point<int> { 0, 30 });
     }
     CHECK(page.bitcrusherKnob(0).model().valueText == "0.42");
+}
+
+namespace
+{
+// The visible controls of a page in tree order, as the layout contract reads them.
+void controlsOf(juce::Component& component, std::vector<juce::Component*>& result)
+{
+    if (!component.isVisible())
+        return;
+    if (!typeOf(component).empty())
+    {
+        result.push_back(&component);
+        return;
+    }
+    for (auto* child : component.getChildren())
+        controlsOf(*child, result);
+}
+
+// The nearest help above a control, in the same order as the shell finds it.
+std::optional<ui::HelpModel> nearestHelp(juce::Component& component, const juce::Component& page)
+{
+    for (auto* item = &component; item != nullptr && item != &page; item = item->getParentComponent())
+        if (const auto* target = dynamic_cast<const ui::HelpTarget*>(item))
+            if (auto model = target->helpModel())
+                return model;
+    return std::nullopt;
+}
+
+// The help ID of a control: the schema field of a control with a page ID, or the component ID.
+juce::String expectedHelpId(const juce::Component& control, int selected)
+{
+    const auto id = control.getComponentID();
+    const auto fields = control.getProperties()["solstice.fields"].toString();
+    if (fields.isNotEmpty())
+        return fields;
+    if (id == "effects.input.fx1")
+        return "Output to FX 1 Mixer Gain";
+    if (id == "effects.input.fx2")
+        return "Output to FX 2 Mixer Gain";
+    if (id == "effects.input.dry")
+        return "Output to Dry Mixer Gain";
+    if (id == "effects.inspector.power")
+        return "Effect " + juce::String(selected + 1) + " Enabled";
+    if (id == "effects.inspector.type")
+        return "Effect " + juce::String(selected + 1) + " Type";
+    return id;
+}
+
+// The page gives the help of the Load... selectors, the save icons, and the Bitcrusher knobs. They have no catalog entry.
+bool pageOwned(const juce::String& id)
+{
+    return id.endsWith(".load") || id.endsWith(".save") || id.contains("Bitcrusher");
+}
+
+// True for a control that refuses an edit: disabled, read-only, or an empty slot card.
+bool unavailable(const juce::Component& control)
+{
+    if (auto* knob = dynamic_cast<const ui::Knob*>(&control))
+        return !knob->model().enabled || knob->model().readOnly;
+    if (auto* box = dynamic_cast<const ui::ComboBox*>(&control))
+        return !box->model().enabled || box->model().readOnly;
+    if (auto* toggle = dynamic_cast<const ui::Toggle*>(&control))
+        return !toggle->model().enabled || toggle->model().readOnly;
+    if (auto* icon = dynamic_cast<const ui::IconButton*>(&control))
+        return !icon->model().enabled;
+    return control.getTitle().endsWith("Empty");
+}
+
+const ui::HelpNotice* findNotice(const ui::HelpModel& help, ui::HelpNoticeKind kind)
+{
+    for (const auto& notice : help.notices)
+        if (notice.kind == kind)
+            return &notice;
+    return nullptr;
+}
+
+// Checks that each visible control of the page resolves to its help, with the notice of an unavailable state.
+void checkHelp(ui::EffectsPage& page)
+{
+    std::vector<juce::Component*> visible;
+    controlsOf(page, visible);
+    REQUIRE(!visible.empty());
+    for (auto* control : visible)
+    {
+        const auto expected = expectedHelpId(*control, page.selectedSlot());
+        CAPTURE(text(control->getComponentID()));
+        CAPTURE(text(expected));
+        const auto help = nearestHelp(*control, page);
+        REQUIRE(help.has_value());
+        CHECK(help->id == expected);
+        CHECK(help->title.isNotEmpty());
+        CHECK(help->summary.isNotEmpty());
+        CHECK(help->detail.isNotEmpty());
+        if (pageOwned(expected))
+        {
+            CHECK(ui::findHelp(expected.toStdString()) == nullptr);
+            const auto* notice = findNotice(*help, ui::HelpNoticeKind::Unsupported);
+            REQUIRE(notice != nullptr);
+            CHECK(notice->reason.isNotEmpty());
+            if (!expected.contains("Bitcrusher"))
+                CHECK(notice->nextAction.isNotEmpty());
+        }
+        else
+        {
+            const auto* topic = ui::findHelp(expected.toStdString());
+            REQUIRE(topic != nullptr);
+            CHECK(help->title == juce::String::fromUTF8(topic->title.data(), static_cast<int>(topic->title.size())));
+        }
+
+        if (unavailable(*control))
+        {
+            REQUIRE_FALSE(help->notices.empty());
+            for (const auto& notice : help->notices)
+                CHECK(notice.reason.isNotEmpty());
+        }
+        if (control->getTitle().endsWith("Empty"))
+        {
+            CHECK(help->value == juce::String("Empty"));
+            bool empty = false;
+            for (const auto& notice : help->notices)
+                empty = empty || (notice.reason.contains("no effect") && notice.nextAction.isNotEmpty());
+            CHECK(empty);
+        }
+    }
+}
+} // namespace
+
+TEST_CASE("C-effects: each visible EFFECTS control resolves to its help with a summary and a detail")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    ui::EffectsPage page;
+    page.setVisible(true);
+    page.setSize(1461, 452);
+
+    SUBCASE("all slots empty")
+    {
+        checkHelp(page);
+    }
+    SUBCASE("a Bitcrusher in the selected slot")
+    {
+        page.setModel({ gallery::editor::effectsLoadedValues(), true });
+        REQUIRE(page.bitcrusherKnob(0).isVisible());
+        checkHelp(page);
+        const auto help = page.bitcrusherKnob(0).helpModel();
+        REQUIRE(help.has_value());
+        CHECK(help->value == juce::String("stored value 0.25"));
+        CHECK(help->id == "Effect 1 Bitcrusher Drive");
+        const auto card = nearestHelp(page.card(1), page);
+        REQUIRE(card.has_value());
+        CHECK(card->value == juce::String("Chorus"));
+    }
+    SUBCASE("an empty slot in the inspector")
+    {
+        page.setModel({ gallery::editor::effectsLoadedValues(), true });
+        page.card(2).onClick();
+        REQUIRE(page.selectedSlot() == 2);
+        checkHelp(page);
+        const auto type = page.inspectorType().helpModel();
+        REQUIRE(type.has_value());
+        CHECK(type->id == "Effect 3 Type");
+        CHECK(findNotice(*type, ui::HelpNoticeKind::Unsupported) != nullptr);
+        bool empty = false;
+        for (const auto& notice : type->notices)
+            empty = empty || notice.reason.contains("no effect");
+        CHECK(empty);
+    }
+}
+
+TEST_CASE("C-effects: a locked preset gives its owner notice on the EFFECTS controls")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    ui::EffectsPage page;
+    auto values = gallery::editor::effectsLoadedValues();
+    values["Effects Bypass"] = ui::FieldValue { 0.0 };
+    values["Effect 1 Bitcrusher Drive"] = ui::FieldValue { 0.42 };
+    const ui::HelpNotice locked { ui::HelpNoticeKind::FactoryReadOnly, "This is a factory preset.",
+                                  "Save a copy to edit it." };
+    for (auto& entry : values)
+    {
+        entry.second.presetLocked = true;
+        entry.second.notices.push_back(locked);
+    }
+    page.setModel({ values, true });
+
+    std::vector<juce::Component*> targets { &byId(page, "effects.bypass"), &page.card(0), &page.slotPower(0),
+                                            &page.inspectorPower(), &page.bitcrusherKnob(0) };
+    for (auto* target : targets)
+    {
+        CAPTURE(text(target->getComponentID()));
+        const auto help = nearestHelp(*target, page);
+        REQUIRE(help.has_value());
+        const auto* notice = findNotice(*help, ui::HelpNoticeKind::FactoryReadOnly);
+        REQUIRE(notice != nullptr);
+        CHECK(notice->reason == locked.reason);
+        CHECK(notice->nextAction == locked.nextAction);
+        CHECK(findNotice(*help, ui::HelpNoticeKind::DisabledDependency) == nullptr);
+    }
+}
+
+TEST_CASE("C-effects: reading the help and the accessible descriptions of EFFECTS sends no action")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    ui::EffectsPage page;
+    page.setVisible(true);
+    page.setSize(1461, 452);
+    Events events;
+    listen(page, events);
+    page.setPanelCallback([&events](const ui::EditorPanelAction& action) { events.actions.push_back(action); });
+    page.setModel({ gallery::editor::effectsLoadedValues(), true });
+
+    std::vector<juce::Component*> visible;
+    controlsOf(page, visible);
+    for (auto* control : visible)
+    {
+        CAPTURE(text(control->getComponentID()));
+        CHECK(nearestHelp(*control, page).has_value());
+        for (auto* item = control; item != &page; item = item->getParentComponent())
+            if (auto handler = item->createAccessibilityHandler())
+                (void) handler->getHelp(), (void) handler->getDescription(), (void) handler->getTitle();
+    }
+
+    // A slot card describes its help. The disabled save icon keeps a focusable frame with its help.
+    CHECK(page.card(2).getDescription().contains("no effect"));
+    CHECK(page.card(2).getDescription().contains("Selects the effect"));
+
+    auto& save = byId(page, "effects.chain.save");
+    CHECK_FALSE(save.isEnabled());
+    auto* frame = save.getParentComponent();
+    REQUIRE(frame != nullptr);
+    CHECK(frame->getWantsKeyboardFocus());
+    const auto handler = frame->createAccessibilityHandler();
+    REQUIRE(handler != nullptr);
+    CHECK(handler->getRole() == juce::AccessibilityRole::group);
+    CHECK(handler->getTitle() == "Save chain preset");
+    CHECK(handler->getDescription().contains("file format"));
+    CHECK_FALSE(handler->getActions().contains(juce::AccessibilityActionType::press));
+
+    CHECK(events.controls.empty());
+    CHECK(events.actions.empty());
+}
+
+TEST_CASE("C-effects: the shell shows EFFECTS control help and the EFFECTS page topic")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    ui::EffectsPage page;
+    ui::LowerWorkspace workspace;
+    page.setModel({ gallery::editor::effectsLoadedValues(), true });
+    ui::AppShell shell;
+    shell.setFixedCanvas(true);
+    shell.setNavigationVisible(true);
+    shell.setSize(1461, 972);
+    // The app registration gives the EFFECTS topic in the same way.
+    shell.setPageHelp([](const juce::String& pageName, const juce::Component* modal) -> std::optional<ui::HelpModel>
+    {
+        if (modal != nullptr || pageName != "EFFECTS")
+            return std::nullopt;
+        return ui::helpModel(*ui::findHelp("page.effects"));
+    });
+    shell.setPage(&page, "EFFECTS", &workspace);
+
+    // A pointer on the lane frame has no control, so the Info panel keeps the mode readout.
+    shell.setPointerTarget(&page.lane(0));
+    CHECK_FALSE(shell.helpTopic().has_value());
+
+    shell.setPointerTarget(&byId(page, "effects.chain.save"));
+    REQUIRE(shell.helpTopic().has_value());
+    CHECK(shell.helpTopic()->id == "effects.chain.save");
+    REQUIRE(shell.showPendingTooltip());
+    CHECK(shell.tooltip().text().startsWith("Save chain preset"));
+
+    shell.setPointerTarget(&page.card(6));
+    REQUIRE(shell.helpTopic().has_value());
+    CHECK(shell.helpTopic()->id == "Effect 7 Type");
+    CHECK(shell.helpTopic()->value == juce::String("Room Reverb"));
+
+    // F1 with no target pins the EFFECTS page topic.
+    shell.setPointerTarget(nullptr);
+    CHECK(shell.keyPressed(juce::KeyPress(juce::KeyPress::F1Key)));
+    REQUIRE(shell.helpTopic().has_value());
+    CHECK(shell.helpTopic()->id == "page.effects");
+    shell.helpView().keyPressed(juce::KeyPress(juce::KeyPress::F1Key));
+    shell.setPage(nullptr, {});
 }

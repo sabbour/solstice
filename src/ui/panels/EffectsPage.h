@@ -40,6 +40,21 @@ class Toggle;
  * a panel callback, the page applies the action to its own state. The owner
  * sends the shared state back through setPanelState.
  *
+ * Each control is a help target for the Info panel, the tooltip, and the
+ * screen reader description. A schema control shows the catalog topic of its
+ * schema ID, also when it has a page ID: EFFECTS BYPASS, CONFIGURATION, the
+ * gain knobs, the power toggles, and the effect type. A slot card shows the
+ * topic of "Effect N Type" with the effect name as the value. An empty slot
+ * adds a notice that Solstice cannot add an effect. The Load... selectors and
+ * the save icons have no catalog entry. The page gives their help and a
+ * notice that Solstice cannot read or write chain and effect preset files. A
+ * disabled save icon keeps a focusable frame with that help, so keyboard
+ * users can read it. The Bitcrusher knobs have no catalog entry. The page
+ * gives their help, the stored value, the notices of their fields, and a
+ * notice that the stored value has no display format. The app gives the
+ * EFFECTS page topic through the shell page help. Reading the help sends no
+ * event.
+ *
  * The app owns the page. Construct, update, and use it on the JUCE message
  * thread. The page does not store committed values. The owner sends a new
  * model. A disabled model sends no ControlEvent. It writes no disk state.

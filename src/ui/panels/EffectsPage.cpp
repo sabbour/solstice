@@ -1,6 +1,7 @@
 #include "panels/EffectsPage.h"
 
 #include "components/ComboBox.h"
+#include "components/HelpModel.h"
 #include "components/IconButton.h"
 #include "components/Icons.h"
 #include "components/Knob.h"
@@ -11,7 +12,9 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <utility>
+#include <vector>
 
 namespace solstice::ui
 {
@@ -42,6 +45,14 @@ const std::array<const char*, gainCount> gainFields { "Output to FX 1 Mixer Gain
 const std::array<const char*, gainCount> gainIds { "effects.input.fx1", "effects.input.fx2", "effects.input.dry" };
 const std::array<const char*, bitcrusherCount> bitcrusherLabels { "Drive", "Reduce", "Crush", "Tone", "Level",
                                                                    "Dry / Wet" };
+const std::array<const char*, bitcrusherCount> bitcrusherSummaries {
+    "Sets how hard the signal drives the Bitcrusher.",
+    "Lowers the sample rate of the signal.",
+    "Lowers the bit depth of the signal.",
+    "Sets the brightness of the Bitcrusher sound.",
+    "Sets the output level of the Bitcrusher.",
+    "Sets the mix of the dry signal and the Bitcrusher signal."
+};
 // The Bitcrusher settings have no display facts in preset format 2.0.11. A missing field shows this stored value.
 constexpr std::array<double, bitcrusherCount> bitcrusherFixture { 0.25, 0.5, 0.5, 0.75, 0.5, 1.0 };
 
@@ -120,14 +131,119 @@ juce::String effectName(const ControlValues& values, int slot)
     return field.token;
 }
 
+// The help of a structural control that has no catalog entry. The page owns the text.
+HelpModel pageHelp(const juce::String& id, const juce::String& title, const juce::String& summary,
+                   const juce::String& detail)
+{
+    HelpModel help;
+    help.id = id;
+    help.title = title;
+    help.summary = summary;
+    help.detail = detail;
+    return help;
+}
+
+// The reason why the chain and effect preset actions are off. Equator2 has these files, and Solstice cannot read them.
+HelpNotice presetFileNotice(const juce::String& kind)
+{
+    return { HelpNoticeKind::Unsupported,
+             "Solstice does not read or write " + kind + " preset files, because their file format is not known.",
+             "Use Equator2 to load or save " + kind + " presets." };
+}
+
+HelpNotice emptySlotNotice()
+{
+    return { HelpNoticeKind::Unsupported,
+             "This slot has no effect. Solstice does not edit the effect type, so it cannot add an effect.",
+             "Select a slot that has an effect to see its settings." };
+}
+
+void addLine(juce::String& text, const juce::String& line)
+{
+    if (text.isNotEmpty())
+        text << "\n";
+    text << line;
+}
+
+// The accessible description of a help model, in the same order as the value primitives. The title is the name.
+juce::String describe(const HelpModel& help)
+{
+    juce::StringArray lines;
+    for (const auto& notice : help.notices)
+        lines.add((noticeName(notice.kind) + ". " + notice.reason + " " + notice.nextAction).trim());
+    lines.add(help.summary);
+    lines.add(help.detail);
+    lines.add(domainText(help));
+    lines.removeEmptyStrings();
+    return lines.joinIntoString("\n");
+}
+
+HelpModel chainLoadHelp()
+{
+    return pageHelp("effects.chain.load", "Load chain preset", "Loads a saved effect chain into the two lanes.",
+                    "A chain preset holds the effects and the settings of all 12 slots.");
+}
+
+HelpModel chainSaveHelp()
+{
+    return pageHelp("effects.chain.save", "Save chain preset", "Saves the effects of the 12 slots as a chain preset.",
+                    "Use a chain preset to put the same effect chain in other presets.");
+}
+
+HelpModel effectLoadHelp()
+{
+    return pageHelp("effects.inspector.load", "Load effect preset",
+                    "Loads a saved preset for the effect in the selected slot.",
+                    "An effect preset holds the type and the settings of one effect.");
+}
+
+HelpModel effectSaveHelp()
+{
+    return pageHelp("effects.inspector.save", "Save effect preset",
+                    "Saves the effect in the selected slot as an effect preset.",
+                    "Use an effect preset to put the same effect settings in other slots or presets.");
+}
+
+// The help of a slot card: the catalog topic of the slot type, with the effect name as the value.
+std::optional<HelpModel> slotHelp(const ControlValues& values, int slot, bool loaded)
+{
+    const auto& spec = catalogSpec(slotField(slot, "Type"));
+    auto help = makeControlModel(spec, fieldValue(values, spec)).help;
+    if (!help.has_value())
+        return help;
+    help->value = loaded ? effectName(values, slot) : juce::String("Empty");
+    addLine(help->detail, "Select this card to show slot " + juce::String(slot + 1) + " in the inspector.");
+    if (!loaded)
+        help->notices.push_back(emptySlotNotice());
+    return help;
+}
+
+// The help of a Bitcrusher knob. Preset format 2.0.11 has no catalog entry or display format for these settings.
+HelpModel bitcrusherHelp(const juce::String& id, int knob, const juce::String& stored, std::vector<HelpNotice> notices)
+{
+    auto help = pageHelp(id, bitcrusherLabels[static_cast<std::size_t>(knob)],
+                         bitcrusherSummaries[static_cast<std::size_t>(knob)],
+                         "The Bitcrusher lowers the sample rate and the bit depth of the signal for a harsh, lo-fi sound.");
+    help.value = "stored value " + stored;
+    help.notices = std::move(notices);
+    help.notices.push_back({ HelpNoticeKind::Unsupported,
+                             "Preset format 2.0.11 has no display format for this setting. Solstice shows the stored "
+                             "value and does not edit it.",
+                             {} });
+    return help;
+}
+
 // A disabled selector for an action that has no supported file format.
-ControlModel unavailableModel(const juce::String& id)
+ControlModel unavailableModel(const juce::String& id, HelpModel help, const juce::String& kind)
 {
     ControlModel model;
     model.id = id;
     model.label = "Load...";
     model.enabled = false;
     model.compact = true;
+    help.value = "not available";
+    help.notices.push_back(presetFileNotice(kind));
+    model.help = std::move(help);
     return model;
 }
 
@@ -256,12 +372,61 @@ public:
 };
 
 /**
+ * Holds a disabled icon button and keeps its help. The disabled button
+ * cannot take the focus, so the frame takes it. The frame is a group with the
+ * title and the help description of the button, and it accepts no action.
+ */
+class SaveHelpFrame final : public juce::Component, public SettableHelpTarget
+{
+public:
+    SaveHelpFrame()
+    {
+        setInterceptsMouseClicks(false, true);
+        addAndMakeVisible(button);
+    }
+
+    void show(IconButtonModel model, HelpModel help)
+    {
+        const auto unavailable = !model.enabled;
+        setTitle(model.label);
+        setDescription(describe(help));
+        button.setModel(std::move(model));
+        setHelpModel(std::move(help));
+        if (unavailable != getWantsKeyboardFocus())
+        {
+            setWantsKeyboardFocus(unavailable);
+            invalidateAccessibilityHandler();
+        }
+    }
+
+    void resized() override { button.setBounds(getLocalBounds()); }
+
+    void paintOverChildren(juce::Graphics& graphics) override
+    {
+        if (hasKeyboardFocus(false))
+            drawFocusRing(graphics, getLocalBounds().toFloat(), false);
+    }
+
+    void focusGained(FocusChangeType) override { repaint(); }
+    void focusLost(FocusChangeType) override { repaint(); }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        if (!getWantsKeyboardFocus())
+            return createIgnoredAccessibilityHandler(*this);
+        return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::group);
+    }
+
+    IconButton button;
+};
+
+/**
  * The selectable card of one effect slot. It shows the effect name or EMPTY
  * and a chevron. A loaded slot has the name in its header. A bypassed slot
  * shows the name in the disabled ink. A click, Return, or Space selects the
  * slot.
  */
-class SlotCard final : public juce::Button
+class SlotCard final : public juce::Button, public HelpTarget
 {
 public:
     explicit SlotCard(int slot) : juce::Button("Effect slot"), slot_(slot)
@@ -273,17 +438,20 @@ public:
         setWantsKeyboardFocus(true);
     }
 
-    void show(juce::String name, bool loaded, bool on, bool selected)
+    void show(juce::String name, bool loaded, bool on, bool selected, std::optional<HelpModel> help)
     {
         name_ = std::move(name);
         loaded_ = loaded;
         on_ = on;
+        help_ = std::move(help);
         setToggleState(selected, juce::dontSendNotification);
         const auto shown = loaded_ ? name_ : juce::String("Empty");
         setTitle("Slot " + juce::String(slot_ + 1) + ", " + shown);
-        setTooltip(getTitle());
+        setDescription(help_.has_value() ? describe(*help_) : juce::String());
         repaint();
     }
+
+    std::optional<HelpModel> helpModel() const override { return help_; }
 
     void paintButton(juce::Graphics& graphics, bool isMouseOver, bool) override
     {
@@ -316,6 +484,7 @@ private:
     juce::String name_;
     bool loaded_ { false };
     bool on_ { false };
+    std::optional<HelpModel> help_;
 };
 } // namespace
 
@@ -329,7 +498,7 @@ struct EffectsPage::Parts
     ToggleFrame bypass;
     SelectorFrame configuration;
     SelectorFrame chainLoad;
-    IconButton chainSave;
+    SaveHelpFrame chainSave;
     std::array<Area, laneCount> lanes { Area { Area::Fill::Well }, Area { Area::Fill::Well } };
     std::array<Area, editorEffectSlotCount> slots;
     std::vector<std::unique_ptr<SlotCard>> cards;
@@ -340,7 +509,7 @@ struct EffectsPage::Parts
     ToggleFrame inspectorPower;
     SelectorFrame inspectorType;
     SelectorFrame effectLoad;
-    IconButton effectSave;
+    SaveHelpFrame effectSave;
     std::array<Knob, bitcrusherCount> bitcrusher;
 };
 
@@ -359,8 +528,10 @@ EffectsPage::EffectsPage() : parts_(std::make_unique<Parts>())
     parts.configuration.control.setEventCallback(forward);
     parts.chainLoad.control.setOptions({ "Load..." });
     parts.chainLoad.control.setComponentID("effects.chain.load");
-    parts.chainLoad.control.setModel(unavailableModel("effects.chain.load"));
-    parts.chainSave.setModel(saveModel("effects.chain.save", "Save chain preset"));
+    parts.chainLoad.control.setModel(unavailableModel("effects.chain.load", chainLoadHelp(), "chain"));
+    auto chainSave = chainSaveHelp();
+    chainSave.notices.push_back(presetFileNotice("chain"));
+    parts.chainSave.show(saveModel("effects.chain.save", "Save chain preset"), std::move(chainSave));
     parts.header.caption("CONFIGURATION", rect(geometry::configurationCaption), juce::Justification::centredRight);
     for (auto* child : std::initializer_list<juce::Component*> { &parts.bypass, &parts.configuration, &parts.chainLoad,
                                                                 &parts.chainSave })
@@ -405,8 +576,10 @@ EffectsPage::EffectsPage() : parts_(std::make_unique<Parts>())
     parts.inspectorType.control.setOptions(choiceLabels(catalogSpec(slotField(0, "Type"))));
     parts.effectLoad.control.setOptions({ "Load..." });
     parts.effectLoad.control.setComponentID("effects.inspector.load");
-    parts.effectLoad.control.setModel(unavailableModel("effects.inspector.load"));
-    parts.effectSave.setModel(saveModel("effects.inspector.save", "Save effect preset"));
+    parts.effectLoad.control.setModel(unavailableModel("effects.inspector.load", effectLoadHelp(), "effect"));
+    auto effectSave = effectSaveHelp();
+    effectSave.notices.push_back(presetFileNotice("effect"));
+    parts.effectSave.show(saveModel("effects.inspector.save", "Save effect preset"), std::move(effectSave));
     for (auto* child : std::initializer_list<juce::Component*> { &parts.inspectorPower, &parts.inspectorType,
                                                                 &parts.effectLoad, &parts.effectSave })
         parts.inspectorHeader.addAndMakeVisible(*child);
@@ -574,7 +747,8 @@ void EffectsPage::update()
         const auto loaded = effectType(values, slot) != 0;
         auto power = powerModel(values, slot, "Slot power", enabled);
         const auto on = power.value >= (power.minimum + power.maximum) * 0.5;
-        parts.cards[static_cast<std::size_t>(slot)]->show(effectName(values, slot), loaded, on, slot == selected);
+        parts.cards[static_cast<std::size_t>(slot)]->show(effectName(values, slot), loaded, on, slot == selected,
+                                                          slotHelp(values, slot, loaded));
         parts.powers[static_cast<std::size_t>(slot)].control.setComponentID(power.id);
         parts.powers[static_cast<std::size_t>(slot)].control.setModel(std::move(power));
     }
@@ -585,6 +759,8 @@ void EffectsPage::update()
     parts.inspectorPower.control.setModel(std::move(power));
     auto type = fieldModel(values, slotField(selected, "Type"), "Effect type", enabled);
     type.id = inspectorTypeId;
+    if (type.help.has_value() && effectType(values, selected) == 0)
+        type.help->notices.push_back(emptySlotNotice());
     parts.inspectorType.control.setComponentID(inspectorTypeId);
     parts.inspectorType.control.setModel(std::move(type));
 
@@ -606,6 +782,8 @@ void EffectsPage::update()
         model.exactText = token.isNotEmpty() ? token : juce::String(raw);
         model.readOnly = true;
         model.enabled = enabled;
+        model.help = bitcrusherHelp(id, index, model.exactText, found != values.end() ? found->second.notices
+                                                                                      : std::vector<HelpNotice> {});
         auto& knob = parts.bitcrusher[static_cast<std::size_t>(index)];
         knob.setComponentID(id);
         knob.setModel(std::move(model));
