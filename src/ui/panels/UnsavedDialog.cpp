@@ -118,6 +118,7 @@ UnsavedDialog::UnsavedDialog() : parts_(std::make_unique<Parts>())
     close.framed = false;
     close.compact = true;
     parts.close.setModel(close);
+    attachHelp(parts.close, catalogHelp("unsaved.close"));
     parts.close.setEventCallback([this](const ItemEvent&) { choose(UnsavedChoice::Cancel); });
     parts.title.addAndMakeVisible(parts.close);
 
@@ -132,6 +133,7 @@ UnsavedDialog::UnsavedDialog() : parts_(std::make_unique<Parts>())
     {
         auto& button = *parts.buttons[index];
         button.setComponentID("unsaved." + button.getButtonText().toLowerCase());
+        attachHelp(button, catalogHelp(button.getComponentID().toStdString()));
         button.getProperties().set(controlKey, "Button");
         button.setCompact(true);
         button.onClick = [this, choice = choices[index]] { choose(choice); };
@@ -181,6 +183,11 @@ juce::Component& UnsavedDialog::card() noexcept
 juce::Component& UnsavedDialog::body() noexcept
 {
     return parts_->body;
+}
+
+std::optional<HelpModel> UnsavedDialog::helpModel() const
+{
+    return catalogHelp("dialog.unsaved");
 }
 
 void UnsavedDialog::paint(juce::Graphics& graphics)

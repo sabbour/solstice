@@ -1,16 +1,20 @@
 #include <doctest/doctest.h>
 
 #include "GeneratedLayoutContract.h"
+#include "components/HelpModel.h"
 #include "components/IconButton.h"
 #include "panels/SynthPage.h"
 #include "panels/UnsavedDialog.h"
+#include "schema/ControlCatalog.h"
 #include "shell/AppShell.h"
 #include "theme/SolsticeTheme.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -215,4 +219,115 @@ TEST_CASE("The unsaved dialog focuses Cancel, keeps Tab in the card, and sends o
     CHECK(fixture.shell.modal() == &dialog);
     fixture.shell.closeModal();
     CHECK(fixture.shell.focusedControl() == &fixture.shell.newButton());
+}
+
+namespace
+{
+// The help topic that the shell gives for a pointer over the component.
+std::optional<ui::HelpModel> pointerTopic(ui::AppShell& shell, juce::Component& component)
+{
+    shell.setPointerTarget(nullptr);
+    shell.setPointerTarget(&component);
+    return shell.helpTopic();
+}
+
+// Each visible control that a user can press or focus, below root.
+void collectControls(juce::Component& root, std::vector<juce::Component*>& controls)
+{
+    for (auto* child : root.getChildren())
+    {
+        if (!child->isVisible())
+            continue;
+        if (child->getWantsKeyboardFocus() || dynamic_cast<juce::Button*>(child) != nullptr)
+            controls.push_back(child);
+        collectControls(*child, controls);
+    }
+}
+} // namespace
+
+TEST_CASE("C-unsaved: each dialog control gives its catalog topic and the card and message give the dialog topic")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        Fixture fixture(scale);
+        auto& shell = fixture.shell;
+        auto& dialog = fixture.dialog;
+
+        const std::array<std::pair<juce::Component*, const char*>, 6> expected { {
+            { &dialog.closeButton(), "unsaved.close" },
+            { &dialog.button(ui::UnsavedChoice::Save), "unsaved.save" },
+            { &dialog.button(ui::UnsavedChoice::Discard), "unsaved.discard" },
+            { &dialog.button(ui::UnsavedChoice::Cancel), "unsaved.cancel" },
+            { &dialog.message(), "dialog.unsaved" },
+            { &dialog.card(), "dialog.unsaved" },
+        } };
+        for (const auto& [component, id] : expected)
+        {
+            CAPTURE(id);
+            REQUIRE(component->isVisible());
+            const auto topic = pointerTopic(shell, *component);
+            REQUIRE(topic.has_value());
+            CHECK(topic->id == id);
+            const auto* spec = ui::findHelp(id);
+            REQUIRE(spec != nullptr);
+            CHECK(topic->title == juce::String::fromUTF8(spec->title.data(), static_cast<int>(spec->title.size())));
+            CHECK(topic->summary.isNotEmpty());
+            CHECK(topic->detail.isNotEmpty());
+            CHECK(topic->notices.empty());
+        }
+
+        // Each visible control has its own topic, not the dialog topic.
+        std::vector<juce::Component*> controls;
+        collectControls(dialog, controls);
+        REQUIRE(controls.size() == 4);
+        for (auto* control : controls)
+        {
+            CAPTURE(text(control->getComponentID()));
+            const auto topic = pointerTopic(shell, *control);
+            REQUIRE(topic.has_value());
+            CHECK(topic->id != "dialog.unsaved");
+            CHECK(ui::findHelp(topic->id.toStdString()) != nullptr);
+        }
+
+        // The controls under the scrim give no topic.
+        CHECK_FALSE(pointerTopic(shell, shell.newButton()).has_value());
+        shell.setPointerTarget(nullptr);
+    }
+}
+
+TEST_CASE("C-unsaved: reading the help and the accessible description of each control sends no choice")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& shell = fixture.shell;
+    auto& dialog = fixture.dialog;
+
+    std::vector<juce::Component*> controls;
+    collectControls(dialog, controls);
+    REQUIRE(controls.size() == 4);
+    for (auto* control : controls)
+    {
+        CAPTURE(text(control->getComponentID()));
+        const auto* target = dynamic_cast<const ui::HelpTarget*>(control);
+        REQUIRE(target != nullptr);
+        const auto help = target->helpModel();
+        REQUIRE(help.has_value());
+        CHECK(ui::tooltipText(*help).isNotEmpty());
+        CHECK(ui::helpText(*help).isNotEmpty());
+
+        // A screen reader reads the help from the accessibility handler of the control.
+        const auto handler = control->createAccessibilityHandler();
+        REQUIRE(handler != nullptr);
+        CHECK(handler->getDescription() == ui::descriptionText(*help));
+        CHECK(handler->getDescription().contains(help->summary));
+        juce::ignoreUnused(handler->getTitle(), handler->getHelp());
+        pointerTopic(shell, *control);
+    }
+    CHECK(dialog.helpModel()->id == "dialog.unsaved");
+    shell.setPointerTarget(nullptr);
+    CHECK(fixture.choices.empty());
+    CHECK(shell.modal() == &dialog);
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "components/ActionButton.h"
+#include "components/HelpModel.h"
 #include "components/IconButton.h"
 #include "components/TextLine.h"
 
@@ -41,11 +42,17 @@ using UnsavedChoiceCallback = std::function<void(UnsavedChoice)>;
  * nothing. The panel does not remove itself and does not know the pending
  * action. The owner closes the modal and applies the choice.
  *
+ * Help: Close, Save, Discard, and Cancel have the catalog help of
+ * unsaved.close, unsaved.save, unsaved.discard, and unsaved.cancel. The
+ * panel itself is a help target with the dialog.unsaved topic, so the title,
+ * the message, and the card give that topic. Reading the help or the
+ * accessible description sends no choice.
+ *
  * The app owns the panel. Construct and use it on the JUCE message thread.
  * It writes no disk state. Allocation can throw an exception. Other
  * operations cannot fail.
  */
-class UnsavedDialog final : public juce::Component
+class UnsavedDialog final : public juce::Component, public HelpTarget
 {
 public:
     /** The title text of the card. */
@@ -73,6 +80,9 @@ public:
     juce::Component& card() noexcept;
     /** Returns the visible body of the card. The panel owns it. */
     juce::Component& body() noexcept;
+
+    /** Returns the dialog topic. Call it on the JUCE message thread. It sends no choice. */
+    std::optional<HelpModel> helpModel() const override;
 
     /** Draws the scrim. JUCE calls it on the message thread. It cannot fail. */
     void paint(juce::Graphics&) override;
