@@ -991,3 +991,240 @@ TEST_CASE("The workspace states keep the measured Equator2 rectangles")
                     *control(*fixture, "workspace.multimod.graph.0").getParentComponent());
     }
 }
+
+namespace
+{
+// The nearest help above a component, in the same order as the shell finds it.
+std::optional<ui::HelpModel> workspaceHelpAt(juce::Component& component)
+{
+    for (auto* item = &component; item != nullptr; item = item->getParentComponent())
+        if (const auto* target = dynamic_cast<const ui::HelpTarget*>(item))
+            if (auto model = target->helpModel())
+                return model;
+    return std::nullopt;
+}
+
+// The catalog ID of the help of a workspace control. A schema control uses its schema ID.
+juce::String expectedHelp(juce::Component& component)
+{
+    if (dynamic_cast<ui::XyPad*>(&component) != nullptr)
+        return "workspace.macros.pad";
+    if (dynamic_cast<ui::PianoKeyboard*>(&component) != nullptr)
+        return "workspace.keytracking.piano";
+    const auto id = component.getComponentID();
+    static const std::array<const char*, ui::liveMacroCount> macros { "1", "2", "3", "x", "y" };
+    for (int macro = 0; macro < ui::liveMacroCount; ++macro)
+        if (id == ui::liveMacroId(macro))
+            return juce::String("workspace.macro.") + macros[static_cast<std::size_t>(macro)];
+    static const std::array<std::pair<const char*, const char*>, 13> prefixes { {
+        { "workspace.expression.load.", "workspace.expression.load" },
+        { "workspace.expression.save.", "workspace.expression.save" },
+        { "workspace.expression.dot.", "workspace.expression.dot" },
+        { "workspace.expression.graph.", "workspace.expression.graph" },
+        { "workspace.envelope.dot.", "workspace.envelope.dot" },
+        { "workspace.envelope.graph.", "workspace.envelope.graph" },
+        { "workspace.lfo.dot.", "workspace.lfo.dot" },
+        { "workspace.lfo.waveform.", "workspace.lfo.waveform" },
+        { "workspace.multimod.graph.", "workspace.multimod.graph" },
+        { "workspace.random.dot.", "workspace.random.dot" },
+        { "workspace.keytracking.curve.", "workspace.keytracking.square" },
+        { "workspace.lfos.multimod.", "workspace.multimod.tab" },
+        { "workspace.math.", "workspace.math.tab" },
+    } };
+    for (const auto& [prefix, help] : prefixes)
+        if (id.startsWith(prefix))
+            return help;
+    if (id.startsWith("workspace.envelope.") && id.getTrailingIntValue() < ui::editorEnvelopeCount)
+        return "workspace.envelope.tab";
+    if (id.startsWith("workspace.lfo."))
+        return id.getTrailingIntValue() < 5 ? "workspace.lfo.tab" : "workspace.multimod.tab";
+    if (id.startsWith("workspace.expression.") && id.contains(".curve."))
+        return "workspace.expression.square";
+    static const std::array<const char*, 4> notes { "workspace.notes.global-channel", "workspace.notes.channel-count",
+                                                    "workspace.notes.note-bend", "workspace.notes.global-bend" };
+    for (int row = 0; row < 4; ++row)
+        if (id == "workspace.notes." + juce::String(row))
+            return notes[static_cast<std::size_t>(row)];
+    if (id == "workspace.random.flipflop")
+        return "Flip Flop 1";
+    static const std::array<std::pair<const char*, const char*>, 5> matrix { {
+        { ".source", "workspace.matrix.source" },
+        { ".destination", "workspace.matrix.destination" },
+        { ".weight", "workspace.matrix.amount" },
+        { ".curve", "workspace.matrix.curve" },
+        { ".delete", "workspace.matrix.delete" },
+    } };
+    if (!id.startsWith("workspace."))
+        for (const auto& [suffix, help] : matrix)
+            if (id.endsWith(suffix))
+                return help;
+    return id;
+}
+
+// The workspace controls that show now: each component with an ID, the pad, the piano, and each action button.
+std::vector<juce::Component*> shownControls(WorkspaceFixture& fixture)
+{
+    std::vector<juce::Component*> result;
+    std::function<void(juce::Component&)> search = [&](juce::Component& parent)
+    {
+        for (auto* child : parent.getChildren())
+        {
+            if (!shown(*child))
+                continue;
+            const auto isControl = child->getComponentID().isNotEmpty() || dynamic_cast<ui::XyPad*>(child) != nullptr
+                                || dynamic_cast<ui::PianoKeyboard*>(child) != nullptr
+                                || dynamic_cast<ui::ActionButton*>(child) != nullptr;
+            if (isControl)
+            {
+                result.push_back(child);
+                continue;
+            }
+            search(*child);
+        }
+    };
+    search(fixture.workspace());
+    return result;
+}
+
+juce::String helpLabel(juce::Component& component)
+{
+    if (dynamic_cast<ui::ActionButton*>(&component) != nullptr && !component.getComponentID().endsWith(".delete"))
+        return "workspace.matrix.add";
+    return expectedHelp(component);
+}
+
+void checkWorkspaceHelp(juce::Component& component)
+{
+    const auto expected = helpLabel(component);
+    CAPTURE(component.getComponentID().toStdString());
+    CAPTURE(expected.toStdString());
+    const auto help = workspaceHelpAt(component);
+    REQUIRE(help.has_value());
+    CHECK(help->id == expected);
+    const auto* topic = ui::findHelp(expected.toStdString());
+    REQUIRE(topic != nullptr);
+    CHECK(help->title == juce::String::fromUTF8(topic->title.data(), static_cast<int>(topic->title.size())));
+    CHECK(help->summary.isNotEmpty());
+    CHECK(help->detail.isNotEmpty());
+    for (const auto& notice : help->notices)
+    {
+        CHECK(notice.reason.isNotEmpty());
+        CHECK(notice.nextAction.isNotEmpty());
+    }
+    // A workspace control that takes no input says why and what to do.
+    if (!component.isEnabled() && expected.startsWith("workspace."))
+        CHECK_FALSE(help->notices.empty());
+
+    // A value primitive puts the description on its keyboard focus target, a child of the primitive.
+    const auto handler = component.createAccessibilityHandler();
+    REQUIRE(handler != nullptr);
+    auto description = handler->getDescription();
+    std::function<void(juce::Component&)> add = [&](juce::Component& parent)
+    {
+        for (auto* child : parent.getChildren())
+        {
+            description << "\n" << child->getDescription();
+            add(*child);
+        }
+    };
+    add(component);
+    CHECK(description.contains(help->summary));
+    for (const auto& notice : help->notices)
+        CHECK(description.contains(notice.reason));
+}
+} // namespace
+
+TEST_CASE("C-workspace each visible lower workspace control resolves to its catalog help, and a read sends no action")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    for (const auto& state : gallery::editor::workspaceStates())
+    {
+        CAPTURE(state.name);
+        auto fixture = makeFixture(1.0, state.name);
+        const auto before = fixture->workspace().view();
+        const auto panel = fixture->state();
+        const auto controls = shownControls(*fixture);
+        CHECK(controls.size() > 20);
+        for (auto* component : controls)
+            checkWorkspaceHelp(*component);
+
+        CHECK(fixture->edits().empty());
+        CHECK(fixture->macroActions().empty());
+        CHECK(fixture->notes().empty());
+        CHECK(fixture->presetWrites() == 0);
+        CHECK(fixture->workspace().view() == before);
+        CHECK(fixture->state().expansion == panel.expansion);
+        CHECK(fixture->state().envelope == panel.envelope);
+        CHECK(fixture->state().lfo == panel.lfo);
+        CHECK(fixture->state().curve == panel.curve);
+    }
+}
+
+TEST_CASE("C-workspace unavailable workspace controls give the reason and the next action")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture();
+    const auto notices = [&](const juce::String& id)
+    {
+        const auto help = workspaceHelpAt(control(*fixture, id));
+        REQUIRE(help.has_value());
+        return help->notices;
+    };
+
+    CHECK(notices("workspace.expression.0.curve.1").empty());
+    for (const auto* id : { "workspace.expression.0.curve.2", "workspace.expression.load.0", "workspace.expression.save.0",
+                            "workspace.keytracking.dot", "workspace.notes.0", "workspace.keytracking.mode" })
+    {
+        CAPTURE(id);
+        const auto found = notices(id);
+        REQUIRE(found.size() == 1);
+        CHECK(found.front().kind == ui::HelpNoticeKind::Unsupported);
+    }
+
+    // Without the audition engine, each macro, the pad, and reset name the wait for VST3 Ready.
+    auto model = fixture->workspace().model();
+    model.liveMacros.available = false;
+    fixture->workspace().setModel(model);
+    std::vector<juce::Component*> live { &control(*fixture, "workspace.macros.reset"), &fixture->workspace().macroPad() };
+    for (int macro = 0; macro < ui::liveMacroCount; ++macro)
+        live.push_back(&visibleMacro(*fixture, macro));
+    for (auto* component : live)
+    {
+        CAPTURE(expectedHelp(*component).toStdString());
+        const auto help = workspaceHelpAt(*component);
+        REQUIRE(help.has_value());
+        REQUIRE(help->notices.size() == 1);
+        CHECK(help->notices.front().kind == ui::HelpNoticeKind::LivePerformance);
+        CHECK(help->notices.front().nextAction.contains("VST3 Ready"));
+        checkWorkspaceHelp(*component);
+    }
+    CHECK(fixture->macroActions().empty());
+
+    model.liveMacros.available = true;
+    fixture->workspace().setModel(model);
+    CHECK(workspaceHelpAt(fixture->workspace().macroPad())->notices.empty());
+}
+
+TEST_CASE("C-workspace the pointer on the piano shows the piano gesture topic and keeps the Info readout")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture();
+    const auto voice = fixture->workspace().voiceModeText();
+    const auto slide = fixture->workspace().slideModeText();
+    auto& shell = fixture->shell();
+
+    shell.setPointerTarget(&fixture->workspace().piano());
+    REQUIRE(shell.helpTopic().has_value());
+    CHECK(shell.helpTopic()->id == "workspace.keytracking.piano");
+    CHECK(fixture->notes().empty());
+
+    // The curve over the piano has its own topic.
+    shell.setPointerTarget(&control(*fixture, "workspace.keytracking.graph"));
+    REQUIRE(shell.helpTopic().has_value());
+    CHECK(shell.helpTopic()->id == "workspace.keytracking.graph");
+
+    shell.setPointerTarget(nullptr);
+    CHECK(fixture->workspace().voiceModeText() == voice);
+    CHECK(fixture->workspace().slideModeText() == slide);
+    CHECK(fixture->edits().empty());
+}

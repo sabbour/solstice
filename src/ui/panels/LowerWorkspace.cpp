@@ -4,6 +4,7 @@
 #include "components/ComboBox.h"
 #include "components/CurveGraph.h"
 #include "components/EnvelopeGraph.h"
+#include "components/HelpModel.h"
 #include "components/HorizontalSlider.h"
 #include "components/IconButton.h"
 #include "components/Knob.h"
@@ -121,7 +122,7 @@ juce::String choiceText(const ControlValues& values, const juce::String& id)
  * region, side, occurrence, and page of the layout contract. A panel box draws
  * the tile frame and its captions.
  */
-class Box : public juce::Component
+class Box : public juce::Component, public SettableHelpTarget
 {
 public:
     enum class Fill
@@ -250,12 +251,74 @@ public:
 };
 
 /**
+ * Gives help to a graph, the X/Y pad, or another primitive that has no help
+ * model. The frame is transparent and the control fills it, so the pointer
+ * and the keyboard focus reach the control and AppShell finds the help of
+ * the frame above it.
+ */
+template <typename Control>
+class HelpFrame final : public juce::Component, public SettableHelpTarget
+{
+public:
+    HelpFrame()
+    {
+        setInterceptsMouseClicks(false, true);
+        addAndMakeVisible(control);
+    }
+
+    void resized() override { control.setBounds(getLocalBounds()); }
+
+    Control control;
+};
+
+// The help of a workspace surface in the catalog. A missing ID is a build error in the catalog data.
+std::optional<HelpModel> workspaceHelp(std::string_view id, std::vector<HelpNotice> notices = {},
+                                       std::optional<juce::String> value = std::nullopt)
+{
+    auto help = catalogHelp(id, std::move(value), std::move(notices));
+    jassert(help.has_value());
+    return help;
+}
+
+/**
+ * Gives a graph, the X/Y pad, or the piano its help. These primitives have no
+ * help model. The target is the frame or the box above the control. The
+ * control gets the accessible description.
+ */
+void attachGraphHelp(SettableHelpTarget& target, juce::Component& control, std::optional<HelpModel> help)
+{
+    control.setDescription(help.has_value() ? descriptionText(*help) : juce::String());
+    target.setHelpModel(std::move(help));
+}
+
+HelpNotice unsupported(juce::String reason, juce::String nextAction)
+{
+    return { HelpNoticeKind::Unsupported, std::move(reason), std::move(nextAction) };
+}
+
+HelpNotice connectionNotice(juce::String reason)
+{
+    return unsupported(std::move(reason), "Open the preset in Equator2 to change its connections.");
+}
+
+HelpNotice storedCurveNotice()
+{
+    return unsupported("Solstice keeps the stored curve points of this preset.", "Play the piano to hear the curve.");
+}
+
+HelpNotice liveMacroNotice()
+{
+    return { HelpNoticeKind::LivePerformance, "The VST3 audition engine is not ready, so the macros send no value.",
+             "Wait for VST3 Ready, or use Select VST3 to choose the Equator2 plug-in." };
+}
+
+/**
  * A workspace button with one of the Equator2 shapes: a page tab, a source
  * tab with its dot, a source dot, a curve square, a segment, or a curve
  * preview. The owner sets onClick and the state. Equator2 has no shared
  * primitive for these shapes.
  */
-class WorkspaceButton final : public juce::Button
+class WorkspaceButton final : public juce::Button, public SettableHelpTarget
 {
 public:
     enum class Style
@@ -591,6 +654,24 @@ juce::String fieldList(std::initializer_list<juce::String> ids)
     return list.joinIntoString("\n");
 }
 
+// The notices of the schema fields that a graph shows. Each notice shows one time.
+std::vector<HelpNotice> fieldNotices(const ControlValues& values, const juce::StringArray& ids)
+{
+    std::vector<HelpNotice> result;
+    for (const auto& id : ids)
+    {
+        const auto* spec = catalogSpec(id);
+        const auto help = spec != nullptr ? makeControlModel(*spec, fieldValue(values, *spec)).help : std::nullopt;
+        if (!help.has_value())
+            continue;
+        for (const auto& notice : help->notices)
+            if (std::none_of(result.begin(), result.end(), [&notice](const HelpNotice& item)
+                             { return item.kind == notice.kind && item.reason == notice.reason; }))
+                result.push_back(notice);
+    }
+    return result;
+}
+
 /**
  * The controls of one envelope: the source dot, mode, SYNC, the graph, and A,
  * D, S, R, Level. The ADS-PR mode adds the pluck level and width.
@@ -613,6 +694,7 @@ public:
     {
         dot_.onClick = [panel = std::move(panel), index]
         { panel(SelectModulator { { ModulatorKind::Envelope, index } }); };
+        attachHelp(dot_, workspaceHelp("workspace.envelope.dot"));
         graph_.setComponentID("workspace.envelope.graph." + juce::String(index));
         graph_.getProperties().set(controlKey, "Editable graph");
         // The graph draws the three slopes. Equator2 shows no knob for them.
@@ -635,22 +717,22 @@ public:
             region_.setRegion("Envelopes/Instance", "Left");
             panel.place(region_, rect(geometry::envelopeInstance));
             setChildren(region_, { &mode_, &sync_, knobs_[0], knobs_[1], knobs_[2], knobs_[3], knobs_[4], knobs_[5],
-                                   knobs_[6], &graph_ });
+                                   knobs_[6], &graphFrame_ });
             region_.place(mode_, rect(geometry::envelopeMode));
             region_.place(sync_, rect(geometry::envelopeSync));
-            region_.place(graph_, rect(geometry::envelopeGraph));
+            region_.place(graphFrame_, rect(geometry::envelopeGraph));
         }
         else
         {
             const auto& area = geometry::expandedPanels[static_cast<std::size_t>(slot)];
             region_.setRegion("Envelopes/Instance", "Full", juce::String(slot + 1));
             panel.place(region_, rect(area));
-            setChildren(region_, { &dot_, &mode_, &sync_, &graph_, knobs_[0], knobs_[1], knobs_[2], knobs_[3], knobs_[4],
+            setChildren(region_, { &dot_, &mode_, &sync_, &graphFrame_, knobs_[0], knobs_[1], knobs_[2], knobs_[3], knobs_[4],
                                    knobs_[5], knobs_[6] });
             region_.place(dot_, offset(geometry::expandedDot, area.x));
             region_.place(mode_, offset(geometry::expandedEnvelopeMode, area.x));
             region_.place(sync_, offset(geometry::expandedEnvelopeSync, area.x));
-            region_.place(graph_, offset(geometry::expandedEnvelopeGraph, area.x));
+            region_.place(graphFrame_, offset(geometry::expandedEnvelopeGraph, area.x));
         }
         placeKnobs();
     }
@@ -688,6 +770,10 @@ public:
         envelope.releaseAccess = access("Release");
         graph_.setModel(std::move(envelope));
         graph_.setTitle("Envelope graph");
+        juce::StringArray ids;
+        for (const auto& field : fields())
+            ids.add(section_ + " " + field.label);
+        attachGraphHelp(graphFrame_, graph_, workspaceHelp("workspace.envelope.graph", fieldNotices(values, ids)));
     }
 
 private:
@@ -775,7 +861,8 @@ private:
     Bare<ComboBox>& mode_;
     juce::Component& sync_;
     std::array<juce::Component*, 7> knobs_;
-    EnvelopeGraph graph_;
+    HelpFrame<EnvelopeGraph> graphFrame_;
+    EnvelopeGraph& graph_ { graphFrame_.control };
     SchemaControls& controls_;
     const ControlValues* values_ { nullptr };
     bool expanded_ { false };
@@ -815,6 +902,8 @@ public:
           controls_(controls)
     {
         dot_.onClick = [panel = std::move(panel), index] { panel(SelectModulator { { ModulatorKind::Lfo, index } }); };
+        attachHelp(dot_, workspaceHelp("workspace.lfo.dot"));
+        attachGraphHelp(waveformFrame_, waveform_, workspaceHelp("workspace.lfo.waveform"));
         waveform_.setComponentID("workspace.lfo.waveform." + juce::String(index));
         waveform_.getProperties().set(controlKey, "Read-only graph");
         // The waveform has no nodes, so a keyboard focus stop on it has no action.
@@ -832,14 +921,14 @@ public:
         {
             region_.setRegion("LFO and Multi-mod/LFO", "Right");
             panel.place(region_, rect(geometry::lfoInstance));
-            setChildren(region_, { &wave_, &sync_, &trigger_, &polarity_, knobs_[0], knobs_[1], knobs_[2], &waveform_ });
+            setChildren(region_, { &wave_, &sync_, &trigger_, &polarity_, knobs_[0], knobs_[1], knobs_[2], &waveformFrame_ });
             region_.place(wave_, rect(geometry::lfoWave));
             region_.place(sync_, rect(geometry::lfoSync));
             region_.place(trigger_, rect(geometry::lfoTrigger));
             region_.place(polarity_, rect(geometry::lfoPolarity));
             for (std::size_t knob = 0; knob < knobs_.size(); ++knob)
                 region_.place(*knobs_[knob], repeat(geometry::lfoKnob, static_cast<int>(knob), geometry::lfoKnobStep));
-            region_.place(waveform_, rect(geometry::lfoWaveform));
+            region_.place(waveformFrame_, rect(geometry::lfoWaveform));
             return;
         }
 
@@ -888,7 +977,8 @@ private:
     juce::Component& trigger_;
     Bare<SegmentedSelector>& polarity_;
     std::array<juce::Component*, 3> knobs_;
-    CurveGraph waveform_;
+    HelpFrame<CurveGraph> waveformFrame_;
+    CurveGraph& waveform_ { waveformFrame_.control };
     SchemaControls& controls_;
 };
 
@@ -979,6 +1069,10 @@ public:
             model.nodes.push_back(std::move(node));
         }
         showCurve(graph_, std::move(model), "Multi-mod curve");
+        juce::StringArray ids;
+        for (const auto& handle : handles())
+            ids.add(section_ + " " + handle.field);
+        attachGraphHelp(graphRegion_, graph_, workspaceHelp("workspace.multimod.graph", fieldNotices(values, ids)));
     }
 
     CurveGraph& graph() noexcept { return graph_; }
@@ -1091,8 +1185,12 @@ public:
         standardTitle_.setText(standardNames()[static_cast<std::size_t>(index)]);
         dot_.onClick = [panel, index] { panel(SelectModulator { { ModulatorKind::Expression, index } }); };
         // Solstice has no curve preset file. The buttons stay in place and take no input.
+        const auto noFile = unsupported("Solstice has no curve preset file.", "Edit the points on the curve graph.");
         load_.setModel(iconModel("workspace.expression.load." + juce::String(index), "Load curve", Icon::Import, false));
         save_.setModel(iconModel("workspace.expression.save." + juce::String(index), "Save curve", Icon::Save, false));
+        attachHelp(load_, workspaceHelp("workspace.expression.load", { noFile }));
+        attachHelp(save_, workspaceHelp("workspace.expression.save", { noFile }));
+        attachHelp(dot_, workspaceHelp("workspace.expression.dot"));
         for (int square = 0; square < squareCount; ++square)
         {
             squares_[static_cast<std::size_t>(square)] = std::make_unique<WorkspaceButton>(
@@ -1152,6 +1250,16 @@ public:
                   expressionCurve(curve, bank == ExpressionBank::Mpe ? dimension : MpeDimension::None, enabled,
                                   readOnly || curve == nullptr),
                   "Expression curve");
+        std::vector<HelpNotice> notices;
+        if (enabled && bank == ExpressionBank::Standard)
+            notices.push_back(unsupported("The preset stores no curve for the Standard MIDI inputs.",
+                                          "Select MPE to see the curves of the preset."));
+        else if (enabled && curve == nullptr)
+            notices.push_back(unsupported("The preset stores no curve for this gesture.", "Select a gesture curve that has points."));
+        else if (enabled && readOnly)
+            notices.push_back(storedCurveNotice());
+        // The region help also covers the title and the background of the curve panel.
+        attachGraphHelp(region_, graph_, workspaceHelp("workspace.expression.graph", std::move(notices)));
         dot_.setHue(bank == ExpressionBank::Mpe ? colour(dimensionColour(dimension)) : colour(tokens::colour::secondaryInk));
         dot_.setEnabled(enabled);
         region_.setSelected(state.curve == index_);
@@ -1161,6 +1269,11 @@ public:
             auto& button = *squares_[static_cast<std::size_t>(square)];
             button.setState(square == 0);
             button.setEnabled(enabled && square == 0);
+            std::vector<HelpNotice> squareNotices;
+            if (enabled && square > 0)
+                squareNotices.push_back(unsupported("The preset stores one curve for each gesture. Curve 1 shows it.",
+                                                    "Use Curve 1."));
+            attachHelp(button, workspaceHelp("workspace.expression.square", std::move(squareNotices)));
         }
     }
 
@@ -1243,6 +1356,9 @@ public:
         setChildren(region_, { &dot_, &polarity_ });
         // The editor state has no Random source yet, so the dot cannot become the active source.
         dot_.setEnabled(false);
+        attachHelp(dot_, workspaceHelp("workspace.random.dot",
+                                       { unsupported("The editor cannot select a Random source as the active source.",
+                                                     "Set the output polarity in the selector of this row.") }));
     }
 
     Box& region() noexcept { return region_; }
@@ -1276,12 +1392,22 @@ public:
         // A route change and a delete need a structural edit plan. Until #108 supplies it, both stay unavailable.
         curve_.setEnabled(false);
         delete_.setEnabled(false);
+        const auto fixed = connectionNotice("Solstice cannot add, delete, or reshape modulation connections.");
+        attachHelp(curve_, workspaceHelp("workspace.matrix.curve", { fixed }));
+        attachHelp(delete_, workspaceHelp("workspace.matrix.delete", { fixed }));
         setChildren(*this, { &source_, &destination_, &amount_, &curve_, &delete_ });
     }
 
     void setModel(const ModulationConnectionModel& connection, int number, const ModulationModel& owner, bool enabled)
     {
         setRegion("Modulation/Matrix", "Center", juce::String(number));
+        const auto help = [&](std::string_view id)
+        {
+            std::vector<HelpNotice> notices;
+            if (enabled && owner.enabled && owner.readOnly)
+                notices.push_back(connectionNotice("Solstice keeps the stored modulation connections of this preset."));
+            return workspaceHelp(id, std::move(notices));
+        };
         const auto choice = [&](const juce::String& suffix, const juce::String& label, int value, int count)
         {
             ControlModel model;
@@ -1292,6 +1418,7 @@ public:
             model.compact = true;
             model.enabled = enabled && owner.enabled;
             model.readOnly = owner.readOnly;
+            model.help = help(suffix == ".source" ? "workspace.matrix.source" : "workspace.matrix.destination");
             return model;
         };
         source_.control.setOptions(owner.sources);
@@ -1311,6 +1438,7 @@ public:
         amount.format = percentText;
         amount.enabled = enabled && owner.enabled;
         amount.readOnly = owner.readOnly;
+        amount.help = help("workspace.matrix.amount");
         amount_.control.setModel(std::move(amount));
         curve_.setComponentID(connection.id + ".curve");
         curve_.setPreview(connection.curve);
@@ -1420,7 +1548,8 @@ struct LowerWorkspace::Parts
     std::vector<std::unique_ptr<GestureEnd>> gestureEnds;
     std::array<Knob, liveMacroCount> dials;
     std::array<VerticalSlider, liveMacroCount> faders;
-    XyPad pad;
+    HelpFrame<XyPad> padFrame;
+    XyPad& pad { padFrame.control };
     IconButton macroLayout;
 
     Box modulationTabs;
@@ -1479,7 +1608,8 @@ struct LowerWorkspace::Parts
     std::array<std::unique_ptr<WorkspaceButton>, squareCount> keytrackingSquares;
     Bare<ComboBox> keytrackingMode;
     Box strip;
-    CurveGraph keytrackingCurve;
+    HelpFrame<CurveGraph> keytrackingFrame;
+    CurveGraph& keytrackingCurve { keytrackingFrame.control };
     PianoKeyboard piano;
 
     Box noteCard { Box::Fill::Tile };
@@ -1559,7 +1689,7 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
         workspace.changeView(view);
     });
     setChildren(macroRegion, { &reset, &dials[0], &faders[0], &dials[1], &faders[1], &dials[2], &faders[2], &dials[3],
-                               &faders[3], &pad, &dials[4], &faders[4], &macroLayout });
+                               &faders[3], &padFrame, &dials[4], &faders[4], &macroLayout });
     macroRegion.place(reset, rect(geometry::macroReset));
     macroRegion.place(macroLayout, rect(geometry::macroLayout));
 
@@ -1786,6 +1916,10 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
         mode.label = "Keytracking mode";
         mode.compact = true;
         mode.readOnly = true;
+        mode.help = workspaceHelp("workspace.keytracking.mode",
+                                  { unsupported("Solstice does not read the keytracking mode from the preset. The selector "
+                                                "shows the default choice.",
+                                                "Play the piano to hear the stored curve.") });
         keytrackingMode.control.setOptions({ "Add" });
         keytrackingMode.control.setModel(std::move(mode));
     }
@@ -1803,7 +1937,7 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
         if (workspace.pianoCallback_)
             workspace.pianoCallback_(action);
     });
-    setChildren(strip, { &keytrackingCurve, &piano });
+    setChildren(strip, { &keytrackingFrame, &piano });
     setChildren(keytrackingRegion, { &keytrackingDot, keytrackingSquares[0].get(), keytrackingSquares[1].get(),
                                      keytrackingSquares[2].get(), keytrackingSquares[3].get(), &keytrackingMode, &strip });
     keytrackingRegion.place(keytrackingDot, rect(geometry::keytrackingDot));
@@ -1820,7 +1954,7 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
         const auto keys = geometry::keytrackingPiano.x;
         const auto left = juce::roundToInt(piano.keyBounds(pianoLowestNote).getCentreX()) + keys - inset;
         const auto right = juce::roundToInt(piano.keyBounds(pianoHighestNote).getCentreX()) + keys + inset;
-        strip.place(keytrackingCurve, rect(geometry::keytrackingCurve).withX(left).withWidth(right - left));
+        strip.place(keytrackingFrame, rect(geometry::keytrackingCurve).withX(left).withWidth(right - left));
     }
 
     // NOTE CONFIGURATION opens over the first workspace row.
@@ -1871,6 +2005,8 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
                                                   { "NUMBER OF CHANNELS", { "15" }, 0 },
                                                   { "PER NOTE PITCHBEND RANGE", { "48" }, 0 },
                                                   { "GLOBAL PITCHBEND RANGE", { "2" }, 0 } } };
+        const std::array<const char*, 4> noteHelp { "workspace.notes.global-channel", "workspace.notes.channel-count",
+                                                    "workspace.notes.note-bend", "workspace.notes.global-bend" };
         for (std::size_t index = 0; index < settings.size(); ++index)
         {
             auto& selector = noteSelectors[index].control;
@@ -1881,6 +2017,10 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
             model.maximum = settings[index].options.size() - 1;
             model.compact = true;
             model.readOnly = true;
+            model.help = workspaceHelp(noteHelp[index],
+                                       { unsupported("Solstice does not read the note configuration from the preset. "
+                                                     "The selector shows the Equator2 MPE default.",
+                                                     "Open the preset in Equator2 to change the note configuration.") });
             selector.setOptions(settings[index].options);
             selector.setModel(std::move(model));
         }
@@ -1900,6 +2040,41 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     });
     setChildren(noteActions, { &noteClose });
     noteActions.place(noteClose, rect(geometry::noteClose));
+
+    // The help of the controls that do not change with the model. The update functions set the other help.
+    attachHelp(macroLayout, workspaceHelp("workspace.macros.layout"));
+    attachHelp(panelsTab, workspaceHelp("workspace.modulation.panels"));
+    attachHelp(matrixTab, workspaceHelp("workspace.modulation.matrix"));
+    attachHelp(mpe, workspaceHelp("workspace.expression.mpe"));
+    attachHelp(standard, workspaceHelp("workspace.expression.standard"));
+    attachHelp(noteSettings, workspaceHelp("workspace.expression.notes"));
+    attachHelp(expandExpression, workspaceHelp("workspace.expression.expand"));
+    attachHelp(collapseExpression, workspaceHelp("workspace.expression.collapse"));
+    attachHelp(addConnection,
+               workspaceHelp("workspace.matrix.add",
+                             { connectionNotice("Solstice cannot add, delete, or reshape modulation connections.") }));
+    for (int index = 0; index <= mathCount; ++index)
+        attachHelp(*mathTabButtons[static_cast<std::size_t>(index)],
+                   workspaceHelp(index == mathCount ? "workspace.random" : "workspace.math.tab"));
+    for (auto& button : envelopeTabButtons)
+        attachHelp(*button, workspaceHelp("workspace.envelope.tab"));
+    attachHelp(expandEnvelopes, workspaceHelp("workspace.envelopes.expand"));
+    attachHelp(collapseEnvelopes, workspaceHelp("workspace.envelopes.collapse"));
+    for (int index = 0; index < editorLfoTabCount; ++index)
+        attachHelp(*lfoTabButtons[static_cast<std::size_t>(index)],
+                   workspaceHelp(index < lfoCount ? "workspace.lfo.tab" : "workspace.multimod.tab"));
+    attachHelp(lfosTab, workspaceHelp("workspace.lfos.all"));
+    attachHelp(multiModTab1, workspaceHelp("workspace.multimod.tab"));
+    attachHelp(multiModTab2, workspaceHelp("workspace.multimod.tab"));
+    attachHelp(expandLfos, workspaceHelp("workspace.lfos.expand"));
+    attachHelp(collapseLfos, workspaceHelp("workspace.lfos.collapse"));
+    attachHelp(keytrackingDot,
+               workspaceHelp("workspace.keytracking.dot",
+                             { unsupported("The editor cannot select Keytracking as the active source.",
+                                           "Use the curve squares to show a keytracking curve.") }));
+    attachHelp(noteMpe, workspaceHelp("workspace.notes.mpe"));
+    attachHelp(noteStandard, workspaceHelp("workspace.notes.standard"));
+    attachHelp(noteClose, workspaceHelp("workspace.notes.close"));
 }
 
 void LowerWorkspace::Parts::layoutPanels(const EditorPanelState& state, const WorkspaceView& view)
@@ -1927,7 +2102,7 @@ void LowerWorkspace::Parts::layoutPanels(const EditorPanelState& state, const Wo
         macroRegion.place(dials[macro], rect(geometry::macroDials[macro]));
         macroRegion.place(faders[macro], rect(geometry::macroFaders[macro]));
     }
-    macroRegion.place(pad, rect(faderLayout ? geometry::faderPad : geometry::dialPad));
+    macroRegion.place(padFrame, rect(faderLayout ? geometry::faderPad : geometry::dialPad));
 
     root.place(modulationBody, rect(expression ? geometry::expandedModulation : tokens::canvas::modulationBody));
     modulationBody.place(expressionHeader, rect(expression ? geometry::expandedExpressionHeader : geometry::expressionHeader));
@@ -1991,6 +2166,12 @@ void LowerWorkspace::Parts::layoutPanels(const EditorPanelState& state, const Wo
 void LowerWorkspace::Parts::showMacros(const LowerWorkspaceModel& model, const std::array<double, liveMacroCount>& values)
 {
     const auto available = model.enabled && model.liveMacros.available;
+    std::vector<HelpNotice> notices;
+    if (model.enabled && !model.liveMacros.available)
+        notices.push_back(liveMacroNotice());
+    static const std::array<const char*, liveMacroCount> helpIds { "workspace.macro.1", "workspace.macro.2",
+                                                                   "workspace.macro.3", "workspace.macro.x",
+                                                                   "workspace.macro.y" };
     for (int macro = 0; macro < liveMacroCount; ++macro)
     {
         ControlModel control;
@@ -2001,6 +2182,7 @@ void LowerWorkspace::Parts::showMacros(const LowerWorkspaceModel& model, const s
         control.format = percentText;
         control.defaultValue = savedMacro(model.values, macro);
         control.enabled = available;
+        control.help = workspaceHelp(helpIds[static_cast<std::size_t>(macro)], notices);
         dials[static_cast<std::size_t>(macro)].setModel(control);
         faders[static_cast<std::size_t>(macro)].setModel(std::move(control));
     }
@@ -2012,6 +2194,9 @@ void LowerWorkspace::Parts::showMacros(const LowerWorkspaceModel& model, const s
     xy.compact = true;
     xy.enabled = xy.enabled && available;
     pad.setModel(std::move(xy));
+    attachGraphHelp(padFrame, pad,
+                    workspaceHelp("workspace.macros.pad", notices,
+                                  "Macro X " + percentText(values[macroX]) + ", Macro Y " + percentText(values[macroY])));
 }
 
 void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
@@ -2061,6 +2246,15 @@ void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, 
         auto& square = *keytrackingSquares[static_cast<std::size_t>(index)];
         square.setState(index == shown);
         square.setEnabled(model.enabled && index < count);
+        std::vector<HelpNotice> notices;
+        if (model.enabled && index >= count)
+            notices.push_back({ HelpNoticeKind::DisabledDependency,
+                                count == 0   ? juce::String("The preset stores no keytracking curve.")
+                                : count == 1 ? juce::String("The preset stores one keytracking curve.")
+                                             : "The preset stores " + juce::String(count) + " keytracking curves.",
+                                count == 0 ? juce::String("Open a preset that stores a keytracking curve.")
+                                           : "Use Curve 1 to Curve " + juce::String(count) + "." });
+        attachHelp(square, workspaceHelp("workspace.keytracking.square", std::move(notices)));
     }
 
     CurveModel curve;
@@ -2081,6 +2275,11 @@ void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, 
                                     { index + 1 < axis.size() ? axis[index + 1].x : 1.0, 1.0 } });
     }
     showCurve(keytrackingCurve, std::move(curve), "Keytracking curve");
+    attachGraphHelp(keytrackingFrame, keytrackingCurve,
+                    workspaceHelp("workspace.keytracking.graph",
+                                  model.enabled && !model.structure.structureEditable
+                                      ? std::vector<HelpNotice> { storedCurveNotice() }
+                                      : std::vector<HelpNotice> {}));
 
     PianoKeyboardModel keyboard;
     keyboard.id = "Keytracking Piano";
@@ -2090,6 +2289,8 @@ void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, 
     keyboard.enabled = model.enabled;
     if (piano.model().enabled != keyboard.enabled || piano.model().id != keyboard.id)
         piano.setModel(std::move(keyboard));
+    // The strip help also covers the strip background around the curve.
+    attachGraphHelp(strip, piano, workspaceHelp("workspace.keytracking.piano"));
 }
 
 void LowerWorkspace::Parts::update(const LowerWorkspaceModel& model, const EditorPanelState& state,
@@ -2102,6 +2303,9 @@ void LowerWorkspace::Parts::update(const LowerWorkspaceModel& model, const Edito
     showMacros(model, values);
     reset.setModel(iconModel("workspace.macros.reset", "Reset macros", Icon::Reset,
                              enabled && model.liveMacros.available));
+    attachHelp(reset, workspaceHelp("workspace.macros.reset",
+                                    enabled && !model.liveMacros.available ? std::vector<HelpNotice> { liveMacroNotice() }
+                                                                           : std::vector<HelpNotice> {}));
     macroLayout.setModel(iconModel("workspace.macros.layout", "Fader or dial layout", Icon::Faders, true,
                                    view.macros == MacroLayout::Faders));
     macroLayout.getProperties().set(controlKey, "Icon toggle");
