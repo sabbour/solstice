@@ -109,6 +109,22 @@ TEST_CASE("preset state adapter puts the preset into the Equator2 node")
         *parsed.document, result);
     REQUIRE(again.ok());
     CHECK(again.bytes == result.bytes);
+
+    const auto read = solstice::host::PresetStateAdapter::readLoadedPreset (
+        result);
+    REQUIRE(read.error.empty());
+    CHECK(read.values.at ("MODMATRIX.connection.count") == "10");
+    CHECK(read.values.at ("MODMATRIX.connection.0.source") == "Strike 1:0");
+    CHECK(read.values.at ("MODMATRIX.connection.0.dest") == "Amp Envelope:4");
+    CHECK(read.values.at ("EFFECT_CHAIN.slot.count") == "12");
+    CHECK(read.values.at ("EFFECT_CHAIN.slot.0.categoryId") == "0");
+    CHECK(read.values.at ("WAVETABlE.slot.count") == "6");
+    CHECK(read.values.at ("WAVETABlE.slot.0.id")
+          == "51e4c29db49544c3970d13482978978b");
+    CHECK(read.values.at ("KEYTRACKING1.mode") == "0");
+    CHECK(read.values.at ("KEYTRACKING1.node.count") == "2");
+    CHECK(read.values.at ("KEYTRACKING1.node.1.pitch") == "1.0");
+    CHECK(read.values.at ("KEYTRACKING1.node.1.amount") == "1.0");
 }
 
 TEST_CASE("preset state adapter validates empty and invalid input")
