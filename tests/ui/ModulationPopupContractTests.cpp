@@ -3,15 +3,21 @@
 #include "GeneratedLayoutContract.h"
 #include "components/ActionButton.h"
 #include "components/ComboBox.h"
+#include "components/HelpModel.h"
 #include "components/HorizontalSlider.h"
 #include "components/IconButton.h"
+#include "components/SelectorMenu.h"
 #include "components/TextLine.h"
 #include "panels/ModulationPopup.h"
+#include "schema/ControlCatalog.h"
 #include "shell/AppShell.h"
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <set>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace
@@ -185,7 +191,7 @@ TEST_CASE("The modulation pop-up shows the card and rows at the measured bounds 
         popup.setModel(oneConnection());
         const std::string_view one { "Modulation pop-up with one connection" };
         checkArea(shell, popup, popup.cardBounds(), expected(one, "Card", "1"));
-        checkBounds(shell, *popup.deleteButton(0).getParentComponent(), expected(one, "Card", "2"));
+        checkBounds(shell, *popup.amountSlider(0).getParentComponent()->getParentComponent(), expected(one, "Card", "2"));
         checkBounds(shell, *popup.amountSlider(0).getParentComponent(), expected(one, "Card", "3"));
         checkBounds(shell, popup.deleteButton(0), expected(one, "Card", "4"));
         checkBounds(shell, *popup.addSourceSelector().getParentComponent(), expected(one, "Card", "5"));
@@ -231,13 +237,13 @@ TEST_CASE("The modulation pop-up disables the structural controls and keeps the 
     auto model = oneConnection();
     model.structural = false;
     model.structuralReason = "Not yet.";
+    model.structuralAction = "Wait.";
     popup.setModel(model);
 
     CHECK_FALSE(popup.sourceSelector(0).model().enabled);
     CHECK_FALSE(popup.addSourceSelector().model().enabled);
     CHECK_FALSE(popup.addButton().isEnabled());
     CHECK_FALSE(popup.deleteButton(0).isEnabled());
-    CHECK(popup.deleteButton(0).getTooltip() == "Not yet.");
     CHECK(popup.amountSlider(0).isEnabled());
     CHECK(actions.empty());
 
@@ -249,4 +255,319 @@ TEST_CASE("The modulation pop-up disables the structural controls and keeps the 
     model.readOnly = true;
     popup.setModel(model);
     CHECK(popup.amountSlider(0).model().readOnly);
+}
+
+namespace
+{
+// The topic that the shell gives for a pointer at the centre of a control. The shell hit test finds the component in
+// the same way as a real mouse move, so a disabled button gives the pointer to its frame.
+std::optional<ui::HelpModel> pointerTopic(ui::AppShell& shell, juce::Component& control)
+{
+    // A wrapper can clip the top of a control, so the probe uses the visible part only.
+    auto visible = shell.getLocalArea(&control, control.getLocalBounds());
+    for (auto* parent = control.getParentComponent(); parent != nullptr && parent != &shell;
+         parent = parent->getParentComponent())
+        visible = visible.getIntersection(shell.getLocalArea(parent, parent->getLocalBounds()));
+    REQUIRE_FALSE(visible.isEmpty());
+    auto* hit = shell.getComponentAt(visible.getCentre());
+    REQUIRE(hit != nullptr);
+    CHECK((hit == &control || control.isParentOf(hit) || hit == control.getParentComponent()));
+    CHECK(hit->isEnabled());
+    shell.setPointerTarget(nullptr);
+    shell.setPointerTarget(hit);
+    return shell.helpTopic();
+}
+
+const ui::HelpNotice* findNotice(const ui::HelpModel& help, ui::HelpNoticeKind kind)
+{
+    for (const auto& notice : help.notices)
+        if (notice.kind == kind)
+            return &notice;
+    return nullptr;
+}
+
+// True if Tab can reach the control or a child of it inside the pop-up.
+bool reachable(ui::ModulationPopup& popup, juce::Component& control)
+{
+    for (auto* item : popup.createKeyboardFocusTraverser()->getAllComponents(&popup))
+        if (item == &control || control.isParentOf(item) || item->isParentOf(&control))
+            return true;
+    return false;
+}
+
+struct HelpCase
+{
+    juce::Component* control;
+    juce::String id;
+};
+
+// Each visible control of the pop-up with one connection, in the order of the layout contract.
+std::vector<HelpCase> helpCases(ui::ModulationPopup& popup)
+{
+    return { { &popup.closeButton(), "modulation.close" },
+             { &popup.sourceSelector(0), "modulation.source.1" },
+             { &popup.destinationText(0), "Source 1 Pan" },
+             { &popup.amountSlider(0), "modulation.amount.1" },
+             { &popup.deleteButton(0), "modulation.delete.1" },
+             { &popup.addSourceSelector(), "modulation.source.new" },
+             { &popup.addButton(), "modulation.add" } };
+}
+
+// The editing controls. The close icon and the destination text stay available in each state.
+std::vector<juce::Component*> editingControls(ui::ModulationPopup& popup)
+{
+    return { &popup.sourceSelector(0), &popup.amountSlider(0), &popup.deleteButton(0), &popup.addSourceSelector(),
+             &popup.addButton() };
+}
+
+void collectAll(juce::Component& component, std::vector<juce::Component*>& result)
+{
+    result.push_back(&component);
+    for (auto* child : component.getChildren())
+        collectAll(*child, result);
+}
+} // namespace
+
+TEST_CASE("C-mod-popup: each visible pop-up control gives its own help with a summary and a detail at both scales")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        Fixture fixture(scale);
+        auto& shell = fixture.shell;
+        auto& popup = fixture.popup;
+        shell.setVisible(true);
+        popup.setModel(oneConnection());
+
+        std::vector<Entry> shown;
+        collect(popup, {}, shown);
+        const auto cases = helpCases(popup);
+        REQUIRE(cases.size() == shown.size());
+
+        std::set<juce::String> ids;
+        for (const auto& item : cases)
+        {
+            CAPTURE(item.id.toStdString());
+            const auto topic = pointerTopic(shell, *item.control);
+            REQUIRE(topic.has_value());
+            CHECK(topic->id == item.id);
+            CHECK(topic->title.isNotEmpty());
+            CHECK(topic->summary.isNotEmpty());
+            CHECK(topic->detail.isNotEmpty());
+            CHECK(topic->notices.empty() == (item.id != "modulation.add"));
+            ids.insert(topic->id);
+        }
+        CHECK(ids.size() == cases.size());
+        CHECK(ids.count("dialog.modulation") == 0);
+
+        // The destination text gives the catalog entry of the target schema ID.
+        const auto* spec = ui::findHelp("Source 1 Pan");
+        REQUIRE(spec != nullptr);
+        const auto destination = pointerTopic(shell, popup.destinationText(0));
+        REQUIRE(destination.has_value());
+        CHECK(destination->title == juce::String::fromUTF8(spec->title.data(), static_cast<int>(spec->title.size())));
+        CHECK(destination->value == juce::String("Source 1 - Pan"));
+
+        const auto amount = pointerTopic(shell, popup.amountSlider(0));
+        REQUIRE(amount.has_value());
+        CHECK(amount->value == juce::String("50"));
+        CHECK(std::holds_alternative<ui::HelpEndpoints>(amount->domain));
+        CHECK(std::holds_alternative<ui::HelpChoices>(pointerTopic(shell, popup.sourceSelector(0))->domain));
+
+        // The card outside the controls gives the pop-up topic.
+        shell.setPointerTarget(nullptr);
+        shell.setPointerTarget(&popup);
+        const auto modal = shell.helpTopic();
+        REQUIRE(modal.has_value());
+        CHECK(modal->id == "dialog.modulation");
+        CHECK(modal->value == juce::String("Source 1 - Pan"));
+        CHECK(modal->summary.isNotEmpty());
+        CHECK(modal->detail.isNotEmpty());
+    }
+}
+
+TEST_CASE("C-mod-popup: the SOURCE submenu gives the selector help and a chosen source arms ADD NEW CONNECTION")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& shell = fixture.shell;
+    auto& popup = fixture.popup;
+    shell.setVisible(true);
+    popup.setModel(oneConnection());
+
+    auto& selector = popup.addSourceSelector();
+    selector.showMenu();
+    auto* menu = selector.openMenu();
+    REQUIRE(menu != nullptr);
+    REQUIRE(menu->helpModel().has_value());
+    CHECK(menu->helpModel()->id == "modulation.source.new");
+    const auto& categories = ui::modulationSourceCategories();
+    const auto lfo = std::find_if(categories.begin(), categories.end(),
+                                  [](const auto& category) { return category.name == "LFO"; });
+    REQUIRE(lfo != categories.end());
+    menu->choice(static_cast<int>(std::distance(categories.begin(), lfo))).onClick();
+    auto* submenu = popup.instanceMenu();
+    REQUIRE(submenu != nullptr);
+    REQUIRE(submenu->helpModel().has_value());
+    CHECK(submenu->helpModel()->id == "modulation.source.new");
+    REQUIRE(submenu->choiceCount() > 1);
+    CHECK(submenu->choice(1).getDescription().contains(submenu->helpModel()->summary));
+    submenu->choice(1).onClick();
+    REQUIRE(popup.pendingSource().has_value());
+
+    // With a source, ADD NEW CONNECTION is a plain enabled button with its help and no notice.
+    auto& add = popup.addButton();
+    CHECK(add.isEnabled());
+    CHECK_FALSE(add.getParentComponent()->getWantsKeyboardFocus());
+    const auto topic = pointerTopic(shell, add);
+    REQUIRE(topic.has_value());
+    CHECK(topic->id == "modulation.add");
+    CHECK(topic->notices.empty());
+    CHECK(pointerTopic(shell, selector)->value.value_or(juce::String()).isNotEmpty());
+}
+
+TEST_CASE("C-mod-popup: an unavailable control gives the reason of its state and the next action")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& shell = fixture.shell;
+    auto& popup = fixture.popup;
+    shell.setVisible(true);
+
+    // ADD NEW CONNECTION waits for a source.
+    auto model = oneConnection();
+    popup.setModel(model);
+    REQUIRE_FALSE(popup.addButton().isEnabled());
+    const auto waiting = pointerTopic(shell, popup.addButton());
+    REQUIRE(waiting.has_value());
+    const auto* dependency = findNotice(*waiting, ui::HelpNoticeKind::DisabledDependency);
+    REQUIRE(dependency != nullptr);
+    CHECK(dependency->reason.isNotEmpty());
+    CHECK(dependency->nextAction.isNotEmpty());
+
+    // The app cannot change the connection list.
+    model.structural = false;
+    model.structuralReason = "The app cannot add, change, or delete a connection yet.";
+    model.structuralAction = "Change the amount of a connection that the preset has.";
+    popup.setModel(model);
+    for (auto* control : { static_cast<juce::Component*>(&popup.sourceSelector(0)), static_cast<juce::Component*>(&popup.deleteButton(0)),
+                           static_cast<juce::Component*>(&popup.addSourceSelector()), static_cast<juce::Component*>(&popup.addButton()) })
+    {
+        CAPTURE(control->getTitle().toStdString());
+        const auto topic = pointerTopic(shell, *control);
+        REQUIRE(topic.has_value());
+        REQUIRE(topic->notices.size() == 1);
+        CHECK(topic->notices.front().kind == ui::HelpNoticeKind::Unsupported);
+        CHECK(topic->notices.front().reason == model.structuralReason);
+        CHECK(topic->notices.front().nextAction == model.structuralAction);
+        CHECK(reachable(popup, *control));
+    }
+    CHECK(popup.deleteButton(0).getTooltip().contains(model.structuralReason));
+    CHECK(pointerTopic(shell, popup.amountSlider(0))->notices.empty());
+
+    // A locked preset gives the owner reason first on each editing control and on the pop-up topic.
+    const ui::HelpNotice locked { ui::HelpNoticeKind::FactoryReadOnly, "The original stays read-only.",
+                                  "Use Save As to open an editable copy." };
+    model.readOnly = true;
+    model.notices = { locked };
+    popup.setModel(model);
+    CHECK(popup.amountSlider(0).model().readOnly);
+    for (auto* control : editingControls(popup))
+    {
+        CAPTURE(control->getTitle().toStdString());
+        const auto topic = pointerTopic(shell, *control);
+        REQUIRE(topic.has_value());
+        REQUIRE_FALSE(topic->notices.empty());
+        CHECK(topic->notices.front().kind == locked.kind);
+        CHECK(topic->notices.front().reason == locked.reason);
+        CHECK(topic->notices.front().nextAction == locked.nextAction);
+        CHECK(reachable(popup, *control));
+    }
+    REQUIRE(popup.helpModel().has_value());
+    CHECK(popup.helpModel()->notices.front().reason == locked.reason);
+
+    // A disabled button keeps a focusable frame that reads the notice and accepts no action.
+    for (auto* button : { &popup.deleteButton(0), &popup.addButton() })
+    {
+        CAPTURE(button->getTitle().toStdString());
+        auto* frame = button->getParentComponent();
+        CHECK_FALSE(button->isEnabled());
+        CHECK(frame->getWantsKeyboardFocus());
+        const auto handler = frame->createAccessibilityHandler();
+        REQUIRE(handler != nullptr);
+        CHECK(handler->getRole() == juce::AccessibilityRole::group);
+        CHECK(handler->getDescription().contains(locked.reason));
+        CHECK(handler->getDescription().contains(locked.nextAction));
+        CHECK_FALSE(handler->getActions().contains(juce::AccessibilityActionType::press));
+    }
+
+    // The app turns the pop-up off, for example while the plugin is not ready.
+    const ui::HelpNotice off { ui::HelpNoticeKind::DisabledDependency, "The VST3 plugin is not ready.",
+                               "Wait for VST3 Ready." };
+    model.readOnly = false;
+    model.enabled = false;
+    model.notices = { off };
+    popup.setModel(model);
+    CHECK_FALSE(popup.amountSlider(0).model().enabled);
+    const auto amount = pointerTopic(shell, popup.amountSlider(0));
+    REQUIRE(amount.has_value());
+    REQUIRE_FALSE(amount->notices.empty());
+    CHECK(amount->notices.front().reason == off.reason);
+    CHECK(amount->notices.front().nextAction == off.nextAction);
+    CHECK(reachable(popup, popup.amountSlider(0)));
+
+    // An available button takes its own focus again.
+    popup.setModel(oneConnection());
+    CHECK(popup.deleteButton(0).isEnabled());
+    CHECK_FALSE(popup.deleteButton(0).getParentComponent()->getWantsKeyboardFocus());
+    CHECK(pointerTopic(shell, popup.deleteButton(0))->notices.empty());
+}
+
+TEST_CASE("C-mod-popup: reading the help and the accessible description of each control sends no request")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& shell = fixture.shell;
+    auto& popup = fixture.popup;
+    shell.setVisible(true);
+    std::vector<ui::ModulationPopupAction> actions;
+    popup.setActionCallback([&actions](const ui::ModulationPopupAction& action) { actions.push_back(action); });
+
+    auto structuralOff = oneConnection();
+    structuralOff.structural = false;
+    structuralOff.structuralReason = "Not yet.";
+    auto locked = structuralOff;
+    locked.readOnly = true;
+    locked.notices = { { ui::HelpNoticeKind::PlayOnly, "The preset is play-only.", "Open a format 2.0.11 preset to edit." } };
+
+    for (const auto& model : { oneConnection(), structuralOff, locked })
+    {
+        popup.setModel(model);
+        std::vector<juce::Component*> components;
+        collectAll(popup, components);
+        for (auto* component : components)
+        {
+            if (const auto* target = dynamic_cast<const ui::HelpTarget*>(component))
+                static_cast<void>(target->helpModel());
+            if (auto* handler = component->getAccessibilityHandler())
+            {
+                static_cast<void>(handler->getTitle());
+                static_cast<void>(handler->getDescription());
+            }
+            shell.setPointerTarget(component);
+            static_cast<void>(shell.helpTopic());
+        }
+        for (const auto& item : helpCases(popup))
+        {
+            CAPTURE(item.id.toStdString());
+            const auto topic = pointerTopic(shell, *item.control);
+            REQUIRE(topic.has_value());
+            // The accessible description of each button and text carries the summary of its help.
+            if (dynamic_cast<juce::Button*>(item.control) != nullptr || item.control == &popup.destinationText(0))
+                CHECK(item.control->getDescription().contains(topic->summary));
+        }
+    }
+    shell.setPointerTarget(nullptr);
+    CHECK(actions.empty());
 }

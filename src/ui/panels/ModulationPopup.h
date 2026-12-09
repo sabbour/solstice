@@ -2,6 +2,7 @@
 
 #include "components/ActionButton.h"
 #include "components/ComboBox.h"
+#include "components/HelpModel.h"
 #include "components/HorizontalSlider.h"
 #include "components/IconButton.h"
 #include "components/TextLine.h"
@@ -60,10 +61,12 @@ struct ModulationPopupRow
  * The view model of the pop-up. target is the destination schema ID. rows
  * are the connections to the target, in the order of the shared connection
  * list. structural false disables each SOURCE selector, ADD NEW CONNECTION,
- * and each DELETE, and the disabled controls show structuralReason as their
- * tooltip and accessible description. enabled false or readOnly true also
- * stops the amount sliders. Plain data. Copy can throw an allocation
- * exception.
+ * and each DELETE. Their help then gives an Unsupported notice with
+ * structuralReason and structuralAction. enabled false or readOnly true also
+ * stops the amount sliders. notices are the reasons of the owner for
+ * enabled false or readOnly true, for example a factory preset or a
+ * play-only version. Each editing control and the pop-up topic show them
+ * first. Plain data. Copy can throw an allocation exception.
  */
 struct ModulationPopupModel
 {
@@ -71,8 +74,10 @@ struct ModulationPopupModel
     std::vector<ModulationPopupRow> rows;
     bool structural { true };
     juce::String structuralReason;
+    juce::String structuralAction;
     bool enabled { true };
     bool readOnly { false };
+    std::vector<HelpNotice> notices;
 };
 
 /** The kind of a pop-up request. */
@@ -127,6 +132,18 @@ inline constexpr double newConnectionAmount { 50.0 };
  * Close request. The pop-up does not remove itself. The owner calls
  * AppShell::closeModal, which gives the focus back to the opener.
  *
+ * Help: the pop-up is a help target with the "dialog.modulation" topic for
+ * the target. The close icon, each SOURCE selector, each amount slider, each
+ * DELETE, and ADD NEW CONNECTION have their own help with the ID of the
+ * control, for example "modulation.amount.1". The pop-up owns this text,
+ * because the catalog has no entry for these controls. The destination text
+ * gives the catalog topic of the target schema ID. An unavailable control
+ * gives the notices of the model, the structural notice, or the reason why
+ * ADD NEW CONNECTION waits for a source. A disabled DELETE or ADD NEW
+ * CONNECTION keeps a frame that takes the pointer and the keyboard focus, so
+ * pointer, keyboard, and screen reader users can read its help. The frame
+ * accepts no action. Reading the help sends no request.
+ *
  * Its owner keeps it alive while the shell shows it. The pop-up owns its
  * controls and its open submenu. It keeps the row controls when a model has
  * fewer rows and hides them, so a request can come from a control that the
@@ -134,7 +151,7 @@ inline constexpr double newConnectionAmount { 50.0 };
  * It writes no disk state. Allocation can throw an exception. Other
  * operations cannot fail.
  */
-class ModulationPopup final : public juce::Component
+class ModulationPopup final : public juce::Component, public HelpTarget
 {
 public:
     /** Makes an empty pop-up with no target. */
@@ -174,6 +191,9 @@ public:
     /** Returns the open instance submenu, or nullptr. */
     ChoiceMenu* instanceMenu() const noexcept;
 
+    /** Returns the pop-up topic for the target. Called on the JUCE message thread. It sends no request. */
+    std::optional<HelpModel> helpModel() const override;
+
     /** Draws the scrim, the card, the title, and the column header. JUCE calls it on the message thread. */
     void paint(juce::Graphics&) override;
     /** JUCE calls this method on the message thread for layout. It cannot fail. */
@@ -190,6 +210,8 @@ private:
     void send(ModulationPopupAction action);
     void openInstances(ComboBox& opener, int category, std::function<void(const ModulationSourceId&)> chosen);
     void sync();
+    // The notices of the model and, while structural edits are off, the structural notice.
+    std::vector<HelpNotice> structuralNotices() const;
     int cardHeight() const;
 
     ModulationPopupModel model_;
