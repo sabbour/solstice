@@ -28,13 +28,17 @@ namespace solstice::ui
  * read-only, or busy field reports a read-only value. The Focus and Press
  * actions of the element give the editor keyboard focus.
  *
+ * The help of the model is the help of the field, with the text as its value.
+ * The accessible description of the editor adds the help text after the
+ * error text.
+ *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. A disabled, read-only, or busy model sends no event. During an
  * edit, a new model does not replace the typed text. It does not store the
  * committed text. The owner sends a new model. It cannot fail and writes no
  * disk state.
  */
-class TextField : public juce::Component, public juce::SettableTooltipClient
+class TextField : public juce::Component, public juce::SettableTooltipClient, public HelpTarget
 {
 public:
     /** Behavior and look of the field. */
@@ -80,6 +84,8 @@ public:
     void resized() override;
     /** JUCE calls this method on the message thread. The inner editor holds the accessible text. */
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    /** Returns the help of the model with the committed text as its value. Reading it sends no event. */
+    std::optional<HelpModel> helpModel() const override;
 
 private:
     bool acceptsInput() const noexcept;

@@ -8,6 +8,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <memory>
+#include <string_view>
+#include <vector>
 
 namespace solstice::ui
 {
@@ -70,7 +72,9 @@ private:
     void send(PackDetailsAction action, const juce::String& text = {});
     void commitDirtyFields();
     void bind(TextField& field, PackDetailsAction action);
-    TextModel fieldModel(const char* suffix, const char* label, const juce::String& text, const juce::String& error) const;
+    std::vector<HelpNotice> inputNotices() const;
+    TextModel fieldModel(const char* suffix, const char* label, const juce::String& text, const juce::String& error,
+                         std::string_view help) const;
     int fieldsHeight() const;
     juce::Rectangle<int> coverTitleBounds() const;
 

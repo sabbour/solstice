@@ -1,5 +1,6 @@
 #pragma once
 
+#include "components/HelpModel.h"
 #include "components/Icons.h"
 #include "theme/Tokens.h"
 
@@ -37,6 +38,7 @@ struct TextModel
     bool busy { false };
     bool compact { false };
     juce::String errorText;
+    std::optional<HelpModel> help; // help of the field. The field text is its value.
 };
 
 /** Kind of user gesture in a TextEvent. */
@@ -153,6 +155,7 @@ struct ListRowModel
     bool busy { false };
     bool compact { false };
     int trailingWidth { 0 }; // width at the right end for a control that the owner puts over the row
+    std::optional<HelpModel> help; // help of the row. No help keeps the help that the owner set before.
 };
 
 /** View model for TabButton. */

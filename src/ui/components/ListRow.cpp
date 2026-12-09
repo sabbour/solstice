@@ -80,7 +80,13 @@ void ListRow::setModel(ListRowModel model)
     setTitle(model_.title);
     juce::StringArray description { model_.detail, model_.statusText };
     description.removeEmptyStrings();
-    setDescription(description.joinIntoString(", "));
+    auto text = description.joinIntoString(", ");
+    if (model_.help.has_value())
+    {
+        setHelpModel(model_.help);
+        text << (text.isEmpty() ? "" : "\n") << descriptionText(*model_.help);
+    }
+    setDescription(text);
     setEnabled(model_.enabled);
     setTooltip(model_.detail.isNotEmpty() ? model_.title + "\n" + model_.detail : model_.title);
     setControlFlags(*this, false, model_.invalid, model_.busy, model_.compact);

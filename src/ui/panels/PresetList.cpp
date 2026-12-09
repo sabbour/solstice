@@ -83,6 +83,15 @@ bool PresetList::acceptsInput() const noexcept
     return model_.enabled && model_.packId.isNotEmpty();
 }
 
+std::vector<HelpNotice> PresetList::inputNotices() const
+{
+    if (!model_.enabled)
+        return { installRunningNotice() };
+    if (model_.packId.isEmpty())
+        return { { HelpNoticeKind::DisabledDependency, "No pack is active.", "Click a pack in the library." } };
+    return {};
+}
+
 void PresetList::setModel(PresetListModel model)
 {
     model_ = std::move(model);
@@ -99,6 +108,7 @@ void PresetList::setModel(PresetListModel model)
     search.placeholder = "Search presets";
     search.detail = juce::String(checkedCount) + " of " + juce::String(model_.presets.size()) + " presets selected";
     search.enabled = acceptsInput();
+    search.help = catalogHelp("install.presets.search", std::nullopt, inputNotices());
     search_.setModel(search);
 
     selectAll_.setComponentID(model_.id + ".selectAll");
@@ -108,6 +118,16 @@ void PresetList::setModel(PresetListModel model)
     selectAll_.setEnabled(acceptsInput() && !visibleIds(false).isEmpty());
     clear_.setEnabled(acceptsInput() && !visibleIds(true).isEmpty());
     addFromFile_.setEnabled(acceptsInput());
+
+    auto selectAllNotices = inputNotices();
+    if (selectAllNotices.empty() && visibleIds(false).isEmpty())
+        selectAllNotices.push_back({ HelpNoticeKind::DisabledDependency, "Each preset in the list is selected.", {} });
+    attachHelp(selectAll_, catalogHelp("install.presets.select-all", std::nullopt, std::move(selectAllNotices)));
+    auto clearNotices = inputNotices();
+    if (clearNotices.empty() && visibleIds(true).isEmpty())
+        clearNotices.push_back({ HelpNoticeKind::DisabledDependency, "No preset in the list is selected.", {} });
+    attachHelp(clear_, catalogHelp("install.presets.clear", std::nullopt, std::move(clearNotices)));
+    attachHelp(addFromFile_, catalogHelp("install.presets.add-from-file", std::nullopt, inputNotices()));
 
     while (rows_.size() < visible_.size())
         addRow();
@@ -132,6 +152,7 @@ void PresetList::setModel(PresetListModel model)
         row.checked = preset.checked;
         row.enabled = acceptsInput();
         row.trailingWidth = trailing;
+        row.help = catalogHelp("install.presets.preset", std::nullopt, inputNotices());
         rows_[index]->setModel(row);
 
         ControlModel type;
@@ -141,6 +162,7 @@ void PresetList::setModel(PresetListModel model)
         type.defaultValue = type.value;
         type.enabled = acceptsInput();
         type.compact = true;
+        type.help = catalogHelp("install.presets.type", std::nullopt, inputNotices());
         types_[index]->selector().setModel(type);
     }
 

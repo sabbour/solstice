@@ -101,6 +101,13 @@ bool CoverCropPanel::hasSource() const noexcept
     return model_.image.isValid() && model_.sourceWidth > 0 && model_.sourceHeight > 0;
 }
 
+std::vector<HelpNotice> CoverCropPanel::unavailableNotices() const
+{
+    if (hasSource())
+        return {};
+    return { { HelpNoticeKind::DisabledDependency, "The pack has no cover art.", "Use Select Image to add an image." } };
+}
+
 void CoverCropPanel::setModel(CoverCropModel model)
 {
     model_ = std::move(model);
@@ -113,6 +120,11 @@ void CoverCropPanel::setModel(CoverCropModel model)
     apply_.setComponentID(model_.id + ".apply");
     reset_.setEnabled(hasSource());
     apply_.setEnabled(hasSource());
+    attachHelp(close_, catalogHelp("crop.close"));
+    attachHelp(cancel_, catalogHelp("crop.cancel"));
+    attachHelp(reset_, catalogHelp("crop.reset", std::nullopt, unavailableNotices()));
+    attachHelp(apply_, catalogHelp("crop.apply", std::nullopt, unavailableNotices()));
+    editor_.setHelpModel(catalogHelp("crop.frame", std::nullopt, unavailableNotices()));
     setCandidate(model_.crop);
 }
 
@@ -146,6 +158,7 @@ void CoverCropPanel::setCandidate(CropRect crop)
     zoom.format = [](double value) { return juce::String(juce::roundToInt(value)); };
     zoom.unit = "%";
     zoom.enabled = hasSource();
+    zoom.help = catalogHelp("crop.zoom", std::nullopt, unavailableNotices());
     zoom_.setModel(zoom);
 
     for (auto* preview : { &studioPlayerPreview_, &equator2Preview_ })

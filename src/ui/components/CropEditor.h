@@ -1,5 +1,7 @@
 #pragma once
 
+#include "components/HelpModel.h"
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
@@ -149,12 +151,15 @@ using CropCallback = std::function<void(const CropRect&)>;
  * handle. Each change sends one callback with a crop inside the source. The
  * editor does not store the result. The owner sends a new model.
  *
+ * The owner sets the help of the editor. The handles have no help of their
+ * own, so AppShell shows the help of the editor for each handle.
+ *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. A disabled model or a model with no source size sends no change.
  * The callback can send a new model. The callback must not delete the editor.
  * It cannot fail and writes no disk state.
  */
-class CropEditor final : public juce::Component
+class CropEditor final : public juce::Component, public SettableHelpTarget
 {
 public:
     /** Makes the four handles. Construction cannot fail. */

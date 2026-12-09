@@ -86,6 +86,10 @@ using InstallPageCallback = std::function<void(const InstallPageAction&)>;
  * workspace and sends a new model. The page lays out again after each model,
  * because a search changes the preset list height.
  *
+ * Each control of the composites has its catalog help. A disabled control
+ * keeps its help with a notice that gives the reason. Most notices also give
+ * the next action.
+ *
  * The app owns the page. Construct, update, and use it on the JUCE message
  * thread. It writes no disk state. Allocation can throw an exception. Other
  * operations cannot fail.
@@ -100,6 +104,13 @@ public:
     void setModel(InstallPageModel model);
     /** Sets the one callback for all actions. An empty callback drops each action. */
     void setActionCallback(InstallPageCallback callback);
+    /**
+     * Returns the page topic for the Help strip. When Install Selected is
+     * disabled, the topic has its notice, so F1 gives the reason without
+     * focus on the button. It sends no action. An empty result means that the
+     * catalog has no topic.
+     */
+    std::optional<HelpModel> pageHelp() const;
 
     /** Returns the library. The page owns it. */
     SoundpackLibrary& library() noexcept { return library_; }

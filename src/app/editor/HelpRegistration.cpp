@@ -1,6 +1,8 @@
 #include "editor/EditorRegistration.h"
 
 #include "components/HelpModel.h"
+#include "panels/CoverCropPanel.h"
+#include "panels/InstallPage.h"
 #include "panels/OnboardingView.h"
 #include "schema/ControlCatalog.h"
 
@@ -40,14 +42,22 @@ void registerHelp(EditorParts& parts)
 {
     const auto* global = &parts.global;
     const auto* saveAs = parts.saveAs;
-    parts.shell.setPageHelp([global, saveAs](const juce::String& pageName, const juce::Component* modal)
+    const auto* shell = &parts.shell;
+    parts.shell.setPageHelp([global, saveAs, shell](const juce::String& pageName, const juce::Component* modal)
                                 -> std::optional<ui::HelpModel> {
         if (modal != nullptr && modal == global)
             return topic("dialog.global");
         if (modal != nullptr && modal == saveAs)
             return topic("workflow.save-as");
+        if (dynamic_cast<const ui::CoverCropPanel*>(modal) != nullptr)
+            return topic("dialog.cover-crop");
         if (modal != nullptr)
             return std::nullopt;
+        // INSTALL and onboarding add the reason that their main action is disabled.
+        if (const auto* install = dynamic_cast<const ui::InstallPage*>(shell->page()))
+            return install->pageHelp();
+        if (const auto* onboarding = dynamic_cast<const ui::OnboardingView*>(shell->page()))
+            return onboarding->pageHelp();
         const auto id = pageTopicId(pageName);
         return id.empty() ? std::nullopt : topic(id);
     });

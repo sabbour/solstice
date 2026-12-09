@@ -64,7 +64,6 @@ PackDetails::PackDetails()
     selectImage_.onClick = [this] { requestSelectImage(); };
     crop_.onClick = [this] { requestCrop(); };
     save_.onClick = [this] { savePack(); };
-    save_.setDescription("Mark the current draft of this pack as saved.");
 
     addAndMakeVisible(*well_);
     addAndMakeVisible(selectImage_);
@@ -95,8 +94,17 @@ bool PackDetails::acceptsInput() const noexcept
     return model_.enabled && model_.packId.isNotEmpty();
 }
 
+std::vector<HelpNotice> PackDetails::inputNotices() const
+{
+    if (!model_.enabled)
+        return { installRunningNotice() };
+    if (model_.packId.isEmpty())
+        return { { HelpNoticeKind::DisabledDependency, "No pack is active.", "Click a pack in the library." } };
+    return {};
+}
+
 TextModel PackDetails::fieldModel(const char* suffix, const char* label, const juce::String& text,
-                                  const juce::String& error) const
+                                  const juce::String& error, std::string_view help) const
 {
     TextModel field;
     field.id = model_.id + "." + suffix;
@@ -105,6 +113,10 @@ TextModel PackDetails::fieldModel(const char* suffix, const char* label, const j
     field.enabled = acceptsInput();
     field.invalid = error.isNotEmpty();
     field.errorText = error;
+    auto notices = inputNotices();
+    if (error.isNotEmpty())
+        notices.push_back({ HelpNoticeKind::InvalidInput, error, {} });
+    field.help = catalogHelp(help, std::nullopt, std::move(notices));
     return field;
 }
 
@@ -118,23 +130,24 @@ void PackDetails::setModel(PackDetailsModel model)
     model_ = std::move(model);
     setComponentID(model_.id);
 
-    auto name = fieldModel("name", "Name", model_.name, model_.nameError);
+    auto name = fieldModel("name", "Name", model_.name, model_.nameError, "install.details.name");
     // With no active pack, the placeholder tells the user why the field is disabled.
     name.placeholder = model_.packId.isEmpty() ? "No pack selected" : "Enter a pack name";
     name.detail = "The pack folder and the manifest use this name.";
     name_.setModel(name);
 
-    auto manifestId = fieldModel("manifestId", "Pack ID", model_.manifestId, model_.manifestIdError);
+    auto manifestId = fieldModel("manifestId", "Pack ID", model_.manifestId, model_.manifestIdError,
+                                 "install.details.pack-id");
     manifestId.placeholder = model_.packId.isEmpty() ? juce::String() : "com.example.pack";
     manifestId.detail = "ROLI Studio Player uses this ID to identify the pack.";
     manifestId_.setModel(manifestId);
 
-    auto version = fieldModel("version", "Version", model_.version, model_.versionError);
+    auto version = fieldModel("version", "Version", model_.version, model_.versionError, "install.details.version");
     version.placeholder = model_.packId.isEmpty() ? juce::String() : "1.0.0";
     version_.setModel(version);
 
-    author_.setModel(fieldModel("author", "Author", model_.author, {}));
-    description_.setModel(fieldModel("description", "Description", model_.description, {}));
+    author_.setModel(fieldModel("author", "Author", model_.author, {}, "install.details.author"));
+    description_.setModel(fieldModel("description", "Description", model_.description, {}, "install.details.description"));
 
     well_->setImage(model_.coverArt, model_.name);
     selectImage_.setComponentID(model_.id + ".selectImage");
@@ -144,6 +157,17 @@ void PackDetails::setModel(PackDetailsModel model)
     // Crop needs an image. Select Image stays enabled, so the user can add the first image.
     crop_.setEnabled(acceptsInput() && model_.coverArt.isValid());
     save_.setEnabled(acceptsInput() && model_.canSave);
+
+    attachHelp(selectImage_, catalogHelp("install.details.select-image", std::nullopt, inputNotices()));
+    auto cropNotices = inputNotices();
+    if (cropNotices.empty() && !model_.coverArt.isValid())
+        cropNotices.push_back({ HelpNoticeKind::DisabledDependency, "The pack has no cover art.",
+                                "Use Select Image to add an image." });
+    attachHelp(crop_, catalogHelp("install.details.crop", std::nullopt, std::move(cropNotices)));
+    auto saveNotices = inputNotices();
+    if (saveNotices.empty() && !model_.canSave)
+        saveNotices.push_back({ HelpNoticeKind::DisabledDependency, "The pack has no unsaved changes.", {} });
+    attachHelp(save_, catalogHelp("install.details.save", std::nullopt, std::move(saveNotices)));
     resized();
     repaint();
 }

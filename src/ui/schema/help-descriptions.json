@@ -1624,6 +1624,234 @@
       "title": "Cancel",
       "summary": "Stops the action and keeps the current preset and its edits.",
       "detail": "Cancel has the focus when the dialog opens. Escape and Close do the same."
+    },
+    {
+      "id": "install.library.new",
+      "title": "New pack",
+      "summary": "Makes a new pack in the library.",
+      "detail": "The new pack gets a default cover image and becomes the active pack. Enter its details and add presets next."
+    },
+    {
+      "id": "install.library.duplicate",
+      "title": "Duplicate pack",
+      "summary": "Makes a copy of the active pack.",
+      "detail": "The copy gets a new name, the presets, and the cover art of the active pack. The copy can install next to the original pack."
+    },
+    {
+      "id": "install.library.delete",
+      "title": "Delete pack",
+      "summary": "Removes the active pack from the library.",
+      "detail": "The next pack then becomes the active pack. A pack that is installing stays until the install ends."
+    },
+    {
+      "id": "install.library.import",
+      "title": "Import pack",
+      "summary": "Adds a pack folder to the library.",
+      "detail": "Select a Soundpack folder. Solstice adds it to the library as a new pack."
+    },
+    {
+      "id": "install.library.pack",
+      "title": "Pack",
+      "summary": "Shows one pack of the library.",
+      "detail": "Click the row to make it the active pack. Its details and presets then show. The checkbox adds the pack to the next install."
+    },
+    {
+      "id": "install.details.name",
+      "title": "Name",
+      "summary": "Sets the name of the active pack.",
+      "detail": "The pack folder and the manifest use this name. Two packs with the same name cannot install together."
+    },
+    {
+      "id": "install.details.pack-id",
+      "title": "Pack ID",
+      "summary": "Sets the ID of the active pack.",
+      "detail": "ROLI Studio Player uses this ID to identify the pack. Use a reverse domain name, for example com.example.pack."
+    },
+    {
+      "id": "install.details.version",
+      "title": "Version",
+      "summary": "Sets the version of the active pack.",
+      "detail": "Use three numbers, for example 1.0.0. The manifest keeps the version."
+    },
+    {
+      "id": "install.details.author",
+      "title": "Author",
+      "summary": "Sets the author of the active pack.",
+      "detail": "ROLI Studio Player shows the author on the pack card."
+    },
+    {
+      "id": "install.details.description",
+      "title": "Description",
+      "summary": "Sets the description of the active pack.",
+      "detail": "The manifest keeps this text. Line breaks stay in the text."
+    },
+    {
+      "id": "install.details.select-image",
+      "title": "Select Image",
+      "summary": "Selects the cover art of the active pack.",
+      "detail": "Select an image file. Then use Crop to set the part of the image that the pack cards show."
+    },
+    {
+      "id": "install.details.crop",
+      "title": "Crop",
+      "summary": "Opens the crop of the cover art.",
+      "detail": "Set the part of the image that ROLI Studio Player and Equator2 show on the pack card."
+    },
+    {
+      "id": "install.details.save",
+      "title": "Save Pack",
+      "summary": "Marks the current draft of the active pack as saved.",
+      "detail": "Solstice keeps each edit of the pack. Save Pack marks the draft that you want to keep."
+    },
+    {
+      "id": "install.presets.search",
+      "title": "Search presets",
+      "summary": "Shows only the presets with this text in the name.",
+      "detail": "Select All and Clear act on the presets that the search shows."
+    },
+    {
+      "id": "install.presets.select-all",
+      "title": "Select All",
+      "summary": "Selects each preset that the list shows.",
+      "detail": "The selected presets go into the pack. A search limits the change to the presets that it shows."
+    },
+    {
+      "id": "install.presets.clear",
+      "title": "Clear",
+      "summary": "Clears each preset that the list shows.",
+      "detail": "A cleared preset stays in the list but does not go into the pack."
+    },
+    {
+      "id": "install.presets.add-from-file",
+      "title": "Add From File",
+      "summary": "Adds a preset file to the active pack.",
+      "detail": "Select an Equator2 preset file. Solstice adds it to the active pack."
+    },
+    {
+      "id": "install.presets.preset",
+      "title": "Preset",
+      "summary": "Shows one preset of the active pack.",
+      "detail": "Click the row or its checkbox to add the preset to the pack or to remove it."
+    },
+    {
+      "id": "install.presets.type",
+      "title": "Type",
+      "summary": "Sets the type of the preset.",
+      "detail": "MPE presets use MPE expression. Standard presets use standard MIDI. The pack counts each type."
+    },
+    {
+      "id": "install.target.destination",
+      "title": "Target",
+      "summary": "Shows the Soundpacks folder that receives the packs.",
+      "detail": "Solstice finds this folder. ROLI Studio Player reads packs from it."
+    },
+    {
+      "id": "install.target.policy",
+      "title": "On Collision",
+      "summary": "Sets what happens when a pack is already installed.",
+      "detail": "Back Up and Replace moves the installed pack to a backup first. Skip keeps the installed pack."
+    },
+    {
+      "id": "install.target.install",
+      "title": "Install Selected",
+      "summary": "Installs each selected pack into the target folder.",
+      "detail": "Solstice shows the plan before it changes a file. The progress of each pack then shows under the button."
+    },
+    {
+      "id": "install.target.patch",
+      "title": "ROLI Studio Player patch",
+      "summary": "Shows the patch state of a ROLI Studio Player file.",
+      "detail": "Onboarding patches the files. This page shows the state and does not change the files."
+    },
+    {
+      "id": "dialog.cover-crop",
+      "title": "Crop Cover Art",
+      "summary": "Sets the part of the cover art that the pack cards show.",
+      "detail": "Move and resize the frame. The previews show the cards of ROLI Studio Player and Equator2. Apply Crop keeps the frame."
+    },
+    {
+      "id": "crop.frame",
+      "title": "Crop frame",
+      "summary": "Sets the part of the image to keep.",
+      "detail": "Drag the frame to move it. Drag a corner to resize it. Arrow keys move the frame, and + and the minus key change the zoom."
+    },
+    {
+      "id": "crop.zoom",
+      "title": "Zoom",
+      "summary": "Sets the size of the crop frame.",
+      "detail": "100% gives the largest frame. A higher value gives a smaller frame. The centre of the frame stays."
+    },
+    {
+      "id": "crop.reset",
+      "title": "Reset Crop",
+      "summary": "Sets the frame to the largest frame at the centre of the image.",
+      "detail": "The previews show the reset frame. Apply Crop keeps it."
+    },
+    {
+      "id": "crop.cancel",
+      "title": "Cancel",
+      "summary": "Closes the crop and keeps the previous crop.",
+      "detail": "Escape also cancels the crop."
+    },
+    {
+      "id": "crop.apply",
+      "title": "Apply Crop",
+      "summary": "Keeps the frame as the crop of the cover art.",
+      "detail": "The pack cards then show this part of the image."
+    },
+    {
+      "id": "crop.close",
+      "title": "Close",
+      "summary": "Closes the crop and keeps the previous crop.",
+      "detail": "Close does the same as Cancel."
+    },
+    {
+      "id": "onboarding.exe",
+      "title": "ROLI Studio Player.exe",
+      "summary": "Shows the state of the ROLI Studio Player application file.",
+      "detail": "Solstice patches this file, so ROLI Studio Player loads your presets. A backup of the original file stays next to it."
+    },
+    {
+      "id": "onboarding.vst3",
+      "title": "ROLI Studio Player.vst3",
+      "summary": "Shows the state of the ROLI Studio Player plug-in file.",
+      "detail": "Solstice patches this file, so the plug-in loads your presets. A backup of the original file stays next to it."
+    },
+    {
+      "id": "onboarding.folder",
+      "title": "Folder",
+      "summary": "Shows a folder that Solstice uses.",
+      "detail": "Soundpacks is the folder that ROLI Studio Player reads packs from. Equator2 presets is the folder of your user presets."
+    },
+    {
+      "id": "onboarding.change-folder",
+      "title": "Change",
+      "summary": "Selects a different folder.",
+      "detail": "Select the folder of your Equator2 user presets. Solstice keeps the choice for the next start."
+    },
+    {
+      "id": "onboarding.patch",
+      "title": "Patch",
+      "summary": "Patches both ROLI Studio Player files.",
+      "detail": "Solstice saves a backup of each file first. Windows asks for administrator approval."
+    },
+    {
+      "id": "onboarding.recover",
+      "title": "Recover Original Files",
+      "summary": "Puts back the original files from the backups.",
+      "detail": "Use it when setup stopped before it was complete. Then patch the files again."
+    },
+    {
+      "id": "onboarding.create-folders",
+      "title": "Create Folders",
+      "summary": "Creates the folders that are not found.",
+      "detail": "Solstice creates each missing folder at the path that the row shows."
+    },
+    {
+      "id": "onboarding.continue",
+      "title": "Continue to Editor",
+      "summary": "Opens the preset editor.",
+      "detail": "Both files must be patched and both folders must be ready."
     }
   ]
 }

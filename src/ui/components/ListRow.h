@@ -37,7 +37,11 @@ public:
     /** Destruction cannot fail. */
     ~ListRow() override;
 
-    /** Shows a model. The model ID is the component ID. The title is the accessible name. */
+    /**
+     * Shows a model. The model ID is the component ID. The title is the
+     * accessible name. A model with help replaces the help of the row and adds
+     * the help text to the accessible description.
+     */
     void setModel(ListRowModel model);
     /** Returns the last model. */
     const ListRowModel& model() const noexcept { return model_; }

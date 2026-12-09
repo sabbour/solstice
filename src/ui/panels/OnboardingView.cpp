@@ -3,7 +3,9 @@
 #include "components/StatusBadge.h"
 #include "theme/SolsticeTheme.h"
 
+#include <algorithm>
 #include <cmath>
+#include <string_view>
 
 namespace solstice::ui
 {
@@ -25,12 +27,79 @@ std::unique_ptr<juce::AccessibilityHandler> groupHandler(juce::Component& compon
 {
     return std::make_unique<juce::AccessibilityHandler>(component, juce::AccessibilityRole::group);
 }
+
+HelpNotice blockedNotice(juce::String reason, juce::String nextAction = {})
+{
+    return { HelpNoticeKind::DisabledDependency, std::move(reason), std::move(nextAction) };
+}
+
+HelpNotice busyNotice()
+{
+    return blockedNotice("Setup is running.", "Wait for the current task to end.");
+}
+
+bool blockedTarget(const OnboardingTargetViewModel& target)
+{
+    return target.state == TargetState::Missing || target.state == TargetState::Unsupported
+        || target.state == TargetState::Busy || target.state == TargetState::Unreadable;
+}
+
+bool foldersReady(const OnboardingViewModel& viewModel)
+{
+    return std::all_of(viewModel.folders.begin(), viewModel.folders.end(),
+                       [](const auto& folder) { return folder.state == FolderState::Ready; });
+}
+
+// The reasons follow the rules of deriveControls in the same order, so each notice names the rule that blocks the action.
+std::vector<HelpNotice> patchNotices(const OnboardingViewModel& viewModel, const OnboardingControls& controls)
+{
+    if (controls.patchEnabled)
+        return {};
+    if (viewModel.busy)
+        return { busyNotice() };
+    if (viewModel.pendingRecovery)
+        return { blockedNotice("Setup stopped before it was complete.", "Recover the original files first.") };
+    if (blockedTarget(viewModel.exeTarget) || blockedTarget(viewModel.vst3Target))
+        return { blockedNotice("A file is not found, not supported, in use, or cannot be read.",
+                               "Correct the problem that the file row shows.") };
+    if (viewModel.exeTarget.backupState == BackupState::Mismatch || viewModel.vst3Target.backupState == BackupState::Mismatch)
+        return { blockedNotice("A backup does not match its file.", "Correct the problem that the file row shows.") };
+    return { blockedNotice("Both files are patched.") };
+}
+
+std::vector<HelpNotice> continueNotices(const OnboardingViewModel& viewModel, const OnboardingControls& controls)
+{
+    if (controls.continueEnabled)
+        return {};
+    if (viewModel.pendingRecovery)
+        return { blockedNotice("Setup stopped before it was complete.", "Recover the original files.") };
+    if (viewModel.exeTarget.state != TargetState::Patched || viewModel.vst3Target.state != TargetState::Patched)
+        return { blockedNotice("A ROLI Studio Player file is not patched.", "Patch both files.") };
+    if (!foldersReady(viewModel))
+        return { blockedNotice("A folder is not ready.", "Create or change the folder that is not ready.") };
+    return { busyNotice() };
+}
+
+std::vector<HelpNotice> createFoldersNotices(const OnboardingViewModel& viewModel, const OnboardingControls& controls)
+{
+    if (controls.createFoldersEnabled)
+        return {};
+    if (viewModel.busy)
+        return { busyNotice() };
+    return { blockedNotice("A folder path is not valid.", "Change the folder that is not valid.") };
+}
+
+std::vector<HelpNotice> idleNotices(bool enabled)
+{
+    return enabled ? std::vector<HelpNotice> {} : std::vector { busyNotice() };
+}
 } // namespace
 
-class OnboardingView::TargetRow final : public juce::Component
+class OnboardingView::TargetRow final : public juce::Component, public SettableHelpTarget
 {
 public:
-    TargetRow()
+    explicit TargetRow(std::string_view helpId)
+        : helpId_(helpId)
     {
         addAndMakeVisible(status_);
     }
@@ -54,7 +123,8 @@ public:
         if (!viewModel.shortHash.empty())
             description << separator << "Hash " << utf8(viewModel.shortHash);
 
-        setDescription(description);
+        // The help value is the path, the state, and the hash, so the accessible description keeps them.
+        attachHelp(*this, catalogHelp(helpId_, description));
         repaint();
     }
 
@@ -87,12 +157,13 @@ private:
             .withTrimmedTop(tokens::space::rowPaddingY);
     }
 
+    std::string_view helpId_;
     juce::String label_;
     juce::String path_;
     StatusBadge status_;
 };
 
-class OnboardingView::FolderRow final : public juce::Component
+class OnboardingView::FolderRow final : public juce::Component, public SettableHelpTarget
 {
 public:
     explicit FolderRow(std::size_t index)
@@ -116,11 +187,10 @@ public:
         tone_ = presentation.tone;
         status_ = viewModel.state == FolderState::Ready ? juce::String() : utf8(presentation.label);
         setTitle(label_);
-        setDescription(path_ + separator + utf8(presentation.label));
+        attachHelp(*this, catalogHelp("onboarding.folder", path_ + separator + utf8(presentation.label)));
         canChange_ = viewModel.canChange;
         changeButton_.setVisible(canChange_);
         changeButton_.setTitle("Change " + label_ + " folder");
-        changeButton_.setDescription("Select a different " + label_ + " folder.");
         repaint();
     }
 
@@ -188,8 +258,8 @@ OnboardingView::OnboardingView()
     : header_("Set up Solstice", "Solstice needs a patched ROLI Studio Player 1.4.1 to load your presets."),
       patchTile_(utf8("Step 1 \xC2\xB7 Patch ROLI Studio Player")),
       folderTile_(utf8("Step 2 \xC2\xB7 Folders")),
-      exeRow_(std::make_unique<TargetRow>()),
-      vst3Row_(std::make_unique<TargetRow>()),
+      exeRow_(std::make_unique<TargetRow>("onboarding.exe")),
+      vst3Row_(std::make_unique<TargetRow>("onboarding.vst3")),
       folderRows_ { std::make_unique<FolderRow>(0), std::make_unique<FolderRow>(1) },
       backupNote_(tokens::type::detail),
       continueHint_(tokens::type::caption, juce::Justification::centredRight),
@@ -226,12 +296,7 @@ OnboardingView::OnboardingView()
     // The backup note stays outside the actionable target rows.
     backupNote_.setText("A backup of each file is saved next to it before patching.");
     progressBar_.setTitle("Setup progress");
-    patchButton_.setDescription("Patch ROLI Studio Player.exe and ROLI Studio Player.vst3. Windows asks for "
-                                "Administrator approval.");
-    recoverButton_.setDescription("Put back the original ROLI Studio Player files from the backups.");
     recoverButton_.setCompact(true);
-    createFoldersButton_.setDescription("Create the folders that are not found.");
-    continueButton_.setDescription("Open the preset editor.");
 
     patchButton_.onClick = [this] { emit({ OnboardingAction::PatchPair }); };
     recoverButton_.onClick = [this] { emit({ OnboardingAction::RecoverPair }); };
@@ -332,9 +397,20 @@ void OnboardingView::updateControls()
     continueButton_.setEnabled(controls_.continueEnabled);
     continueHint_.setText(utf8(controls_.continueHint));
 
+    // A disabled button keeps its help, so the pointer shows the reason and the next action.
+    attachHelp(patchButton_, catalogHelp("onboarding.patch", std::nullopt, patchNotices(viewModel_, controls_)));
+    attachHelp(recoverButton_, catalogHelp("onboarding.recover", std::nullopt, idleNotices(controls_.recoverEnabled)));
+    attachHelp(createFoldersButton_,
+               catalogHelp("onboarding.create-folders", std::nullopt, createFoldersNotices(viewModel_, controls_)));
+    attachHelp(continueButton_, catalogHelp("onboarding.continue", std::nullopt, continueNotices(viewModel_, controls_)));
+
     // Folder choice stays available unless a setup job owns the model.
     for (auto& row : folderRows_)
+    {
         row->changeButton().setEnabled(controls_.changeFolderEnabled && row->canChange());
+        attachHelp(row->changeButton(),
+                   catalogHelp("onboarding.change-folder", std::nullopt, idleNotices(controls_.changeFolderEnabled)));
+    }
 
     // Busy progress wins first. An error then takes priority over recovery guidance.
     const auto hasError = !viewModel_.errorText.empty();
@@ -347,6 +423,11 @@ void OnboardingView::updateControls()
                            StatusTone::Warning);
     else
         banner_.setMessage(utf8(viewModel_.errorText), StatusTone::Error);
+}
+
+std::optional<HelpModel> OnboardingView::pageHelp() const
+{
+    return catalogHelp("workflow.onboarding", std::nullopt, continueNotices(viewModel_, controls_));
 }
 
 void OnboardingView::emit(OnboardingActionEvent event) const
