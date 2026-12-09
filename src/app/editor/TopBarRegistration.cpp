@@ -20,7 +20,7 @@ namespace solstice::app::editor
 namespace
 {
 const juce::String manualUrl { "https://github.com/sabbour/solstice#readme" };
-const juce::String stepReason { "The preset browser adds the previous and next presets." };
+const juce::String stepReason { "The preset library adds the previous and next presets." };
 const juce::String animationReason { "Solstice has no interface motion to turn off." };
 const juce::String audioClosedText { "Audio output opens when the VST3 plugin is ready." };
 
@@ -94,11 +94,14 @@ public:
                 return;
             case ui::TopBarCommand::PreviousPreset:
             case ui::TopBarCommand::NextPreset:
-                // The buttons stay disabled until the preset browser supplies its list.
+                // The buttons stay disabled until #57 supplies the library list to the preset browser.
                 return;
             case ui::TopBarCommand::Browse:
-                // The preset browser of Slice L replaces this file chooser.
-                sendDocument(ui::DocumentCommand::Open);
+                // Without a browser page, the preset name opens the file chooser of Open.
+                if (parts_.openPresetBrowser)
+                    parts_.openPresetBrowser();
+                else
+                    sendDocument(ui::DocumentCommand::Open);
                 return;
             case ui::TopBarCommand::Undo:
                 restore(history_.undo(parts_.session));

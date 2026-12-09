@@ -10,7 +10,7 @@ ui::TopBarModel topBarModel(bool canRedo)
     ui::TopBarModel model;
     model.canUndo = true;
     model.canRedo = canRedo;
-    model.stepReason = "The preset browser adds the previous and next presets.";
+    model.stepReason = "The preset library adds the previous and next presets.";
     model.master.value = 0.8;
     model.master.defaultValue = 0.8;
     model.master.format = [](double value) { return juce::String(juce::roundToInt(value * 100.0)) + "%"; };

@@ -88,6 +88,7 @@ struct Fixture
     ui::EffectsPage effects;
     ui::LowerWorkspace workspace;
     ui::GlobalPanel global;
+    ui::UnsavedDialog unsaved;
     // An empty Factory Library root keeps the tests away from the templates of the machine.
     std::filesystem::path factoryRoot;
     app::PresetSession session { factoryRoot };
@@ -103,7 +104,7 @@ struct Fixture
     };
     app::HostService hostService { settings.get() };
     app::editor::EditorParts parts {
-        shell, synth, routing, effects, workspace, global, session, state, wiring, hostService, {},
+        shell, synth, routing, effects, workspace, global, unsaved, session, state, wiring, hostService, {},
         [this]
         {
             wiring.sync();
@@ -237,6 +238,19 @@ TEST_CASE("NEW opens the chooser, and Create sends NEW to the main window")
     chooser->createButton().onClick();
     CHECK(fixture.shell.modal() == nullptr);
     CHECK(fixture.documents == std::vector { ui::DocumentCommand::New });
+}
+
+TEST_CASE("A click on the preset name opens the preset browser, or Open without a browser")
+{
+    Fixture fixture;
+    fixture.shell.presetName().onClick();
+    CHECK(fixture.documents == std::vector { ui::DocumentCommand::Open });
+
+    int opened = 0;
+    fixture.parts.openPresetBrowser = [&opened] { ++opened; };
+    fixture.shell.presetName().onClick();
+    CHECK(opened == 1);
+    CHECK(fixture.documents.size() == 1);
 }
 
 TEST_CASE("The Standard template sets the type of the new preset before its history starts")
