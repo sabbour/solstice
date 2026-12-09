@@ -36,10 +36,25 @@ Portamento connects two played pitches. MPE `Glide` bends the pitch of a held no
 
 ## Fit the whole preset to the part
 
-- **Chords:** Select `Poly`. The stored voice count limits simultaneous notes. This limit is separate from `Unison`, which stacks copies within one note.
-- **Register:** Use `OCTAVE SWITCH` to move the whole part by an octave. Use `Coarse` for semitones and `Fine` for cents.
-- **Loudness:** Use global `Level` to match the preset to the track. Use source `Level` to balance layers inside the preset.
-- **Vertical touch:** Set `PRESET SLIDE MODE` to `Absolute` if finger position must set the starting value. Select `Relative` to start from the midpoint and respond to movement.
+### Voice allocation and envelope restart
+
+A voice is the signal path that plays one note, with its own source and envelope state. In `Poly`, each new note gets an available voice. A note in its release stage still uses a voice. When all voices are busy, a new note must reuse one and replace its sound. The stored voice count limits active voices. `Unison` instead changes the number of oscillator copies within one voice.
+
+Both mono modes use one voice. In `Mono Retrigger`, a new note restarts the envelope attack, even when the previous key stays down. In `Mono Legato`, an overlapping note changes the pitch but keeps the envelope in its current stage. After a gap, the next note starts a new attack. This distinction controls articulation even when portamento is at zero.
+
+`FX MOD` shows which active notes drive modulation of the shared effects. A shared effect processes mixed audio, so it needs one control value from all the active voices. `Most Recent Note`, `Lowest Note`, and `Highest Note` each use the value of one note. `Average` uses the mean of the values from all active notes.
+
+### Portamento time and tempo
+
+In either mono mode, portamento moves the voice from the previous pitch to the new pitch when you overlap two notes. A short `Time` gives a quick transition. A longer `Time` makes the intermediate pitches audible. With `TIME SYNC` off, `Time` uses seconds. With `TIME SYNC` on, the duration follows the tempo as a beat division. A slower tempo gives the same division more time in seconds.
+
+Portamento changes pitch between notes. MPE `Glide` changes pitch within a note. MPE `Slide` controls expression on a separate axis and moves pitch only when a preset routes it there.
+
+### Register, level, and vertical touch
+
+Use `OCTAVE SWITCH` to move the whole part in 12-semitone steps. Use `Coarse` for semitones and `Fine` for cents. A shift of one octave up doubles every note frequency. Use global `Level` to match the preset to the track. Use source `Level` to balance layers inside the preset.
+
+In `Absolute` slide mode, the position of your finger sets the starting Slide value. A touch near the top starts higher than a touch near the bottom. In `Relative`, each touch starts from the midpoint. Movement from the initial contact position raises or lowers the value. Relative mode gives two notes the same starting Slide value even when you touch them at different heights.
 
 ## Know what you can change in 0.1.0
 
