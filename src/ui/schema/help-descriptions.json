@@ -1594,6 +1594,36 @@
       "title": "Close",
       "summary": "Closes the note configuration.",
       "detail": "The Note configuration button opens it again."
+    },
+    {
+      "id": "dialog.unsaved",
+      "title": "Unsaved preset",
+      "summary": "Asks what to do with the edits before Solstice replaces the current preset.",
+      "detail": "The dialog opens before a browser load, a < or > step, NEW, or Open when the current preset has edits. Save keeps the edits in the file, Discard drops them, and Cancel stops the action."
+    },
+    {
+      "id": "unsaved.close",
+      "title": "Close",
+      "summary": "Closes the dialog and keeps the current preset and its edits.",
+      "detail": "Close does the same as Cancel. Escape also closes the dialog."
+    },
+    {
+      "id": "unsaved.save",
+      "title": "Save",
+      "summary": "Saves the edits, then continues the action.",
+      "detail": "The action continues only after the save succeeds. If the save fails or you cancel it, Solstice keeps the current preset and its edits."
+    },
+    {
+      "id": "unsaved.discard",
+      "title": "Discard",
+      "summary": "Drops the edits and continues the action.",
+      "detail": "Solstice does not write the edits, so they are lost. The preset file stays as it was."
+    },
+    {
+      "id": "unsaved.cancel",
+      "title": "Cancel",
+      "summary": "Stops the action and keeps the current preset and its edits.",
+      "detail": "Cancel has the focus when the dialog opens. Escape and Close do the same."
     }
   ]
 }
