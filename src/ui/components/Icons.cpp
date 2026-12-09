@@ -95,7 +95,7 @@ constexpr std::size_t iconCount { static_cast<std::size_t>(Icon::File) + 1 };
 // The mark on the 1024 px app icon grid: the horizon bar, the sun, the path, and the dot.
 const juce::Rectangle<float> markArea { 128.0f, 194.0f, 768.0f, 504.0f };
 // The app icon tile and the gap around the dot use the window token.
-const juce::Colour markTile { 0xff131315 };
+const juce::Colour markTile { tokens::colour::window };
 
 std::unique_ptr<juce::Drawable> parse(const char* data, int size)
 {
