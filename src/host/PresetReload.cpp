@@ -13,7 +13,8 @@ namespace solstice::host
 {
 namespace
 {
-constexpr double rawTolerance = 1e-6;
+constexpr double relativeTolerance = 1e-5;
+constexpr double absoluteTolerance = 1e-6;
 
 PresetReloadAction failedAction (const std::uint64_t revision,
                                  std::string error)
@@ -21,7 +22,8 @@ PresetReloadAction failedAction (const std::uint64_t revision,
     return {PresetReloadAction::Kind::Failed,
             revision,
             {},
-            std::move (error)};
+            std::move (error),
+            {}};
 }
 
 bool fieldMatches (const PresetReadbackField& expected,
@@ -30,22 +32,24 @@ bool fieldMatches (const PresetReadbackField& expected,
     if (expected.rawValue.empty() || readback.empty())
         return false;
 
-    if (expected.scale == 1.0)
-        return readback == expected.rawValue;
-
     char* writtenEnd = nullptr;
     char* readEnd = nullptr;
     const auto written = std::strtod (expected.rawValue.c_str(), &writtenEnd);
     const auto read = std::strtod (readback.c_str(), &readEnd);
-    if (writtenEnd != expected.rawValue.c_str() + expected.rawValue.size()
-        || readEnd != readback.c_str() + readback.size())
-        return false;
-    const auto scaled = written * expected.scale;
-    return std::isfinite (expected.scale)
+    if (writtenEnd == expected.rawValue.c_str() + expected.rawValue.size()
+        && readEnd == readback.c_str() + readback.size()
+        && std::isfinite (expected.scale)
         && std::isfinite (written)
-        && std::isfinite (read)
-        && std::abs (read - scaled)
-            <= rawTolerance * std::max ({1.0, std::abs (read), std::abs (scaled)});
+        && std::isfinite (read))
+    {
+        const auto scaled = written * expected.scale;
+        const auto tolerance = std::max (
+            absoluteTolerance,
+            relativeTolerance * std::max (std::abs (read), std::abs (scaled)));
+        return std::abs (read - scaled) <= tolerance;
+    }
+
+    return readback == expected.rawValue;
 }
 
 } // namespace
@@ -105,22 +109,27 @@ PresetReloadAction PresetReload::onReadback (
         return failedAction (revision_, loaded.error);
 
     ++polls_;
-    const auto fieldsMatch = std::all_of (
-        expectedFields_.begin(),
-        expectedFields_.end(),
-        [&loaded] (const PresetReadbackField& expected)
+    std::vector<PresetFieldMismatch> mismatches;
+    for (const auto& expected : expectedFields_)
+    {
+        const auto field = loaded.values.find (expected.id);
+        const auto readbackValue =
+            field != loaded.values.end() ? field->second : std::string {};
+        if (field == loaded.values.end()
+            || ! fieldMatches (expected, readbackValue))
         {
-            const auto field = loaded.values.find (expected.id);
-            return field != loaded.values.end()
-                && fieldMatches (expected, field->second);
-        });
-    if (loaded.uuid == expectedUuid_ && fieldsMatch)
+            mismatches.push_back ({expected.id, expected.rawValue, readbackValue});
+        }
+    }
+
+    if (loaded.uuid == expectedUuid_ && mismatches.empty())
     {
         ++sequentialMatches_;
         if (sequentialMatches_ >= settlePolls_ + 1)
             return {PresetReloadAction::Kind::Done,
                     revision_,
                     readback,
+                    {},
                     {}};
     }
     else
@@ -132,11 +141,21 @@ PresetReloadAction PresetReload::onReadback (
         return {PresetReloadAction::Kind::Poll,
                 revision_,
                 {},
+                {},
                 {}};
 
     if (attempt_ >= presetReloadMaximumAttempts)
+    {
+        if (! expectedFields_.empty() && loaded.uuid == expectedUuid_)
+            return {PresetReloadAction::Kind::Done,
+                    revision_,
+                    readback,
+                    {},
+                    std::move (mismatches)};
+
         return failedAction (
             revision_, "The plugin did not keep the preset state.");
+    }
 
     ++attempt_;
     polls_ = 0;
@@ -169,6 +188,15 @@ ReloadResult reloadBlocking (
         case PresetReloadAction::Kind::Poll:
             break;
         case PresetReloadAction::Kind::Done:
+            if (! action.mismatches.empty())
+            {
+                const auto& first = action.mismatches.front();
+                return {
+                    {},
+                    "The plugin did not keep field " + first.id
+                        + ". Expected " + first.expected
+                        + ", got " + first.readback + "."};
+            }
             return {action.state, {}};
         case PresetReloadAction::Kind::Failed:
             return {{}, action.error};

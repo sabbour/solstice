@@ -258,6 +258,115 @@ TEST_CASE("preset reload compares a scaled Studio Player route weight")
     CHECK(done.kind == PresetReloadAction::Kind::Done);
 }
 
+TEST_CASE("preset reload accepts float-widened readback and rejects different values")
+{
+    const auto written = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    const auto widenedPlan = solstice::preset::planParamValue (
+        *written, "Preset Level", "0.4444444477558136");
+    REQUIRE(widenedPlan.valid());
+    const auto widened =
+        solstice::preset::apply (*written, widenedPlan.plan);
+    REQUIRE(widened.valid());
+
+    const auto differentPlan = solstice::preset::planParamValue (
+        *written, "Preset Level", "0.5");
+    REQUIRE(differentPlan.valid());
+    const auto different =
+        solstice::preset::apply (*written, differentPlan.plan);
+    REQUIRE(different.valid());
+
+    PresetReload reload;
+    const auto set = reload.start (
+        14,
+        *widened.document,
+        playerState(),
+        0,
+        {{"PARAM.Preset Level.value", "0.4444444444444444"}});
+    REQUIRE(set.kind == PresetReloadAction::Kind::SetState);
+
+    CHECK(reload.onReadback(stateWith(*different.document, playerState())).kind
+          == PresetReloadAction::Kind::Poll);
+    const auto done =
+        reload.onReadback(stateWith(*widened.document, playerState()));
+    CHECK(done.kind == PresetReloadAction::Kind::Done);
+    CHECK(done.mismatches.empty());
+}
+
+TEST_CASE("preset reload completes with mismatches when uuid matches after three attempts")
+{
+    const auto base = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    const auto expectedPlan = solstice::preset::planParamValue (
+        *base, "Preset Level", "0.2");
+    REQUIRE(expectedPlan.valid());
+    const auto expectedDoc =
+        solstice::preset::apply (*base, expectedPlan.plan);
+    REQUIRE(expectedDoc.valid());
+
+    const auto actualPlan = solstice::preset::planParamValue (
+        *base, "Preset Level", "0.8");
+    REQUIRE(actualPlan.valid());
+    const auto actualDoc =
+        solstice::preset::apply (*base, actualPlan.plan);
+    REQUIRE(actualDoc.valid());
+
+    const auto actualReadback = stateWith(*actualDoc.document, playerState());
+    PresetReload reload;
+    REQUIRE(reload.start (
+                15,
+                *expectedDoc.document,
+                playerState(),
+                0,
+                {{"PARAM.Preset Level.value", "0.2"}})
+                .kind
+            == PresetReloadAction::Kind::SetState);
+
+    for (int attempt = 1;
+         attempt < solstice::host::presetReloadMaximumAttempts;
+         ++attempt)
+    {
+        advanceUnsettled (reload, actualReadback);
+        CHECK(reload.onReadback (actualReadback).kind
+              == PresetReloadAction::Kind::SetState);
+    }
+    advanceUnsettled (reload, actualReadback);
+    const auto done = reload.onReadback (actualReadback);
+    CHECK(done.kind == PresetReloadAction::Kind::Done);
+    REQUIRE(done.mismatches.size() == 1);
+    CHECK(done.mismatches[0].id == "PARAM.Preset Level.value");
+    CHECK(done.mismatches[0].expected == "0.2");
+    CHECK(done.mismatches[0].readback == "0.8");
+}
+
+TEST_CASE("preset reload does not bypass settle polls when expected fields are empty")
+{
+    const auto document = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    const auto current = playerState();
+    const auto restore = stateWith (
+        *preset ("848d262d8ecb4782b64c0cf785589367"),
+        playerState (17));
+    PresetReload reload;
+    const auto set = reload.start (
+        16, *document, current, 24);
+    REQUIRE(set.kind == PresetReloadAction::Kind::SetState);
+
+    for (int attempt = 1;
+         attempt < solstice::host::presetReloadMaximumAttempts;
+         ++attempt)
+    {
+        advanceUnsettled (reload, restore);
+        CHECK(reload.onReadback (restore).kind
+              == PresetReloadAction::Kind::SetState);
+    }
+    advanceUnsettled (reload, restore);
+    const auto failed = reload.onReadback (set.state);
+    CHECK(failed.kind == PresetReloadAction::Kind::Failed);
+    CHECK(failed.error
+          == "The plugin did not keep the preset state.");
+}
+
 TEST_CASE("preset reload waits after an empty readback uuid")
 {
     const auto document = preset (

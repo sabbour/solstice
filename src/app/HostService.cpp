@@ -323,20 +323,29 @@ host::HostResult HostService::reloadDocument(
     if (! hasSession())
         return {};
 
+    const bool isReplacement = expectedFields.empty();
     if (reloadActive_)
     {
-        if (pendingDocument_ == nullptr)
-            pendingExpectedFields_ = activeExpectedFields_;
+        if (isReplacement)
+        {
+            pendingIsReplacement_ = true;
+            pendingExpectedFields_.clear();
+        }
+        else if (! pendingIsReplacement_)
+        {
+            if (pendingDocument_ == nullptr)
+                pendingExpectedFields_ = activeExpectedFields_;
+            mergeFields(pendingExpectedFields_, expectedFields);
+        }
         pendingDocument_ = document_;
         pendingPresetContext_ = nextPresetContext_;
-        mergeFields(pendingExpectedFields_, expectedFields);
         pendingPreservesLiveValues_ =
             pendingPreservesLiveValues_ && preserveLiveValues;
         return {};
     }
 
     startReload(document_, std::move(expectedFields),
-                preserveLiveValues, 0);
+                preserveLiveValues, 0, isReplacement);
     return {};
 }
 
@@ -719,6 +728,7 @@ void HostService::beginLoad(
     performanceParameters_.reset();
     reloadActive_ = false;
     pendingDocument_.reset();
+    pendingIsReplacement_ = false;
     activeExpectedFields_.clear();
     pendingExpectedFields_.clear();
     liveMacroValues_.fill(0.0);
@@ -868,7 +878,7 @@ void HostService::finishPluginLoad(
 
     startReload(
         document_, {}, false,
-        host::presetReloadFirstLoadSettlePolls);
+        host::presetReloadFirstLoadSettlePolls, true);
 }
 
 void HostService::runReloadAction(
@@ -903,6 +913,19 @@ void HostService::runReloadAction(
     case host::PresetReloadAction::Kind::Done:
     {
         stopTimer();
+        if (! action.mismatches.empty() && log_ != nullptr)
+        {
+            for (const auto& mismatch : action.mismatches)
+            {
+                auto fields = logFields(activePresetContext_);
+                fields.emplace_back("step", "reload_mismatch");
+                fields.emplace_back("outcome", "mismatch");
+                fields.emplace_back("field", mismatch.id);
+                fields.emplace_back("expected", mismatch.expected);
+                fields.emplace_back("readback", mismatch.readback);
+                log_->write("host_reload", fields);
+            }
+        }
         if (! activePreservesLiveValues_)
         {
             const auto read = readMacroValues();
@@ -956,11 +979,43 @@ void HostService::runReloadAction(
                            juce::String(bundle.wstring().c_str()));
             file->saveIfNeeded();
         }
-        showStatus(ui::HostState::Ready, "VST3 Ready",
-                   juce::String(bundle.wstring().c_str()));
+        if (! action.mismatches.empty())
+        {
+            const auto& first = action.mismatches.front();
+            showStatus(
+                ui::HostState::Ready,
+                "VST3 Ready",
+                juce::String("The plugin did not keep field ")
+                    + juce::String(first.id)
+                    + ". Expected " + juce::String(first.expected)
+                    + ", got " + juce::String(first.readback) + ".");
+        }
+        else
+        {
+            showStatus(ui::HostState::Ready, "VST3 Ready",
+                       juce::String(bundle.wstring().c_str()));
+        }
         break;
     }
     case host::PresetReloadAction::Kind::Failed:
+        if (log_ != nullptr)
+        {
+            auto fields = logFields(activePresetContext_);
+            fields.emplace_back("step", "reload_error");
+            fields.emplace_back("outcome", "error");
+            fields.emplace_back("error", action.error);
+            log_->write("host_reload", fields);
+            for (const auto& mismatch : action.mismatches)
+            {
+                auto mismatchFields = logFields(activePresetContext_);
+                mismatchFields.emplace_back("step", "reload_mismatch");
+                mismatchFields.emplace_back("outcome", "mismatch");
+                mismatchFields.emplace_back("field", mismatch.id);
+                mismatchFields.emplace_back("expected", mismatch.expected);
+                mismatchFields.emplace_back("readback", mismatch.readback);
+                log_->write("host_reload", mismatchFields);
+            }
+        }
         showError(action.error);
         break;
     }
@@ -1013,6 +1068,7 @@ void HostService::stopAndClose()
     activeReloadOperation_ = 0;
     activePresetContext_ = {};
     pendingDocument_.reset();
+    pendingIsReplacement_ = false;
     pendingPresetContext_ = {};
     activeExpectedFields_.clear();
     pendingExpectedFields_.clear();
@@ -1026,7 +1082,8 @@ void HostService::startReload(
     std::shared_ptr<const solstice::preset::PresetDocument> document,
     std::vector<host::PresetReadbackField> expectedFields,
     const bool preserveLiveValues,
-    const int settlePolls)
+    const int settlePolls,
+    const bool isReplacement)
 {
     if (document == nullptr || ! hasSession())
         return;
@@ -1038,12 +1095,15 @@ void HostService::startReload(
         activePresetContext_.version = document->version().value;
     logHostCall("reload", "start", activePresetContext_);
 
-    ignoredPianoVoices_.insert(
-        activePianoVoices_.begin(),
-        activePianoVoices_.end());
-    activePianoVoices_.clear();
-    pianoReady_ = false;
-    liveAudio_->releaseLocalNotes();
+    if (isReplacement)
+    {
+        ignoredPianoVoices_.insert(
+            activePianoVoices_.begin(),
+            activePianoVoices_.end());
+        activePianoVoices_.clear();
+        pianoReady_ = false;
+        liveAudio_->releaseLocalNotes();
+    }
     const auto currentState = readState();
     if (! currentState.ok())
     {
@@ -1072,11 +1132,13 @@ void HostService::finishReload()
     auto document = std::move(pendingDocument_);
     auto fields = std::move(pendingExpectedFields_);
     pendingExpectedFields_.clear();
+    const auto isReplacement = pendingIsReplacement_ || fields.empty();
+    pendingIsReplacement_ = false;
     const auto preserve = pendingPreservesLiveValues_;
     nextPresetContext_ = std::move(pendingPresetContext_);
     pendingPresetContext_ = {};
     pendingPreservesLiveValues_ = true;
-    startReload(std::move(document), std::move(fields), preserve, 0);
+    startReload(std::move(document), std::move(fields), preserve, 0, isReplacement);
 }
 
 host::HostResult HostService::writeMacroValues()

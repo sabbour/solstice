@@ -1035,3 +1035,93 @@ TEST_CASE("the MPE layout is stored and written to the plugin MPE parameters")
     CHECK(value(1616155071) == doctest::Approx(0.0f));
     CHECK(value(959611820) == doctest::Approx(1.0f));
 }
+
+TEST_CASE("single-field edit keeps piano ready and logs reload mismatches without closing")
+{
+    const auto directory = std::filesystem::current_path()
+        / ("host-service-mismatch-" + std::to_string(GetCurrentProcessId()));
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    std::atomic<int> loadCount { 0 };
+    const auto currentState = playerState();
+    std::vector<solstice::ui::HostStatusModel> statuses;
+
+    {
+        solstice::win::RuntimeLog log(directory);
+        app::HostService::TestHooks hooks;
+        hooks.hash = [](const std::filesystem::path&) { return std::string(); };
+        hooks.load = [&loadCount](std::uint64_t, const std::filesystem::path&, bool) { ++loadCount; };
+        hooks.parameterList = [] { return performanceParameterList(); };
+        hooks.state = [currentState] { return currentState; };
+        hooks.setState = [](const solstice::host::PluginStateBlob&) { return solstice::host::HostResult {}; };
+        hooks.readParameter = [](const solstice::host::PerformanceParameter&) {
+            return solstice::host::ParameterValueResult { {}, 0.0F };
+        };
+        hooks.setParameter = [](const solstice::host::PerformanceParameter&, float) {
+            return solstice::host::HostResult {};
+        };
+        hooks.openAudio = [] { return solstice::host::HostResult {}; };
+
+        app::HostService service(testSettings.get(), std::move(hooks));
+        service.setRuntimeLog(&log);
+        service.setStatusCallback([&statuses](const solstice::ui::HostStatusModel& status) {
+            statuses.push_back(status);
+        });
+        service.loadBundle("C:\\Current.vst3", false);
+        pumpUntil([&loadCount] { return loadCount.load() == 1; }, "plugin load");
+        service.reloadActionForTesting(
+            service.generation(),
+            { solstice::host::PresetReloadAction::Kind::Done,
+              service.generation(), currentState, {} });
+        REQUIRE(service.pianoReady());
+
+        app::PresetSession session;
+        REQUIRE(service.reloadDocument(
+            session.document(),
+            { { "PARAM.Preset Level.value", "0.2" } },
+            true).ok());
+        CHECK(service.pianoReady());
+
+        service.reloadActionForTesting(
+            service.generation(),
+            { solstice::host::PresetReloadAction::Kind::Done,
+              service.generation(),
+              currentState,
+              {},
+              { { "PARAM.Preset Level.value", "0.2", "0.8" } } });
+        CHECK(service.pianoReady());
+        REQUIRE_FALSE(statuses.empty());
+        CHECK(statuses.back().state == solstice::ui::HostState::Ready);
+        CHECK(statuses.back().detail.contains("PARAM.Preset Level.value"));
+
+        REQUIRE(service.reloadDocument(
+            session.document(),
+            { { "PARAM.Preset Level.value", "0.3" } },
+            true).ok());
+        CHECK(service.pianoReady());
+        REQUIRE(service.reloadDocument(
+            session.document(), {}, false).ok());
+        service.reloadActionForTesting(
+            service.generation(),
+            { solstice::host::PresetReloadAction::Kind::Done,
+              service.generation(), currentState, {} });
+        CHECK_FALSE(service.pianoReady());
+    }
+
+    const auto file = *std::find_if(
+        std::filesystem::directory_iterator(directory),
+        std::filesystem::directory_iterator(),
+        [](const auto& entry) { return entry.path().extension() == ".log"; });
+    std::ifstream input(file.path(), std::ios::binary);
+    const std::string text{std::istreambuf_iterator<char>(input),
+                           std::istreambuf_iterator<char>()};
+    input.close();
+    CHECK(text.find("\"step\":\"reload_mismatch\"") != std::string::npos);
+    CHECK(text.find("\"field\":\"PARAM.Preset Level.value\"") != std::string::npos);
+    CHECK(text.find("\"expected\":\"0.2\"") != std::string::npos);
+    CHECK(text.find("\"readback\":\"0.8\"") != std::string::npos);
+    std::filesystem::remove_all(directory);
+}

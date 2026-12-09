@@ -20,6 +20,17 @@ inline constexpr int presetReloadMaximumAttempts = 3;
 inline constexpr int presetReloadFirstLoadSettlePolls = 24;
 
 /**
+ * One readback field mismatch. The struct owns all three strings.
+ * Any thread can copy it. It has no failure state.
+ */
+struct PresetFieldMismatch
+{
+    std::string id;
+    std::string expected;
+    std::string readback;
+};
+
+/**
  * One reload action. The action owns its state and error text.
  * Any thread can copy an action. Each action has one reload revision.
  * Invalid operations produce the Failed kind and an error.
@@ -38,6 +49,7 @@ struct PresetReloadAction
     std::uint64_t revision = 0;
     PluginStateBlob state;
     std::string error;
+    std::vector<PresetFieldMismatch> mismatches;
 };
 
 /**
@@ -60,7 +72,8 @@ public:
         std::vector<PresetReadbackField> expectedFields = {});
 
     // The driver sends each sequential state readback.
-    // Decode errors and an unsettled third attempt return Failed.
+    // Decode errors return Failed.
+    // An unsettled third attempt returns Done with mismatches when expected fields exist and the UUID matches, or Failed otherwise.
     [[nodiscard]] Action onReadback (
         const PluginStateBlob& readback);
 

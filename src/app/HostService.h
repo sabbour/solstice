@@ -352,7 +352,8 @@ private:
         std::shared_ptr<const solstice::preset::PresetDocument> document,
         std::vector<host::PresetReadbackField> expectedFields,
         bool preserveLiveValues,
-        int settlePolls);
+        int settlePolls,
+        bool isReplacement);
     void finishReload();
     [[nodiscard]] host::HostResult writeMacroValues();
     [[nodiscard]] host::HostResult readMacroValues();
@@ -414,6 +415,7 @@ private:
     bool pianoReady_ = false;
     bool activePreservesLiveValues_ = false;
     bool pendingPreservesLiveValues_ = true;
+    bool pendingIsReplacement_ = false;
     std::uint64_t nextReloadOperation_ = 0;
     std::uint64_t activeReloadOperation_ = 0;
     HostPresetContext nextPresetContext_;
