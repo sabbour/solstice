@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <string_view>
 
 /**
@@ -29,4 +30,20 @@ inline constexpr std::array<std::string_view, 26> timbre {
     "Detuned",    "Dissonant", "Distorted", "Ethnic", "Fat",     "Formant",  "Glassy",  "Membrane", "Metallic",
     "Noisy",      "Resonant", "Rich",    "Sharp",       "Soft",   "Vintage",  "Warm",    "Wood"
 };
+
+/** One tag group: its caption and its labels in chip order. */
+struct Group
+{
+    std::string_view name;
+    const std::string_view* labels;
+    std::size_t count;
+};
+
+/** SOURCE, INSTRUMENT, ARTICULATION, and TIMBRE, in the order of the browser and SAVE AS. */
+inline constexpr std::array<Group, 4> groups { {
+    { "SOURCE", source.data(), source.size() },
+    { "INSTRUMENT", instrument.data(), instrument.size() },
+    { "ARTICULATION", articulation.data(), articulation.size() },
+    { "TIMBRE", timbre.data(), timbre.size() },
+} };
 } // namespace solstice::ui::preset_tags

@@ -3,6 +3,7 @@
 #include "GallerySection.h"
 #include "editor/EffectsFixture.h"
 #include "editor/PresetBrowserFixture.h"
+#include "editor/SaveAsFixture.h"
 #include "editor/WorkspaceFixture.h"
 #include "editor/RoutingFixture.h"
 #include "editor/SynthFixture.h"
@@ -14,6 +15,7 @@
 #include "panels/ModulationPopup.h"
 #include "panels/OnboardingView.h"
 #include "panels/RoutingPage.h"
+#include "panels/SaveAsPanel.h"
 #include "panels/SynthPage.h"
 #include "panels/UnsavedDialog.h"
 #include "shell/AppShell.h"
@@ -382,6 +384,19 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
             browser.showView(state.view);
             shell.setPage(&browser, "PRESETS", nullptr);
             checkSnapshot(shell, juce::String("page-preset-") + state.name + "-" + suffix, update);
+            shell.setPage(nullptr, {});
+        }
+
+        // SAVE AS opens over the editor page from the top bar, as in mock 08.
+        for (const auto& state : gallery::editor::saveAsStates())
+        {
+            ui::SaveAsPanel saveAs;
+            saveAs.setModel(state.model);
+            shell.setSelectedTab(ui::EditorTab::Synth);
+            shell.setPage(&synth, "SYNTH", &lower);
+            shell.showModal(&saveAs, &shell.saveAsButton());
+            checkSnapshot(shell, juce::String(state.name) + "-" + suffix, update);
+            shell.closeModal();
             shell.setPage(nullptr, {});
         }
     }

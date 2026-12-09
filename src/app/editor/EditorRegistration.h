@@ -11,10 +11,12 @@
 #include "panels/LowerWorkspace.h"
 #include "panels/PresetBrowserPage.h"
 #include "panels/RoutingPage.h"
+#include "panels/SaveAsPanel.h"
 #include "panels/SynthPage.h"
 #include "panels/UnsavedDialog.h"
 #include "shell/AppShell.h"
 
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <vector>
@@ -53,6 +55,14 @@ namespace solstice::app::editor
  * openPresetBrowser. It shows the browser page in place of the editor
  * page. Escape in the browser shows the last editor page again.
  *
+ * The main window sets saveAs and userPresets before the first
+ * registration. A null saveAs gives no SAVE AS panel. userPresets returns
+ * the My presets folder at the time of the call. registerSaveAs sets
+ * openSaveAs. It shows the SAVE AS panel as the modal with the current
+ * preset name, tags, and description. The SAVE AS command of the top bar
+ * calls openSaveAs. The panel writes only after the user clicks `Save As`
+ * or `Update`. A write error keeps the panel open with its values.
+ *
  * The main window makes one instance and calls every registration on the
  * JUCE message thread before the window shows. A registration must not
  * delete an object. It cannot fail. Allocation can throw an exception.
@@ -79,6 +89,9 @@ struct EditorParts
     std::function<void(std::function<void()>)> continueAfterUnsaved;
     ui::PresetBrowserPage* browser { nullptr };
     std::function<void()> openPresetBrowser;
+    ui::SaveAsPanel* saveAs { nullptr };
+    std::function<std::filesystem::path()> userPresets;
+    std::function<void()> openSaveAs;
 };
 
 // The main window calls the registrations in this order. Each comment names the slice of

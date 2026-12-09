@@ -350,6 +350,8 @@ private:
 
         editorParts_.saveDocument = [this](std::function<void()> after) { saveDocument(std::move(after)); };
         editorParts_.browser = &presetBrowser_;
+        editorParts_.saveAs = &saveAsPanel_;
+        editorParts_.userPresets = [this] { return paths_.userPresets; };
 
         // Each Equator2 replica slice connects its views in its own registration, in this fixed order.
         app::editor::registerPanelState(editorParts_);
@@ -820,6 +822,11 @@ private:
             saveDocument();
             break;
         case ui::DocumentCommand::SaveAs:
+            if (editorParts_.openSaveAs)
+            {
+                editorParts_.openSaveAs();
+                break;
+            }
             choosePreset(
                 "Save preset as", true,
                 [this](const std::filesystem::path& path)
@@ -845,6 +852,7 @@ private:
     ui::GlobalPanel globalPanel_;
     ui::UnsavedDialog unsavedDialog_;
     ui::PresetBrowserPage presetBrowser_;
+    ui::SaveAsPanel saveAsPanel_;
     ui::CoverCropPanel cropPanel_;
     ui::InstallConfirmation confirmPanel_;
     ui::OnboardingViewModel viewModel_;

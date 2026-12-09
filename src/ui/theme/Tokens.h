@@ -497,6 +497,35 @@ inline constexpr Bounds piano { 3, 882, 1453, 86 };
 } // namespace canvas::browser
 
 /**
+ * The SAVE AS panel in canvas px. The tag column, its header, the groups, the
+ * name field, the description, and the buttons come from the Save As rows of
+ * the geometry record in docs/specs/EDITOR_UI.md. The rectangles with a
+ * "derived" comment have no measured bounds. They use the free space around
+ * the measured fields.
+ */
+namespace canvas::saveAs
+{
+inline constexpr Bounds page { 0, 30, 1461, 942 }; // derived: the canvas under the top bar
+inline constexpr Bounds tagColumn { 0, 68, 493, 810 };
+inline constexpr Bounds header { 0, 30, 492, 37 };
+/** TYPE, SOURCE, INSTRUMENT, ARTICULATION, and TIMBRE. */
+inline constexpr std::array<Bounds, 5> groups { { { 0, 109, 279, 52 },
+                                                  { 0, 236, 492, 52 },
+                                                  { 0, 363, 492, 100 },
+                                                  { 0, 537, 492, 100 },
+                                                  { 0, 712, 492, 124 } } };
+inline constexpr Bounds nameCaption { 672, 209, 610, 20 };        // derived
+inline constexpr Bounds name { 672, 231, 610, 22 };
+inline constexpr Bounds target { 672, 259, 610, 16 };             // derived
+inline constexpr Bounds warning { 672, 279, 610, 16 };            // derived
+inline constexpr Bounds error { 672, 299, 610, 16 };              // derived
+inline constexpr Bounds descriptionCaption { 647, 318, 660, 20 }; // derived
+inline constexpr Bounds description { 647, 340, 660, 229 };
+/** Cancel and the save button, from left to right. */
+inline constexpr std::array<Bounds, 2> actions { { { 877, 799, 95, 20 }, { 981, 799, 95, 20 } } };
+} // namespace canvas::saveAs
+
+/**
  * The controls of the lower workspace in canvas px. The panel and graph
  * rectangles come from the geometry record in docs/specs/EDITOR_UI.md. The
  * other rectangles put the controls in those panels. A rectangle with an

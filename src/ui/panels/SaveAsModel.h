@@ -1,7 +1,9 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace solstice::ui
@@ -45,5 +47,32 @@ struct SaveAsModel
     bool available = false;
     std::string error;
 };
+
+/// The panel asks the app for a new model after a change of the name, the
+/// description, the type, or a tag. The request holds all panel values.
+struct EditSaveAs
+{
+    SaveAsRequest request;
+};
+
+/// The panel asks the app to write the request. mode is the action that the
+/// user clicked: `Save As` or `Update`. The app writes over an existing file
+/// only when mode is Update.
+struct SubmitSaveAs
+{
+    SaveAsRequest request;
+    SaveAsMode mode = SaveAsMode::SaveAs;
+};
+
+/// The panel asks the app to close it without a write. Cancel and Escape send it.
+struct CancelSaveAs
+{
+};
+
+/// One typed action from the Save As panel. A value type. Any thread can copy it.
+/// Copy can throw an allocation exception.
+using SaveAsAction = std::variant<EditSaveAs, SubmitSaveAs, CancelSaveAs>;
+/// Gets each action of the Save As panel on the JUCE message thread.
+using SaveAsActionCallback = std::function<void(const SaveAsAction&)>;
 
 } // namespace solstice::ui

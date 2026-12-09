@@ -17,7 +17,8 @@ namespace solstice::ui
  * sends Cancel if the text changed. The clear button empties the text and
  * sends Commit. The Search style adds a search icon and sends Preview after
  * each change. For the Search style, a Preview also counts as a change. The
- * Multiline style has a well of two control heights. In it, Return adds a
+ * Multiline style has a well of at least two control heights. A taller field
+ * gives the extra height to the well. In it, Return adds a
  * line break, and Ctrl+Return or focus loss sends Commit with the line
  * breaks.
  *
