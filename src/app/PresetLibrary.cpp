@@ -476,6 +476,14 @@ void PresetLibrary::setLoadedPath(const std::optional<std::filesystem::path>& pa
     loadedPath_ = path;
 }
 
+void PresetLibrary::setFavorites(std::vector<std::string> uuids)
+{
+    favorites_ = std::move(uuids);
+    std::sort(favorites_.begin(), favorites_.end());
+    favorites_.erase(std::unique(favorites_.begin(), favorites_.end()), favorites_.end());
+    favoritesLoaded_ = true;
+}
+
 ui::PresetBrowserModel PresetLibrary::browserModel(ui::PresetQuery query) const
 {
     ui::PresetBrowserModel model;
@@ -506,8 +514,14 @@ std::vector<ui::PresetRowModel> PresetLibrary::visibleRows(
     std::vector<std::size_t> indices;
     indices.reserve(result_.rows.size());
     for (std::size_t index = 0; index < result_.rows.size(); ++index)
-        if (matches(result_.rows[index], query))
+    {
+        auto row = result_.rows[index];
+        row.favorite = favoritesLoaded_
+            ? std::binary_search(favorites_.begin(), favorites_.end(), row.uuid)
+            : row.favorite;
+        if (matches(row, query))
             indices.push_back(index);
+    }
 
     if (query.sort == ui::PresetSort::Name)
     {
@@ -533,7 +547,12 @@ std::vector<ui::PresetRowModel> PresetLibrary::visibleRows(
     std::vector<ui::PresetRowModel> rows;
     rows.reserve(indices.size());
     for (const auto index : indices)
+    {
         rows.push_back(result_.rows[index]);
+        rows.back().favorite = favoritesLoaded_
+            ? std::binary_search(favorites_.begin(), favorites_.end(), rows.back().uuid)
+            : rows.back().favorite;
+    }
     return rows;
 }
 

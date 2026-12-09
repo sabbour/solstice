@@ -66,23 +66,27 @@ void registerSaveAs(EditorParts& parts)
         return saveAsModel(folder, request, parts.session.path());
     };
 
-    parts.openSaveAs = [&parts, modelFor]
+    auto afterSave = std::make_shared<std::function<void()>>();
+
+    parts.openSaveAs = [&parts, modelFor, afterSave](std::function<void()> after)
     {
         if (!parts.session.canSaveAs())
         {
             parts.showMessage("Save As is unavailable for this version.");
             return;
         }
+        *afterSave = std::move(after);
         parts.saveAs->setModel(modelFor(currentRequest(parts.session)));
         parts.shell.showModal(parts.saveAs, &parts.shell.saveAsButton());
     };
 
     parts.saveAs->setActionCallback(
-        [&parts, modelFor](const ui::SaveAsAction& action)
+        [&parts, modelFor, afterSave](const ui::SaveAsAction& action)
         {
             if (std::holds_alternative<ui::CancelSaveAs>(action))
             {
                 // Cancel writes nothing, so an existing file stays as it is.
+                *afterSave = {};
                 parts.shell.closeModal();
                 return;
             }
@@ -115,8 +119,12 @@ void registerSaveAs(EditorParts& parts)
             parts.wiring.sync();
             if (parts.refresh)
                 parts.refresh();
+            if (parts.refreshLibrary)
+                parts.refreshLibrary();
             parts.wiring.documentReplaced(true);
             parts.shell.closeModal();
+            if (auto continuation = std::exchange(*afterSave, {}))
+                continuation();
         });
 }
 } // namespace solstice::app::editor

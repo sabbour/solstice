@@ -98,6 +98,10 @@ public:
     const LibraryScan& result() const;
     /** Sets the path that supplies loadedId for browser models. The value is copied. */
     void setLoadedPath(const std::optional<std::filesystem::path>& path);
+    /** Copies favorite UUIDs for row models and query filtering on the message thread.
+     *  The values have no external lifetime. Allocation can throw an exception.
+     */
+    void setFavorites(std::vector<std::string> uuids);
     /** Creates copied, filtered, and sorted browser data for the current result. */
     ui::PresetBrowserModel browserModel(ui::PresetQuery query) const;
     /** Returns copied rows that match query in display order. The function cannot fail. */
@@ -129,6 +133,8 @@ private:
     std::filesystem::path myPresets_;
     std::optional<std::filesystem::path> loadedPath_;
     LibraryScan result_;
+    std::vector<std::string> favorites_;
+    bool favoritesLoaded_ = false;
     std::uint64_t generation_ = 0;
     std::optional<Work> pending_;
     std::shared_ptr<std::atomic<bool>> runningCancel_;

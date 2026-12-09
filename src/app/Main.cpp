@@ -6,6 +6,7 @@
 #include "SetupService.h"
 #include "SoundpackController.h"
 #include "PresetWiring.h"
+#include "Win.h"
 #include "SolsticeVersion.h"
 #include "editor/EditorRegistration.h"
 
@@ -33,6 +34,7 @@ namespace
 {
 namespace app = solstice::app;
 namespace host = solstice::host;
+namespace win = solstice::win;
 namespace preset = solstice::preset;
 namespace setup = solstice::setup;
 namespace soundpacks = solstice::soundpacks;
@@ -237,6 +239,7 @@ public:
                     }
 
                     safe->paths_ = resolved.paths;
+                    safe->configureLibrary();
                     // Soundpack recovery runs with normal access and never waits for the setup helper.
                     safe->soundpacks_.start(soundpacks::installPaths(resolved.paths.soundpacks),
                                             resolved.paths.userPresets);
@@ -351,6 +354,9 @@ private:
         editorParts_.browser = &presetBrowser_;
         editorParts_.saveAs = &saveAsPanel_;
         editorParts_.userPresets = [this] { return paths_.userPresets; };
+        editorParts_.library = &presetLibrary_;
+        editorParts_.collections = presetCollections_.get();
+        editorParts_.refreshLibrary = [this] { scanLibrary(); };
 
         // Each Equator2 replica slice connects its views in its own registration, in this fixed order.
         app::editor::registerPanelState(editorParts_);
@@ -374,6 +380,35 @@ private:
     void updateInstallPage()
     {
         installPage_.setModel(soundpacks_.pageModel());
+    }
+
+    void configureLibrary()
+    {
+        const auto local = win::knownFolder(win::KnownFolder::LocalAppData);
+        const auto documents = win::knownFolder(win::KnownFolder::Documents);
+        if (local.status.ok && documents.status.ok)
+        {
+            presetCollections_ = std::make_unique<app::PresetCollections>(
+                local.path / "Solstice" / "favorites.json",
+                session_.factoryRoot(),
+                documents.path / "ROLI" / "Equator2" / "Playlists");
+            editorParts_.collections = presetCollections_.get();
+        }
+    }
+
+    void scanLibrary()
+    {
+        if (paths_.userPresets.empty())
+            return;
+        presetLibrary_.scan(session_.factoryRoot() / "Presets", paths_.userPresets);
+    }
+
+    void libraryChanged()
+    {
+        if (editorParts_.updateBrowserModel)
+            editorParts_.updateBrowserModel();
+        if (editorParts_.updateTopBar)
+            editorParts_.updateTopBar();
     }
 
     void showSoundpackModal(app::SoundpackModal modal)
@@ -520,6 +555,11 @@ private:
         {
             stopTimer();
         }
+        if (!libraryOpened_)
+        {
+            libraryOpened_ = true;
+            scanLibrary();
+        }
         layoutHiddenPagesOnce();
     }
 
@@ -646,6 +686,7 @@ private:
                                                             result.getFullPathName());
                 safe->settings_.getUserSettings()->saveIfNeeded();
                 safe->soundpacks_.setUserPresets(safe->paths_.userPresets);
+                safe->scanLibrary();
                 safe->inspectAgain("Inspecting setup folders.");
             });
     }
@@ -713,17 +754,13 @@ private:
 
     void choosePreset(
         const juce::String& title,
-        bool save,
         std::function<void(const std::filesystem::path&)> complete)
     {
         auto start = juce::File(
             juce::String(paths_.userPresets.wstring().c_str()));
-        const auto fileFlags = save
-            ? juce::FileBrowserComponent::saveMode
-                | juce::FileBrowserComponent::canSelectFiles
-                | juce::FileBrowserComponent::warnAboutOverwriting
-            : juce::FileBrowserComponent::openMode
-                | juce::FileBrowserComponent::canSelectFiles;
+        const auto fileFlags =
+            juce::FileBrowserComponent::openMode
+            | juce::FileBrowserComponent::canSelectFiles;
         fileChooser_ = std::make_unique<juce::FileChooser>(
             title, start, "*.equatorpreset", true);
         const auto safe = juce::Component::SafePointer<MainWindow>(this);
@@ -741,39 +778,22 @@ private:
             });
     }
 
-    void saveToPath(
-        const std::filesystem::path& path,
-        const bool saveAs)
-    {
-        const auto result = saveAs
-            ? session_.saveAs(path, true)
-            : session_.save(path, true);
-        reportSessionResult(result);
-        if (result.ok && saveAs)
-            presetWiring_.documentReplaced(true);
-    }
-
     void saveDocument(std::function<void()> after = {})
     {
         if (session_.path())
         {
             const auto result = session_.save();
             reportSessionResult(result);
-            if (result.ok && after)
-                after();
+            if (result.ok)
+            {
+                scanLibrary();
+                if (after)
+                    after();
+            }
             return;
         }
-        choosePreset(
-            "Save preset", true,
-            [this, after = std::move(after)](
-                const std::filesystem::path& path)
-            {
-                const auto result =
-                    session_.save(path, true);
-                reportSessionResult(result);
-                if (result.ok && after)
-                    after();
-            });
+        if (editorParts_.openSaveAs)
+            editorParts_.openSaveAs(std::move(after));
     }
 
     void continueAfterUnsaved(std::function<void()> action)
@@ -805,7 +825,7 @@ private:
                 [this]
                 {
                     choosePreset(
-                        "Open preset", false,
+                        "Open preset",
                         [this](const std::filesystem::path& path)
                         {
                             const auto result = session_.open(path);
@@ -824,13 +844,9 @@ private:
         case ui::DocumentCommand::SaveAs:
             if (editorParts_.openSaveAs)
             {
-                editorParts_.openSaveAs();
+                editorParts_.openSaveAs({});
                 break;
             }
-            choosePreset(
-                "Save preset as", true,
-                [this](const std::filesystem::path& path)
-                { saveToPath(path, true); });
             break;
         }
     }
@@ -861,6 +877,9 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser_;
     juce::ThreadPool threadPool_ { 1 };
     app::HostService hostService_ { settings_ };
+    app::PresetLibrary presetLibrary_ {
+        { {}, {}, [this] { libraryChanged(); } }
+    };
     app::PresetWiring presetWiring_ {
         session_, editorState_,
         {
@@ -886,6 +905,8 @@ private:
         [this] { updateEditorPages(); },
         [this](const std::string& message) { showMessage(message); }
     };
+    std::unique_ptr<app::PresetCollections> presetCollections_;
+    bool libraryOpened_ { false };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     // The last member, so its workers stop before the pages and panels that its results update go away.
     app::SoundpackController soundpacks_ {

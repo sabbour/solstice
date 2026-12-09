@@ -94,7 +94,8 @@ public:
                 return;
             case ui::TopBarCommand::PreviousPreset:
             case ui::TopBarCommand::NextPreset:
-                // The buttons stay disabled until #57 supplies the library list to the preset browser.
+                if (parts_.stepPreset)
+                    parts_.stepPreset(command == ui::TopBarCommand::PreviousPreset ? -1 : 1);
                 return;
             case ui::TopBarCommand::Browse:
                 // Without a browser page, the preset name opens the file chooser of Open.
@@ -144,6 +145,7 @@ public:
         ui::TopBarModel model;
         model.canUndo = history_.canUndo() && parts_.session.editable();
         model.canRedo = history_.canRedo() && parts_.session.editable();
+        model.canStep = parts_.canStepPreset && parts_.canStepPreset();
         model.stepReason = stepReason;
         model.analyzer = !parts_.panel.source.has_value();
         const auto level = parts_.host.outputLevel();
@@ -520,6 +522,7 @@ void registerTopBar(EditorParts& parts)
         parts.shell.setHostStatus(status);
         controller->update();
     });
+    parts.updateTopBar = [controller] { controller->update(); };
     parts.modelUpdates.push_back([controller] { controller->update(); });
 }
 } // namespace solstice::app::editor
