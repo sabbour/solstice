@@ -3,30 +3,32 @@
 </p>
 
 
-Solstice is a planned Windows desktop editor, Soundpack installer, and ROLI Studio Player patcher for Equator2 presets. The app will implement patching in C++; the retained PowerShell script is a manual fallback and reference tool. The project starts at `0.1.0` and uses Changesets for versioning and release notes. It hosts the patched `ROLI Studio Player.vst3` for audio output instead of implementing a separate synth engine.
+Solstice is a Windows desktop MPE preset editor, Soundpack builder, and ROLI Studio Player 1.4.1 patcher. It hosts the patched `ROLI Studio Player.vst3` for live audio output instead of implementing a separate synth engine.
 
-Solstice is designed to read, edit, and generate exact `.equatorpreset` files in preset format 2.0.11. Imported files are edited through byte-range patches so unknown content stays unchanged. New files use a canonical preset format 2.0.11 emitter and are considered compatible only after Equator2, Studio Player EXE, and Studio Player VST3 accept them and preserve the expected state.
+Read the [Solstice user guide](https://sabbour.me/solstice/) for setup, editing, and Soundpack instructions.
+
+## What Solstice does
+
+- **Onboarding and patching:** Checks ROLI Studio Player 1.4.1 hashes, creates backups, patches `ROLI Studio Player.exe` and `ROLI Studio Player.vst3` through a native setup helper on user confirmation, and recovers interrupted pairs. `Patch-RoliStudioPlayer.ps1` stays in the repository as a manual fallback.
+- **Preset editing:** Reads, edits, and creates preset format 2.0.11 `.equatorpreset` files with byte-range patches so unknown content stays unchanged. Supports Wavetable and Noise sources, Filter 1 and Filter 2, Routing, Effects inspection, Global settings, Macros, Envelopes, LFOs, Math, Random, and MPE expression curves.
+- **Live MPE audition:** Plays notes from the on-screen Keytracking piano or external MIDI and MPE controllers. Updates the five live macros immediately and reloads full preset state on control release.
+- **Preset library:** Browses factory presets and **My presets**, filters by location, type, and tags, manages favorites and `.rolicollection` playlists, plays older formats read-only, and saves editable copies with `SAVE AS`.
+- **Soundpack builder:** Organizes presets and original or custom 13:20 cover art into saved drafts, validates manifests and UUIDs, and installs packs atomically to `%PUBLIC%\Documents\ROLI\Soundpacks` with per-pack backup and recovery.
+- **Context help and diagnostics:** Shows tooltips and the `F1` Info panel for controls and pages, and records isolated session logs and crash dumps under `%LOCALAPPDATA%\Solstice\`.
 
 ## Project documents
 
+- [User website and guide](https://sabbour.me/solstice/) — installation, workflows, and troubleshooting for musicians
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — module boundaries, contracts, threading, and tests
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — build, Changesets, and contribution workflow
-- [`AGENTS.md`](AGENTS.md) — source-of-truth guidance for coding agents
-- [`docs/specs/CONTROL_MATRIX.md`](docs/specs/CONTROL_MATRIX.md) — complete observed control inventory
+- [`AGENTS.md`](AGENTS.md) — source-of-truth rules for coding agents
+- [`docs/specs/CONTROL_MATRIX.md`](docs/specs/CONTROL_MATRIX.md) — observed control inventory
 - [`PRODUCT.md`](PRODUCT.md) — product scope and constraints
-- [`docs/specs`](docs/specs/README.md) — feature specs: onboarding, editor UI, VST3 host, MPE piano, preset editing, and Soundpacks
+- [`docs/specs`](docs/specs/README.md) — feature specifications
 - [`docs/specs/PRESET_FORMAT.md`](docs/specs/PRESET_FORMAT.md) — exact-format parser, emitter, field ownership, and compatibility tests
 - [`docs/design`](docs/design) — implementation design for each phase issue
 - [`preset-schema/2.0.11.document.json`](preset-schema/2.0.11.document.json) — observed preset format 2.0.11 field and document schema
-- [`.impeccable/mocks`](.impeccable/mocks) — current Solstice UI mocks
-
-## Implementation order
-
-1. First-launch onboarding, EXE/VST3 hash checks, and patching
-2. Complete editor UI with unwired controls
-3. Patched `ROLI Studio Player.vst3` hosting and state loading
-4. Control-to-preset wiring and reload on control release
-5. Multi-Soundpack creation, validation, and installation
+- [`.impeccable/mocks`](.impeccable/mocks) — Solstice UI mocks
 
 ## Supported Studio Player binaries
 
