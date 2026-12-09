@@ -1,61 +1,49 @@
 # Effects
 
-The `EFFECTS` page holds two lanes of six effect slots. Lane 1 (`FX 1`) uses slots 1 to 6, and Lane 2 (`FX 2`) uses slots 7 to 12.
+Give a lead space without losing its attack. A short phrase with a gap after it tells you more about a delay or reverb than a held note.
 
 <figure class="sol-frame">
   <img src="/images/effects.png" alt="The Solstice EFFECTS page with input rail, two lanes of six slots, and the inspector">
 </figure>
 
-## How lanes and order work
+## Keep the attack, then hear the tail
 
-Audio travels through the active slots in each lane from left to right. Slot order changes the sound because each module processes the output of the previous slot. Placing distortion before reverb dirties the signal entering the space, while placing distortion after reverb distorts the reverb tail itself.
+Start from a preset that already has an active delay or reverb. A blank `init MPE` preset has no loaded effect to adjust.
 
-The input rail on the left shows the stored lane routing configuration:
+1. Open the preset. If it is read-only, make an editable copy with `SAVE AS`.
+2. On `EFFECTS`, select the delay or reverb slot to see its name and lane.
+3. Play four short notes. Leave one beat of silence after the last note.
+4. Turn on `EFFECTS BYPASS`. Play the same phrase at the same pace.
+5. Turn off `EFFECTS BYPASS`. Turn off the delay or reverb slot. Play the phrase again.
+6. Turn the slot back on if its tail leaves enough room for the next phrase.
+7. Save your version with `SAVE AS`.
 
-- **`Mixed`**: Feeds the output of `FX 1` into `FX 2`.
-- **`Parallel`**: Keeps `FX 1` and `FX 2` separate until their outputs combine.
-- **Feedback configurations**: Feed the output of `FX 1` back into `FX 1` for deeper repeats or resonance.
+The bypass comparison shows what both effect lanes add. The slot comparison shows what one effect adds in its current position. If the tail masks the next phrase, leave that slot off or start from a preset with a shorter tail.
 
-A `Dry` path from `ROUTING` bypasses both effect lanes completely. An effect's own `Dry / Wet` knob blends the unprocessed input of that single slot with its processed output.
+On a preset with an independent effect lane, balance the tail against the attack on [Routing](/guide/routing). Start by lowering the send into that lane by about `6 dB`. Keep a dry path for the attack. Do not raise the VCA base values to balance the two paths.
 
-## 0.1.0 access on the `EFFECTS` page
+## Follow the effect order
 
-In an editable preset, you can select slots, turn loaded effects on or off, and toggle `EFFECTS BYPASS`. Lane configuration, slot types, and inspector parameters are **Read-only** in 0.1.0. Moving slots and loading or saving effect chains are unavailable in 0.1.0.
+`FX 1` uses slots 1 to 6. `FX 2` uses slots 7 to 12. Each lane processes active slots from left to right.
 
-| Action | 0.1.0 access |
-| --- | --- |
-| **Select slot (1–12)** | **Editable** (inspects slot parameters) |
-| **Toggle loaded effect power** | **Editable** |
-| **`EFFECTS BYPASS`** | **Editable** |
-| **Lane routing configuration** | **Read-only** |
-| **Slot effect type and inspector knobs** | **Read-only** |
+Distortion before reverb sends a rough note into a clean space. Distortion after reverb also roughens the tail. Compare those sounds in presets that already use those orders.
 
-## Preset effect reference
+The input rail shows the stored lane configuration. `Mixed` sends `FX 1` into `FX 2`. `Parallel` keeps the lanes separate. Feedback configurations send the output of `FX 1` back into that lane.
 
-Use this reference to understand the effect modules stored inside existing presets.
+A `Dry` send bypasses the lanes. A slot's `Dry / Wet` setting blends its input with its processed output. The blend continues to the next active slot.
 
-| Effect type | What it changes and what to listen for |
-| --- | --- |
-| **Bitcrusher** | `Crush` lowers bit depth for grainy steps, `Reduce` lowers sample rate for digital artifacts, and `Tone` tames brightness. `Drive`, `Level`, and `Dry / Wet` set grit, output, and blend. |
-| **Simple Dist** | Adds saturation and harmonics. `Bass`, `Bite`, `Fuzz`, and `Tone` shape the character of the distortion. |
-| **Model Dist** | Switches between analog distortion models, with low and high cuts to trim rumble or fizz. |
-| **EQ** | Boosts or cuts frequency bands. `Frequency` picks the center, `Gain` sets the boost or cut, and higher `Q` narrows the band. |
-| **Filter** | Shapes tone after the signal enters the effect lane, unlike the per-voice filters on `SYNTH`. |
-| **Chorus** | Uses short, moving delays to thicken the sound into an ensemble texture. |
-| **Flanger** | Uses a very short moving delay for a sweeping comb effect. Higher feedback sharpens the sweep. |
-| **Phaser** | Sweeps groups of peaks and dips for a smooth swirl. `Rate` sets speed and `Stages` sets the notch count. |
-| **Simple Delay** | Adds left and right echoes. `Time` sets spacing and `Feedback` controls how long repeats continue. |
-| **Model Delay** | Offers digital, BBD, and tape echo characters. `Ping Pong` alternates repeats between left and right. |
-| **Grain Delay** | Splits echoes into small grains. Pitch and spread turn repeats into a scattered cloud. |
-| **Room Reverb** | Adds tight early reflections for a room feel. `Size` sets room scale and `Damping` softens high frequencies in the tail. |
-| **Big Reverb** | Builds a wide, long space. `Pre Delay` separates the dry attack from the reverb, and early and late levels balance reflections against the tail. |
-| **Compressor** | Reduces peaks above a threshold. `Ratio` sets strength, while `Attack` and `Release` control gain speed. |
-| **Noise Gate** | Mutes quiet audio below a threshold. `Attack`, `Hold`, and `Release` shape how the gate opens and closes. |
-| **Utility Gain** | Adjusts level, pan, and stereo width without adding time or tone coloration. |
-| **Empty** | Leaves the slot inactive so audio passes through unchanged. |
+## Choose a preset by the sound you want
 
-## Listen: compare an effect in context
+- **Grain or grit:** `Bitcrusher` adds digital steps. `Simple Dist` and `Model Dist` add distortion.
+- **Less mud or bite:** `EQ` changes selected bands. `Filter` shapes the whole signal in the effect lane.
+- **Width or movement:** `Chorus` thickens the sound. `Flanger` adds a hollow sweep. `Phaser` gives a smoother swirl.
+- **Rhythmic repeats:** `Simple Delay` adds echoes. `Model Delay` includes tape and other delay models. `Grain Delay` scatters the repeats.
+- **Depth:** `Room Reverb` adds room reflections. `Big Reverb` adds a longer space.
+- **Level control:** `Compressor` reduces peaks. `Noise Gate` cuts quiet audio. `Utility Gain` sets level, pan, and width.
+- **No processing:** An `Empty` slot passes audio through.
 
-1. Open an editable copy of a preset that already contains a loaded effect and confirm `VST3 Ready`.
-2. Play a short phrase and listen to the space, movement, or grit around the notes.
-3. Click the power toggle on the loaded effect slot to turn it off, then play the same phrase again at a similar loudness.
+## Know what you can change in 0.1.0
+
+- **Editable:** Loaded slot power and `EFFECTS BYPASS`. Select any slot to inspect it.
+- **Read-only:** Lane configuration, slot types, and inspector settings such as delay `Time`, reverb `Size`, and `Dry / Wet`.
+- **Disabled:** Slot moves and effect chain load or save.

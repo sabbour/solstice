@@ -1,65 +1,62 @@
 # Modulation and expression
 
-Modulation brings a preset to life by moving knobs automatically over time or in response to how you play.
+Open a filter as you move your finger up a key. Add vibrato as you press harder. A modulation route connects a gesture or a changing signal to a control.
 
 <figure class="sol-frame">
-  <img src="/images/lower-workspace.png" alt="The lower workspace showing macros, modulation curves, MOD MATRIX, envelopes, LFOs, and the keytracking piano">
+  <img src="/images/lower-workspace.png" alt="The lower workspace with macros, modulation curves, MOD MATRIX, envelopes, LFOs, and the keytracking piano">
 </figure>
 
-## Source, amount, and destination
+## Make an MPE lead open up under your fingers
 
-Every modulation connection has three parts: **source → amount → destination**. For example, `LFO 1` (source) moves `FILTER 1 Cut` (destination) by the depth you set (amount). The `Cut` knob itself sets the center starting value. A route curve changes how the source signal maps across that range.
+Start with a lead preset that already maps `Slide` to `Filter 1 Cut` and `Press` to vibrato depth. For example, Press controls the `Level` of an LFO that already modulates pitch. The blank `init MPE` preset lacks these routes.
 
-- **Unipolar sources** move in one direction from zero.
-- **Bipolar sources** move above and below zero.
-- **Negative amounts** reverse how the source pushes the destination. A negative amount does not convert a unipolar source into a bipolar source.
+1. Open an MPE lead. Look for both assignments in `MOD MATRIX`. If either route is absent, audition another preset.
+2. Make a copy with `SAVE AS`. Wait for `VST3 Ready`.
+3. On `SYNTH`, make sure that `FILTER 1` is on and uses a low-pass type. Set its `Cut` near `700 Hz`.
+4. In `MOD MATRIX`, set the amount of the existing `Slide` route to `Cut` near `+25%`.
+5. If the vibrato uses an LFO, set its `Freq` near `5 Hz` with `SYNC` off.
+6. Set the amount of the existing `Press` route to vibrato near `+15%`.
+7. Hold a note on an MPE controller. Move your finger up the key to hear the filter open.
+8. Return your finger to its starting position. Press harder without sliding. Listen for a small pitch wobble.
+9. Save the lead with `SAVE AS`.
 
-## Macros 1–5
+`Cut` sets the base value. A positive Slide amount raises it as the gesture increases. If the sound starts too bright, lower `Cut` first. If the sweep goes too far, reduce the route amount. If vibrato is already strong under light pressure, lower the base vibrato depth before you increase the Press amount.
 
-`Macro 1`, `Macro 2`, `Macro 3`, `Macro X`, and `Macro Y` can move multiple controls at once. Dragging inside the X/Y pad moves `Macro X` and `Macro Y` together. Their sound depends on how the preset maps them.
+## Compare one modulation route at a time
 
-- **Macros 1–5** (**Live**): Move macros freely while playing. Moving a macro does not edit the preset file or trigger the unsaved marker.
-
-## `MOD MATRIX` and modulation pop-up
-
-The `MOD MATRIX` lists connections across the whole preset. Right-click or press Shift+F10 on any modulatable knob to open its modulation pop-up for that destination.
+A route has a source, a destination, and an amount. The knob sets the base value. The amount sets how far the source moves that value. The stored curve shapes the response.
 
 <figure class="sol-frame">
-  <img src="/images/modulation-popup.png" alt="The modulation pop-up for Source 1 Pan showing LFO 1 and an amount slider">
+  <img src="/images/modulation-popup.png" alt="The Source 1 Pan modulation pop-up with an LFO 1 amount slider">
 </figure>
 
-- **Existing route amounts** (**Editable**): Drag the amount slider in an editable preset to compare zero, positive, and negative depth.
-- **Source, destination, and curve** (**Read-only**): View existing assignments in 0.1.0. Adding or deleting modulation connections is unavailable in 0.1.0.
+1. In an editable preset, find an existing route in `MOD MATRIX`.
+2. To see the routes for one knob, right-click it or press Shift+F10 with the knob focused.
+3. Play the same note with the route amount at zero, a small positive value, and a small negative value.
 
-## Modulation sources in the lower workspace
+A unipolar source moves from zero in one direction. A bipolar source moves on both sides of zero. A negative amount reverses the source's effect on the destination.
 
-| Section | What it changes | 0.1.0 access |
-| --- | --- | --- |
-| **`AMP ENV`, `ENV 2`–`5`** | `Attack` rises, `Decay` falls to `Sustain`, `Sustain` holds while a key is pressed, and `Release` fades after note-off. Slopes bend each stage without changing its time, and `Level` scales the full envelope. `ADS-R` holds at sustain, `ADR` skips sustain, `ADADR` loops attack and decay, and `ADS-PR` adds a pluck stage with `Pluck Width` and `Pluck Off Level`. | Supported times, levels, slopes, mode, and sync are **Editable**. |
-| **`LFO 1`–`5`** | `Sine` and `Triangle` sweep smoothly, `Square` jumps between two levels, and `Rising`/`Falling Saw` ramp and reset. `Random` wanders, while `Random SH` holds each stepped value until the next cycle. `Freq` sets speed, `SYNC` locks to note divisions, `TRIGGER` restarts per note, `Fade` delays full depth, and `Level` scales output. | Supported shape, rate, sync, trigger, polarity, fade, and level are **Editable**. |
-| **`MATH 1`–`4`** | Combines or transforms two modulation signals: `Add` sums them, `Multiply` scales one by the other, `Quantise` creates steps, `Max`/`Min Threshold` sets limits, `Lag` smooths fast jumps, and `Rate Of Change` tracks movement speed. | Supported mode, inputs, `Scale Factor`, and `Lag Amount` are **Editable**. `Quantise Resolution` is **Read-only**. |
-| **`RANDOM`** | `Random 1`–`4` pick one fresh random value on each new note. `FLIP FLOP` alternates between two values per note, unlike `Random SH` which steps at the LFO rate. | `Random` polarity is **Editable**. `FLIP FLOP` polarity is **Read-only**. |
-| **`MULTI-MOD 1`–`2`** | Plays a stored curve as a one-shot envelope, a sustain-hold shape, or a looping rhythm, including `Manual` and `Node Step Seq` modes. `Sync`, `Trigger`, `Release`, `Frequency`, `Level`, and polarity control playback. | Supported scalar settings, `Sustain`, and `Loop End` are **Editable**. `Loop Start` is **Read-only**. The curve graph is not a free-form node editor. |
+Route amounts are **Editable** in `MOD MATRIX` and the pop-up. Route sources, destinations, and curves are **Read-only**. Solstice 0.1.0 does not add or delete routes.
 
-## Play the five MPE gestures
+## Pick a source that moves the way you want
 
-Each MPE note uses its own MIDI channel so your gestures shape individual notes inside a chord. The preset determines which sound parameters respond to each gesture.
+- **Shape one note:** Use `AMP ENV` or an existing `ENV 2`–`5` route. `Attack` sets rise time. `Decay` sets the time to reach `Sustain`. `Release` sets the fade after note-off. The supported time, level, slope, mode, and sync controls are **Editable**.
+- **Repeat a movement:** Use an existing `LFO 1`–`5` route. `Sine` gives a smooth pulse. `Square` jumps between two values. `Random SH` holds a new value each cycle. The supported shape, `Freq`, `SYNC`, trigger, polarity, fade, and level controls are **Editable**.
+- **Combine movements:** Use an existing `MATH` route. `Add` sums two signals. `Multiply` scales one with the other. Supported mode, inputs, `Scale Factor`, and `Lag Amount` are **Editable**. `Quantise Resolution` is **Read-only**.
+- **Vary each note:** `RANDOM` chooses a fresh value per note. `FLIP FLOP` alternates between two values. Random polarity is **Editable**, and `FLIP FLOP` polarity is **Read-only**.
+- **Play a stored shape:** `MULTI-MOD` uses a curve as an envelope or rhythm. Supported playback settings, `Sustain`, and `Loop End` are **Editable**. `Loop Start` and curve nodes are **Read-only**.
+- **Move several controls by hand:** Move `Macro 1` to `Macro 3` or drag the X/Y pad for `Macro X` and `Macro Y`. Macros are **Live** and leave the preset file unchanged.
 
-| Gesture | What you do | Sound example |
-| --- | --- | --- |
-| **Strike** | Hit the key to send note-on velocity. | Harder strikes brighten the attack. |
-| **Glide** | Slide left or right on the key to send per-note pitch bend. | Bend one note inside a held chord. |
-| **Slide** | Move up or down on the key to send CC 74. | Sweep through a wavetable or open a filter. |
-| **Press** | Vary finger pressure while holding the note. | Swell loudness or add vibrato. |
-| **Lift** | Release the key to send note-off velocity. | Change the release brightness or tail. |
+## Play each gesture on its own
 
-On the on-screen keytracking piano, mouse clicks send a fixed Strike velocity, Press increases while you hold the mouse button, and pointer speed on release sets Lift. Press Space to play a focused key. Presets in **Standard** mode use global Velocity, Pitch Bend, Mod Wheel, Pressure, and Note Off instead of per-note MPE channels.
+MPE sends gestures per note. In a chord, a held note can stay dark while Slide opens the filter on another note.
 
-Expression curves map each gesture input to modulation output. The `KEYTRACKING` curve instead maps **note pitch** to modulation, such as making high notes brighter. This curve is separate from the filter `Key` knob and the source pitch-keytracking toggle. Expression curves and `KEYTRACKING` are **Read-only** in 0.1.0, and the piano plays on read-only presets too.
+- **Strike:** Play harder or softer to change note-on velocity.
+- **Glide:** Move left or right on a held key to bend its pitch.
+- **Slide:** Move up or down on a held key to send CC 74.
+- **Press:** Change finger pressure on a held note.
+- **Lift:** Release the key at different speeds to change note-off velocity.
 
-## Listen: adjust modulation depth and play 5D gestures
+On the [Keytracking piano](/guide/play-and-audition), a mouse click sends a fixed Strike. Press increases as you hold the mouse button. Pointer speed at release sets Lift. Press Space to play a focused key.
 
-1. Start from `NEW` and confirm `VST3 Ready` in the top bar.
-2. Open the modulation pop-up on a connected destination with Right-click or Shift+F10, or move `Macro 1` **Live** on a preset with macro mappings.
-3. Compare a zero modulation amount with small positive and negative amounts while playing the same note.
-4. Click and drag across a key on the keytracking piano to test Strike, Glide, Slide, Press, and Lift on one note.
+Standard presets use Velocity, Pitch Bend, Mod Wheel, Pressure, and Note Off instead of per-note MPE input. Expression curves and `KEYTRACKING` curves are **Read-only**. `KEYTRACKING` uses note pitch, not finger position.
