@@ -91,6 +91,12 @@ HelpNotice filterOffNotice(int filter)
              "Turn on " + name + " power." };
 }
 
+bool locked(const ControlValues& values, const juce::String& id)
+{
+    const auto* spec = findControl(id.toStdString());
+    return spec != nullptr && fieldValue(values, *spec).presetLocked;
+}
+
 // Adds a reason that the page owns to the help of a generated control. The control keeps the notices of its field.
 void addNotice(juce::Component* control, const HelpNotice& notice)
 {
@@ -233,14 +239,14 @@ ConfigurationTile::ConfigurationTile(Diagram diagram, juce::String name, double 
 {
     setComponentID(juce::String(filterRouting) + " " + name_);
     setTitle(name_);
-    setWantsKeyboardFocus(false);
+    setWantsKeyboardFocus(true);
     setClickingTogglesState(false);
 }
 
 void ConfigurationTile::setModel(ControlModel model)
 {
+    // JUCE sends no pointer events and no focus to a disabled component, so the tile stays enabled to give its help.
     model_ = std::move(model);
-    setEnabled(model_.enabled);
     setToggleState(selected(), juce::dontSendNotification);
     // The tile only shows the stored choice, so it always uses the read-only state.
     setControlFlags(*this, true, model_.invalid, model_.busy, model_.compact);
@@ -273,7 +279,7 @@ std::optional<HelpModel> ConfigurationTile::helpModel() const
 void ConfigurationTile::paintButton(juce::Graphics& graphics, bool, bool)
 {
     const auto on = selected();
-    const auto enabled = isEnabled() && model_.enabled;
+    const auto enabled = model_.enabled;
     const auto area = getLocalBounds().toFloat().reduced(tokens::size::hairline * 0.5f);
     graphics.setColour(colour(on ? tokens::colour::activeTrack : tokens::colour::controlWell));
     graphics.fillRoundedRectangle(area, tokens::size::controlRadius);
@@ -577,6 +583,9 @@ void RoutingPage::updateSources()
         const auto serial = serialUnavailable(model_.values);
         for (const auto& id : sourceSendFields(source))
         {
+            // A page or a preset that accepts no edits gets only the owner notices.
+            if (!model_.enabled || locked(model_.values, id))
+                continue;
             if (off)
                 addNotice(sources_[index]->control(id), sourceOffNotice(source));
             if (serial.contains(id))
@@ -613,8 +622,11 @@ void RoutingPage::updatePanels()
     powerFields_.setValues(values, enabled);
     const auto serial = serialUnavailable(values);
     ringFields_.setValues(values, enabled, serial);
+    // A page or a preset that accepts no edits gets only the owner notices.
+    const auto pageNotice = [&values, enabled](const juce::String& id) { return enabled && !locked(values, id); };
     for (const auto& id : serial)
-        addNotice(ringFields_.placed(id), serialNotice());
+        if (pageNotice(id))
+            addNotice(ringFields_.placed(id), serialNotice());
     for (int group = 0; group < 3; ++group)
     {
         // A filter that is off passes no signal, so its outputs show the disabled state.
@@ -625,7 +637,8 @@ void RoutingPage::updatePanels()
         outputs_[static_cast<std::size_t>(group)]->setDimmed(!enabled || !on);
         if (!on)
             for (int index = 0; index < 3; ++index)
-                addNotice(fields.placed(outputField(group, index)), filterOffNotice(filter));
+                if (pageNotice(outputField(group, index)))
+                    addNotice(fields.placed(outputField(group, index)), filterOffNotice(filter));
     }
 }
 
