@@ -7,6 +7,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <memory>
+#include <vector>
 
 namespace solstice::ui
 {
@@ -39,6 +40,9 @@ struct FieldValue
     bool present { true };          // false: the preset has no such field, so the editor offers no control
     bool dependenciesHold { true }; // false: the control shows its raw token in the disabled state
     juce::String error;             // the last rejected entry. Text shows the invalid state.
+    // Reasons from the owner of the session state, such as a factory preset or a play-only version. The help shows
+    // them before the field reasons.
+    std::vector<HelpNotice> notices;
 };
 
 /**
@@ -66,6 +70,16 @@ bool fieldEditable(const ControlSpec& spec, const FieldValue& field) noexcept;
  * - A missing field or an out-of-scope field gets the disabled state. The
  *   grid does not show it.
  * - Error text gives the invalid state.
+ *
+ * The model gets the help of the catalog topic with the same schema ID. The
+ * help has the choice labels, or the display range with the effect at each
+ * end when the range and the display formula are known. A field with no
+ * display formula gets a labeled stored value and no range. The notices are
+ * the owner notices of the field, then the reasons of the field: read-only,
+ * missing, an inactive dependency with the setting that turns it on, and an
+ * invalid entry with the values that the control accepts. An active
+ * dependency gives a detail line with its setting. The Studio Player note is
+ * a line of the summary. A field with no topic gets no help.
  *
  * The format function of the model points to the spec, so the spec must
  * outlive the model. Catalog specs are static. Any thread can call it.

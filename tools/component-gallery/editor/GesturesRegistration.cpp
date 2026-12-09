@@ -60,6 +60,8 @@ public:
             labels.add(choice.label);
         menu_ = std::make_unique<ui::ChoiceMenu>(box.menuStyle(), labels, box.selectedIndex());
         menu_->setChooseCallback([this](int index) { setValue(selector().choices()[static_cast<std::size_t>(index)].value); });
+        // The open choices show the help of the selector, as the popup of the selector does.
+        menu_->setHelpModel(box.helpModel());
         addAndMakeVisible(*menu_);
     }
 
@@ -109,6 +111,7 @@ private:
     {
         ui::setControlModel(*selector_, ui::makeControlModel(spec_, value));
         menu_->setSelectedIndex(selector().selectedIndex());
+        menu_->setHelpModel(selector().helpModel());
     }
 
     juce::String caption_;

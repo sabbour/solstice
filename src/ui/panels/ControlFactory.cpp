@@ -8,6 +8,8 @@
 #include "schema/ControlValue.h"
 
 #include <cstdlib>
+#include <optional>
+#include <variant>
 
 namespace solstice::ui
 {
@@ -97,7 +99,9 @@ bool fieldEditable(const ControlSpec& spec, const FieldValue& field) noexcept
     return spec.editability == Editability::Editable && field.present && field.dependenciesHold;
 }
 
-ControlModel makeControlModel(const ControlSpec& spec, const FieldValue& field)
+namespace
+{
+ControlModel valueModel(const ControlSpec& spec, const FieldValue& field)
 {
     ControlModel model;
     model.id = text(spec.schemaId);
@@ -142,6 +146,119 @@ ControlModel makeControlModel(const ControlSpec& spec, const FieldValue& field)
     const auto point = raw.indexOfChar('.');
     const auto decimals = point < 0 ? 0 : raw.length() - point - 1;
     model.valueText = decimals > rawValueDecimals ? formatValue(field.raw, rawValueDecimals) : raw;
+    return model;
+}
+
+// The help name of a field: the Equator2 title of its topic, or its catalog label.
+juce::String fieldName(std::string_view id)
+{
+    if (const auto* topic = findHelp(id))
+        return text(topic->title);
+    if (const auto* spec = findControl(id))
+        return text(spec->label);
+    return text(id);
+}
+
+// The settings that turn on a field, for example "SYNC" and "On", joined as "SYNC<joint>On".
+juce::String dependencyText(const ControlSpec& spec, const juce::String& joint)
+{
+    juce::StringArray settings;
+    for (const auto& dependency : spec.dependencies)
+    {
+        const auto raw = text(dependency.raw);
+        const auto* source = findControl(dependency.fieldId);
+        const auto* choice = source != nullptr && isNumber(raw) ? findChoice(*source, raw.getDoubleValue()) : nullptr;
+        settings.add(fieldName(dependency.fieldId) + joint + (choice != nullptr ? text(choice->label) : raw));
+    }
+    return settings.joinIntoString(" and ");
+}
+
+void addLine(juce::String& text, const juce::String& line)
+{
+    if (line.isEmpty())
+        return;
+    if (text.isNotEmpty())
+        text << "\n";
+    text << line;
+}
+
+std::optional<HelpModel> controlHelp(const ControlSpec& spec, const FieldValue& field, const ControlModel& model)
+{
+    const auto* topic = findHelp(spec.schemaId);
+    if (topic == nullptr)
+        return std::nullopt;
+
+    auto help = helpModel(*topic);
+    addLine(help.summary, model.note);
+    if (!spec.dependencies.empty() && field.dependenciesHold)
+        addLine(help.detail, "Active because " + dependencyText(spec, " is ") + ".");
+    if (!topic->relatedControlLabels.empty())
+    {
+        juce::StringArray labels;
+        for (const auto label : topic->relatedControlLabels)
+            labels.add(text(label));
+        addLine(help.detail, "Related controls: " + labels.joinIntoString(", ") + ".");
+    }
+
+    // The domain uses the same choices and the same display formula as the control.
+    const auto editable = spec.editability == Editability::Editable;
+    const auto displayed = editable && field.dependenciesHold && spec.displayTransform.formula != DisplayFormula::None;
+    juce::String accepted;
+    if (!spec.choices.empty())
+    {
+        HelpChoices choices;
+        for (const auto& choice : spec.choices)
+            if (isNumber(text(choice.raw)))
+                choices.labels.add(text(choice.label));
+        help.domain = choices;
+        accepted = "Select one of the choices in the list.";
+    }
+    else if (displayed && spec.rangeKnown)
+    {
+        HelpEndpoints endpoints;
+        if (const auto* known = std::get_if<HelpEndpoints>(&help.domain))
+            endpoints = *known;
+        endpoints.minimum = text(formatDisplayValue(spec, spec.minimum));
+        endpoints.maximum = text(formatDisplayValue(spec, spec.maximum));
+        help.domain = endpoints;
+        accepted = "Enter a value from " + endpoints.minimum + " to " + endpoints.maximum + ".";
+    }
+    else
+    {
+        // FIELD_VALUES.md open facts: with no display conversion, help shows the stored value and no range or ends.
+        help.domain = std::monostate {};
+        if (!displayed)
+            help.value = "stored value " + (model.exactText.isNotEmpty() ? model.exactText : model.valueText);
+    }
+
+    help.notices = field.notices;
+    if (spec.editability == Editability::ReadOnly)
+        help.notices.push_back({ HelpNoticeKind::Unsupported, "Solstice keeps the stored setting and does not edit this field yet.",
+                                 "You can still edit the supported fields in an editable preset." });
+    else if (spec.editability == Editability::OutOfScope)
+        help.notices.push_back({ HelpNoticeKind::Unsupported, "Solstice keeps the stored setting and does not edit this field.", {} });
+    if (!field.present)
+        help.notices.push_back({ HelpNoticeKind::DisabledDependency, "This preset does not have this field.", {} });
+    else if (!field.dependenciesHold)
+    {
+        if (spec.dependencies.empty())
+            help.notices.push_back({ HelpNoticeKind::DisabledDependency, "A related setting turns this control off.", {} });
+        else
+            help.notices.push_back({ HelpNoticeKind::DisabledDependency,
+                                     "This control works only when " + dependencyText(spec, " is ") + ".",
+                                     "Set " + dependencyText(spec, " to ") + " to use it." });
+    }
+    if (field.error.isNotEmpty())
+        help.notices.push_back({ HelpNoticeKind::InvalidInput, field.error, accepted });
+
+    return help;
+}
+} // namespace
+
+ControlModel makeControlModel(const ControlSpec& spec, const FieldValue& field)
+{
+    auto model = valueModel(spec, field);
+    model.help = controlHelp(spec, field, model);
     return model;
 }
 

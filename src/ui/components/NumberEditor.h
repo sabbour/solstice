@@ -23,7 +23,7 @@ namespace solstice::ui
  * store the committed value. The owner sends a new model. It cannot fail and
  * writes no disk state.
  */
-class NumberEditor final : public juce::Component, public juce::SettableTooltipClient
+class NumberEditor final : public juce::Component, public juce::SettableTooltipClient, public HelpTarget
 {
 public:
     /** Construction cannot fail. */
@@ -61,6 +61,8 @@ public:
     void mouseUp(const juce::MouseEvent&) override;
     /** JUCE calls this method on the message thread. The inner field holds the accessible value. */
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    /** Returns the help of the model with the current value text. Call it on the JUCE message thread. It sends no event. */
+    std::optional<HelpModel> helpModel() const override;
 
 private:
     class Field;

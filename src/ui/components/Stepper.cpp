@@ -204,4 +204,9 @@ std::unique_ptr<juce::AccessibilityHandler> Stepper::createAccessibilityHandler(
 {
     return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::ignored);
 }
+
+std::optional<HelpModel> Stepper::helpModel() const
+{
+    return control_.help(valueText());
+}
 } // namespace solstice::ui

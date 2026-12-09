@@ -17,7 +17,7 @@ namespace solstice::ui
  * store the committed value. The owner sends a new model. It cannot fail and
  * writes no disk state.
  */
-class Toggle : public juce::Component, public juce::SettableTooltipClient
+class Toggle : public juce::Component, public juce::SettableTooltipClient, public HelpTarget
 {
 public:
     /** Shape of the two-state control. */
@@ -51,6 +51,8 @@ public:
     bool keyPressed(const juce::KeyPress& key) override;
     /** JUCE calls this method on the message thread. The inner button holds the accessible state. */
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    /** Returns the help of the model with the current value text. Call it on the JUCE message thread. It sends no event. */
+    std::optional<HelpModel> helpModel() const override;
 
 private:
     void toggle();

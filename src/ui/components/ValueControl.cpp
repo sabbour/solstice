@@ -177,6 +177,14 @@ juce::String ValueControl::exactValueText(double shownValue, int maximumDecimals
     return valueText(shownValue, maximumDecimals);
 }
 
+std::optional<HelpModel> ValueControl::help(const juce::String& valueText) const
+{
+    auto help = model_.help;
+    if (help.has_value() && !help->value.has_value() && valueText.isNotEmpty())
+        help->value = model_.unit.isNotEmpty() ? valueText + " " + model_.unit : valueText;
+    return help;
+}
+
 void ValueControl::send(ControlGesture gesture, double value)
 {
     if (callback_)
@@ -281,9 +289,20 @@ void applyModel(juce::Component& primitive,
     primitive.setTitle(model.label);
     primitive.setEnabled(model.enabled);
     focusTarget.setTitle(model.label);
-    juce::StringArray description { model.note };
-    if (model.invalid)
-        description.add(model.errorText);
+    // The title and the value have their own accessible properties, so the description starts at the notices.
+    juce::StringArray description;
+    if (model.help.has_value())
+    {
+        for (const auto& notice : model.help->notices)
+            description.add((noticeName(notice.kind) + ". " + notice.reason + " " + notice.nextAction).trim());
+        description.add(model.help->summary);
+        description.add(model.help->detail);
+        description.add(domainText(*model.help));
+    }
+    // The factory puts the note and the error into the help. Each line shows one time.
+    for (const auto& line : { model.note, model.invalid ? model.errorText : juce::String() })
+        if (!description.joinIntoString("\n").contains(line))
+            description.add(line);
     description.removeEmptyStrings();
     focusTarget.setDescription(description.joinIntoString("\n"));
     // A read-only or busy control stays enabled, so it can keep focus and give its value to a screen reader.

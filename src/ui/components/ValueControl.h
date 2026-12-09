@@ -82,6 +82,12 @@ public:
      * valueText.
      */
     juce::String exactValueText(double shownValue, int maximumDecimals) const;
+    /**
+     * Returns the help of the model with the current value. If the help has
+     * no value, it gets the value text and the model unit. A model without
+     * help gives nothing. It sends no event and changes no state.
+     */
+    std::optional<HelpModel> help(const juce::String& valueText) const;
 
 private:
     void send(ControlGesture gesture, double value);
@@ -132,8 +138,10 @@ std::unique_ptr<juce::AccessibilityHandler> makeValueAccessibility(juce::Compone
 /**
  * Applies the model identity to a primitive: the component ID, the accessible
  * title, the tooltip, the enabled state, and the look flags on the focus
- * target. If the primitive refuses input, the focus target ignores the mouse.
- * Call it on the message thread. It cannot fail.
+ * target. The accessible description has the help notices, summary, detail,
+ * and domain, then the note and the error text. If the primitive refuses
+ * input, the focus target ignores the mouse. Call it on the message thread.
+ * It cannot fail.
  */
 void applyModel(juce::Component& primitive,
                 juce::Component& focusTarget,
