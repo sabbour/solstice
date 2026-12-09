@@ -1211,7 +1211,7 @@ void PresetBrowserPage::updateRows()
         item.uuid = row.uuid;
         item.heart.setModel(iconModel("browser.favorite." + toString(row.uuid), "Favorite preset", Icon::Check, row.favorite));
         item.row.setVisible(true);
-        item.heart.setVisible(readable(row));
+        item.heart.setVisible(readable(row) && model_.library.favoritesAvailable);
     }
     for (auto index = rows.size(); index < parts.presetRows.size(); ++index)
     {
@@ -1280,7 +1280,7 @@ void PresetBrowserPage::updatePlaylists()
             item.heart.setModel(iconModel("browser.entryFavorite." + toString(source->uuid), "Favorite preset", Icon::Check,
                                           source->favorite));
             item.row.setVisible(true);
-            item.heart.setVisible(true);
+            item.heart.setVisible(model_.library.favoritesAvailable);
             ++shown;
         }
     for (auto index = shown; index < parts.entryRows.size(); ++index)

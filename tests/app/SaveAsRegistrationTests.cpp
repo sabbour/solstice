@@ -145,7 +145,7 @@ TEST_CASE("SAVE AS opens with the name, type, tags, and description of the prese
     write(source, presetBytes("Keys,Warm,2D", "Slow pad"));
     REQUIRE(fixture.session.open(source).ok);
 
-    fixture.parts.openSaveAs();
+    fixture.parts.openSaveAs({});
     REQUIRE(fixture.shell.modal() == &fixture.panel);
     const auto& model = fixture.panel.model();
     CHECK(model.request.name == "Night Keys");
@@ -181,7 +181,7 @@ TEST_CASE("Cancel of a replacement keeps the existing file and the preset with i
     REQUIRE(fixture.session.newDocument().ok);
     const auto draft = *fixture.session.document()->bytes();
 
-    fixture.parts.openSaveAs();
+    fixture.parts.openSaveAs({});
     auto request = fixture.panel.model().request;
     request.name = "Night Keys";
     // A model from before the name existed still shows Save As.
@@ -213,7 +213,7 @@ TEST_CASE("A save error keeps SAVE AS open with the draft values and leaves the 
     REQUIRE(fixture.session.newDocument().ok);
     const auto draft = *fixture.session.document()->bytes();
 
-    fixture.parts.openSaveAs();
+    fixture.parts.openSaveAs({});
     auto request = fixture.panel.model().request;
     request.name = "Bright Lead";
     request.tags = { "Lead", "Bright" };
@@ -243,7 +243,7 @@ TEST_CASE("Save As writes a copy with the new name, opens it without edits, and 
     REQUIRE(fixture.session.open(source).ok);
     const auto oldUuid = fixture.session.document()->uuid().value;
 
-    fixture.parts.openSaveAs();
+    fixture.parts.openSaveAs({});
     auto request = fixture.panel.model().request;
     request.name = "Night Keys Copy";
     request.tags.push_back("Warm");
@@ -264,6 +264,25 @@ TEST_CASE("Save As writes a copy with the new name, opens it without edits, and 
     CHECK(fixture.session.document()->uuid().value != oldUuid);
     CHECK(fixture.session.document()->tags().value == "Keys,Warm,5D");
     CHECK(read(source) == sourceBytes);
+}
+
+TEST_CASE("Save of a draft opens SAVE AS and continues after the write")
+{
+    Fixture fixture;
+    REQUIRE(fixture.session.newDocument().ok);
+    int continued = 0;
+    fixture.parts.openSaveAs([&continued] { ++continued; });
+
+    REQUIRE(fixture.shell.modal() == &fixture.panel);
+    auto request = fixture.panel.model().request;
+    request.name = "Saved Draft";
+    fixture.request(request);
+    fixture.panel.saveButton().onClick();
+
+    CHECK(continued == 1);
+    CHECK(fixture.shell.modal() == nullptr);
+    CHECK(fixture.session.path()
+          == fixture.folder / "Presets" / "MPE" / "Saved Draft.equatorpreset");
 }
 
 namespace
@@ -293,7 +312,7 @@ TEST_CASE("Update for a second existing name typed after the first warning shows
     write(second, secondBytes);
     REQUIRE(fixture.session.newDocument().ok);
 
-    fixture.parts.openSaveAs();
+    fixture.parts.openSaveAs({});
     auto request = fixture.panel.model().request;
     request.name = "Night Keys";
     fixture.request(request);
@@ -320,7 +339,7 @@ TEST_CASE("A new name typed in Update mode saves a new file and replaces nothing
     write(existing, before);
     REQUIRE(fixture.session.newDocument().ok);
 
-    fixture.parts.openSaveAs();
+    fixture.parts.openSaveAs({});
     auto request = fixture.panel.model().request;
     request.name = "Night Keys";
     fixture.request(request);
@@ -341,7 +360,7 @@ TEST_CASE("Update replaces the existing file with the new metadata and closes th
     write(existing, presetBytes("Keys,5D", "Existing"));
     REQUIRE(fixture.session.newDocument().ok);
 
-    fixture.parts.openSaveAs();
+    fixture.parts.openSaveAs({});
     auto request = fixture.panel.model().request;
     request.name = "Night Keys";
     request.tags = { "Pad", "Warm" };
@@ -367,7 +386,7 @@ TEST_CASE("A dotted name keeps its dots in the target file name")
     Fixture fixture;
     REQUIRE(fixture.session.newDocument().ok);
 
-    fixture.parts.openSaveAs();
+    fixture.parts.openSaveAs({});
     auto request = fixture.panel.model().request;
     request.name = "Piano.v2";
     fixture.request(request);
@@ -393,7 +412,7 @@ TEST_CASE("SAVE AS does not open for a preset that cannot be saved as a copy")
     REQUIRE(fixture.session.open(source).ok);
     REQUIRE_FALSE(fixture.session.canSaveAs());
 
-    fixture.parts.openSaveAs();
+    fixture.parts.openSaveAs({});
     CHECK(fixture.shell.modal() == nullptr);
     CHECK(fixture.messages == std::vector<std::string> { "Save As is unavailable for this version." });
     CHECK(read(source) == bytes);

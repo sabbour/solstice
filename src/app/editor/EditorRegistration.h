@@ -2,6 +2,8 @@
 
 #include "EditorViewState.h"
 #include "HostService.h"
+#include "PresetCollections.h"
+#include "PresetLibrary.h"
 #include "PresetSession.h"
 #include "PresetWiring.h"
 
@@ -61,7 +63,14 @@ namespace solstice::app::editor
  * openSaveAs. It shows the SAVE AS panel as the modal with the current
  * preset name, tags, and description. The SAVE AS command of the top bar
  * calls openSaveAs. The panel writes only after the user clicks `Save As`
- * or `Update`. A write error keeps the panel open with its values.
+ * or `Update`. A write error keeps the panel open with its values. The
+ * optional continuation runs one time after a successful write.
+ *
+ * The main window owns library and collections. RegisterPresetBrowser reads
+ * their models on the message thread and sends file operations to them.
+ * StepPreset loads one adjacent row. RefreshLibrary starts a background
+ * scan. These callbacks perform no work on the audio thread. File and store
+ * errors appear in browser actions or showMessage.
  *
  * The main window makes one instance and calls every registration on the
  * JUCE message thread before the window shows. A registration must not
@@ -91,7 +100,14 @@ struct EditorParts
     std::function<void()> openPresetBrowser;
     ui::SaveAsPanel* saveAs { nullptr };
     std::function<std::filesystem::path()> userPresets;
-    std::function<void()> openSaveAs;
+    std::function<void(std::function<void()>)> openSaveAs;
+    PresetLibrary* library { nullptr };
+    PresetCollections* collections { nullptr };
+    std::function<void()> updateBrowserModel;
+    std::function<void()> updateTopBar;
+    std::function<void()> refreshLibrary;
+    std::function<void(int)> stepPreset;
+    std::function<bool()> canStepPreset;
 };
 
 // The main window calls the registrations in this order. Each comment names the slice of

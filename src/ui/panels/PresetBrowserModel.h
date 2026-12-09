@@ -137,6 +137,7 @@ struct PresetBrowserModel
     std::optional<std::string> loadedId;
     PresetQuery query;
     LibraryStatus status;
+    bool favoritesAvailable = true;
 };
 
 /** Requests that the app load one row. The row ID stays stable across scans. */

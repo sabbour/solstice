@@ -1,6 +1,7 @@
 #include "editor/EditorRegistration.h"
 #include "Win.h"
 #include "components/ListRow.h"
+#include "components/IconButton.h"
 #include "../ui/DesktopTest.h"
 
 #include <doctest/doctest.h>
@@ -9,8 +10,11 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <memory>
+#include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -71,7 +75,22 @@ public:
     }
 
     const std::filesystem::path& path() const noexcept { return path_; }
+    const std::filesystem::path& folder() const noexcept { return folder_; }
     std::string id() const { return path_.lexically_normal().u8string(); }
+
+    std::filesystem::path add(const std::string& name, const std::string& uuid)
+    {
+        std::ifstream input(path_, std::ios::binary);
+        std::string bytes { std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
+        const auto uuidOffset = bytes.find("uuid=\"");
+        REQUIRE(uuidOffset != std::string::npos);
+        bytes.replace(uuidOffset + 6, 32, uuid);
+        const auto target = folder_ / (name + ".equatorpreset");
+        std::ofstream output(target, std::ios::binary);
+        output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        REQUIRE(output.good());
+        return target;
+    }
 
 private:
     std::filesystem::path folder_;
@@ -169,6 +188,39 @@ struct Fixture
     std::vector<std::string> messages;
     std::string before;
 };
+
+class DeferredDispatch
+{
+public:
+    void dispatch(std::function<void()> action)
+    {
+        std::scoped_lock lock(mutex_);
+        action_ = std::move(action);
+    }
+
+    void run()
+    {
+        for (int wait = 0; wait < 100; ++wait)
+        {
+            std::function<void()> action;
+            {
+                std::scoped_lock lock(mutex_);
+                action = std::move(action_);
+            }
+            if (action)
+            {
+                action();
+                return;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        FAIL("the library result did not arrive");
+    }
+
+private:
+    std::mutex mutex_;
+    std::function<void()> action_;
+};
 } // namespace
 
 TEST_CASE("The browser opens over the editor page, and Escape shows the same page with its workspace again")
@@ -254,4 +306,129 @@ TEST_CASE("With edits, Discard loads the requested file")
     CHECK(*fixture.session.path() == fixture.file.path());
     CHECK_FALSE(fixture.session.unsaved());
     CHECK(fixture.highlighted());
+}
+
+TEST_CASE("A live scan updates the browser, and the top bar steps the filtered rows")
+{
+    Fixture fixture;
+    const auto next = fixture.file.add(
+        "Browser Next", "11111111111111111111111111111111");
+    DeferredDispatch dispatch;
+    app::PresetLibrary library {
+        app::PresetLibraryOptions {
+            [&dispatch](std::function<void()> action) { dispatch.dispatch(std::move(action)); },
+            {},
+            [&fixture]
+            {
+                if (fixture.parts.updateBrowserModel)
+                    fixture.parts.updateBrowserModel();
+            }
+        }
+    };
+    fixture.parts.library = &library;
+    fixture.parts.refreshLibrary = [&library] { library.refresh(); };
+    REQUIRE(fixture.session.open(fixture.file.path()).ok);
+
+    library.scan(fixture.file.folder() / "Factory", fixture.file.folder());
+    dispatch.run();
+
+    const auto& rows = fixture.browser.model().library.rows;
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].name == "Browser Load");
+    CHECK(rows[1].name == "Browser Next");
+    CHECK(fixture.browser.model().library.loadedId == fixture.file.id());
+    REQUIRE(fixture.parts.canStepPreset());
+    fixture.parts.stepPreset(1);
+    REQUIRE(fixture.session.path().has_value());
+    CHECK(*fixture.session.path() == next);
+    fixture.parts.stepPreset(-1);
+    REQUIRE(fixture.session.path().has_value());
+    CHECK(*fixture.session.path() == fixture.file.path());
+}
+
+TEST_CASE("Favorites and open-playlist steps use the collection services end to end")
+{
+    Fixture fixture;
+    fixture.file.add("Browser Next", "22222222222222222222222222222222");
+    REQUIRE(fixture.session.open(fixture.file.path()).ok);
+    const auto firstUuid = fixture.session.document()->uuid().value;
+    const auto playlistsFolder = fixture.file.folder() / "Playlists";
+    app::PresetCollections collections(
+        fixture.file.folder() / "favorites.json",
+        fixture.file.folder() / "Factory",
+        playlistsFolder);
+    auto created = collections.createPlaylist();
+    REQUIRE(created.ok);
+    created = collections.addToPlaylist(
+        created.playlist, firstUuid, "Browser Load");
+    REQUIRE(created.ok);
+    created = collections.addToPlaylist(
+        created.playlist, "ffffffffffffffffffffffffffffffff", "Missing");
+    REQUIRE(created.ok);
+    created = collections.addToPlaylist(
+        created.playlist, "22222222222222222222222222222222", "Browser Next");
+    REQUIRE(created.ok);
+    const auto playlistId = created.playlist.model.id;
+
+    DeferredDispatch dispatch;
+    app::PresetLibrary library {
+        app::PresetLibraryOptions {
+            [&dispatch](std::function<void()> action) { dispatch.dispatch(std::move(action)); },
+            {},
+            [&fixture]
+            {
+                if (fixture.parts.updateBrowserModel)
+                    fixture.parts.updateBrowserModel();
+            }
+        }
+    };
+    fixture.parts.library = &library;
+    fixture.parts.collections = &collections;
+    fixture.parts.refreshLibrary = [&library] { library.refresh(); };
+    library.scan(fixture.file.folder() / "Factory", fixture.file.folder());
+    dispatch.run();
+    fixture.parts.openPresetBrowser();
+
+    ui::IconButton* heart = nullptr;
+    std::vector<juce::Component*> stack { &fixture.browser };
+    while (!stack.empty() && heart == nullptr)
+    {
+        auto* component = stack.back();
+        stack.pop_back();
+        if (auto* button = dynamic_cast<ui::IconButton*>(component);
+            button != nullptr && button->getComponentID().contains(firstUuid))
+            heart = button;
+        for (auto* child : component->getChildren())
+            stack.push_back(child);
+    }
+    REQUIRE(heart != nullptr);
+    heart->press();
+    const auto favorites = collections.readFavorites();
+    CHECK(std::find(favorites.uuids.begin(), favorites.uuids.end(), firstUuid)
+          != favorites.uuids.end());
+
+    fixture.browser.showView(ui::PresetBrowserView::Playlists);
+    fixture.browser.openPlaylist(playlistId);
+    CHECK(fixture.browser.listKeyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    REQUIRE(fixture.session.path().has_value());
+    CHECK(fixture.session.path()->stem().u8string() == "Browser Next");
+
+    fixture.browser.showView(ui::PresetBrowserView::EditPlaylist);
+    ui::IconButton* removeMissing = nullptr;
+    stack = { &fixture.browser };
+    while (!stack.empty() && removeMissing == nullptr)
+    {
+        auto* component = stack.back();
+        stack.pop_back();
+        if (auto* button = dynamic_cast<ui::IconButton*>(component);
+            button != nullptr && button->getComponentID() == "browser.remove.1")
+            removeMissing = button;
+        for (auto* child : component->getChildren())
+            stack.push_back(child);
+    }
+    REQUIRE(removeMissing != nullptr);
+    removeMissing->press();
+    const auto diskPlaylists = collections.readPlaylists();
+    REQUIRE_FALSE(diskPlaylists.records.empty());
+    CHECK(diskPlaylists.records.front().model.entries.size() == 2);
 }

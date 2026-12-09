@@ -422,6 +422,19 @@ WinResult copyFileDurable(const std::filesystem::path& source,
     return status;
 }
 
+WinResult revealInFileManager(const std::filesystem::path& path)
+{
+    PIDLIST_ABSOLUTE item = ILCreateFromPathW(path.c_str());
+    if (item == nullptr)
+        return { false, 0, "File Explorer cannot open the path: " + path.u8string() + "." };
+    const auto result = SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
+    ILFree(item);
+    if (SUCCEEDED(result))
+        return { true, 0, {} };
+    return { false, static_cast<unsigned long>(result),
+             std::system_category().message(static_cast<int>(result)) };
+}
+
 WinResult removeCreatedTemp(const std::filesystem::path& temp)
 {
     if (temp.empty())
