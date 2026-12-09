@@ -107,11 +107,11 @@ The `INSTALL` page keeps each Soundpack as a saved draft with its own presets an
 <section class="sol-band">
 <div>
 
-## System requirements and 0.1.0 specifications
+## System requirements and specs
 
-Solstice 0.1.0 targets Windows 10 or 11 (x64). When published, the release will provide a signed Windows installer, a portable ZIP, license files, a checksum, and the corresponding source.
+Solstice targets Windows 10 or 11 (x64). When published, each release provides a signed Windows installer, a portable ZIP, license files, a checksum, and the corresponding source.
 
-[Read the 0.1.0 release notes](/release-0.1.0)
+[Read release notes](/release-notes)
 </div>
 <dl class="sol-specs">
   <div class="sol-spec"><dt>Operating system</dt><dd>Windows 10 or 11, x64</dd></div>
@@ -120,7 +120,7 @@ Solstice 0.1.0 targets Windows 10 or 11 (x64). When published, the release will 
   <div class="sol-spec"><dt>Older presets</dt><dd>Play with read-only controls</dd></div>
   <div class="sol-spec"><dt>Sources</dt><dd>Wavetable and Noise edit. Sampler and Granular show read-only.</dd></div>
   <div class="sol-spec"><dt>Input</dt><dd>On-screen MPE piano or any MIDI and MPE controller</dd></div>
-  <div class="sol-spec"><dt>Editor canvas</dt><dd>1461 × 972 px, scales with the window</dd></div>
+  <div class="sol-spec"><dt>Minimum display</dt><dd>1280 × 720 px or higher, scales with window</dd></div>
   <div class="sol-spec"><dt>License</dt><dd>MIT source. Binaries link JUCE under the AGPLv3.</dd></div>
 </dl>
 </section>

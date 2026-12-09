@@ -24,7 +24,7 @@ export default defineConfig({
     nav: [
       { text: 'Home', link: '/' },
       { text: 'User Guide', link: '/guide/', activeMatch: '^/guide/' },
-      { text: 'Release 0.1.0', link: '/release-0.1.0' },
+      { text: 'Release Notes', link: '/release-notes' },
       { text: 'GitHub', link: repo }
     ],
     sidebar: {
@@ -39,7 +39,7 @@ export default defineConfig({
             { text: 'Play and audition', link: '/guide/play-and-audition' },
             { text: 'Manage Soundpacks', link: '/guide/manage-soundpacks' },
             { text: 'Troubleshoot', link: '/guide/troubleshoot' },
-            { text: 'Release 0.1.0', link: '/release-0.1.0' }
+            { text: 'Release Notes', link: '/release-notes' }
           ]
         },
         {
