@@ -2270,3 +2270,45 @@ TEST_CASE("D: reading the browser and SAVE AS help and the accessible text sends
         CHECK(fixture.panel.currentRequest().name == state.model.request.name);
     }
 }
+
+TEST_CASE("D: both Save As buttons give the notice of a factory or play-only document")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TopBarFixture fixture(TopBarView::Editor, 1.0);
+    auto& shell = fixture.shell();
+
+    const ui::HelpNotice factory { ui::HelpNoticeKind::FactoryReadOnly, "The original stays read-only.",
+                                   "Use Save As to open an editable copy." };
+    const ui::HelpNotice playOnly { ui::HelpNoticeKind::PlayOnly, "The preset is play-only.",
+                                    "Open a format 2.0.11 preset to edit." };
+    for (const auto& expected : { factory, playOnly })
+    {
+        CAPTURE(expected.reason);
+        ui::DocumentModel document;
+        document.name = "Locked";
+        document.canSave = false;
+        document.bannerText = expected.reason;
+        document.notices = { expected };
+        shell.setDocument(document);
+        REQUIRE(shell.presetBannerSaveAsButton().isVisible());
+
+        const auto topBar = pointerTopic(shell, shell.saveAsButton());
+        checkCatalogTopic(topBar, "file.save-as");
+        CHECK(onlyNotice(topBar).kind == expected.kind);
+        CHECK(onlyNotice(topBar).reason == expected.reason);
+        CHECK(onlyNotice(topBar).nextAction == expected.nextAction);
+
+        const auto banner = pointerTopic(shell, shell.presetBannerSaveAsButton());
+        checkCatalogTopic(banner, "preset.banner.save-as");
+        CHECK(onlyNotice(banner).kind == expected.kind);
+        CHECK(onlyNotice(banner).reason == expected.reason);
+        CHECK(onlyNotice(banner).nextAction == expected.nextAction);
+    }
+
+    // An editable document has no notice on Save As.
+    shell.setDocument(ui::DocumentModel {});
+    const auto editable = pointerTopic(shell, shell.saveAsButton());
+    checkCatalogTopic(editable, "file.save-as");
+    CHECK(editable->notices.empty());
+    shell.setPointerTarget(nullptr);
+}

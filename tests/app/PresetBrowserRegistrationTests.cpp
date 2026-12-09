@@ -1,4 +1,6 @@
 #include "editor/EditorRegistration.h"
+#include "HostTestState.h"
+#include "PresetDocumentModel.h"
 #include "Win.h"
 #include "components/ListRow.h"
 #include "components/IconButton.h"
@@ -78,6 +80,29 @@ public:
     const std::filesystem::path& folder() const noexcept { return folder_; }
     std::string id() const { return path_.lexically_normal().u8string(); }
 
+    // A copy of the file in format 2.0.9. The session can open it only as a play-only preset.
+    std::filesystem::path addPlayOnly()
+    {
+        std::ifstream input(path_, std::ios::binary);
+        std::string bytes { std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
+        const auto version = bytes.find("2.0.11");
+        REQUIRE(version != std::string::npos);
+        bytes.replace(version, 6, "2.0.9");
+        const std::string description = " description=\"\"";
+        const auto descriptionOffset = bytes.find(description);
+        REQUIRE(descriptionOffset != std::string::npos);
+        bytes.erase(descriptionOffset, description.size());
+        const std::string macros = "  <MacroValues/>\r\n";
+        const auto macrosOffset = bytes.find(macros);
+        REQUIRE(macrosOffset != std::string::npos);
+        bytes.erase(macrosOffset, macros.size());
+        const auto target = folder_ / "Play Only.equatorpreset";
+        std::ofstream output(target, std::ios::binary);
+        output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        REQUIRE(output.good());
+        return target;
+    }
+
     std::filesystem::path add(const std::string& name, const std::string& uuid)
     {
         std::ifstream input(path_, std::ios::binary);
@@ -100,7 +125,8 @@ private:
 // The editor parts of the main window with the browser. refresh runs the model updates, as in the main window.
 struct Fixture
 {
-    Fixture()
+    // Empty hooks use the real VST3 host. Tests that load a plugin give hooks.
+    explicit Fixture(app::HostService::TestHooks hooks = {}) : hostService { settings.get(), std::move(hooks) }
     {
         shell.setFixedCanvas(true);
         shell.setNavigationVisible(true);
@@ -191,7 +217,7 @@ struct Fixture
           [](int, double) { return host::HostResult {}; },
           [] { return std::uint64_t { 1 }; } }
     };
-    app::HostService hostService { settings.get() };
+    app::HostService hostService;
     app::editor::EditorParts parts {
         shell, synth, routing, effects, workspace, global, unsaved, session, state, wiring, hostService, {},
         [] {}, [this](const std::string& message) { messages.push_back(message); }
@@ -685,4 +711,84 @@ TEST_CASE("A browser macro move leaves the preset bytes and the unsaved state, a
     CHECK(*fixture.session.document()->bytes() == fixture.before);
     CHECK(fixture.session.unsaved());
     CHECK(fixture.session.revision() == revision);
+}
+
+TEST_CASE("A play-only preset gives its notice on SYNTH, ROUTING, EFFECTS, and PRESETS")
+{
+    Fixture fixture;
+    REQUIRE(fixture.session.open(fixture.file.addPlayOnly()).ok);
+    const auto expected = app::presetNotice(fixture.session);
+    REQUIRE(expected.has_value());
+    CHECK(expected->kind == ui::HelpNoticeKind::PlayOnly);
+    app::editor::registerHelp(fixture.parts);
+
+    const auto hasNotice = [&fixture, &expected]
+    {
+        const auto page = fixture.shell.pageTopic();
+        REQUIRE(page.has_value());
+        for (const auto& notice : page->notices)
+            if (notice.kind == expected->kind && notice.reason == expected->reason && notice.nextAction == expected->nextAction)
+                return true;
+        return false;
+    };
+    fixture.shell.setPage(&fixture.synth, "SYNTH", &fixture.workspace);
+    CHECK(hasNotice());
+    fixture.shell.setPage(&fixture.routing, "ROUTING", &fixture.workspace);
+    CHECK(hasNotice());
+    fixture.shell.setPage(&fixture.effects, "EFFECTS", &fixture.workspace);
+    CHECK(hasNotice());
+    fixture.parts.openPresetBrowser();
+    REQUIRE(fixture.shell.page() == &fixture.browser);
+    CHECK(hasNotice());
+}
+
+TEST_CASE("A host status change updates the audition notices of the open browser")
+{
+    auto currentState = app::test::playerState();
+    int loadCount = 0;
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&) { return std::string(); };
+    hooks.load = [&loadCount](std::uint64_t, const std::filesystem::path&, bool) { ++loadCount; };
+    hooks.parameterList = [] { return app::test::performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState = [&currentState](const host::PluginStateBlob& blob)
+    {
+        currentState = blob;
+        return host::HostResult {};
+    };
+    hooks.readParameter = [](const host::PerformanceParameter&) { return host::ParameterValueResult { {}, 0.25F }; };
+    hooks.setParameter = [](const host::PerformanceParameter&, float) { return host::HostResult {}; };
+    hooks.openAudio = [] { return host::HostResult {}; };
+
+    Fixture fixture(std::move(hooks));
+    app::editor::registerPanelState(fixture.parts);
+    app::editor::registerTopBar(fixture.parts);
+    fixture.parts.openPresetBrowser();
+    REQUIRE(fixture.browser.model().auditionNotices.size() == 1);
+
+    // The plugin loads, and the reload of the preset completes. The engine is ready, so the notice goes away.
+    fixture.hostService.loadBundle("C:\\Current.vst3", false);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (loadCount == 0 && std::chrono::steady_clock::now() < deadline)
+    {
+        MSG message {};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0)
+        {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(loadCount == 1);
+    const auto generation = fixture.hostService.generation();
+    fixture.hostService.reloadActionForTesting(
+        generation, { host::PresetReloadAction::Kind::Done, generation, currentState, {} });
+    REQUIRE(fixture.hostService.liveMacros().available);
+    CHECK(fixture.browser.model().auditionNotices.empty());
+
+    // A failed reload closes the engine. The browser shows the notice again.
+    fixture.hostService.reloadActionForTesting(
+        generation, { host::PresetReloadAction::Kind::Failed, generation, currentState, "Test failure." });
+    REQUIRE_FALSE(fixture.hostService.liveMacros().available);
+    CHECK(fixture.browser.model().auditionNotices.size() == 1);
 }
