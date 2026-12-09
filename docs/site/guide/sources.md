@@ -1,96 +1,59 @@
 # Sources
 
-Each sound starts in the six source rows on the `SYNTH` page. Sources 1 to 3 sit on the left, and Sources 4 to 6 sit on the right.
+A wide pad and a sharp bell start with different source settings. Stack slightly detuned copies for width, or use one source to change the frequency of another for a metallic tone.
 
 <figure class="sol-frame">
   <img src="/images/hero-synth.png" alt="The Solstice SYNTH page with six source rows and the center source panel">
 </figure>
 
-Click a source number to open its controls in the center panel. Click the selected source number again to open the `WAVEFORM` and `SPECTRUM` analyzer.
+Click a source number on `SYNTH` to open its controls. Click the same number again to see `WAVEFORM` and `SPECTRUM`.
 
-## 0.1.0 access labels
+## Build a thick, detuned pad
 
-Each control in these sound-design chapters uses one of four access labels:
+Start with one source so you hear what each extra copy adds:
 
-- **Editable:** You can change the value in an editable preset.
-- **Read-only:** You can inspect the stored value, and 0.1.0 keeps it fixed.
-- **Live:** You can move the control during playback without changing the preset file.
-- **Disabled:** The control is inactive in the current mode or in 0.1.0.
+1. Select `NEW` and create `init MPE`. Wait for `VST3 Ready`.
+2. Open Source 1. Play a chord at the stored `WT Pos`, then compare it with `WT Pos` near `50%`.
+3. Keep the position with more upper harmonics. Leave `MORPH` on to blend adjacent waveforms.
+4. Set `Unison` to `5`. Set `Detune` near `12%`. Set `Spread` near `65%`.
+5. In `AMP ENV`, set `Attack` near `500 ms`. Set `Sustain` near `80%`. Set `Release` near `900 ms`.
+6. Play a chord and hold it for two seconds. Release the keys and listen for the fade.
+7. Save the pad with `SAVE AS`.
 
-Solstice applies each preset edit when you release the control and reloads the sound in ROLI Studio Player. Factory originals stay read-only. If **Save As** offers a copy or an upgrade, the copy allows supported edits, but it does not unlock unsupported controls.
+`Fine` shifts the whole source. `Detune` separates the pitches of the unison copies, which creates a slow pulse as they drift apart. `Spread` places those copies across the stereo field. If the chord sounds out of tune, lower `Detune` before you lower `Spread`.
 
-## Source row controls
+Solstice stores `Unison` settings from 1 to 10. ROLI Studio Player scales the setting and plays at most five copies. The displayed count does not match the playback count. Compare `5` with `10` by ear and choose the width that fits the track.
 
-Each source row creates one sound layer.
+## Build a metallic FM bell
 
-| Control | What it changes | 0.1.0 access |
-| --- | --- | --- |
-| **Power** | Turns the source layer on or off. | **Editable** |
-| **`M` (Mute)** | Removes the layer from the audible mix, but keeps it active for cross-modulation. | **Editable** |
-| **`S` (Solo)** | Silences all other sources so you hear this layer alone. | **Editable** |
-| **Source Type** | Shows Wavetable, Noise, Sampler, or Granular. | **Read-only** |
+`FM` adds harmonics even if you mute the source that does the modulation. The pitch of that source sets the spacing between the new harmonics.
 
-Sampler and Granular sources show a `READ-ONLY` badge and play their stored sound unchanged.
+1. Create a fresh `init MPE` preset.
+2. Turn on Source 2. Set its `Coarse` to `+19` semitones. Click `M` on Source 2.
+3. Open Source 1. Set its first `FM` selector to `Source 2`. Set the paired `Amount` near `15%`.
+4. In `AMP ENV`, set `Attack` near `5 ms`. Set `Decay` near `750 ms`. Set `Sustain` to `0%`.
+5. Set `Release` near `400 ms`. Play a note above middle C.
+6. Compare `FM` `Amount` at `0%` and `15%`. Listen for the metallic edge as the note fades.
+7. If the tone sounds harsh, turn on `FILTER 1` on `SYNTH`. Select `LP12`. Set `Cut` near `3 kHz`.
+8. Save the bell with `SAVE AS`.
 
-## Wavetable and `WT Pos`
+Keep Source 2 powered on. `M` removes its direct sound from the mix, while Power removes the modulator as well. High `FM` depth adds more upper harmonics. Lower the depth if the note loses its pitch. Lower `Cut` if the pitch is clear but the top end is sharp.
 
-A wavetable holds a series of single-cycle waveforms. `WT Pos` selects a position in that series. Changing `WT Pos` shifts the tone without playing a different keyboard note.
+## Change one layer at a time
 
-- **`WT Pos`** (**Editable**): Sweeps through the stored waveforms in the wavetable.
-- **`MORPH`** (**Editable**): Blends adjacent waveforms smoothly. With `MORPH` off, the tone steps directly from one cycle to the next.
-- **Wavetable selector** (**Read-only**): Changes the displayed name in the menu, but it does not replace the saved or auditioned wavetable in 0.1.0.
+- `WT Pos` moves through stored waveforms. `Symmetry` bends the shape of each cycle at the current position.
+- `Coarse` shifts notes by semitones. Pitch Keytracking makes the pitch follow the keyboard. The source `Glide` control concerns pitch bend, not automatic portamento.
+- `Level` sets the loudness of one source. `Pan` moves that source left or right. `S` isolates the source so you hear it without the other layers.
+- `RING MOD` multiplies two signals for a metallic sound. Its output has a separate row on [Routing](/guide/routing).
+- For breath or grit, start from a preset with a Noise source. `White` sounds bright. `Pink` sounds softer. `Crackle` adds pops. `Width` spreads the texture. `Density` controls how much noise passes.
 
-## Warp and shape
+## Know what you can change in 0.1.0
 
-Shape controls bend the active waveform inside each cycle.
+- **Editable:** The source power, mute, solo, pitch, shape, unison, mix, FM, ring modulation, and noise controls described here.
+- **Read-only:** Source type, wavetable choice, Pulse Width, and the sample or grain settings. Start from a preset with the source type or wavetable you want.
+- **Live:** Controls such as macros affect playback and leave the preset file unchanged.
+- **Disabled:** A dimmed control is inactive in the current mode or release.
 
-- **`Symmetry`** (**Editable**): Tilts or compresses the waveform within each cycle. This changes the harmonics without moving to another wavetable position.
-- **Pulse Width** (**Read-only**): Changes the proportion of each pulse cycle. Neither `Symmetry` nor Pulse Width acts as a second `WT Pos`.
+If a factory preset has the sound you want, make an editable copy with [`SAVE AS`](/guide/find-and-save-presets). The copy keeps the same read-only controls.
 
-## `Coarse`, `Fine`, and pitch tracking
-
-Pitch controls shift the frequency of one source layer.
-
-- **`Coarse`** (**Editable**): Shifts the source pitch in semitone steps.
-- **`Fine`** (**Editable**): Shifts the whole source in cents for subtle detuning or chorus effects.
-- **Pitch Keytracking** (**Editable**): Makes the source pitch follow the played keyboard notes. Turn it off for a fixed drone pitch.
-- **`Glide` (Pitch Bend)** (**Editable**): Controls whether this source follows pitch bend and MPE `Glide`.
-
-## `Unison`, `Detune`, and `Spread`
-
-Unison stacks multiple oscillator copies inside a single played note.
-
-- **`Unison`** (**Editable**): Sets the number of stacked voices from 1 to 10. Solstice stores 1 to 10 voices in the file, and ROLI Studio Player plays at most 5 voices.
-- **`Detune`** (**Editable**): Separates the pitches of the stacked unison copies to create audible beating. Unlike `Fine`, `Detune` spreads copies apart instead of shifting the whole source.
-- **`Spread`** (**Editable**): Places the unison copies across the left and right stereo field.
-
-## `FM` and `RING MOD`
-
-Cross-modulation lets one source shape another at audio rate.
-
-- **`FM` selectors and `Amount`** (**Editable**): Each of the two selectors chooses a modulator source. `Amount` sets how deep that modulator shifts the oscillator frequency. Low depth adds brightness, while high depth creates bell-like or harsh tones.
-- **`RING MOD` `Amount`** (**Editable**): Multiplies two audio signals to produce metallic tones at the sum and difference of their frequencies. Ring modulation has its own sends on the `ROUTING` page.
-
-## `Level` and `Pan`
-
-- **`Level`** (**Editable**): Sets the output loudness of the source layer before routing.
-- **`Pan`** (**Editable**): Moves the source layer left or right in the stereo field. `Spread` and `Width` control how broad the layer sounds.
-
-## Noise
-
-A Noise source adds breath, air, or grit to a preset.
-
-| Control | What it changes | 0.1.0 access |
-| --- | --- | --- |
-| **`White`** | Produces bright, even high-frequency hiss. | **Editable** |
-| **`Pink`** | Reduces high-frequency energy for a softer sound. | **Editable** |
-| **`Crackle`** | Produces sparse static bursts and small pops. | **Editable** |
-| **`Width`** | Moves the noise signal from mono to wide stereo. | **Editable** |
-| **`Density`** | Controls how much noise passes the internal threshold. Lower values make the texture sparser. | **Editable** |
-
-## Listen: shape a wavetable and hear beating
-
-1. Start from `NEW` and confirm `VST3 Ready` in the top bar.
-2. Select Source 1 and play the same note after each change to `WT Pos`. Listen to how the harmonic color shifts.
-3. Turn on Source 2 at the same pitch and set a small `Fine` offset on Source 2.
-4. Play the note again and listen for the slow pulsing beat between the two oscillators.
+For more listening exercises, see [Ableton Learning Synths](https://learningsynths.ableton.com/) and the [u-he Diva user guide](https://u-he.com/downloads/manuals/plugins/diva/Diva-user-guide.pdf).

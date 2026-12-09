@@ -1,64 +1,41 @@
 # Filters
 
-Filters shape brightness, body, and harmonics after the oscillators generate the raw sound.
+Use a low-pass filter to leave room for vocals or turn a bright source into a bass. Start with `Cut`. Use `Res` to give the new edge a sharper focus.
 
 <figure class="sol-frame">
-  <img src="/images/help-f1.png" alt="Filter 2 Cut control with its tooltip and Info panel help">
+  <img src="/images/filters-panel.png" alt="The FILTER 1 and FILTER 2 panels on the SYNTH page">
 </figure>
 
-## Source filters vs `FILTER 1` and `FILTER 2`
+## Make a snappy plucked bass
 
-Each Wavetable source has a **source filter** inside its center panel. A source filter shapes only that single layer before the sound reaches the `ROUTING` page.
+This bass fades even if you hold the key. The filter sets the color. The amp envelope sets the length of the pluck.
 
-`FILTER 1` and `FILTER 2` sit below the center panel on the `SYNTH` page. These shared filters process every source and ring modulator signal routed to them.
+1. Select `NEW` and create `init MPE`. Wait for `VST3 Ready`.
+2. On `SYNTH`, turn on `FILTER 1`. Select `LP24`.
+3. Set `Cut` near `450 Hz`. Set `Res` near `35%`.
+4. In `AMP ENV`, set `Attack` near `5 ms`. Set `Decay` near `350 ms`. Set `Sustain` to `0%`.
+5. Set `Release` near `80 ms`.
+6. Hold a low note until it fades. Then play the same note in short taps.
+7. If the pluck sounds dull, raise `Cut` toward `700 Hz`. If it whistles, reduce `Res` toward `20%`.
+8. Save the bass with `SAVE AS`.
 
-## Filter types
+`Res` boosts a narrow band near `Cut`. If `Cut` stays high, that peak adds edge rather than body. The note can sound thin beside the peak. Lower `Cut` first, then add enough `Res` to hear the shape without losing the low note.
 
-The filter type selector is **Editable** in an editable preset. Selecting a type activates the controls that match that model.
+For a brighter attack that darkens as it fades, start from a preset with an envelope route to `Filter 1 Cut`. Raise its existing amount in [Modulation and expression](/guide/modulation). Keep `Cut` low so the envelope has room to open the filter.
 
-| Type | What it changes | 0.1.0 access |
-| --- | --- | --- |
-| **`LP12`, `LP24`** | Low-pass filters remove frequencies above `Cut`. A lower cutoff makes the sound darker, and 24 dB per octave cuts more sharply than 12 dB. | **Editable** |
-| **`HP12`, `HP24`** | High-pass filters remove low frequencies below `Cut` to thin out bass or rumble. | **Editable** |
-| **`BP`** | Band-pass keeps a frequency band around `Cut` and removes lows and highs outside it. | **Editable** |
-| **`NOTCH`** | Notch removes a narrow band around `Cut` and leaves frequencies on both sides. | **Editable** |
-| **`SV LP`, `SV HP`, `SV BP`** | State-variable models provide low-pass, high-pass, and band-pass responses in 12 dB and 24 dB slopes. | **Editable** |
-| **`COMB`** | Mixes a short delay with the input to create evenly spaced peaks and dips for a hollow or pitched ring. | **Editable** |
-| **`SATURATION`** | Rounds and limits signal peaks to add warm harmonic grit. | **Editable** |
-| **`WAVEFOLDER`** | Folds large peaks back into the waveform to create a bright, buzzy harmonic edge. | **Editable** |
+## Decide which layers to filter
 
-## Main filter controls
+A source filter in the Wavetable panel changes that layer alone. `FILTER 1` and `FILTER 2` change every layer with a send to those filters. If a cutoff sweep makes no difference, check the filter power and the source sends on [Routing](/guide/routing).
 
-- **Power** (**Editable**): Turns the filter on or off.
-- **`Cut`** (**Editable**): Sets the cutoff or center frequency from 20 Hz to 15 kHz on standard filters.
-- **`Res`** (**Editable**): Boosts frequencies right around `Cut` to create a sharp peak or whistling emphasis.
-- **`Drive`** (**Editable**): Raises the input level into the filter to add saturation and grit.
-- **`Key`** (**Editable**): Tracks keyboard pitch. Positive values raise `Cut` on higher notes, and negative values lower `Cut` on higher notes.
+Use the filter type to solve a specific problem:
 
-## `COMB`, `SATURATION`, and `WAVEFOLDER` controls
+- **Darken a lead or pad:** Use `LP12` for a softer roll-off or `LP24` for a sharper one.
+- **Clear room for the bass:** Use `HP12` or `HP24` to reduce low frequencies.
+- **Narrow a sound or remove one band:** Use `BP` to keep the band around `Cut`. Use `NOTCH` to remove it.
+- **Try a state-variable response:** Compare `SV LP`, `SV HP`, or `SV BP` with a standard filter at the same `Cut`.
+- **Add a hollow ring:** Select `COMB`. Move `Delay` to change the color. Raise `Feedback` for more ringing. Change `Mix` to blend or invert the delayed signal.
+- **Add grit:** Select `SATURATION` or `WAVEFOLDER`. Raise `Drive` for more harmonics. Move `Bias` to change their balance. Match the loudness with `Level`.
 
-When you choose `COMB`, the filter shows comb-specific controls:
+Filter power, type, and the controls for the selected type are **Editable**. Controls for other types are inactive. `Key` tracks note pitch. If high notes sound dull, raise `Key` so that higher notes open the filter more.
 
-- **`Delay`** (**Editable**): Shifts the spacing between the comb peaks and dips.
-- **`Feedback`** (**Editable**): Strengthens the resonant ringing of the comb peaks.
-- **`Mix`** (**Editable**): Blends the delayed signal with the dry input and flips polarity.
-
-When you choose `SATURATION` or `WAVEFOLDER`:
-
-- **`Drive`** (**Editable**): Sets the input level entering the shaper.
-- **`Bias`** (**Editable**): Shifts the waveform offset to change the balance of even and odd harmonics.
-- **`Level`** (**Editable**): Sets the output loudness of the shaper stage.
-
-## `TONE`, `PRE`, and `POST`
-
-The `TONE` stage adds separate `HPF` and `LPF` cuts around the main filter or waveshaper.
-
-- **`PRE`** (**Editable**): Shapes the signal before it enters the main filter or shaper. Cutting lows in `PRE` keeps heavy bass from distorting the filter.
-- **`POST`** (**Editable**): Shapes the signal after the main filter or shaper to tame harsh highs or excess rumble.
-
-## Listen: sweep cutoff and resonance
-
-1. Start from `NEW` and confirm `VST3 Ready` in the top bar.
-2. Turn on `FILTER 1` and select `LP24`.
-3. Play the same note with `Cut` near the bottom, then move `Cut` higher and play again. Notice the brightness return.
-4. Set `Cut` near the middle, raise `Res`, and play the note again to hear the sharp resonant peak.
+`TONE` has separate `HPF` and `LPF` controls. Use `PRE` to cut bass before it drives a shaper. Use `POST` to take the edge off the harmonics the shaper adds. These settings are **Editable**.
