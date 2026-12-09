@@ -4,7 +4,6 @@ title: Solstice
 titleTemplate: MPE preset editor and Soundpack builder
 
 hero:
-  name: Solstice
   text: MPE preset editor and Soundpack builder.
   tagline: Edit sounds for ROLI Studio Player on Windows, play them live with MPE, and install them as your own Soundpacks.
   actions:
