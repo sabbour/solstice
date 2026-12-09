@@ -1,5 +1,6 @@
 #pragma once
 
+#include "components/HelpModel.h"
 #include "components/WorkflowModel.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -15,7 +16,7 @@ namespace solstice::ui
  * thread. A disabled or busy model sends no event. It cannot fail and writes
  * no disk state.
  */
-class IconButton final : public juce::Button
+class IconButton final : public juce::Button, public SettableHelpTarget
 {
 public:
     /** Construction cannot fail. */

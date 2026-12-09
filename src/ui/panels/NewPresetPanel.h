@@ -1,6 +1,7 @@
 #pragma once
 
 #include "components/ActionButton.h"
+#include "components/HelpModel.h"
 #include "components/ListRow.h"
 #include "components/TextLine.h"
 
@@ -61,13 +62,20 @@ struct NewPresetAction
  * selection and does not remove itself. The owner sends a new model, closes
  * the modal, and makes the preset.
  *
+ * Help: the Blank preset row, each template row, Cancel, and Create have
+ * the catalog help of new.blank, new.template, new.cancel, and new.create.
+ * The panel itself is a help target with the dialog topic. Reading the help
+ * sends no action.
+ *
  * The app owns the panel. Construct, update, and use it on the JUCE message
  * thread. It writes no disk state. Allocation can throw an exception. Other
  * operations cannot fail.
  */
-class NewPresetPanel final : public juce::Component
+class NewPresetPanel final : public juce::Component, public HelpTarget
 {
 public:
+    /** Returns the dialog topic. Called on the JUCE message thread. It sends no action. */
+    std::optional<HelpModel> helpModel() const override;
     /** Makes the panel with the default model. */
     NewPresetPanel();
     /** Destruction cannot fail. */

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "components/HelpModel.h"
 #include "components/Toggle.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -48,13 +49,20 @@ struct AppMenuModel
  * the menu. The panel does not remove itself. The owner closes the modal and
  * runs the command.
  *
+ * Help: each row has the catalog help of its command. While the Animation
+ * toggle is disabled, its help has animationReason as an unavailable notice.
+ * The panel itself is a help target with the menu topic. Reading the help
+ * sends no action.
+ *
  * The app owns the panel. Construct, update, and use it on the JUCE message
  * thread. It writes no disk state. Allocation can throw an exception. Other
  * operations cannot fail.
  */
-class AppMenu final : public juce::Component
+class AppMenu final : public juce::Component, public HelpTarget
 {
 public:
+    /** Returns the menu topic. Called on the JUCE message thread. It sends no action. */
+    std::optional<HelpModel> helpModel() const override;
     /** Makes the menu with the default model. */
     AppMenu();
     /** Destruction cannot fail. */

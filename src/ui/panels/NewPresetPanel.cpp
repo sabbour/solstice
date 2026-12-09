@@ -27,6 +27,9 @@ NewPresetPanel::NewPresetPanel()
     create_.onClick = [this] { send({ NewPresetAction::Kind::Create, model_.selected }); };
     for (auto* button : { &cancel_, &create_ })
         button->setCompact(true);
+    attachHelp(blank_, catalogHelp("new.blank"));
+    attachHelp(cancel_, catalogHelp("new.cancel"));
+    attachHelp(create_, catalogHelp("new.create"));
 
     addAndMakeVisible(blank_);
     addChildComponent(note_);
@@ -36,6 +39,11 @@ NewPresetPanel::NewPresetPanel()
 }
 
 NewPresetPanel::~NewPresetPanel() = default;
+
+std::optional<HelpModel> NewPresetPanel::helpModel() const
+{
+    return catalogHelp("dialog.new-preset");
+}
 
 void NewPresetPanel::setModel(NewPresetModel model)
 {
@@ -68,6 +76,11 @@ void NewPresetPanel::setModel(NewPresetModel model)
         row.statusText = item.type;
         row.selected = model_.selected == static_cast<int>(index);
         templates_[index]->setModel(row);
+        // The rows share one topic. The title names the template, and the value gives its type.
+        auto help = catalogHelp("new.template", item.type);
+        if (help.has_value())
+            help->title = item.name;
+        attachHelp(*templates_[index], help);
     }
 
     note_.setVisible(model_.unsaved);

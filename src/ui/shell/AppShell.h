@@ -51,7 +51,8 @@ enum class HostState
 
 /**
  * View model of the VST3 status in the top bar. The text shows in the badge.
- * The detail is the badge tooltip. A value type. Any thread can make and copy
+ * The badge help gives the detail: in the Ready state after the text in the
+ * value, and in the Error state as the reason of the notice. A value type. Any thread can make and copy
  * it. It cannot fail. The default model is the state before the app sets a
  * status: Loading with the text "VST3 Loading".
  */
@@ -133,11 +134,15 @@ enum class TopBarSide
 /**
  * View model of the top bar controls that the app owns. Undo and Redo are
  * available only with canUndo and canRedo. The previous and next buttons are
- * available only with canStep. While they are not available, stepReason is
- * their tooltip. The waveform toggle shows the analyzer state. The MASTER
- * knob shows the master model. The shell keeps the ID "master" and the label
- * "MASTER" in place of the IDs and labels of the model. A value type. Any
- * thread can make and copy it. Copy can throw an allocation exception.
+ * available only with canStep. While they are not available, their help gives
+ * stepReason and stepAction as an unavailable notice. While Undo or Redo is
+ * not available, historyNotice gives the preset state that blocks the
+ * history, for example a factory preset. Without historyNotice, the help says
+ * that the history is empty. The waveform toggle shows the analyzer state.
+ * The MASTER knob shows the master model. The shell keeps the ID "master" and
+ * the label "MASTER" in place of the IDs and labels of the model. A value
+ * type. Any thread can make and copy it. Copy can throw an allocation
+ * exception.
  */
 struct TopBarModel
 {
@@ -145,6 +150,8 @@ struct TopBarModel
     bool canRedo { false };
     bool canStep { false };
     juce::String stepReason;
+    juce::String stepAction;
+    std::optional<HelpNotice> historyNotice;
     bool analyzer { false };
     ControlModel master;
 };
@@ -238,6 +245,15 @@ struct TopBarModel
  * into HelpView. F1 or Escape in HelpView returns the focus to the control
  * that had it, then to the modal, then to the selected tab. HelpView is not
  * in the Tab order.
+ *
+ * Each top bar control has the catalog help of its ID. The help of the VST3
+ * badge has the status text as its value. In the Error state it has the
+ * error detail as an unavailable notice that points to Select VST3. A
+ * disabled control has a notice with the reason, and the next action where
+ * one exists. The accessible description of each control gives each notice
+ * and the explanation, so a screen reader reads them. A disabled button
+ * keeps this description. An unavailable MASTER knob also keeps the
+ * keyboard focus.
  *
  * Construct and call every method on the JUCE message thread. A callback can
  * change the shell. A callback must not delete the shell. It cannot fail and
@@ -522,6 +538,8 @@ private:
     void updateHostStatus();
     void updateDocument();
     void updateTopBar();
+    std::vector<HelpNotice> historyNotices(bool available, const juce::String& emptyText,
+                                           const juce::String& emptyAction) const;
     void sendDocument(DocumentCommand command);
     void sendCommand(TopBarCommand command);
     void selectPage(EditorTab tab);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "components/HelpModel.h"
 #include "components/WorkflowModel.h"
 #include "theme/SolsticeTheme.h"
 
@@ -22,7 +23,7 @@ namespace solstice::ui
  * The owner sends a new model to each tab. It cannot fail and writes no disk
  * state.
  */
-class TabButton final : public juce::Component, public juce::SettableTooltipClient
+class TabButton final : public juce::Component, public juce::SettableTooltipClient, public SettableHelpTarget
 {
 public:
     /** Construction cannot fail. */

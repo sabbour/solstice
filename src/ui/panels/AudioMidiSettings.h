@@ -3,6 +3,7 @@
 #include "components/ActionButton.h"
 #include "components/Checkbox.h"
 #include "components/ComboBox.h"
+#include "components/HelpModel.h"
 #include "components/Toggle.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -54,7 +55,8 @@ struct MpeSettingsModel
 /**
  * View model of Audio and MIDI Settings. While available is false, the audio
  * selectors and Play Test Tone are disabled and unavailableText replaces the
- * subtitle of the card. Level is the output level of the meter from 0 to 1. A value
+ * subtitle of the card. Their help gives unavailableText as the reason and
+ * unavailableAction as the next action. Level is the output level of the meter from 0 to 1. A value
  * type. Any thread can make and copy it. Copy can throw an allocation
  * exception.
  */
@@ -66,6 +68,7 @@ struct AudioMidiModel
     AudioChoice bufferSize;
     bool available { true };
     juce::String unavailableText;
+    juce::String unavailableAction;
     double level { 0.0 };
     MpeSettingsModel mpe;
     std::vector<MidiInputModel> inputs;
@@ -117,13 +120,22 @@ struct AudioMidiAction
  * does not store a value and does not remove itself. The owner applies each
  * action, sends a new model, and closes the modal.
  *
+ * Help: each control has the catalog help of its ID. Each MIDI input
+ * checkbox has the help of midi.input. While available is false, the help
+ * of the audio selectors and Play Test Tone has unavailableText as an
+ * unavailable notice. While MPE is off, the help of the zone and member
+ * channel selectors says to turn on MPE. The panel itself is a help target
+ * with the dialog topic. Reading the help sends no action.
+ *
  * The app owns the panel. Construct, update, and use it on the JUCE message
  * thread. It writes no disk state and opens no device. Allocation can throw
  * an exception. Other operations cannot fail.
  */
-class AudioMidiSettings final : public juce::Component
+class AudioMidiSettings final : public juce::Component, public HelpTarget
 {
 public:
+    /** Returns the dialog topic. Called on the JUCE message thread. It sends no action. */
+    std::optional<HelpModel> helpModel() const override;
     /** Makes the panel with an empty model. */
     AudioMidiSettings();
     /** Destruction cannot fail. */

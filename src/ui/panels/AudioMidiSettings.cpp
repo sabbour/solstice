@@ -29,20 +29,43 @@ const juce::String midiTitle { "MIDI INPUTS" };
 const juce::String noInputsText { "No MIDI inputs are connected." };
 const juce::String mpeNoteText { "Each input and the piano strip use this MPE layout." };
 
+const juce::String mpeOffReason { "MPE is off, so each input channel plays." };
+const juce::String mpeOffAction { "Turn on MPE to set the zone and the member channels." };
+
 constexpr int meterSegments { 30 };
 constexpr int rowHeight { tokens::size::compactControlHeight };
 constexpr int padding { tokens::space::tilePaddingX };
 
+juce::String onOff(bool on)
+{
+    return on ? "On" : "Off";
+}
+
+// The help of a selector gives the shown choice and the full choice list.
+std::optional<HelpModel> selectorHelp(std::string_view id, const juce::StringArray& options, int selected,
+                                      std::vector<HelpNotice> notices)
+{
+    // With no options or no selection, the help names no value.
+    const auto shown = juce::isPositiveAndBelow(selected, options.size()) ? std::optional<juce::String>(options[selected])
+                                                                          : std::nullopt;
+    auto help = catalogHelp(id, shown, std::move(notices));
+    if (help.has_value())
+        help->domain = HelpChoices { options };
+    return help;
+}
 } // namespace
 
 // The meter draws the level of the test tone and the plugin output in lit segments.
-class AudioMidiSettings::Meter final : public juce::Component
+class AudioMidiSettings::Meter final : public juce::Component, public SettableHelpTarget
 {
 public:
     Meter()
     {
         setTitle("Output level");
-        setInterceptsMouseClicks(false, false);
+        // The meter takes the pointer only for its help. A click on it does nothing.
+        setInterceptsMouseClicks(true, false);
+        // The description gives the level, so the meter keeps only the help model.
+        setHelpModel(catalogHelp("audio.meter"));
     }
 
     void setLevel(double level)
@@ -120,6 +143,8 @@ AudioMidiSettings::AudioMidiSettings() : meter_(std::make_unique<Meter>())
     done_.onClick = [this] { send({ AudioMidiAction::Kind::Done, 0, {}, false }); };
     for (auto* button : { &testTone_, &reset_, &done_ })
         button->setCompact(true);
+    attachHelp(reset_, catalogHelp("audio.reset"));
+    attachHelp(done_, catalogHelp("audio.done"));
 
     for (auto& selector : selectors_)
         addAndMakeVisible(selector);
@@ -135,12 +160,20 @@ AudioMidiSettings::AudioMidiSettings() : meter_(std::make_unique<Meter>())
 
 AudioMidiSettings::~AudioMidiSettings() = default;
 
+std::optional<HelpModel> AudioMidiSettings::helpModel() const
+{
+    return catalogHelp("dialog.audio-midi");
+}
+
 void AudioMidiSettings::setModel(AudioMidiModel model)
 {
     const auto relayout = model.inputs.size() != model_.inputs.size();
     model_ = std::move(model);
 
     const std::array<const AudioChoice*, 4> choices { &model_.driver, &model_.device, &model_.sampleRate, &model_.bufferSize };
+    std::vector<HelpNotice> unavailable;
+    if (!model_.available && model_.unavailableText.isNotEmpty())
+        unavailable.push_back({ HelpNoticeKind::DisabledDependency, model_.unavailableText, model_.unavailableAction });
     for (std::size_t index = 0; index < selectors_.size(); ++index)
     {
         const auto& choice = *choices[index];
@@ -153,10 +186,12 @@ void AudioMidiSettings::setModel(AudioMidiModel model)
         control.value = juce::jmax(0, choice.selected);
         control.compact = true;
         control.enabled = model_.available && !choice.options.isEmpty();
+        control.help = selectorHelp(selectorSpecs[index].id, choice.options, choice.selected, unavailable);
         selectors_[index].setOptions(choice.options);
         selectors_[index].setModel(control);
     }
     testTone_.setEnabled(model_.available);
+    attachHelp(testTone_, catalogHelp("audio.test-tone", std::nullopt, unavailable));
 
     ControlModel mpe;
     mpe.id = "midi.mpe";
@@ -164,7 +199,11 @@ void AudioMidiSettings::setModel(AudioMidiModel model)
     mpe.value = model_.mpe.enabled ? 1.0 : 0.0;
     mpe.step = 1.0;
     mpe.compact = true;
+    mpe.help = catalogHelp("midi.mpe", onOff(model_.mpe.enabled));
     mpe_.setModel(mpe);
+    std::vector<HelpNotice> mpeOff;
+    if (!model_.mpe.enabled)
+        mpeOff.push_back({ HelpNoticeKind::DisabledDependency, mpeOffReason, mpeOffAction });
 
     ControlModel zone;
     zone.id = "midi.mpeZone";
@@ -174,6 +213,7 @@ void AudioMidiSettings::setModel(AudioMidiModel model)
     zone.value = model_.mpe.upperZone ? 1.0 : 0.0;
     zone.compact = true;
     zone.enabled = model_.mpe.enabled;
+    zone.help = selectorHelp("midi.mpeZone", { "Lower", "Upper" }, model_.mpe.upperZone ? 1 : 0, mpeOff);
     zone_.setModel(zone);
 
     ControlModel channels;
@@ -184,6 +224,10 @@ void AudioMidiSettings::setModel(AudioMidiModel model)
     channels.value = juce::jlimit(1, 15, model_.mpe.memberChannels) - 1;
     channels.compact = true;
     channels.enabled = model_.mpe.enabled;
+    juce::StringArray counts;
+    for (auto count = 1; count <= 15; ++count)
+        counts.add(juce::String(count));
+    channels.help = selectorHelp("midi.mpeMemberChannels", counts, juce::roundToInt(channels.value), mpeOff);
     channels_.setModel(channels);
 
     updateInputs();
@@ -226,6 +270,10 @@ void AudioMidiSettings::updateInputs()
         checkbox.value = input.enabled ? 1.0 : 0.0;
         checkbox.step = 1.0;
         checkbox.compact = true;
+        // The input rows share one topic. The title names the input.
+        checkbox.help = catalogHelp("midi.input", onOff(input.enabled));
+        if (checkbox.help.has_value())
+            checkbox.help->title = input.name;
         row.checkbox.setModel(checkbox);
         row.active = input.active;
     }

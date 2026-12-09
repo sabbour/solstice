@@ -1,5 +1,6 @@
 #pragma once
 
+#include "components/HelpModel.h"
 #include "components/IconButton.h"
 #include "components/LinkButton.h"
 #include "components/TextLine.h"
@@ -59,13 +60,19 @@ struct AboutAction
  * the scrim does nothing. The panel does not remove itself and opens no
  * browser. The owner closes the modal and opens the link.
  *
+ * Help: each control has the catalog help of its ID. The panel itself is a
+ * help target with the dialog topic, so the text and the card give that
+ * topic. Reading the help sends no action.
+ *
  * The app owns the panel. Construct, update, and use it on the JUCE message
  * thread. It writes no disk state. Allocation can throw an exception. Other
  * operations cannot fail.
  */
-class AboutPanel final : public juce::Component
+class AboutPanel final : public juce::Component, public HelpTarget
 {
 public:
+    /** Returns the dialog topic. Called on the JUCE message thread. It sends no action. */
+    std::optional<HelpModel> helpModel() const override;
     /** Makes the panel with an empty model. */
     AboutPanel();
     /** Destruction cannot fail. */

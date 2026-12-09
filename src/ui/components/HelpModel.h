@@ -5,6 +5,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <optional>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -49,8 +50,9 @@ struct HelpNotice
 
 /**
  * The help of one control, page, or dialog. The tooltip shows the title, the
- * value, the summary, and the domain. HelpView shows the title, the notices,
- * the summary, and the detail. A value type. Any thread can copy it.
+ * value, the notices, the summary, and the domain. HelpView shows the title,
+ * the notices, the summary, and the detail. A value type. Any thread can copy
+ * it.
  */
 struct HelpModel
 {
@@ -69,9 +71,11 @@ struct HelpModel
 inline constexpr int tooltipChoiceLimit { 8 };
 
 /**
- * Returns the tooltip text of a help model: the title and the value, the
- * summary, and the range or the choices. Any thread can call it. It cannot
- * fail. Allocation can throw an exception.
+ * Returns the tooltip text of a help model: the title and the value, each
+ * notice, the summary, and the range or the choices. A notice comes before
+ * the summary, so the tooltip of an unavailable control starts with the
+ * reason. Any thread can call it. It cannot fail. Allocation can throw an
+ * exception.
  */
 juce::String tooltipText(const HelpModel& model);
 
@@ -82,6 +86,14 @@ juce::String tooltipText(const HelpModel& model);
  * exception.
  */
 juce::String helpText(const HelpModel& model);
+
+/**
+ * Returns the accessible description of a help model: each notice, the
+ * summary, the detail, and the domain. The title and the value have their
+ * own accessible properties, so the text does not include them. Any thread
+ * can call it. Allocation can throw an exception.
+ */
+juce::String descriptionText(const HelpModel& model);
 
 /**
  * Returns the domain lines of a help model: the range and the effect at each
@@ -100,6 +112,14 @@ juce::String noticeName(HelpNoticeKind kind);
  * exception.
  */
 HelpModel helpModel(const HelpSpec& topic);
+
+/**
+ * Returns the help model of a catalog ID with a value and notices. An ID
+ * that is not in the catalog gives nothing. Any thread can call it.
+ * Allocation can throw an exception.
+ */
+std::optional<HelpModel> catalogHelp(std::string_view id, std::optional<juce::String> value = std::nullopt,
+                                     std::vector<HelpNotice> notices = {});
 
 /**
  * A component that supplies help. AppShell finds the nearest help target
@@ -132,4 +152,17 @@ public:
 private:
     std::optional<HelpModel> model_;
 };
+
+/**
+ * Gives a button, a row, or a label its help. A SettableHelpTarget keeps a
+ * copy of the model. The accessible description of the control becomes the
+ * value and descriptionText of the model, so a screen reader reads each
+ * notice and the explanation. This also applies to a disabled control,
+ * which keeps its accessible description. A value primitive takes its help
+ * from ControlModel::help, so do not use this function for it. An empty
+ * model removes the help and clears the description. The caller owns the
+ * control. Call it on the JUCE message thread. It sends no action.
+ * Allocation can throw an exception.
+ */
+void attachHelp(juce::Component& control, const std::optional<HelpModel>& model);
 } // namespace solstice::ui

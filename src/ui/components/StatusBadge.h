@@ -1,5 +1,6 @@
 #pragma once
 
+#include "components/HelpModel.h"
 #include "theme/Tokens.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -11,7 +12,7 @@ namespace solstice::ui
  * update, and paint it on the JUCE message thread. It cannot fail and writes
  * no disk state.
  */
-class StatusBadge : public juce::Component, public juce::SettableTooltipClient
+class StatusBadge : public juce::Component, public juce::SettableTooltipClient, public SettableHelpTarget
 {
 public:
     /** Construction cannot fail. */

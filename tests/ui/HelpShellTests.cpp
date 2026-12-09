@@ -8,6 +8,7 @@
 #include "components/SelectorMenu.h"
 #include "components/Tooltip.h"
 #include "editor/HelpFixture.h"
+#include "editor/TopBarFixture.h"
 #include "panels/AboutPanel.h"
 #include "panels/AppMenu.h"
 #include "panels/AudioMidiSettings.h"
@@ -26,9 +27,12 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #ifndef NOMINMAX
@@ -53,8 +57,7 @@ constexpr std::array<double, 2> scales { 1.0, 0.75 };
 
 // Surfaces that have no help yet. Each line names the #63 slice that adds the help and removes the line. The list
 // can only get shorter. #63 ends with an empty list.
-constexpr std::array<std::string_view, 10> pendingHelpSurfaces {
-    "C-top-bar: top bar controls",
+constexpr std::array<std::string_view, 9> pendingHelpSurfaces {
     "C-synth: SYNTH composites",
     "C-routing: ROUTING composites",
     "C-effects: EFFECTS composites",
@@ -579,11 +582,11 @@ TEST_CASE("Keyboard focus gives a topic, a click focus does not, and F1 moves in
         CHECK(shell.helpTopic()->id == "fixture.filter2.cutoff");
         CHECK_FALSE(shell.isTooltipPending());
 
-        // The release ends the drag. The click focus gives no topic, so the topic follows the pointer away.
+        // The release ends the drag. The click focus gives no topic, so the topic follows the pointer to SAVE AS.
         host.send(shell.saveAsButton(), shell.saveAsButton().getLocalBounds().getCentre().toFloat(), false);
         dispatchPostedMessages();
-        CHECK_FALSE(shell.helpTopic().has_value());
-        CHECK_FALSE(view.isVisible());
+        REQUIRE(shell.helpTopic().has_value());
+        CHECK(shell.helpTopic()->id == "file.save-as");
     }
 }
 
@@ -1059,4 +1062,398 @@ TEST_CASE("C-controls: each popup choice has the accessible description of its s
         REQUIRE(handler != nullptr);
         CHECK(handler->getDescription().contains(summary));
     }
+}
+
+namespace
+{
+
+using gallery::editor::TopBarFixture;
+using gallery::editor::TopBarView;
+
+// The help topic that the shell gives for a pointer over the component.
+std::optional<ui::HelpModel> pointerTopic(ui::AppShell& shell, juce::Component& component)
+{
+    shell.setPointerTarget(nullptr);
+    shell.setPointerTarget(&component);
+    return shell.helpTopic();
+}
+
+void checkCatalogTopic(const std::optional<ui::HelpModel>& topic, const juce::String& id)
+{
+    REQUIRE(topic.has_value());
+    CHECK(topic->id == id);
+    const auto* spec = ui::findHelp(id.toStdString());
+    REQUIRE(spec != nullptr);
+    CHECK(topic->summary.isNotEmpty());
+    CHECK(topic->detail.isNotEmpty());
+}
+
+// Each visible control that a user can press or focus, below root. The shell walk skips the page, the workspace,
+// and the help surfaces.
+void collectControls(juce::Component& root, const std::vector<const juce::Component*>& skip,
+                     std::vector<juce::Component*>& controls)
+{
+    for (auto* child : root.getChildren())
+    {
+        if (!child->isVisible() || std::find(skip.begin(), skip.end(), child) != skip.end())
+            continue;
+        if (child->getWantsKeyboardFocus() || dynamic_cast<juce::Button*>(child) != nullptr)
+            controls.push_back(child);
+        collectControls(*child, skip, controls);
+    }
+}
+
+std::vector<juce::Component*> topBarControls(ui::AppShell& shell)
+{
+    std::vector<juce::Component*> controls;
+    collectControls(shell.canvas(), { shell.page(), shell.workspace(), &shell.helpView(), &shell.tooltip(), shell.modal() },
+                    controls);
+    return controls;
+}
+
+std::vector<juce::Component*> modalControls(ui::AppShell& shell)
+{
+    std::vector<juce::Component*> controls;
+    REQUIRE(shell.modal() != nullptr);
+    collectControls(*shell.modal(), {}, controls);
+    return controls;
+}
+
+const ui::HelpNotice& onlyNotice(const std::optional<ui::HelpModel>& topic)
+{
+    REQUIRE(topic.has_value());
+    REQUIRE(topic->notices.size() == 1);
+    return topic->notices.front();
+}
+} // namespace
+
+TEST_CASE("C-top-bar: each top bar control gives its catalog topic at both scales")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    for (const auto scale : scales)
+    {
+        CAPTURE(scale);
+        TopBarFixture fixture(TopBarView::HostError, scale);
+        auto& shell = fixture.shell();
+
+        std::vector<std::pair<juce::Component*, juce::String>> expected {
+            { &shell.wordmarkButton(), "wordmark" },     { &shell.globalButton(), "global" },
+            { &shell.previousButton(), "preset.previous" }, { &shell.nextButton(), "preset.next" },
+            { &shell.presetName(), "preset.name" },     { &shell.saveButton(), "file.save" },
+            { &shell.saveAsButton(), "file.save-as" },  { &shell.newButton(), "file.new" },
+            { &shell.undoButton(), "history.undo" },    { &shell.redoButton(), "history.redo" },
+            { &shell.analyzerButton(), "monitor.analyzer" }, { &shell.masterKnob(), "master" },
+            { &shell.midiResetButton(), "midi.reset" }, { &shell.menuButton(), "menu" },
+            { &shell.installButton(), "tab.install" },  { &shell.hostBadge(), "host.status" },
+            { &shell.selectPluginButton(), "host.select" },
+        };
+        for (const auto tab : ui::editorTabs)
+            expected.push_back({ &shell.tabButton(tab), ui::editorTabId(tab) });
+
+        for (auto& [component, id] : expected)
+        {
+            CAPTURE(id);
+            REQUIRE(component->isVisible());
+            checkCatalogTopic(pointerTopic(shell, *component), id);
+        }
+
+        // No visible top bar control is without help, including the inner parts of the primitives.
+        for (auto* control : topBarControls(shell))
+        {
+            CAPTURE(control->getTitle());
+            CAPTURE(control->getName());
+            const auto topic = pointerTopic(shell, *control);
+            REQUIRE(topic.has_value());
+            checkCatalogTopic(topic, topic->id);
+        }
+
+        // The value gives the full name that the slot cuts, with the unsaved marker.
+        CHECK(pointerTopic(shell, shell.presetName())->value->startsWith("A preset name that is longer than the preset slot can show"));
+        CHECK(pointerTopic(shell, shell.analyzerButton())->value.has_value());
+        CHECK(pointerTopic(shell, shell.masterKnob())->value == juce::String("80%"));
+    }
+}
+
+TEST_CASE("C-top-bar: each dialog and menu control gives its catalog topic and the card gives the dialog topic")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const std::array<std::pair<TopBarView, const char*>, 4> dialogs { {
+        { TopBarView::About, "dialog.about" },
+        { TopBarView::AppMenu, "dialog.app-menu" },
+        { TopBarView::AudioMidi, "dialog.audio-midi" },
+        { TopBarView::NewPreset, "dialog.new-preset" },
+    } };
+    for (const auto scale : scales)
+        for (const auto& [view, dialogId] : dialogs)
+        {
+            CAPTURE(scale);
+            CAPTURE(dialogId);
+            TopBarFixture fixture(view, scale);
+            auto& shell = fixture.shell();
+            REQUIRE(shell.modal() != nullptr);
+            checkCatalogTopic(pointerTopic(shell, *shell.modal()), dialogId);
+            // The controls under the modal give no topic.
+            CHECK_FALSE(pointerTopic(shell, shell.saveAsButton()).has_value());
+
+            const auto controls = modalControls(shell);
+            REQUIRE_FALSE(controls.empty());
+            for (auto* control : controls)
+            {
+                CAPTURE(control->getTitle());
+                const auto topic = pointerTopic(shell, *control);
+                REQUIRE(topic.has_value());
+                CHECK(topic->id != juce::String(dialogId));
+                checkCatalogTopic(topic, topic->id);
+            }
+        }
+
+    TopBarFixture about(TopBarView::About, 1.0);
+    checkCatalogTopic(pointerTopic(about.shell(), about.about().closeButton()), "about.close");
+    checkCatalogTopic(pointerTopic(about.shell(), about.about().licensesLink()), "about.licenses");
+    checkCatalogTopic(pointerTopic(about.shell(), about.about().issuesLink()), "about.issues");
+
+    TopBarFixture menu(TopBarView::AppMenu, 1.0);
+    std::set<juce::String> menuIds;
+    for (auto* control : menu.menu().controls())
+        menuIds.insert(pointerTopic(menu.shell(), *control)->id);
+    CHECK(menuIds == std::set<juce::String> { "menu.open", "menu.audio-midi", "menu.animation", "menu.manual", "menu.support" });
+
+    TopBarFixture audio(TopBarView::AudioMidi, 1.0);
+    auto& settings = audio.audioMidi();
+    std::set<juce::String> audioIds;
+    for (auto* control : settings.controls())
+        audioIds.insert(pointerTopic(audio.shell(), *control)->id);
+    for (const auto* id : { "audio.driver", "audio.device", "audio.sampleRate", "audio.bufferSize", "audio.test-tone",
+                            "audio.meter", "midi.mpe", "midi.mpeZone", "midi.mpeMemberChannels", "midi.input",
+                            "audio.reset", "audio.done" })
+    {
+        CAPTURE(id);
+        CHECK(audioIds.count(id) == 1);
+    }
+    const auto driver = pointerTopic(audio.shell(), *settings.controls().front());
+    CHECK(driver->value == juce::String("Windows Audio"));
+    CHECK(std::holds_alternative<ui::HelpChoices>(driver->domain));
+    CHECK(pointerTopic(audio.shell(), settings.meter())->id == "audio.meter");
+
+    TopBarFixture newPreset(TopBarView::NewPreset, 1.0);
+    std::set<juce::String> newIds;
+    for (auto* control : newPreset.newPreset().controls())
+        newIds.insert(pointerTopic(newPreset.shell(), *control)->id);
+    // The unsaved note is text, so it gives the dialog topic.
+    CHECK(newIds == std::set<juce::String> { "new.blank", "new.template", "new.cancel", "new.create", "dialog.new-preset" });
+}
+
+TEST_CASE("C-top-bar: an unavailable control gives the reason and the next action in its help")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TopBarFixture fixture(TopBarView::Editor, 1.0);
+    auto& shell = fixture.shell();
+
+    // The fixture has no preset library and no redo step.
+    for (auto* step : { static_cast<juce::Component*>(&shell.previousButton()), static_cast<juce::Component*>(&shell.nextButton()) })
+    {
+        REQUIRE_FALSE(step->isEnabled());
+        const auto& notice = onlyNotice(pointerTopic(shell, *step));
+        CHECK(notice.reason == shell.topBarModel().stepReason);
+        CHECK(notice.nextAction == shell.topBarModel().stepAction);
+        CHECK(notice.nextAction.isNotEmpty());
+    }
+    REQUIRE_FALSE(shell.redoButton().isEnabled());
+    CHECK(onlyNotice(pointerTopic(shell, shell.redoButton())).nextAction.isNotEmpty());
+    CHECK(pointerTopic(shell, shell.undoButton())->notices.empty());
+    CHECK(pointerTopic(shell, shell.hostBadge())->notices.empty());
+    CHECK_FALSE(shell.selectPluginButton().isVisible());
+
+    // The app gives a notice for a read-only preset. Undo and Redo show it in place of the empty history text.
+    auto model = shell.topBarModel();
+    model.canUndo = false;
+    model.canRedo = false;
+    model.historyNotice = ui::HelpNotice { ui::HelpNoticeKind::FactoryReadOnly, "Read-only.", "Use SAVE AS." };
+    model.master.enabled = false;
+    shell.setTopBarModel(model);
+    for (auto* history : { &shell.undoButton(), &shell.redoButton() })
+    {
+        const auto& notice = onlyNotice(pointerTopic(shell, *history));
+        CHECK(notice.kind == ui::HelpNoticeKind::FactoryReadOnly);
+        CHECK(notice.reason == "Read-only.");
+        CHECK(notice.nextAction == "Use SAVE AS.");
+    }
+    const auto& master = onlyNotice(pointerTopic(shell, shell.masterKnob()));
+    CHECK(master.reason.isNotEmpty());
+    CHECK(master.nextAction.isNotEmpty());
+
+    shell.setHostStatus({ ui::HostState::Error, "VST3 Error", "The VST3 bundle is not patched." });
+    const auto host = pointerTopic(shell, shell.hostBadge());
+    CHECK(onlyNotice(host).reason == "The VST3 bundle is not patched.");
+    CHECK(onlyNotice(host).nextAction.isNotEmpty());
+    REQUIRE(shell.showPendingTooltip());
+    CHECK(shell.tooltip().text().contains("The VST3 bundle is not patched."));
+    CHECK(shell.tooltip().text() == ui::tooltipText(*host));
+
+    shell.setHostStatus({ ui::HostState::Loading, "VST3 Loading", {} });
+    CHECK(onlyNotice(pointerTopic(shell, shell.hostBadge())).nextAction.isNotEmpty());
+}
+
+TEST_CASE("C-top-bar: unavailable dialog controls give the reason and the next action in their help")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    {
+        TopBarFixture fixture(TopBarView::AudioMidi, 1.0);
+        auto& settings = fixture.audioMidi();
+        auto model = gallery::editor::audioMidiFixture();
+        model.available = false;
+        model.unavailableText = "Audio output opens when the VST3 plugin is ready.";
+        model.unavailableAction = "Close this dialog and wait for VST3 Ready.";
+        model.mpe.enabled = false;
+        settings.setModel(model);
+
+        const auto controls = settings.controls();
+        for (std::size_t index = 0; index < 4; ++index)
+        {
+            CAPTURE(index);
+            const auto& notice = onlyNotice(pointerTopic(fixture.shell(), *controls[index]));
+            CHECK(notice.reason == model.unavailableText);
+            CHECK(notice.nextAction == model.unavailableAction);
+        }
+        CHECK(onlyNotice(pointerTopic(fixture.shell(), settings.testToneButton())).nextAction == model.unavailableAction);
+        for (auto* selector : { &settings.zoneSelector(), &settings.channelSelector() })
+        {
+            const auto& notice = onlyNotice(pointerTopic(fixture.shell(), *selector));
+            CHECK(notice.reason.isNotEmpty());
+            CHECK(notice.nextAction.isNotEmpty());
+        }
+        CHECK(pointerTopic(fixture.shell(), settings.mpeToggle())->value == juce::String("Off"));
+    }
+    {
+        TopBarFixture fixture(TopBarView::AppMenu, 1.0);
+        fixture.menu().setModel({ false, false, "Solstice has no interface motion to turn off." });
+        const auto topic = pointerTopic(fixture.shell(), fixture.menu().animationToggle());
+        CHECK(topic->id == "menu.animation");
+        CHECK(onlyNotice(topic).reason == "Solstice has no interface motion to turn off.");
+    }
+}
+
+TEST_CASE("C-top-bar: reading the help and the accessible text of each control sends no action")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    for (const auto view : { TopBarView::HostError, TopBarView::About, TopBarView::AppMenu, TopBarView::AudioMidi,
+                             TopBarView::NewPreset })
+    {
+        CAPTURE(static_cast<int>(view));
+        TopBarFixture fixture(view, 1.0);
+        auto& shell = fixture.shell();
+        int actions { 0 };
+        shell.setTabCallback([&actions](ui::EditorTab) { ++actions; });
+        shell.setGlobalCallback([&actions] { ++actions; });
+        shell.setDocumentCallback([&actions](ui::DocumentCommand) { ++actions; });
+        shell.setCommandCallback([&actions](ui::TopBarCommand) { ++actions; });
+        shell.setMasterCallback([&actions](const ui::ControlEvent&) { ++actions; });
+        shell.setSelectPluginCallback([&actions] { ++actions; });
+        fixture.about().setActionCallback([&actions](const ui::AboutAction&) { ++actions; });
+        fixture.menu().setCommandCallback([&actions](ui::AppMenuCommand) { ++actions; });
+        fixture.audioMidi().setActionCallback([&actions](const ui::AudioMidiAction&) { ++actions; });
+        fixture.newPreset().setActionCallback([&actions](const ui::NewPresetAction&) { ++actions; });
+
+        auto controls = shell.modal() != nullptr ? modalControls(shell) : topBarControls(shell);
+        int read { 0 };
+        for (auto* control : controls)
+        {
+            for (auto* item = control; item != nullptr && item != &shell.canvas(); item = item->getParentComponent())
+                if (const auto* target = dynamic_cast<const ui::HelpTarget*>(item); target != nullptr)
+                    if (const auto help = target->helpModel(); help.has_value())
+                    {
+                        CHECK(ui::tooltipText(*help).isNotEmpty());
+                        CHECK(ui::helpText(*help).isNotEmpty());
+                        ++read;
+                    }
+            // A screen reader reads the help from the accessibility handler of the control.
+            const auto handler = control->createAccessibilityHandler();
+            REQUIRE(handler != nullptr);
+            CHECK(handler->getDescription().isNotEmpty());
+            juce::ignoreUnused(handler->getTitle(), handler->getHelp());
+            pointerTopic(shell, *control);
+        }
+        shell.setPointerTarget(nullptr);
+        CHECK(read >= static_cast<int>(controls.size()));
+        CHECK(actions == 0);
+    }
+}
+
+
+TEST_CASE("C-top-bar: a selector with no options or no selection names no value in its help")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TopBarFixture fixture(TopBarView::AudioMidi, 1.0);
+    auto& settings = fixture.audioMidi();
+    auto model = gallery::editor::audioMidiFixture();
+    model.driver = {};
+    model.device = { model.device.options, -1 };
+    settings.setModel(model);
+
+    const auto controls = settings.controls();
+    for (std::size_t index = 0; index < 2; ++index)
+    {
+        CAPTURE(index);
+        const auto topic = pointerTopic(fixture.shell(), *controls[index]);
+        REQUIRE(topic.has_value());
+        CHECK((!topic->value.has_value() || topic->value->isNotEmpty()));
+        const auto firstLine = ui::tooltipText(*topic).upToFirstOccurrenceOf("\n", false, false);
+        CHECK_FALSE(firstLine.trimEnd().endsWith(":"));
+        CHECK_FALSE(ui::helpText(*topic).contains(": \n"));
+    }
+}
+
+TEST_CASE("C-top-bar: a disabled button gives its notice and its help to the accessibility handler")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto checkDescription = [](juce::Component& control, const ui::HelpModel& topic)
+    {
+        CAPTURE(topic.id);
+        const auto handler = control.createAccessibilityHandler();
+        REQUIRE(handler != nullptr);
+        const auto description = handler->getDescription();
+        CHECK(description.contains(topic.summary));
+        CHECK(description.contains(topic.detail));
+        for (const auto& notice : topic.notices)
+        {
+            CHECK(description.contains(notice.reason));
+            CHECK(description.contains(notice.nextAction));
+        }
+    };
+
+    TopBarFixture fixture(TopBarView::Editor, 1.0);
+    auto& shell = fixture.shell();
+    auto model = shell.topBarModel();
+    model.canUndo = false;
+    model.canRedo = false;
+    model.historyNotice = ui::HelpNotice { ui::HelpNoticeKind::FactoryReadOnly, "Read-only.", "Use SAVE AS." };
+    model.master.enabled = false;
+    shell.setTopBarModel(model);
+    for (auto* button : { &shell.undoButton(), &shell.redoButton(), &shell.previousButton(), &shell.nextButton() })
+    {
+        REQUIRE_FALSE(button->isEnabled());
+        const auto topic = pointerTopic(shell, *button);
+        REQUIRE(topic.has_value());
+        REQUIRE_FALSE(topic->notices.empty());
+        checkDescription(*button, *topic);
+    }
+    CHECK(static_cast<juce::Component&>(shell.undoButton()).createAccessibilityHandler()->getDescription().startsWith(
+        "Factory preset. Read-only. Use SAVE AS."));
+
+    // An unavailable MASTER knob keeps the focus, so a keyboard user can reach its help.
+    auto& master = shell.masterKnob();
+    const auto masterTopic = pointerTopic(shell, master);
+    REQUIRE(masterTopic.has_value());
+    CHECK(master.getWantsKeyboardFocus());
+    checkDescription(master, *masterTopic);
+
+    TopBarFixture audio(TopBarView::AudioMidi, 1.0);
+    auto settingsModel = gallery::editor::audioMidiFixture();
+    settingsModel.available = false;
+    settingsModel.unavailableText = "Audio output opens when the VST3 plugin is ready.";
+    settingsModel.unavailableAction = "Close this dialog and wait for VST3 Ready.";
+    audio.audioMidi().setModel(settingsModel);
+    auto& testTone = audio.audioMidi().testToneButton();
+    REQUIRE_FALSE(testTone.isEnabled());
+    checkDescription(testTone, *pointerTopic(audio.shell(), testTone));
 }

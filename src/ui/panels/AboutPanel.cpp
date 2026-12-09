@@ -107,6 +107,7 @@ AboutPanel::AboutPanel() : banner_(std::make_unique<Banner>()), trademarks_(std:
     close.compact = true;
     close_.setModel(close);
     close_.setEventCallback([this](const ItemEvent&) { send({ AboutAction::Kind::Close, {} }); });
+    attachHelp(close_, catalogHelp("about.close"));
 
     version_.setAccessibleName("Version");
     build_.setAccessibleName("Build");
@@ -116,6 +117,8 @@ AboutPanel::AboutPanel() : banner_(std::make_unique<Banner>()), trademarks_(std:
     feedback_.setText(feedbackText);
     licenses_.onClick = [this] { send({ AboutAction::Kind::OpenLink, licensesUrl(model_) }); };
     issues_.onClick = [this] { send({ AboutAction::Kind::OpenLink, solsticeIssuesUrl }); };
+    attachHelp(licenses_, catalogHelp("about.licenses"));
+    attachHelp(issues_, catalogHelp("about.issues"));
 
     for (auto* control : controls())
         addAndMakeVisible(control);
@@ -124,6 +127,11 @@ AboutPanel::AboutPanel() : banner_(std::make_unique<Banner>()), trademarks_(std:
 }
 
 AboutPanel::~AboutPanel() = default;
+
+std::optional<HelpModel> AboutPanel::helpModel() const
+{
+    return catalogHelp("dialog.about");
+}
 
 void AboutPanel::setModel(AboutModel model)
 {

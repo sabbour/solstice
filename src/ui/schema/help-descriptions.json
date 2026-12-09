@@ -935,6 +935,294 @@
       "title": "Onboarding",
       "summary": "Prepare Solstice for preset editing.",
       "detail": "Complete the checks and setup steps, then continue to the Synth editor."
+    },
+    {
+      "id": "wordmark",
+      "title": "SOLSTICE",
+      "summary": "Opens About Solstice.",
+      "detail": "About Solstice gives the version, the build, and the credits. It has links to the licenses and to GitHub Issues."
+    },
+    {
+      "id": "tab.synth",
+      "title": "SYNTH",
+      "summary": "Shows the SYNTH page.",
+      "detail": "The SYNTH page has the six sources and the two shared filters. Left and Right move between the page tabs."
+    },
+    {
+      "id": "tab.routing",
+      "title": "ROUTING",
+      "summary": "Shows the ROUTING page.",
+      "detail": "The ROUTING page sets where each source goes and how the two shared filters connect. Left and Right move between the page tabs."
+    },
+    {
+      "id": "tab.effects",
+      "title": "EFFECTS",
+      "summary": "Shows the EFFECTS page.",
+      "detail": "The EFFECTS page has the two effect lanes and the inspector of the selected slot. Left and Right move between the page tabs."
+    },
+    {
+      "id": "global",
+      "title": "GLOBAL",
+      "summary": "Opens the global preset settings.",
+      "detail": "GLOBAL has the clock and tempo, the octave and tuning, the output level, the voice mode, the voice count, and the glide time. These controls apply to the complete preset."
+    },
+    {
+      "id": "preset.previous",
+      "title": "Previous preset",
+      "summary": "Opens the preset before this one in the preset library.",
+      "detail": "The button uses the order of the preset library list. It is available when the preset library has a list."
+    },
+    {
+      "id": "preset.next",
+      "title": "Next preset",
+      "summary": "Opens the preset after this one in the preset library.",
+      "detail": "The button uses the order of the preset library list. It is available when the preset library has a list."
+    },
+    {
+      "id": "preset.name",
+      "title": "Preset name",
+      "summary": "Shows the name of the open preset. Click it to open the preset browser.",
+      "detail": "A * after the name shows unsaved edits. Playback, live macro moves, and a change to MASTER do not add the *."
+    },
+    {
+      "id": "file.save",
+      "title": "SAVE",
+      "summary": "Writes the edits to the preset file.",
+      "detail": "SAVE shows when the preset has unsaved edits and Solstice can write its file. The save keeps the stored bytes that Solstice does not edit."
+    },
+    {
+      "id": "file.save-as",
+      "title": "SAVE AS",
+      "summary": "Saves a copy of the preset.",
+      "detail": "Set the name, the tags, and the folder of the copy. Use SAVE AS to make an editable copy of a factory preset."
+    },
+    {
+      "id": "file.new",
+      "title": "NEW",
+      "summary": "Starts a new preset from a blank preset or a template.",
+      "detail": "NEW PRESET lists the blank init MPE preset and the Factory Library templates. If the current preset has unsaved edits, Create asks before it replaces them."
+    },
+    {
+      "id": "history.undo",
+      "title": "Undo",
+      "summary": "Reverts the last preset edit.",
+      "detail": "The history keeps the edits of the open preset. MASTER, playback, and live macro moves are not in the history."
+    },
+    {
+      "id": "history.redo",
+      "title": "Redo",
+      "summary": "Applies the last edit that Undo reverted again.",
+      "detail": "A new edit after Undo clears the edits that Redo can apply. MASTER, playback, and live macro moves are not in the history."
+    },
+    {
+      "id": "monitor.analyzer",
+      "title": "Waveform analyzer",
+      "summary": "Shows the waveform analyzer in the lower workspace.",
+      "detail": "The button is on while the analyzer shows. Select a modulation source to show its view in place of the analyzer."
+    },
+    {
+      "id": "master",
+      "title": "MASTER",
+      "summary": "Sets the output level of the app.",
+      "detail": "The level goes to the hosted VST3 plugin. The preset does not store it, so a change does not add the unsaved marker."
+    },
+    {
+      "id": "midi.reset",
+      "title": "MIDI reset",
+      "summary": "Sends a MIDI reset to stop held notes.",
+      "detail": "Use it when a note keeps playing. The reset goes to the hosted VST3 plugin and does not change the preset."
+    },
+    {
+      "id": "menu",
+      "title": "Menu",
+      "summary": "Opens the app menu.",
+      "detail": "The menu has Open, Audio and MIDI Settings, Animation, Manual, and Support."
+    },
+    {
+      "id": "tab.install",
+      "title": "INSTALL",
+      "summary": "Shows the INSTALL page.",
+      "detail": "Package presets into a Soundpack and install it for ROLI Studio Player."
+    },
+    {
+      "id": "host.status",
+      "title": "VST3 status",
+      "summary": "Shows the state of the Equator2 plugin.",
+      "detail": "VST3 Loading: the plugin starts. VST3 Ready: you hear the preset as you edit it. VST3 Error: the plugin did not load, and Select VST3 shows."
+    },
+    {
+      "id": "host.select",
+      "title": "Select VST3",
+      "summary": "Selects the Equator2 VST3 bundle that Solstice hosts.",
+      "detail": "Choose the Equator2 .vst3 bundle. Solstice then loads the plugin from that bundle."
+    },
+    {
+      "id": "dialog.about",
+      "title": "About Solstice",
+      "summary": "Gives the version, the build, and the credits of Solstice.",
+      "detail": "Use the links to read the licenses or to report an issue on GitHub."
+    },
+    {
+      "id": "about.close",
+      "title": "Close",
+      "summary": "Closes About Solstice.",
+      "detail": "Escape also closes it. The focus goes back to the wordmark."
+    },
+    {
+      "id": "about.licenses",
+      "title": "Licenses",
+      "summary": "Opens the license list in the browser.",
+      "detail": "The list names the open source parts of Solstice and their licenses."
+    },
+    {
+      "id": "about.issues",
+      "title": "GitHub Issues",
+      "summary": "Opens the Solstice issue list in the browser.",
+      "detail": "Report a problem or ask for a feature there. Give the version and the build from this dialog."
+    },
+    {
+      "id": "dialog.app-menu",
+      "title": "Menu",
+      "summary": "Runs an app command.",
+      "detail": "Up and Down move between the rows. Escape or a click outside the card closes the menu."
+    },
+    {
+      "id": "menu.open",
+      "title": "Open…",
+      "summary": "Opens an Equator2 preset file.",
+      "detail": "Select a .equatorpreset file. Solstice keeps all stored bytes, so a save with no edits writes the same file."
+    },
+    {
+      "id": "menu.audio-midi",
+      "title": "Audio and MIDI Settings…",
+      "summary": "Opens the audio output and MIDI input settings.",
+      "detail": "Select the output device and the MIDI inputs, and set the MPE layout of all inputs."
+    },
+    {
+      "id": "menu.animation",
+      "title": "Animation",
+      "summary": "Turns interface motion on or off.",
+      "detail": "Solstice has no interface motion, so the switch stays off and disabled."
+    },
+    {
+      "id": "menu.manual",
+      "title": "Manual",
+      "summary": "Opens the Solstice manual in the browser.",
+      "detail": "The manual explains the editor, the preset library, and the Soundpack install."
+    },
+    {
+      "id": "menu.support",
+      "title": "Support",
+      "summary": "Opens the Solstice issue list in the browser.",
+      "detail": "Report a problem or ask a question there. Give the version and the build from About Solstice."
+    },
+    {
+      "id": "dialog.audio-midi",
+      "title": "Audio and MIDI Settings",
+      "summary": "Sets the audio output and the MIDI inputs of the hosted VST3 plugin.",
+      "detail": "Each change applies at once, and the settings file keeps it. The audio selectors are available while the VST3 plugin is ready and the audio output is open."
+    },
+    {
+      "id": "audio.driver",
+      "title": "Driver type",
+      "summary": "Selects the audio driver of the output.",
+      "detail": "The driver sets the device list. Exclusive Mode and ASIO can give less delay, and other apps cannot use the device at the same time."
+    },
+    {
+      "id": "audio.device",
+      "title": "Output device",
+      "summary": "Selects the device that plays Solstice.",
+      "detail": "The list shows the devices of the selected driver type."
+    },
+    {
+      "id": "audio.sampleRate",
+      "title": "Sample rate",
+      "summary": "Sets the sample rate of the audio output.",
+      "detail": "The list shows the rates that the device supports."
+    },
+    {
+      "id": "audio.bufferSize",
+      "title": "Buffer size",
+      "summary": "Sets the count of samples in each audio block.",
+      "detail": "A smaller buffer gives less delay from a key to the sound. If the sound drops out, select a larger buffer."
+    },
+    {
+      "id": "audio.test-tone",
+      "title": "Play Test Tone",
+      "summary": "Plays a short tone through the output device.",
+      "detail": "Use it to check the output. The meter shows the level."
+    },
+    {
+      "id": "audio.meter",
+      "title": "Output level",
+      "summary": "Shows the level of the test tone and the plugin output.",
+      "detail": "The lit segments show the level. No lit segment means no sound reaches the output."
+    },
+    {
+      "id": "midi.mpe",
+      "title": "MPE",
+      "summary": "Turns MPE on or off for all MIDI inputs and the piano strip.",
+      "detail": "With MPE on, each note gets its own member channel, so pressure, slide, and pitch bend apply to each note. With MPE off, each input channel plays."
+    },
+    {
+      "id": "midi.mpeZone",
+      "title": "Zone",
+      "summary": "Selects the lower or upper MPE zone.",
+      "detail": "A lower zone has master channel 1 and member channels from 2. An upper zone has master channel 16 and member channels down from 15."
+    },
+    {
+      "id": "midi.mpeMemberChannels",
+      "title": "Member channels",
+      "summary": "Sets the count of MPE member channels, from 1 to 15.",
+      "detail": "Set the same count as your MPE controller. Solstice sends the layout to the plugin."
+    },
+    {
+      "id": "midi.input",
+      "title": "MIDI input",
+      "summary": "Turns this MIDI input on or off.",
+      "detail": "An input that is on plays the hosted plugin. The dot at the right shows incoming notes."
+    },
+    {
+      "id": "audio.reset",
+      "title": "Reset to Defaults",
+      "summary": "Opens the default devices with each MIDI input on and the default MPE layout.",
+      "detail": "The reset clears the stored audio and MIDI choices."
+    },
+    {
+      "id": "audio.done",
+      "title": "Done",
+      "summary": "Closes Audio and MIDI Settings.",
+      "detail": "Each change applies at once, so Done keeps the settings."
+    },
+    {
+      "id": "dialog.new-preset",
+      "title": "New preset",
+      "summary": "Starts a new preset from a blank preset or a template.",
+      "detail": "Select a row, then use Create. The new preset has no file until you save it."
+    },
+    {
+      "id": "new.blank",
+      "title": "Blank preset",
+      "summary": "Starts from the init MPE preset.",
+      "detail": "Use it to build a sound from the start. The preset is ready for an MPE controller."
+    },
+    {
+      "id": "new.template",
+      "title": "Template",
+      "summary": "Starts from this Factory Library template.",
+      "detail": "The templates come from the Preset Templates folder of the Factory Library. The new preset keeps the template name until you save it."
+    },
+    {
+      "id": "new.cancel",
+      "title": "Cancel",
+      "summary": "Closes the dialog and keeps the current preset.",
+      "detail": "Escape also closes the dialog."
+    },
+    {
+      "id": "new.create",
+      "title": "Create",
+      "summary": "Starts the selected preset.",
+      "detail": "If the current preset has unsaved edits, Solstice asks before it replaces them."
     }
   ]
 }
