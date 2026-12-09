@@ -158,13 +158,6 @@ HelpNotice emptySlotNotice()
              "Select a slot that has an effect to see its settings." };
 }
 
-void addLine(juce::String& text, const juce::String& line)
-{
-    if (text.isNotEmpty())
-        text << "\n";
-    text << line;
-}
-
 // The accessible description of a help model, in the same order as the value primitives. The title is the name.
 juce::String describe(const HelpModel& help)
 {
@@ -204,15 +197,19 @@ HelpModel effectSaveHelp()
                     "Use an effect preset to put the same effect settings in other slots or presets.");
 }
 
-// The help of a slot card: the catalog topic of the slot type, with the effect name as the value.
+// The help of a slot card. It keeps the catalog topic of the slot type, with the effect name as the value. The card
+// only selects the slot, so its summary and detail describe the selection and not an edit of the type.
 std::optional<HelpModel> slotHelp(const ControlValues& values, int slot, bool loaded)
 {
     const auto& spec = catalogSpec(slotField(slot, "Type"));
     auto help = makeControlModel(spec, fieldValue(values, spec)).help;
     if (!help.has_value())
         return help;
+    const auto number = juce::String(slot + 1);
     help->value = loaded ? effectName(values, slot) : juce::String("Empty");
-    addLine(help->detail, "Select this card to show slot " + juce::String(slot + 1) + " in the inspector.");
+    help->summary = "Selects slot " + number + " and shows its effect in the inspector.";
+    help->detail = "The card shows the effect type of slot " + number +
+                   ". Solstice does not edit the effect type. A click, Return, or Space only selects the slot.";
     if (!loaded)
         help->notices.push_back(emptySlotNotice());
     return help;
@@ -373,8 +370,9 @@ public:
 
 /**
  * Holds a disabled icon button and keeps its help. The disabled button
- * cannot take the focus, so the frame takes it. The frame is a group with the
- * title and the help description of the button, and it accepts no action.
+ * cannot take the focus or the pointer, so the frame takes them. The frame is
+ * a group with the title and the help description of the button, and it
+ * accepts no action.
  */
 class SaveHelpFrame final : public juce::Component, public SettableHelpTarget
 {
@@ -392,6 +390,9 @@ public:
         setDescription(describe(help));
         button.setModel(std::move(model));
         setHelpModel(std::move(help));
+        // JUCE sends no hover to a disabled button, so the pointer lands on the frame.
+        setInterceptsMouseClicks(unavailable, true);
+        button.setInterceptsMouseClicks(!unavailable, !unavailable);
         if (unavailable != getWantsKeyboardFocus())
         {
             setWantsKeyboardFocus(unavailable);
