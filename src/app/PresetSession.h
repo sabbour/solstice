@@ -44,6 +44,14 @@ struct PresetSessionResult
     std::vector<preset::Diagnostic> diagnostics;
 };
 
+/// A template document that is read and checked, but not in a session yet.
+/// The caller owns the value. A failure has no document.
+struct PresetTemplateResult
+{
+    PresetSessionResult result;
+    std::shared_ptr<const preset::PresetDocument> document;
+};
+
 /// Root metadata values for a Save As copy or Update.
 /// The caller owns the strings. The message thread passes the value. Invalid
 /// metadata returns planner diagnostics and leaves the session unchanged.
@@ -113,6 +121,13 @@ public:
     /// play-only template keeps its bytes and stays play-only. Unreadable
     /// bytes leave the session unchanged.
     PresetSessionResult newFromTemplate(const std::filesystem::path& file);
+    /// Reads and checks a template file and makes its copy. The session does
+    /// not change. An editable template gets a new UUID. Unreadable bytes
+    /// return a failure with no document.
+    static PresetTemplateResult readTemplate(const std::filesystem::path& file);
+    /// Replaces the current document with a copy from readTemplate. The copy
+    /// has no path. A null document leaves the session unchanged.
+    PresetSessionResult newFromTemplate(std::shared_ptr<const preset::PresetDocument> document);
     /// Opens one playable preset file. Unreadable bytes leave the session unchanged.
     PresetSessionResult open(const std::filesystem::path& file);
     /// Saves to the current path. A pathless draft returns need-path. A changed
