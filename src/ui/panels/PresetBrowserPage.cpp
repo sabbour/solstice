@@ -427,22 +427,17 @@ constexpr std::array<const char*, 5> macroLabels { "Macro 1", "Macro 2", "Macro 
 
 std::vector<juce::String> chipLabels(std::size_t group)
 {
-    std::vector<juce::String> labels;
-    const auto add = [&labels](const auto& values)
-    {
-        for (const auto& value : values)
-            labels.emplace_back(juce::String(value.data(), value.size()));
-    };
     switch (group)
     {
     case 0: return { "MPE", "Standard" };
     case 1: return { "Equator", "Equator2" };
     case 2: return { "Soundpacks", "Factory", "User" };
-    case 3: add(preset_tags::source); break;
-    case 4: add(preset_tags::instrument); break;
-    case 5: add(preset_tags::articulation); break;
-    default: add(preset_tags::timbre); break;
+    default: break;
     }
+    std::vector<juce::String> labels;
+    const auto& tags = preset_tags::groups[group - 3];
+    for (std::size_t index = 0; index < tags.count; ++index)
+        labels.emplace_back(juce::String(tags.labels[index].data(), tags.labels[index].size()));
     return labels;
 }
 

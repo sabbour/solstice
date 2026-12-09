@@ -1,9 +1,119 @@
 #include "editor/EditorRegistration.h"
 
+#include "PresetSave.h"
+
+#include <sstream>
+#include <utility>
+#include <variant>
+
 namespace solstice::app::editor
 {
-// Slice M connects the SAVE AS here.
-void registerSaveAs(EditorParts&)
+namespace
 {
+std::string trimmed(const std::string& text)
+{
+    const auto first = text.find_first_not_of(' ');
+    if (first == std::string::npos)
+        return {};
+    return text.substr(first, text.find_last_not_of(' ') - first + 1);
+}
+
+// The first request: the name, the type, the tags, and the description of the current preset.
+ui::SaveAsRequest currentRequest(const PresetSession& session)
+{
+    ui::SaveAsRequest request;
+    request.name = session.path() ? session.path()->stem().u8string() : std::string("init MPE");
+    const auto document = session.document();
+    if (document == nullptr)
+        return request;
+
+    std::istringstream tags(document->tags().value);
+    for (std::string tag; std::getline(tags, tag, ',');)
+    {
+        tag = trimmed(tag);
+        // The type tag is the type choice of the panel. The save writes it again as the last tag.
+        if (tag == "5D")
+            request.type = ui::SaveAsPresetType::Mpe;
+        else if (tag == "2D")
+            request.type = ui::SaveAsPresetType::Standard;
+        else if (!tag.empty())
+            request.tags.push_back(tag);
+    }
+    request.description = document->description().value;
+    return request;
+}
+
+std::string errorText(const PresetSessionResult& result)
+{
+    if (!result.error.empty())
+        return result.error;
+    if (!result.diagnostics.empty())
+        return result.diagnostics.front().message;
+    return "The preset did not save.";
+}
+} // namespace
+
+// #57 owns the target, the replacement decision, and the write. This slice shows the panel and keeps it open after
+// an error, so the user can change the name and try again.
+void registerSaveAs(EditorParts& parts)
+{
+    if (parts.saveAs == nullptr)
+        return;
+
+    const auto modelFor = [&parts](const ui::SaveAsRequest& request)
+    {
+        const auto folder = parts.userPresets ? parts.userPresets() : std::filesystem::path();
+        return saveAsModel(folder, request, parts.session.path());
+    };
+
+    parts.openSaveAs = [&parts, modelFor]
+    {
+        if (!parts.session.canSaveAs())
+        {
+            parts.showMessage("Save As is unavailable for this version.");
+            return;
+        }
+        parts.saveAs->setModel(modelFor(currentRequest(parts.session)));
+        parts.shell.showModal(parts.saveAs, &parts.shell.saveAsButton());
+    };
+
+    parts.saveAs->setActionCallback(
+        [&parts, modelFor](const ui::SaveAsAction& action)
+        {
+            if (std::holds_alternative<ui::CancelSaveAs>(action))
+            {
+                // Cancel writes nothing, so an existing file stays as it is.
+                parts.shell.closeModal();
+                return;
+            }
+            if (const auto* edit = std::get_if<ui::EditSaveAs>(&action))
+            {
+                parts.saveAs->setModel(modelFor(edit->request));
+                return;
+            }
+
+            const auto& submit = std::get<ui::SubmitSaveAs>(action);
+            auto model = modelFor(submit.request);
+            // A name that exists shows Update and the warning first. Only a click on Update replaces the file.
+            if (!model.available || (model.mode == ui::SaveAsMode::Update && submit.mode != ui::SaveAsMode::Update))
+            {
+                parts.saveAs->setModel(std::move(model));
+                return;
+            }
+
+            const auto result = parts.session.saveAs(
+                model.target, model.mode == ui::SaveAsMode::Update, saveAsMetadata(submit.request));
+            if (!result.ok)
+            {
+                model.error = errorText(result);
+                parts.saveAs->setModel(std::move(model));
+                return;
+            }
+            parts.wiring.sync();
+            if (parts.refresh)
+                parts.refresh();
+            parts.wiring.documentReplaced(true);
+            parts.shell.closeModal();
+        });
 }
 } // namespace solstice::app::editor

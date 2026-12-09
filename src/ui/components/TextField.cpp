@@ -97,7 +97,12 @@ int TextField::preferredHeight() const
 
 juce::Rectangle<int> TextField::wellBounds() const
 {
-    return getLocalBounds().withTrimmedTop(fieldLabelHeight(model_.labelVisible)).withHeight(wellHeight(style_, model_.compact));
+    const auto top = fieldLabelHeight(model_.labelVisible);
+    auto height = wellHeight(style_, model_.compact);
+    // A multiline well grows into the extra height that the parent gives.
+    if (style_ == Style::Multiline)
+        height = juce::jmax(height, getHeight() - top - fieldFooterHeight(model_.compact));
+    return getLocalBounds().withTrimmedTop(top).withHeight(height);
 }
 
 juce::String TextField::text() const
