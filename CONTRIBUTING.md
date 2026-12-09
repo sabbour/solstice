@@ -51,6 +51,8 @@ Run these commands from the repository root:
 
 Run `./tools/dev.ps1 all -Preset x64-debug` to perform all three steps. Use `x64-release` for a release build.
 
+`solstice_tests_ui_gallery` is not a CTest target. Visual PNG diffing runs only for a selected UI test case during development.
+
 If `sccache` is installed, configure uses it as the compiler launcher. Install it with `winget install Mozilla.sccache`. CMake finds it on `PATH` or in the WinGet package directory. `sccache` reuses an object when the source path, the include paths, and the compiler flags are the same as in a cached compile. Thus a rebuild in the same build directory and the `solstice_native_version` rebuilds use the cache. A worktree at a different path compiles its objects again. With `sccache`, Debug builds put debug data in each object file (`/Z7`) and not in a shared PDB. To build without `sccache`, add `-ConfigureArgs '-DCMAKE_CXX_COMPILER_LAUNCHER='` to configure. Debug builds then use `/Zi` again. Run `sccache --show-stats` to see cache hits. CMake 3.22 to 3.24 build without `sccache`.
 
 CTest skips tests labeled `realhost` unless `SOLSTICE_REAL_HOST=1`. A real-host test executable must return 77 to report this skip.
@@ -92,16 +94,15 @@ Use these parameters when no prompt is available:
 Use `-NonInteractive` without a desktop app result to produce an incomplete report.
 
 Add one test executable with `solstice_add_test(<module> SOURCES <files> [LABELS <labels>])` in `tests/<module>/CMakeLists.txt`.
+Use `NO_CTEST` only for a standalone development tool that CTest must not run.
 
 Do not commit `build/`, CMake cache, Visual Studio files, local binaries, or ROLI payloads.
 
 ## Continuous integration
 
-GitHub Actions runs the `x64-debug` configure, build, and CTest commands on `windows-2022` for pull requests and pushes to `main`. The job runs the portable module tests, the gallery snapshot test, and schema tests. It reports the `realhost` entries as skips. It does not use ROLI applications or ROLI content.
+GitHub Actions runs the `x64-debug` configure, build, and CTest commands on `windows-2022` for pull requests and pushes to `main`. The job runs the portable module tests and schema tests. It reports the `realhost` entries as skips. It does not use ROLI applications or ROLI content.
 
 The job caches the JUCE source tree, including the VST3 SDK, and the doctest source tree. An exact cache hit supplies both paths during configure. The key includes the Windows image, x64 architecture, and dependency declarations from `CMakeLists.txt`.
-
-If the gallery test fails, download the `gallery-snapshots` artifact from the job. Open each `*-actual.png` file to see the rendered result. Open the matching `*-difference.png` file to find changed pixels. The difference image marks changed pixels in red and darkens the other pixels. Compare both images with the source snapshot in `tests/ui/snapshots/`.
 
 ## Change boundaries
 
@@ -153,7 +154,10 @@ Keep plans and reviews direct. Use the smallest process that proves real behavio
 
 Run the smallest check that covers the change. Add focused tests for logic, state transitions, path handling, parser boundaries, and recovery. A UI change updates the component gallery snapshot and the relevant surface mock when the composition changes.
 
-`solstice_tests_ui_gallery` compares each gallery section with the PNG files in `tests/ui/snapshots/`. If a UI change is correct, set `SOLSTICE_UPDATE_SNAPSHOTS=1`, run the test, and commit the new PNG files. If the test fails, open the actual and difference images in `build/<preset>/tests/ui/snapshots/`. Run the gallery app from the `solstice-component-gallery` target.
+`solstice_tests_ui_gallery` compares gallery views with the PNG files in `tests/ui/snapshots/`. It is not a CTest target.
+Run `build/<preset>/tests/ui/solstice_tests_ui_gallery.exe -tc="<case>"` while you develop a UI view.
+If a UI change is correct, set `SOLSTICE_UPDATE_SNAPSHOTS=1`, run the gallery test, and commit the new PNG files.
+If the test fails, open the actual and difference images in `build/<preset>/tests/ui/snapshots/`. Run the gallery app from the `solstice-component-gallery` target.
 
 Before a pull request, run the local build, CTest targets, SVG/asset validation, and the dehedge scan for user-facing text. Never commit ROLI binaries, factory assets, samples, or extracted presets.
 
