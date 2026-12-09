@@ -30,6 +30,9 @@ constexpr tokens::TypeRole errorRole { tokens::type::detail.size, tokens::type::
                                        tokens::type::detail.tracking, tokens::type::detail.lineHeight };
 
 constexpr const char* tagSide { "Filter or tag side" };
+// The help topics of the SOURCE, INSTRUMENT, ARTICULATION, and TIMBRE chips, in preset_tags group order.
+constexpr std::array<const char*, 4> tagHelp { "saveas.tag.source", "saveas.tag.instrument", "saveas.tag.articulation",
+                                               "saveas.tag.timbre" };
 
 juce::Rectangle<int> rect(tokens::canvas::Bounds bounds)
 {
@@ -182,6 +185,7 @@ SaveAsPanel::SaveAsPanel() : parts_(std::make_unique<Parts>())
     {
         setControl(*chip, "Chip");
         chip->setComponentID("saveAs.chip.TYPE." + chip->getButtonText());
+        attachHelp(*chip, catalogHelp("saveas.type", chip->getButtonText()));
         const auto type = chip == &parts.mpe ? SaveAsPresetType::Mpe : SaveAsPresetType::Standard;
         // A type chip selects its type. The type chips act as one choice, so a click on the selected chip keeps it.
         chip->setSelectCallback(
@@ -195,12 +199,14 @@ SaveAsPanel::SaveAsPanel() : parts_(std::make_unique<Parts>())
     }
     setControl(parts.autoDetect, "Toggle", "AUTO DETECT");
     parts.autoDetect.setComponentID("saveAs.autoDetect");
-    parts.autoDetect.setTooltip("Choose MPE or Standard.");
     ControlModel autoDetect;
     autoDetect.id = "saveAs.autoDetect";
     autoDetect.label = "AUTO DETECT";
     autoDetect.enabled = false;
     autoDetect.compact = true;
+    autoDetect.help = catalogHelp("saveas.auto-detect", std::nullopt,
+                                  { { HelpNoticeKind::DisabledDependency, "SAVE AS has no type detection.",
+                                      "Choose MPE or Standard." } });
     parts.autoDetect.setModel(autoDetect);
     parts.typeGroup.addAndMakeVisible(parts.autoDetect);
     parts.column.addAndMakeVisible(parts.typeGroup);
@@ -220,6 +226,7 @@ SaveAsPanel::SaveAsPanel() : parts_(std::make_unique<Parts>())
             auto& chip = *group.chips.emplace_back(std::make_unique<Chip>(label));
             setControl(chip, "Chip");
             chip.setComponentID("saveAs.chip." + name + "." + label);
+            attachHelp(chip, catalogHelp(tagHelp[index], label));
             // The file keeps one flat tag list, so a label in two groups changes in both groups.
             chip.setSelectCallback(
                 [this, label](bool on)
@@ -285,6 +292,7 @@ SaveAsPanel::SaveAsPanel() : parts_(std::make_unique<Parts>())
     parts.cancel.setComponentID("saveAs.cancel");
     parts.save.setComponentID("saveAs.save");
     parts.cancel.onClick = [this] { send(CancelSaveAs {}); };
+    attachHelp(parts.cancel, catalogHelp("saveas.cancel"));
     parts.save.onClick = [this] { send(SubmitSaveAs { currentRequest(), model_.mode }); };
     addAndMakeVisible(parts.actions);
 
@@ -336,6 +344,14 @@ void SaveAsPanel::update()
         for (auto& chip : group.chips)
             chip->setSelected(hasTag(request, chip->getButtonText()));
 
+    // A model that cannot save gives its reason to the name field and the save button.
+    std::vector<HelpNotice> notices;
+    if (!model_.available || !model_.error.empty())
+        notices.push_back({ HelpNoticeKind::InvalidInput,
+                            model_.error.empty() ? juce::String("Solstice cannot save to this target.")
+                                                 : juce::String::fromUTF8(model_.error.c_str()),
+                            "Change the name, or choose the My presets folder in onboarding." });
+
     TextModel name;
     name.id = "saveAs.name";
     name.label = "Name";
@@ -343,6 +359,7 @@ void SaveAsPanel::update()
     name.placeholder = "Preset name";
     name.labelVisible = false;
     name.compact = true;
+    name.help = catalogHelp("saveas.name", std::nullopt, notices);
     parts.name.setModel(name);
 
     TextModel description;
@@ -352,6 +369,7 @@ void SaveAsPanel::update()
     description.placeholder = "Description";
     description.labelVisible = false;
     description.compact = true;
+    description.help = catalogHelp("saveas.description");
     parts.description.setModel(description);
 
     const auto target = model_.target.u8string();
@@ -361,6 +379,7 @@ void SaveAsPanel::update()
     parts.error.setVisible(!model_.error.empty());
     parts.save.setButtonText(existing ? "Update" : "Save As");
     parts.save.setTitle(parts.save.getButtonText());
+    attachHelp(parts.save, catalogHelp(existing ? "saveas.update" : "saveas.save", std::nullopt, std::move(notices)));
     resized();
 }
 

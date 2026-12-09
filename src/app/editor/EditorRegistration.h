@@ -137,6 +137,16 @@ void registerUnsaved(EditorParts& parts);
 void registerPresetBrowser(EditorParts& parts);
 /** Slice M: SAVE AS. */
 void registerSaveAs(EditorParts& parts);
-/** #63 Slice B: page and modal help topics from docs/design/help-and-tooltips.md. */
+/**
+ * #63 Slice B: page and modal help topics from docs/design/help-and-tooltips.md. #63 Slice D adds the notice of a
+ * factory or play-only preset to the editor and PRESETS topics, and the audition notice to PRESETS.
+ */
 void registerHelp(EditorParts& parts);
+
+/**
+ * Returns the reason why the preset browser macros and piano send no sound, and the next action. The list is empty
+ * while the VST3 audition engine is ready. Call it on the message thread. It cannot fail. Allocation can throw an
+ * exception.
+ */
+std::vector<ui::HelpNotice> auditionNotices(const HostService& host);
 } // namespace solstice::app::editor

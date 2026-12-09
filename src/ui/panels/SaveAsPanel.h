@@ -36,6 +36,10 @@ namespace solstice::ui
  * not remove itself and does no file work. The owner closes the modal and
  * writes the file.
  *
+ * Each control carries its catalog help. AUTO DETECT gives the reason why it
+ * is disabled. A model that cannot save gives its error to the help of the
+ * name field and the save button. Reading the help sends no action.
+ *
  * The panel is a keyboard focus container. The name field gets the focus
  * when the panel opens.
  *

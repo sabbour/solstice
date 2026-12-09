@@ -133,9 +133,9 @@ TEST_CASE("Every control has help and captured display facts")
     const auto& help = helpCatalog();
     // The 8 page and workflow topics of Slice B, the 48 top bar, dialog, and menu topics of Slice C-top-bar, the 3
     // SYNTH topics of Slice C-synth, the 54 lower workspace topics of Slice C-workspace, the 4 GLOBAL topics of
-    // Slice C-global, the 5 unsaved dialog topics of Slice C-unsaved, and the 38 INSTALL, crop, and onboarding topics
-    // of Slice C-workflow.
-    CHECK(help.size() == catalog.size() + 8 + 48 + 3 + 54 + 4 + 5 + 38);
+    // Slice C-global, the 5 unsaved dialog topics of Slice C-unsaved, the 38 INSTALL, crop, and onboarding topics of
+    // Slice C-workflow, and the 53 preset browser, SAVE AS, and banner topics of Slice D.
+    CHECK(help.size() == catalog.size() + 8 + 48 + 3 + 54 + 4 + 5 + 38 + 53);
     for (const auto& spec : catalog)
     {
         CAPTURE(spec.schemaId);

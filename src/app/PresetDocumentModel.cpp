@@ -54,6 +54,8 @@ ui::DocumentModel documentModel(const PresetSession& session, juce::String name)
     const auto document = session.document();
     if (document == nullptr)
         return model;
+    if (const auto notice = presetNotice(session))
+        model.notices.push_back(*notice);
 
     switch (presetAccess(*document, session.source()))
     {
@@ -71,5 +73,29 @@ ui::DocumentModel documentModel(const PresetSession& session, juce::String name)
         case PresetAccess::Unreadable: break;
     }
     return model;
+}
+
+std::optional<ui::HelpNotice> presetNotice(const PresetSession& session)
+{
+    const auto document = session.document();
+    if (document == nullptr)
+        return std::nullopt;
+    switch (presetAccess(*document, session.source()))
+    {
+        case PresetAccess::Editable: return std::nullopt;
+        case PresetAccess::ReadOnly:
+            return ui::HelpNotice {
+                ui::HelpNoticeKind::FactoryReadOnly,
+                "The original stays read-only.",
+                "Use Save As to open an editable copy."
+            };
+        case PresetAccess::PlayOnly:
+        case PresetAccess::Unreadable: break;
+    }
+    return ui::HelpNotice {
+        ui::HelpNoticeKind::PlayOnly,
+        "The preset is play-only.",
+        "Open a format 2.0.11 preset to edit."
+    };
 }
 } // namespace solstice::app

@@ -1852,6 +1852,324 @@
       "title": "Continue to Editor",
       "summary": "Opens the preset editor.",
       "detail": "Both files must be patched and both folders must be ready."
+    },
+    {
+      "id": "browser.library",
+      "title": "Library",
+      "summary": "Shows the preset library folder in File Explorer.",
+      "detail": "The browser stays open."
+    },
+    {
+      "id": "browser.library-search",
+      "title": "Search packs",
+      "summary": "Narrows the pack tiles to the packs whose names contain the text.",
+      "detail": "Type part of a pack name. The search does not change the preset list."
+    },
+    {
+      "id": "browser.library-clear",
+      "title": "Clear pack search",
+      "summary": "Clears the pack search text.",
+      "detail": "All pack tiles show again."
+    },
+    {
+      "id": "browser.reload",
+      "title": "Reload library",
+      "summary": "Reads the preset folders again.",
+      "detail": "Use it after you add, move, or delete preset files outside Solstice. The loaded preset stays open."
+    },
+    {
+      "id": "browser.pack",
+      "title": "Soundpack",
+      "summary": "Filters the preset list to the presets of this pack.",
+      "detail": "Click the tile again to show all packs. The tile shows the pack name and its art."
+    },
+    {
+      "id": "browser.store",
+      "title": "VISIT THE SOUNDPACK STORE",
+      "summary": "Opens the ROLI Soundpack store.",
+      "detail": "Install a downloaded pack on the INSTALL page."
+    },
+    {
+      "id": "browser.filter-clear",
+      "title": "Clear filters",
+      "summary": "Clears all type and tag filters.",
+      "detail": "The preset list then shows all presets of the selected pack or library."
+    },
+    {
+      "id": "browser.filter.type",
+      "title": "Type filter",
+      "summary": "Shows only the presets of this type.",
+      "detail": "MPE presets use per-note expression. Standard presets use one channel for all notes. Click again to clear the filter."
+    },
+    {
+      "id": "browser.filter.engine",
+      "title": "Engine filter",
+      "summary": "Shows only the presets that use this engine.",
+      "detail": "Click again to clear the filter."
+    },
+    {
+      "id": "browser.filter.location",
+      "title": "Location filter",
+      "summary": "Shows only the presets from this location.",
+      "detail": "Factory presets are read-only. My presets are your own files. Click again to clear the filter."
+    },
+    {
+      "id": "browser.filter.source",
+      "title": "Source tag",
+      "summary": "Shows only the presets with this source tag.",
+      "detail": "Select more than one tag to widen the list. Click again to clear the tag."
+    },
+    {
+      "id": "browser.filter.instrument",
+      "title": "Instrument tag",
+      "summary": "Shows only the presets with this instrument tag.",
+      "detail": "Select more than one tag to widen the list. Click again to clear the tag."
+    },
+    {
+      "id": "browser.filter.articulation",
+      "title": "Articulation tag",
+      "summary": "Shows only the presets with this articulation tag.",
+      "detail": "Select more than one tag to widen the list. Click again to clear the tag."
+    },
+    {
+      "id": "browser.filter.timbre",
+      "title": "Timbre tag",
+      "summary": "Shows only the presets with this timbre tag.",
+      "detail": "Select more than one tag to widen the list. Click again to clear the tag."
+    },
+    {
+      "id": "browser.auto-detect",
+      "title": "AUTO DETECT",
+      "summary": "Selects the MPE or Standard filter from the notes you play.",
+      "detail": "Turn it off to choose the type filter yourself."
+    },
+    {
+      "id": "browser.tab.presets",
+      "title": "PRESETS",
+      "summary": "Shows the preset list.",
+      "detail": "The list uses the pack, type, and tag filters."
+    },
+    {
+      "id": "browser.tab.playlists",
+      "title": "PLAYLISTS",
+      "summary": "Shows your playlists.",
+      "detail": "Click a playlist to show its presets. Click a preset to load it."
+    },
+    {
+      "id": "browser.tab.edit-playlist",
+      "title": "EDIT PLAYLIST",
+      "summary": "Edits the open playlist.",
+      "detail": "Rename the playlist, change the order of its presets, or remove presets. Drag a preset from the list to add it."
+    },
+    {
+      "id": "browser.results-search",
+      "title": "Search presets",
+      "summary": "Narrows the preset list to the names that contain the text.",
+      "detail": "The search uses the pack, type, and tag filters too."
+    },
+    {
+      "id": "browser.results-clear",
+      "title": "Clear preset search",
+      "summary": "Clears the preset search text.",
+      "detail": "The list shows all presets that match the filters."
+    },
+    {
+      "id": "browser.sort",
+      "title": "Sort",
+      "summary": "Sorts the list by date modified or by name.",
+      "detail": "Click to change the sort order."
+    },
+    {
+      "id": "browser.favorites",
+      "title": "Favorites",
+      "summary": "Shows only your favorite presets.",
+      "detail": "Click the heart on a preset row to add it to your favorites."
+    },
+    {
+      "id": "browser.random",
+      "title": "Random preset",
+      "summary": "Loads a random preset from the list.",
+      "detail": "It uses only the presets that the search and filters show."
+    },
+    {
+      "id": "browser.preset",
+      "title": "Preset",
+      "summary": "Loads this preset.",
+      "detail": "Up and Down load the previous or next preset in the list. Drag the row into EDIT PLAYLIST to add it to a playlist."
+    },
+    {
+      "id": "browser.favorite",
+      "title": "Favorite",
+      "summary": "Adds the preset to your favorites or removes it.",
+      "detail": "The favorites filter shows only the presets with a filled heart."
+    },
+    {
+      "id": "browser.refresh",
+      "title": "Refresh",
+      "summary": "Reads the preset folders again.",
+      "detail": "Use it after you change preset files outside Solstice."
+    },
+    {
+      "id": "browser.playlist",
+      "title": "Playlist",
+      "summary": "Shows the presets of this playlist.",
+      "detail": "Click a preset of the playlist to load it."
+    },
+    {
+      "id": "browser.new-playlist",
+      "title": "New playlist",
+      "summary": "Makes a new empty playlist.",
+      "detail": "Drag presets into the playlist on the EDIT PLAYLIST tab."
+    },
+    {
+      "id": "browser.playlist-name",
+      "title": "Playlist name",
+      "summary": "Sets the name of the open playlist.",
+      "detail": "Press Enter to keep the name."
+    },
+    {
+      "id": "browser.delete-playlist",
+      "title": "Delete playlist",
+      "summary": "Deletes the open playlist.",
+      "detail": "The presets stay in the library. Only the playlist is removed."
+    },
+    {
+      "id": "browser.reorder",
+      "title": "Reorder",
+      "summary": "Moves this preset in the playlist.",
+      "detail": "Drag the handle up or down to a new place."
+    },
+    {
+      "id": "browser.playlist-entry",
+      "title": "Playlist preset",
+      "summary": "Shows one preset of the open playlist.",
+      "detail": "Drag its handle to change its place. Use the remove button to take it out of the playlist."
+    },
+    {
+      "id": "browser.remove-entry",
+      "title": "Remove from playlist",
+      "summary": "Removes this preset from the playlist.",
+      "detail": "The preset file stays in the library."
+    },
+    {
+      "id": "browser.done",
+      "title": "Done",
+      "summary": "Closes the playlist editor and shows PLAYLISTS.",
+      "detail": "Each change to the playlist applies when you make it."
+    },
+    {
+      "id": "browser.reveal",
+      "title": "Show file",
+      "summary": "Shows the preset file in File Explorer.",
+      "detail": "The preset stays open in Solstice."
+    },
+    {
+      "id": "browser.macro.1",
+      "title": "Macro 1",
+      "summary": "Plays Macro 1 live. It changes the sound through the modulation connections of Macro 1 in the preset.",
+      "detail": "Play a note on the browser piano and move it to hear its connections. A live move does not change the saved preset or add the unsaved marker. MIDI CC 107 also moves it."
+    },
+    {
+      "id": "browser.macro.2",
+      "title": "Macro 2",
+      "summary": "Plays Macro 2 live. It changes the sound through the modulation connections of Macro 2 in the preset.",
+      "detail": "Play a note on the browser piano and move it to hear its connections. A live move does not change the saved preset or add the unsaved marker. MIDI CC 109 also moves it."
+    },
+    {
+      "id": "browser.macro.3",
+      "title": "Macro 3",
+      "summary": "Plays Macro 3 live. It changes the sound through the modulation connections of Macro 3 in the preset.",
+      "detail": "Play a note on the browser piano and move it to hear its connections. A live move does not change the saved preset or add the unsaved marker. MIDI CC 111 also moves it."
+    },
+    {
+      "id": "browser.macro.x",
+      "title": "Macro X",
+      "summary": "Plays Macro X live. It changes the sound through the modulation connections of Macro X in the preset.",
+      "detail": "Play a note on the browser piano and move it to hear its connections. A live move does not change the saved preset or add the unsaved marker. MIDI CC 113 also moves it."
+    },
+    {
+      "id": "browser.macro.y",
+      "title": "Macro Y",
+      "summary": "Plays Macro Y live. It changes the sound through the modulation connections of Macro Y in the preset.",
+      "detail": "Play a note on the browser piano and move it to hear its connections. A live move does not change the saved preset or add the unsaved marker. MIDI CC 114 also moves it."
+    },
+    {
+      "id": "browser.piano",
+      "title": "Audition piano",
+      "summary": "Plays the loaded preset with the five MPE gestures: Strike, Press, Glide, Slide, and Lift.",
+      "detail": "Strike: press a key to start a note. Touch pressure sets the strike on a touch device. A mouse uses a fixed strike of 100.\nPress: hold the key. The pressure increases while you hold it.\nGlide: move to the left or right while you hold the key. This bends the pitch of that note.\nSlide: move up or down along the key. This changes Slide for that note.\nLift: release the key to end the note. The pointer speed just before release sets the lift.\nThe arrow keys select a key. Space plays the selected key with a strike of 100 and Slide at the centre, 64. It ends the note with a lift of 64.\nThe preset sets which sounds the gestures change."
+    },
+    {
+      "id": "saveas.type",
+      "title": "Preset type",
+      "summary": "Sets the type of the saved preset.",
+      "detail": "MPE presets use per-note expression. Standard presets use one channel for all notes. The preset library uses the type for its type filter."
+    },
+    {
+      "id": "saveas.auto-detect",
+      "title": "AUTO DETECT",
+      "summary": "Selects the type from the notes you play.",
+      "detail": "Solstice does not detect the type in SAVE AS. Choose MPE or Standard."
+    },
+    {
+      "id": "saveas.tag.source",
+      "title": "Source tag",
+      "summary": "Adds this source tag to the saved preset or removes it.",
+      "detail": "The preset library uses the tags for its filters."
+    },
+    {
+      "id": "saveas.tag.instrument",
+      "title": "Instrument tag",
+      "summary": "Adds this instrument tag to the saved preset or removes it.",
+      "detail": "The preset library uses the tags for its filters."
+    },
+    {
+      "id": "saveas.tag.articulation",
+      "title": "Articulation tag",
+      "summary": "Adds this articulation tag to the saved preset or removes it.",
+      "detail": "The preset library uses the tags for its filters."
+    },
+    {
+      "id": "saveas.tag.timbre",
+      "title": "Timbre tag",
+      "summary": "Adds this timbre tag to the saved preset or removes it.",
+      "detail": "The preset library uses the tags for its filters."
+    },
+    {
+      "id": "saveas.name",
+      "title": "Preset name",
+      "summary": "Sets the name of the saved preset.",
+      "detail": "The name shows in the preset list and in PRESET INFO."
+    },
+    {
+      "id": "saveas.description",
+      "title": "Description",
+      "summary": "Sets the description of the saved preset.",
+      "detail": "The description is optional."
+    },
+    {
+      "id": "saveas.cancel",
+      "title": "Cancel",
+      "summary": "Closes SAVE AS and saves nothing.",
+      "detail": "The open preset does not change."
+    },
+    {
+      "id": "saveas.save",
+      "title": "Save As",
+      "summary": "Saves an editable copy of the preset in My presets.",
+      "detail": "If a preset with the name exists, the button changes to Update first. The original file does not change."
+    },
+    {
+      "id": "saveas.update",
+      "title": "Update",
+      "summary": "Replaces the preset with this name in My presets.",
+      "detail": "The existing file gets the open preset with the name, the description, the type, and the tags of this panel."
+    },
+    {
+      "id": "preset.banner.save-as",
+      "title": "Save As",
+      "summary": "Opens SAVE AS to make an editable copy of the preset.",
+      "detail": "The copy goes to My presets. The original file does not change."
     }
   ]
 }

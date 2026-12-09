@@ -91,7 +91,8 @@ enum class DocumentCommand
  * collection, and the version. bannerReason tells why the preset is read-only.
  * bannerTone sets the color of the banner dot. The banner shows its own
  * `Save As` button only while canSaveAs is true. An empty bannerText shows no
- * banner. A value type. Any thread can make and copy it. Copy can throw an
+ * banner. notices tell why the preset accepts no edits. The help of both
+ * `Save As` buttons shows them. A value type. Any thread can make and copy it. Copy can throw an
  * allocation exception.
  */
 struct DocumentModel
@@ -103,6 +104,7 @@ struct DocumentModel
     juce::String bannerText;
     juce::String bannerReason;
     StatusTone bannerTone { StatusTone::Information };
+    std::vector<HelpNotice> notices;
 };
 
 /**

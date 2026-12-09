@@ -8,6 +8,8 @@
 #include "components/SelectorMenu.h"
 #include "components/Tooltip.h"
 #include "editor/HelpFixture.h"
+#include "editor/PresetBrowserFixture.h"
+#include "editor/SaveAsFixture.h"
 #include "editor/TopBarFixture.h"
 #include "panels/AboutPanel.h"
 #include "panels/AppMenu.h"
@@ -21,6 +23,8 @@
 #include "panels/ModulationPopup.h"
 #include "panels/NewPresetPanel.h"
 #include "panels/OnboardingView.h"
+#include "panels/PresetBrowserPage.h"
+#include "panels/SaveAsPanel.h"
 #include "schema/ControlCatalog.h"
 #include "shell/AppShell.h"
 #include "theme/SolsticeTheme.h"
@@ -56,11 +60,9 @@ using gallery::editor::HelpFixtureView;
 
 constexpr std::array<double, 2> scales { 1.0, 0.75 };
 
-// Surfaces that have no help yet. Each line names the #63 slice that adds the help and removes the line. The list
-// can only get shorter. #63 ends with an empty list.
-constexpr std::array<std::string_view, 1> pendingHelpSurfaces {
-    "D: preset browser, SAVE AS, and app notices",
-};
+// Surfaces that have no help yet. Each line names the #63 slice that adds the help and removes the line. #63 ends
+// with this empty list, so each new surface must come with its help.
+constexpr std::array<std::string_view, 0> pendingHelpSurfaces {};
 
 // JUCE sends focus callbacks as posted messages. The test runs no message loop, so it dispatches them here.
 void dispatchPostedMessages()
@@ -506,10 +508,10 @@ TEST_CASE("HelpView carries the Control help rows of the layout contract in each
     check(view, row("Onboarding", "Help strip"));
 }
 
-TEST_CASE("The list of surfaces without help names each remaining slice one time")
+TEST_CASE("The list of surfaces without help is empty")
 {
-    std::set<std::string_view> unique(pendingHelpSurfaces.begin(), pendingHelpSurfaces.end());
-    CHECK(unique.size() == pendingHelpSurfaces.size());
+    // Slice D gives the last help, so no surface waits for help.
+    CHECK(pendingHelpSurfaces.empty());
     // Slice B gives the page and dialog topics. The app registration reads these catalog entries.
     for (const auto id : { "page.synth", "page.routing", "page.effects", "page.install", "dialog.global", "workflow.open",
                            "workflow.save-as", "workflow.onboarding" })
@@ -1953,4 +1955,318 @@ TEST_CASE("C-workflow: reading the help and the accessible description of each c
             juce::ignoreUnused(handler->getDescription());
     }
     CHECK(cropActions == 0);
+}
+
+namespace
+{
+// The catalog IDs that start with prefix.
+std::set<juce::String> catalogIds(std::string_view prefix)
+{
+    std::set<juce::String> ids;
+    for (const auto& topic : ui::helpCatalog())
+        if (topic.id.substr(0, prefix.size()) == prefix)
+            ids.insert(fromView(topic.id));
+    return ids;
+}
+
+// Each visible control and each help target with a model below root. A row or an area is a help target and not
+// always a focus stop. A scroll viewport only holds the rows and the tiles, so it is not a control.
+std::vector<juce::Component*> helpControls(juce::Component& root)
+{
+    std::vector<juce::Component*> result;
+    collectControls(root, {}, result);
+    result.erase(std::remove_if(result.begin(), result.end(),
+                                [](juce::Component* item) { return dynamic_cast<juce::Viewport*>(item) != nullptr; }),
+                 result.end());
+    std::vector<juce::Component*> all;
+    collect(root, all);
+    for (auto* component : all)
+        if (const auto* target = dynamic_cast<const ui::HelpTarget*>(component); target != nullptr
+            && visibleIn(*component, root) && target->helpModel().has_value()
+            && std::find(result.begin(), result.end(), component) == result.end())
+            result.push_back(component);
+    return result;
+}
+
+// Shows one gallery browser state on the fixed canvas the same way as the app, and counts each action.
+struct BrowserShell
+{
+    explicit BrowserShell(std::string_view name, std::vector<ui::HelpNotice> auditionNotices = {})
+    {
+        for (auto& candidate : gallery::editor::presetBrowserStates())
+            if (candidate.name == name)
+                state = candidate;
+        REQUIRE(state.name != nullptr);
+        state.model.auditionNotices = std::move(auditionNotices);
+        page.setModel(state.model);
+        if (!state.playlist.empty())
+            page.openPlaylist(state.playlist);
+        page.showView(state.view);
+        page.setActionCallback([this](const ui::PresetBrowserPageAction&) { ++actions; });
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        if (state.document.bannerText.isNotEmpty())
+            shell.setDocument(state.document);
+        banner = state.document.bannerText.isEmpty() ? 0 : tokens::canvas::presetBanner.height;
+        shell.setPage(&page, "PRESETS", nullptr);
+        shell.setSize(tokens::canvas::width, tokens::canvas::height + banner);
+    }
+
+    ~BrowserShell() { shell.setPage(nullptr, {}); }
+
+    juce::Component& row(std::size_t index)
+    {
+        return byId(page, juce::String::fromUTF8(state.model.library.rows[index].id.c_str()));
+    }
+
+    gallery::editor::PresetBrowserState state { nullptr, {} };
+    ui::AppShell shell;
+    ui::PresetBrowserPage page;
+    int banner { 0 };
+    int actions { 0 };
+};
+
+// True when the component or a child has an accessible description with the summary and each notice of the help. A
+// knob gives the description to its inner slider.
+bool describes(juce::Component& component, const ui::HelpModel& help)
+{
+    std::vector<juce::Component*> all;
+    collect(component, all);
+    for (const auto* item : all)
+    {
+        const auto description = item->getDescription();
+        auto complete = description.contains(help.summary);
+        for (const auto& notice : help.notices)
+            complete = complete && description.contains(notice.reason) && description.contains(notice.nextAction);
+        if (complete)
+            return true;
+    }
+    return false;
+}
+
+constexpr std::array<std::string_view, 6> browserStates { "browser", "browser-read-error", "playlists", "edit-playlist",
+                                                          "read-only", "factory" };
+
+ui::HelpNotice auditionNotice()
+{
+    return { ui::HelpNoticeKind::LivePerformance, "The VST3 audition engine is not ready.", "Wait for VST3 Ready." };
+}
+
+// Shows SAVE AS over a page the same way as the top bar, and counts each action.
+struct SaveAsShell
+{
+    explicit SaveAsShell(ui::SaveAsModel model)
+    {
+        panel.setModel(std::move(model));
+        panel.setActionCallback([this](const ui::SaveAsAction&) { ++actions; });
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setPage(&page, "SYNTH");
+        shell.setSize(tokens::canvas::width, tokens::canvas::height);
+        shell.showModal(&panel, &shell.saveAsButton());
+    }
+
+    ~SaveAsShell()
+    {
+        shell.closeModal();
+        shell.setPage(nullptr, {});
+    }
+
+    PlainPage page;
+    ui::SaveAsPanel panel;
+    ui::AppShell shell;
+    int actions { 0 };
+};
+} // namespace
+
+TEST_CASE("D: each preset browser control, row, heart, chip, macro, and the piano gives its catalog topic")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    std::set<juce::String> seen;
+    for (const auto name : browserStates)
+    {
+        CAPTURE(std::string(name));
+        BrowserShell fixture(name);
+        CHECK(fixture.shell.helpPlace() == ui::HelpPlace::ModeBox);
+        const auto controls = helpControls(fixture.page);
+        REQUIRE_FALSE(controls.empty());
+        for (auto* control : controls)
+        {
+            CAPTURE(control->getComponentID().toStdString());
+            CAPTURE(control->getTitle().toStdString());
+            CAPTURE(std::string(typeid(*control).name()));
+            CAPTURE(control->getParentComponent()->getComponentID().toStdString());
+            const auto topic = pointerTopic(fixture.shell, *control);
+            REQUIRE(topic.has_value());
+            CHECK(topic->id.startsWith("browser."));
+            checkCatalogTopic(topic, topic->id);
+            seen.insert(topic->id);
+        }
+        fixture.shell.setPointerTarget(nullptr);
+    }
+    // The six states show each browser topic of the catalog at least one time.
+    CHECK(seen == catalogIds("browser."));
+}
+
+TEST_CASE("D: pointing at a row shows its help in the mode box and leaving shows the mode values")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    for (const auto* name : { "browser", "factory" })
+    {
+        CAPTURE(name);
+        BrowserShell fixture(name);
+        auto& view = fixture.shell.helpView();
+        const auto box = ui::canvasRectangle(tokens::canvas::browser::modeBox).translated(0, fixture.banner);
+        CHECK(canvasArea(fixture.shell, fixture.page.modeBox()) == box);
+
+        fixture.shell.setPointerTarget(&fixture.row(0));
+        const auto topic = fixture.shell.helpTopic();
+        REQUIRE(topic.has_value());
+        CHECK(topic->id == "browser.preset");
+        CHECK(topic->value == juce::String::fromUTF8(fixture.state.model.library.rows[0].name.c_str()));
+        CHECK(view.isVisible());
+        CHECK(view.getBounds() == box);
+        CHECK(view.getParentComponent() == &fixture.shell.canvas());
+
+        fixture.shell.setPointerTarget(nullptr);
+        CHECK_FALSE(fixture.shell.helpTopic().has_value());
+        CHECK_FALSE(view.isVisible());
+        CHECK(fixture.page.modeBox().isVisible());
+        CHECK(fixture.actions == 0);
+    }
+}
+
+TEST_CASE("D: factory, play-only, and unreadable rows give their reason and the next action")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    BrowserShell library("browser");
+    const auto editable = pointerTopic(library.shell, library.row(0));
+    REQUIRE(editable.has_value());
+    CHECK(editable->notices.empty());
+
+    const auto factoryTopic = pointerTopic(library.shell, library.row(8));
+    const auto& factory = onlyNotice(factoryTopic);
+    CHECK(factory.kind == ui::HelpNoticeKind::FactoryReadOnly);
+    CHECK(factory.nextAction.contains("Save As"));
+    const auto playOnlyTopic = pointerTopic(library.shell, library.row(9));
+    const auto& playOnly = onlyNotice(playOnlyTopic);
+    CHECK(playOnly.kind == ui::HelpNoticeKind::PlayOnly);
+    CHECK(playOnly.reason.contains("2.0.11"));
+
+    BrowserShell broken("browser-read-error");
+    auto& row = broken.row(broken.state.model.library.rows.size() - 1);
+    // The unreadable row stays disabled and still gives its help to the pointer and the accessibility handler.
+    CHECK_FALSE(row.isEnabled());
+    const auto topic = pointerTopic(broken.shell, row);
+    const auto& unreadable = onlyNotice(topic);
+    CHECK(unreadable.kind == ui::HelpNoticeKind::InvalidInput);
+    CHECK(unreadable.reason == "The file is not a preset.");
+    CHECK(unreadable.nextAction.isNotEmpty());
+    checkAccessibleHelp(row, *topic);
+    CHECK(broken.actions == 0);
+}
+
+TEST_CASE("D: the macros and the piano give the audition notice only while the audition engine is not ready")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    for (const auto ready : { true, false })
+    {
+        CAPTURE(ready);
+        BrowserShell fixture("browser", ready ? std::vector<ui::HelpNotice> {} : std::vector<ui::HelpNotice> { auditionNotice() });
+        std::vector<juce::Component*> targets { &byId(fixture.page, "browser.piano") };
+        for (const auto* id : { "browser.macro.1", "browser.macro.2", "browser.macro.3", "browser.macro.4", "browser.macro.5" })
+            targets.push_back(&byId(fixture.page, id));
+        for (auto* target : targets)
+        {
+            CAPTURE(target->getComponentID().toStdString());
+            const auto topic = pointerTopic(fixture.shell, *target);
+            REQUIRE(topic.has_value());
+            checkCatalogTopic(topic, topic->id);
+            if (ready)
+            {
+                CHECK(topic->notices.empty());
+            }
+            else
+            {
+                CHECK(onlyNotice(topic).kind == ui::HelpNoticeKind::LivePerformance);
+                CHECK(describes(*target, *topic));
+            }
+        }
+        CHECK(fixture.actions == 0);
+    }
+}
+
+TEST_CASE("D: each SAVE AS control gives its catalog topic and an unavailable target gives its error")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    std::set<juce::String> seen;
+    for (const auto& state : gallery::editor::saveAsStates())
+    {
+        CAPTURE(state.name);
+        SaveAsShell fixture(state.model);
+        CHECK(fixture.shell.helpPlace() == ui::HelpPlace::InfoPanel);
+        for (auto* control : modalControls(fixture.shell))
+        {
+            CAPTURE(control->getComponentID().toStdString());
+            const auto topic = pointerTopic(fixture.shell, *control);
+            REQUIRE(topic.has_value());
+            CHECK(topic->id.startsWith("saveas."));
+            checkCatalogTopic(topic, topic->id);
+            seen.insert(topic->id);
+        }
+        fixture.shell.setPointerTarget(nullptr);
+        // Auto Detect stays off and gives the reason. SAVE AS has no type detection.
+        checkNotice(pointerTopic(fixture.shell, fixture.panel.autoDetect()), "SAVE AS has no type detection.",
+                    "Choose MPE or Standard.");
+        CHECK(fixture.actions == 0);
+    }
+    CHECK(seen == catalogIds("saveas."));
+
+    auto invalid = gallery::editor::saveAsStates().front().model;
+    invalid.available = false;
+    invalid.error = "The name has a character that Windows does not allow.";
+    SaveAsShell fixture(invalid);
+    for (auto* control : std::initializer_list<juce::Component*> { &fixture.panel.nameField(), &fixture.panel.saveButton() })
+    {
+        const auto topic = pointerTopic(fixture.shell, *control);
+        REQUIRE(topic.has_value());
+        const auto* notice = findNotice(*topic, ui::HelpNoticeKind::InvalidInput);
+        REQUIRE(notice != nullptr);
+        CHECK(notice->reason == juce::String(invalid.error));
+        CHECK(notice->nextAction.isNotEmpty());
+        CHECK(describes(*control, *topic));
+    }
+    CHECK(fixture.actions == 0);
+}
+
+TEST_CASE("D: reading the browser and SAVE AS help and the accessible text sends no action")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto read = [](ui::AppShell& shell, const std::vector<juce::Component*>& controls)
+    {
+        for (auto* control : controls)
+        {
+            if (const auto handler = control->createAccessibilityHandler())
+                juce::ignoreUnused(handler->getTitle(), handler->getDescription(), handler->getHelp());
+            pointerTopic(shell, *control);
+        }
+        shell.setPointerTarget(nullptr);
+    };
+    for (const auto name : browserStates)
+    {
+        CAPTURE(std::string(name));
+        BrowserShell fixture(name, { auditionNotice() });
+        const auto before = fixture.page.model().library.loadedId;
+        read(fixture.shell, helpControls(fixture.page));
+        CHECK(fixture.actions == 0);
+        CHECK(fixture.page.model().library.loadedId == before);
+        CHECK(fixture.page.view() == fixture.state.view);
+    }
+    for (const auto& state : gallery::editor::saveAsStates())
+    {
+        SaveAsShell fixture(state.model);
+        read(fixture.shell, modalControls(fixture.shell));
+        CHECK(fixture.actions == 0);
+        CHECK(fixture.panel.currentRequest().name == state.model.request.name);
+    }
 }
