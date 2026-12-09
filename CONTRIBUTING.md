@@ -51,7 +51,7 @@ Run these commands from the repository root:
 
 Run `./tools/dev.ps1 all -Preset x64-debug` to perform all three steps. Use `x64-release` for a release build.
 
-If `sccache` is installed, configure uses it as the compiler launcher. Install it with `winget install Mozilla.sccache`. CMake finds it on `PATH` or in the WinGet package directory. Worktrees and version rebuilds then reuse compiled objects from one local cache. With `sccache`, Debug builds put debug data in each object file (`/Z7`) and not in a shared PDB. To build without `sccache`, add `-ConfigureArgs '-DCMAKE_CXX_COMPILER_LAUNCHER='` to configure. Run `sccache --show-stats` to see cache hits.
+If `sccache` is installed, configure uses it as the compiler launcher. Install it with `winget install Mozilla.sccache`. CMake finds it on `PATH` or in the WinGet package directory. `sccache` reuses an object when the source path, the include paths, and the compiler flags are the same as in a cached compile. Thus a rebuild in the same build directory and the `solstice_native_version` rebuilds use the cache. A worktree at a different path compiles its objects again. With `sccache`, Debug builds put debug data in each object file (`/Z7`) and not in a shared PDB. To build without `sccache`, add `-ConfigureArgs '-DCMAKE_CXX_COMPILER_LAUNCHER='` to configure. Debug builds then use `/Zi` again. Run `sccache --show-stats` to see cache hits. CMake 3.22 to 3.24 build without `sccache`.
 
 CTest skips tests labeled `realhost` unless `SOLSTICE_REAL_HOST=1`. A real-host test executable must return 77 to report this skip.
 
