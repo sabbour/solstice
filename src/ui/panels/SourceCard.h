@@ -81,6 +81,15 @@ using SourceCardCallback = std::function<void(const SourceCardAction&)>;
  * disabled model sends no event. The row does not store a committed value.
  * The owner sends a new model.
  *
+ * Help: each structural control of the row gives the catalog help of the
+ * field that it shows. The content selector, the content arrows, the badge,
+ * and the waveform give the "Source N Type" topic. The Pitch Bend or Glide
+ * switch gives the pitch keytracking topic and an Unsupported notice. In a
+ * powered-off row, these controls also give a notice with the click that
+ * turns the source on. Outside a Wavetable source, the content selector and
+ * the arrows give a notice that only a Wavetable source changes its content.
+ * The help of the field controls comes from FieldControls.
+ *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. The callback can send a new model. A source number outside 1 to 6
  * gives a row with no field controls. It cannot fail and writes no disk
@@ -137,6 +146,10 @@ public:
     GlyphButton& badge() noexcept { return badge_; }
     /** Returns the source waveform. */
     CurveGraph& waveform() noexcept { return waveform_; }
+    /** Returns the Pitch Bend or Glide switch. */
+    GlyphButton& pitchBend() noexcept { return pitchBend_; }
+    /** Returns the help area over the source waveform. */
+    HelpZone& waveformHelp() noexcept { return waveformHelp_; }
 
     /** JUCE calls this method on the message thread for layout. It cannot fail. */
     void resized() override;
@@ -175,6 +188,7 @@ private:
     GlyphButton badge_;
     GlyphButton pitchBend_ { GlyphButton::Glyph::PitchBend, GlyphButton::Role::Toggle };
     CurveGraph waveform_;
+    HelpZone waveformHelp_ { waveform_ };
     std::unique_ptr<RowClicks> clicks_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SourceCard)

@@ -116,6 +116,7 @@ FilterCard::FilterCard(Style style, int number)
     response_.setWantsKeyboardFocus(false);
     response_.setInterceptsMouseClicks(false, false);
     addAndMakeVisible(response_);
+    addAndMakeVisible(responseHelp_);
     if (auto* type = fields_.selector(*this, field("Type"), "Filter type"); type != nullptr && style_ == Style::Shared)
         if (auto* box = dynamic_cast<ComboBox*>(&type->control()))
         {
@@ -179,6 +180,14 @@ void FilterCard::setModel(FilterCardModel model)
     fields_.show(field("Drive"), !isComb(type));
     fields_.show(field("Keytracking"), !isWaveshaper(type));
 
+    // While the filter is off, its graph and its tone arrows tell how to turn it on.
+    std::vector<HelpNotice> off;
+    if (const auto* power = findControl(field("Enabled").toStdString());
+        power != nullptr && fieldValue(model_.values, *power).present
+        && controlValue(model_.values, *power) < (power->minimum + power->maximum) * 0.5)
+        off.push_back({ HelpNoticeKind::DisabledDependency, "The filter is off, so it does not change the sound.",
+                        "Turn on the filter with its Power switch." });
+
     if (const auto* position = findControl(field("Tone Post Mode Enabled").toStdString()))
     {
         const auto shown = fieldValue(model_.values, *position);
@@ -189,8 +198,10 @@ void FilterCard::setModel(FilterCardModel model)
             arrowModel.label = label;
             arrowModel.compact = true;
             arrowModel.enabled = arrowModel.enabled && model_.enabled && available;
+            const auto valueText = arrowModel.valueText;
             button.setPressValue(value);
             button.setModel(std::move(arrowModel));
+            button.setHelp(catalogHelp(field("Tone Post Mode Enabled"), valueText, off));
             button.setVisible(shown.present);
         };
         arrow(previousTone_, "Previous tone position", post, position->minimum);
@@ -210,6 +221,10 @@ void FilterCard::setModel(FilterCardModel model)
     response.fillUnderTrace = true;
     response.enabled = model_.enabled;
     response_.setModel(std::move(response));
+    juce::String typeText;
+    if (const auto* typeSpec = findControl(field("Type").toStdString()))
+        typeText = makeControlModel(*typeSpec, fieldValue(model_.values, *typeSpec)).valueText;
+    responseHelp_.setHelp(catalogHelp(field("Type"), typeText, off));
 
     resized();
     repaint();
