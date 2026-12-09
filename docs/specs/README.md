@@ -22,6 +22,8 @@ Solstice is a Windows desktop application with MIT code and JUCE 8 binaries unde
 
 [Soundpack installation](SOUNDPACKS.md) describes how you build and install packs from a persistent library. It owns validation, collision handling, and recovery for each pack.
 
+[Product website and user guide](WEBSITE.md) defines the public landing page and 0.1.0 end-user guide at `https://sabbour.me/solstice/`. It owns site navigation, search, capture rules, and release-link gating.
+
 ## File formats and field inventory
 
 [Preset format](PRESET_FORMAT.md) owns preset format 2.0.11 and the [VST3 state contract](PRESET_FORMAT.md#vst3-state-contract).
