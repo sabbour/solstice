@@ -18,6 +18,7 @@ namespace
 const juce::String structuralReason {
     "The app cannot add, change, or delete a connection yet. Issue #108 adds these edits."
 };
+const juce::String structuralAction { "Change the amount of a connection that the preset has." };
 
 std::optional<ui::ModulationSourceId> sourceId(const juce::String& name)
 {
@@ -49,7 +50,12 @@ ui::ModulationPopupModel project(const EditorParts& parts, PopupState& state)
     model.target = parts.panel.modulationTarget;
     model.structural = false;
     model.structuralReason = structuralReason;
+    model.structuralAction = structuralAction;
     model.readOnly = !parts.session.editable();
+    // A locked preset gives the reason of the session owner, the same notice as the target control.
+    if (model.readOnly)
+        if (const auto found = parts.state.values.find(model.target); found != parts.state.values.end())
+            model.notices = found->second.notices;
     state.connections.clear();
     state.revision = parts.session.revision();
 

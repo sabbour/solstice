@@ -105,7 +105,150 @@ public:
     Control control;
 };
 
-ControlModel sourceModel(const juce::String& id, const juce::String& text, bool enabled, const juce::String& reason)
+HelpModel popupHelp(const juce::String& id, const juce::String& title, const juce::String& summary,
+                    const juce::String& detail, std::vector<HelpNotice> notices = {})
+{
+    HelpModel help;
+    help.id = id;
+    help.title = title;
+    help.summary = summary;
+    help.detail = detail;
+    help.notices = std::move(notices);
+    return help;
+}
+
+HelpChoices categoryLabels()
+{
+    HelpChoices choices;
+    for (const auto& category : modulationSourceCategories())
+        choices.labels.add(category.name);
+    return choices;
+}
+
+HelpModel sourceHelp(int row, std::vector<HelpNotice> notices)
+{
+    auto help = popupHelp("modulation.source." + juce::String(row + 1), "Source",
+                          "Selects the modulation source of this connection.",
+                          "Select a category, then select an instance in the submenu. The new source replaces the old "
+                          "source, and the connection keeps its amount.",
+                          std::move(notices));
+    help.domain = categoryLabels();
+    return help;
+}
+
+HelpModel newSourceHelp(std::vector<HelpNotice> notices)
+{
+    auto help = popupHelp("modulation.source.new", "New source",
+                          "Selects the source of a new connection to this control.",
+                          "Select a category, then select an instance in the submenu. Then select ADD NEW CONNECTION "
+                          "to add the connection.",
+                          std::move(notices));
+    help.domain = categoryLabels();
+    return help;
+}
+
+HelpModel amountHelp(int row, const juce::String& destination, std::vector<HelpNotice> notices)
+{
+    auto help = popupHelp("modulation.amount." + juce::String(row + 1), "Amount",
+                          "Sets how much the source moves " + destination + ".",
+                          "A positive amount moves the destination up when the source rises. A negative amount moves "
+                          "it down. 0 gives no modulation.",
+                          std::move(notices));
+    help.domain = HelpEndpoints { "-100", "100", "The source moves the destination down by the full range.",
+                                  "The source moves the destination up by the full range." };
+    return help;
+}
+
+HelpModel deleteHelp(int row, std::vector<HelpNotice> notices)
+{
+    return popupHelp("modulation.delete." + juce::String(row + 1), "DELETE", "Removes this connection.",
+                     "The source then does not move this control. The focus goes to the SOURCE selector of the next "
+                     "row, or to the new source selector.",
+                     std::move(notices));
+}
+
+HelpModel addHelp(std::vector<HelpNotice> notices)
+{
+    return popupHelp("modulation.add", "ADD NEW CONNECTION",
+                     "Adds a connection from the new source to this control.",
+                     "The new connection starts at amount " + juce::String(juce::roundToInt(newConnectionAmount))
+                         + ". Select the source in the selector to the left first.",
+                     std::move(notices));
+}
+
+HelpModel closeHelp()
+{
+    return popupHelp("modulation.close", "Close", "Closes the modulation pop-up.",
+                     "Escape or a click outside the card also closes it. The focus goes back to the control that "
+                     "opened the pop-up.");
+}
+
+/**
+ * Holds a button and keeps its help while it is disabled. JUCE gives no
+ * focus to a disabled button, so the frame takes the focus and the pointer.
+ * The frame is a group with the title and the help description of the
+ * button, and it accepts no action.
+ */
+class ButtonFrame final : public juce::Component, public SettableHelpTarget
+{
+public:
+    explicit ButtonFrame(const juce::String& text) : button(text, ActionButton::Variant::Secondary)
+    {
+        setInterceptsMouseClicks(false, true);
+        button.setCompact(true);
+        addAndMakeVisible(button);
+    }
+
+    void show(bool available, HelpModel help)
+    {
+        const auto hadFocus = hasKeyboardFocus(true);
+        button.setEnabled(available);
+        attachHelp(button, help);
+        button.setTooltip(tooltipText(help));
+        setTitle(button.getTitle());
+        setDescription(descriptionText(help));
+        setHelpModel(std::move(help));
+        setInterceptsMouseClicks(!available, available);
+        button.setInterceptsMouseClicks(available, false);
+        if (available == getWantsKeyboardFocus())
+        {
+            setWantsKeyboardFocus(!available);
+            invalidateAccessibilityHandler();
+        }
+        if (hadFocus && isShowing())
+            (available ? static_cast<juce::Component&>(button) : *this).grabKeyboardFocus();
+    }
+
+    void resized() override { button.setBounds(getLocalBounds()); }
+
+    void paintOverChildren(juce::Graphics& graphics) override
+    {
+        if (hasKeyboardFocus(false))
+            drawFocusRing(graphics, getLocalBounds().toFloat(), false);
+    }
+
+    void focusGained(FocusChangeType) override { repaint(); }
+    void focusLost(FocusChangeType) override { repaint(); }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        if (!getWantsKeyboardFocus())
+            return createIgnoredAccessibilityHandler(*this);
+        return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::group);
+    }
+
+    ActionButton button;
+};
+
+// The read-only destination text. It gives the catalog topic of the target.
+class Destination final : public TextLine, public SettableHelpTarget
+{
+public:
+    // The line takes the pointer, so a hover on it shows its help.
+    Destination() : TextLine(tokens::type::controlValue) { setInterceptsMouseClicks(true, false); }
+};
+
+ControlModel sourceModel(const juce::String& id, const juce::String& text, bool enabled, HelpModel help)
 {
     ControlModel model;
     model.id = id;
@@ -119,8 +262,7 @@ ControlModel sourceModel(const juce::String& id, const juce::String& text, bool 
     model.valueText = text;
     model.enabled = enabled;
     model.compact = true;
-    if (!enabled)
-        model.note = reason;
+    model.help = std::move(help);
     return model;
 }
 
@@ -131,13 +273,6 @@ std::vector<SelectorChoice> categoryChoices()
     for (std::size_t index = 0; index < categories.size(); ++index)
         result.push_back({ categories[index].name, static_cast<double>(index) });
     return result;
-}
-
-void setReason(ActionButton& button, bool enabled, const juce::String& reason)
-{
-    button.setEnabled(enabled);
-    button.setTooltip(enabled ? juce::String() : reason);
-    button.setDescription(enabled ? juce::String() : reason);
 }
 } // namespace
 
@@ -188,14 +323,13 @@ juce::String modulationPopupTitle(const juce::String& target)
 class ModulationPopup::Row final : public juce::Component
 {
 public:
-    Row() : destination(tokens::type::controlValue)
+    Row()
     {
         setInterceptsMouseClicks(false, true);
         setRegion(*this, "Connections", "Center", "Each connection");
         source.control.setChoices(categoryChoices());
         destination.setTitle("Destination");
         destination.getProperties().set(controlKey, "Read-only value");
-        remove.setCompact(true);
         for (auto* child : std::initializer_list<juce::Component*> { &source, &destination, &amount, &remove })
             addAndMakeVisible(child);
     }
@@ -209,9 +343,9 @@ public:
     }
 
     Bare<ComboBox> source;
-    TextLine destination;
+    Destination destination;
     Bare<HorizontalSlider> amount;
-    ActionButton remove { "DELETE", ActionButton::Variant::Secondary };
+    ButtonFrame remove { "DELETE" };
 };
 
 class ModulationPopup::AddRow final : public juce::Component
@@ -222,7 +356,6 @@ public:
         setInterceptsMouseClicks(false, true);
         setRegion(*this, "Add connection", "Center", dash());
         source.control.setChoices(categoryChoices());
-        add.setCompact(true);
         addAndMakeVisible(source);
         addAndMakeVisible(add);
     }
@@ -234,7 +367,7 @@ public:
     }
 
     Bare<ComboBox> source;
-    ActionButton add { "ADD NEW CONNECTION", ActionButton::Variant::Secondary };
+    ButtonFrame add { "ADD NEW CONNECTION" };
 };
 
 ModulationPopup::ModulationPopup() : addRow_(std::make_unique<AddRow>())
@@ -251,6 +384,7 @@ ModulationPopup::ModulationPopup() : addRow_(std::make_unique<AddRow>())
     close.framed = false;
     close.compact = true;
     close_.setModel(close);
+    attachHelp(close_, closeHelp());
     close_.setEventCallback([this](const ItemEvent&) { requestClose(); });
     setRegion(close_, "Title", "Right", dash());
     addAndMakeVisible(close_);
@@ -267,7 +401,7 @@ ModulationPopup::ModulationPopup() : addRow_(std::make_unique<AddRow>())
         });
         sync();
     });
-    addRow_->add.onClick = [this]
+    addRow_->add.button.onClick = [this]
     {
         if (!pending_)
             return;
@@ -356,7 +490,7 @@ HorizontalSlider& ModulationPopup::amountSlider(int row)
 
 ActionButton& ModulationPopup::deleteButton(int row)
 {
-    return rows_.at(static_cast<std::size_t>(row))->remove;
+    return rows_.at(static_cast<std::size_t>(row))->remove.button;
 }
 
 ComboBox& ModulationPopup::addSourceSelector()
@@ -366,7 +500,7 @@ ComboBox& ModulationPopup::addSourceSelector()
 
 ActionButton& ModulationPopup::addButton()
 {
-    return addRow_->add;
+    return addRow_->add.button;
 }
 
 ChoiceMenu* ModulationPopup::instanceMenu() const noexcept
@@ -388,6 +522,11 @@ void ModulationPopup::openInstances(ComboBox& opener, int category,
 
     instances_.reset();
     auto menu = std::make_unique<ChoiceMenu>(SelectorMenuStyle::List, labels, 0);
+    // The submenu choices give the help of the selector that opened them.
+    const auto help = opener.helpModel();
+    menu->setHelpModel(help);
+    for (auto index = 0; help.has_value() && index < menu->choiceCount(); ++index)
+        menu->choice(index).setDescription(descriptionText(*help));
     // The callback closes the submenu but keeps it, because a menu callback must not delete the menu.
     menu->setChooseCallback([this, choices, chosen = std::move(chosen)](int index)
     {
@@ -404,6 +543,7 @@ void ModulationPopup::openInstances(ComboBox& opener, int category,
 void ModulationPopup::sync()
 {
     const auto structural = model_.structural && model_.enabled && !model_.readOnly;
+    const auto blocked = structuralNotices();
     const auto destination = titleText();
 
     while (rows_.size() < model_.rows.size())
@@ -426,7 +566,7 @@ void ModulationPopup::sync()
             const auto gesture = event.gesture == ControlGesture::Reset ? ControlGesture::Commit : event.gesture;
             send({ ModulationPopupRequest::Amount, index, std::nullopt, event.value, gesture });
         });
-        row->remove.onClick = [this, index]
+        row->remove.button.onClick = [this, index]
         {
             focusAfterDelete_ = index;
             send({ ModulationPopupRequest::Delete, index });
@@ -446,14 +586,20 @@ void ModulationPopup::sync()
             continue;
 
         const auto& data = model_.rows[index];
-        const auto id = "modulation.source." + juce::String(static_cast<int>(index) + 1);
-        row.source.control.setModel(sourceModel(id, data.source, structural, model_.structuralReason));
+        const auto number = static_cast<int>(index);
+        const auto id = "modulation.source." + juce::String(number + 1);
+        row.source.control.setModel(sourceModel(id, data.source, structural, sourceHelp(number, blocked)));
         row.destination.setText(destination);
         row.destination.setTitle("Destination");
-        row.destination.setDescription(destination);
+        auto destinationHelp = catalogHelp(model_.target, destination);
+        if (!destinationHelp.has_value())
+            destinationHelp = popupHelp("modulation.destination", "Destination",
+                                        "Shows the control that the connections of this pop-up move.",
+                                        "Each connection in the pop-up moves this control.");
+        attachHelp(row.destination, destinationHelp);
 
         ControlModel amount;
-        amount.id = "modulation.amount." + juce::String(static_cast<int>(index) + 1);
+        amount.id = "modulation.amount." + juce::String(number + 1);
         amount.label = "Amount";
         amount.minimum = -100.0;
         amount.maximum = 100.0;
@@ -463,15 +609,41 @@ void ModulationPopup::sync()
         amount.enabled = model_.enabled;
         amount.readOnly = model_.readOnly;
         amount.compact = true;
+        amount.help = amountHelp(number, destination, model_.notices);
         row.amount.control.setModel(std::move(amount));
-        setReason(row.remove, structural, model_.structuralReason);
+        row.remove.show(structural, deleteHelp(number, blocked));
     }
 
     addRow_->source.control.setModel(sourceModel("modulation.source.new",
                                                  pending_ ? modulationSourceName(*pending_) : noModulation, structural,
-                                                 model_.structuralReason));
-    setReason(addRow_->add, structural && pending_.has_value(),
-              structural ? juce::String("Choose a source first.") : model_.structuralReason);
+                                                 newSourceHelp(blocked)));
+    // Without a source, ADD NEW CONNECTION waits for the choice in the add row.
+    const auto waiting = structural && !pending_.has_value();
+    addRow_->add.show(structural && pending_.has_value(),
+                      addHelp(waiting ? std::vector<HelpNotice> { { HelpNoticeKind::DisabledDependency,
+                                                                    "No source is selected for the new connection.",
+                                                                    "Select a source in the selector to the left." } }
+                                      : blocked));
+}
+
+std::vector<HelpNotice> ModulationPopup::structuralNotices() const
+{
+    auto notices = model_.notices;
+    if (!model_.structural && model_.structuralReason.isNotEmpty())
+        notices.push_back({ HelpNoticeKind::Unsupported, model_.structuralReason, model_.structuralAction });
+    return notices;
+}
+
+std::optional<HelpModel> ModulationPopup::helpModel() const
+{
+    auto help = popupHelp("dialog.modulation", "Modulation",
+                          "Shows the modulation connections of one control.",
+                          "Each row connects a source to this control. Set the amount of a connection, change its "
+                          "source, or delete it. To add a connection, select a source in the last row and then "
+                          "select ADD NEW CONNECTION.",
+                          structuralNotices());
+    help.value = titleText();
+    return help;
 }
 
 void ModulationPopup::paint(juce::Graphics& graphics)
