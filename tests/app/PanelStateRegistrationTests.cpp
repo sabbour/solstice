@@ -4,8 +4,10 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
@@ -123,9 +125,6 @@ TEST_CASE("Shared selection and focus make no preset write and no host reload")
         ui::PointControl { "Source 1 Level", true },
         ui::OpenModulation { { ui::FocusArea::Page, "Source 1 Level" } },
         ui::CloseOverlay {},
-        // An active source makes the ring drag a connection request. The app has no structural plan, so it writes nothing.
-        ui::RingDrag { "Source 1 Level", 18.0, ui::ControlGesture::Commit },
-        ui::EditConnection { { ui::ConnectionChange::Delete, { { ui::ModulatorKind::Lfo, 5 }, "Source 1 Level", 0.0 } } },
     };
     for (const auto& action : actions)
         fixture.parts.panelAction(action);
@@ -224,13 +223,8 @@ TEST_CASE("The app pop-up reads the document connections and writes only an amou
     CHECK(popup->model().rows[0].amount == doctest::Approx(50.0));
     CHECK(popup->destinationText(0).getText() == "Source 1 - Coarse");
 
-    // Add, change source, and delete stay disabled and give the reason. A request that comes anyway writes nothing.
-    CHECK_FALSE(popup->addSourceSelector().model().enabled);
-    CHECK_FALSE(popup->sourceSelector(0).model().enabled);
-    CHECK_FALSE(popup->addButton().isEnabled());
-    CHECK_FALSE(popup->deleteButton(0).isEnabled());
-    CHECK(popup->deleteButton(0).getTooltip().contains("#108"));
-    popup->deleteButton(0).onClick();
+    // A request without a row writes nothing.
+    CHECK(popup->deleteButton(0).isEnabled());
     popup->addButton().onClick();
     CHECK(fixture.bytes() == before);
     CHECK(fixture.reloads == 0);
@@ -285,6 +279,95 @@ TEST_CASE("The app pop-up shows non-Source destinations and writes their full-sc
     REQUIRE(popup->model().rows.size() == 1);
     CHECK(popup->model().rows[0].source == "Amp Envelope");
     CHECK(popup->model().rows[0].amount == doctest::Approx(100.0));
+}
+
+TEST_CASE("A ring drag adds a route that the pop-up shows, and a delete removes it")
+{
+    Fixture fixture(true);
+    const auto before = fixture.bytes();
+    const auto count = fixture.session.document()->connections().size();
+    const ui::ModulationSourceId lfo { ui::ModulatorKind::Lfo, 0 };
+
+    fixture.parts.panelAction(ui::SelectModulator { lfo });
+    fixture.parts.panelAction(ui::RingDrag { "Source 1 Pan", 40.0, ui::ControlGesture::Commit });
+    REQUIRE(fixture.messages.empty());
+    const auto& connections = fixture.session.document()->connections();
+    REQUIRE(connections.size() == count + 1);
+    const auto added = fixture.wiring.findConnection("LFO 1:0", "Source 1:3");
+    REQUIRE(added.has_value());
+    // Pan uses half the stored weight, so 40 percent stores 0.8.
+    CHECK(std::stod(connections[*added].weight.value) == doctest::Approx(0.8));
+    CHECK(fixture.refreshes > 0);
+
+    // A second drag on the same pair changes the amount and adds no route.
+    fixture.parts.panelAction(ui::RingDrag { "Source 1 Pan", -20.0, ui::ControlGesture::Commit });
+    REQUIRE(fixture.session.document()->connections().size() == count + 1);
+    CHECK(std::stod(fixture.session.document()->connections()[*fixture.wiring.findConnection("LFO 1:0", "Source 1:3")]
+                        .weight.value)
+          == doctest::Approx(-0.4));
+
+    // The pop-up of the destination shows the new route with its amount.
+    fixture.parts.panelAction(ui::OpenModulation { { ui::FocusArea::Page, "Source 1 Pan" } });
+    auto* popup = fixture.popup();
+    REQUIRE(popup != nullptr);
+    REQUIRE(popup->model().structural);
+    const auto row = std::find_if(popup->model().rows.begin(), popup->model().rows.end(),
+                                  [](const auto& shown) { return shown.source == "LFO 1"; });
+    REQUIRE(row != popup->model().rows.end());
+    CHECK(row->amount == doctest::Approx(-20.0));
+
+    // DELETE in the pop-up removes the route, so the document has its first bytes again.
+    popup->deleteButton(static_cast<int>(std::distance(popup->model().rows.begin(), row))).onClick();
+    CHECK(fixture.messages.empty());
+    CHECK(fixture.session.document()->connections().size() == count);
+    CHECK_FALSE(fixture.wiring.findConnection("LFO 1:0", "Source 1:3").has_value());
+    CHECK(fixture.bytes() == before);
+}
+
+TEST_CASE("The app pop-up adds a route and a duplicate add selects the existing route")
+{
+    Fixture fixture(true);
+    fixture.shell.setVisible(true);
+    const auto count = fixture.session.document()->connections().size();
+
+    fixture.parts.panelAction(ui::OpenModulation { { ui::FocusArea::Page, "Source 1 Pan" } });
+    auto* popup = fixture.popup();
+    REQUIRE(popup != nullptr);
+    const auto rows = popup->model().rows.size();
+
+    const auto chooseLfo = [&fixture]
+    {
+        auto* shown = fixture.popup();
+        auto& selector = shown->addSourceSelector();
+        selector.showMenu();
+        auto* menu = selector.openMenu();
+        REQUIRE(menu != nullptr);
+        const auto& categories = ui::modulationSourceCategories();
+        const auto lfo = std::find_if(categories.begin(), categories.end(),
+                                      [](const auto& category) { return category.name == "LFO"; });
+        REQUIRE(lfo != categories.end());
+        menu->choice(static_cast<int>(std::distance(categories.begin(), lfo))).onClick();
+        auto* submenu = shown->instanceMenu();
+        REQUIRE(submenu != nullptr);
+        submenu->choice(0).onClick();
+        REQUIRE(shown->pendingSource().has_value());
+        REQUIRE(shown->addButton().isEnabled());
+        shown->addButton().onClick();
+    };
+
+    chooseLfo();
+    CHECK(fixture.messages.empty());
+    REQUIRE(fixture.session.document()->connections().size() == count + 1);
+    REQUIRE(popup->model().rows.size() == rows + 1);
+    const auto reloads = fixture.reloads;
+    const auto added = fixture.session.document()->connections();
+
+    // The same source again writes nothing. The pop-up keeps one row for the pair.
+    chooseLfo();
+    CHECK(fixture.messages.empty());
+    CHECK(fixture.reloads == reloads);
+    CHECK(fixture.session.document()->connections().size() == count + 1);
+    CHECK(popup->model().rows.size() == rows + 1);
 }
 
 TEST_CASE("The app pop-up rejects an amount change in a read-only preset")

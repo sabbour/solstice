@@ -127,7 +127,51 @@ std::string feedbackKey(const host::HostMidiFeedbackNote& note)
         + std::to_string(note.local ? note.voiceId : note.channel)
         + ":" + std::to_string(note.note);
 }
+
+// A plain decimal token as Equator2 writes it, for example "0.5", "7.0", or "-1.0".
+std::string decimalToken(double value)
+{
+    auto text = juce::String(value, 6).trimCharactersAtEnd("0");
+    if (text.endsWithChar('.'))
+        text << "0";
+    if (! text.containsChar('.'))
+        text << ".0";
+    if (text == "-0.0")
+        text = "0.0";
+    return text.toStdString();
+}
+
+// Reads the number after a prefix, for example 3 from "route.3.weight" with the prefix "route.".
+std::optional<std::size_t> indexAfter(const juce::String& id, const juce::String& prefix)
+{
+    if (! id.startsWith(prefix))
+        return std::nullopt;
+    const auto digits = id.substring(prefix.length()).initialSectionContainingOnly("0123456789");
+    if (digits.isEmpty())
+        return std::nullopt;
+    return static_cast<std::size_t>(digits.getLargeIntValue());
+}
 } // namespace
+
+std::string presetWarningText(
+    const std::vector<preset::PlanResult::Warning>& warnings)
+{
+    std::string text;
+    for (const auto& warning : warnings)
+    {
+        if (! text.empty())
+            text += "\n";
+        text += warning.message;
+        if (warning.code == "missing-destination" && ! warning.fields.empty())
+        {
+            text += " Routes:";
+            for (std::size_t index = 0; index < warning.fields.size(); ++index)
+                text += (index == 0 ? " " : ", ") + warning.fields[index];
+            text += ".";
+        }
+    }
+    return text;
+}
 
 std::vector<host::PresetReadbackField> presetReadbackFields(
     const preset::PresetDocument& document,
@@ -161,6 +205,8 @@ void PresetWiring::sync()
 {
     editorState_.values =
         ui::documentControlValues(*session_.document());
+    choices_ = projectStructure(*session_.document(), wavetables_, session_.editable(),
+                                editorState_.synth, editorState_.values);
     // A locked preset gives its own reason. Its fields keep their real dependency state.
     if (const auto notice = presetNotice(session_))
     {
@@ -181,7 +227,7 @@ PresetWiringResult PresetWiring::control(
     const auto* spec =
         ui::findControl(event.id.toStdString());
     if (spec == nullptr)
-        return { false, "The control is not a preset field." };
+        return effectSetting(event);
 
     // A Knob gives continuous values. The schema accepts only values on the step grid.
     const auto plan = ui::planControlRawValue(
@@ -212,11 +258,224 @@ PresetWiringResult PresetWiring::control(
 PresetWiringResult PresetWiring::synth(
     const ui::SynthPageAction& action)
 {
+    if (const auto* node = std::get_if<ui::NodeEvent>(&action))
+        return keytracking(*node);
     const auto* control = std::get_if<ui::ControlEvent>(&action);
-    return control == nullptr
-        ? PresetWiringResult {
-            false, "The preset structure is read-only." }
-        : this->control(*control);
+    if (control == nullptr)
+        return { false, "The preset structure is read-only." };
+    if (control->id.startsWith("route."))
+        return route(*control);
+
+    const auto source = indexAfter(control->id, "Source ");
+    if (source && control->id == "Source " + juce::String(static_cast<int>(*source)) + " Type")
+    {
+        if (! stores(control->gesture))
+            return {};
+        const auto type = static_cast<preset::SourceType>(juce::roundToInt(control->value));
+        if (type != preset::SourceType::Wavetable && type != preset::SourceType::Noise)
+            return { false, "Solstice changes a source only between Wavetable and Noise." };
+        return sourceType(*source, type, documentGeneration());
+    }
+    return this->control(*control);
+}
+
+void PresetWiring::setWavetables(std::vector<WavetableEntry> wavetables)
+{
+    wavetables_ = std::move(wavetables);
+    sync();
+}
+
+PresetWiringResult PresetWiring::contentChoice(const int source, const int content)
+{
+    if (content < 0 || content >= static_cast<int>(choices_.wavetables.size()))
+        return { false, "The wavetable is not in the list." };
+    const auto& choice = choices_.wavetables[static_cast<std::size_t>(content)];
+    return wavetableChoice(static_cast<std::size_t>(source) + 1, choice.id, choice.name, documentGeneration());
+}
+
+PresetWiringResult PresetWiring::previewSourceType(
+    const std::size_t source,
+    const preset::SourceType type) const
+{
+    const auto plan = session_.planSourceType(session_.revision(), source, type);
+    if (! plan.valid())
+        return { false, planError(plan), plan.warnings };
+    return { false, {}, plan.warnings };
+}
+
+PresetWiringResult PresetWiring::replaceConnection(
+    const std::size_t index,
+    std::string source,
+    std::string destination)
+{
+    const auto& connections = session_.document()->connections();
+    if (index >= connections.size())
+        return { false, "The connection is not in the preset." };
+    const auto old = connections[index];
+    if (old.source == source && old.destination == destination)
+        return {};
+
+    auto added = addConnection(source, destination, documentGeneration());
+    if (! added.ok())
+        return added;
+    if (! added.changed)
+        return { false, "The preset already has this connection." };
+
+    if (const auto stale = findConnection(old.source, old.destination))
+        if (auto removed = removeConnection(*stale, documentGeneration()); ! removed.ok())
+            return removed;
+    if (const auto fresh = findConnection(source, destination))
+        if (auto weight = connectionWeight(*fresh, session_.revision(), juce::String(old.weight.value).getDoubleValue());
+            ! weight.ok())
+            return weight;
+    return { true, {}, added.warnings };
+}
+
+std::optional<std::size_t> PresetWiring::findConnection(
+    const std::string& source,
+    const std::string& destination) const
+{
+    const auto& list = session_.document()->connections();
+    for (std::size_t position = 0; position < list.size(); ++position)
+        if (list[position].source == source && list[position].destination == destination)
+            return position;
+    return std::nullopt;
+}
+
+PresetWiringResult PresetWiring::setConnection(
+    std::string source,
+    std::string destination,
+    const std::optional<double> weight)
+{
+    PresetWiringResult result;
+    auto index = findConnection(source, destination);
+    if (! index)
+    {
+        result = addConnection(source, destination, documentGeneration());
+        if (! result.ok() || ! result.changed)
+            return result;
+        index = findConnection(source, destination);
+        if (! index)
+            return { false, "The new connection is not in the preset." };
+    }
+    if (! weight)
+        return result;
+    auto changed = connectionWeight(*index, session_.revision(), *weight);
+    if (! changed.ok())
+        return changed;
+    return { result.changed || changed.changed, {}, result.warnings };
+}
+
+PresetWiringResult PresetWiring::effectSetting(
+    const ui::ControlEvent& event)
+{
+    const auto slot = indexAfter(event.id, "Effect ");
+    const auto& slots = session_.document()->effectSlots();
+    if (! slot || *slot < 1 || *slot > slots.size())
+        return { false, "The control is not a preset field." };
+    const auto prefix = "Effect " + std::to_string(*slot) + " ";
+    const auto name = event.id.substring(static_cast<int>(prefix.size())).toStdString();
+    const auto type = editorState_.values.find(juce::String(prefix + "Type"));
+    if (type == editorState_.values.end())
+        return { false, "The control is not a preset field." };
+    for (const auto& setting : preset::effectSettings(
+             static_cast<preset::EffectType>(juce::roundToInt(type->second.raw))))
+    {
+        if (setting.name != name)
+            continue;
+        auto value = juce::jlimit(setting.minimum, setting.maximum, event.value);
+        if (setting.step > 0.0)
+            value = setting.minimum + std::round((value - setting.minimum) / setting.step) * setting.step;
+        const auto plan = session_.planParamValue(session_.revision(), prefix + name, decimalToken(value));
+        if (! plan.valid())
+            return { false, planError(plan) };
+        if (noOp(plan))
+        {
+            sync();
+            return {};
+        }
+        const auto result = session_.applyEdit(session_.revision(), plan);
+        if (! result.ok)
+            return { false, resultError(result) };
+        sync();
+        if (host_.reload)
+            host_.reload(session_.document(), presetReadbackFields(*session_.document(), plan), true);
+        return { true, {} };
+    }
+    return { false, "The control is not a preset field." };
+}
+
+PresetWiringResult PresetWiring::route(
+    const ui::ControlEvent& event)
+{
+    if (! stores(event.gesture))
+        return {};
+    if (event.id == "route.add")
+    {
+        // The first source and destination choice pair that the preset does not have and the plan accepts.
+        for (const auto& source : choices_.sources)
+            for (const auto& destination : choices_.destinations)
+            {
+                if (findConnection(source, destination))
+                    continue;
+                if (auto added = setConnection(source, destination, std::nullopt); added.changed)
+                    return added;
+            }
+        return { false, "The preset has no free route to add." };
+    }
+    const auto index = indexAfter(event.id, "route.");
+    if (! index || *index >= session_.document()->connections().size())
+        return { false, "The connection is not in the preset." };
+    const auto& connection = session_.document()->connections()[*index];
+    const auto choice = static_cast<std::size_t>(juce::jmax(0, juce::roundToInt(event.value)));
+
+    if (event.id.endsWith(".weight"))
+    {
+        const auto scale = *index < choices_.amountScales.size() ? choices_.amountScales[*index] : 1.0;
+        return connectionWeight(*index, session_.revision(), event.value / scale);
+    }
+    if (event.id.endsWith(".delete"))
+        return removeConnection(*index, documentGeneration());
+    if (event.id.endsWith(".source"))
+    {
+        if (choice >= choices_.sources.size())
+            return { false, "The source is not in the list." };
+        return replaceConnection(*index, choices_.sources[choice], connection.destination);
+    }
+    if (event.id.endsWith(".destination"))
+    {
+        if (choice >= choices_.destinations.size())
+            return { false, "The destination is not in the list." };
+        return replaceConnection(*index, connection.source, choices_.destinations[choice]);
+    }
+    return { false, "The control is not a preset field." };
+}
+
+PresetWiringResult PresetWiring::keytracking(
+    const ui::NodeEvent& event)
+{
+    const auto curve = indexAfter(event.id, "keytracking.");
+    if (! curve)
+        return { false, "The preset structure is read-only." };
+    if (event.gesture != ui::ControlGesture::Commit)
+        return {};
+
+    const auto pitch = decimalToken(juce::jlimit(0.0, 1.0, event.position.x));
+    const auto amount = decimalToken(juce::jlimit(0.0, 1.0, event.position.y));
+    switch (event.change)
+    {
+        case ui::NodeChange::Add:
+            return addKeytrackingPoint(*curve, pitch, amount, documentGeneration());
+        case ui::NodeChange::Remove:
+            if (event.node < 0)
+                return { false, "The point is not in the curve." };
+            return removeKeytrackingPoint(*curve, static_cast<std::size_t>(event.node), documentGeneration());
+        case ui::NodeChange::Move:
+            break;
+    }
+    if (event.node < 0)
+        return { false, "The point is not in the curve." };
+    return moveKeytrackingPoint(*curve, static_cast<std::size_t>(event.node), pitch, amount, documentGeneration());
 }
 
 PresetWiringResult PresetWiring::connectionWeight(

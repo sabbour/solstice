@@ -281,6 +281,11 @@ void SynthPage::setPanelCallback(EditorPanelCallback callback)
     panelCallback_ = std::move(callback);
 }
 
+void SynthPage::setContentCallback(std::function<void(const ContentEvent&)> callback)
+{
+    contentCallback_ = std::move(callback);
+}
+
 void SynthPage::setSelectedSource(std::optional<int> source)
 {
     if (source && (*source < 0 || *source >= static_cast<int>(sources_.size())))
@@ -345,6 +350,13 @@ void SynthPage::chooseContent(int source, int content)
     if (source < 0 || source >= static_cast<int>(sources_.size()))
         return;
 
+    // A structural owner stores the choice in the preset and sends a new model. The page keeps no local choice.
+    if (model_.structure.structuralEdits && contentCallback_)
+    {
+        if (model_.enabled)
+            contentCallback_(ContentEvent { source, content });
+        return;
+    }
     chosenContent_[static_cast<std::size_t>(source)] = content;
     updateComposites();
 }
@@ -363,6 +375,7 @@ void SynthPage::updateComposites()
         card.values = model_.values;
         card.enabled = model_.enabled;
         card.selected = selected_ == source;
+        card.typeEditable = structure.structuralEdits;
         card.contents = contents;
         if (index < structure.sourceContent.size())
             card.contentName = structure.sourceContent[index];

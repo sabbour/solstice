@@ -9,6 +9,7 @@
 #include "SetupService.h"
 #include "SoundpackController.h"
 #include "PresetWiring.h"
+#include "WavetableCatalog.h"
 #include "Win.h"
 #include "RuntimeLog.h"
 #include "SolsticeVersion.h"
@@ -156,6 +157,8 @@ public:
     {
         configureSettings();
         editorParts_.log = log_;
+        editorParts_.confirm = [this](std::string message, std::function<void()> accept) { confirm(message, std::move(accept)); };
+        presetWiring_.setWavetables(app::discoverWavetables());
         // The editor shows one fixed canvas. The shell help and tooltip are canvas children, so they scale with it.
         shell_.setFixedCanvas(true);
         setUsingNativeTitleBar(true);
@@ -336,18 +339,6 @@ private:
         shell_.setGlobalCallback([this] { shell_.showModal(&globalPanel_, &shell_.globalButton()); });
         globalPanel_.setCloseCallback([this] { shell_.closeModal(); });
 
-        const auto synthEdit = [this](const ui::SynthPageAction& action)
-        {
-            if (const auto result = presetWiring_.synth(action);
-                result.changed)
-                updateEditorPages();
-            else if (! result.ok())
-            {
-                showMessage(result.error);
-                updateEditorPages();
-            }
-        };
-
         const auto control = [this](const ui::ControlEvent& event)
         {
             if (const auto result = presetWiring_.control(event);
@@ -362,8 +353,6 @@ private:
         routingPage_.setControlCallback(control);
         effectsPage_.setControlCallback(control);
         globalPanel_.setControlCallback(control);
-        synthPage_.setActionCallback(synthEdit);
-        workspace_.setActionCallback(synthEdit);
         workspace_.setMacroCallback(
             [this](const ui::MacroAction& action)
             {
@@ -535,7 +524,7 @@ private:
         synthPage_.setModel({ editorState_.values, editorState_.synth, true });
         workspace_.setModel({ editorState_.values, editorState_.synth, true, live, pianoReady, pianoStatus });
         routingPage_.setModel({ editorState_.values, true });
-        effectsPage_.setModel({ editorState_.values, true });
+        effectsPage_.setModel({ editorState_.values, true, session_.editable() });
         globalPanel_.setModel({ editorState_.values, true });
         updateDocumentModel();
         for (const auto& update : editorParts_.modelUpdates)
@@ -786,6 +775,18 @@ private:
         juce::NativeMessageBox::showMessageBoxAsync(
             juce::MessageBoxIconType::WarningIcon,
             "Solstice", juce::String(message));
+    }
+
+    // Asks the user to accept a change. The accept action runs on the message thread after OK.
+    void confirm(const std::string& message, std::function<void()> accept)
+    {
+        auto options = juce::MessageBoxOptions::makeOptionsOkCancel(
+            juce::MessageBoxIconType::WarningIcon, "Solstice", juce::String(message), "Change", "Cancel", this);
+        juce::NativeMessageBox::showAsync(options, [accept = std::move(accept)](int result)
+        {
+            if (result == 1 && accept)
+                accept();
+        });
     }
 
     void reportSessionResult(

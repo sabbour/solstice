@@ -5,7 +5,9 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <functional>
 #include <memory>
+#include <variant>
 
 namespace solstice::ui
 {
@@ -13,6 +15,25 @@ class ComboBox;
 class IconButton;
 class Knob;
 class Toggle;
+
+/** Asks for a new effect type in a slot. slot is 0 for slot 1. type is the raw "Effect N Type" value, 0 for Empty. */
+struct EffectTypeChange
+{
+    int slot { 0 };
+    int type { 0 };
+};
+
+/** Asks to move the effect of one slot to another slot. Slots are 0 to 11. An effect in the target slot swaps. */
+struct EffectSlotMove
+{
+    int from { 0 };
+    int to { 0 };
+};
+
+/** One structural request from the EFFECTS page. */
+using EffectStructureAction = std::variant<EffectTypeChange, EffectSlotMove>;
+/** Receives each structural request on the JUCE message thread. */
+using EffectStructureCallback = std::function<void(const EffectStructureAction&)>;
 
 /**
  * EFFECTS page on the fixed editor canvas. It fills the top panel with the
@@ -32,9 +53,21 @@ class Toggle;
  * "Effect N Enabled" field of the slot. Both send a ControlEvent with that
  * schema ID. The header and rail controls show fields that the GLOBAL and
  * ROUTING panels also show, so they have page IDs and send their events with
- * the schema IDs. The effect type is read-only in preset format 2.0.11. The
- * Bitcrusher knobs are read-only and show the stored decimal. The chain and
- * effect presets have no file format, so Load... and save stay disabled.
+ * the schema IDs. The chain and effect presets have no file format, so
+ * Load... and save stay disabled.
+ *
+ * A loaded card and the inspector show the original Solstice icon of the
+ * effect type. The inspector shows one knob for each setting of the effect
+ * type. A Bitcrusher keeps its measured six-knob layout. Other types use a
+ * grid of three columns. A setting knob sends a ControlEvent with the ID
+ * "Effect N <setting>", for example "Effect 3 Chorus Depth".
+ *
+ * A structural model makes the effect type selector, the setting knobs, and
+ * the slot moves editable. A type choice sends EffectTypeChange. A drag of a
+ * loaded card onto another card, or Ctrl+Left and Ctrl+Right on a loaded
+ * card, sends EffectSlotMove and selects the target slot. Without a
+ * structural model, the type and the settings are read-only and show the
+ * stored values.
  *
  * A click on a card sends SelectEffectSlot. It is not a preset edit. Without
  * a panel callback, the page applies the action to its own state. The owner
@@ -45,14 +78,15 @@ class Toggle;
  * schema ID, also when it has a page ID: EFFECTS BYPASS, CONFIGURATION, the
  * gain knobs, the power toggles, and the effect type. A slot card shows the
  * topic of "Effect N Type" with the effect name as the value. Its summary and
- * detail tell that the card only selects the slot. An empty slot
- * adds a notice that Solstice cannot add an effect. The Load... selectors and
- * the save icons have no catalog entry. The page gives their help and a
- * notice that Solstice cannot read or write chain and effect preset files. A
- * disabled save icon keeps a frame that takes the focus and the pointer with
- * that help, so keyboard and pointer users can read it. The Bitcrusher knobs have no catalog entry. The page
- * gives their help, the stored value, the notices of their fields, and a
- * notice that the stored value has no display format. The app gives the
+ * detail tell that the card only selects the slot. Without a structural
+ * model, an empty slot adds a notice that Solstice cannot add an effect. The
+ * Load... selectors and the save icons have no catalog entry. The page gives
+ * their help and a notice that Solstice cannot read or write chain and effect
+ * preset files. A disabled save icon keeps a frame that takes the focus and
+ * the pointer with that help, so keyboard and pointer users can read it. The
+ * setting knobs have no catalog entry. The page gives their help, the stored
+ * value, and the notices of their fields. Without a structural model, it adds
+ * a notice that Solstice does not edit the setting. The app gives the
  * EFFECTS page topic through the shell page help. Reading the help sends no
  * event.
  *
@@ -77,6 +111,8 @@ public:
     void setControlCallback(ControlEventCallback callback);
     /** Sets the callback for the slot selection. An empty callback makes the page apply each action to its own state. */
     void setPanelCallback(EditorPanelCallback callback);
+    /** Sets the callback for type changes and slot moves. An empty callback drops each request. */
+    void setStructureCallback(EffectStructureCallback callback);
     /** Shows the shared selection. A slot outside the 12 slots moves to the nearest slot. */
     void setPanelState(const EditorPanelState& state);
     /** Returns the last shared state. */
@@ -110,6 +146,13 @@ public:
     ComboBox& inspectorType() noexcept;
     /** Returns the Bitcrusher knob 0 (Drive) to 5 (Dry / Wet). An index outside that range is limited to it. */
     Knob& bitcrusherKnob(int index) noexcept;
+    /**
+     * Returns the setting knob of an effect that is not a Bitcrusher, in the
+     * order of preset::effectSettings. An index outside the grid is limited to it.
+     */
+    Knob& settingKnob(int index) noexcept;
+    /** Moves the effect of a slot to another slot. It is the action of a drop. A move that the model does not allow does nothing. */
+    void moveSlot(int from, int to);
 
     /** Places the regions on the canvas. JUCE calls it on the message thread. */
     void resized() override;
@@ -126,6 +169,7 @@ private:
     EditorPanelState state_;
     ControlEventCallback callback_;
     EditorPanelCallback panelCallback_;
+    EffectStructureCallback structureCallback_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(EffectsPage)
 };

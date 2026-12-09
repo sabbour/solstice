@@ -774,3 +774,81 @@ TEST_CASE("stale structural actions after undo or document replacement are inert
     CHECK(*session.document()->bytes() == afterNewBytes);
     CHECK(reloads == reloadsAfterNew);
 }
+
+TEST_CASE("page events reach the structural plans: effect settings, routes, keytracking, and source type")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macroCalls = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(reloads, macroCalls, generation, fields, preserve));
+    REQUIRE(editor.synth.structuralEdits);
+
+    // An effect setting without a catalog entry writes through the effect setting range.
+    REQUIRE(wiring.effectType(1, preset::EffectType::Chorus, wiring.documentGeneration()).changed);
+    const auto setting = preset::effectSettings(preset::EffectType::Chorus).front();
+    const auto middle = (setting.minimum + setting.maximum) / 2.0;
+    const auto id = "Effect 1 " + setting.name;
+    const auto effect = wiring.control({ juce::String(id), ui::ControlGesture::Commit, middle });
+    INFO(effect.error);
+    REQUIRE(effect.ok());
+    CHECK(effect.changed);
+    CHECK(std::stod(parameter(*session.document(), id)) == doctest::Approx(middle).epsilon(0.01));
+
+    // MOD MATRIX: add a free route, change its amount, and delete it.
+    const auto routes = session.document()->connections().size();
+    std::vector<std::pair<std::string, std::string>> old;
+    for (const auto& connection : session.document()->connections())
+        old.emplace_back(connection.source, connection.destination);
+    const auto added = wiring.synth(ui::ControlEvent { "route.add", ui::ControlGesture::Commit, 0.0 });
+    REQUIRE(added.ok());
+    REQUIRE(session.document()->connections().size() == routes + 1);
+    std::pair<std::string, std::string> pair;
+    for (const auto& connection : session.document()->connections())
+        if (std::find(old.begin(), old.end(), std::make_pair(connection.source, connection.destination)) == old.end())
+            pair = { connection.source, connection.destination };
+    REQUIRE_FALSE(pair.first.empty());
+    const auto position = wiring.findConnection(pair.first, pair.second);
+    REQUIRE(position.has_value());
+    const auto route = "route." + std::to_string(*position);
+    REQUIRE(wiring.synth(ui::ControlEvent { juce::String(route + ".weight"), ui::ControlGesture::Commit, 0.25 }).changed);
+    CHECK(std::stod(session.document()->connections()[*position].weight.value) != 0.0);
+    REQUIRE(wiring.synth(ui::ControlEvent { juce::String(route + ".delete"), ui::ControlGesture::Commit, 0.0 }).changed);
+    CHECK(session.document()->connections().size() == routes);
+    CHECK_FALSE(wiring.findConnection(pair.first, pair.second).has_value());
+
+    // Keytracking: a committed add, move, and remove change the point count of curve 1.
+    REQUIRE_FALSE(editor.synth.keytracking.empty());
+    const auto points = editor.synth.keytracking.front().points.size();
+    ui::NodeEvent node { "keytracking.1", -1, ui::ControlGesture::Commit, { 0.5, 0.75 }, ui::NodeChange::Add };
+    REQUIRE(wiring.synth(node).changed);
+    REQUIRE(editor.synth.keytracking.front().points.size() == points + 1);
+    node = { "keytracking.1", 1, ui::ControlGesture::Preview, { 0.4, 0.6 }, ui::NodeChange::Move };
+    CHECK_FALSE(wiring.synth(node).changed);
+    node.gesture = ui::ControlGesture::Commit;
+    REQUIRE(wiring.synth(node).changed);
+    CHECK(editor.synth.keytracking.front().points[1].x == doctest::Approx(0.4));
+    node = { "keytracking.1", 1, ui::ControlGesture::Commit, {}, ui::NodeChange::Remove };
+    REQUIRE(wiring.synth(node).changed);
+    CHECK(editor.synth.keytracking.front().points.size() == points);
+
+    // The source type preview gives the settings-reset warning and writes nothing.
+    const auto before = *session.document()->bytes();
+    const auto preview = wiring.previewSourceType(1, preset::SourceType::Noise);
+    REQUIRE(preview.ok());
+    CHECK_FALSE(preview.changed);
+    CHECK(std::any_of(preview.warnings.begin(), preview.warnings.end(),
+                      [](const auto& warning) { return warning.code == "settings-reset"; }));
+    CHECK(*session.document()->bytes() == before);
+    CHECK(app::presetWarningText(preview.warnings).find("resets") != std::string::npos);
+
+    // Only Wavetable and Noise are source type choices.
+    CHECK_FALSE(wiring.synth(ui::ControlEvent { "Source 1 Type", ui::ControlGesture::Commit, 1.0 }).ok());
+    REQUIRE(wiring.synth(ui::ControlEvent { "Source 1 Type", ui::ControlGesture::Commit, 2.0 }).changed);
+    CHECK(parameter(*session.document(), "Source 1 Type").rfind("2", 0) == 0);
+}

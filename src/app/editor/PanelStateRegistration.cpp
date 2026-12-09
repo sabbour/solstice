@@ -72,14 +72,10 @@ bool runRequest(EditorParts& parts, const ui::EditorRequest& request)
             using Request = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<Request, ui::SynthPageAction>)
             {
-                const auto result = parts.wiring.synth(value);
-                if (!result.ok() && parts.showMessage)
-                    parts.showMessage(result.error);
-                // A rejected edit also refreshes, so each view shows the committed value again.
-                const auto refresh = result.changed || !result.ok();
-                if (refresh && parts.refresh)
-                    parts.refresh();
-                return refresh;
+                const auto before = parts.session.revision();
+                runSynthEdit(parts, value);
+                // runSynthEdit refreshes after a change or an error. A wait for confirm refreshes too.
+                return parts.session.revision() != before;
             }
             else if constexpr (std::is_same_v<Request, ui::MacroAction>)
             {
@@ -95,9 +91,39 @@ bool runRequest(EditorParts& parts, const ui::EditorRequest& request)
                 static_cast<void>(parts.host.pianoGesture(value));
                 return false;
             }
+            else if constexpr (std::is_same_v<Request, ui::ConnectionEdit>)
+            {
+                // A ring drag sets or adds a connection. A delete removes the connection with the same pair.
+                const auto source = routeSourceText(value.link.source);
+                const auto destination = routeDestinationText(value.link.destination.toStdString());
+                if (!source || !destination)
+                {
+                    if (parts.showMessage)
+                        parts.showMessage("The preset cannot route this source to this setting.");
+                    return false;
+                }
+                PresetWiringResult result;
+                if (value.change == ui::ConnectionChange::Delete)
+                {
+                    const auto index = parts.wiring.findConnection(*source, *destination);
+                    if (!index)
+                        return false;
+                    result = parts.wiring.removeConnection(*index, parts.wiring.documentGeneration());
+                }
+                else
+                {
+                    const auto scale = preset::routeDestinationField(*destination)
+                                           .value_or(preset::RouteDestinationField {})
+                                           .amountScale;
+                    result = parts.wiring.setConnection(*source, *destination,
+                                                        juce::jlimit(-100.0, 100.0, value.link.amount) / 100.0 / scale);
+                }
+                const auto refresh = result.changed || !result.ok();
+                finishEdit(parts, result);
+                return refresh;
+            }
             else
             {
-                // A connection edit needs an exact structural plan from issue #108. Until then the app writes nothing.
                 return false;
             }
         },

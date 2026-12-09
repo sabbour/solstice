@@ -45,6 +45,9 @@ struct SynthStructure
     // True when the schema confirms edits for the modulation connections, the 5D curves, and the keytracking
     // curves. The preset format 2.0.11 schema has no edit evidence for these blocks, so they are read-only. The piano still plays.
     bool structureEditable { false };
+    // True when the app applies structural edit plans to the open preset: the Mod Matrix rows, the Keytracking
+    // points, the source type, and the wavetable choice. The 5D curves still follow structureEditable.
+    bool structuralEdits { false };
 };
 
 /** Returns the Phase 2 fixture of the SYNTH structure. Any thread can call it. Allocation can throw an exception. */

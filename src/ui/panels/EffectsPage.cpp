@@ -10,9 +10,12 @@
 #include "schema/ControlValue.h"
 #include "theme/SolsticeTheme.h"
 
+#include "Preset.h"
+
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -28,6 +31,15 @@ constexpr int laneCount { 2 };
 constexpr int gainCount { 3 };
 constexpr int bitcrusherType { 1 };
 constexpr int bitcrusherCount { 6 };
+constexpr int lastEffectType { 16 };
+constexpr int settingCount { geometry::settingCount };
+
+// The prefix of the setting names of each effect type. The inspector label drops it.
+const std::array<const char*, 16> settingPrefixes { "Bitcrusher ",  "Simple Distortion ", "EQ ",          "Simple Delay ",
+                                                    "Model Delay ", "Grain Delay ",       "Room Reverb ", "Big Reverb ",
+                                                    "Filter ",      "Compressor ",        "Model Distortion ",
+                                                    "Flanger ",     "Phaser ",            "Noise Gate ",  "Utility ",
+                                                    "Chorus " };
 
 // The layout contract reads these component properties. A region names the panel and the group of its controls.
 const juce::Identifier regionKey { "solstice.region" };
@@ -154,8 +166,8 @@ HelpNotice presetFileNotice(const juce::String& kind)
 HelpNotice emptySlotNotice()
 {
     return { HelpNoticeKind::Unsupported,
-             "This slot has no effect. Solstice does not edit the effect type, so it cannot add an effect.",
-             "Select a slot that has an effect to see its settings." };
+             "This slot has no effect. Solstice cannot add an effect to a preset that it cannot edit.",
+             "Open an editable preset to add an effect." };
 }
 
 // The accessible description of a help model, in the same order as the value primitives. The title is the name.
@@ -198,8 +210,8 @@ HelpModel effectSaveHelp()
 }
 
 // The help of a slot card. It keeps the catalog topic of the slot type, with the effect name as the value. The card
-// only selects the slot, so its summary and detail describe the selection and not an edit of the type.
-std::optional<HelpModel> slotHelp(const ControlValues& values, int slot, bool loaded)
+// selects the slot. A structural card also moves its effect.
+std::optional<HelpModel> slotHelp(const ControlValues& values, int slot, bool loaded, bool structural)
 {
     const auto& spec = catalogSpec(slotField(slot, "Type"));
     auto help = makeControlModel(spec, fieldValue(values, spec)).help;
@@ -208,6 +220,18 @@ std::optional<HelpModel> slotHelp(const ControlValues& values, int slot, bool lo
     const auto number = juce::String(slot + 1);
     help->value = loaded ? effectName(values, slot) : juce::String("Empty");
     help->summary = "Selects slot " + number + " and shows its effect in the inspector.";
+    if (structural)
+    {
+        help->notices.erase(std::remove_if(help->notices.begin(), help->notices.end(),
+                                           [](const HelpNotice& notice)
+                                           { return notice.kind == HelpNoticeKind::Unsupported; }),
+                            help->notices.end());
+        help->detail = "The card shows the effect type of slot " + number +
+                       ". A click, Return, or Space selects the slot. To move the effect to a different slot, drag the "
+                       "card onto that slot, or push Ctrl+Left or Ctrl+Right. An effect in the target slot moves to "
+                       "this slot. To add or change an effect, choose the effect type in the inspector.";
+        return help;
+    }
     help->detail = "The card shows the effect type of slot " + number +
                    ". Solstice does not edit the effect type. A click, Return, or Space only selects the slot.";
     if (!loaded)
@@ -215,18 +239,56 @@ std::optional<HelpModel> slotHelp(const ControlValues& values, int slot, bool lo
     return help;
 }
 
+// The setting name without the prefix of its effect type, for example "Depth" for "Chorus Depth".
+juce::String settingLabel(const std::string& name)
+{
+    for (const auto* prefix : settingPrefixes)
+        if (name.rfind(prefix, 0) == 0)
+            return juce::String(name.substr(std::char_traits<char>::length(prefix)));
+    return juce::String(name);
+}
+
+// The original Solstice icon of an effect type from 1 to 16.
+std::optional<Icon> effectIcon(int type)
+{
+    if (type < bitcrusherType || type > lastEffectType)
+        return std::nullopt;
+    return static_cast<Icon>(static_cast<int>(Icon::EffectBitcrusher) + type - bitcrusherType);
+}
+
+HelpNotice storedOnlyNotice()
+{
+    return { HelpNoticeKind::Unsupported,
+             "Preset format 2.0.11 has no display format for this setting. Solstice shows the stored value and does "
+             "not edit it.",
+             {} };
+}
+
 // The help of a Bitcrusher knob. Preset format 2.0.11 has no catalog entry or display format for these settings.
-HelpModel bitcrusherHelp(const juce::String& id, int knob, const juce::String& stored, std::vector<HelpNotice> notices)
+HelpModel bitcrusherHelp(const juce::String& id, int knob, const juce::String& stored, std::vector<HelpNotice> notices,
+                         bool structural)
 {
     auto help = pageHelp(id, bitcrusherLabels[static_cast<std::size_t>(knob)],
                          bitcrusherSummaries[static_cast<std::size_t>(knob)],
                          "The Bitcrusher lowers the sample rate and the bit depth of the signal for a harsh, lo-fi sound.");
     help.value = "stored value " + stored;
     help.notices = std::move(notices);
-    help.notices.push_back({ HelpNoticeKind::Unsupported,
-                             "Preset format 2.0.11 has no display format for this setting. Solstice shows the stored "
-                             "value and does not edit it.",
-                             {} });
+    if (!structural)
+        help.notices.push_back(storedOnlyNotice());
+    return help;
+}
+
+// The help of a generated setting knob. The setting has no catalog entry, so the page gives its text.
+HelpModel settingHelp(const juce::String& id, const juce::String& label, const juce::String& effect,
+                      const juce::String& stored, std::vector<HelpNotice> notices, bool structural)
+{
+    auto help = pageHelp(id, label, "Sets " + label + " of the " + effect + " effect.",
+                         "Preset format 2.0.11 has no display format for this setting. The knob shows the stored "
+                         "value.");
+    help.value = "stored value " + stored;
+    help.notices = std::move(notices);
+    if (!structural)
+        help.notices.push_back(storedOnlyNotice());
     return help;
 }
 
@@ -423,9 +485,10 @@ public:
 
 /**
  * The selectable card of one effect slot. It shows the effect name or EMPTY
- * and a chevron. A loaded slot has the name in its header. A bypassed slot
- * shows the name in the disabled ink. A click, Return, or Space selects the
- * slot.
+ * and a chevron. A loaded slot has the name in its header and the effect icon
+ * in the middle. A bypassed slot shows the name in the disabled ink. A click,
+ * Return, or Space selects the slot. A movable card sends a drop at the
+ * pointer and Ctrl+Left or Ctrl+Right as a move to the next slot.
  */
 class SlotCard final : public juce::Button, public HelpTarget
 {
@@ -439,11 +502,13 @@ public:
         setWantsKeyboardFocus(true);
     }
 
-    void show(juce::String name, bool loaded, bool on, bool selected, std::optional<HelpModel> help)
+    void show(juce::String name, int type, bool on, bool selected, bool movable, std::optional<HelpModel> help)
     {
         name_ = std::move(name);
-        loaded_ = loaded;
+        type_ = type;
+        loaded_ = type != 0;
         on_ = on;
+        movable_ = movable && loaded_;
         help_ = std::move(help);
         setToggleState(selected, juce::dontSendNotification);
         const auto shown = loaded_ ? name_ : juce::String("Empty");
@@ -453,6 +518,42 @@ public:
     }
 
     std::optional<HelpModel> helpModel() const override { return help_; }
+
+    std::function<void(juce::Point<int>)> onDrop;
+    std::function<void(int)> onMove;
+
+    void mouseDrag(const juce::MouseEvent& event) override
+    {
+        juce::Button::mouseDrag(event);
+        if (movable_ && event.getDistanceFromDragStart() > tokens::space::xs)
+            dragging_ = true;
+    }
+
+    void mouseUp(const juce::MouseEvent& event) override
+    {
+        const auto dropped = std::exchange(dragging_, false);
+        juce::Button::mouseUp(event);
+        if (dropped && movable_ && onDrop)
+            onDrop(event.getScreenPosition());
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        if (movable_ && onMove && key.getModifiers().isCtrlDown())
+        {
+            if (key.getKeyCode() == juce::KeyPress::leftKey)
+            {
+                onMove(slot_ - 1);
+                return true;
+            }
+            if (key.getKeyCode() == juce::KeyPress::rightKey)
+            {
+                onMove(slot_ + 1);
+                return true;
+            }
+        }
+        return juce::Button::keyPressed(key);
+    }
 
     void paintButton(juce::Graphics& graphics, bool isMouseOver, bool) override
     {
@@ -475,6 +576,8 @@ public:
         drawText(graphics, shownName, header.withTrimmedLeft(tokens::space::xs), tokens::type::compactButton, ink,
                  loaded_ ? juce::Justification::centredLeft : juce::Justification::centredRight);
         drawIcon(graphics, Icon::Chevron, chevron.toFloat(), ink);
+        if (const auto icon = effectIcon(type_))
+            drawIcon(graphics, *icon, rect(geometry::cardIcon).toFloat(), ink);
 
         if (hasKeyboardFocus(false))
             drawFocusRing(graphics, area, false);
@@ -483,9 +586,53 @@ public:
 private:
     int slot_;
     juce::String name_;
+    int type_ { 0 };
     bool loaded_ { false };
     bool on_ { false };
+    bool movable_ { false };
+    bool dragging_ { false };
     std::optional<HelpModel> help_;
+};
+
+/** The icon and the name of the effect in the selected slot, at the top of the inspector body. */
+class EffectTitle final : public juce::Component
+{
+public:
+    EffectTitle() { setInterceptsMouseClicks(false, false); }
+
+    void show(int type, juce::String name, bool on)
+    {
+        type_ = type;
+        name_ = std::move(name);
+        on_ = on;
+        repaint();
+    }
+
+    void paint(juce::Graphics& graphics) override
+    {
+        const auto icon = effectIcon(type_);
+        if (!icon.has_value())
+            return;
+        const auto ink = colour(on_ ? tokens::colour::primaryInk : tokens::colour::disabledInk);
+        auto area = getLocalBounds();
+        drawIcon(graphics, *icon,
+                 area.removeFromLeft(geometry::inspectorTitleIcon)
+                     .withSizeKeepingCentre(geometry::inspectorTitleIcon, geometry::inspectorTitleIcon)
+                     .toFloat(),
+                 ink);
+        drawText(graphics, name_.toUpperCase(), area.withTrimmedLeft(tokens::space::sm), tokens::type::compactButton,
+                 ink, juce::Justification::centredLeft);
+    }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return createIgnoredAccessibilityHandler(*this);
+    }
+
+private:
+    int type_ { 0 };
+    juce::String name_;
+    bool on_ { false };
 };
 } // namespace
 
@@ -511,7 +658,9 @@ struct EffectsPage::Parts
     SelectorFrame inspectorType;
     SelectorFrame effectLoad;
     SaveHelpFrame effectSave;
+    EffectTitle title;
     std::array<Knob, bitcrusherCount> bitcrusher;
+    std::array<Knob, settingCount> settings;
 };
 
 EffectsPage::EffectsPage() : parts_(std::make_unique<Parts>())
@@ -554,6 +703,13 @@ EffectsPage::EffectsPage() : parts_(std::make_unique<Parts>())
         area.setRegion(lane == 0 ? "FX 1/Slot" : "FX 2 and dry/Slot", "Center", juce::String(slot + 1));
         parts.cards.push_back(std::make_unique<SlotCard>(slot));
         parts.cards.back()->onClick = [this, slot] { select(slot); };
+        parts.cards.back()->onMove = [this, slot](int target) { moveSlot(slot, target); };
+        parts.cards.back()->onDrop = [this, slot](juce::Point<int> point)
+        {
+            for (int target = 0; target < editorEffectSlotCount; ++target)
+                if (parts_->cards[static_cast<std::size_t>(target)]->getScreenBounds().contains(point))
+                    moveSlot(slot, target);
+        };
         area.addAndMakeVisible(*parts.cards.back());
         auto& power = parts.powers[static_cast<std::size_t>(slot)];
         power.control.setEventCallback(forward);
@@ -575,6 +731,14 @@ EffectsPage::EffectsPage() : parts_(std::make_unique<Parts>())
         send(field);
     });
     parts.inspectorType.control.setOptions(choiceLabels(catalogSpec(slotField(0, "Type"))));
+    parts.inspectorType.control.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture != ControlGesture::Commit || !structureCallback_ || !model_.enabled || !model_.structural)
+            return;
+        const auto type = juce::roundToInt(event.value);
+        if (type != effectType(model_.values, selectedSlot()))
+            structureCallback_(EffectTypeChange { selectedSlot(), type });
+    });
     parts.effectLoad.control.setOptions({ "Load..." });
     parts.effectLoad.control.setComponentID("effects.inspector.load");
     parts.effectLoad.control.setModel(unavailableModel("effects.inspector.load", effectLoadHelp(), "effect"));
@@ -585,7 +749,16 @@ EffectsPage::EffectsPage() : parts_(std::make_unique<Parts>())
                                                                 &parts.effectLoad, &parts.effectSave })
         parts.inspectorHeader.addAndMakeVisible(*child);
     for (auto& knob : parts.bitcrusher)
+    {
+        knob.setEventCallback(forward);
         parts.inspectorBody.addChildComponent(knob);
+    }
+    for (auto& knob : parts.settings)
+    {
+        knob.setEventCallback(forward);
+        parts.inspectorBody.addChildComponent(knob);
+    }
+    parts.inspectorBody.addAndMakeVisible(parts.title);
     parts.inspector.addAndMakeVisible(parts.inspectorHeader);
     parts.inspector.addAndMakeVisible(parts.inspectorBody);
 
@@ -610,6 +783,20 @@ void EffectsPage::setControlCallback(ControlEventCallback callback)
 void EffectsPage::setPanelCallback(EditorPanelCallback callback)
 {
     panelCallback_ = std::move(callback);
+}
+
+void EffectsPage::setStructureCallback(EffectStructureCallback callback)
+{
+    structureCallback_ = std::move(callback);
+}
+
+void EffectsPage::moveSlot(int from, int to)
+{
+    if (!structureCallback_ || !model_.enabled || !model_.structural || from == to || from < 0 || to < 0
+        || from >= editorEffectSlotCount || to >= editorEffectSlotCount || effectType(model_.values, from) == 0)
+        return;
+    structureCallback_(EffectSlotMove { from, to });
+    select(to);
 }
 
 void EffectsPage::setPanelState(const EditorPanelState& state)
@@ -688,6 +875,11 @@ Knob& EffectsPage::bitcrusherKnob(int index) noexcept
     return parts_->bitcrusher[static_cast<std::size_t>(std::clamp(index, 0, bitcrusherCount - 1))];
 }
 
+Knob& EffectsPage::settingKnob(int index) noexcept
+{
+    return parts_->settings[static_cast<std::size_t>(std::clamp(index, 0, settingCount - 1))];
+}
+
 void EffectsPage::select(int slot)
 {
     const EditorPanelAction action { SelectEffectSlot { slot } };
@@ -743,30 +935,45 @@ void EffectsPage::update()
     }
 
     const auto selected = selectedSlot();
+    const auto structural = model_.structural;
     for (int slot = 0; slot < editorEffectSlotCount; ++slot)
     {
-        const auto loaded = effectType(values, slot) != 0;
+        const auto type = effectType(values, slot);
         auto power = powerModel(values, slot, "Slot power", enabled);
         const auto on = power.value >= (power.minimum + power.maximum) * 0.5;
-        parts.cards[static_cast<std::size_t>(slot)]->show(effectName(values, slot), loaded, on, slot == selected,
-                                                          slotHelp(values, slot, loaded));
+        parts.cards[static_cast<std::size_t>(slot)]->show(effectName(values, slot), type, on, slot == selected,
+                                                          structural && enabled,
+                                                          slotHelp(values, slot, type != 0, structural));
         parts.powers[static_cast<std::size_t>(slot)].control.setComponentID(power.id);
         parts.powers[static_cast<std::size_t>(slot)].control.setModel(std::move(power));
     }
 
     auto power = powerModel(values, selected, "Power", enabled);
+    const auto selectedOn = power.value >= (power.minimum + power.maximum) * 0.5;
     power.id = inspectorPowerId;
     parts.inspectorPower.control.setComponentID(inspectorPowerId);
     parts.inspectorPower.control.setModel(std::move(power));
+    const auto selectedType = effectType(values, selected);
     auto type = fieldModel(values, slotField(selected, "Type"), "Effect type", enabled);
     type.id = inspectorTypeId;
-    if (type.help.has_value() && effectType(values, selected) == 0)
+    if (structural)
+    {
+        const auto& spec = catalogSpec(slotField(selected, "Type"));
+        type.readOnly = !fieldValue(values, spec).present || fieldValue(values, spec).presetLocked;
+        if (type.help.has_value())
+            type.help->notices.erase(std::remove_if(type.help->notices.begin(), type.help->notices.end(),
+                                                    [](const HelpNotice& notice)
+                                                    { return notice.kind == HelpNoticeKind::Unsupported; }),
+                                     type.help->notices.end());
+    }
+    else if (type.help.has_value() && selectedType == 0)
         type.help->notices.push_back(emptySlotNotice());
     parts.inspectorType.control.setComponentID(inspectorTypeId);
     parts.inspectorType.control.setModel(std::move(type));
+    parts.title.show(selectedType, effectName(values, selected), selectedOn);
 
-    // Preset format 2.0.11 has no display facts for these settings. The knobs show the stored decimal, read-only.
-    const auto bitcrusher = effectType(values, selected) == bitcrusherType;
+    // Preset format 2.0.11 has no display facts for these settings. The knobs show the stored decimal.
+    const auto bitcrusher = selectedType == bitcrusherType;
     for (int index = 0; index < bitcrusherCount; ++index)
     {
         const auto id = bitcrusherField(selected, index);
@@ -781,14 +988,53 @@ void EffectsPage::update()
         model.valueText = token.isNotEmpty() ? token : juce::String(raw, rawValueDecimals).trimCharactersAtEnd("0")
                                                                                          .trimCharactersAtEnd(".");
         model.exactText = token.isNotEmpty() ? token : juce::String(raw);
-        model.readOnly = true;
+        model.readOnly = !structural || found == values.end() || found->second.presetLocked;
         model.enabled = enabled;
-        model.help = bitcrusherHelp(id, index, model.exactText, found != values.end() ? found->second.notices
-                                                                                      : std::vector<HelpNotice> {});
+        model.help = bitcrusherHelp(id, index, model.exactText,
+                                    found != values.end() ? found->second.notices : std::vector<HelpNotice> {},
+                                    structural);
         auto& knob = parts.bitcrusher[static_cast<std::size_t>(index)];
         knob.setComponentID(id);
         knob.setModel(std::move(model));
         knob.setVisible(bitcrusher);
+    }
+
+    const auto settings = bitcrusher || selectedType == 0
+                              ? std::vector<preset::EffectSetting> {}
+                              : preset::effectSettings(static_cast<preset::EffectType>(selectedType));
+    for (int index = 0; index < settingCount; ++index)
+    {
+        auto& knob = parts.settings[static_cast<std::size_t>(index)];
+        if (index >= static_cast<int>(settings.size()))
+        {
+            knob.setVisible(false);
+            continue;
+        }
+        const auto& setting = settings[static_cast<std::size_t>(index)];
+        const auto id = slotField(selected, juce::String(setting.name));
+        const auto found = values.find(id);
+        const auto defaultValue = juce::String(setting.defaultValue).getDoubleValue();
+        const auto raw = found != values.end() ? found->second.raw : defaultValue;
+        ControlModel model;
+        model.id = id;
+        model.label = settingLabel(setting.name);
+        model.minimum = setting.minimum;
+        model.maximum = setting.maximum;
+        model.step = setting.step;
+        model.value = std::clamp(raw, model.minimum, model.maximum);
+        model.defaultValue = std::clamp(defaultValue, model.minimum, model.maximum);
+        model.valueText = found != values.end() && found->second.token.isNotEmpty()
+                              ? found->second.token
+                              : juce::String(raw, rawValueDecimals).trimCharactersAtEnd("0").trimCharactersAtEnd(".");
+        model.exactText = model.valueText;
+        model.readOnly = !structural || found == values.end() || found->second.presetLocked;
+        model.enabled = enabled;
+        model.help = settingHelp(id, model.label, effectName(values, selected), model.exactText,
+                                 found != values.end() ? found->second.notices : std::vector<HelpNotice> {},
+                                 structural);
+        knob.setComponentID(id);
+        knob.setModel(std::move(model));
+        knob.setVisible(true);
     }
 
     resized();
@@ -850,8 +1096,18 @@ void EffectsPage::resized()
     parts.inspectorHeader.place(parts.effectLoad, rect(geometry::effectLoad));
     parts.inspectorHeader.place(parts.effectSave, rect(geometry::effectSave));
     parts.inspector.place(parts.inspectorBody, rect(geometry::inspectorBody));
+    parts.inspectorBody.place(parts.title, rect(geometry::inspectorTitle));
     for (int index = 0; index < bitcrusherCount; ++index)
         parts.inspectorBody.place(parts.bitcrusher[static_cast<std::size_t>(index)],
                                   rect(geometry::bitcrusherKnobs[static_cast<std::size_t>(index)]));
+    for (int index = 0; index < settingCount; ++index)
+    {
+        const auto column = index % geometry::settingColumns;
+        const auto row = index / geometry::settingColumns;
+        auto cell = geometry::settingCell;
+        cell.x += column * geometry::settingStepX;
+        cell.y += row * geometry::settingStepY;
+        parts.inspectorBody.place(parts.settings[static_cast<std::size_t>(index)], rect(cell));
+    }
 }
 } // namespace solstice::ui

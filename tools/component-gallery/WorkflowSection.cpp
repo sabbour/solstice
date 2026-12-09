@@ -259,6 +259,22 @@ juce::String iconName(ui::Icon icon)
         case ui::Icon::Book: return "Book";
         case ui::Icon::External: return "External";
         case ui::Icon::File: return "File";
+        case ui::Icon::EffectBitcrusher: return "Effect bitcrusher";
+        case ui::Icon::EffectDistortion: return "Effect distortion";
+        case ui::Icon::EffectEq: return "Effect eq";
+        case ui::Icon::EffectChorus: return "Effect chorus";
+        case ui::Icon::EffectDelay: return "Effect delay";
+        case ui::Icon::EffectModelDelay: return "Effect model delay";
+        case ui::Icon::EffectGrainDelay: return "Effect grain delay";
+        case ui::Icon::EffectRoomReverb: return "Effect room reverb";
+        case ui::Icon::EffectBigReverb: return "Effect big reverb";
+        case ui::Icon::EffectFilter: return "Effect filter";
+        case ui::Icon::EffectCompressor: return "Effect compressor";
+        case ui::Icon::EffectModelDistortion: return "Effect model distortion";
+        case ui::Icon::EffectFlanger: return "Effect flanger";
+        case ui::Icon::EffectPhaser: return "Effect phaser";
+        case ui::Icon::EffectNoiseGate: return "Effect noise gate";
+        case ui::Icon::EffectUtility: return "Effect utility";
     }
 
     return {};

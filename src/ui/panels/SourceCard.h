@@ -36,6 +36,8 @@ struct SourceCardModel
     juce::StringArray unavailable; // ROUTING: the schema IDs of the sends that show the disabled state and accept no edit
     bool selected { false };
     bool enabled { true };
+    // true: the type selector accepts a choice and sends "Source N Type". The owner accepts only Wavetable and Noise.
+    bool typeEditable { false };
 };
 
 /**

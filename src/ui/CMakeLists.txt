@@ -46,6 +46,22 @@ juce_add_binary_data(solstice_ui_icons
         ${solstice_icon_dir}/close.svg
         ${solstice_icon_dir}/collapse.svg
         ${solstice_icon_dir}/duplicate.svg
+        ${solstice_icon_dir}/effect-bitcrusher.svg
+        ${solstice_icon_dir}/effect-distortion.svg
+        ${solstice_icon_dir}/effect-eq.svg
+        ${solstice_icon_dir}/effect-chorus.svg
+        ${solstice_icon_dir}/effect-delay.svg
+        ${solstice_icon_dir}/effect-model-delay.svg
+        ${solstice_icon_dir}/effect-grain-delay.svg
+        ${solstice_icon_dir}/effect-room-reverb.svg
+        ${solstice_icon_dir}/effect-big-reverb.svg
+        ${solstice_icon_dir}/effect-filter.svg
+        ${solstice_icon_dir}/effect-compressor.svg
+        ${solstice_icon_dir}/effect-model-distortion.svg
+        ${solstice_icon_dir}/effect-flanger.svg
+        ${solstice_icon_dir}/effect-phaser.svg
+        ${solstice_icon_dir}/effect-noise-gate.svg
+        ${solstice_icon_dir}/effect-utility.svg
         ${solstice_icon_dir}/effects.svg
         ${solstice_icon_dir}/error.svg
         ${solstice_icon_dir}/expand.svg

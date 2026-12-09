@@ -313,6 +313,19 @@ struct RouteDestinationField
 /// Returns no value for an unknown module or an index without a proven setting.
 /// Pure function. Any thread can call it.
 std::optional<RouteDestinationField> routeDestinationField(std::string_view destination);
+/// One setting of an effect type: the PARAM name after "Effect N ", the native default token,
+/// and the raw range from the VST3 readback evidence. A step of 0 gives a continuous value.
+struct EffectSetting
+{
+    std::string name;
+    std::string defaultValue;
+    double minimum { 0.0 };
+    double maximum { 1.0 };
+    double step { 0.0 };
+};
+/// Returns the settings of an effect type in native order. Empty gives no settings.
+/// Pure function. Any thread can call it. Allocation can throw an exception.
+std::vector<EffectSetting> effectSettings(EffectType type);
 /// Changes one source between Wavetable and Noise. Routes to removed settings stay in place.
 /// Source numbers are one-based. Warnings use settings-reset for settings and missing-destination for routes.
 PlanResult planSourceType(const PresetDocument& document, std::size_t source, SourceType type);

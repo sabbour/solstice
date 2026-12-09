@@ -491,6 +491,16 @@ void CurveGraph::mouseUp(const juce::MouseEvent&)
     endDrag();
 }
 
+void CurveGraph::mouseDoubleClick(const juce::MouseEvent& event)
+{
+    if (!acceptsInput() || !model_.editsNodes || !callback_ || nodeAt(event.position) >= 0)
+        return;
+
+    const auto at = toGraph(event.position);
+    callback_({ model_.id, -1, ControlGesture::Commit,
+                { juce::jlimit(0.0, 1.0, at.x), juce::jlimit(0.0, 1.0, at.y) }, NodeChange::Add });
+}
+
 void CurveGraph::mouseEnter(const juce::MouseEvent&)
 {
     repaint();
@@ -511,6 +521,30 @@ bool CurveGraph::keyPressed(const juce::KeyPress& key)
 
     if (modifiers.isCtrlDown() || modifiers.isAltDown() || modifiers.isCommandDown())
         return false;
+
+    if (model_.editsNodes && acceptsInput() && callback_ && selected_ >= 0
+        && selected_ < static_cast<int>(model_.nodes.size()))
+    {
+        const auto& selected = model_.nodes[static_cast<std::size_t>(selected_)];
+        if (code == juce::KeyPress::insertKey)
+        {
+            const auto next = nextShownNode(selected_, 1);
+            if (next < 0)
+                return false;
+            const auto& after = model_.nodes[static_cast<std::size_t>(next)].position;
+            callback_({ model_.id, -1, ControlGesture::Commit,
+                        { (selected.position.x + after.x) * 0.5, (selected.position.y + after.y) * 0.5 },
+                        NodeChange::Add });
+            return true;
+        }
+        if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
+        {
+            if (!nodeAcceptsInput(selected_))
+                return false;
+            callback_({ model_.id, selected_, ControlGesture::Commit, selected.position, NodeChange::Remove });
+            return true;
+        }
+    }
 
     if (code == juce::KeyPress::tabKey)
     {

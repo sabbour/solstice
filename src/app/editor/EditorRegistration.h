@@ -110,7 +110,24 @@ struct EditorParts
     std::function<void(int)> stepPreset;
     std::function<bool()> canStepPreset;
     solstice::win::RuntimeLog* log = nullptr;
+    // Asks the user to accept a change. It shows the text and calls the action only after OK. Empty: no question.
+    std::function<void(std::string, std::function<void()>)> confirm;
 };
+
+/**
+ * Shows the result of one edit and refreshes the views when the edit changed
+ * the document or failed. An error shows its text. With showWarnings, the
+ * warnings of a changed document show as one message. Call it on the message
+ * thread.
+ */
+void finishEdit(EditorParts& parts, const PresetWiringResult& result, bool showWarnings = true);
+
+/**
+ * Applies one SYNTH or lower workspace edit through PresetWiring::synth. A
+ * source type change that has warnings asks for confirm first, and the edit
+ * runs only after OK. Call it on the message thread.
+ */
+void runSynthEdit(EditorParts& parts, const ui::SynthPageAction& action);
 
 // The main window calls the registrations in this order. Each comment names the slice of
 // docs/design/equator2-replica.md that owns the function.

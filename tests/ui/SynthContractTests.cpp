@@ -599,6 +599,35 @@ TEST_CASE("CP07: a wavetable choice updates the content name, the row preview, a
     CHECK(synth.contentIndex(2) == -1);
 }
 
+TEST_CASE("CP07: with structural edits, the wavetable choice and the source type go to the owner")
+{
+    SynthCanvas canvas;
+    auto& synth = canvas.synth;
+    auto model = synth.model();
+    model.structure.structuralEdits = true;
+    synth.setModel(model);
+    std::vector<ui::ContentEvent> chosen;
+    synth.setContentCallback([&chosen](const ui::ContentEvent& event) { chosen.push_back(event); });
+
+    // The page sends the choice and keeps the stored wavetable until the owner sends a new model.
+    const auto before = synth.contentIndex(0);
+    REQUIRE(synth.source(0).content().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    REQUIRE(chosen.size() == 1);
+    CHECK(chosen.front().source == 0);
+    CHECK(chosen.front().content == before + 1);
+    CHECK(synth.contentIndex(0) == before);
+
+    // The source type selector takes input and has no Unsupported notice.
+    auto* clip = dynamic_cast<ui::LabelClip*>(synth.source(0).control("Source 1 Type"));
+    REQUIRE(clip != nullptr);
+    auto* type = dynamic_cast<ui::ComboBox*>(&clip->control());
+    REQUIRE(type != nullptr);
+    CHECK_FALSE(type->model().readOnly);
+    if (type->model().help.has_value())
+        for (const auto& notice : type->model().help->notices)
+            CHECK(notice.kind != ui::HelpNoticeKind::Unsupported);
+}
+
 TEST_CASE("A Noise source has no pitch controls and no content arrows in its row or in the center")
 {
     SynthCanvas canvas(1.0, SynthState::ExpandedNoise);
