@@ -183,6 +183,9 @@ void ComboBox::showMenu()
         menu->setChooseCallback([this](int index) { choose(index); });
         // The open choices are canvas children, so they carry the help of this selector.
         menu->setHelpModel(helpModel());
+        // A screen reader reads the selector help on each choice.
+        for (auto index = 0; index < menu->choiceCount(); ++index)
+            menu->choice(index).setDescription(box_->getDescription());
         if (gridOrigin_)
             menu->setGridOrigin(*gridOrigin_);
         const auto area = menuArea_ ? box_->getLocalArea(this, menuArea_()) : juce::Rectangle<int> {};
@@ -282,7 +285,7 @@ bool ComboBox::keyPressed(const juce::KeyPress& key)
 
 std::unique_ptr<juce::AccessibilityHandler> ComboBox::createAccessibilityHandler()
 {
-    return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::ignored);
+    return makePrimitiveAccessibility(*this, control_, [this] { return model().valueText.isNotEmpty() ? model().valueText : shownText(); });
 }
 
 std::optional<HelpModel> ComboBox::helpModel() const

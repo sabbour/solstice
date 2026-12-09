@@ -375,7 +375,10 @@ TEST_CASE("A field whose dependency does not hold shows its raw token in the dis
     grid.setValues(documentControlValues(*synced.document), true);
     CHECK(control->isVisible());
     CHECK_FALSE(controlModel(*control)->enabled);
-    CHECK_FALSE(control->isEnabled());
+    // The editing child is disabled. The primitive keeps the focus for its help.
+    for (auto* child : control->getChildren())
+        CHECK_FALSE(child->isEnabled());
+    CHECK(control->getWantsKeyboardFocus());
     CHECK(controlModel(*control)->exactText == text(frequency->fixtureText));
     CHECK(controlModel(*control)->valueText == "0.1");
     control->keyPressed(juce::KeyPress(juce::KeyPress::upKey));

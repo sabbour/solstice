@@ -214,7 +214,7 @@ bool SegmentedSelector::keyPressed(const juce::KeyPress& key)
 
 std::unique_ptr<juce::AccessibilityHandler> SegmentedSelector::createAccessibilityHandler()
 {
-    return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::ignored);
+    return makePrimitiveAccessibility(*this, control_, [this] { return model().valueText.isNotEmpty() ? model().valueText : optionText(selectedIndex()); });
 }
 
 std::optional<HelpModel> SegmentedSelector::helpModel() const

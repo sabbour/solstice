@@ -233,8 +233,8 @@ TEST_CASE("The modulation pop-up disables the structural controls and keeps the 
     model.structuralReason = "Not yet.";
     popup.setModel(model);
 
-    CHECK_FALSE(popup.sourceSelector(0).isEnabled());
-    CHECK_FALSE(popup.addSourceSelector().isEnabled());
+    CHECK_FALSE(popup.sourceSelector(0).model().enabled);
+    CHECK_FALSE(popup.addSourceSelector().model().enabled);
     CHECK_FALSE(popup.addButton().isEnabled());
     CHECK_FALSE(popup.deleteButton(0).isEnabled());
     CHECK(popup.deleteButton(0).getTooltip() == "Not yet.");

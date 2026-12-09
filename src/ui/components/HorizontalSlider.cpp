@@ -82,7 +82,7 @@ bool HorizontalSlider::keyPressed(const juce::KeyPress& key)
 
 std::unique_ptr<juce::AccessibilityHandler> HorizontalSlider::createAccessibilityHandler()
 {
-    return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::ignored);
+    return makePrimitiveAccessibility(*this, control_, [this] { return control_.exactValueText(binding_.shownValue(), 3); });
 }
 
 std::optional<HelpModel> HorizontalSlider::helpModel() const

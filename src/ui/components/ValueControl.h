@@ -136,11 +136,28 @@ std::unique_ptr<juce::AccessibilityHandler> makeValueAccessibility(juce::Compone
                                                                    double interval);
 
 /**
+ * Makes the accessibility handler of a primitive. An enabled primitive is
+ * ignored, so a screen reader reads its editing child. A disabled primitive is
+ * the help target of its disabled editing child: a group with the title and
+ * the description of the model, a read-only value, and no actions. The
+ * primitive owns the handler, and applyModel makes a new handler when the
+ * enabled state changes. Call it on the message thread. It cannot fail.
+ */
+std::unique_ptr<juce::AccessibilityHandler> makePrimitiveAccessibility(juce::Component& primitive,
+                                                                       const ValueControl& control,
+                                                                       std::function<juce::String()> valueText);
+
+/**
  * Applies the model identity to a primitive: the component ID, the accessible
  * title, the tooltip, the enabled state, and the look flags on the focus
  * target. The accessible description has the help notices, summary, detail,
  * and domain, then the note and the error text. If the primitive refuses
- * input, the focus target ignores the mouse. Call it on the message thread.
+ * input, the focus target ignores the mouse.
+ *
+ * A disabled model disables the focus target, and the primitive stays
+ * enabled. The primitive then takes the keyboard focus and has the same title
+ * and description, so keyboard and screen reader users can read the help of
+ * an unavailable control. It accepts no edit. Call it on the message thread.
  * It cannot fail.
  */
 void applyModel(juce::Component& primitive,

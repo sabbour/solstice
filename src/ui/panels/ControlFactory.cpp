@@ -94,9 +94,18 @@ std::unique_ptr<juce::Component> makeSelector(const ControlSpec& spec, ControlMo
 }
 } // namespace
 
+namespace
+{
+// A field is active when its dependencies hold and the preset accepts edits.
+bool active(const FieldValue& field) noexcept
+{
+    return field.dependenciesHold && !field.presetLocked;
+}
+} // namespace
+
 bool fieldEditable(const ControlSpec& spec, const FieldValue& field) noexcept
 {
-    return spec.editability == Editability::Editable && field.present && field.dependenciesHold;
+    return spec.editability == Editability::Editable && field.present && active(field);
 }
 
 namespace
@@ -114,7 +123,7 @@ ControlModel valueModel(const ControlSpec& spec, const FieldValue& field)
 
     const auto editable = spec.editability == Editability::Editable;
     model.readOnly = !editable;
-    model.enabled = field.present && field.dependenciesHold && spec.editability != Editability::OutOfScope;
+    model.enabled = field.present && active(field) && spec.editability != Editability::OutOfScope;
     model.invalid = field.error.isNotEmpty();
     model.errorText = field.error;
     model.note = text(spec.studioPlayerNote);
@@ -130,7 +139,7 @@ ControlModel valueModel(const ControlSpec& spec, const FieldValue& field)
         return model;
     }
 
-    if (editable && field.dependenciesHold)
+    if (editable && active(field))
     {
         model.valueText = text(formatDisplayValue(spec, field.raw));
         model.exactText = model.valueText;
@@ -202,7 +211,7 @@ std::optional<HelpModel> controlHelp(const ControlSpec& spec, const FieldValue& 
 
     // The domain uses the same choices and the same display formula as the control.
     const auto editable = spec.editability == Editability::Editable;
-    const auto displayed = editable && field.dependenciesHold && spec.displayTransform.formula != DisplayFormula::None;
+    const auto displayed = editable && active(field) && spec.displayTransform.formula != DisplayFormula::None;
     juce::String accepted;
     if (!spec.choices.empty())
     {
@@ -239,7 +248,8 @@ std::optional<HelpModel> controlHelp(const ControlSpec& spec, const FieldValue& 
         help.notices.push_back({ HelpNoticeKind::Unsupported, "Solstice keeps the stored setting and does not edit this field.", {} });
     if (!field.present)
         help.notices.push_back({ HelpNoticeKind::DisabledDependency, "This preset does not have this field.", {} });
-    else if (!field.dependenciesHold)
+    // A locked preset gives its own reason in the owner notices. A dependency reason then gives a wrong next action.
+    else if (!field.dependenciesHold && !field.presetLocked)
     {
         if (spec.dependencies.empty())
             help.notices.push_back({ HelpNoticeKind::DisabledDependency, "A related setting turns this control off.", {} });

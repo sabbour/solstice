@@ -202,7 +202,7 @@ bool Stepper::keyPressed(const juce::KeyPress& key)
 
 std::unique_ptr<juce::AccessibilityHandler> Stepper::createAccessibilityHandler()
 {
-    return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::ignored);
+    return makePrimitiveAccessibility(*this, control_, [this] { return valueText(); });
 }
 
 std::optional<HelpModel> Stepper::helpModel() const

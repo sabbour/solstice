@@ -72,8 +72,9 @@ public:
                  PresetWiringHost host);
 
     /**
-     * Projects the current document into the editor state. Allocation can
-     * throw an exception.
+     * Projects the current document into the editor state. If the preset
+     * accepts no edits, each field is locked and gets the factory read-only
+     * or play-only notice. Allocation can throw an exception.
      */
     void sync();
     /** Handles one document control. Preview and Cancel make no edit. */

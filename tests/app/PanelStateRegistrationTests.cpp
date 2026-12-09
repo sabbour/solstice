@@ -225,8 +225,8 @@ TEST_CASE("The app pop-up reads the document connections and writes only an amou
     CHECK(popup->destinationText(0).getText() == "Source 1 - Coarse");
 
     // Add, change source, and delete stay disabled and give the reason. A request that comes anyway writes nothing.
-    CHECK_FALSE(popup->addSourceSelector().isEnabled());
-    CHECK_FALSE(popup->sourceSelector(0).isEnabled());
+    CHECK_FALSE(popup->addSourceSelector().model().enabled);
+    CHECK_FALSE(popup->sourceSelector(0).model().enabled);
     CHECK_FALSE(popup->addButton().isEnabled());
     CHECK_FALSE(popup->deleteButton(0).isEnabled());
     CHECK(popup->deleteButton(0).getTooltip().contains("#108"));

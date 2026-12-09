@@ -39,6 +39,9 @@ struct FieldValue
     juce::String token;             // exact raw token in the document. Empty text uses the fixture text or the number.
     bool present { true };          // false: the preset has no such field, so the editor offers no control
     bool dependenciesHold { true }; // false: the control shows its raw token in the disabled state
+    // true: the preset accepts no edits, for example a factory original or a play-only version. The control shows its
+    // raw token in the disabled state. The owner notices give the reason, and the help gives no dependency reason.
+    bool presetLocked { false };
     juce::String error;             // the last rejected entry. Text shows the invalid state.
     // Reasons from the owner of the session state, such as a factory preset or a play-only version. The help shows
     // them before the field reasons.
@@ -47,7 +50,8 @@ struct FieldValue
 
 /**
  * Returns true if the editor can offer an edit for a field: the spec is
- * editable, the field is present, and its dependencies hold. Graphs and
+ * editable, the field is present, its dependencies hold, and the preset is not
+ * locked. Graphs and
  * routing cells use the same check as the value controls. Any thread can call
  * it. It cannot fail.
  */
@@ -65,8 +69,8 @@ bool fieldEditable(const ControlSpec& spec, const FieldValue& field) noexcept;
  *   input. A drag shows the same display text for its live value.
  * - A read-only field without choices shows its raw token in the read-only
  *   state, rounded to rawValueDecimals. The exact text keeps the full token.
- * - A field whose dependencies do not hold gets the disabled state. Without
- *   choices, it shows its raw token.
+ * - A field whose dependencies do not hold, or a field of a locked preset,
+ *   gets the disabled state. Without choices, it shows its raw token.
  * - A missing field or an out-of-scope field gets the disabled state. The
  *   grid does not show it.
  * - Error text gives the invalid state.
@@ -76,7 +80,8 @@ bool fieldEditable(const ControlSpec& spec, const FieldValue& field) noexcept;
  * end when the range and the display formula are known. A field with no
  * display formula gets a labeled stored value and no range. The notices are
  * the owner notices of the field, then the reasons of the field: read-only,
- * missing, an inactive dependency with the setting that turns it on, and an
+ * missing, an inactive dependency with the setting that turns it on (not for a
+ * locked preset, because the owner notices give that reason), and an
  * invalid entry with the values that the control accepts. An active
  * dependency gives a detail line with its setting. The Studio Player note is
  * a line of the summary. A field with no topic gets no help.

@@ -1,6 +1,7 @@
 #include "PresetWiring.h"
 
 #include "LiveAudio.h"
+#include "panels/SchemaControls.h"
 
 #include <doctest/doctest.h>
 
@@ -479,4 +480,105 @@ TEST_CASE("Piano feedback shows no Lift for notes released while the piano was h
     REQUIRE(first.size() == 1);
     CHECK(first[0].note == 60);
     CHECK_FALSE(first[0].released);
+}
+
+TEST_CASE("a locked preset gives its lock reason and keeps the real dependency state")
+{
+    TestDirectory directory;
+    const auto factoryRoot = directory.path() / "Factory Library";
+    REQUIRE(std::filesystem::create_directories(factoryRoot));
+    app::PresetSession session(factoryRoot);
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macroCalls = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(
+            reloads, macroCalls, generation, fields, preserve));
+
+    const auto hasNotice = [](const ui::ControlModel& model, ui::HelpNoticeKind kind)
+    {
+        return std::any_of(
+            model.help->notices.begin(), model.help->notices.end(),
+            [kind](const ui::HelpNotice& notice) { return notice.kind == kind; });
+    };
+
+    // Sync on: the LFO frequency no longer applies. In the editable draft its help names the setting that turns it on.
+    REQUIRE(wiring.control({
+        "LFO 1 BPM Sync Enabled",
+        ui::ControlGesture::Commit,
+        1.0
+    }).changed);
+    const auto* blocked = ui::findControl("LFO 1 Frequency");
+    const auto* cutoff = ui::findControl("Filter 1 Cutoff");
+    REQUIRE(blocked != nullptr);
+    REQUIRE(cutoff != nullptr);
+    REQUIRE_FALSE(ui::fieldValue(editor.values, *blocked).dependenciesHold);
+    const auto draft = ui::makeControlModel(
+        *blocked, ui::fieldValue(editor.values, *blocked));
+    REQUIRE(draft.help.has_value());
+    CHECK(hasNotice(draft, ui::HelpNoticeKind::DisabledDependency));
+    CHECK(ui::makeControlModel(
+        *cutoff, ui::fieldValue(editor.values, *cutoff)).enabled);
+
+    auto bytes = *session.document()->bytes();
+    const auto write = [](const std::filesystem::path& path, const std::string& text)
+    {
+        std::ofstream output(path, std::ios::binary);
+        output << text;
+    };
+    const auto factoryFile = factoryRoot / "factory.equatorpreset";
+    write(factoryFile, bytes);
+    // Preset format 2.0.9 opens as play-only.
+    const auto replace = [&bytes](const std::string& from, const std::string& to)
+    {
+        const auto found = bytes.find(from);
+        REQUIRE(found != std::string::npos);
+        bytes.replace(found, from.size(), to);
+    };
+    replace("2.0.11", "2.0.9");
+    replace(" description=\"\"", "");
+    const auto macros = bytes.find("  <MacroValues/>");
+    if (macros != std::string::npos)
+        bytes.erase(macros, bytes.find('\n', macros) + 1 - macros);
+    const auto playOnlyFile = directory.path() / "play-only.equatorpreset";
+    write(playOnlyFile, bytes);
+
+    const auto checkLocked = [&](
+        ui::HelpNoticeKind kind, const juce::String& nextAction)
+    {
+        for (const auto* spec : { blocked, cutoff })
+        {
+            CAPTURE(spec->schemaId);
+            const auto field = ui::fieldValue(editor.values, *spec);
+            CHECK(field.presetLocked);
+            const auto model = ui::makeControlModel(*spec, field);
+            CHECK_FALSE(model.enabled);
+            CHECK_FALSE(ui::fieldEditable(*spec, field));
+            REQUIRE(model.help.has_value());
+            REQUIRE_FALSE(model.help->notices.empty());
+            CHECK(model.help->notices.front().kind == kind);
+            CHECK(model.help->notices.front().reason.isNotEmpty());
+            CHECK(model.help->notices.front().nextAction == nextAction);
+            CHECK_FALSE(hasNotice(model, ui::HelpNoticeKind::DisabledDependency));
+        }
+        // The lock keeps the real dependency state of each field.
+        CHECK_FALSE(ui::fieldValue(editor.values, *blocked).dependenciesHold);
+        CHECK(ui::fieldValue(editor.values, *cutoff).dependenciesHold);
+    };
+
+    REQUIRE(session.open(factoryFile).ok);
+    REQUIRE_FALSE(session.editable());
+    wiring.sync();
+    checkLocked(ui::HelpNoticeKind::FactoryReadOnly,
+                "Use Save As to open an editable copy.");
+
+    REQUIRE(session.open(playOnlyFile).ok);
+    REQUIRE_FALSE(session.editable());
+    wiring.sync();
+    checkLocked(ui::HelpNoticeKind::PlayOnly,
+                "Open a format 2.0.11 preset to edit.");
 }

@@ -279,6 +279,35 @@ std::unique_ptr<juce::AccessibilityHandler> makeValueAccessibility(juce::Compone
         juce::AccessibilityHandler::Interfaces { std::make_unique<ValueInterface>(control, std::move(valueText), interval) });
 }
 
+namespace
+{
+class ReadOnlyText final : public juce::AccessibilityTextValueInterface
+{
+public:
+    explicit ReadOnlyText(std::function<juce::String()> valueText) : valueText_(std::move(valueText)) {}
+
+    bool isReadOnly() const override { return true; }
+    juce::String getCurrentValueAsString() const override { return valueText_(); }
+    void setValueAsString(const juce::String&) override {}
+
+private:
+    std::function<juce::String()> valueText_;
+};
+} // namespace
+
+std::unique_ptr<juce::AccessibilityHandler> makePrimitiveAccessibility(juce::Component& primitive,
+                                                                       const ValueControl& control,
+                                                                       std::function<juce::String()> valueText)
+{
+    if (control.model().enabled)
+        return std::make_unique<juce::AccessibilityHandler>(primitive, juce::AccessibilityRole::ignored);
+    return std::make_unique<juce::AccessibilityHandler>(
+        primitive,
+        juce::AccessibilityRole::group,
+        juce::AccessibilityActions {},
+        juce::AccessibilityHandler::Interfaces { std::make_unique<ReadOnlyText>(std::move(valueText)) });
+}
+
 void applyModel(juce::Component& primitive,
                 juce::Component& focusTarget,
                 const ValueControl& control,
@@ -287,7 +316,13 @@ void applyModel(juce::Component& primitive,
     const auto& model = control.model();
     primitive.setComponentID(model.id);
     primitive.setTitle(model.label);
-    primitive.setEnabled(model.enabled);
+    // JUCE gives no keyboard focus to a disabled component. So only the editing child is disabled, and an
+    // unavailable primitive takes the focus itself. Keyboard and screen reader users can then reach its help.
+    const auto unavailable = !model.enabled;
+    const auto changed = primitive.getWantsKeyboardFocus() != unavailable;
+    primitive.setEnabled(true);
+    primitive.setWantsKeyboardFocus(unavailable);
+    focusTarget.setEnabled(model.enabled);
     focusTarget.setTitle(model.label);
     // The title and the value have their own accessible properties, so the description starts at the notices.
     juce::StringArray description;
@@ -305,6 +340,9 @@ void applyModel(juce::Component& primitive,
             description.add(line);
     description.removeEmptyStrings();
     focusTarget.setDescription(description.joinIntoString("\n"));
+    primitive.setDescription(unavailable ? focusTarget.getDescription() : juce::String());
+    if (changed)
+        primitive.invalidateAccessibilityHandler();
     // A read-only or busy control stays enabled, so it can keep focus and give its value to a screen reader.
     // It ignores the mouse instead.
     focusTarget.setInterceptsMouseClicks(control.acceptsInput(), control.acceptsInput());
