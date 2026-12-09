@@ -271,6 +271,10 @@ void InstallTarget::setModel(InstallTargetModel model)
     destination.readOnly = true;
     destination.invalid = model_.destinationError.isNotEmpty();
     destination.errorText = model_.destinationError;
+    destination.help = catalogHelp("install.target.destination", std::nullopt,
+                                   model_.destinationError.isEmpty()
+                                       ? std::vector<HelpNotice> {}
+                                       : std::vector { HelpNotice { HelpNoticeKind::InvalidInput, model_.destinationError, {} } });
     destination_.setModel(destination);
 
     ControlModel policy;
@@ -279,6 +283,8 @@ void InstallTarget::setModel(InstallTargetModel model)
     policy.value = model_.policy == CollisionPolicy::BackUpAndReplace ? 0.0 : 1.0;
     policy.maximum = 1.0;
     policy.enabled = !model_.installing;
+    policy.help = catalogHelp("install.target.policy", std::nullopt,
+                              model_.installing ? std::vector { installRunningNotice() } : std::vector<HelpNotice> {});
     policy_.setModel(policy);
 
     shownValidation_ = model_.validation;
@@ -332,13 +338,22 @@ void InstallTarget::setModel(InstallTargetModel model)
         badges_[index]->setVisible(shown);
 
         if (shown)
+        {
             badges_[index]->setStatus(model_.patchBadges[index].text, model_.patchBadges[index].tone);
+            attachHelp(*badges_[index], catalogHelp("install.target.patch", model_.patchBadges[index].text));
+            // The badge takes no click. It receives the mouse only so that the pointer finds its help.
+            badges_[index]->setInterceptsMouseClicks(true, false);
+        }
     }
 
     const auto count = model_.selectedPackIds.size();
     install_.setButtonText(count > 0 ? "Install Selected (" + juce::String(count) + ")" : juce::String("Install Selected"));
     install_.setComponentID(model_.id + ".install");
-    install_.setDescription(readiness_.text);
+    // An enabled button shows what the install does with an existing pack. A disabled button shows the notice.
+    attachHelp(install_, catalogHelp("install.target.install",
+                                     readiness_.enabled ? std::optional { readiness_.text } : std::nullopt,
+                                     readiness_.notice.has_value() ? std::vector { *readiness_.notice }
+                                                                   : std::vector<HelpNotice> {}));
     install_.setEnabled(readiness_.enabled);
     resized();
     repaint();

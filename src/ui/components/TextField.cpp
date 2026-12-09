@@ -200,7 +200,10 @@ void TextField::sync()
     setTitle(model_.label);
     setEnabled(model_.enabled);
     editor_.setTitle(model_.label);
-    editor_.setDescription(model_.invalid ? model_.errorText : juce::String());
+    juce::StringArray description { model_.invalid ? model_.errorText : juce::String(),
+                                    model_.help.has_value() ? descriptionText(*model_.help) : juce::String() };
+    description.removeEmptyStrings();
+    editor_.setDescription(description.joinIntoString("\n"));
     editor_.setReadOnly(!acceptsInput());
     editor_.setCaretVisible(acceptsInput());
     editor_.setPlaceholder(model_.placeholder);
@@ -218,6 +221,15 @@ void TextField::sync()
 
     setTooltip(fieldTooltip(model_.label, model_.text, model_.invalid, model_.errorText));
     repaint();
+}
+
+std::optional<HelpModel> TextField::helpModel() const
+{
+    auto help = model_.help;
+    // A multiline text is too long for the value line of the tooltip.
+    if (help.has_value() && model_.text.isNotEmpty() && style_ != Style::Multiline)
+        help->value = model_.text;
+    return help;
 }
 
 void TextField::paint(juce::Graphics& graphics)

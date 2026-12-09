@@ -70,6 +70,7 @@ private:
     class TypeCell;
 
     bool acceptsInput() const noexcept;
+    std::vector<HelpNotice> inputNotices() const;
     juce::StringArray visibleIds(bool checked) const;
     void send(PresetListEvent event);
     void rowEvent(std::size_t row, const ItemEvent& event);

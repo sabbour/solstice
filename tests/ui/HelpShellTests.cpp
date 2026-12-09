@@ -16,6 +16,7 @@
 #include "panels/CoverCropPanel.h"
 #include "panels/GlobalPanel.h"
 #include "panels/InstallConfirmation.h"
+#include "panels/InstallPage.h"
 #include "panels/LowerWorkspace.h"
 #include "panels/ModulationPopup.h"
 #include "panels/NewPresetPanel.h"
@@ -57,8 +58,7 @@ constexpr std::array<double, 2> scales { 1.0, 0.75 };
 
 // Surfaces that have no help yet. Each line names the #63 slice that adds the help and removes the line. The list
 // can only get shorter. #63 ends with an empty list.
-constexpr std::array<std::string_view, 2> pendingHelpSurfaces {
-    "C-workflow: INSTALL, cover crop, and onboarding controls",
+constexpr std::array<std::string_view, 1> pendingHelpSurfaces {
     "D: preset browser, SAVE AS, and app notices",
 };
 
@@ -1449,4 +1449,508 @@ TEST_CASE("C-top-bar: a disabled button gives its notice and its help to the acc
     auto& testTone = audio.audioMidi().testToneButton();
     REQUIRE_FALSE(testTone.isEnabled());
     checkDescription(testTone, *pointerTopic(audio.shell(), testTone));
+}
+
+namespace
+{
+// The catalog ID of an INSTALL control. Most component IDs are the catalog IDs. The others map here.
+std::optional<juce::String> installHelpId(const juce::String& id)
+{
+    static const std::vector<std::pair<juce::String, juce::String>> renamed {
+        { "install.details.manifestId", "install.details.pack-id" },
+        { "install.details.selectImage", "install.details.select-image" },
+        { "install.presets.selectAll", "install.presets.select-all" },
+        { "install.presets.addFromFile", "install.presets.add-from-file" },
+    };
+    for (const auto& [component, help] : renamed)
+        if (id == component)
+            return help;
+    for (const auto* row : { "install.library.pack", "install.presets.preset", "install.presets.type" })
+        if (id.startsWith(juce::String(row) + "."))
+            return juce::String(row);
+    if (id.startsWith("install.") && ui::findHelp(id.toStdString()) != nullptr)
+        return id;
+    return std::nullopt;
+}
+
+// The catalog ID of the nearest ancestor with an INSTALL component ID. A clear button or an editor inside a field
+// takes the ID of its field.
+std::optional<juce::String> expectedInstallHelp(juce::Component& control)
+{
+    for (auto* item = &control; item != nullptr; item = item->getParentComponent())
+        if (auto id = installHelpId(item->getComponentID()))
+            return id;
+    return std::nullopt;
+}
+
+// True when the component and each parent up to root are visible. The test shell has no desktop peer, so isShowing()
+// is always false.
+bool visibleIn(const juce::Component& component, const juce::Component& root)
+{
+    for (const auto* item = &component; item != nullptr && item != &root; item = item->getParentComponent())
+        if (!item->isVisible())
+            return false;
+    return true;
+}
+
+juce::Component& byId(juce::Component& root, const juce::String& id)
+{
+    std::vector<juce::Component*> all;
+    collect(root, all);
+    for (auto* component : all)
+        if (component->getComponentID() == id)
+            return *component;
+    FAIL("No component " << id.toStdString());
+    throw std::logic_error("unreachable");
+}
+
+struct InstallShell
+{
+    explicit InstallShell(double scale, ui::InstallPageModel model = ui::makeInstallPageModel(ui::soundpackWorkspaceFixture()))
+    {
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setSelectedTab(ui::EditorTab::Install);
+        shell.setPageHelp([this](const juce::String&, const juce::Component*) { return page.pageHelp(); });
+        page.setModel(std::move(model));
+        page.setActionCallback([this](const ui::InstallPageAction&) { ++actions; });
+        shell.setPage(&page, ui::editorTabName(ui::EditorTab::Install));
+        shell.setSize(juce::roundToInt(tokens::canvas::width * scale), juce::roundToInt(tokens::canvas::height * scale));
+    }
+
+    ~InstallShell() { shell.setPage(nullptr, {}); }
+
+    std::vector<juce::Component*> controls()
+    {
+        std::vector<juce::Component*> result;
+        collectControls(page, {}, result);
+        return result;
+    }
+
+    ui::AppShell shell;
+    ui::InstallPage page;
+    int actions { 0 };
+};
+
+ui::OnboardingTargetViewModel onboardingTarget(const char* label, ui::TargetState state)
+{
+    return { label, "C:\\Program Files\\ROLI\\ROLI Studio Player", "1.4.1", state, "a1b2c3d4", ui::BackupState::None };
+}
+
+// The onboarding states of mock 00 and mock 40: original files, a missing folder, and the Change button.
+ui::OnboardingViewModel onboardingState(bool recovery, bool busy)
+{
+    ui::OnboardingViewModel model;
+    model.exeTarget = onboardingTarget("ROLI Studio Player.exe", ui::TargetState::Original);
+    model.vst3Target = onboardingTarget("ROLI Studio Player.vst3", ui::TargetState::Original);
+    model.folders = { { { "Soundpacks", "C:\\Users\\Public\\Documents\\ROLI\\Soundpacks", ui::FolderState::Ready, false },
+                        { "Equator2 presets", "C:\\Users\\me\\Documents\\Equator2", ui::FolderState::Missing, true } } };
+    model.pendingRecovery = recovery;
+    model.busy = busy;
+    model.progress = busy ? 0.4 : 0.0;
+    model.progressText = busy ? "Patching ROLI Studio Player.exe" : "";
+    return model;
+}
+
+struct OnboardingShell
+{
+    explicit OnboardingShell(const ui::OnboardingViewModel& model, double scale = 1.0)
+    {
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(false);
+        shell.setPageHelp([this](const juce::String&, const juce::Component*) { return page.pageHelp(); });
+        page.setViewModel(model);
+        page.setActionCallback([this](const ui::OnboardingActionEvent&) { ++actions; });
+        shell.setPage(&page, ui::OnboardingView::pageName);
+        shell.setSize(juce::roundToInt(tokens::canvas::width * scale), juce::roundToInt(tokens::canvas::height * scale));
+    }
+
+    ~OnboardingShell() { shell.setPage(nullptr, {}); }
+
+    // Each visible button and each file and folder row. A row is a help target and not a focus stop.
+    std::vector<juce::Component*> controls()
+    {
+        std::vector<juce::Component*> result;
+        collectControls(page, {}, result);
+        std::vector<juce::Component*> all;
+        collect(page, all);
+        for (auto* component : all)
+            if (const auto* target = dynamic_cast<const ui::HelpTarget*>(component); target != nullptr
+                && visibleIn(*component, page) && target->helpModel().has_value()
+                && dynamic_cast<juce::Button*>(component) == nullptr)
+                result.push_back(component);
+        return result;
+    }
+
+    juce::Button& button(const juce::String& text)
+    {
+        std::vector<juce::Component*> all;
+        collect(page, all);
+        for (auto* component : all)
+            if (auto* item = dynamic_cast<juce::Button*>(component); item != nullptr && item->getButtonText() == text
+                && visibleIn(*item, page))
+                return *item;
+        FAIL("No button " << text.toStdString());
+        throw std::logic_error("unreachable");
+    }
+
+    ui::AppShell shell;
+    ui::OnboardingView page;
+    int actions { 0 };
+};
+
+std::optional<juce::String> expectedOnboardingHelp(juce::Component& control)
+{
+    if (auto* button = dynamic_cast<juce::Button*>(&control))
+    {
+        static const std::vector<std::pair<juce::String, juce::String>> buttons {
+            { "Patch (administrator needed)", "onboarding.patch" },
+            { "Recover Original Files", "onboarding.recover" },
+            { "Create Folders", "onboarding.create-folders" },
+            { "Continue to Editor", "onboarding.continue" },
+            { "Change", "onboarding.change-folder" },
+        };
+        for (const auto& [label, help] : buttons)
+            if (button->getButtonText() == label)
+                return help;
+        return std::nullopt;
+    }
+    if (control.getTitle() == "ROLI Studio Player.exe")
+        return juce::String("onboarding.exe");
+    if (control.getTitle() == "ROLI Studio Player.vst3")
+        return juce::String("onboarding.vst3");
+    if (control.getTitle() == "Soundpacks" || control.getTitle() == "Equator2 presets")
+        return juce::String("onboarding.folder");
+    return std::nullopt;
+}
+
+// The accessible description gives the summary, the detail, and each notice of the help. An inner part that is out of
+// the accessibility tree, such as the check box of a row, leaves the description to the component that owns the help.
+void checkAccessibleHelp(juce::Component& control, const ui::HelpModel& help)
+{
+    CAPTURE(help.id.toStdString());
+    auto* owner = &control;
+    while (owner != nullptr && dynamic_cast<const ui::HelpTarget*>(owner) == nullptr)
+        owner = owner->getParentComponent();
+    REQUIRE(owner != nullptr);
+    const auto handler = owner->createAccessibilityHandler();
+    REQUIRE(handler != nullptr);
+    const auto description = handler->getDescription();
+    CHECK(description.contains(help.summary));
+    CHECK(description.contains(help.detail));
+    for (const auto& notice : help.notices)
+    {
+        CHECK(description.contains(notice.reason));
+        CHECK(description.contains(notice.nextAction));
+    }
+}
+
+void checkNotice(const std::optional<ui::HelpModel>& topic, const juce::String& reason, const juce::String& nextAction)
+{
+    REQUIRE(topic.has_value());
+    CAPTURE(topic->id.toStdString());
+    const auto* notice = findNotice(*topic, ui::HelpNoticeKind::DisabledDependency);
+    REQUIRE(notice != nullptr);
+    CHECK(notice->reason == reason);
+    CHECK(notice->nextAction == nextAction);
+}
+} // namespace
+
+TEST_CASE("C-workflow: each INSTALL control gives its catalog topic at both scales")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    for (const auto scale : scales)
+    {
+        CAPTURE(scale);
+        InstallShell fixture(scale);
+        std::set<juce::String> seen;
+        const auto controls = fixture.controls();
+        REQUIRE(controls.size() > 20);
+        for (auto* control : controls)
+        {
+            CAPTURE(control->getComponentID().toStdString());
+            CAPTURE(control->getTitle().toStdString());
+            const auto expected = expectedInstallHelp(*control);
+            REQUIRE(expected.has_value());
+            const auto topic = pointerTopic(fixture.shell, *control);
+            REQUIRE(topic.has_value());
+            CHECK(topic->id != "page.install");
+            checkCatalogHelp(*topic, *expected);
+            seen.insert(*expected);
+        }
+
+        // The patch badges take no focus. The pointer still finds their help.
+        std::vector<juce::Component*> all;
+        collect(fixture.page, all);
+        for (auto* component : all)
+            if (auto* badge = dynamic_cast<ui::StatusBadge*>(component); badge != nullptr && visibleIn(*badge, fixture.page)
+                && badge->text().contains("Studio Player"))
+            {
+                const auto topic = pointerTopic(fixture.shell, *badge);
+                REQUIRE(topic.has_value());
+                checkCatalogHelp(*topic, "install.target.patch");
+                CHECK(topic->value == badge->text());
+                seen.insert(topic->id);
+            }
+
+        for (const auto* id : { "install.library.new", "install.library.duplicate", "install.library.delete",
+                                "install.library.import", "install.library.pack", "install.details.name",
+                                "install.details.pack-id", "install.details.version", "install.details.author",
+                                "install.details.description", "install.details.select-image", "install.details.crop",
+                                "install.details.save", "install.presets.search", "install.presets.select-all",
+                                "install.presets.clear", "install.presets.add-from-file", "install.presets.preset",
+                                "install.presets.type", "install.target.destination", "install.target.policy",
+                                "install.target.install", "install.target.patch" })
+        {
+            CAPTURE(std::string(id));
+            CHECK(seen.count(id) == 1);
+        }
+
+        // With no target, the strip explains the page.
+        fixture.shell.setPointerTarget(nullptr);
+        REQUIRE(fixture.shell.helpView().model().has_value());
+        CHECK(fixture.shell.helpView().model()->id == "page.install");
+        CHECK(fixture.actions == 0);
+    }
+}
+
+TEST_CASE("C-workflow: an unavailable INSTALL control gives the reason and the next action")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    auto running = ui::makeInstallPageModel(ui::soundpackWorkspaceFixture());
+    running.library.enabled = false;
+    running.details.enabled = false;
+    running.presets.enabled = false;
+    running.target.installing = true;
+    InstallShell fixture(1.0, running);
+
+    int disabled { 0 };
+    for (auto* control : fixture.controls())
+    {
+        if (control->isEnabled() || dynamic_cast<juce::Button*>(control) == nullptr)
+            continue;
+        CAPTURE(control->getComponentID().toStdString());
+        const auto topic = pointerTopic(fixture.shell, *control);
+        REQUIRE(topic.has_value());
+        checkCatalogHelp(*topic, *expectedInstallHelp(*control));
+        REQUIRE_FALSE(topic->notices.empty());
+        CHECK(topic->notices.front().reason.isNotEmpty());
+        CHECK(topic->notices.front().nextAction == "Wait for the install to end.");
+        checkAccessibleHelp(*control, *topic);
+        ++disabled;
+    }
+    CHECK(disabled >= 8);
+    checkNotice(fixture.page.pageHelp(), "Solstice is installing the selected packs.", "Wait for the install to end.");
+
+    // Each rule gives its own reason.
+    auto model = ui::makeInstallPageModel(ui::soundpackWorkspaceFixture());
+    model.target.selectedPackIds.clear();
+    model.details.coverArt = {};
+    model.details.canSave = false;
+    fixture.page.setModel(model);
+    auto& install = byId(fixture.page, "install.target.install");
+    REQUIRE_FALSE(install.isEnabled());
+    checkNotice(pointerTopic(fixture.shell, install), "No pack is selected.", "Select one or more packs in the library.");
+    checkNotice(fixture.page.pageHelp(), "No pack is selected.", "Select one or more packs in the library.");
+    checkAccessibleHelp(install, *pointerTopic(fixture.shell, install));
+    checkNotice(pointerTopic(fixture.shell, byId(fixture.page, "install.details.crop")),
+                "The pack has no cover art.", "Use Select Image to add an image.");
+    const auto save = pointerTopic(fixture.shell, byId(fixture.page, "install.details.save"));
+    checkNotice(save, "The pack has no unsaved changes.", {});
+
+    // The strip shows the page topic with the reason when the pointer leaves the controls.
+    fixture.shell.setPointerTarget(nullptr);
+    REQUIRE(fixture.shell.helpView().model().has_value());
+    CHECK(fixture.shell.helpView().model()->id == "page.install");
+    CHECK(fixture.shell.helpView().model()->notices.size() == 1);
+    CHECK(fixture.actions == 0);
+}
+
+TEST_CASE("C-workflow: each crop control gives its catalog topic and a reason when there is no image")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    ui::CoverCropPanel panel;
+    int actions { 0 };
+    panel.setEventCallback([&actions](const ui::CoverCropEvent&) { ++actions; });
+    panel.setSize(1200, 800);
+
+    const std::vector<std::pair<juce::Component*, juce::String>> expected {
+        { &panel.cropEditor(), "crop.frame" },   { &panel.zoomSlider(), "crop.zoom" },
+        { &panel.resetButton(), "crop.reset" },  { &panel.cancelButton(), "crop.cancel" },
+        { &panel.applyButton(), "crop.apply" },  { &panel.closeButton(), "crop.close" },
+    };
+
+    // With no image, each crop control gives the reason. Cancel and Close stay available.
+    for (const auto& [control, id] : expected)
+    {
+        CAPTURE(id.toStdString());
+        const auto help = nearestHelp(*control);
+        REQUIRE(help.has_value());
+        checkCatalogHelp(*help, id);
+        const auto available = id == "crop.cancel" || id == "crop.close";
+        CHECK(help->notices.empty() == available);
+        if (!available)
+            checkNotice(help, "The pack has no cover art.", "Use Select Image to add an image.");
+    }
+    for (auto* button : { static_cast<juce::Component*>(&panel.resetButton()), static_cast<juce::Component*>(&panel.applyButton()) })
+        checkAccessibleHelp(*button, *nearestHelp(*button));
+
+    ui::CoverCropModel model;
+    model.id = "crop";
+    model.image = juce::Image(juce::Image::RGB, 130, 200, true);
+    model.sourceWidth = 130;
+    model.sourceHeight = 200;
+    model.sourceName = "cover.png";
+    panel.setModel(model);
+
+    // Each visible control and each crop handle resolves to its own entry.
+    std::vector<juce::Component*> controls;
+    collectControls(panel, {}, controls);
+    REQUIRE(controls.size() >= expected.size());
+    for (auto* control : controls)
+    {
+        CAPTURE(control->getTitle().toStdString());
+        const auto help = nearestHelp(*control);
+        REQUIRE(help.has_value());
+        CHECK(help->id.startsWith("crop."));
+        CHECK(help->notices.empty());
+        checkCatalogHelp(*help, help->id);
+    }
+    for (const auto corner : ui::cropCorners)
+        checkCatalogHelp(*nearestHelp(panel.cropEditor().handle(corner)), "crop.frame");
+    CHECK(actions == 0);
+}
+
+TEST_CASE("C-workflow: each onboarding control gives its catalog topic in the default, recovery, and busy states")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    for (const auto scale : scales)
+    {
+        for (const auto [recovery, busy] : { std::pair { false, false }, std::pair { true, false }, std::pair { false, true } })
+        {
+            CAPTURE(scale);
+            CAPTURE(recovery);
+            CAPTURE(busy);
+            OnboardingShell fixture(onboardingState(recovery, busy), scale);
+            std::set<juce::String> seen;
+            for (auto* control : fixture.controls())
+            {
+                CAPTURE(control->getTitle().toStdString());
+                const auto expected = expectedOnboardingHelp(*control);
+                REQUIRE(expected.has_value());
+                const auto topic = pointerTopic(fixture.shell, *control);
+                REQUIRE(topic.has_value());
+                CHECK(topic->id != "workflow.onboarding");
+                checkCatalogHelp(*topic, *expected);
+                seen.insert(*expected);
+            }
+            for (const auto* id : { "onboarding.exe", "onboarding.vst3", "onboarding.folder", "onboarding.change-folder",
+                                    "onboarding.patch", "onboarding.create-folders", "onboarding.continue" })
+            {
+                CAPTURE(std::string(id));
+                CHECK(seen.count(id) == 1);
+            }
+            CHECK(seen.count("onboarding.recover") == (recovery ? 1u : 0u));
+
+            fixture.shell.setPointerTarget(nullptr);
+            REQUIRE(fixture.shell.helpView().model().has_value());
+            CHECK(fixture.shell.helpView().model()->id == "workflow.onboarding");
+            CHECK(fixture.actions == 0);
+        }
+    }
+}
+
+TEST_CASE("C-workflow: an unavailable onboarding control gives the reason and the next action")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    {
+        // Mock 00: the files are original, so Continue waits for the patch.
+        OnboardingShell fixture(onboardingState(false, false));
+        auto& next = fixture.button("Continue to Editor");
+        REQUIRE_FALSE(next.isEnabled());
+        const auto topic = pointerTopic(fixture.shell, next);
+        checkNotice(topic, "A ROLI Studio Player file is not patched.", "Patch both files.");
+        checkAccessibleHelp(next, *topic);
+        checkNotice(fixture.page.pageHelp(), "A ROLI Studio Player file is not patched.", "Patch both files.");
+        CHECK(pointerTopic(fixture.shell, fixture.button("Patch (administrator needed)"))->notices.empty());
+    }
+    {
+        // Mock 40: setup stopped, so Patch and Continue wait for the recovery.
+        OnboardingShell fixture(onboardingState(true, false));
+        auto& patch = fixture.button("Patch (administrator needed)");
+        REQUIRE_FALSE(patch.isEnabled());
+        checkNotice(pointerTopic(fixture.shell, patch), "Setup stopped before it was complete.",
+                    "Recover the original files first.");
+        checkAccessibleHelp(patch, *pointerTopic(fixture.shell, patch));
+        checkNotice(pointerTopic(fixture.shell, fixture.button("Continue to Editor")),
+                    "Setup stopped before it was complete.", "Recover the original files.");
+        CHECK(pointerTopic(fixture.shell, fixture.button("Recover Original Files"))->notices.empty());
+    }
+    {
+        // A running task blocks each action.
+        OnboardingShell fixture(onboardingState(false, true));
+        for (const auto* label : { "Patch (administrator needed)", "Create Folders", "Change" })
+        {
+            CAPTURE(std::string(label));
+            auto& button = fixture.button(label);
+            REQUIRE_FALSE(button.isEnabled());
+            const auto topic = pointerTopic(fixture.shell, button);
+            checkNotice(topic, "Setup is running.", "Wait for the current task to end.");
+            checkAccessibleHelp(button, *topic);
+        }
+    }
+    {
+        // A folder path that is not valid blocks Create Folders.
+        auto model = onboardingState(false, false);
+        model.folders[0].state = ui::FolderState::Invalid;
+        OnboardingShell fixture(model);
+        auto& create = fixture.button("Create Folders");
+        REQUIRE_FALSE(create.isEnabled());
+        checkNotice(pointerTopic(fixture.shell, create), "A folder path is not valid.", "Change the folder that is not valid.");
+        CHECK(fixture.actions == 0);
+    }
+}
+
+TEST_CASE("C-workflow: reading the help and the accessible description of each control sends no action")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto read = [](ui::AppShell& shell, const std::vector<juce::Component*>& controls)
+    {
+        for (auto* control : controls)
+        {
+            if (const auto help = nearestHelp(*control))
+            {
+                CHECK(ui::tooltipText(*help).isNotEmpty());
+                CHECK(ui::helpText(*help).isNotEmpty());
+            }
+            if (const auto handler = control->createAccessibilityHandler())
+                juce::ignoreUnused(handler->getTitle(), handler->getDescription(), handler->getHelp());
+            pointerTopic(shell, *control);
+        }
+        shell.setPointerTarget(nullptr);
+    };
+
+    InstallShell install(1.0);
+    read(install.shell, install.controls());
+    CHECK(install.actions == 0);
+
+    for (const auto recovery : { false, true })
+    {
+        OnboardingShell onboarding(onboardingState(recovery, false));
+        read(onboarding.shell, onboarding.controls());
+        CHECK(onboarding.actions == 0);
+    }
+
+    ui::CoverCropPanel panel;
+    int cropActions { 0 };
+    panel.setEventCallback([&cropActions](const ui::CoverCropEvent&) { ++cropActions; });
+    std::vector<juce::Component*> controls;
+    collectControls(panel, {}, controls);
+    for (auto* control : controls)
+    {
+        juce::ignoreUnused(nearestHelp(*control));
+        if (const auto handler = control->createAccessibilityHandler())
+            juce::ignoreUnused(handler->getDescription());
+    }
+    CHECK(cropActions == 0);
 }

@@ -220,6 +220,13 @@ void InstallPage::setModel(InstallPageModel model)
     relayout();
 }
 
+std::optional<HelpModel> InstallPage::pageHelp() const
+{
+    const auto& notice = target_.readiness().notice;
+    return catalogHelp("page.install", std::nullopt,
+                       notice.has_value() ? std::vector { *notice } : std::vector<HelpNotice> {});
+}
+
 void InstallPage::setActionCallback(InstallPageCallback callback)
 {
     callback_ = std::move(callback);

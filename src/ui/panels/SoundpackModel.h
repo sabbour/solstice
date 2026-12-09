@@ -260,11 +260,12 @@ struct InstallTargetEvent
 /** Receives each InstallTarget event. */
 using InstallTargetCallback = std::function<void(const InstallTargetEvent&)>;
 
-/** Enabled state of Install Selected and the line of text under it. */
+/** Enabled state of Install Selected, the line of text under it, and the help notice when it is disabled. */
 struct InstallReadiness
 {
     bool enabled { false };
     juce::String text;
+    std::optional<HelpNotice> notice; // the reason and the next action. An enabled button has no notice.
 };
 
 /** What the install job will do with one pack of the confirmed batch. */
@@ -358,6 +359,9 @@ juce::StringArray checkedPackIds(const SoundpackLibraryModel& library);
 
 /** Returns true if Duplicate and Delete accept the active pack. */
 bool canChangeActivePack(const SoundpackLibraryModel& library);
+
+/** Returns the help notice of a control that waits for the install job to end. */
+HelpNotice installRunningNotice();
 
 /** Returns the visible option text of a collision policy. */
 juce::String collisionPolicyText(CollisionPolicy policy);

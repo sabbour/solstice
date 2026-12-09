@@ -78,8 +78,9 @@ using CoverCropCallback = std::function<void(const CoverCropEvent&)>;
  * The app owns the panel. Construct, update, and use it on the JUCE message
  * thread. The callback can send a new model. The callback must not delete the
  * panel. A model with no image or no source size disables the crop controls
- * and Apply Crop. It writes no disk state. Allocation can throw an exception.
- * Other operations cannot fail.
+ * and Apply Crop. Each control has its catalog help. With no image, the help
+ * of each crop control has a notice with the reason. It writes no disk
+ * state. Allocation can throw an exception. Other operations cannot fail.
  */
 class CoverCropPanel final : public juce::Component
 {
@@ -136,6 +137,7 @@ public:
 
 private:
     bool hasSource() const noexcept;
+    std::vector<HelpNotice> unavailableNotices() const;
     void applyZoom(const ControlEvent& event);
     void setCandidate(CropRect crop);
     void send(CoverCropAction action, const CropRect& crop);

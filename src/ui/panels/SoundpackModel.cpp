@@ -81,6 +81,11 @@ juce::StringArray checkedPackIds(const SoundpackLibraryModel& library)
     return ids;
 }
 
+HelpNotice installRunningNotice()
+{
+    return { HelpNoticeKind::DisabledDependency, "Solstice is installing packs.", "Wait for the install to end." };
+}
+
 bool canChangeActivePack(const SoundpackLibraryModel& library)
 {
     if (!library.enabled || library.activePackId.isEmpty())
@@ -101,29 +106,38 @@ juce::String collisionPolicyText(CollisionPolicy policy)
 InstallReadiness installReadiness(const InstallTargetModel& model)
 {
     // The first failed rule gives the text, so the user sees the next step and not a list of all problems.
+    const auto blocked = [](juce::String text, juce::String reason, juce::String nextAction)
+    {
+        return InstallReadiness { false, std::move(text),
+                                  HelpNotice { HelpNoticeKind::DisabledDependency, std::move(reason), std::move(nextAction) } };
+    };
+
     if (model.installing)
-        return { false, "Solstice is installing the selected packs." };
+        return blocked("Solstice is installing the selected packs.", "Solstice is installing the selected packs.",
+                       "Wait for the install to end.");
 
     if (model.selectedPackIds.isEmpty())
-        return { false, "Select one or more packs." };
+        return blocked("Select one or more packs.", "No pack is selected.", "Select one or more packs in the library.");
 
     // The root is read-only, so the text tells the user what is wrong and not how to edit it.
     if (model.destination.trim().isEmpty())
-        return { false, "Solstice cannot find the Soundpacks folder." };
+        return blocked("Solstice cannot find the Soundpacks folder.", "Solstice cannot find the Soundpacks folder.", {});
 
     if (model.destinationError.isNotEmpty())
-        return { false, "Solve the problem with the target folder." };
+        return blocked("Solve the problem with the target folder.", model.destinationError,
+                       "Solve the problem with the target folder.");
 
     const auto hasError = std::any_of(model.validation.begin(), model.validation.end(),
                                       [](const ValidationModel& result) { return result.tone == StatusTone::Error; });
 
     if (hasError)
-        return { false, "Correct the validation errors." };
+        return blocked("Correct the validation errors.", "A selected pack has validation errors.",
+                       "Correct the validation errors.");
 
     if (model.policy == CollisionPolicy::BackUpAndReplace)
-        return { true, "Solstice backs up each existing pack first." };
+        return { true, "Solstice backs up each existing pack first.", std::nullopt };
 
-    return { true, "Solstice skips each existing pack." };
+    return { true, "Solstice skips each existing pack.", std::nullopt };
 }
 
 juce::String packInstallStateText(PackInstallState state)

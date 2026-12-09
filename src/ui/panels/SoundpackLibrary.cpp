@@ -17,6 +17,19 @@ IconButtonModel buttonModel(const juce::String& id, const juce::String& label, I
     model.enabled = enabled;
     return model;
 }
+
+// The reason that Duplicate and Delete cannot use the active pack. The rules follow canChangeActivePack.
+std::vector<HelpNotice> activePackNotices(const SoundpackLibraryModel& library)
+{
+    if (!library.enabled)
+        return { installRunningNotice() };
+    if (library.activePackId.isEmpty())
+        return { { HelpNoticeKind::DisabledDependency, "No pack is active.", "Click a pack in the list." } };
+    if (!canChangeActivePack(library))
+        return { { HelpNoticeKind::DisabledDependency, "Solstice is installing the active pack.",
+                   "Wait for the install to end." } };
+    return {};
+}
 } // namespace
 
 SoundpackLibrary::SoundpackLibrary()
@@ -44,6 +57,11 @@ void SoundpackLibrary::setModel(SoundpackLibraryModel model)
     duplicate_.setModel(buttonModel(model_.id + ".duplicate", "Duplicate pack", Icon::Duplicate, changeActive));
     delete_.setModel(buttonModel(model_.id + ".delete", "Delete pack", Icon::Remove, changeActive));
     import_.setModel(buttonModel(model_.id + ".import", "Import pack", Icon::Import, model_.enabled));
+    const auto libraryNotices = model_.enabled ? std::vector<HelpNotice> {} : std::vector { installRunningNotice() };
+    attachHelp(new_, catalogHelp("install.library.new", std::nullopt, libraryNotices));
+    attachHelp(import_, catalogHelp("install.library.import", std::nullopt, libraryNotices));
+    attachHelp(duplicate_, catalogHelp("install.library.duplicate", std::nullopt, activePackNotices(model_)));
+    attachHelp(delete_, catalogHelp("install.library.delete", std::nullopt, activePackNotices(model_)));
 
     while (rows_.size() < model_.packs.size())
     {
@@ -78,6 +96,11 @@ void SoundpackLibrary::setModel(SoundpackLibraryModel model)
         row.invalid = pack.status == PackStatus::Invalid || pack.status == PackStatus::Failed;
         // A busy row refuses input, so the user cannot change a pack that the install job reads.
         row.busy = pack.status == PackStatus::Installing;
+        auto rowNotices = libraryNotices;
+        if (row.busy && model_.enabled)
+            rowNotices.push_back({ HelpNoticeKind::DisabledDependency, "Solstice is installing this pack.",
+                                   "Wait for the install to end." });
+        row.help = catalogHelp("install.library.pack", std::nullopt, std::move(rowNotices));
         rows_[index]->setModel(row);
     }
 
