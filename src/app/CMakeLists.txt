@@ -15,6 +15,7 @@ add_library(solstice_app STATIC
     SetupService.cpp
     SoundpackController.cpp
     PresetSession.cpp
+    WavetableCatalog.cpp
     editor/PanelStateRegistration.cpp
     editor/TopBarRegistration.cpp
     editor/SynthRegistration.cpp

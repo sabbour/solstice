@@ -1,6 +1,7 @@
 #include "PresetWiring.h"
 
 #include "LiveAudio.h"
+#include "PresetHistory.h"
 #include "panels/SchemaControls.h"
 
 #include <doctest/doctest.h>
@@ -581,4 +582,195 @@ TEST_CASE("a locked preset gives its lock reason and keeps the real dependency s
     wiring.sync();
     checkLocked(ui::HelpNoticeKind::PlayOnly,
                 "Open a format 2.0.11 preset to edit.");
+}
+
+TEST_CASE("structural edits make one commit, one reload, and exact-byte undo/redo")
+{
+    app::PresetSession session;
+    app::PresetHistory history;
+    history.observe(session);
+
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macroCalls = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(reloads, macroCalls, generation, fields, preserve));
+
+    const auto doc0Bytes = *session.document()->bytes();
+    CHECK_FALSE(session.unsaved());
+    CHECK_FALSE(history.canUndo());
+
+    // 1. Add Bitcrusher to slot 1 -> 1 commit, 1 reload, 1 undo step, unsaved = true.
+    const auto r1 = wiring.effectType(1, preset::EffectType::Bitcrusher, wiring.documentGeneration());
+    REQUIRE(r1.ok());
+    REQUIRE(r1.changed);
+    CHECK(reloads == 1);
+    CHECK(session.unsaved());
+    history.observe(session);
+    CHECK(history.canUndo());
+    const auto doc1Bytes = *session.document()->bytes();
+
+    // No-op: same effect type makes no commit, no reload, no history step.
+    const auto rNoop = wiring.effectType(1, preset::EffectType::Bitcrusher, wiring.documentGeneration());
+    CHECK(rNoop.ok());
+    CHECK_FALSE(rNoop.changed);
+    CHECK(reloads == 1);
+    history.observe(session);
+
+    // 2. Move slot 1 to slot 3.
+    const auto r2 = wiring.effectMove(1, 3, wiring.documentGeneration());
+    REQUIRE(r2.ok());
+    REQUIRE(r2.changed);
+    CHECK(reloads == 2);
+    history.observe(session);
+
+    // 3. Add a modulation route to Bitcrusher Drive (Effect 3:0).
+    const auto r3 = wiring.addConnection("LFO 1:0", "Effect 3:0", wiring.documentGeneration());
+    REQUIRE(r3.ok());
+    REQUIRE(r3.changed);
+    CHECK(reloads == 3);
+    history.observe(session);
+
+    // Duplicate route add is a no-op.
+    const auto rDup = wiring.addConnection("LFO 1:0", "Effect 3:0", wiring.documentGeneration());
+    CHECK(rDup.ok());
+    CHECK_FALSE(rDup.changed);
+    CHECK(reloads == 3);
+
+    // 4. Remove the added route (last connection).
+    const auto lastConn = session.document()->connections().size() - 1;
+    const auto r4 = wiring.removeConnection(lastConn, wiring.documentGeneration());
+    REQUIRE(r4.ok());
+    REQUIRE(r4.changed);
+    CHECK(reloads == 4);
+    history.observe(session);
+
+    // 5. Wavetable choice on Source 1.
+    const auto r5 = wiring.wavetableChoice(
+        1, "0b4c845e23f54619b4c94fee7c823a28", std::string("Digi Wow"), wiring.documentGeneration());
+    REQUIRE(r5.ok());
+    REQUIRE(r5.changed);
+    CHECK(reloads == 5);
+    history.observe(session);
+
+    // 6. Keytracking point add, move, remove on curve 1.
+    const auto r6 = wiring.addKeytrackingPoint(1, "0.5", "0.75", wiring.documentGeneration());
+    REQUIRE(r6.ok());
+    REQUIRE(r6.changed);
+    CHECK(reloads == 6);
+    history.observe(session);
+
+    const auto r7 = wiring.moveKeytrackingPoint(1, 1, "0.4", "0.6", wiring.documentGeneration());
+    REQUIRE(r7.ok());
+    REQUIRE(r7.changed);
+    CHECK(reloads == 7);
+    history.observe(session);
+
+    const auto r8 = wiring.removeKeytrackingPoint(1, 1, wiring.documentGeneration());
+    REQUIRE(r8.ok());
+    REQUIRE(r8.changed);
+    CHECK(reloads == 8);
+    history.observe(session);
+
+    // Undo all 8 steps back to doc0 and verify exact bytes and unsaved marker.
+    for (int step = 0; step < 8; ++step)
+    {
+        REQUIRE(history.undo(session).ok);
+        wiring.documentReplaced(true);
+    }
+    CHECK(*session.document()->bytes() == doc0Bytes);
+    CHECK_FALSE(session.unsaved());
+    CHECK_FALSE(history.canUndo());
+    CHECK(history.canRedo());
+
+    // Redo step 1 restores doc1Bytes exactly and sets unsaved again.
+    REQUIRE(history.redo(session).ok);
+    wiring.documentReplaced(true);
+    CHECK(*session.document()->bytes() == doc1Bytes);
+    CHECK(session.unsaved());
+}
+
+TEST_CASE("structural edits surface settings-reset and missing-destination warnings")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macroCalls = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(reloads, macroCalls, generation, fields, preserve));
+
+    // Add Bitcrusher to slot 1 and a route to its Drive (Effect 1:0).
+    REQUIRE(wiring.effectType(1, preset::EffectType::Bitcrusher, wiring.documentGeneration()).changed);
+    REQUIRE(wiring.addConnection("LFO 1:0", "Effect 1:0", wiring.documentGeneration()).changed);
+
+    // Changing slot 1 to Empty leaves the route in place and returns missing-destination.
+    const auto effectChanged = wiring.effectType(1, preset::EffectType::Empty, wiring.documentGeneration());
+    REQUIRE(effectChanged.ok());
+    REQUIRE(effectChanged.changed);
+    REQUIRE_FALSE(effectChanged.warnings.empty());
+    CHECK(effectChanged.warnings.front().code == "missing-destination");
+
+    // Switching Source 1 from Wavetable to Noise returns settings-reset.
+    const auto sourceChanged = wiring.sourceType(1, preset::SourceType::Noise, wiring.documentGeneration());
+    REQUIRE(sourceChanged.ok());
+    REQUIRE(sourceChanged.changed);
+    const auto hasSettingsReset = std::any_of(
+        sourceChanged.warnings.begin(), sourceChanged.warnings.end(),
+        [](const preset::PlanResult::Warning& w) { return w.code == "settings-reset"; });
+    CHECK(hasSettingsReset);
+}
+
+TEST_CASE("stale structural actions after undo or document replacement are inert")
+{
+    app::PresetSession session;
+    app::PresetHistory history;
+    history.observe(session);
+
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macroCalls = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(reloads, macroCalls, generation, fields, preserve));
+
+    const auto staleGen = wiring.documentGeneration();
+    REQUIRE(wiring.effectType(1, preset::EffectType::Bitcrusher, staleGen).changed);
+    history.observe(session);
+    REQUIRE(history.undo(session).ok);
+    wiring.documentReplaced(true);
+
+    const auto beforeLate = *session.document()->bytes();
+    const auto reloadsBeforeLate = reloads;
+
+    // Late action with staleGen after undo must be rejected and make no change or reload.
+    const auto lateAfterUndo = wiring.effectType(1, preset::EffectType::Chorus, staleGen);
+    CHECK_FALSE(lateAfterUndo.ok());
+    CHECK_FALSE(lateAfterUndo.changed);
+    CHECK(*session.document()->bytes() == beforeLate);
+    CHECK(reloads == reloadsBeforeLate);
+
+    // Capture current generation, then replace the document with newDocument().
+    const auto beforeNewGen = wiring.documentGeneration();
+    REQUIRE(session.newDocument().ok);
+    wiring.documentReplaced(false);
+    const auto afterNewBytes = *session.document()->bytes();
+    const auto reloadsAfterNew = reloads;
+
+    const auto lateAfterNew = wiring.wavetableChoice(
+        1, "0b4c845e23f54619b4c94fee7c823a28", std::string("Digi Wow"), beforeNewGen);
+    CHECK_FALSE(lateAfterNew.ok());
+    CHECK_FALSE(lateAfterNew.changed);
+    CHECK(*session.document()->bytes() == afterNewBytes);
+    CHECK(reloads == reloadsAfterNew);
 }

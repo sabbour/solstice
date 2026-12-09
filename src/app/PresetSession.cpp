@@ -361,6 +361,11 @@ std::uint64_t PresetSession::revision() const
     return revision_;
 }
 
+std::uint64_t PresetSession::documentGeneration() const noexcept
+{
+    return documentGeneration_;
+}
+
 const std::optional<std::string>& PresetSession::savedBytes() const
 {
     return savedBytes_;
@@ -400,6 +405,7 @@ PresetSessionResult PresetSession::newDocument()
     source_ = PresetSource::Draft;
     savedBytes_.reset();
     ++revision_;
+    ++documentGeneration_;
     return { true, {}, {} };
 }
 
@@ -447,6 +453,7 @@ PresetSessionResult PresetSession::newFromTemplate(std::shared_ptr<const preset:
     source_ = PresetSource::Draft;
     savedBytes_.reset();
     ++revision_;
+    ++documentGeneration_;
     return { true, {}, {} };
 }
 
@@ -483,6 +490,7 @@ PresetSessionResult PresetSession::open(const std::filesystem::path& file)
     source_ = source;
     savedBytes_ = *document_->bytes();
     ++revision_;
+    ++documentGeneration_;
     logFileResult(log_, "preset_open", file, document_, source, "success");
     return { true, {}, {} };
 }
@@ -603,6 +611,7 @@ PresetSessionResult PresetSession::saveAs(
     source_ = PresetSource::UserFile;
     savedBytes_ = *document_->bytes();
     ++revision_;
+    ++documentGeneration_;
     logFileResult(log_, "preset_save_as", destination.path, document_, source_, "success");
     return result;
 }
@@ -617,6 +626,99 @@ preset::PlanResult PresetSession::planParamValue(
     return preset::planParamValue(*document_, id, std::move(replacement));
 }
 
+preset::PlanResult PresetSession::planEffectType(
+    std::uint64_t revision, std::size_t slot, preset::EffectType type) const
+{
+    if (revision != revision_)
+        return blocked("stale-revision", "The edit belongs to another document.");
+    if (!editable())
+        return blocked("read-only", "The current preset is read-only.");
+    return preset::planEffectType(*document_, slot, type);
+}
+
+preset::PlanResult PresetSession::planEffectMove(
+    std::uint64_t revision, std::size_t fromSlot, std::size_t toSlot) const
+{
+    if (revision != revision_)
+        return blocked("stale-revision", "The edit belongs to another document.");
+    if (!editable())
+        return blocked("read-only", "The current preset is read-only.");
+    return preset::planEffectMove(*document_, fromSlot, toSlot);
+}
+
+preset::PlanResult PresetSession::planModMatrixAdd(
+    std::uint64_t revision, std::string source, std::string destination) const
+{
+    if (revision != revision_)
+        return blocked("stale-revision", "The edit belongs to another document.");
+    if (!editable())
+        return blocked("read-only", "The current preset is read-only.");
+    return preset::planModMatrixAdd(*document_, std::move(source), std::move(destination));
+}
+
+preset::PlanResult PresetSession::planModMatrixRemove(
+    std::uint64_t revision, std::size_t connectionIndex) const
+{
+    if (revision != revision_)
+        return blocked("stale-revision", "The edit belongs to another document.");
+    if (!editable())
+        return blocked("read-only", "The current preset is read-only.");
+    return preset::planModMatrixRemove(*document_, connectionIndex);
+}
+
+preset::PlanResult PresetSession::planSourceType(
+    std::uint64_t revision, std::size_t source, preset::SourceType type) const
+{
+    if (revision != revision_)
+        return blocked("stale-revision", "The edit belongs to another document.");
+    if (!editable())
+        return blocked("read-only", "The current preset is read-only.");
+    return preset::planSourceType(*document_, source, type);
+}
+
+preset::PlanResult PresetSession::planWavetableChoice(
+    std::uint64_t revision, std::size_t source,
+    std::string id, std::optional<std::string> name) const
+{
+    if (revision != revision_)
+        return blocked("stale-revision", "The edit belongs to another document.");
+    if (!editable())
+        return blocked("read-only", "The current preset is read-only.");
+    return preset::planWavetableChoice(*document_, source, std::move(id), std::move(name));
+}
+
+preset::PlanResult PresetSession::planKeytrackingPointAdd(
+    std::uint64_t revision, std::size_t curve,
+    std::string pitch, std::string amount) const
+{
+    if (revision != revision_)
+        return blocked("stale-revision", "The edit belongs to another document.");
+    if (!editable())
+        return blocked("read-only", "The current preset is read-only.");
+    return preset::planKeytrackingPointAdd(*document_, curve, std::move(pitch), std::move(amount));
+}
+
+preset::PlanResult PresetSession::planKeytrackingPointMove(
+    std::uint64_t revision, std::size_t curve, std::size_t point,
+    std::string pitch, std::string amount) const
+{
+    if (revision != revision_)
+        return blocked("stale-revision", "The edit belongs to another document.");
+    if (!editable())
+        return blocked("read-only", "The current preset is read-only.");
+    return preset::planKeytrackingPointMove(*document_, curve, point, std::move(pitch), std::move(amount));
+}
+
+preset::PlanResult PresetSession::planKeytrackingPointRemove(
+    std::uint64_t revision, std::size_t curve, std::size_t point) const
+{
+    if (revision != revision_)
+        return blocked("stale-revision", "The edit belongs to another document.");
+    if (!editable())
+        return blocked("read-only", "The current preset is read-only.");
+    return preset::planKeytrackingPointRemove(*document_, curve, point);
+}
+
 PresetSessionResult PresetSession::applyEdit(std::uint64_t revision, const preset::EditPlan& plan)
 {
     if (revision != revision_)
@@ -627,6 +729,7 @@ PresetSessionResult PresetSession::applyEdit(std::uint64_t revision, const prese
     if (!applied.valid())
         return diagnosticsFailure(applied.diagnostics);
     document_ = applied.document;
+    ++documentGeneration_;
     return { true, {}, {} };
 }
 
@@ -634,7 +737,10 @@ PresetSessionResult PresetSession::applyEdit(std::uint64_t revision, const prese
 {
     if (!plan.valid())
         return diagnosticsFailure(plan.diagnostics);
-    return applyEdit(revision, plan.plan);
+    auto result = applyEdit(revision, plan.plan);
+    if (result.ok)
+        result.warnings = plan.warnings;
+    return result;
 }
 
 PresetSessionResult PresetSession::restore(
@@ -647,6 +753,7 @@ PresetSessionResult PresetSession::restore(
     if (document == nullptr)
         return failure("The history document is missing.");
     document_ = std::move(document);
+    ++documentGeneration_;
     return { true, {}, {} };
 }
 

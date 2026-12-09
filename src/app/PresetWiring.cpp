@@ -259,6 +259,173 @@ PresetWiringResult PresetWiring::connectionWeight(
     return { true, {} };
 }
 
+std::uint64_t PresetWiring::documentGeneration() const noexcept
+{
+    return session_.documentGeneration();
+}
+
+PresetWiringResult PresetWiring::applyStructuralPlan(
+    const std::uint64_t documentGeneration,
+    const preset::PlanResult& plan)
+{
+    if (documentGeneration != session_.documentGeneration())
+        return { false, "The preset changed. Try the edit again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+    if (! plan.valid())
+        return { false, planError(plan), plan.warnings };
+    if (noOp(plan))
+    {
+        sync();
+        return { false, {}, plan.warnings };
+    }
+
+    const auto result = session_.applyEdit(session_.revision(), plan);
+    if (! result.ok)
+        return { false, resultError(result), result.warnings };
+
+    sync();
+    if (host_.reload)
+        host_.reload(
+            session_.document(),
+            presetReadbackFields(*session_.document(), plan),
+            true);
+    return { true, {}, result.warnings };
+}
+
+PresetWiringResult PresetWiring::effectType(
+    const std::size_t slot,
+    const preset::EffectType type,
+    const std::uint64_t documentGeneration)
+{
+    if (documentGeneration != session_.documentGeneration())
+        return { false, "The preset changed. Try the edit again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+    return applyStructuralPlan(
+        documentGeneration,
+        session_.planEffectType(session_.revision(), slot, type));
+}
+
+PresetWiringResult PresetWiring::effectMove(
+    const std::size_t fromSlot,
+    const std::size_t toSlot,
+    const std::uint64_t documentGeneration)
+{
+    if (documentGeneration != session_.documentGeneration())
+        return { false, "The preset changed. Try the edit again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+    return applyStructuralPlan(
+        documentGeneration,
+        session_.planEffectMove(session_.revision(), fromSlot, toSlot));
+}
+
+PresetWiringResult PresetWiring::addConnection(
+    std::string source,
+    std::string destination,
+    const std::uint64_t documentGeneration)
+{
+    if (documentGeneration != session_.documentGeneration())
+        return { false, "The preset changed. Try the edit again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+    return applyStructuralPlan(
+        documentGeneration,
+        session_.planModMatrixAdd(
+            session_.revision(), std::move(source), std::move(destination)));
+}
+
+PresetWiringResult PresetWiring::removeConnection(
+    const std::size_t connectionIndex,
+    const std::uint64_t documentGeneration)
+{
+    if (documentGeneration != session_.documentGeneration())
+        return { false, "The preset changed. Try the edit again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+    return applyStructuralPlan(
+        documentGeneration,
+        session_.planModMatrixRemove(session_.revision(), connectionIndex));
+}
+
+PresetWiringResult PresetWiring::sourceType(
+    const std::size_t source,
+    const preset::SourceType type,
+    const std::uint64_t documentGeneration)
+{
+    if (documentGeneration != session_.documentGeneration())
+        return { false, "The preset changed. Try the edit again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+    return applyStructuralPlan(
+        documentGeneration,
+        session_.planSourceType(session_.revision(), source, type));
+}
+
+PresetWiringResult PresetWiring::wavetableChoice(
+    const std::size_t source,
+    std::string id,
+    std::optional<std::string> name,
+    const std::uint64_t documentGeneration)
+{
+    if (documentGeneration != session_.documentGeneration())
+        return { false, "The preset changed. Try the edit again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+    return applyStructuralPlan(
+        documentGeneration,
+        session_.planWavetableChoice(
+            session_.revision(), source, std::move(id), std::move(name)));
+}
+
+PresetWiringResult PresetWiring::addKeytrackingPoint(
+    const std::size_t curve,
+    std::string pitch,
+    std::string amount,
+    const std::uint64_t documentGeneration)
+{
+    if (documentGeneration != session_.documentGeneration())
+        return { false, "The preset changed. Try the edit again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+    return applyStructuralPlan(
+        documentGeneration,
+        session_.planKeytrackingPointAdd(
+            session_.revision(), curve, std::move(pitch), std::move(amount)));
+}
+
+PresetWiringResult PresetWiring::moveKeytrackingPoint(
+    const std::size_t curve,
+    const std::size_t point,
+    std::string pitch,
+    std::string amount,
+    const std::uint64_t documentGeneration)
+{
+    if (documentGeneration != session_.documentGeneration())
+        return { false, "The preset changed. Try the edit again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+    return applyStructuralPlan(
+        documentGeneration,
+        session_.planKeytrackingPointMove(
+            session_.revision(), curve, point, std::move(pitch), std::move(amount)));
+}
+
+PresetWiringResult PresetWiring::removeKeytrackingPoint(
+    const std::size_t curve,
+    const std::size_t point,
+    const std::uint64_t documentGeneration)
+{
+    if (documentGeneration != session_.documentGeneration())
+        return { false, "The preset changed. Try the edit again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+    return applyStructuralPlan(
+        documentGeneration,
+        session_.planKeytrackingPointRemove(session_.revision(), curve, point));
+}
+
 PresetWiringResult PresetWiring::macro(
     const ui::MacroAction& action)
 {

@@ -43,6 +43,7 @@ struct PresetSessionResult
     bool ok = false;
     std::string error;
     std::vector<preset::Diagnostic> diagnostics;
+    std::vector<preset::PlanResult::Warning> warnings;
 };
 
 /// A template document that is read and checked, but not in a session yet.
@@ -113,6 +114,9 @@ public:
     const std::filesystem::path& factoryRoot() const;
     /// Returns the message-thread revision of the current session replacement.
     std::uint64_t revision() const;
+    /// Returns the monotonic generation of the current document instance.
+    /// Increments on every edit, restore, new, open, and save-as replacement.
+    std::uint64_t documentGeneration() const noexcept;
     /// Returns the last saved bytes. The result is empty when New has not been saved.
     const std::optional<std::string>& savedBytes() const;
     /// Returns whether current bytes differ from the saved bytes.
@@ -159,6 +163,36 @@ public:
     /// Plans one parameter edit after checking session revision and editability.
     preset::PlanResult planParamValue(
         std::uint64_t revision, const std::string& id, std::string replacement) const;
+    /// Plans one effect type change after checking session revision and editability.
+    preset::PlanResult planEffectType(
+        std::uint64_t revision, std::size_t slot, preset::EffectType type) const;
+    /// Plans one effect move or swap after checking session revision and editability.
+    preset::PlanResult planEffectMove(
+        std::uint64_t revision, std::size_t fromSlot, std::size_t toSlot) const;
+    /// Plans adding one modulation route after checking session revision and editability.
+    preset::PlanResult planModMatrixAdd(
+        std::uint64_t revision, std::string source, std::string destination) const;
+    /// Plans removing one modulation route after checking session revision and editability.
+    preset::PlanResult planModMatrixRemove(
+        std::uint64_t revision, std::size_t connectionIndex) const;
+    /// Plans switching one source between Wavetable and Noise after checking session revision and editability.
+    preset::PlanResult planSourceType(
+        std::uint64_t revision, std::size_t source, preset::SourceType type) const;
+    /// Plans choosing one wavetable ID and optional name for one source after checking session revision and editability.
+    preset::PlanResult planWavetableChoice(
+        std::uint64_t revision, std::size_t source,
+        std::string id, std::optional<std::string> name) const;
+    /// Plans adding one Keytracking point after checking session revision and editability.
+    preset::PlanResult planKeytrackingPointAdd(
+        std::uint64_t revision, std::size_t curve,
+        std::string pitch, std::string amount) const;
+    /// Plans moving one Keytracking point after checking session revision and editability.
+    preset::PlanResult planKeytrackingPointMove(
+        std::uint64_t revision, std::size_t curve, std::size_t point,
+        std::string pitch, std::string amount) const;
+    /// Plans removing one Keytracking point after checking session revision and editability.
+    preset::PlanResult planKeytrackingPointRemove(
+        std::uint64_t revision, std::size_t curve, std::size_t point) const;
     /// Applies a plan for the current session revision and leaves failures unchanged.
     PresetSessionResult applyEdit(std::uint64_t revision, const preset::EditPlan& plan);
     /// Applies a successful plan result and leaves planning failures unchanged.
@@ -178,6 +212,7 @@ private:
     std::optional<std::string> savedBytes_;
     std::filesystem::path factoryRoot_;
     std::uint64_t revision_ = 0;
+    std::uint64_t documentGeneration_ = 0;
     solstice::win::RuntimeLog* log_ = nullptr;
 
     void loadInitialDocument();
