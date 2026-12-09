@@ -1,5 +1,6 @@
 #include "panels/RoutingPage.h"
 
+#include "panels/ControlFactory.h"
 #include "theme/SolsticeTheme.h"
 
 #include <cmath>
@@ -59,6 +60,59 @@ bool fieldOn(const ControlValues& values, const juce::String& id)
 {
     const auto* spec = findControl(id.toStdString());
     return spec == nullptr || controlValue(values, *spec) >= (spec->minimum + spec->maximum) * 0.5;
+}
+
+// The same check as SourceCard: a present power field below its midpoint.
+bool sourceOff(const ControlValues& values, int source)
+{
+    const auto* spec = findControl(("Source " + juce::String(source) + " Enabled").toStdString());
+    return spec != nullptr && fieldValue(values, *spec).present
+        && controlValue(values, *spec) < (spec->minimum + spec->maximum) * 0.5;
+}
+
+HelpNotice serialNotice()
+{
+    return { HelpNoticeKind::DisabledDependency,
+             "In the Serial configuration, Filter 1 feeds Filter 2, so the sends to Filter 2 are off.",
+             "Use the send to Filter 1. Filter 1 then feeds Filter 2." };
+}
+
+HelpNotice sourceOffNotice(int source)
+{
+    const auto name = "Source " + juce::String(source);
+    return { HelpNoticeKind::DisabledDependency, name + " is off, so its sends pass no signal.",
+             "Turn on the Power switch in the " + name + " row." };
+}
+
+HelpNotice filterOffNotice(int filter)
+{
+    const auto name = "Filter " + juce::String(filter);
+    return { HelpNoticeKind::DisabledDependency, name + " is off, so its outputs pass no signal.",
+             "Turn on " + name + " power." };
+}
+
+// Adds a reason that the page owns to the help of a generated control. The control keeps the notices of its field.
+void addNotice(juce::Component* control, const HelpNotice& notice)
+{
+    const auto* current = control != nullptr ? controlModel(*control) : nullptr;
+    if (current == nullptr || !current->help.has_value())
+        return;
+    auto model = *current;
+    model.help->notices.push_back(notice);
+    setControlModel(*control, std::move(model));
+}
+
+// The accessible description of a help model, in the same order as the value primitives.
+juce::String describe(const HelpModel& help)
+{
+    juce::StringArray lines;
+    for (const auto& notice : help.notices)
+        lines.add((noticeName(notice.kind) + ". " + notice.reason + " " + notice.nextAction).trim());
+    lines.add(help.summary);
+    lines.add(help.detail);
+    lines.add(domainText(help));
+    lines.removeEmptyStrings();
+    return lines.joinIntoString("\n");
 }
 
 juce::Rectangle<int> relative(tokens::canvas::Bounds bounds, tokens::canvas::Bounds origin)
@@ -190,13 +244,30 @@ void ConfigurationTile::setModel(ControlModel model)
     setToggleState(selected(), juce::dontSendNotification);
     // The tile only shows the stored choice, so it always uses the read-only state.
     setControlFlags(*this, true, model_.invalid, model_.busy, model_.compact);
-    setTooltip(model_.label + ": " + name_ + ". Read-only: Solstice cannot write this field.");
+    const auto help = helpModel();
+    setDescription(help.has_value() ? describe(*help) : juce::String());
     repaint();
 }
 
 bool ConfigurationTile::selected() const noexcept
 {
     return std::abs(model_.value - raw_) < 0.5;
+}
+
+std::optional<HelpModel> ConfigurationTile::helpModel() const
+{
+    auto help = model_.help;
+    if (!help.has_value())
+        return help;
+    if (!help->value.has_value() && model_.valueText.isNotEmpty())
+        help->value = model_.valueText;
+    auto line = "This tile shows the " + name_ + " configuration.";
+    if (selected())
+        line << " It is the stored configuration.";
+    else if (model_.valueText.isNotEmpty())
+        line << " The stored configuration is " << model_.valueText << ".";
+    help->detail = help->detail.isEmpty() ? line : help->detail + "\n" + line;
+    return help;
 }
 
 void ConfigurationTile::paintButton(juce::Graphics& graphics, bool, bool)
@@ -500,6 +571,17 @@ void RoutingPage::updateSources()
         card.modulated = modulated;
         card.unavailable = serialUnavailable(model_.values);
         sources_[index]->setModel(std::move(card));
+
+        const auto source = static_cast<int>(index) + 1;
+        const auto off = sourceOff(model_.values, source);
+        const auto serial = serialUnavailable(model_.values);
+        for (const auto& id : sourceSendFields(source))
+        {
+            if (off)
+                addNotice(sources_[index]->control(id), sourceOffNotice(source));
+            if (serial.contains(id))
+                addNotice(sources_[index]->control(id), serialNotice());
+        }
     }
 
     const auto mark = [&modulated](SendCell& cell)
@@ -529,13 +611,21 @@ void RoutingPage::updatePanels()
     }
 
     powerFields_.setValues(values, enabled);
-    ringFields_.setValues(values, enabled, serialUnavailable(values));
+    const auto serial = serialUnavailable(values);
+    ringFields_.setValues(values, enabled, serial);
+    for (const auto& id : serial)
+        addNotice(ringFields_.placed(id), serialNotice());
     for (int group = 0; group < 3; ++group)
     {
         // A filter that is off passes no signal, so its outputs show the disabled state.
-        const auto on = group == 1 || fieldOn(values, filterPower(group == 0 ? 1 : 2));
-        outputFields_[static_cast<std::size_t>(group)]->setValues(values, enabled && on);
+        const auto filter = group == 0 ? 1 : 2;
+        const auto on = group == 1 || fieldOn(values, filterPower(filter));
+        auto& fields = *outputFields_[static_cast<std::size_t>(group)];
+        fields.setValues(values, enabled && on);
         outputs_[static_cast<std::size_t>(group)]->setDimmed(!enabled || !on);
+        if (!on)
+            for (int index = 0; index < 3; ++index)
+                addNotice(fields.placed(outputField(group, index)), filterOffNotice(filter));
     }
 }
 
