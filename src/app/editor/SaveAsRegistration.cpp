@@ -93,9 +93,12 @@ void registerSaveAs(EditorParts& parts)
             }
 
             const auto& submit = std::get<ui::SubmitSaveAs>(action);
+            const auto shownTarget = parts.saveAs->model().target;
             auto model = modelFor(submit.request);
-            // A name that exists shows Update and the warning first. Only a click on Update replaces the file.
-            if (!model.available || (model.mode == ui::SaveAsMode::Update && submit.mode != ui::SaveAsMode::Update))
+            // A name that exists shows Update and the warning first. Only a click on Update for the target that the
+            // panel showed replaces the file. A name typed after the panel showed Update gets its own warning first.
+            const bool confirmed = submit.mode == ui::SaveAsMode::Update && model.target == shownTarget;
+            if (!model.available || (model.mode == ui::SaveAsMode::Update && !confirmed))
             {
                 parts.saveAs->setModel(std::move(model));
                 return;

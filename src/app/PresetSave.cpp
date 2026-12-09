@@ -3,6 +3,9 @@
 #include "SoundpackPaths.h"
 #include "Win.h"
 
+#include <algorithm>
+#include <cctype>
+#include <cstddef>
 #include <exception>
 #include <system_error>
 #include <utility>
@@ -15,6 +18,17 @@ namespace
 std::string pathTextError(const std::error_code& error)
 {
     return error ? error.message() : "The preset name is invalid.";
+}
+
+// Adds the extension after the full name, so "Piano.v2" keeps ".v2". A name with the extension keeps it as is.
+std::string presetFileName(const std::string& name)
+{
+    constexpr std::string_view extension = ".equatorpreset";
+    const bool hasExtension = name.size() >= extension.size()
+        && std::equal(extension.begin(), extension.end(), name.end() - static_cast<std::ptrdiff_t>(extension.size()),
+                      [](char wanted, char actual)
+                      { return wanted == std::tolower(static_cast<unsigned char>(actual)); });
+    return hasExtension ? name : name + std::string(extension);
 }
 
 bool validName(std::string_view name, std::string& error)
@@ -115,8 +129,7 @@ ui::SaveAsModel saveAsModel(
     }
     const auto folder = request.type == ui::SaveAsPresetType::Mpe
         ? std::filesystem::path("MPE") : std::filesystem::path("Standard");
-    model.target = root.path / folder /
-        (std::filesystem::u8path(request.name).replace_extension(".equatorpreset"));
+    model.target = root.path / folder / std::filesystem::u8path(presetFileName(request.name));
 
     std::error_code error;
     const bool exists = std::filesystem::exists(model.target, error);
