@@ -35,10 +35,15 @@ struct RoutingPageModel
  * shows the stored choice. It takes no keyboard focus and sends no event,
  * because Solstice has no writer and no Equator2 evidence for this field.
  *
+ * The tile is a help target. Its help is the catalog topic of the field with
+ * the stored choice as the value, a line that names the tile and the stored
+ * configuration, and the read-only notice of the field. The accessible
+ * description has the same notices, summary, detail, and choices.
+ *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. It cannot fail and writes no disk state.
  */
-class ConfigurationTile final : public juce::Button
+class ConfigurationTile final : public juce::Button, public HelpTarget
 {
 public:
     /** The four filter configurations in field order. */
@@ -66,6 +71,12 @@ public:
 
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
     void paintButton(juce::Graphics&, bool isMouseOver, bool isButtonDown) override;
+    /**
+     * Returns the help of the field for this tile, or nothing if the field
+     * has no catalog topic. Call it on the JUCE message thread. It sends no
+     * event. Allocation can throw an exception.
+     */
+    std::optional<HelpModel> helpModel() const override;
 
 private:
     Diagram diagram_;
@@ -94,6 +105,13 @@ private:
  * send no event, as the Equator2 manual says. The page shows no control for
  * "Ring Mod Enabled", as in Equator2.
  * The preset keeps the stored bytes of that field.
+ *
+ * Each send, output, and power switch shows the catalog help of its schema
+ * ID. A control that the page turns off also gets the reason in its help and
+ * in its accessible description: Serial for a send to Filter 2, a
+ * powered-off source for its sends, and a powered-off filter for its
+ * outputs. Each reason gives the next action. The app gives the ROUTING page
+ * topic through the shell page help.
  *
  * Each ControlEvent goes to the control callback. The page does not store a
  * committed value. The owner sends a new model. A content choice in a source

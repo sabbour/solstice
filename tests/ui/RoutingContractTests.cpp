@@ -2,8 +2,10 @@
 
 #include "GeneratedLayoutContract.h"
 #include "components/ComboBox.h"
+#include "components/HelpModel.h"
 #include "editor/RoutingFixture.h"
 #include "editor/SynthFixture.h"
+#include "panels/ControlFactory.h"
 #include "panels/LowerWorkspace.h"
 #include "panels/RoutingPage.h"
 #include "panels/SynthPage.h"
@@ -13,6 +15,8 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -178,6 +182,60 @@ ui::Knob& sendKnob(ui::SendCell& cell)
     auto* knob = cell.knob();
     REQUIRE(knob != nullptr);
     return *knob;
+}
+
+// The nearest help above a component, in the same order as the shell finds it.
+std::optional<ui::HelpModel> nearestHelp(juce::Component& component)
+{
+    for (auto* item = &component; item != nullptr; item = item->getParentComponent())
+        if (const auto* target = dynamic_cast<const ui::HelpTarget*>(item))
+            if (auto model = target->helpModel())
+                return model;
+    return std::nullopt;
+}
+
+// A control resolves to the catalog entry of its schema ID, not to the page topic.
+void checkCatalogHelp(const ui::HelpModel& help, const juce::String& id)
+{
+    CAPTURE(text(id));
+    CHECK(help.id == id);
+    const auto* topic = ui::findHelp(id.toStdString());
+    REQUIRE(topic != nullptr);
+    CHECK(help.title == juce::String::fromUTF8(topic->title.data(), static_cast<int>(topic->title.size())));
+    CHECK(help.summary.isNotEmpty());
+    CHECK(help.detail.isNotEmpty());
+}
+
+const ui::HelpNotice* findNotice(const ui::HelpModel& help, const juce::String& reason)
+{
+    for (const auto& notice : help.notices)
+        if (notice.reason.contains(reason))
+            return &notice;
+    return nullptr;
+}
+
+void collect(juce::Component& component, std::vector<juce::Component*>& components)
+{
+    components.push_back(&component);
+    for (auto* child : component.getChildren())
+        collect(*child, components);
+}
+
+// The knob takes the pointer and the keyboard focus on its inner slider.
+juce::Component& focusTarget(ui::Knob& knob)
+{
+    for (auto* child : knob.getChildren())
+        if (dynamic_cast<juce::Slider*>(child) != nullptr)
+            return *child;
+    return knob;
+}
+
+bool showing(const juce::Component& component, const juce::Component& root)
+{
+    for (auto* item = &component; item != nullptr && item != &root; item = item->getParentComponent())
+        if (!item->isVisible())
+            return false;
+    return true;
 }
 } // namespace
 
@@ -599,4 +657,227 @@ TEST_CASE("CP14: a ROUTING send edit keeps the selected SYNTH source and the low
     CHECK(synth.source(0).content().model().value == doctest::Approx(before + 1));
     CHECK(workspace.getParentComponent() == &shell.canvas());
     CHECK(edits.size() == 2);
+}
+
+TEST_CASE("C-routing: each visible ROUTING control resolves to its catalog entry with a summary and a detail")
+{
+    RoutingCanvas canvas;
+    auto& routing = canvas.routing;
+    std::vector<juce::Component*> components;
+    collect(routing, components);
+
+    std::set<std::string> resolved;
+    for (auto* component : components)
+    {
+        if (!showing(*component, routing))
+            continue;
+        juce::String id;
+        if (const auto* tile = dynamic_cast<const ui::ConfigurationTile*>(component))
+            id = tile->model().id;
+        else if (const auto* model = ui::controlModel(*component))
+            id = model->id;
+        else
+            continue;
+        CAPTURE(text(id));
+        // The content selector of a source header has no schema field. SourceCard gives its help with C-synth.
+        if (ui::findHelp(id.toStdString()) == nullptr && id.endsWith(" Content"))
+            continue;
+        const auto help = nearestHelp(*component);
+        REQUIRE(help.has_value());
+        checkCatalogHelp(*help, id);
+        // The inner focus target gives the same topic, so the pointer and the keyboard give the same help.
+        for (auto* child : component->getChildren())
+            if (const auto inner = nearestHelp(*child))
+                CHECK(inner->id == help->id);
+        resolved.insert(text(id));
+    }
+
+    std::vector<std::string> expectedIds { "Filter Routing Type", "Filter 1 Enabled", "Filter 2 Enabled" };
+    for (int source = 1; source <= 6; ++source)
+    {
+        for (const auto& send : ui::sourceSendFields(source))
+            expectedIds.push_back(text(send));
+        expectedIds.push_back("Source " + std::to_string(source) + " Enabled");
+        expectedIds.push_back("Source " + std::to_string(source) + " Type");
+    }
+    for (const auto* destination : { "Filter 1", "Filter 2", "FX 1", "FX 2", "Dry" })
+        expectedIds.push_back(std::string("Ring Mod to ") + destination + " Mixer Gain");
+    for (const auto* input : { "Input 1", "Output", "Input 2" })
+        for (const auto* destination : { "FX 1", "FX 2", "Dry" })
+            expectedIds.push_back(std::string(input) + " to " + destination + " Mixer Gain");
+    for (const auto& id : expectedIds)
+    {
+        CAPTURE(id);
+        CHECK(resolved.count(id) == 1);
+    }
+
+    // Each tile gives the same field topic, the stored choice, and its own diagram name.
+    canvas.set("Filter Routing Type", 1.0);
+    for (int index = 0; index < 4; ++index)
+    {
+        auto& tile = routing.tile(index);
+        CAPTURE(text(tile.name()));
+        const auto help = tile.helpModel();
+        REQUIRE(help.has_value());
+        checkCatalogHelp(*help, "Filter Routing Type");
+        REQUIRE(help->value.has_value());
+        CHECK(*help->value == "Parallel");
+        CHECK(help->detail.contains("This tile shows the " + tile.name() + " configuration."));
+        CHECK(help->detail.contains(index == 1 ? "It is the stored configuration." : "The stored configuration is Parallel."));
+        CHECK(std::holds_alternative<ui::HelpChoices>(help->domain));
+    }
+}
+
+TEST_CASE("C-routing: a ROUTING control that is off gives the reason and the next action")
+{
+    RoutingCanvas canvas;
+    auto& routing = canvas.routing;
+    // Mock 02: Source 1 plays, Sources 2 to 6 are off, Filter 1 is on, and Filter 2 is off.
+    canvas.set("Filter Routing Type", 0.0);
+
+    const auto check = [](ui::Knob& knob, const juce::String& reason, const juce::String& nextAction)
+    {
+        CAPTURE(text(knob.model().id));
+        CHECK_FALSE(knob.model().enabled);
+        const auto help = knob.helpModel();
+        REQUIRE(help.has_value());
+        const auto* notice = findNotice(*help, reason);
+        REQUIRE(notice != nullptr);
+        CHECK(notice->kind == ui::HelpNoticeKind::DisabledDependency);
+        CHECK(notice->nextAction == nextAction);
+        // The accessible description gives the same reason on the focus target.
+        auto description = knob.getDescription();
+        for (auto* child : knob.getChildren())
+            description << "\n" << child->getDescription();
+        CHECK(description.contains(reason));
+        CHECK(description.contains(nextAction));
+    };
+
+    const juce::String serial { "In the Serial configuration, Filter 1 feeds Filter 2, so the sends to Filter 2 are off." };
+    const juce::String serialAction { "Use the send to Filter 1. Filter 1 then feeds Filter 2." };
+    check(sendKnob(routing.source(0).sendCell(1)), serial, serialAction);
+    check(sendKnob(routing.ringModCell(1)), serial, serialAction);
+    check(sendKnob(routing.source(1).sendCell(0)), "Source 2 is off, so its sends pass no signal.",
+          "Turn on the Power switch in the Source 2 row.");
+    // A send can have two reasons. Each one shows.
+    check(sendKnob(routing.source(1).sendCell(1)), serial, serialAction);
+    check(sendKnob(routing.source(1).sendCell(1)), "Source 2 is off", "Turn on the Power switch in the Source 2 row.");
+    for (int index = 0; index < 3; ++index)
+        check(sendKnob(routing.outputCell(2, index)), "Filter 2 is off, so its outputs pass no signal.", "Turn on Filter 2 power.");
+
+    // A live control has no page reason.
+    for (auto* knob : { &sendKnob(routing.source(0).sendCell(0)), &sendKnob(routing.ringModCell(0)),
+                        &sendKnob(routing.outputCell(0, 0)), &sendKnob(routing.outputCell(1, 0)) })
+    {
+        CAPTURE(text(knob->model().id));
+        CHECK(knob->model().enabled);
+        REQUIRE(knob->helpModel().has_value());
+        CHECK(knob->helpModel()->notices.empty());
+    }
+
+    // When the state changes, the help keeps its ID and the reason goes away.
+    canvas.set("Filter Routing Type", 1.0);
+    canvas.set("Source 2 Enabled", 1.0);
+    canvas.set("Filter 2 Enabled", 1.0);
+    for (auto* knob : { &sendKnob(routing.source(0).sendCell(1)), &sendKnob(routing.ringModCell(1)),
+                        &sendKnob(routing.source(1).sendCell(0)), &sendKnob(routing.outputCell(2, 0)) })
+    {
+        CAPTURE(text(knob->model().id));
+        CHECK(knob->model().enabled);
+        const auto help = knob->helpModel();
+        REQUIRE(help.has_value());
+        CHECK(help->id == knob->model().id);
+        CHECK(help->notices.empty());
+    }
+
+    // The tiles only show the field, so each tile gives the read-only reason and the next action.
+    const auto help = routing.tile(0).helpModel();
+    REQUIRE(help.has_value());
+    REQUIRE_FALSE(help->notices.empty());
+    CHECK(help->notices.front().kind == ui::HelpNoticeKind::Unsupported);
+    CHECK(help->notices.front().reason.isNotEmpty());
+    CHECK(help->notices.front().nextAction.isNotEmpty());
+    CHECK(routing.tile(0).getDescription().contains(help->notices.front().reason));
+    CHECK(routing.tile(0).getDescription().contains(help->summary));
+    CHECK(canvas.edits.empty());
+}
+
+TEST_CASE("C-routing: the shell shows ROUTING control help and F1 pins the ROUTING page topic")
+{
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        RoutingCanvas canvas(scale);
+        auto& shell = canvas.shell;
+        auto& routing = canvas.routing;
+        // Like the app registration: the ROUTING page gives the page.routing topic.
+        shell.setPageHelp([](const juce::String& pageName, const juce::Component* modal) -> std::optional<ui::HelpModel> {
+            if (modal == nullptr && pageName == "ROUTING")
+                if (const auto* topic = ui::findHelp("page.routing"))
+                    return ui::helpModel(*topic);
+            return std::nullopt;
+        });
+
+        shell.setPointerTarget(&routing.tile(2));
+        REQUIRE(shell.helpTopic().has_value());
+        checkCatalogHelp(*shell.helpTopic(), "Filter Routing Type");
+        CHECK(shell.helpView().isVisible());
+        REQUIRE(shell.showPendingTooltip());
+        CHECK(shell.tooltip().text() == ui::tooltipText(*shell.helpTopic()));
+
+        auto& knob = sendKnob(routing.outputCell(2, 1));
+        shell.setPointerTarget(&focusTarget(knob));
+        REQUIRE(shell.helpTopic().has_value());
+        checkCatalogHelp(*shell.helpTopic(), "Input 2 to FX 2 Mixer Gain");
+        CHECK(findNotice(*shell.helpTopic(), "Filter 2 is off") != nullptr);
+
+        // F1 with no target pins the page topic. It does not stand in for a control topic.
+        shell.setPointerTarget(nullptr);
+        CHECK_FALSE(shell.helpView().isVisible());
+        shell.keyPressed(juce::KeyPress(juce::KeyPress::F1Key));
+        REQUIRE(shell.helpTopic().has_value());
+        CHECK(shell.helpTopic()->id == "page.routing");
+        CHECK(shell.helpTopic()->summary.isNotEmpty());
+        CHECK(shell.helpTopic()->detail.isNotEmpty());
+        CHECK(shell.helpView().isVisible());
+        CHECK(shell.helpView().getBounds() == ui::canvasRectangle(ui::tokens::canvas::info));
+        shell.helpView().keyPressed(juce::KeyPress(juce::KeyPress::F1Key));
+        CHECK(canvas.edits.empty());
+    }
+}
+
+TEST_CASE("C-routing: reading the help and the accessible description of ROUTING sends no action")
+{
+    RoutingCanvas canvas;
+    auto& routing = canvas.routing;
+    auto contents = 0;
+    routing.setContentCallback([&contents](const ui::ContentEvent&) { ++contents; });
+
+    std::vector<juce::Component*> components;
+    collect(routing, components);
+    auto helps = 0;
+    auto handlers = 0;
+    for (auto* component : components)
+    {
+        if (const auto* target = dynamic_cast<const ui::HelpTarget*>(component))
+            if (const auto help = target->helpModel())
+            {
+                (void) ui::tooltipText(*help);
+                (void) ui::helpText(*help);
+                ++helps;
+            }
+        const auto handler = component->createAccessibilityHandler();
+        if (handler == nullptr)
+            continue;
+        ++handlers;
+        (void) handler->getTitle();
+        (void) handler->getDescription();
+        (void) handler->getHelp();
+        if (auto* value = handler->getValueInterface())
+            (void) value->getCurrentValueAsString();
+    }
+    CHECK(helps >= 50);
+    CHECK(handlers > 0);
+    CHECK(canvas.edits.empty());
+    CHECK(contents == 0);
 }

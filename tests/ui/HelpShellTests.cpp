@@ -57,9 +57,8 @@ constexpr std::array<double, 2> scales { 1.0, 0.75 };
 
 // Surfaces that have no help yet. Each line names the #63 slice that adds the help and removes the line. The list
 // can only get shorter. #63 ends with an empty list.
-constexpr std::array<std::string_view, 9> pendingHelpSurfaces {
+constexpr std::array<std::string_view, 8> pendingHelpSurfaces {
     "C-synth: SYNTH composites",
-    "C-routing: ROUTING composites",
     "C-effects: EFFECTS composites",
     "C-workspace: lower workspace composites",
     "C-global: GLOBAL controls",
