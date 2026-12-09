@@ -54,6 +54,8 @@ public:
     static constexpr const char* titleText { "SAVE AS" };
     /** The replacement warning for an existing name. */
     static constexpr const char* warningText { "A preset with this name exists. Update replaces it." };
+    /** The upgrade notice for a supported older preset. */
+    static constexpr const char* upgradeText { "Save a 2.0.11 copy. The original stays unchanged." };
 
     /** Makes the panel with an empty model. */
     SaveAsPanel();
@@ -76,7 +78,7 @@ public:
     TextField& descriptionField() noexcept;
     /** Returns the target path line. The panel owns it. */
     TextLine& targetLine() noexcept;
-    /** Returns the replacement warning line. It is visible only for Update. The panel owns it. */
+    /** Returns the warning or upgrade notice line. It is visible for Update or an upgrade. The panel owns it. */
     TextLine& warningLine() noexcept;
     /** Returns the error line. It is visible only when the model has an error. The panel owns it. */
     TextLine& errorLine() noexcept;

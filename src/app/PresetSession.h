@@ -149,6 +149,7 @@ public:
         bool replaceChangedFile = false);
     /// Writes a copy and makes it current after publication succeeds.
     /// A copy gets a new UUID. Update at the open path keeps its UUID.
+    /// A supported older preset upgrades to 2.0.11 as a new copy and cannot replace an existing file.
     /// Changed metadata gets a plan; unchanged metadata keeps its exact bytes.
     PresetSessionResult saveAs(
         const std::filesystem::path& file,
