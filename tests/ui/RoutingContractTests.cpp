@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "DesktopTest.h"
 #include "GeneratedLayoutContract.h"
 #include "components/ComboBox.h"
 #include "components/HelpModel.h"
@@ -8,6 +9,7 @@
 #include "panels/ControlFactory.h"
 #include "panels/LowerWorkspace.h"
 #include "panels/RoutingPage.h"
+#include "panels/SchemaControls.h"
 #include "panels/SynthPage.h"
 #include "shell/AppShell.h"
 #include "theme/SolsticeTheme.h"
@@ -21,6 +23,16 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOGDI
+#define NOGDI
+#endif
+#include <windows.h>
 
 namespace
 {
@@ -392,13 +404,16 @@ TEST_CASE("A filter configuration tile shows the stored choice and sends no even
     CHECK(routing.tile(2).selected());
     CHECK_FALSE(routing.tile(0).selected());
 
-    // The schema has no writer and no Equator2 evidence for this field, so the tiles only show it.
+    // The schema has no writer and no Equator2 evidence for this field, so the tiles only show it. They keep the focus
+    // so the keyboard can read their help.
     for (int index = 0; index < 4; ++index)
     {
         CAPTURE(index);
         auto& tile = routing.tile(index);
-        CHECK_FALSE(tile.getWantsKeyboardFocus());
+        CHECK(tile.getWantsKeyboardFocus());
         CHECK(static_cast<bool>(tile.getProperties()[ui::property::readOnly]));
+        static_cast<juce::Component&>(tile).keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+        CHECK(tile.selected() == (index == 2));
     }
     CHECK(canvas.edits.empty());
 }
@@ -880,4 +895,104 @@ TEST_CASE("C-routing: reading the help and the accessible description of ROUTING
     CHECK(handlers > 0);
     CHECK(canvas.edits.empty());
     CHECK(contents == 0);
+}
+
+namespace
+{
+// JUCE sends focus callbacks as posted messages. The test runs no message loop, so it dispatches them here.
+void dispatchPostedMessages()
+{
+    MSG message;
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0)
+    {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+}
+
+// Locks each catalog field that the page shows, as a factory original does. The owner notice gives the reason.
+ui::RoutingPageModel lockedModel(ui::RoutingPageModel model)
+{
+    for (const auto& spec : ui::controlCatalog())
+    {
+        auto field = ui::fieldValue(model.values, spec);
+        field.presetLocked = true;
+        field.notices.push_back({ ui::HelpNoticeKind::FactoryReadOnly, "This is a factory preset.", "Save a copy to edit it." });
+        model.values[juce::String(std::string(spec.schemaId))] = std::move(field);
+    }
+    return model;
+}
+} // namespace
+
+TEST_CASE("C-routing: a locked preset or a page with no edits keeps tile help and gives no page reason")
+{
+    for (const auto locked : { false, true })
+    {
+        CAPTURE(locked);
+        RoutingCanvas canvas;
+        auto& shell = canvas.shell;
+        auto& routing = canvas.routing;
+        // Mock 02 in Serial: without a lock, these controls get page reasons.
+        canvas.set("Filter Routing Type", 0.0);
+        auto model = routing.model();
+        if (locked)
+            model = lockedModel(std::move(model));
+        else
+            model.enabled = false;
+        routing.setModel(std::move(model));
+
+        for (int index = 0; index < 4; ++index)
+        {
+            CAPTURE(index);
+            auto& tile = routing.tile(index);
+            CHECK(tile.isEnabled());
+            CHECK(tile.getWantsKeyboardFocus());
+            CHECK_FALSE(tile.model().enabled);
+            shell.setPointerTarget(&tile);
+            REQUIRE(shell.helpTopic().has_value());
+            checkCatalogHelp(*shell.helpTopic(), "Filter Routing Type");
+        }
+
+        // Without edits, the Serial, source-off, and filter-off next actions cannot help.
+        for (auto* knob : { &sendKnob(routing.source(0).sendCell(1)), &sendKnob(routing.ringModCell(1)),
+                            &sendKnob(routing.source(1).sendCell(0)), &sendKnob(routing.outputCell(2, 0)) })
+        {
+            CAPTURE(text(knob->model().id));
+            CHECK_FALSE(knob->model().enabled);
+            const auto help = knob->helpModel();
+            REQUIRE(help.has_value());
+            CHECK(help->id == knob->model().id);
+            for (const auto& notice : help->notices)
+                CHECK(notice.kind != ui::HelpNoticeKind::DisabledDependency);
+            CHECK((findNotice(*help, "This is a factory preset.") != nullptr) == locked);
+        }
+
+        // A real pointer move and a real keyboard focus reach the tile.
+        if (!solstice::test::desktopTestsEnabled())
+            continue;
+        shell.setPointerTarget(nullptr);
+        auto& tile = routing.tile(3);
+        {
+            solstice::test::PointerHost host(shell);
+            REQUIRE(host.send(tile, tile.getLocalBounds().getCentre().toFloat(), false));
+            REQUIRE(shell.helpTopic().has_value());
+            checkCatalogHelp(*shell.helpTopic(), "Filter Routing Type");
+            shell.setPointerTarget(nullptr);
+        }
+
+        // The screen reader focus needs a native window.
+        solstice::test::DesktopTestWindow window(shell);
+        dispatchPostedMessages();
+        auto* handler = tile.getAccessibilityHandler();
+        REQUIRE(handler != nullptr);
+        handler->grabFocus();
+        dispatchPostedMessages();
+        CHECK(tile.hasKeyboardFocus(false));
+        REQUIRE(shell.helpTopic().has_value());
+        checkCatalogHelp(*shell.helpTopic(), "Filter Routing Type");
+        CHECK(shell.keyPressed(juce::KeyPress(juce::KeyPress::F1Key)));
+        REQUIRE(shell.helpTopic().has_value());
+        CHECK(shell.helpTopic()->id == "Filter Routing Type");
+        CHECK(canvas.edits.empty());
+    }
 }

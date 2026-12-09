@@ -32,8 +32,10 @@ struct RoutingPageModel
  * of the stored choice shows the selected state.
  *
  * The model is the model of the "Filter Routing Type" field. The tile only
- * shows the stored choice. It takes no keyboard focus and sends no event,
- * because Solstice has no writer and no Equator2 evidence for this field.
+ * shows the stored choice. It sends no event, because Solstice has no
+ * writer and no Equator2 evidence for this field. The tile stays enabled
+ * and takes keyboard focus in each state, so the pointer and the keyboard
+ * can read its help. A disabled model only changes the paint.
  *
  * The tile is a help target. Its help is the catalog topic of the field with
  * the stored choice as the value, a line that names the tile and the stored
@@ -110,7 +112,9 @@ private:
  * ID. A control that the page turns off also gets the reason in its help and
  * in its accessible description: Serial for a send to Filter 2, a
  * powered-off source for its sends, and a powered-off filter for its
- * outputs. Each reason gives the next action. The app gives the ROUTING page
+ * outputs. Each reason gives the next action. A page that accepts no edits,
+ * or a field of a locked preset, gets no page reason, because the owner
+ * notices give the reason and the next action. The app gives the ROUTING page
  * topic through the shell page help.
  *
  * Each ControlEvent goes to the control callback. The page does not store a
