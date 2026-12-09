@@ -1,0 +1,11 @@
+# User Guide
+
+Solstice is a Windows editor for MPE presets and Soundpacks. It plays each sound through the ROLI Studio Player VST3 engine. This guide shows how to set up Solstice, find and save presets, edit and play sounds, and install Soundpacks.
+
+- [Get started](/guide/get-started): install Solstice and prepare ROLI Studio Player.
+- [Find and save presets](/guide/find-and-save-presets): browse the library, keep favorites, and save your copies.
+- [Edit sounds](/guide/edit-sounds): use the `SYNTH`, `ROUTING`, `EFFECTS`, and `GLOBAL` controls.
+- [Play and audition](/guide/play-and-audition): hear each edit with the on-screen piano or an MPE controller.
+- [Manage Soundpacks](/guide/manage-soundpacks): build, import, and install packs.
+- [Troubleshoot](/guide/troubleshoot): fix setup, sound, and install problems.
+- [Release 0.1.0](/release-0.1.0): read what the first release contains.

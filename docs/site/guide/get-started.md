@@ -1,0 +1,41 @@
+# Get started
+
+Solstice needs ROLI Studio Player 1.4.1 on Windows 10 or 11 x64. On the first launch, Solstice opens the setup page. The setup page prepares ROLI Studio Player and the preset and Soundpack folders.
+
+## Install Solstice
+
+1. Download the Windows x64 release ZIP from the [GitHub releases page](https://github.com/sabbour/solstice/releases).
+2. Compare the SHA-256 hash of the ZIP with the checksum file in the release.
+3. Extract the ZIP to a folder that you own, for example `C:\Tools\Solstice`.
+4. Start `Solstice.exe`.
+
+## Patch ROLI Studio Player
+
+<figure class="sol-frame">
+  <img src="/images/onboarding.png" alt="The setup page with the two ROLI Studio Player files and the preset and Soundpack folders">
+  <span class="sol-pin sol-badge" style="--x: 11%; --y: 31%;">1</span>
+  <span class="sol-pin sol-badge" style="--x: 11%; --y: 61%;">2</span>
+  <span class="sol-pin sol-badge" style="--x: 52%; --y: 31%;">3</span>
+  <span class="sol-pin sol-badge" style="--x: 75%; --y: 72%;">4</span>
+</figure>
+
+<ol class="sol-legend">
+  <li><span class="sol-badge">1</span><div><strong>EXE and VST3 patch status:</strong> shows whether <code>ROLI Studio Player.exe</code> and <code>ROLI Studio Player.vst3</code> are <code>missing</code>, <code>original</code>, <code>patched</code>, <code>unsupported</code>, <code>busy</code>, or <code>unreadable</code>.</div></li>
+  <li><span class="sol-badge">2</span><div><strong>Check Again / Patch button:</strong> runs a fresh file scan or starts the administrator patch helper.</div></li>
+  <li><span class="sol-badge">3</span><div><strong>Preset and Soundpack folders:</strong> sets the preset folder and the Soundpack install folder.</div></li>
+  <li><span class="sol-badge">4</span><div><strong>Continue to Synth Editor:</strong> opens the editor after both files are patched and both folders are ready.</div></li>
+</ol>
+
+1. Close ROLI Studio Player and each DAW that has the VST3 loaded.
+2. Select **Patch (administrator needed)**.
+3. Approve the Windows Administrator prompt.
+
+The setup helper checks the SHA-256 hash of both files before it writes a byte. It keeps a `.before-equator2-presets.bak` backup of each original file. If one file fails, the helper restores both files.
+
+## Confirm the folders
+
+Solstice reads presets from `ROLI\Equator2\Presets` in your Documents folder. Select **Change** to use a different preset folder. Solstice installs Soundpacks to `%PUBLIC%\Documents\ROLI\Soundpacks`. If a folder is missing, select **Create Folders** to create it.
+
+## Open the editor
+
+When both files are patched and both folders are ready, select **Continue to Editor**. On later launches, Solstice opens directly to `SYNTH`.

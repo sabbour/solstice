@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
+  <title id="title">Solstice app icon</title>
+  <desc id="desc">A half sun on the horizon. A short open path above it carries a dot at its highest point, the solstice.</desc>
+  <rect width="1024" height="1024" rx="224" fill="#131315"/>
+  <path d="M264.42 393.04A370 370 0 0 1 759.58 393.04" fill="none" stroke="#f2f2ef" stroke-width="56" stroke-linecap="round"/>
+  <circle cx="512" cy="298" r="104" fill="#131315"/>
+  <circle cx="512" cy="298" r="68" fill="#ff9a1f"/>
+  <path d="M312 668A200 200 0 0 1 712 668Z" fill="#ff9a1f"/>
+  <rect x="128" y="638" width="768" height="60" rx="30" fill="#f2f2ef"/>
+</svg>

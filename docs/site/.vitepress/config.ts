@@ -1,0 +1,57 @@
+import { defineConfig } from 'vitepress'
+
+const repo = 'https://github.com/sabbour/solstice'
+
+export default defineConfig({
+  title: 'Solstice',
+  description: 'MPE preset editor and Soundpack builder for Windows.',
+  base: '/solstice/',
+  lang: 'en-US',
+  appearance: 'force-dark',
+  cleanUrls: true,
+  lastUpdated: true,
+  head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/solstice/solstice-app-icon.svg' }],
+    ['link', { rel: 'preload', href: '/solstice/fonts/RedHatDisplay-Regular.ttf', as: 'font', type: 'font/ttf', crossorigin: '' }],
+    ['meta', { name: 'theme-color', content: '#0e0e10' }],
+    ['meta', { property: 'og:title', content: 'Solstice' }],
+    ['meta', { property: 'og:description', content: 'MPE preset editor and Soundpack builder for Windows.' }]
+  ],
+  themeConfig: {
+    logo: { src: '/solstice-app-icon.svg', alt: 'Solstice' },
+    siteTitle: 'Solstice',
+    search: { provider: 'local' },
+    nav: [
+      { text: 'Home', link: '/' },
+      { text: 'User Guide', link: '/guide/', activeMatch: '^/guide/' },
+      { text: 'Release 0.1.0', link: '/release-0.1.0' },
+      { text: 'GitHub', link: repo }
+    ],
+    sidebar: {
+      '/guide/': [
+        {
+          text: 'User Guide',
+          items: [
+            { text: 'Overview', link: '/guide/' },
+            { text: 'Get started', link: '/guide/get-started' },
+            { text: 'Find and save presets', link: '/guide/find-and-save-presets' },
+            { text: 'Edit sounds', link: '/guide/edit-sounds' },
+            { text: 'Play and audition', link: '/guide/play-and-audition' },
+            { text: 'Manage Soundpacks', link: '/guide/manage-soundpacks' },
+            { text: 'Troubleshoot', link: '/guide/troubleshoot' },
+            { text: 'Release 0.1.0', link: '/release-0.1.0' }
+          ]
+        }
+      ]
+    },
+    socialLinks: [{ icon: 'github', link: repo }],
+    editLink: {
+      pattern: `${repo}/edit/main/docs/site/:path`,
+      text: 'Edit this page on GitHub'
+    },
+    footer: {
+      message: `Solstice is MIT licensed. <a href="${repo}/blob/main/CONTRIBUTING.md">Contribute</a>`,
+      copyright: 'ROLI, Equator2, and ROLI Studio Player are trademarks of their owners.'
+    }
+  }
+})
