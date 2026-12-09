@@ -207,6 +207,38 @@ TEST_CASE("local release messages are queued in the next MIDI block")
     CHECK((*iterator).getMessage().getNoteNumber() == 60);
 }
 
+TEST_CASE("a disabled MIDI input releases only its own sounding notes")
+{
+    HostMidiRouter router;
+    router.receiveExternal (
+        "seaboard",
+        juce::MidiMessage::noteOn (2, 60, static_cast<juce::uint8> (80)));
+    router.receiveExternal (
+        "seaboard",
+        juce::MidiMessage::noteOn (3, 67, static_cast<juce::uint8> (80)));
+    router.receiveExternal (
+        "seaboard", juce::MidiMessage::noteOff (3, 67));
+    router.receiveExternal (
+        "keyboard",
+        juce::MidiMessage::noteOn (4, 72, static_cast<juce::uint8> (80)));
+    REQUIRE(router.send ({HostMidiCommand::Kind::NoteStart, 1, 48, 100})
+                .accepted);
+
+    const auto releases = router.releaseExternalNotes ("seaboard");
+    REQUIRE(messageCount (releases) == 1);
+    const auto message = (*releases.cbegin()).getMessage();
+    CHECK(message.isNoteOff());
+    CHECK(message.getChannel() == 2);
+    CHECK(message.getNoteNumber() == 60);
+    CHECK(messageCount (router.releaseExternalNotes ("seaboard")) == 0);
+
+    static_cast<void> (router.feedback());
+    const auto snapshot = router.feedback();
+    REQUIRE(snapshot.noteCount == 2);
+    for (std::size_t index = 0; index < snapshot.noteCount; ++index)
+        CHECK(std::string (snapshot.notes[index].sourceId.data()) != "seaboard");
+}
+
 TEST_CASE("external MIDI feedback uses one bounded source channel slot")
 {
     HostMidiRouter router;
