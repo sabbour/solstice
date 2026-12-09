@@ -1,0 +1,53 @@
+#ifndef MyAppVersion
+  #error "MyAppVersion must be defined"
+#endif
+#ifndef StageDir
+  #error "StageDir must be defined"
+#endif
+#ifndef OutputDir
+  #error "OutputDir must be defined"
+#endif
+#ifndef IconFile
+  #error "IconFile must be defined"
+#endif
+
+[Setup]
+AppId={{B7E4A6F2-8C3D-4E1A-9F2B-6D5C4E3A2B1F}
+AppName=Solstice
+AppVersion={#MyAppVersion}
+AppVerName=Solstice {#MyAppVersion}
+AppPublisher=Ahmed Sabbour
+AppPublisherURL=https://github.com/sabbour/solstice
+AppSupportURL=https://github.com/sabbour/solstice/issues
+DefaultDirName={autopf}\Solstice
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+DisableProgramGroupPage=yes
+LicenseFile={#StageDir}\LICENSE
+SetupIconFile={#IconFile}
+UninstallDisplayIcon={app}\Solstice.exe
+OutputDir={#OutputDir}
+OutputBaseFilename=Solstice-{#MyAppVersion}-windows-x64-setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Files]
+Source: "{#StageDir}\Solstice.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\solstice-setup-helper.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\solstice-crash-helper.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\START-HERE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autoprograms}\Solstice"; Filename: "{app}\Solstice.exe"
+
+[Run]
+Filename: "{app}\Solstice.exe"; Description: "{cm:LaunchProgram,Solstice}"; Flags: nowait postinstall skipifsilent

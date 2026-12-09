@@ -13,7 +13,11 @@ param(
 
     [string] $ChangelogPath = (Join-Path $RepositoryRoot 'CHANGELOG.md'),
 
-    [switch] $InjectExtraFile
+    [switch] $InjectExtraFile,
+
+    [switch] $Sign,
+
+    [switch] $SkipInstaller
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,7 +38,12 @@ if (Test-Path -LiteralPath $OutputDirectory) {
 }
 New-Item -ItemType Directory -Path $OutputDirectory | Out-Null
 
-$appMatches = @(Get-ChildItem -LiteralPath $BuildDirectory -Recurse -File `
+# Prefer src\app so build-tree test or staging copies do not trigger a duplicate match.
+$appSearchRoot = Join-Path $BuildDirectory 'src\app'
+if (-not (Test-Path -LiteralPath $appSearchRoot -PathType Container)) {
+    $appSearchRoot = $BuildDirectory
+}
+$appMatches = @(Get-ChildItem -LiteralPath $appSearchRoot -Recurse -File `
     -Filter 'Solstice.exe')
 if ($appMatches.Count -ne 1) {
     throw "Expected one Solstice.exe under '$BuildDirectory'. Found $($appMatches.Count)."
@@ -43,6 +52,10 @@ $appPath = $appMatches[0].FullName
 $helperPath = Join-Path $appMatches[0].DirectoryName 'solstice-setup-helper.exe'
 if (-not (Test-Path -LiteralPath $helperPath -PathType Leaf)) {
     throw "The setup helper is not next to Solstice.exe: $helperPath"
+}
+$crashHelperPath = Join-Path $appMatches[0].DirectoryName 'solstice-crash-helper.exe'
+if (-not (Test-Path -LiteralPath $crashHelperPath -PathType Leaf)) {
+    throw "The crash helper is not next to Solstice.exe: $crashHelperPath"
 }
 
 function Assert-X64Pe([string] $Path) {
@@ -64,12 +77,14 @@ function Assert-X64Pe([string] $Path) {
 
 Assert-X64Pe $appPath
 Assert-X64Pe $helperPath
+Assert-X64Pe $crashHelperPath
 
 $stagePath = Join-Path $OutputDirectory '.binary-stage'
 New-Item -ItemType Directory -Path $stagePath | Out-Null
 
 Copy-Item -LiteralPath $appPath -Destination (Join-Path $stagePath 'Solstice.exe')
 Copy-Item -LiteralPath $helperPath -Destination (Join-Path $stagePath 'solstice-setup-helper.exe')
+Copy-Item -LiteralPath $crashHelperPath -Destination (Join-Path $stagePath 'solstice-crash-helper.exe')
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'LICENSE') `
     -Destination (Join-Path $stagePath 'LICENSE')
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'THIRD_PARTY_NOTICES.md') `
@@ -131,7 +146,7 @@ foreach ($licenseCopy in $licenseCopies) {
 
 $startGuide = @'
 Extract the files to one folder.
-Keep Solstice.exe and solstice-setup-helper.exe in the same folder.
+Keep Solstice.exe, solstice-setup-helper.exe, and solstice-crash-helper.exe in the same folder.
 Install the Microsoft Visual C++ 2015-2022 Redistributable (x64).
 Start Solstice.exe.
 
@@ -155,6 +170,7 @@ $expectedFiles = @(
     'licenses/JUCE-libpng-LICENSE.txt'
     'licenses/JUCE-zlib-LICENSE.txt'
     'licenses/Red-Hat-Display-OFL.txt'
+    'solstice-crash-helper.exe'
     'solstice-setup-helper.exe'
 )
 $actualFiles = @((Get-ChildItem -LiteralPath $stagePath -Recurse -File |
@@ -167,6 +183,16 @@ if ($fileDifference) {
     $differenceText = $fileDifference |
         ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
     throw "Package file list changed:`n$($differenceText -join "`n")"
+}
+
+# Sign staged binaries before archiving so both the ZIP and installer ship signed executables.
+if ($Sign) {
+    $signScript = Join-Path $PSScriptRoot 'sign.ps1'
+    & $signScript -Path @(
+        (Join-Path $stagePath 'Solstice.exe')
+        (Join-Path $stagePath 'solstice-setup-helper.exe')
+        (Join-Path $stagePath 'solstice-crash-helper.exe')
+    )
 }
 
 $binaryArchiveName = "Solstice-$version-windows-x64.zip"
@@ -214,6 +240,51 @@ $hash = (Get-FileHash -LiteralPath $binaryArchivePath `
 $checksumPath = "$binaryArchivePath.sha256"
 Set-Content -LiteralPath $checksumPath `
     -Value "$hash  $binaryArchiveName" -Encoding ascii
+
+$installerName = $null
+$installerChecksumPath = $null
+if (-not $SkipInstaller) {
+    $isccCmd = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+    if (-not $isccCmd) {
+        $isccCandidates = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+        )
+        $isccCmd = $isccCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    }
+    if (-not $isccCmd) {
+        throw 'Inno Setup 6 (ISCC.exe) was not found. Install JRSoftware.InnoSetup or pass -SkipInstaller.'
+    }
+    $iconMatches = @(Get-ChildItem -LiteralPath $BuildDirectory -Recurse -File -Filter 'solstice.ico')
+    if ($iconMatches.Count -lt 1) {
+        throw "solstice.ico was not found under '$BuildDirectory'."
+    }
+    $iconPath = $iconMatches[0].FullName
+    $issPath = Join-Path $PSScriptRoot 'solstice.iss'
+    & $isccCmd `
+        "/DMyAppVersion=$version" `
+        "/DStageDir=$stagePath" `
+        "/DOutputDir=$OutputDirectory" `
+        "/DIconFile=$iconPath" `
+        $issPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "Inno Setup compiler failed with exit code $LASTEXITCODE."
+    }
+    $installerName = "Solstice-$version-windows-x64-setup.exe"
+    $installerPath = Join-Path $OutputDirectory $installerName
+    if (-not (Test-Path -LiteralPath $installerPath -PathType Leaf)) {
+        throw "Expected installer was not produced: $installerPath"
+    }
+    if ($Sign) {
+        $signScript = Join-Path $PSScriptRoot 'sign.ps1'
+        & $signScript -Path @($installerPath)
+    }
+    $installerHash = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $installerChecksumPath = "$installerPath.sha256"
+    Set-Content -LiteralPath $installerChecksumPath `
+        -Value "$installerHash  $installerName" -Encoding ascii
+}
 
 Remove-Item -LiteralPath $stagePath -Recurse -Force
 
@@ -309,4 +380,8 @@ Set-Content -LiteralPath $releaseNotesPath -Value $releaseNotes -Encoding utf8
 
 Write-Output $binaryArchiveName
 Write-Output (Split-Path -Leaf $checksumPath)
+if ($installerName) {
+    Write-Output $installerName
+    Write-Output (Split-Path -Leaf $installerChecksumPath)
+}
 Write-Output $sourceArchiveName

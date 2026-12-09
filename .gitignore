@@ -12,6 +12,7 @@
 
 # CMake, C++, JUCE, and Visual Studio outputs
 /build/
+/release/
 /cmake-build-*/
 /CMakeFiles/
 /CMakeCache.txt
