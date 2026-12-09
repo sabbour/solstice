@@ -381,6 +381,25 @@ juce::MidiBuffer HostMidiRouter::releaseLocalNotes()
     return messages;
 }
 
+juce::MidiBuffer HostMidiRouter::releaseExternalNotes (
+    const std::string_view sourceId)
+{
+    juce::MidiBuffer messages;
+    const std::lock_guard<std::mutex> guard (impl->lock);
+    for (std::size_t index = 0; index < impl->noteCount; ++index)
+    {
+        auto& note = impl->notes[index];
+        if (note.local || ! note.active
+            || ! sourceMatches (note.sourceId, sourceId))
+            continue;
+        stamp (messages,
+               juce::MidiMessage::noteOff (note.channel, note.note, 64.0F));
+        note.active = false;
+        note.liftVelocity = 64;
+    }
+    return messages;
+}
+
 void HostMidiRouter::clear()
 {
     const std::lock_guard<std::mutex> guard (impl->lock);

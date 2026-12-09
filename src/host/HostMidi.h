@@ -145,6 +145,12 @@ public:
     // Message thread. Returns and releases every local note before close.
     [[nodiscard]] juce::MidiBuffer releaseLocalNotes();
 
+    // Message thread. Returns a note-off for each sounding note of one
+    // external source and marks those notes released. Call it after the
+    // source callback stops.
+    [[nodiscard]] juce::MidiBuffer releaseExternalNotes (
+        std::string_view sourceId);
+
     // Message thread. Clears all feedback and channel ownership.
     void clear();
 

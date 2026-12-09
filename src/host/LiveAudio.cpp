@@ -41,6 +41,14 @@ public:
         midiInputs.erase (
             std::remove (midiInputs.begin(), midiInputs.end(), identifier),
             midiInputs.end());
+
+        // The callback is gone, so no new note from this input can follow
+        // these releases.
+        const std::lock_guard<std::mutex> guard (inputLock);
+        const auto releases =
+            router.releaseExternalNotes (identifier.toStdString());
+        if (acceptingMidi && ! releases.isEmpty())
+            queueMidiMessages (releases, player.getMidiMessageCollector());
     }
 
     void receiveExternal (const std::string& sourceId,
