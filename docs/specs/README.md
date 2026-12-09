@@ -16,7 +16,7 @@ Solstice is a Windows desktop application with MIT code and JUCE 8 binaries unde
 
 [Preset editing](PRESET_EDITING.md) describes how you create, open, edit, and save Equator2 presets. It owns the editing boundary that keeps the rest of each file intact.
 
-[Preset library](PRESET_LIBRARY.md) describes how you find and play the Equator2 factory presets and your own presets. It owns the save folder for Solstice presets and the play-only rule for presets with a format other than 2.0.11.
+[Preset library](PRESET_LIBRARY.md) describes how you find and play the Equator2 factory presets and your own presets. It owns the save folder and the **Save As** rules for older presets.
 
 [PRISM](PRISM.md) describes how you mark a synth sound in a song and match it with a new Equator2 preset. The PRISM panel compares the sounds and explains the changes. You can refine the match in the editor before you save it to **My presets**.
 
@@ -45,6 +45,7 @@ The phase issues track delivery. Each feature specification contains its accepta
 | 4: Preset Control Wiring | [#6](https://github.com/sabbour/solstice/issues/6) | Not written | [Preset control wiring](PRESET_EDITING.md#delivery) and [MPE piano](MPE_PIANO.md#delivery) |
 | 5: Soundpack Creation and Installation | [#7](https://github.com/sabbour/solstice/issues/7) | [Multi-Soundpack workspace](../design/phase-5-soundpacks.md) | [Multi-pack workspace and safe installation](SOUNDPACKS.md#delivery) |
 | Preset library | [#57](https://github.com/sabbour/solstice/issues/57) | Not written | [Equator2 factory and My presets library, play-only older versions](PRESET_LIBRARY.md#delivery) |
+| Older preset editing | [#194](https://github.com/sabbour/solstice/issues/194) | [Older preset editing](../design/older-preset-editing.md) | [Save an editable copy of an older preset](PRESET_LIBRARY.md#edit-and-save) |
 | Context help | [#63](https://github.com/sabbour/solstice/issues/63) | [Help and tooltips](../design/help-and-tooltips.md) | [Tooltips and context help for controls and pages](HELP.md#delivery) |
 | PRISM (0.2.0) | [#68](https://github.com/sabbour/solstice/issues/68) | [PRISM](../design/prism.md) | [Create and save an Equator2 preset from a song reference](PRISM.md#delivery) |
 | Effects and structural editing (0.2.0) | [#108](https://github.com/sabbour/solstice/issues/108) | [Effects and structural preset editing](../design/structural-editing.md) | [Change the preset structure](PRESET_EDITING.md#change-the-preset-structure) |

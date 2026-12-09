@@ -1,0 +1,96 @@
+# Older preset editing
+
+Issue: [#194](https://github.com/sabbour/solstice/issues/194). Specs: [Preset editing](../specs/PRESET_EDITING.md#save-or-make-a-copy) and [Preset library](../specs/PRESET_LIBRARY.md#edit-and-save). Architecture: [Preset editing contract](../ARCHITECTURE.md#preset-editing). Visual contract: [SAVE AS](../specs/EDITOR_UI.md#save-as).
+
+## What this phase delivers
+
+You can use **Save As** on a supported older preset and edit the `2.0.11` copy in Solstice. The original stays playable and unchanged. The target range is `1.9.0` through `2.0.10`. Support within that range depends on the preset structure, because a version alone does not describe the changes necessary to keep its sound.
+
+## Starting point
+
+[`preset::parse`](../../src/preset/Preset.cpp) requires `2.0.11` for a valid edit document. It also checks root attributes and required blocks. `preset::playable` accepts older documents with a version, a valid UUID, and a complete root structure. [`PresetSession`](../../src/app/PresetSession.cpp) uses this distinction to allow audition but disable edits, **Save**, and **Save As** for older files.
+
+The editor uses one [document schema](../../preset-schema/2.0.11.document.json). Its field rules define the value ranges, dependencies, and byte spans that each edit owns. The controlled exports and host proofs cover those rules for `2.0.11`. The tolerant parser finds spans in older files. An older format also needs field rules that explain what each span means.
+
+### What the plugin gives back
+
+[`PresetStateAdapter::build`](../../src/host/PresetStateAdapter.cpp) reads the original bytes with JUCE and puts an `EQUATOR_PRESET` tree into the `Equator2` node. It does not select an engine by preset version. [`PresetReload`](../../src/host/PresetReload.cpp) waits for the root UUID and checks expected fields when the caller supplies them. Startup work can replace the state or return an empty tree before it settles.
+
+The [factory host case](../../tests/host/RealHost.cpp) looks for one preset per installed Factory Library version with a matching UUID and a non-silent render. It checks playback, not the structure of a saved copy. On this installation, the factory case spans `1.9.0` to `2.0.9`. The Soundpack versions `1.10.2`, `1.11.0`, `1.12.1`, and `2.0.10` need separate playback cases.
+
+The [structure readback](../../test-data/equator2-2.0.11/evidence/host-vst3-structure/README.md) loads `2.0.11` fixtures and returns `version="2.0.16"` in the engine tree. It turns an absent wavetable `name` into `name=""` and adjusts Slide curves to match their mode. The [legacy mode probe](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/README.md#modulation-legacy-mode-on-load) changes the engine state version to `2.0.01` and `2.0.02`. The first reads back Modulation Legacy Mode as On, and the second reads back Off. The missing evidence is a set of matched older files, complete engine trees, and `2.0.11` exports for the same sounds.
+
+### What changes across file versions
+
+The following results use the lexer in [`survey_structures.py`](../../tools/schema/survey_structures.py). The inputs are the installed Factory Library presets, installed Soundpacks, and repository `test-data`. The survey compares element names, attribute sets, and child counts. It reads files in place and reports aggregate facts.
+
+| Observed versions | Structure in the survey |
+| --- | --- |
+| `1.9.0`, `1.9.1`, `1.9.3`, `1.9.4`, `1.9.6`, `1.9.7`, `1.10.2`, `1.11.0`, `1.12.1` (579 files) | Routes are self-closing `CONNECTION` tags with `source`, `dest`, `weight`, and `mapping`. No route has curve nodes. These files use `KEYTRACKING`, not `KEYTRACKING1`, and have no `EFFECT_CHAIN`, `WAVETABlE`, or `MULTI_MOD`. |
+| `2.0.6` (322 files) | Files have `EFFECT_CHAIN`, `WAVETABlE`, and `KEYTRACKING1`, but lack `MM_INSTANCE1`, `MM_INSTANCE2`, and `MULTI_MOD`. Twelve files have effect slots with `uuid` as their sole attribute. Routes have two to four nodes. |
+| `2.0.7` and `2.0.8` (492 files) | Files have the multi-mod blocks. Some routes have more than two nodes. One `2.0.8` file has a `uuid` on `EFFECT_CHAIN`. |
+| `2.0.9` (801 files) | One file has a self-closing `EFFECT_CHAIN`. Routes include empty curves and curves with up to 12 nodes. There are 37 root tags with `soundDialIndex`. |
+| `2.0.10` (66 files) | All have 12 effect slots and two nodes per route. The observed element and attribute forms match forms in the `2.0.11` survey for those structures. |
+| `2.0.11` (188 files) | All have 12 effect slots and six wavetable slots. Routes have two nodes, apart from one empty curve. The multi-mod blocks are present. |
+
+In the Factory Library, 154 files in `1.9.0` lack a `description`. All 360 factory `1.9.x` files lack the final `2D` or `5D` tag. The nine surveyed `1.x` versions use one broad layout, but their root and Keytracking attributes vary. The table is an inventory of file shapes, not a map from `mapping` to curve nodes or from older effect slots to new settings.
+
+## Choose how to edit older presets
+
+| Option | User result | Cost and risk |
+| --- | --- | --- |
+| A: Upgrade a copy with **Save As** | The original keeps its version and UUID. The user edits a new `2.0.11` file in My presets. | One editor schema. Each supported input shape needs a conversion with evidence that it preserves the sound. |
+| A variant: Upgrade in place | A writable original becomes a `2.0.11` file. Factory presets still need a copy. | The original format is lost. The operation needs recovery and must protect against concurrent writes to the original. |
+| B: Edit the original format | The user edits and saves an older user file in its own format. A factory copy keeps the older format. | Each supported format needs field rules, edit spans, structural writers, and host round trips. A scalar-only first pass leaves some editor controls read-only. |
+
+Choose **Option A: upgrade a copy**. This gives users the normal editor after one explicit save. It also keeps the original available for comparison and keeps its favorite and playlist references. Option B fits a requirement to keep writing the older format. This issue needs editable sounds, and a copy meets that need without adding another editor schema.
+
+Two methods can produce an upgraded copy. An export from hosted readback would need a projection from its `2.0.16` tree to file format `2.0.11`. It would also need the original bytes for data that the engine changes or omits. `readLoadedPreset` returns the UUID, scalar `PARAM` values, and selected modulation values rather than a complete tree. A UUID match cannot identify whether the engine kept all data or whether live controls changed it.
+
+Use deterministic conversion from the source bytes instead. Use Equator2 save-back exports to define the conversion and VST3 readback to measure the result. This keeps the input independent of the current plugin state and makes retries repeatable. The converter keeps the original bytes outside the format changes. A conversion rule covers the structure and values as well as the version.
+
+## Convert a supported shape
+
+Start with `2.0.10`, then cover `2.0.6` through `2.0.9` as the export pairs establish their rules. Compare the `1.x` families separately. In those families, an old `mapping` value and the old source and effect records need their own comparisons. A conversion must give each such value or asset reference an observed equivalent. A family with no supported equivalent stays play-only.
+
+For each shape, compare an older file with a `2.0.11` save-back from Equator2 2.5.1. Record the changes to field IDs and values, route destinations and curves, slot references, root metadata, and required blocks. Use controlled changes to distinguish a default from a value derived from the source. Keep redistributable user-created fixtures and aggregate results. Keep factory files, audio, and plugin state dumps local.
+
+`preset` owns the conversion over bytes. It selects a rule by numeric version and observed structure. The rule makes named replacements and inserts the records that the export pairs require. It preserves untouched spans, opaque sections, and wavetable and sampler IDs. If a replacement spans unknown data, or an asset or destination has no supported mapping, it returns a reason without a candidate.
+
+`preset` validates the candidate against the `2.0.11` document and field rules. It checks required structures, owned values, dependencies, and order for the changed records. Parser success alone cannot show that a default or a mapping preserves the sound. The real-host cases compare the original and the candidate before an input shape enters the supported set.
+
+## Publish a new file
+
+`app` uses the current `PresetSession` revision and its immutable source bytes. The same conversion rules supply **Save As** availability and validate the submitted action. A stale action cannot write a copy of another preset. The converter has no dependency on a running host. `ui` uses the existing banner and **SAVE AS** form with an upgrade message and a new-file target.
+
+The session applies the existing name, type, and metadata rules to the candidate. It assigns one fresh UUID and validates the final bytes. It publishes the copy atomically under the selected My presets subfolder without replacing a file. A target that exists, including an alias of the source, stops the write. A target inside the Factory Library also stops the write.
+
+After publication, the session opens the saved copy, resets edit history, refreshes the library, and requests a normal VST3 reload. If conversion or publication fails, the source stays open and its audition stays as it was. If the host reload fails after publication, the saved copy stays open and the existing VST3 error path reports the problem. All conversion and state work stays off the audio thread.
+
+## Build order
+
+```text
+A: Export and host evidence -> B: Conversion rules -> C: Save As integration
+```
+
+### Slice A: Record export and host evidence
+
+Branch `docs/older-preset-evidence`. Start with `2.0.10`, then add rows for the earlier shapes. Record the source version, shape, output version, and each sound-relevant change.
+
+The VST3 comparison loads the original and the exported copy with the same installed content. It uses distinct probe UUIDs and waits for stable readback. It compares owned values, curves, route order, and content references. It compares fixed MIDI renders against repeat-load variation, with notes and gestures that make the changed structures audible. The [host-proof boundary](../specs/PRESET_FORMAT.md#host-proof-boundary) defines the Equator2 save-back and patched Studio Player EXE checks.
+
+### Slice B: Add deterministic conversion
+
+Branch `preset/upgrade-older-presets`. Implement the rules that Slice A establishes.
+
+Focused preset tests compare the conversion with the expected structures and preserve unknown spans. They also cover a malformed input, a version outside the range, an unrecognized structure, and missing asset mappings. Repeated conversion of the same bytes gives the same candidate before the save assigns its UUID.
+
+### Slice C: Connect Save As
+
+Branch `app/save-older-preset-copy`. Use the existing session, file publication, and editor refresh paths. Add the user-visible Changeset with this slice.
+
+Focused app tests cover a supported source in the Factory Library, My presets, and an external folder. They compare source hashes and check the copy UUID and editable state. They also cover cancel, a stale action, a target collision at publication, a write error, and a normal `2.0.11` save. The editor tests cover the banner message and **Save As** availability.
+
+## Not in this phase
+
+Direct old-format writes, in-place upgrades, batch conversion, and new Soundpack sources for the preset browser stay outside this phase.
