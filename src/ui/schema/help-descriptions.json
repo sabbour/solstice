@@ -939,6 +939,33 @@
       "detail": "Set the clock and tempo, the octave and tuning, and the output level. Then set the voice mode, the voice count, and the glide time."
     },
     {
+      "id": "global.close",
+      "title": "Close",
+      "summary": "Closes GLOBAL PRESET SETTINGS.",
+      "detail": "Escape or a click outside the card also closes it. The focus goes back to the GLOBAL button."
+    },
+    {
+      "id": "global.clock",
+      "title": "CLOCK",
+      "summary": "Selects the clock source of the tempo: EXTERNAL or INTERNAL.",
+      "detail": "In Equator2, EXTERNAL follows a clock from outside the instrument, and INTERNAL uses the TEMPO value.",
+      "related": ["global.tempo"]
+    },
+    {
+      "id": "global.tempo",
+      "title": "TEMPO",
+      "summary": "Sets the internal tempo in BPM.",
+      "detail": "In Equator2, drag the value or use the arrows to change the tempo by 1 BPM. Rates with SYNC On use this tempo.",
+      "related": ["global.clock", "global.tap"]
+    },
+    {
+      "id": "global.tap",
+      "title": "TAP",
+      "summary": "Sets the tempo from the time between your clicks.",
+      "detail": "In Equator2, click TAP repeatedly at the beat. TEMPO then shows the new rate.",
+      "related": ["global.tempo"]
+    },
+    {
       "id": "workflow.open",
       "title": "Open…",
       "summary": "Open an Equator2 preset.",

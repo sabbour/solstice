@@ -46,9 +46,6 @@ const std::array<const char*, modeCount> modeFields { "Voice Mode", "Effect Modu
                                                       "Slide Absolute To Relative Mode Enabled" };
 const std::array<const char*, modeCount> modeLabels { "VOICE MODE", "FX MOD", "PRESET SLIDE MODE" };
 
-// The preset format has no clock or tempo field. The disabled controls give this reason.
-const juce::String noClockField { "The preset file has no clock or tempo setting." };
-
 juce::String dash()
 {
     return juce::String::fromUTF8("\xe2\x80\x94");
@@ -186,15 +183,78 @@ public:
     ComboBox control;
 };
 
-/** A left or right arrow that steps a value. The button text is the accessible name. */
-class ArrowButton final : public juce::Button
+/**
+ * Adds the unavailable state to a button. An unavailable button stays
+ * enabled, because JUCE gives no keyboard focus to a disabled component. The
+ * pointer, Tab, and F1 can then reach its help. It ignores clicks and keys and
+ * gives an accessibility handler with no press action.
+ */
+template <typename Base>
+class Guarded : public Base
 {
 public:
-    ArrowButton(const juce::String& id, const juce::String& label, bool next) : juce::Button(label), next_(next)
+    using Base::Base;
+
+    void setAvailable(bool available)
+    {
+        if (available_ == available)
+            return;
+        available_ = available;
+        this->invalidateAccessibilityHandler();
+        this->repaint();
+    }
+
+    bool available() const noexcept { return available_; }
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        if (available_)
+            Base::mouseDown(event);
+    }
+
+    void mouseDrag(const juce::MouseEvent& event) override
+    {
+        if (available_)
+            Base::mouseDrag(event);
+    }
+
+    void mouseUp(const juce::MouseEvent& event) override
+    {
+        if (available_)
+            Base::mouseUp(event);
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        return available_ && Base::keyPressed(key);
+    }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        if (available_)
+            return Base::createAccessibilityHandler();
+        // The handler keeps the title and the help description of the button.
+        return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::group);
+    }
+
+private:
+    bool available_ { true };
+};
+
+class HelpButton : public juce::Button, public SettableHelpTarget
+{
+public:
+    using juce::Button::Button;
+};
+
+/** A left or right arrow that steps a value. The button text is the accessible name. */
+class ArrowButton final : public Guarded<HelpButton>
+{
+public:
+    ArrowButton(const juce::String& id, const juce::String& label, bool next) : Guarded<HelpButton>(label), next_(next)
     {
         setComponentID(id);
         setTitle(label);
-        setTooltip(label);
         setWantsKeyboardFocus(true);
         getProperties().set(controlKey, "Icon button");
     }
@@ -202,7 +262,7 @@ public:
     void paintButton(juce::Graphics& graphics, bool over, bool down) override
     {
         const auto area = getLocalBounds().toFloat();
-        const auto ink = !isEnabled() ? tokens::colour::disabledInk
+        const auto ink = !available() ? tokens::colour::disabledInk
                                       : (over || down ? tokens::colour::primaryInk : tokens::colour::secondaryInk);
         juce::Path arrow;
         if (next_)
@@ -221,10 +281,10 @@ private:
 };
 
 /** One button of a two-button segment, for example EXTERNAL and INTERNAL. */
-class SegmentButton final : public juce::Button
+class SegmentButton final : public Guarded<HelpButton>
 {
 public:
-    SegmentButton(const juce::String& id, const juce::String& label) : juce::Button(label)
+    SegmentButton(const juce::String& id, const juce::String& label) : Guarded<HelpButton>(label)
     {
         setComponentID(id);
         setTitle(label);
@@ -234,7 +294,7 @@ public:
 
     void paintButton(juce::Graphics& graphics, bool over, bool down) override
     {
-        const auto enabled = isEnabled();
+        const auto enabled = available();
         const auto selected = getToggleState();
         const auto area = getLocalBounds().toFloat();
         const auto fill = selected ? tokens::colour::selected
@@ -257,26 +317,30 @@ public:
 
 /**
  * The value text between two arrows, for example 120 BPM or 0 Oct. The title
- * is the label, and the description is the shown value.
+ * is the label. The description is the shown value and then the help text.
+ * The text takes the pointer, so a hover shows its help, but a click does
+ * nothing.
  */
-class ValueText final : public juce::Component, public juce::SettableTooltipClient
+class ValueText final : public juce::Component, public SettableHelpTarget
 {
 public:
     ValueText(const juce::String& id, const juce::String& label, const juce::String& type)
     {
         setComponentID(id);
         setTitle(label);
-        setInterceptsMouseClicks(false, false);
+        setInterceptsMouseClicks(true, false);
         getProperties().set(controlKey, type);
     }
 
-    void show(juce::String value, bool enabled)
+    void show(juce::String value, bool enabled, const std::optional<HelpModel>& help)
     {
+        setHelpModel(help);
+        // A static text has no value property, so the description starts with the shown value.
+        setDescription(help.has_value() ? (value + "\n" + descriptionText(*help)).trim() : value);
         if (value_ != value || enabled_ != enabled)
         {
             value_ = std::move(value);
             enabled_ = enabled;
-            setDescription(value_);
             repaint();
         }
     }
@@ -317,6 +381,58 @@ public:
 
     Toggle control { Toggle::Style::Checkbox };
 };
+
+/** TAP. When it is unavailable, it draws the disabled colors of a secondary ActionButton. */
+class TapButton final : public Guarded<ActionButton>
+{
+public:
+    TapButton() : Guarded<ActionButton>("TAP", ActionButton::Variant::Secondary) {}
+
+    void paintButton(juce::Graphics& graphics, bool over, bool down) override
+    {
+        if (available())
+        {
+            ActionButton::paintButton(graphics, over, down);
+            return;
+        }
+        getLookAndFeel().drawButtonBackground(graphics, *this, findColour(juce::TextButton::buttonColourId), false, false);
+        drawText(graphics, getButtonText(), getLocalBounds(), buttonRole(*this), colour(tokens::colour::disabledInk),
+                 juce::Justification::centred);
+    }
+};
+
+// The reason of CLOCK, TEMPO, and TAP. The preset format has no clock or tempo field.
+HelpNotice noClockNotice()
+{
+    return { HelpNoticeKind::Unsupported,
+             "The preset file has no clock or tempo setting, so Solstice cannot change this control.", {} };
+}
+
+HelpNotice polyNotice()
+{
+    return { HelpNoticeKind::DisabledDependency, "In Poly, each note has its own voice, so notes do not glide.",
+             "Set VOICE MODE to Mono Retrigger or Mono Legato." };
+}
+
+HelpNotice octaveEndNotice(bool next)
+{
+    return next ? HelpNotice { HelpNoticeKind::DisabledDependency, "OCTAVE SWITCH is at its highest value.",
+                               "Use Previous octave to move down." }
+                : HelpNotice { HelpNoticeKind::DisabledDependency, "OCTAVE SWITCH is at its lowest value.",
+                               "Use Next octave to move up." };
+}
+
+// The help of a field model from makeControlModel, with the shown value and the notices that the panel adds.
+std::optional<HelpModel> fieldHelp(const ControlModel& model, const std::vector<HelpNotice>& notices = {})
+{
+    auto help = model.help;
+    if (!help.has_value())
+        return help;
+    if (!help->value.has_value() && model.valueText.isNotEmpty())
+        help->value = model.valueText;
+    help->notices.insert(help->notices.end(), notices.begin(), notices.end());
+    return help;
+}
 } // namespace
 
 struct GlobalPanel::Parts
@@ -333,7 +449,7 @@ struct GlobalPanel::Parts
     ArrowButton tempoPrevious { "global.tempo.previous", "Previous tempo", false };
     ValueText tempoValue { "global.tempo", "TEMPO", "Draggable value" };
     ArrowButton tempoNext { "global.tempo.next", "Next tempo", true };
-    ActionButton tap { "TAP", ActionButton::Variant::Secondary };
+    TapButton tap;
 
     Area octave;
     Area octaveField { Area::Fill::Well };
@@ -376,6 +492,7 @@ GlobalPanel::GlobalPanel() : parts_(std::make_unique<Parts>())
     close.compact = true;
     parts.close.setModel(close);
     parts.close.setEventCallback([this](const ItemEvent&) { requestClose(); });
+    attachHelp(parts.close, catalogHelp("global.close"));
     parts.title.setRegion("Title", "Right");
     parts.title.addAndMakeVisible(parts.close);
 
@@ -383,20 +500,22 @@ GlobalPanel::GlobalPanel() : parts_(std::make_unique<Parts>())
     parts.clock.caption("CLOCK", rect(geometry::clockCaption), juce::Justification::centredLeft);
     for (auto* segment : { &parts.external, &parts.internal })
     {
-        segment->setEnabled(false);
-        segment->setTooltip(noClockField);
+        segment->setAvailable(false);
         parts.clock.addAndMakeVisible(*segment);
     }
     parts.internal.setToggleState(true, juce::dontSendNotification);
+    attachHelp(parts.external, catalogHelp("global.clock", std::nullopt, { noClockNotice() }));
+    attachHelp(parts.internal, catalogHelp("global.clock", std::nullopt, { noClockNotice() }));
 
     parts.tempo.setRegion("Tempo", "Right");
     parts.tempo.caption("TEMPO", rect(geometry::tempoCaption), juce::Justification::centred);
-    parts.tempoValue.show("120 BPM", false);
-    parts.tempoValue.setTooltip(noClockField);
+    // The tempo text is the Equator2 default. It is not a stored value, so the help gives no value.
+    const auto tempoHelp = catalogHelp("global.tempo", std::nullopt, { noClockNotice() });
+    parts.tempoValue.show("120 BPM", false, tempoHelp);
     for (auto* arrow : { &parts.tempoPrevious, &parts.tempoNext })
     {
-        arrow->setEnabled(false);
-        arrow->setTooltip(noClockField);
+        arrow->setAvailable(false);
+        attachHelp(*arrow, tempoHelp);
     }
     parts.tempoField.addAndMakeVisible(parts.tempoPrevious);
     parts.tempoField.addAndMakeVisible(parts.tempoValue);
@@ -404,8 +523,8 @@ GlobalPanel::GlobalPanel() : parts_(std::make_unique<Parts>())
     parts.tap.setComponentID("global.tap");
     parts.tap.getProperties().set(controlKey, "Button");
     parts.tap.setCompact(true);
-    parts.tap.setEnabled(false);
-    parts.tap.setTooltip(noClockField);
+    parts.tap.setAvailable(false);
+    attachHelp(parts.tap, catalogHelp("global.tap", std::nullopt, { noClockNotice() }));
     parts.tempo.addAndMakeVisible(parts.tempoField);
     parts.tempo.addAndMakeVisible(parts.tap);
 
@@ -532,9 +651,17 @@ void GlobalPanel::update()
     const auto octaveModel = makeControlModel(octaveSpec, octave);
     const auto octaveEditable = enabled && fieldEditable(octaveSpec, octave);
     const auto shift = juce::roundToInt(octave.raw);
-    parts.octaveValue.show(octaveModel.valueText, octaveEditable);
-    parts.octavePrevious.setEnabled(octaveEditable && shift > juce::roundToInt(octaveModel.minimum));
-    parts.octaveNext.setEnabled(octaveEditable && shift < juce::roundToInt(octaveModel.maximum));
+    const auto atLowest = shift <= juce::roundToInt(octaveModel.minimum);
+    const auto atHighest = shift >= juce::roundToInt(octaveModel.maximum);
+    parts.octaveValue.show(octaveModel.valueText, octaveEditable, fieldHelp(octaveModel));
+    parts.octavePrevious.setAvailable(octaveEditable && !atLowest);
+    parts.octaveNext.setAvailable(octaveEditable && !atHighest);
+    // An arrow at the end of the range gives the end as its reason. A locked or disabled field gives only its own notices.
+    attachHelp(parts.octavePrevious,
+               fieldHelp(octaveModel, octaveEditable && atLowest ? std::vector { octaveEndNotice(false) }
+                                                                 : std::vector<HelpNotice> {}));
+    attachHelp(parts.octaveNext, fieldHelp(octaveModel, octaveEditable && atHighest ? std::vector { octaveEndNotice(true) }
+                                                                                     : std::vector<HelpNotice> {}));
 
     for (int index = 0; index < adjustmentCount; ++index)
     {
@@ -557,6 +684,9 @@ void GlobalPanel::update()
     auto count = fieldModel(values, voiceCountField, "Voice count", enabled);
     const auto countText = juce::String(formatDisplayValue(countSpec, count.value));
     count.valueText = countText;
+    // The help gives the same count that the box shows.
+    if (count.help.has_value())
+        count.help->value = countText;
     parts.voiceCount.control.setChoices({ { countText, count.value } });
     parts.voiceCount.control.setComponentID(voiceCountField);
     parts.voiceCount.control.setModel(std::move(count));
@@ -566,13 +696,25 @@ void GlobalPanel::update()
     parts.voiceCount.setVisible(poly);
 
     auto time = fieldModel(values, portamentoTimeField, "Time", enabled && !poly);
+    auto sync = fieldModel(values, portamentoSyncField, "TIME SYNC", enabled && !poly);
+    // Poly is the reason only when the page and the field accept edits. Otherwise the owner notices give the reason.
+    for (auto* model : { &time, &sync })
+    {
+        const auto& spec = catalogSpec(model->id);
+        if (poly && enabled && fieldEditable(spec, fieldValue(values, spec)) && model->help.has_value())
+            model->help->notices.push_back(polyNotice());
+    }
     parts.time.setComponentID(portamentoTimeField);
     parts.time.setModel(std::move(time));
-    auto sync = fieldModel(values, portamentoSyncField, "TIME SYNC", enabled && !poly);
     parts.sync.control.setComponentID(portamentoSyncField);
     parts.sync.control.setModel(std::move(sync));
 
     resized();
+}
+
+std::optional<HelpModel> GlobalPanel::helpModel() const
+{
+    return catalogHelp("dialog.global");
 }
 
 void GlobalPanel::paint(juce::Graphics& graphics)
