@@ -310,7 +310,9 @@ void SourceCard::setActionCallback(SourceCardCallback callback)
 
 juce::Component* SourceCard::control(const juce::String& schemaId) const
 {
-    return fields_.placed(schemaId);
+    if (auto* found = fields_.placed(schemaId))
+        return found;
+    return sendFields_.placed(schemaId);
 }
 
 bool SourceCard::poweredOff() const
