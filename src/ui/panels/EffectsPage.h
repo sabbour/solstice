@@ -44,12 +44,13 @@ class Toggle;
  * screen reader description. A schema control shows the catalog topic of its
  * schema ID, also when it has a page ID: EFFECTS BYPASS, CONFIGURATION, the
  * gain knobs, the power toggles, and the effect type. A slot card shows the
- * topic of "Effect N Type" with the effect name as the value. An empty slot
+ * topic of "Effect N Type" with the effect name as the value. Its summary and
+ * detail tell that the card only selects the slot. An empty slot
  * adds a notice that Solstice cannot add an effect. The Load... selectors and
  * the save icons have no catalog entry. The page gives their help and a
  * notice that Solstice cannot read or write chain and effect preset files. A
- * disabled save icon keeps a focusable frame with that help, so keyboard
- * users can read it. The Bitcrusher knobs have no catalog entry. The page
+ * disabled save icon keeps a frame that takes the focus and the pointer with
+ * that help, so keyboard and pointer users can read it. The Bitcrusher knobs have no catalog entry. The page
  * gives their help, the stored value, the notices of their fields, and a
  * notice that the stored value has no display format. The app gives the
  * EFFECTS page topic through the shell page help. Reading the help sends no

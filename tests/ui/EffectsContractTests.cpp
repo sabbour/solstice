@@ -651,7 +651,7 @@ TEST_CASE("C-effects: reading the help and the accessible descriptions of EFFECT
 
     // A slot card describes its help. The disabled save icon keeps a focusable frame with its help.
     CHECK(page.card(2).getDescription().contains("no effect"));
-    CHECK(page.card(2).getDescription().contains("Selects the effect"));
+    CHECK(page.card(2).getDescription().contains("Selects slot 3"));
 
     auto& save = byId(page, "effects.chain.save");
     CHECK_FALSE(save.isEnabled());
@@ -687,21 +687,44 @@ TEST_CASE("C-effects: the shell shows EFFECTS control help and the EFFECTS page 
         return ui::helpModel(*ui::findHelp("page.effects"));
     });
     shell.setPage(&page, "EFFECTS", &workspace);
+    // Hit-testing finds only visible components.
+    shell.setVisible(true);
 
     // A pointer on the lane frame has no control, so the Info panel keeps the mode readout.
     shell.setPointerTarget(&page.lane(0));
     CHECK_FALSE(shell.helpTopic().has_value());
 
-    shell.setPointerTarget(&byId(page, "effects.chain.save"));
-    REQUIRE(shell.helpTopic().has_value());
-    CHECK(shell.helpTopic()->id == "effects.chain.save");
+    // The pointer finds the component in the same way as a real mouse move. The disabled save icon passes the pointer
+    // to its frame, which is enabled and has the help.
+    const auto pointAt = [&shell](juce::Component& component)
+    { return shell.getLocalArea(&component, component.getLocalBounds()).getCentre(); };
+    for (const auto* id : { "effects.chain.save", "effects.inspector.save" })
+    {
+        CAPTURE(std::string(id));
+        auto& save = byId(page, id);
+        auto* hit = shell.getComponentAt(pointAt(save));
+        REQUIRE(hit != nullptr);
+        CHECK(hit == save.getParentComponent());
+        CHECK(hit->isEnabled());
+        shell.setPointerTarget(hit);
+        REQUIRE(shell.helpTopic().has_value());
+        CHECK(shell.helpTopic()->id == juce::String(id));
+    }
+    shell.setPointerTarget(shell.getComponentAt(pointAt(byId(page, "effects.chain.save"))));
     REQUIRE(shell.showPendingTooltip());
     CHECK(shell.tooltip().text().startsWith("Save chain preset"));
 
-    shell.setPointerTarget(&page.card(6));
+    // A slot card only selects its slot, so its help gives no edit instruction.
+    auto* card = shell.getComponentAt(pointAt(page.card(6)));
+    REQUIRE(card == &page.card(6));
+    shell.setPointerTarget(card);
     REQUIRE(shell.helpTopic().has_value());
     CHECK(shell.helpTopic()->id == "Effect 7 Type");
     CHECK(shell.helpTopic()->value == juce::String("Room Reverb"));
+    CHECK(shell.helpTopic()->summary == juce::String("Selects slot 7 and shows its effect in the inspector."));
+    CHECK(shell.helpTopic()->detail.contains("Solstice does not edit the effect type"));
+    CHECK_FALSE(shell.helpTopic()->summary.containsIgnoreCase("Empty"));
+    CHECK_FALSE(shell.helpTopic()->detail.containsIgnoreCase("remove"));
 
     // F1 with no target pins the EFFECTS page topic.
     shell.setPointerTarget(nullptr);
