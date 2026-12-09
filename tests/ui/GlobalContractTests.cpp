@@ -2,17 +2,21 @@
 
 #include "GeneratedLayoutContract.h"
 #include "components/ComboBox.h"
+#include "components/HelpModel.h"
 #include "components/IconButton.h"
 #include "components/Knob.h"
 #include "components/SelectorMenu.h"
 #include "components/Toggle.h"
+#include "panels/ControlFactory.h"
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
+#include "schema/ControlCatalog.h"
 #include "shell/AppShell.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -217,6 +221,94 @@ ui::GlobalPanelModel monoModel()
     return { { { "Voice Mode", 1.0 } }, true };
 }
 
+// The visible controls of the panel in tree order: the same walk as the layout contract.
+void visibleControls(juce::Component& component, std::vector<juce::Component*>& result)
+{
+    if (!component.isVisible())
+        return;
+    if (!typeOf(component).empty())
+    {
+        result.push_back(&component);
+        return;
+    }
+    for (auto* child : component.getChildren())
+        visibleControls(*child, result);
+}
+
+void allComponents(juce::Component& component, std::vector<juce::Component*>& result)
+{
+    result.push_back(&component);
+    for (auto* child : component.getChildren())
+        allComponents(*child, result);
+}
+
+// The help that AppShell shows for a component: the help of the nearest help target at or above it.
+std::optional<ui::HelpModel> helpAt(juce::Component& component)
+{
+    for (auto* item = &component; item != nullptr; item = item->getParentComponent())
+        if (const auto* target = dynamic_cast<const ui::HelpTarget*>(item))
+            return target->helpModel();
+    return std::nullopt;
+}
+
+// The catalog ID of a GLOBAL control. A schema control uses its schema ID.
+juce::String helpId(const juce::Component& component)
+{
+    const auto id = component.getComponentID();
+    if (id.startsWith("global.clock"))
+        return "global.clock";
+    if (id.startsWith("global.tempo"))
+        return "global.tempo";
+    if (id.startsWith("global.octave"))
+        return "Octave Shift";
+    return id;
+}
+
+// A control resolves to the catalog entry of its ID, not to the GLOBAL dialog topic.
+void checkCatalogHelp(const ui::HelpModel& help, const juce::String& id)
+{
+    CAPTURE(text(id));
+    CHECK(help.id == id);
+    const auto* topic = ui::findHelp(id.toStdString());
+    REQUIRE(topic != nullptr);
+    CHECK(help.title == juce::String::fromUTF8(topic->title.data(), static_cast<int>(topic->title.size())));
+    CHECK(help.summary.isNotEmpty());
+    CHECK(help.detail.isNotEmpty());
+}
+
+const ui::HelpNotice* findNotice(const ui::HelpModel& help, ui::HelpNoticeKind kind)
+{
+    for (const auto& notice : help.notices)
+        if (notice.kind == kind)
+            return &notice;
+    return nullptr;
+}
+
+// Sends a key through the Component interface, because juce::Button keeps keyPressed protected.
+bool press(juce::Component& component, int key)
+{
+    return component.keyPressed(juce::KeyPress(key));
+}
+
+bool pressable(juce::Component& component)
+{
+    const auto handler = component.createAccessibilityHandler();
+    return handler != nullptr && handler->getActions().contains(juce::AccessibilityActionType::press);
+}
+
+// Locks each catalog field, as a factory original does. The owner notice gives the reason.
+ui::GlobalPanelModel lockedModel(ui::GlobalPanelModel model)
+{
+    for (const auto& spec : ui::controlCatalog())
+    {
+        auto field = ui::fieldValue(model.values, spec);
+        field.presetLocked = true;
+        field.notices.push_back({ ui::HelpNoticeKind::FactoryReadOnly, "This is a factory preset.", "Save a copy to edit it." });
+        model.values[juce::String(std::string(spec.schemaId))] = std::move(field);
+    }
+    return model;
+}
+
 // Opens the panel the same way as the app: the GLOBAL button shows it, and a close request closes it.
 struct Fixture
 {
@@ -365,7 +457,7 @@ TEST_CASE("GLOBAL voice mode, octave, and portamento send their schema events")
         // The octave arrows step Octave Shift by one, and stop at the ends of the range.
         auto& previous = byId<juce::Button>(global, "global.octave.previous");
         auto& next = byId<juce::Button>(global, "global.octave.next");
-        CHECK(byId(global, "global.octave").getDescription() == "0 Oct");
+        CHECK(byId(global, "global.octave").getDescription().upToFirstOccurrenceOf("\n", false, false) == "0 Oct");
         next.onClick();
         REQUIRE(events.size() == 2);
         CHECK(events.back().id == "Octave Shift");
@@ -376,26 +468,27 @@ TEST_CASE("GLOBAL voice mode, octave, and portamento send their schema events")
         CHECK(events.back().value == doctest::Approx(-1.0));
 
         global.setModel({ { { "Octave Shift", 3.0 } }, true });
-        CHECK(byId(global, "global.octave").getDescription() == "+3 Oct");
-        CHECK_FALSE(next.isEnabled());
+        CHECK(byId(global, "global.octave").getDescription().upToFirstOccurrenceOf("\n", false, false) == "+3 Oct");
+        CHECK_FALSE(pressable(next));
         next.onClick();
         CHECK(events.size() == 3);
-        CHECK(previous.isEnabled());
+        CHECK(pressable(previous));
         global.setModel({ {}, false });
-        CHECK_FALSE(previous.isEnabled());
-        CHECK_FALSE(next.isEnabled());
+        CHECK_FALSE(pressable(previous));
+        CHECK_FALSE(pressable(next));
 
-        // The preset format has no clock or tempo field, so these controls are disabled and send nothing.
+        // The preset format has no clock or tempo field, so these controls are unavailable and send nothing.
         for (const auto* id : { "global.clock.external", "global.clock.internal", "global.tempo.previous",
                                 "global.tempo.next", "global.tap" })
         {
             CAPTURE(id);
             auto& button = byId<juce::Button>(global, id);
-            CHECK_FALSE(button.isEnabled());
-            CHECK(button.getTooltip().isNotEmpty());
+            CHECK_FALSE(pressable(button));
+            CHECK_FALSE(press(button, juce::KeyPress::returnKey));
+            CHECK(button.getDescription().isNotEmpty());
         }
         CHECK(byId<juce::Button>(global, "global.clock.internal").getToggleState());
-        CHECK(byId(global, "global.tempo").getDescription() == "120 BPM");
+        CHECK(byId(global, "global.tempo").getDescription().upToFirstOccurrenceOf("\n", false, false) == "120 BPM");
 
         // In mono, the voice count goes away and the portamento controls send their fields.
         events.clear();
@@ -457,4 +550,190 @@ TEST_CASE("GLOBAL closes on Escape, Close, and a click outside the card, and the
         CHECK(shell.modal() == nullptr);
         CHECK(shell.focusedControl() == &shell.globalButton());
     }
+}
+
+TEST_CASE("C-global: each visible GLOBAL control resolves to its catalog entry with a summary and a detail")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& global = fixture.global;
+
+    for (const auto mono : { false, true })
+    {
+        CAPTURE(mono);
+        if (mono)
+            global.setModel(monoModel());
+        std::vector<juce::Component*> shown;
+        visibleControls(global, shown);
+        // Poly shows the voice count, and mono hides it.
+        const auto state = mono ? std::string_view { "Mono" } : std::string_view { "Poly" };
+        const auto expected = std::count_if(layout_contract::controls.begin(), layout_contract::controls.end(),
+                                            [state](const auto& row)
+                                            { return row.page == "Global" && (row.state == "All" || row.state == state); });
+        CHECK(shown.size() == static_cast<std::size_t>(expected));
+        for (auto* control : shown)
+        {
+            CAPTURE(text(control->getComponentID()));
+            const auto help = helpAt(*control);
+            REQUIRE(help.has_value());
+            checkCatalogHelp(*help, helpId(*control));
+        }
+    }
+
+    // The card and the scrim give the GLOBAL dialog topic.
+    const auto topic = global.helpModel();
+    REQUIRE(topic.has_value());
+    checkCatalogHelp(*topic, "dialog.global");
+    CHECK(helpAt(global.card())->id == "dialog.global");
+}
+
+TEST_CASE("C-global: an unavailable GLOBAL control gives the reason and the next action and keeps its help")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& global = fixture.global;
+    auto& events = fixture.events;
+
+    // CLOCK, TEMPO, and TAP have no preset field. They take the keyboard focus for help and refuse each input.
+    for (const auto* id : { "global.clock.external", "global.clock.internal", "global.tempo.previous", "global.tempo",
+                            "global.tempo.next", "global.tap" })
+    {
+        CAPTURE(id);
+        auto& control = byId(global, id);
+        const auto help = helpAt(control);
+        REQUIRE(help.has_value());
+        const auto* notice = findNotice(*help, ui::HelpNoticeKind::Unsupported);
+        REQUIRE(notice != nullptr);
+        CHECK(notice->reason.contains("no clock or tempo setting"));
+        CHECK(control.getDescription().contains(notice->reason));
+        CHECK_FALSE(pressable(control));
+        if (auto* button = dynamic_cast<juce::Button*>(&control))
+        {
+            CHECK(button->isEnabled());
+            CHECK(button->getWantsKeyboardFocus());
+            CHECK_FALSE(press(*button, juce::KeyPress::spaceKey));
+            const auto centre = button->getLocalBounds().getCentre().toFloat();
+            auto& component = static_cast<juce::Component&>(*button);
+            component.mouseDown(mouseEvent(*button, centre));
+            CHECK_FALSE(button->isDown());
+            component.mouseUp(mouseEvent(*button, centre));
+        }
+    }
+
+    // In Poly, the portamento controls name Poly as the reason and give the next action.
+    for (const auto* id : { "Portamento Duration", "Portamento Sync" })
+    {
+        CAPTURE(id);
+        const auto help = helpAt(byId(global, id));
+        REQUIRE(help.has_value());
+        const auto* notice = findNotice(*help, ui::HelpNoticeKind::DisabledDependency);
+        REQUIRE(notice != nullptr);
+        CHECK(notice->reason.contains("Poly"));
+        CHECK(notice->nextAction.contains("Mono Retrigger"));
+    }
+
+    // An octave arrow at the end of the range names the end and the other arrow. It stays focusable and sends nothing.
+    global.setModel({ { { "Octave Shift", 3.0 } }, true });
+    auto& next = byId<juce::Button>(global, "global.octave.next");
+    const auto nextHelp = helpAt(next);
+    REQUIRE(nextHelp.has_value());
+    checkCatalogHelp(*nextHelp, "Octave Shift");
+    CHECK(nextHelp->value == juce::String("+3 Oct"));
+    const auto* end = findNotice(*nextHelp, ui::HelpNoticeKind::DisabledDependency);
+    REQUIRE(end != nullptr);
+    CHECK(end->reason.contains("highest"));
+    CHECK(end->nextAction.contains("Previous octave"));
+    CHECK(next.isEnabled());
+    CHECK(next.getWantsKeyboardFocus());
+    CHECK_FALSE(press(next, juce::KeyPress::returnKey));
+    CHECK(findNotice(*helpAt(byId(global, "global.octave.previous")), ui::HelpNoticeKind::DisabledDependency) == nullptr);
+
+    // A locked preset gives the owner notice on each field control and no Poly or range reason.
+    global.setModel(lockedModel({ { { "Octave Shift", 3.0 } }, true }));
+    std::vector<juce::Component*> shown;
+    visibleControls(global, shown);
+    for (auto* control : shown)
+    {
+        const auto id = helpId(*control);
+        if (ui::findControl(id.toStdString()) == nullptr)
+            continue;
+        CAPTURE(text(control->getComponentID()));
+        const auto help = helpAt(*control);
+        REQUIRE(help.has_value());
+        checkCatalogHelp(*help, id);
+        const auto* owner = findNotice(*help, ui::HelpNoticeKind::FactoryReadOnly);
+        REQUIRE(owner != nullptr);
+        CHECK(owner->nextAction.isNotEmpty());
+        CHECK(findNotice(*help, ui::HelpNoticeKind::DisabledDependency) == nullptr);
+    }
+    for (const auto* id : { "global.octave.previous", "global.octave.next" })
+    {
+        CAPTURE(id);
+        auto& arrow = byId<juce::Button>(global, id);
+        CHECK(arrow.isEnabled());
+        CHECK(arrow.getWantsKeyboardFocus());
+        CHECK_FALSE(pressable(arrow));
+        CHECK(arrow.getDescription().contains("This is a factory preset."));
+    }
+    CHECK(events.empty());
+}
+
+TEST_CASE("C-global: reading the help and the accessible description of GLOBAL sends no action")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& global = fixture.global;
+    auto closes = 0;
+    global.setCloseCallback([&closes] { ++closes; });
+
+    for (const auto& model : { ui::GlobalPanelModel {}, monoModel(), lockedModel({}) })
+    {
+        global.setModel(model);
+        std::vector<juce::Component*> components;
+        allComponents(global, components);
+        auto helps = 0;
+        for (auto* component : components)
+        {
+            if (const auto* target = dynamic_cast<const ui::HelpTarget*>(component))
+                if (const auto help = target->helpModel())
+                {
+                    (void) ui::tooltipText(*help);
+                    (void) ui::helpText(*help);
+                    ++helps;
+                }
+            const auto handler = component->createAccessibilityHandler();
+            if (handler == nullptr)
+                continue;
+            (void) handler->getTitle();
+            (void) handler->getDescription();
+            (void) handler->getHelp();
+            if (auto* value = handler->getValueInterface())
+                (void) value->getCurrentValueAsString();
+        }
+        CHECK(helps >= 20);
+    }
+    CHECK(fixture.events.empty());
+    CHECK(closes == 0);
+    CHECK(fixture.shell.modal() == &global);
+}
+
+TEST_CASE("C-global: 03-effects-global Poly help gives the values of the mock")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& global = fixture.global;
+
+    // The mock shows Poly with 16 Voices, OCTAVE SWITCH at 0 Oct, TEMPO at 120 BPM, and the portamento dimmed.
+    const auto value = [&global](const char* id) { return helpAt(byId(global, id))->value.value_or(juce::String()); };
+    CHECK(value("Voice Mode") == "Poly");
+    CHECK(value("Voice Count") == "16 Voices");
+    CHECK(value("global.octave") == "0 Oct");
+    CHECK(value("global.octave.next") == "0 Oct");
+    CHECK(byId(global, "global.tempo").getDescription().startsWith("120 BPM\n"));
+    const auto voiceMode = helpAt(byId(global, "Voice Mode"));
+    const auto* choices = std::get_if<ui::HelpChoices>(&voiceMode->domain);
+    REQUIRE(choices != nullptr);
+    CHECK(choices->labels.joinIntoString(", ") == "Poly, Mono Retrigger, Mono Legato");
+    CHECK_FALSE(byId<ui::Knob>(global, "Portamento Duration").model().enabled);
+    CHECK(findNotice(*helpAt(byId(global, "Portamento Duration")), ui::HelpNoticeKind::DisabledDependency) != nullptr);
 }
