@@ -545,11 +545,14 @@ void registerTopBar(EditorParts& parts)
     parts.shell.setCommandCallback([controller](ui::TopBarCommand command) { controller->command(command); });
     parts.shell.setMasterCallback([controller](const ui::ControlEvent& event) { controller->master(event); });
     // The status callback of the main window only shows the VST3 status. The controller also reads the output level
-    // that each plugin load sets.
+    // that each plugin load sets. An open preset browser also updates its audition notices, because the VST3 engine
+    // can become ready or fail while the browser shows.
     parts.host.setStatusCallback([&parts, controller](const ui::HostStatusModel& status)
     {
         parts.shell.setHostStatus(status);
         controller->update();
+        if (parts.updateBrowserModel && parts.browser != nullptr && parts.shell.page() == parts.browser)
+            parts.updateBrowserModel();
     });
     parts.updateTopBar = [controller] { controller->update(); };
     parts.modelUpdates.push_back([controller] { controller->update(); });

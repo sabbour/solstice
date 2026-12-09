@@ -115,7 +115,10 @@ struct EditorParts
 
 /** Slice N: shared selection and cross-panel actions. */
 void registerPanelState(EditorParts& parts);
-/** Slice C: top bar and app commands. */
+/**
+ * Slice C: top bar and app commands. It owns the host status callback. Each status also updates the open preset
+ * browser, so its audition notices follow the VST3 engine.
+ */
 void registerTopBar(EditorParts& parts);
 /** Slice D: SYNTH. */
 void registerSynth(EditorParts& parts);
