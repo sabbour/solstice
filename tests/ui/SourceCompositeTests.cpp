@@ -498,3 +498,35 @@ TEST_CASE("A read-only preset blocks curve edits and still plays the keytracking
     CHECK(start->phase == PianoGesturePhase::Start);
     CHECK(end->phase == PianoGesturePhase::End);
 }
+
+TEST_CASE("Piano keytracking dims only the piano and shows its status when VST3 is not ready")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PianoKeytracking tile;
+    std::vector<PianoKeytrackingAction> actions;
+    tile.setActionCallback([&actions](const PianoKeytrackingAction& action) { actions.push_back(action); });
+
+    PianoKeytrackingModel model;
+    model.curves.push_back({ "Curve 1", "Curve 1", { { 0.0, 0.0 }, { 1.0, 1.0 } } });
+    model.keyboard.id = "Keytracking Piano";
+    model.pianoEnabled = false;
+    model.pianoStatus = "Waiting for VST3...";
+    tile.setModel(model);
+    tile.setSize(1024, tile.heightForWidth(1024));
+
+    REQUIRE(tile.graph(0) != nullptr);
+    CHECK(tile.graph(0)->model().enabled);
+    CHECK_FALSE(tile.keyboard().model().enabled);
+    CHECK(tile.keyboard().model().statusCaption == "Waiting for VST3...");
+    CHECK(tile.keyboard().getTooltip() == "Waiting for VST3...");
+    CHECK(tile.keyboard().announcement().contains("Waiting for VST3..."));
+    tile.keyboard().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
+    CHECK(tile.keyboard().gestureCount() == 0);
+    CHECK(actions.empty());
+
+    model.pianoEnabled = true;
+    model.pianoStatus.clear();
+    tile.setModel(model);
+    CHECK(tile.keyboard().model().enabled);
+    CHECK(tile.keyboard().model().statusCaption.isEmpty());
+}

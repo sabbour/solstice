@@ -245,6 +245,9 @@ juce::String PianoKeyboard::announcement() const
 {
     auto text = noteName(selected_) + ", note " + juce::String(selected_);
 
+    if (!model_.enabled && model_.statusCaption.isNotEmpty())
+        text << ", " << model_.statusCaption;
+
     std::vector<std::size_t> notes;
     for (std::size_t index = 0; index < feedback_.size(); ++index)
         if (feedback_[index].note == selected_ && isFeedbackVisible(feedback_[index]))
@@ -683,6 +686,21 @@ void PianoKeyboard::paint(juce::Graphics& graphics)
     for (std::size_t index = 0; index < feedback_.size(); ++index)
         drawMarks(graphics, index);
 
+    if (!model_.enabled && model_.statusCaption.isNotEmpty())
+    {
+        const auto badgeWidth = juce::jmin(keys.getWidth() - static_cast<float>(tokens::space::md),
+                                           textWidth(model_.statusCaption, tokens::type::status)
+                                               + static_cast<float>(tokens::space::lg));
+        const auto badgeHeight = static_cast<float>(tokens::type::status.lineHeight + tokens::space::xs);
+        const auto badge = juce::Rectangle<float>(badgeWidth, badgeHeight).withCentre(keys.getCentre());
+        graphics.setColour(colour(tokens::colour::controlWell));
+        graphics.fillRoundedRectangle(badge, tokens::size::controlRadius);
+        graphics.setColour(colour(tokens::colour::hairline));
+        graphics.drawRoundedRectangle(badge, tokens::size::controlRadius, tokens::size::hairline);
+        drawText(graphics, model_.statusCaption, badge.getSmallestIntegerContainer(), tokens::type::status,
+                 colour(tokens::colour::secondaryInk), juce::Justification::centred);
+    }
+
     if (model_.compact)
         return;
 
@@ -799,6 +817,8 @@ void PianoKeyboard::visibilityChanged()
 
 juce::String PianoKeyboard::getTooltip()
 {
+    if (!model_.enabled && model_.statusCaption.isNotEmpty())
+        return model_.statusCaption;
     return hovered_ >= 0 ? noteName(hovered_) : model_.label;
 }
 

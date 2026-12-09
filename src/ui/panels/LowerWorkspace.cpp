@@ -2286,11 +2286,19 @@ void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, 
     keyboard.label = "Keytracking piano";
     keyboard.compact = true;
     // The piano edits no curve, so a read-only preset still plays.
-    keyboard.enabled = model.enabled;
-    if (piano.model().enabled != keyboard.enabled || piano.model().id != keyboard.id)
+    keyboard.enabled = model.enabled && model.pianoEnabled;
+    keyboard.statusCaption = keyboard.enabled ? juce::String() : model.pianoStatus;
+    if (piano.model().enabled != keyboard.enabled || piano.model().id != keyboard.id
+        || piano.model().statusCaption != keyboard.statusCaption)
         piano.setModel(std::move(keyboard));
     // The strip help also covers the strip background around the curve.
-    attachGraphHelp(strip, piano, workspaceHelp("workspace.keytracking.piano"));
+    std::vector<HelpNotice> pianoNotices;
+    if (model.enabled && !model.pianoEnabled)
+        pianoNotices.push_back({ HelpNoticeKind::DisabledDependency,
+                                 model.pianoStatus.isNotEmpty() ? model.pianoStatus
+                                                                : juce::String("The VST3 host is not ready."),
+                                 "Wait for VST3 Ready, or use Select VST3." });
+    attachGraphHelp(strip, piano, workspaceHelp("workspace.keytracking.piano", std::move(pianoNotices)));
 }
 
 void LowerWorkspace::Parts::update(const LowerWorkspaceModel& model, const EditorPanelState& state,

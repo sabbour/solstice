@@ -68,7 +68,9 @@ void PianoKeytracking::setModel(PianoKeytrackingModel model)
 
     // The piano edits no curve, so a read-only model leaves it playable.
     auto keyboard = model_.keyboard;
-    keyboard.enabled = keyboard.enabled && model_.enabled;
+    keyboard.enabled = keyboard.enabled && model_.enabled && model_.pianoEnabled;
+    if (!keyboard.enabled && keyboard.statusCaption.isEmpty())
+        keyboard.statusCaption = model_.pianoStatus;
     keyboard_.setModel(std::move(keyboard));
     setSelected(model_.selected);
     setModified(model_.modified);

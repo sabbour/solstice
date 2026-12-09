@@ -53,6 +53,7 @@ struct PianoKeyboardModel
     double bendRange { pianoDefaultBendRange }; // semitones of Glide in each direction. The host uses the same range.
     bool enabled { true }; // a disabled keyboard starts no gesture
     bool compact { false };
+    juce::String statusCaption; // short status shown over the dimmed keys when disabled
 };
 
 /** Phase of a PianoGestureAction. */

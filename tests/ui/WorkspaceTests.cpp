@@ -1254,3 +1254,34 @@ TEST_CASE("C-workspace the tooltip on the pad, a curve graph, and the piano show
     }
     CHECK(fixture->edits().empty());
 }
+
+TEST_CASE("Lower workspace dims the piano and shows status caption until VST3 is ready")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture();
+    auto& workspace = fixture->workspace();
+    auto model = workspace.model();
+
+    model.pianoEnabled = false;
+    model.pianoStatus = "VST3 unavailable";
+    workspace.setModel(model);
+
+    auto& piano = workspace.piano();
+    CHECK_FALSE(piano.model().enabled);
+    CHECK(piano.model().statusCaption == "VST3 unavailable");
+    CHECK(piano.getTooltip() == "VST3 unavailable");
+    piano.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
+    CHECK(piano.gestureCount() == 0);
+    CHECK(fixture->notes().empty());
+
+    const auto help = workspaceHelpAt(piano);
+    REQUIRE(help.has_value());
+    REQUIRE_FALSE(help->notices.empty());
+    CHECK(help->notices.back().reason == "VST3 unavailable");
+
+    model.pianoEnabled = true;
+    model.pianoStatus.clear();
+    workspace.setModel(model);
+    CHECK(piano.model().enabled);
+    CHECK(piano.model().statusCaption.isEmpty());
+}
