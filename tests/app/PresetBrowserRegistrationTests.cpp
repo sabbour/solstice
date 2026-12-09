@@ -110,8 +110,19 @@ struct Fixture
         parts.browser = &browser;
         parts.refresh = [this]
         {
+            ++refreshes;
+            if (session.path())
+                shell.setDocument({ juce::String::fromUTF8(session.path()->stem().u8string().c_str()),
+                                    session.unsaved(), session.canSave() });
             for (const auto& update : parts.modelUpdates)
                 update();
+        };
+        parts.updateTopBar = [this]
+        {
+            ++topBarUpdates;
+            auto model = shell.topBarModel();
+            model.canStep = parts.canStepPreset && parts.canStepPreset();
+            shell.setTopBarModel(model);
         };
         app::editor::registerUnsaved(parts);
         app::editor::registerPresetBrowser(parts);
@@ -187,6 +198,8 @@ struct Fixture
     };
     std::vector<std::string> messages;
     std::string before;
+    int refreshes { 0 };
+    int topBarUpdates { 0 };
 };
 
 class DeferredDispatch
@@ -221,6 +234,21 @@ private:
     std::mutex mutex_;
     std::function<void()> action_;
 };
+
+juce::Component* findComponent(juce::Component& root, const juce::String& id)
+{
+    std::vector<juce::Component*> stack { &root };
+    while (!stack.empty())
+    {
+        auto* component = stack.back();
+        stack.pop_back();
+        if (component->getComponentID() == id)
+            return component;
+        for (auto* child : component->getChildren())
+            stack.push_back(child);
+    }
+    return nullptr;
+}
 } // namespace
 
 TEST_CASE("The browser opens over the editor page, and Escape shows the same page with its workspace again")
@@ -259,11 +287,48 @@ TEST_CASE("Without edits, one click on a row loads the file and moves the highli
     CHECK_FALSE(fixture.session.unsaved());
     CHECK(fixture.highlighted());
     CHECK(fixture.messages.empty());
+    CHECK(fixture.refreshes == 1);
+    CHECK(fixture.shell.presetNameText() == "Browser Load");
+    CHECK(fixture.topBarUpdates > 0);
 
     // Escape keeps the loaded preset. It does not restore the earlier one.
     fixture.browser.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
     CHECK(fixture.shell.page() == &fixture.routing);
     CHECK(*fixture.session.path() == fixture.file.path());
+}
+
+TEST_CASE("A failed unsaved save keeps the pending load canceled")
+{
+    Fixture fixture;
+    fixture.parts.openPresetBrowser();
+    fixture.makeEdits();
+    fixture.parts.saveDocument = [](std::function<void()>) {};
+
+    fixture.clickRow();
+    REQUIRE(fixture.shell.modal() == &fixture.unsaved);
+    fixture.unsaved.choose(ui::UnsavedChoice::Save);
+
+    CHECK(fixture.shell.modal() == nullptr);
+    CHECK(fixture.session.unsaved());
+    CHECK_FALSE(fixture.session.path().has_value());
+    CHECK(fixture.refreshes == 0);
+}
+
+TEST_CASE("A removed row starts a library rescan and keeps the current preset")
+{
+    Fixture fixture;
+    fixture.parts.openPresetBrowser();
+    int refreshes = 0;
+    fixture.parts.refreshLibrary = [&refreshes] { ++refreshes; };
+    const auto before = *fixture.session.document()->bytes();
+    std::filesystem::remove(fixture.file.path());
+
+    fixture.clickRow();
+
+    CHECK(*fixture.session.document()->bytes() == before);
+    CHECK(fixture.messages.size() == 1);
+    CHECK(refreshes == 1);
+    CHECK(fixture.refreshes == 0);
 }
 
 TEST_CASE("With edits, a load opens the unsaved dialog, and Cancel keeps the preset, its edits, and the highlight")
@@ -346,10 +411,105 @@ TEST_CASE("A live scan updates the browser, and the top bar steps the filtered r
     CHECK(*fixture.session.path() == fixture.file.path());
 }
 
+TEST_CASE("Refresh reloads favorites and playlists from disk")
+{
+    Fixture fixture;
+    REQUIRE(fixture.session.open(fixture.file.path()).ok);
+    const auto uuid = fixture.session.document()->uuid().value;
+    app::PresetCollections collections(
+        fixture.file.folder() / "favorites.json",
+        fixture.file.folder() / "Factory",
+        fixture.file.folder() / "Playlists");
+    DeferredDispatch dispatch;
+    app::PresetLibrary library {
+        app::PresetLibraryOptions {
+            [&dispatch](std::function<void()> action) { dispatch.dispatch(std::move(action)); },
+            {},
+            [&fixture]
+            {
+                if (fixture.parts.updateBrowserModel)
+                    fixture.parts.updateBrowserModel();
+            }
+        }
+    };
+    fixture.parts.library = &library;
+    fixture.parts.collections = &collections;
+    fixture.parts.refreshLibrary = [&library] { library.refresh(); };
+    library.scan(fixture.file.folder() / "Factory", fixture.file.folder());
+    dispatch.run();
+    fixture.parts.openPresetBrowser();
+
+    REQUIRE(collections.toggleFavorite(uuid).ok);
+    REQUIRE(collections.createPlaylist().ok);
+    auto* reload = dynamic_cast<ui::IconButton*>(
+        findComponent(fixture.browser, "browser.reload"));
+    REQUIRE(reload != nullptr);
+    reload->press();
+    dispatch.run();
+
+    REQUIRE(fixture.browser.model().library.rows.size() == 1);
+    CHECK(fixture.browser.model().library.rows.front().favorite);
+    CHECK(fixture.browser.model().playlists.size() == 1);
+}
+
+TEST_CASE("Delete playlist reloads a file changed outside Solstice")
+{
+    Fixture fixture;
+    REQUIRE(fixture.session.open(fixture.file.path()).ok);
+    app::PresetCollections collections(
+        fixture.file.folder() / "favorites.json",
+        fixture.file.folder() / "Factory",
+        fixture.file.folder() / "Playlists");
+    auto created = collections.createPlaylist();
+    REQUIRE(created.ok);
+    const auto playlistId = created.playlist.model.id;
+    DeferredDispatch dispatch;
+    app::PresetLibrary library {
+        app::PresetLibraryOptions {
+            [&dispatch](std::function<void()> action) { dispatch.dispatch(std::move(action)); },
+            {},
+            [&fixture]
+            {
+                if (fixture.parts.updateBrowserModel)
+                    fixture.parts.updateBrowserModel();
+            }
+        }
+    };
+    fixture.parts.library = &library;
+    fixture.parts.collections = &collections;
+    fixture.parts.refreshLibrary = [&library] { library.refresh(); };
+    library.scan(fixture.file.folder() / "Factory", fixture.file.folder());
+    dispatch.run();
+    fixture.parts.openPresetBrowser();
+    fixture.browser.showView(ui::PresetBrowserView::Playlists);
+    fixture.browser.openPlaylist(playlistId);
+    fixture.browser.showView(ui::PresetBrowserView::EditPlaylist);
+
+    auto changed = collections.readPlaylist(created.playlist.path);
+    changed.model.name = "Changed outside";
+    const auto external = collections.writePlaylist(changed);
+    REQUIRE(external.ok);
+    auto* remove = dynamic_cast<juce::Button*>(
+        findComponent(fixture.browser, "browser.deletePlaylist"));
+    REQUIRE(remove != nullptr);
+    REQUIRE(remove->onClick);
+    remove->onClick();
+
+    const auto found = std::find_if(
+        fixture.browser.model().playlists.begin(),
+        fixture.browser.model().playlists.end(),
+        [&playlistId](const auto& playlist) { return playlist.id == playlistId; });
+    REQUIRE(found != fixture.browser.model().playlists.end());
+    CHECK(found->name == "Changed outside");
+    CHECK(fixture.messages.size() == 1);
+    CHECK(std::filesystem::exists(external.playlist.path));
+}
+
 TEST_CASE("Favorites and open-playlist steps use the collection services end to end")
 {
     Fixture fixture;
     fixture.file.add("Browser Next", "22222222222222222222222222222222");
+    fixture.file.add("ZZ Browser", "33333333333333333333333333333333");
     REQUIRE(fixture.session.open(fixture.file.path()).ok);
     const auto firstUuid = fixture.session.document()->uuid().value;
     const auto playlistsFolder = fixture.file.folder() / "Playlists";
@@ -409,9 +569,40 @@ TEST_CASE("Favorites and open-playlist steps use the collection services end to 
 
     fixture.browser.showView(ui::PresetBrowserView::Playlists);
     fixture.browser.openPlaylist(playlistId);
+    const auto beforeQuery = fixture.topBarUpdates;
+    juce::Component* search = nullptr;
+    stack = { &fixture.browser };
+    while (!stack.empty() && search == nullptr)
+    {
+        auto* component = stack.back();
+        stack.pop_back();
+        if (component->getComponentID() == "browser.resultsSearch")
+            search = component;
+        for (auto* child : component->getChildren())
+            stack.push_back(child);
+    }
+    REQUIRE(search != nullptr);
+    juce::TextEditor* searchEditor = nullptr;
+    for (auto* child : search->getChildren())
+        if (auto* editor = dynamic_cast<juce::TextEditor*>(child))
+            searchEditor = editor;
+    REQUIRE(searchEditor != nullptr);
+    searchEditor->insertTextAtCaret("No match");
+    CHECK(fixture.topBarUpdates > beforeQuery);
+    CHECK(fixture.browser.model().library.rows.size() == 2);
+    CHECK(fixture.shell.topBarModel().canStep);
     CHECK(fixture.browser.listKeyPressed(juce::KeyPress(juce::KeyPress::downKey)));
     REQUIRE(fixture.session.path().has_value());
     CHECK(fixture.session.path()->stem().u8string() == "Browser Next");
+
+    fixture.browser.showView(ui::PresetBrowserView::Presets);
+    auto visible = fixture.browser.model();
+    visible.library.query.search.clear();
+    fixture.browser.setModel(std::move(visible));
+    fixture.parts.updateBrowserModel();
+    fixture.parts.stepPreset(1);
+    REQUIRE(fixture.session.path().has_value());
+    CHECK(fixture.session.path()->stem().u8string() == "ZZ Browser");
 
     fixture.browser.showView(ui::PresetBrowserView::EditPlaylist);
     ui::IconButton* removeMissing = nullptr;

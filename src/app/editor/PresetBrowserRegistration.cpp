@@ -164,6 +164,8 @@ void registerPresetBrowser(EditorParts& parts)
         }
         model.autoDetect = state->autoDetect;
         parts.browser->setModel(std::move(model));
+        if (parts.updateTopBar)
+            parts.updateTopBar();
     };
 
     const auto load = [&parts, update](const std::string& id)
@@ -187,6 +189,8 @@ void registerPresetBrowser(EditorParts& parts)
                     parts.library->setLoadedPath(parts.session.path());
                 update();
                 parts.wiring.documentReplaced();
+                if (parts.refresh)
+                    parts.refresh();
             });
     };
 
@@ -198,7 +202,7 @@ void registerPresetBrowser(EditorParts& parts)
             ? parts.library->rowId(*parts.session.path())
             : std::nullopt;
         const auto openId = parts.browser->openPlaylistId();
-        if (!openId.empty())
+        if (parts.browser->view() != ui::PresetBrowserView::Presets && !openId.empty())
         {
             auto playlist = findPlaylist(state->playlists, openId);
             if (playlist && (*playlist)->ok)
@@ -326,10 +330,40 @@ void registerPresetBrowser(EditorParts& parts)
                                     }
                                     else
                                         model.library.query = std::move(item.query);
+                                    const auto openId = parts.browser->openPlaylistId();
+                                    if (parts.library
+                                        && parts.browser->view() != ui::PresetBrowserView::Presets
+                                        && !openId.empty())
+                                    {
+                                        const auto playlist = findPlaylist(state->playlists, openId);
+                                        if (playlist)
+                                        {
+                                            const auto allRows = parts.library->visibleRows({});
+                                            for (const auto& entry : (*playlist)->model.entries)
+                                            {
+                                                if (!entry.rowId)
+                                                    continue;
+                                                const auto source = std::find_if(allRows.begin(),
+                                                    allRows.end(),
+                                                    [&entry](const auto& row)
+                                                    { return row.id == *entry.rowId; });
+                                                const auto shown = std::find_if(model.library.rows.begin(),
+                                                    model.library.rows.end(),
+                                                    [&entry](const auto& row)
+                                                    { return row.id == *entry.rowId; });
+                                                if (source != allRows.end()
+                                                    && shown == model.library.rows.end())
+                                                    model.library.rows.push_back(*source);
+                                            }
+                                        }
+                                    }
                                     parts.browser->setModel(std::move(model));
+                                    if (parts.updateTopBar)
+                                        parts.updateTopBar();
                                 }
                                 else if constexpr (std::is_same_v<Item, ui::RefreshLibrary>)
                                 {
+                                    state->collectionsCurrent = false;
                                     if (parts.refreshLibrary)
                                         parts.refreshLibrary();
                                 }
@@ -393,8 +427,14 @@ void registerPresetBrowser(EditorParts& parts)
                                                 [&item](const auto& record) { return record.model.id == item.id; }),
                                                 state->playlists.end());
                                             parts.browser->showView(ui::PresetBrowserView::Playlists);
-                                            update();
                                         }
+                                        else if (result.changedOutside && result.playlist.ok)
+                                        {
+                                            if (auto current =
+                                                findPlaylist(state->playlists, result.playlist.model.id))
+                                                **current = result.playlist;
+                                        }
+                                        update();
                                     }
                                 }
                                 else if constexpr (std::is_same_v<Item, ui::AddToPlaylist>)
