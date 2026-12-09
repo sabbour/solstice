@@ -60,15 +60,22 @@ void registerSaveAs(EditorParts& parts)
     if (parts.saveAs == nullptr)
         return;
 
-    const auto modelFor = [&parts](const ui::SaveAsRequest& request)
+    const auto isUpgrade = [&parts]()
+    {
+        const auto document = parts.session.document();
+        return document != nullptr && !document->valid() && parts.session.canSaveAs();
+    };
+
+    const auto modelFor = [&parts, isUpgrade](const ui::SaveAsRequest& request)
     {
         const auto folder = parts.userPresets ? parts.userPresets() : std::filesystem::path();
-        return saveAsModel(folder, request, parts.session.path());
+        return saveAsModel(folder, request, parts.session.path(), isUpgrade());
     };
 
     auto afterSave = std::make_shared<std::function<void()>>();
+    auto openedRevision = std::make_shared<std::uint64_t>(0);
 
-    parts.openSaveAs = [&parts, modelFor, afterSave](std::function<void()> after)
+    parts.openSaveAs = [&parts, modelFor, afterSave, openedRevision](std::function<void()> after)
     {
         if (!parts.session.canSaveAs())
         {
@@ -76,12 +83,13 @@ void registerSaveAs(EditorParts& parts)
             return;
         }
         *afterSave = std::move(after);
+        *openedRevision = parts.session.revision();
         parts.saveAs->setModel(modelFor(currentRequest(parts.session)));
         parts.shell.showModal(parts.saveAs, &parts.shell.saveAsButton());
     };
 
     parts.saveAs->setActionCallback(
-        [&parts, modelFor, afterSave](const ui::SaveAsAction& action)
+        [&parts, modelFor, afterSave, openedRevision](const ui::SaveAsAction& action)
         {
             if (std::holds_alternative<ui::CancelSaveAs>(action))
             {
@@ -93,6 +101,15 @@ void registerSaveAs(EditorParts& parts)
             if (const auto* edit = std::get_if<ui::EditSaveAs>(&action))
             {
                 parts.saveAs->setModel(modelFor(edit->request));
+                return;
+            }
+
+            if (parts.session.revision() != *openedRevision)
+            {
+                auto stale = parts.saveAs->model();
+                stale.available = false;
+                stale.error = "The open preset changed. Close and open Save As again.";
+                parts.saveAs->setModel(std::move(stale));
                 return;
             }
 

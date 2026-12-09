@@ -384,7 +384,9 @@ bool PresetSession::canSave() const
 bool PresetSession::canSaveAs() const
 {
     const auto access = presetAccess(*document_, source_);
-    return access == PresetAccess::Editable || access == PresetAccess::ReadOnly;
+    if (access == PresetAccess::Editable || access == PresetAccess::ReadOnly)
+        return true;
+    return access == PresetAccess::PlayOnly && preset::canUpgradeTo2011(*document_);
 }
 
 PresetSessionResult PresetSession::newDocument()
@@ -559,23 +561,33 @@ PresetSessionResult PresetSession::saveAs(
     };
     if (!canSaveAs())
         return failed(failure("Save As is unavailable for this version."));
+    const bool isUpgrade = !document_->valid();
     const auto destination = resolveDestination(file, factoryRoot_);
     if (!destination.error.ok)
         return failed(destination.error);
-    const bool updateOpenFile = path_
+    const bool updateOpenFile = !isUpgrade && path_
         && soundpacks::detail::sameSoundpackPath(*path_, destination.path);
 
     std::error_code error;
     const bool exists = std::filesystem::exists(destination.path, error);
     if (error)
         return failed(failure(error.message()));
-    if (exists && !replaceExisting)
+    if (exists && (isUpgrade || !replaceExisting))
         return failed(failure("The destination exists."));
 
-    const auto plan = saveAsPlan(*document_, metadata, updateOpenFile);
+    auto sourceDocument = document_;
+    if (isUpgrade)
+    {
+        const auto upgraded = preset::upgradeTo2011(*sourceDocument);
+        if (!upgraded.valid())
+            return failed(diagnosticsFailure(upgraded.diagnostics));
+        sourceDocument = upgraded.document;
+    }
+
+    const auto plan = saveAsPlan(*sourceDocument, metadata, updateOpenFile);
     if (!plan.valid())
         return failed(diagnosticsFailure(plan.diagnostics));
-    const auto copy = preset::apply(*document_, plan.plan);
+    const auto copy = preset::apply(*sourceDocument, plan.plan);
     if (!copy.valid())
         return failed(diagnosticsFailure(copy.diagnostics));
 
@@ -583,7 +595,7 @@ PresetSessionResult PresetSession::saveAs(
     std::filesystem::create_directories(destination.path.parent_path(), directoryError);
     if (directoryError)
         return failed(failure(directoryError.message()));
-    const auto result = publish(destination.path, copy.document, exists);
+    const auto result = publish(destination.path, copy.document, exists && !isUpgrade);
     if (!result.ok)
         return failed(result);
     document_ = copy.document;

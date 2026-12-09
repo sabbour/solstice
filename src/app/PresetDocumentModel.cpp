@@ -66,7 +66,9 @@ ui::DocumentModel documentModel(const PresetSession& session, juce::String name)
             break;
         case PresetAccess::PlayOnly:
             model.bannerText = sourceText(session);
-            model.bannerReason = "Play only. Solstice edits version 2.0.11 presets.";
+            model.bannerReason = session.canSaveAs()
+                ? "Play only. Use Save As to open an editable 2.0.11 copy in My presets."
+                : "Play only. Solstice edits version 2.0.11 presets.";
             model.bannerTone = ui::StatusTone::Warning;
             break;
         case PresetAccess::Editable:
@@ -91,6 +93,14 @@ std::optional<ui::HelpNotice> presetNotice(const PresetSession& session)
             };
         case PresetAccess::PlayOnly:
         case PresetAccess::Unreadable: break;
+    }
+    if (session.canSaveAs())
+    {
+        return ui::HelpNotice {
+            ui::HelpNoticeKind::PlayOnly,
+            "The preset is play-only.",
+            "Use Save As to open an editable 2.0.11 copy."
+        };
     }
     return ui::HelpNotice {
         ui::HelpNoticeKind::PlayOnly,

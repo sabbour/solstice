@@ -45,6 +45,7 @@ struct SaveAsModel
     std::filesystem::path target;
     SaveAsMode mode = SaveAsMode::SaveAs;
     bool available = false;
+    bool upgrade = false;
     std::string error;
 };
 
