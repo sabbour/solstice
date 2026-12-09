@@ -550,7 +550,10 @@ void registerTopBar(EditorParts& parts)
     parts.host.setStatusCallback([&parts, controller](const ui::HostStatusModel& status)
     {
         parts.shell.setHostStatus(status);
-        controller->update();
+        if (parts.refresh)
+            parts.refresh();
+        else
+            controller->update();
         if (parts.updateBrowserModel && parts.browser != nullptr && parts.shell.page() == parts.browser)
             parts.updateBrowserModel();
     });

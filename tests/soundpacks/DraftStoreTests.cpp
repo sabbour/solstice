@@ -1,5 +1,6 @@
 #include "DraftStore.h"
 
+#include "PackagePlan.h"
 #include "Preset.h"
 
 #include <doctest/doctest.h>
@@ -340,4 +341,49 @@ TEST_CASE("a square crop from an earlier draft loads as the 13:20 crop at its ce
     CHECK(draft.cover->crop->y == 20);
     CHECK(draft.cover->crop->width == 130);
     CHECK(draft.cover->crop->height == 200);
+}
+
+TEST_CASE("new and duplicated drafts generate valid deduplicated reverse-DNS pack IDs")
+{
+    TestDirectory test;
+    auto opened = open(test.path / "workspace");
+
+    const auto validate = [](const PackDraft& draft) {
+        const auto manifest = solstice::soundpacks::writeManifest({
+            "Pack",
+            draft.version,
+            draft.manifestId,
+            draft.author,
+            draft.description,
+            { { "Init", "presets/init.equatorpreset", "0123456789abcdef0123456789abcdef" } }
+        });
+        INFO(manifest.message);
+        CHECK(manifest.ok);
+    };
+
+    const auto first = opened.store->create("Untitled Pack");
+    REQUIRE(first.ok());
+    CHECK(first.value.manifestId == "com.solstice.untitled-pack");
+    validate(first.value);
+
+    const auto second = opened.store->create("Untitled Pack");
+    REQUIRE(second.ok());
+    CHECK(second.value.manifestId == "com.solstice.untitled-pack-2");
+    validate(second.value);
+
+    const std::vector<std::byte> coverBytes { std::byte { 0xff }, std::byte { 0xd8 } };
+    const auto withCover = opened.store->createWithCover("My Pack!", "cover.jpg", coverBytes);
+    REQUIRE(withCover.ok());
+    CHECK(withCover.value.manifestId == "com.solstice.my-pack");
+    validate(withCover.value);
+
+    const auto blankName = opened.store->create("   ");
+    REQUIRE(blankName.ok());
+    CHECK(blankName.value.manifestId == "com.solstice.untitled-pack-3");
+    validate(blankName.value);
+
+    const auto duplicate = opened.store->duplicate(first.value.workspaceId);
+    REQUIRE(duplicate.ok());
+    CHECK(duplicate.value.manifestId == "com.solstice.untitled-pack-4");
+    validate(duplicate.value);
 }

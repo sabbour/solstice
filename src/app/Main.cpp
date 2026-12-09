@@ -528,8 +528,12 @@ private:
     void updateEditorPages()
     {
         const auto live = hostService_.liveMacros();
+        const auto pianoReady = hostService_.pianoReady();
+        const auto hostState = shell_.hostStatus().state;
+        const juce::String pianoStatus = pianoReady ? juce::String()
+            : (hostState == ui::HostState::Error ? juce::String("VST3 unavailable") : juce::String("Waiting for VST3..."));
         synthPage_.setModel({ editorState_.values, editorState_.synth, true });
-        workspace_.setModel({ editorState_.values, editorState_.synth, true, live });
+        workspace_.setModel({ editorState_.values, editorState_.synth, true, live, pianoReady, pianoStatus });
         routingPage_.setModel({ editorState_.values, true });
         effectsPage_.setModel({ editorState_.values, true });
         globalPanel_.setModel({ editorState_.values, true });

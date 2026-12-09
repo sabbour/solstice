@@ -16,6 +16,7 @@
 #include <iomanip>
 #include <limits>
 #include <map>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -378,6 +379,29 @@ std::string newId()
     return preset::newPresetUuid();
 }
 
+std::string slugFromPackName(std::string_view name)
+{
+    std::string slug;
+    bool pendingHyphen = false;
+    for (const unsigned char character : name) {
+        if (character >= 'A' && character <= 'Z') {
+            if (pendingHyphen && !slug.empty())
+                slug.push_back('-');
+            pendingHyphen = false;
+            slug.push_back(static_cast<char>(character - 'A' + 'a'));
+        } else if ((character >= 'a' && character <= 'z')
+                   || (character >= '0' && character <= '9')) {
+            if (pendingHyphen && !slug.empty())
+                slug.push_back('-');
+            pendingHyphen = false;
+            slug.push_back(static_cast<char>(character));
+        } else if (!slug.empty()) {
+            pendingHyphen = true;
+        }
+    }
+    return slug.empty() ? std::string("untitled-pack") : slug;
+}
+
 bool safeRelativePath(const path& relative)
 {
     if (relative.empty() || relative.is_absolute() || relative.has_root_name())
@@ -639,6 +663,30 @@ struct DraftStore::Impl {
         return packs / path(workspaceId);
     }
 
+    std::string newManifestId(std::string_view name) const
+    {
+        std::set<std::string> existingIds;
+        std::error_code error;
+        for (const auto& item : std::filesystem::directory_iterator(packs, error)) {
+            if (!item.is_directory(error))
+                continue;
+            const auto workspaceId = item.path().filename().generic_u8string();
+            if (!validId(workspaceId))
+                continue;
+            const auto loaded = load(workspaceId);
+            if (loaded.ok() && !loaded.value.manifestId.empty())
+                existingIds.insert(loaded.value.manifestId);
+        }
+        const std::string base = "com.solstice." + slugFromPackName(name);
+        if (existingIds.find(base) == existingIds.end())
+            return base;
+        for (int suffix = 2;; ++suffix) {
+            auto candidate = base + "-" + std::to_string(suffix);
+            if (existingIds.find(candidate) == existingIds.end())
+                return candidate;
+        }
+    }
+
     path recordPath(const WorkspaceId& workspaceId) const
     {
         return packDirectory(workspaceId) / "pack.json";
@@ -886,7 +934,7 @@ WorkspaceResult<PackDraft> DraftStore::create(std::string name)
     draft.workspaceId = workspaceId;
     draft.draftRevision = 1;
     draft.name = std::move(name);
-    draft.manifestId = newId();
+    draft.manifestId = impl_->newManifestId(draft.name);
     draft.version = "1.0.0";
     // INSTALL shows "Back up existing pack and replace" first. The batch confirmation still asks for each replacement.
     draft.collisionPolicy = CollisionPolicy::Replace;
@@ -939,7 +987,7 @@ WorkspaceResult<PackDraft> DraftStore::createWithCover(std::string name,
         draft.workspaceId = workspaceId;
         draft.draftRevision = 1;
         draft.name = std::move(name);
-        draft.manifestId = newId();
+        draft.manifestId = impl_->newManifestId(draft.name);
         draft.version = "1.0.0";
         draft.collisionPolicy = CollisionPolicy::Replace;
         draft.cover = CoverAsset { std::move(coverName), pathText(relative), hash.sha256, std::nullopt };
@@ -1140,7 +1188,7 @@ WorkspaceResult<PackDraft> DraftStore::duplicate(const WorkspaceId& source)
 
         PackDraft copy = loaded.value;
         copy.workspaceId = targetId;
-        copy.manifestId = newId();
+        copy.manifestId = impl_->newManifestId(copy.name);
         copy.draftRevision = 1;
         copy.savedRevision = 0;
         copy.lastInstallResult.reset();

@@ -24,6 +24,8 @@ struct LowerWorkspaceModel
     SynthStructure structure;
     bool enabled { true };
     LiveMacros liveMacros; // performance state from the plugin, not preset data
+    bool pianoEnabled { true }; // false dims the piano and shows pianoStatus until VST3 is ready
+    juce::String pianoStatus;
 };
 
 /** The control type of the five macros. */

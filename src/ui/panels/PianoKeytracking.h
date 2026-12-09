@@ -40,6 +40,8 @@ struct PianoKeytrackingModel
     bool enabled { true };   // false disables the curves and the piano
     bool readOnly { false }; // true blocks curve edits. The piano still plays.
     bool modified { false };
+    bool pianoEnabled { true }; // false disables only the piano, e.g. while the VST3 host loads
+    juce::String pianoStatus;
 };
 
 /** One user action from PianoKeytracking. */
