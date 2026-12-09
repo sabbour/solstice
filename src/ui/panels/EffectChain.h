@@ -29,6 +29,9 @@ struct EffectChainModel
 {
     ControlValues values; // a missing ID shows the fixture value
     bool enabled { true };
+    // true: the owner accepts effect type changes, slot moves, and setting edits. The values hold the stored setting
+    // of each loaded effect with the ID "Effect N <setting>".
+    bool structural { false };
 };
 
 /**

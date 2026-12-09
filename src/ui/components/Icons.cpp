@@ -85,12 +85,44 @@ IconData iconData(Icon icon)
             return { SolsticeIcons::external_svg, SolsticeIcons::external_svgSize };
         case Icon::File:
             return { SolsticeIcons::file_svg, SolsticeIcons::file_svgSize };
+        case Icon::EffectBitcrusher:
+            return { SolsticeIcons::effectbitcrusher_svg, SolsticeIcons::effectbitcrusher_svgSize };
+        case Icon::EffectDistortion:
+            return { SolsticeIcons::effectdistortion_svg, SolsticeIcons::effectdistortion_svgSize };
+        case Icon::EffectEq:
+            return { SolsticeIcons::effecteq_svg, SolsticeIcons::effecteq_svgSize };
+        case Icon::EffectChorus:
+            return { SolsticeIcons::effectchorus_svg, SolsticeIcons::effectchorus_svgSize };
+        case Icon::EffectDelay:
+            return { SolsticeIcons::effectdelay_svg, SolsticeIcons::effectdelay_svgSize };
+        case Icon::EffectModelDelay:
+            return { SolsticeIcons::effectmodeldelay_svg, SolsticeIcons::effectmodeldelay_svgSize };
+        case Icon::EffectGrainDelay:
+            return { SolsticeIcons::effectgraindelay_svg, SolsticeIcons::effectgraindelay_svgSize };
+        case Icon::EffectRoomReverb:
+            return { SolsticeIcons::effectroomreverb_svg, SolsticeIcons::effectroomreverb_svgSize };
+        case Icon::EffectBigReverb:
+            return { SolsticeIcons::effectbigreverb_svg, SolsticeIcons::effectbigreverb_svgSize };
+        case Icon::EffectFilter:
+            return { SolsticeIcons::effectfilter_svg, SolsticeIcons::effectfilter_svgSize };
+        case Icon::EffectCompressor:
+            return { SolsticeIcons::effectcompressor_svg, SolsticeIcons::effectcompressor_svgSize };
+        case Icon::EffectModelDistortion:
+            return { SolsticeIcons::effectmodeldistortion_svg, SolsticeIcons::effectmodeldistortion_svgSize };
+        case Icon::EffectFlanger:
+            return { SolsticeIcons::effectflanger_svg, SolsticeIcons::effectflanger_svgSize };
+        case Icon::EffectPhaser:
+            return { SolsticeIcons::effectphaser_svg, SolsticeIcons::effectphaser_svgSize };
+        case Icon::EffectNoiseGate:
+            return { SolsticeIcons::effectnoisegate_svg, SolsticeIcons::effectnoisegate_svgSize };
+        case Icon::EffectUtility:
+            return { SolsticeIcons::effectutility_svg, SolsticeIcons::effectutility_svgSize };
     }
 
     return { nullptr, 0 };
 }
 
-constexpr std::size_t iconCount { static_cast<std::size_t>(Icon::File) + 1 };
+constexpr std::size_t iconCount { static_cast<std::size_t>(Icon::EffectUtility) + 1 };
 
 // The mark on the 1024 px app icon grid: the horizon bar, the sun, the path, and the dot.
 const juce::Rectangle<float> markArea { 128.0f, 194.0f, 768.0f, 504.0f };
@@ -113,7 +145,8 @@ const juce::Array<Icon>& allIcons()
         Icon::Warning, Icon::Error, Icon::Information, Icon::Chevron,
         Icon::Reset, Icon::Expand, Icon::Collapse, Icon::Settings, Icon::Save, Icon::Faders,
         Icon::ChevronLeft, Icon::Synth, Icon::Routing, Icon::Effects, Icon::Undo, Icon::Redo,
-        Icon::Analyzer, Icon::MidiReset, Icon::Keys, Icon::Book, Icon::External, Icon::File };
+        Icon::Analyzer, Icon::MidiReset, Icon::Keys, Icon::Book, Icon::External, Icon::File,
+        Icon::EffectBitcrusher, Icon::EffectDistortion, Icon::EffectEq, Icon::EffectChorus, Icon::EffectDelay, Icon::EffectModelDelay, Icon::EffectGrainDelay, Icon::EffectRoomReverb, Icon::EffectBigReverb, Icon::EffectFilter, Icon::EffectCompressor, Icon::EffectModelDistortion, Icon::EffectFlanger, Icon::EffectPhaser, Icon::EffectNoiseGate, Icon::EffectUtility };
     return icons;
 }
 

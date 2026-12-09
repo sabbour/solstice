@@ -377,6 +377,8 @@ inline constexpr int slotToggleHeight { 16 };
 /** The card header of a loaded slot. */
 inline constexpr Bounds loadedPower { 0, 1, 20, 20 }; // offset
 inline constexpr Bounds loadedType { 20, 0, 127, 22 }; // offset
+/** The effect icon of a loaded slot card, in the middle of the card. */
+inline constexpr Bounds cardIcon { 62, 51, 24, 24 }; // offset
 
 inline constexpr Bounds inspector { 1140, 30, 321, 452 };
 inline constexpr Bounds inspectorHeader { 1140, 30, 321, 22 };
@@ -392,6 +394,19 @@ inline constexpr std::array<Bounds, 6> bitcrusherKnobs { { { 1148, 217, 100, 64 
                                                           { 1148, 307, 100, 64 },
                                                           { 1353, 307, 100, 64 },
                                                           { 1251, 371, 100, 64 } } };
+/** The effect icon and the effect name at the top of the inspector body. */
+inline constexpr Bounds inspectorTitle { 1148, 60, 305, 24 };
+inline constexpr int inspectorTitleIcon { 24 };
+/**
+ * The first cell of the setting grid of an effect that is not a Bitcrusher.
+ * The grid has three columns. Each cell holds a knob and its text line.
+ */
+inline constexpr Bounds settingCell { 1148, 92, 100, 64 };
+inline constexpr int settingColumns { 3 };
+inline constexpr int settingStepX { 103 };
+inline constexpr int settingStepY { 64 };
+/** The cells of the setting grid: three columns and six rows. Model Delay has the most settings, 16. */
+inline constexpr int settingCount { 18 };
 } // namespace canvas::effects
 
 /**

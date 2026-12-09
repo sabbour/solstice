@@ -6,6 +6,8 @@
 #include "HostMidi.h"
 #include "HostSession.h"
 #include "PresetStateAdapter.h"
+#include "StructureProjection.h"
+#include "WavetableCatalog.h"
 #include "panels/SynthPage.h"
 
 #include <array>
@@ -52,6 +54,13 @@ struct PresetWiringResult
 };
 
 /**
+ * Returns the text that tells the user about plan warnings, one warning on
+ * each line. A missing-destination warning names its routes. No warning gives
+ * an empty string. Any thread can call it. Allocation can throw an exception.
+ */
+std::string presetWarningText(const std::vector<preset::PlanResult::Warning>& warnings);
+
+/**
  * Returns the expected host readback for one applied edit plan.
  * The function borrows the document and plan. Any thread can call it.
  * Unknown field IDs use exact readback. Allocation can throw an exception.
@@ -80,8 +89,57 @@ public:
     void sync();
     /** Handles one document control. Preview and Cancel make no edit. */
     [[nodiscard]] PresetWiringResult control(const ui::ControlEvent& event);
-    /** Handles one SYNTH edit. Structural events stay read-only. */
+    /**
+     * Handles one SYNTH or lower workspace edit. A schema ID goes to control.
+     * "Source N Type" changes the source type. A "route.N" ID changes or
+     * removes a Mod Matrix connection: ".weight", ".source", ".destination",
+     * or ".delete". A "keytracking.N" NodeEvent adds, moves, or removes a
+     * Keytracking point. Preview and Cancel make no edit. A change of a source
+     * or a destination adds the new connection, removes the old one, and
+     * sets the old weight. Each of these steps is one undo step.
+     */
     [[nodiscard]] PresetWiringResult synth(const ui::SynthPageAction& action);
+    /**
+     * Sets the wavetables that the content selector lists, and projects the
+     * document again. Call it on the message thread. Allocation can throw an
+     * exception.
+     */
+    void setWavetables(std::vector<WavetableEntry> wavetables);
+    /** Returns the document text behind the structural choices of the last projection. */
+    [[nodiscard]] const StructureChoices& structureChoices() const noexcept { return choices_; }
+    /**
+     * Loads the wavetable at a content index into a source. source is 0 for
+     * Source 1. A content index outside the list returns an error. Call it on
+     * the message thread. Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult contentChoice(int source, int content);
+    /**
+     * Returns the warnings of a source type change without a change to the
+     * document. Source numbers are one-based. A plan that is not valid
+     * returns its error. Call it on the message thread.
+     */
+    [[nodiscard]] PresetWiringResult previewSourceType(std::size_t source, preset::SourceType type) const;
+    /**
+     * Replaces the source and destination of one connection. index is the
+     * connection index in the current document. It adds the new connection,
+     * removes the old one, and sets the old weight on the new one. The same
+     * pair returns changed false. A pair that the preset has returns an
+     * error. Call it on the message thread. Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult replaceConnection(std::size_t index, std::string source,
+                                                       std::string destination);
+    /**
+     * Adds a connection or changes the weight of the connection with the same
+     * source and destination. weight is the stored value, -2 to 2. No weight
+     * keeps the native weight of a new connection and leaves an existing one.
+     * An existing pair without a weight returns changed false. Call it on the
+     * message thread. Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult setConnection(std::string source, std::string destination,
+                                                   std::optional<double> weight);
+    /** Returns the index of the connection with a source and destination in the current document, or no value. */
+    [[nodiscard]] std::optional<std::size_t> findConnection(const std::string& source,
+                                                            const std::string& destination) const;
     /**
      * Sends one live macro action without a document edit. An action from an
      * old session or host generation returns an error and is not sent.
@@ -194,10 +252,14 @@ private:
     PresetWiringResult applyStructuralPlan(
         std::uint64_t documentGeneration,
         const preset::PlanResult& plan);
-
+    PresetWiringResult effectSetting(const ui::ControlEvent& event);
+    PresetWiringResult route(const ui::ControlEvent& event);
+    PresetWiringResult keytracking(const ui::NodeEvent& event);
     PresetSession& session_;
     EditorViewState& editorState_;
     PresetWiringHost host_;
+    std::vector<WavetableEntry> wavetables_;
+    StructureChoices choices_;
     std::array<std::uint64_t, ui::liveMacroCount> macroActive_ {};
     std::array<std::uint64_t, ui::liveMacroCount> macroBlocked_ {};
     std::array<MacroGesture, ui::liveMacroCount> macroTags_ {};

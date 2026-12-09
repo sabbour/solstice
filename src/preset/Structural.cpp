@@ -568,6 +568,46 @@ std::optional<Diagnostic> appendRouteMoves(std::vector<Edit>& edits, const Prese
 
 } // namespace
 
+std::vector<EffectSetting> effectSettings(EffectType type)
+{
+    // The ranges come from test-data/equator2-2.0.11/evidence/vst3-effect-readback. Other settings are 0 to 1.
+    struct Range
+    {
+        std::string_view name;
+        double minimum;
+        double maximum;
+        double step;
+    };
+    static constexpr Range ranges[] = {
+        {"EQ Gain 1", -1.0, 1.0, 0.0}, {"EQ Gain 2", -1.0, 1.0, 0.0}, {"EQ Gain 3", -1.0, 1.0, 0.0},
+        {"EQ Gain 4", -1.0, 1.0, 0.0}, {"EQ Gain 5", -1.0, 1.0, 0.0}, {"Filter Comb Mix", -1.0, 1.0, 0.0},
+        {"Filter Comb Feedback", -1.0, 1.0, 0.0}, {"Utility Pan", -1.0, 1.0, 0.0},
+        {"Delay BPM Sync Enabled", 0.0, 1.0, 1.0}, {"LR Delay Link Enabled", 0.0, 1.0, 1.0},
+        {"Model Delay Ping Pong Enabled", 0.0, 1.0, 1.0}, {"Filter Tone Enabled", 0.0, 1.0, 1.0},
+        {"Filter Tone Post Mode Enabled", 0.0, 1.0, 1.0}, {"Flanger Mode", 0.0, 1.0, 1.0},
+        {"Phaser Sync", 0.0, 1.0, 1.0}, {"Phaser Feedback", 0.0, 1.0, 1.0},
+        {"Utility Phase Shift L", 0.0, 1.0, 1.0}, {"Utility Phase Shift R", 0.0, 1.0, 1.0},
+        {"Model Delay Model", 0.0, 2.0, 1.0}, {"Phaser Stages", 0.0, 3.0, 1.0},
+        {"Utility Output Config", 0.0, 3.0, 1.0}, {"Filter Type", 0.0, 14.0, 1.0},
+        {"Model Distortion Kind", 0.0, 24.0, 1.0},
+    };
+    const auto [defaults, count] = effectDefaults(type);
+    std::vector<EffectSetting> result;
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        EffectSetting setting { defaults[index].name, defaults[index].value };
+        for (const auto& range : ranges)
+            if (range.name == setting.name)
+            {
+                setting.minimum = range.minimum;
+                setting.maximum = range.maximum;
+                setting.step = range.step;
+            }
+        result.push_back(std::move(setting));
+    }
+    return result;
+}
+
 PlanResult planEffectType(const PresetDocument& document, std::size_t slot, EffectType type)
 {
     if (slot < 1 || slot > 12 || document.effectSlots().size() != 12 || !document.effectChain())

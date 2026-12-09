@@ -1389,10 +1389,11 @@ public:
         destination_.control.setEventCallback(send);
         amount_.control.setEventCallback(send);
         delete_.setCompact(true);
-        // A route change and a delete need a structural edit plan. Until #108 supplies it, both stay unavailable.
+        delete_.onClick = [this, send] { send({ delete_.getComponentID(), ControlGesture::Commit, 0.0 }); };
+        // A curve change needs a plan for the curve nodes, so the curve stays unavailable.
         curve_.setEnabled(false);
         delete_.setEnabled(false);
-        const auto fixed = connectionNotice("Solstice cannot add, delete, or reshape modulation connections.");
+        const auto fixed = connectionNotice("Solstice cannot reshape modulation connections.");
         attachHelp(curve_, workspaceHelp("workspace.matrix.curve", { fixed }));
         attachHelp(delete_, workspaceHelp("workspace.matrix.delete", { fixed }));
         setChildren(*this, { &source_, &destination_, &amount_, &curve_, &delete_ });
@@ -1443,6 +1444,13 @@ public:
         curve_.setComponentID(connection.id + ".curve");
         curve_.setPreview(connection.curve);
         delete_.setComponentID(connection.id + ".delete");
+        const auto removable = enabled && owner.enabled && !owner.readOnly;
+        delete_.setEnabled(removable);
+        attachHelp(delete_, workspaceHelp("workspace.matrix.delete",
+                                          removable ? std::vector<HelpNotice> {}
+                                                    : std::vector<HelpNotice> { connectionNotice(
+                                                          "Solstice keeps the stored modulation connections of this "
+                                                          "preset.") }));
     }
 
     void layout(int top)
@@ -1762,9 +1770,10 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     matrixViewport.setViewedComponent(&matrixContent, false);
     matrixViewport.setScrollBarsShown(true, false);
     addRegion.setRegion("Modulation/Add connection", "Center");
-    // A new connection needs a structural edit plan. Until #108 supplies it, the action stays unavailable.
+    // A structural document adds a free route, and the row selectors then change its source and destination.
     addConnection.setCompact(true);
     addConnection.setEnabled(false);
+    addConnection.onClick = [&workspace] { workspace.send(ControlEvent { "route.add", ControlGesture::Commit, 0.0 }); };
     setChildren(addRegion, { &addConnection });
 
     // MATH 1 to MATH 4 and RANDOM. Each Math tab shows one instance. RANDOM shows the five random sources.
@@ -2050,9 +2059,7 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     attachHelp(noteSettings, workspaceHelp("workspace.expression.notes"));
     attachHelp(expandExpression, workspaceHelp("workspace.expression.expand"));
     attachHelp(collapseExpression, workspaceHelp("workspace.expression.collapse"));
-    attachHelp(addConnection,
-               workspaceHelp("workspace.matrix.add",
-                             { connectionNotice("Solstice cannot add, delete, or reshape modulation connections.") }));
+    attachHelp(addConnection, workspaceHelp("workspace.matrix.add"));
     for (int index = 0; index <= mathCount; ++index)
         attachHelp(*mathTabButtons[static_cast<std::size_t>(index)],
                    workspaceHelp(index == mathCount ? "workspace.random" : "workspace.math.tab"));
@@ -2229,11 +2236,21 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
         addRegion.place(addConnection, offset(geometry::addConnection, 0, addRow.getY()));
     }
 
-    const auto structural = modulation.readOnly || !model.structure.structureEditable;
+    const auto structural =
+        modulation.readOnly || !(model.structure.structureEditable || model.structure.structuralEdits);
     auto shown = modulation;
     shown.readOnly = structural;
     for (std::size_t index = 0; index < count; ++index)
         matrixRows[index]->setModel(modulation.connections[index], static_cast<int>(index) + 1, shown, model.enabled);
+
+    const auto adds = model.enabled && !structural;
+    addConnection.setEnabled(adds);
+    attachHelp(addConnection,
+               workspaceHelp("workspace.matrix.add",
+                             adds ? std::vector<HelpNotice> {}
+                                  : std::vector<HelpNotice> { unsupported(
+                                        "This preset keeps its stored modulation connections.",
+                                        "Open an editable preset to add a connection.") }));
 }
 
 void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, const WorkspaceView& view)
@@ -2260,7 +2277,9 @@ void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, 
     CurveModel curve;
     curve.label = "Keytracking curve";
     curve.enabled = model.enabled;
-    curve.readOnly = !model.structure.structureEditable;
+    const auto editsPoints = model.structure.structureEditable || model.structure.structuralEdits;
+    curve.readOnly = !editsPoints;
+    curve.editsNodes = editsPoints;
     if (shown < count)
     {
         const auto& data = curvesData[static_cast<std::size_t>(shown)];
@@ -2269,15 +2288,20 @@ void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, 
         for (const auto& point : data.points)
             axis.push_back({ noteToAxis(piano, point.x * pianoHighestNote), point.y });
         for (std::size_t index = 0; index < axis.size(); ++index)
+        {
             curve.nodes.push_back({ data.name + " point " + juce::String(static_cast<int>(index) + 1),
                                     axis[index],
                                     { index > 0 ? axis[index - 1].x : 0.0, 0.0 },
                                     { index + 1 < axis.size() ? axis[index + 1].x : 1.0, 1.0 } });
+            // The preset keeps the two boundary points of a curve. A structural edit moves only the points between them.
+            curve.nodes.back().readOnly =
+                model.structure.structuralEdits && (index == 0 || index + 1 == axis.size());
+        }
     }
     showCurve(keytrackingCurve, std::move(curve), "Keytracking curve");
     attachGraphHelp(keytrackingFrame, keytrackingCurve,
                     workspaceHelp("workspace.keytracking.graph",
-                                  model.enabled && !model.structure.structureEditable
+                                  model.enabled && !editsPoints
                                       ? std::vector<HelpNotice> { storedCurveNotice() }
                                       : std::vector<HelpNotice> {}));
 

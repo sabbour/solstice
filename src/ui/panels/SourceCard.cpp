@@ -1,8 +1,8 @@
 #include "panels/SourceCard.h"
-
+#include "components/ComboBox.h"
 #include "panels/ControlFactory.h"
 #include "theme/SolsticeTheme.h"
-
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -226,6 +226,20 @@ void SourceCard::setModel(SourceCardModel model)
 {
     model_ = std::move(model);
     fields_.setValues(model_.values, model_.enabled);
+    // The catalog keeps the source type read-only. A structural owner accepts the choice, so the selector takes input.
+    auto* typeClip = model_.typeEditable ? dynamic_cast<LabelClip*>(fields_.placed(section_ + " Type")) : nullptr;
+    auto* typeBox = typeClip != nullptr ? dynamic_cast<ComboBox*>(&typeClip->control()) : nullptr;
+    if (typeBox != nullptr && typeBox->model().readOnly && typeBox->model().enabled)
+    {
+        auto shown = typeBox->model();
+        shown.readOnly = false;
+        if (shown.help.has_value())
+            shown.help->notices.erase(std::remove_if(shown.help->notices.begin(), shown.help->notices.end(),
+                                                     [](const HelpNotice& notice)
+                                                     { return notice.kind == HelpNoticeKind::Unsupported; }),
+                                      shown.help->notices.end());
+        typeBox->setModel(std::move(shown));
+    }
     // A powered-off source sends no signal, so its sends show the disabled state.
     sendFields_.setValues(model_.values, model_.enabled && !poweredOff(), model_.unavailable);
     for (auto& cell : cells_)

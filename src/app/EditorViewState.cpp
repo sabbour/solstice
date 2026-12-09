@@ -20,7 +20,7 @@ EditResult changed(EditorViewState& state)
 
 bool moveNode(std::vector<ui::GraphPoint>& points, const ui::NodeEvent& event)
 {
-    if (event.node < 0 || event.node >= static_cast<int>(points.size()))
+    if (event.change != ui::NodeChange::Move || event.node < 0 || event.node >= static_cast<int>(points.size()))
         return false;
 
     points[static_cast<std::size_t>(event.node)] = event.position;

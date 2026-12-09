@@ -55,9 +55,11 @@ struct SynthPageModel
  * edit of a powered-off row to the edit callback.
  *
  * The content selector of a Wavetable source chooses a wavetable from the
- * structure list. The choice is view state of the page, as the slot list was
- * before it, because the preset format has no field for it. The row, its
- * waveform, and the expanded source show the chosen wavetable at once.
+ * structure list. With structuralEdits and a content callback, the page sends
+ * the choice to the owner, which stores it in the preset. Otherwise the choice
+ * is view state of the page. The row, its waveform, and the expanded source
+ * show the chosen wavetable. With structuralEdits, the source type selector
+ * also accepts a choice and sends "Source N Type".
  *
  * Each structural control of the page gives catalog help: the composites
  * give the topics of the fields that they show or their own UI topics, and
@@ -86,6 +88,12 @@ public:
     void setActionCallback(SynthPageCallback callback);
     /** Sets the callback for source selections. An empty callback makes the page keep its own selection. */
     void setPanelCallback(EditorPanelCallback callback);
+    /**
+     * Sets the callback for wavetable choices of a structural model. With a
+     * callback and structuralEdits, chooseContent sends the choice to it and
+     * keeps no local choice. An empty callback keeps the choice in the page.
+     */
+    void setContentCallback(std::function<void(const ContentEvent&)> callback);
 
     /** Shows a source in the center: 0 is Source 1. No value, or an index outside 0 to 5, shows the analyzer. */
     void setSelectedSource(std::optional<int> source);
@@ -131,6 +139,7 @@ private:
     SynthPageModel model_;
     SynthPageCallback callback_;
     EditorPanelCallback panelCallback_;
+    std::function<void(const ContentEvent&)> contentCallback_;
     std::optional<int> selected_ { 0 };
     std::array<std::optional<int>, 6> chosenContent_ {};
 

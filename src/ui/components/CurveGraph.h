@@ -74,6 +74,9 @@ struct CurveModel
     MpeDimension dimension { MpeDimension::None }; // a named dimension draws the trace and nodes of an enabled graph in its hue
     bool enabled { true };
     bool readOnly { false };
+    // True lets the user ask for a new node or the removal of a node. The graph sends Add or Remove events. The owner
+    // changes the nodes and sends a new model.
+    bool editsNodes { false };
 };
 
 /**
@@ -82,12 +85,21 @@ struct CurveModel
  * space. Cancel gives the start position. The graph sends the event on the
  * JUCE message thread. The event is a copy. The receiver can keep it.
  */
+/** The kind of a node action. */
+enum class NodeChange
+{
+    Move,  // the node moves to the position
+    Add,   // a new node at the position. The node index is -1.
+    Remove // the node goes. The position is its current position.
+};
+
 struct NodeEvent
 {
     juce::String id;
     int node { -1 };
     ControlGesture gesture { ControlGesture::Commit };
     GraphPoint position;
+    NodeChange change { NodeChange::Move };
 };
 
 /** Receives each node event from a graph. */
@@ -116,6 +128,11 @@ GraphPoint limitNode(const CurveNode& node, GraphPoint position);
  * control. An arrow key moves the selected node by 1/100 of the graph and sends
  * Commit. Shift gives 1/1000. A disabled or read-only model sends no event. A
  * read-only or hidden node sends no event.
+ *
+ * If the model sets editsNodes, a double click on an empty point sends one Add
+ * Commit at that point. Insert sends one Add Commit halfway between the
+ * selected node and the next node. Delete or Backspace sends one Remove Commit
+ * for the selected node, if that node accepts input.
  *
  * The graph does not store a committed position. The owner sends a new model.
  * The selected node is view state, the same as focus. Its parent owns it.
@@ -187,6 +204,8 @@ public:
     void mouseDrag(const juce::MouseEvent&) override;
     /** Ends the drag. JUCE calls it on the message thread. */
     void mouseUp(const juce::MouseEvent&) override;
+    /** A double click on an empty point sends Add if the model sets editsNodes. JUCE calls it on the message thread. */
+    void mouseDoubleClick(const juce::MouseEvent&) override;
     /** Repaints the hover state. JUCE calls it on the message thread. */
     void mouseEnter(const juce::MouseEvent&) override;
     /** Repaints the hover state. JUCE calls it on the message thread. */

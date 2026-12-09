@@ -9,6 +9,7 @@
 #include "editor/EffectsFixture.h"
 #include "panels/EffectsPage.h"
 #include "panels/LowerWorkspace.h"
+#include "Preset.h"
 #include "schema/ControlCatalog.h"
 #include "shell/AppShell.h"
 
@@ -428,6 +429,60 @@ TEST_CASE("A Bitcrusher shows its six read-only knobs in the measured order")
               == corners[static_cast<std::size_t>(index)] - juce::Point<int> { 0, 30 });
     }
     CHECK(page.bitcrusherKnob(0).model().valueText == "0.42");
+}
+
+TEST_CASE("A structural EFFECTS model edits the type, the settings, and the slot order")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    ui::EffectsPage page;
+    Events events;
+    listen(page, events);
+    std::vector<ui::EffectStructureAction> actions;
+    page.setStructureCallback([&actions](const ui::EffectStructureAction& action) { actions.push_back(action); });
+    auto values = gallery::editor::effectsLoadedValues();
+    // The app projects the stored effect settings. A setting that the preset does not store stays read-only.
+    values["Effect 1 Bitcrusher Drive"] = ui::FieldValue { 0.42 };
+    values["Effect 2 " + juce::String(solstice::preset::effectSettings(solstice::preset::EffectType::Chorus).front().name)]
+        = ui::FieldValue { 0.5 };
+    page.setModel({ values, true, true });
+
+    // The Bitcrusher knobs send their Effect N fields.
+    CHECK_FALSE(page.bitcrusherKnob(0).model().readOnly);
+    page.bitcrusherKnob(0).keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    REQUIRE_FALSE(events.controls.empty());
+    CHECK(events.controls.back().id == "Effect 1 Bitcrusher Drive");
+
+    // The type selector asks for the next effect type of slot 1.
+    auto& type = page.inspectorType();
+    CHECK_FALSE(type.model().readOnly);
+    REQUIRE(type.keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    REQUIRE(actions.size() == 1);
+    const auto* change = std::get_if<ui::EffectTypeChange>(&actions.front());
+    REQUIRE(change != nullptr);
+    CHECK(change->slot == 0);
+    CHECK(change->type == 2);
+
+    // Ctrl+Right moves slot 1 to slot 2, and the selection follows the effect.
+    REQUIRE(static_cast<juce::Component&>(page.card(0)).keyPressed(juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(actions.size() == 2);
+    const auto* move = std::get_if<ui::EffectSlotMove>(&actions.back());
+    REQUIRE(move != nullptr);
+    CHECK(move->from == 0);
+    CHECK(move->to == 1);
+    CHECK(page.selectedSlot() == 1);
+
+    // Chorus in slot 2 shows generated setting knobs with the Effect 2 field IDs.
+    REQUIRE(page.settingKnob(0).isVisible());
+    CHECK(page.settingKnob(0).model().id.startsWith("Effect 2 Chorus "));
+    CHECK_FALSE(page.settingKnob(0).model().readOnly);
+
+    // A model that is not structural keeps the type and the settings read-only and sends no move.
+    actions.clear();
+    page.setModel({ values, true, false });
+    CHECK(page.inspectorType().model().readOnly);
+    CHECK(page.settingKnob(0).model().readOnly);
+    static_cast<juce::Component&>(page.card(1)).keyPressed(juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::ctrlModifier, 0));
+    CHECK(actions.empty());
 }
 
 namespace

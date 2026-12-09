@@ -42,7 +42,23 @@ enum class Icon
     Keys,
     Book,
     External,
-    File
+    File,
+    EffectBitcrusher,
+    EffectDistortion,
+    EffectEq,
+    EffectChorus,
+    EffectDelay,
+    EffectModelDelay,
+    EffectGrainDelay,
+    EffectRoomReverb,
+    EffectBigReverb,
+    EffectFilter,
+    EffectCompressor,
+    EffectModelDistortion,
+    EffectFlanger,
+    EffectPhaser,
+    EffectNoiseGate,
+    EffectUtility
 };
 
 /** All icons in enum order. Static data. Any thread can read it. */

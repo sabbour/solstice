@@ -9,15 +9,14 @@
 
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace solstice::app::editor
 {
 namespace
 {
-// Issue #108 adds the exact structural plans for a new, changed, or removed connection.
-const juce::String structuralReason {
-    "The app cannot add, change, or delete a connection yet. Issue #108 adds these edits."
-};
+// A target without MODMATRIX destination text cannot take a new connection.
+const juce::String structuralReason { "The app cannot add a connection to this setting." };
 const juce::String structuralAction { "Change the amount of a connection that the preset has." };
 
 std::optional<ui::ModulationSourceId> sourceId(const juce::String& name)
@@ -41,6 +40,7 @@ struct PopupState
     ui::ModulationPopup popup;
     std::vector<Connection> connections;
     std::uint64_t revision { 0 };
+    std::optional<std::size_t> focusConnection; // the document connection whose amount gets the focus next
 };
 
 // Projects the document connections to the target in document order.
@@ -48,7 +48,7 @@ ui::ModulationPopupModel project(const EditorParts& parts, PopupState& state)
 {
     ui::ModulationPopupModel model;
     model.target = parts.panel.modulationTarget;
-    model.structural = false;
+    model.structural = routeDestinationText(model.target.toStdString()).has_value();
     model.structuralReason = structuralReason;
     model.structuralAction = structuralAction;
     model.readOnly = !parts.session.editable();
@@ -128,12 +128,53 @@ void registerModulationPopup(EditorParts& parts)
                 parts.panelAction(ui::CloseOverlay {});
             return;
         }
-        // The pop-up disables the structural requests. Only a committed amount changes the document.
-        if (action.request != ui::ModulationPopupRequest::Amount || action.gesture != ui::ControlGesture::Commit
-            || action.row < 0 || action.row >= static_cast<int>(state->connections.size()))
+        // The pop-up disables the structural requests when the target has no route text.
+        const auto& target = parts.panel.modulationTarget;
+        if (action.request == ui::ModulationPopupRequest::Add)
+        {
+            const auto source = action.source ? routeSourceText(*action.source) : std::nullopt;
+            const auto destination = routeDestinationText(target.toStdString());
+            if (!source || !destination)
+                return;
+            // A pair that the preset has already gets the focus. The add writes nothing.
+            if (const auto existing = parts.wiring.findConnection(*source, *destination))
+            {
+                state->focusConnection = existing;
+                if (parts.refresh)
+                    parts.refresh();
+                return;
+            }
+            const auto scale = preset::routeDestinationField(*destination).value_or(preset::RouteDestinationField {}).amountScale;
+            const auto result = parts.wiring.setConnection(*source, *destination,
+                                                           ui::newConnectionAmount / 100.0 / scale);
+            state->focusConnection = parts.wiring.findConnection(*source, *destination);
+            finishEdit(parts, result);
+            return;
+        }
+        if (action.row < 0 || action.row >= static_cast<int>(state->connections.size()))
+            return;
+        const auto& connection = state->connections[static_cast<std::size_t>(action.row)];
+        if (action.request == ui::ModulationPopupRequest::Delete)
+        {
+            finishEdit(parts, parts.wiring.removeConnection(connection.index, parts.wiring.documentGeneration()));
+            return;
+        }
+        if (action.request == ui::ModulationPopupRequest::Source)
+        {
+            const auto source = action.source ? routeSourceText(*action.source) : std::nullopt;
+            const auto& stored = parts.session.document()->connections()[connection.index];
+            if (!source || *source == stored.source)
+                return;
+            const auto destination = stored.destination;
+            const auto result = parts.wiring.replaceConnection(connection.index, *source, destination);
+            state->focusConnection = parts.wiring.findConnection(*source, destination);
+            finishEdit(parts, result);
+            return;
+        }
+        // Only a committed amount changes the document.
+        if (action.request != ui::ModulationPopupRequest::Amount || action.gesture != ui::ControlGesture::Commit)
             return;
 
-        const auto& connection = state->connections[static_cast<std::size_t>(action.row)];
         // The slider gives -100 to 100 percent. A half-scale destination stores up to twice that weight.
         const auto amount = juce::jlimit(-100.0, 100.0, action.amount);
         const auto result = parts.wiring.connectionWeight(connection.index, state->revision,
@@ -162,6 +203,10 @@ void registerModulationPopup(EditorParts& parts)
                         opener = findKnob(*root, target);
                 parts.shell.showModal(&popup, opener);
             }
+            if (const auto focus = std::exchange(state->focusConnection, std::nullopt))
+                for (std::size_t row = 0; row < state->connections.size(); ++row)
+                    if (state->connections[row].index == *focus && popup.isShowing())
+                        popup.amountSlider(static_cast<int>(row)).grabKeyboardFocus();
         }
         else if (parts.shell.modal() == &popup)
         {
