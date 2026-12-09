@@ -51,13 +51,3 @@ jobs:
         run: |
           Remove-Item Env:SOLSTICE_REAL_HOST -ErrorAction SilentlyContinue
           ./tools/dev.ps1 test -Preset x64-debug
-
-      - name: Upload gallery snapshots
-        if: failure()
-        uses: actions/upload-artifact@v5
-        with:
-          name: gallery-snapshots
-          path: |
-            build/x64-debug/tests/ui/snapshots/*-actual.png
-            build/x64-debug/tests/ui/snapshots/*-difference.png
-          if-no-files-found: ignore
