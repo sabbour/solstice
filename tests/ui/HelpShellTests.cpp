@@ -1,13 +1,17 @@
 #include <doctest/doctest.h>
 
 #include "DesktopTest.h"
+#include "GallerySection.h"
 #include "GeneratedLayoutContract.h"
+#include "components/ComboBox.h"
 #include "components/Knob.h"
+#include "components/SelectorMenu.h"
 #include "components/Tooltip.h"
 #include "editor/HelpFixture.h"
 #include "panels/AboutPanel.h"
 #include "panels/AppMenu.h"
 #include "panels/AudioMidiSettings.h"
+#include "panels/ControlFactory.h"
 #include "panels/CoverCropPanel.h"
 #include "panels/GlobalPanel.h"
 #include "panels/InstallConfirmation.h"
@@ -21,6 +25,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -48,8 +53,7 @@ constexpr std::array<double, 2> scales { 1.0, 0.75 };
 
 // Surfaces that have no help yet. Each line names the #63 slice that adds the help and removes the line. The list
 // can only get shorter. #63 ends with an empty list.
-constexpr std::array<std::string_view, 11> pendingHelpSurfaces {
-    "C-controls: generated value controls",
+constexpr std::array<std::string_view, 10> pendingHelpSurfaces {
     "C-top-bar: top bar controls",
     "C-synth: SYNTH composites",
     "C-routing: ROUTING composites",
@@ -126,6 +130,56 @@ juce::Component& sliderOf(ui::Knob& knob)
 std::string text(const juce::var& value)
 {
     return value.toString().toStdString();
+}
+
+juce::String fromView(std::string_view value)
+{
+    return juce::String::fromUTF8(value.data(), static_cast<int>(value.size()));
+}
+
+// The nearest help above a component, in the same order as the shell finds it.
+std::optional<ui::HelpModel> nearestHelp(juce::Component& component)
+{
+    for (auto* item = &component; item != nullptr; item = item->getParentComponent())
+        if (const auto* target = dynamic_cast<const ui::HelpTarget*>(item))
+            if (auto model = target->helpModel())
+                return model;
+    return std::nullopt;
+}
+
+// A generated control resolves to the catalog entry of its schema ID, not to a page topic.
+void checkCatalogHelp(const ui::HelpModel& help, const juce::String& id)
+{
+    CAPTURE(id.toStdString());
+    CHECK(help.id == id);
+    const auto* topic = ui::findHelp(id.toStdString());
+    REQUIRE(topic != nullptr);
+    CHECK(help.title == fromView(topic->title));
+    CHECK(help.summary.isNotEmpty());
+    CHECK(help.detail.isNotEmpty());
+}
+
+const ui::HelpNotice* findNotice(const ui::HelpModel& help, ui::HelpNoticeKind kind)
+{
+    for (const auto& notice : help.notices)
+        if (notice.kind == kind)
+            return &notice;
+    return nullptr;
+}
+
+const ui::ControlSpec* firstSpec(const std::function<bool(const ui::ControlSpec&)>& match)
+{
+    for (const auto& spec : ui::controlCatalog())
+        if (spec.placement != ui::ControlPlacement::Hidden && match(spec))
+            return &spec;
+    return nullptr;
+}
+
+void collect(juce::Component& component, std::vector<juce::Component*>& components)
+{
+    components.push_back(&component);
+    for (auto* child : component.getChildren())
+        collect(*child, components);
 }
 } // namespace
 
@@ -592,4 +646,264 @@ TEST_CASE("GLOBAL: F1 puts HelpView above the scrim with focus and F1 returns to
     dispatchPostedMessages();
     CHECK(shell.modal() == nullptr);
     CHECK_FALSE(view.isVisible());
+}
+
+TEST_CASE("C-controls: each generated control resolves to its catalog entry with a summary and a detail")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    auto count = 0;
+    for (const auto& spec : ui::controlCatalog())
+    {
+        if (spec.placement == ui::ControlPlacement::Hidden)
+            continue;
+        auto control = ui::makeControl(spec, ui::makeControlModel(spec, spec.fixtureValue), {});
+        const auto help = nearestHelp(*control);
+        REQUIRE(help.has_value());
+        checkCatalogHelp(*help, fromView(spec.schemaId));
+        CHECK(help->value.has_value());
+        // The inner focus target resolves to the same topic, so pointer and keyboard give the same help.
+        for (auto* child : control->getChildren())
+        {
+            const auto inner = nearestHelp(*child);
+            REQUIRE(inner.has_value());
+            CHECK(inner->id == help->id);
+        }
+        ++count;
+    }
+    CHECK(count > 0);
+}
+
+TEST_CASE("C-controls: the selector gallery resolves each visible control and each open choice to the catalog")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto& sections = gallery::gallerySections();
+    const auto entry = std::find_if(sections.begin(), sections.end(),
+                                    [](const auto& item) { return std::string_view(item.name) == "selector-menus"; });
+    REQUIRE(entry != sections.end());
+    auto section = entry->create();
+    section->setSize(1024, section->heightForWidth(1024));
+
+    std::vector<juce::Component*> components;
+    collect(*section, components);
+    auto controls = 0;
+    auto menus = 0;
+    ui::ComboBox* editable = nullptr;
+    for (auto* component : components)
+    {
+        if (!component->isVisible())
+            continue;
+        if (const auto* model = ui::controlModel(*component))
+        {
+            const auto help = nearestHelp(*component);
+            REQUIRE(help.has_value());
+            checkCatalogHelp(*help, model->id);
+            ++controls;
+            auto* box = dynamic_cast<ui::ComboBox*>(component);
+            if (editable == nullptr && box != nullptr && model->enabled && !model->readOnly)
+                editable = box;
+        }
+        if (auto* menu = dynamic_cast<ui::ChoiceMenu*>(component))
+        {
+            // The static menu of a panel shows the help of the selector in the same panel.
+            const auto* selector = std::find_if(menu->getParentComponent()->getChildren().begin(),
+                                                menu->getParentComponent()->getChildren().end(),
+                                                [](auto* child) { return ui::controlModel(*child) != nullptr; });
+            REQUIRE(selector != menu->getParentComponent()->getChildren().end());
+            for (auto index = 0; index < menu->choiceCount(); ++index)
+            {
+                const auto help = nearestHelp(menu->choice(index));
+                REQUIRE(help.has_value());
+                checkCatalogHelp(*help, ui::controlModel(**selector)->id);
+            }
+            ++menus;
+        }
+    }
+    CHECK(controls >= 16);
+    CHECK(menus == 12);
+
+    // The popup choices are canvas children, not children of the selector. They carry the selector help.
+    REQUIRE(editable != nullptr);
+    editable->showMenu();
+    auto* open = editable->openMenu();
+    REQUIRE(open != nullptr);
+    for (auto index = 0; index < open->choiceCount(); ++index)
+    {
+        const auto help = nearestHelp(open->choice(index));
+        REQUIRE(help.has_value());
+        CHECK(help->id == editable->model().id);
+    }
+}
+
+TEST_CASE("C-controls: an unavailable control gives the reason of its state and the next action")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+
+    SUBCASE("A field that Solstice does not edit shows a labeled stored value")
+    {
+        const auto* spec = firstSpec([](const ui::ControlSpec& item)
+                                     { return item.editability == ui::Editability::ReadOnly && item.choices.empty(); });
+        REQUIRE(spec != nullptr);
+        const auto model = ui::makeControlModel(*spec, spec->fixtureValue);
+        REQUIRE(model.help.has_value());
+        const auto* notice = findNotice(*model.help, ui::HelpNoticeKind::Unsupported);
+        REQUIRE(notice != nullptr);
+        CHECK(notice->reason.isNotEmpty());
+        CHECK(notice->nextAction.isNotEmpty());
+        REQUIRE(model.help->value.has_value());
+        CHECK(*model.help->value == "stored value " + model.exactText);
+        CHECK(std::holds_alternative<std::monostate>(model.help->domain));
+    }
+
+    SUBCASE("An inactive dependency names the setting that turns the control on")
+    {
+        const auto* spec = firstSpec([](const ui::ControlSpec& item)
+                                     { return item.editability == ui::Editability::Editable && !item.dependencies.empty(); });
+        REQUIRE(spec != nullptr);
+        CAPTURE(spec->schemaId);
+        const auto dependency = ui::findHelp(spec->dependencies.front().fieldId);
+        REQUIRE(dependency != nullptr);
+
+        ui::FieldValue blocked { spec->fixtureValue };
+        blocked.dependenciesHold = false;
+        auto control = ui::makeControl(*spec, ui::makeControlModel(*spec, blocked), {});
+        const auto help = nearestHelp(*control);
+        REQUIRE(help.has_value());
+        checkCatalogHelp(*help, fromView(spec->schemaId));
+        const auto* notice = findNotice(*help, ui::HelpNoticeKind::DisabledDependency);
+        REQUIRE(notice != nullptr);
+        CHECK(notice->reason.contains(fromView(dependency->title)));
+        CHECK(notice->nextAction.startsWith("Set " + fromView(dependency->title) + " to "));
+
+        // The same control with its dependency active names the active mode and has no notice.
+        const auto active = ui::makeControlModel(*spec, spec->fixtureValue);
+        REQUIRE(active.help.has_value());
+        CHECK(active.help->notices.empty());
+        CHECK(active.help->detail.contains("Active because " + fromView(dependency->title) + " is "));
+    }
+
+    SUBCASE("An invalid entry gives the error and the accepted range")
+    {
+        const auto* spec = ui::findControl("Filter 1 Cutoff");
+        REQUIRE(spec != nullptr);
+        ui::FieldValue field { 0.6 };
+        field.error = "Enter a number.";
+        const auto model = ui::makeControlModel(*spec, field);
+        REQUIRE(model.help.has_value());
+        const auto* notice = findNotice(*model.help, ui::HelpNoticeKind::InvalidInput);
+        REQUIRE(notice != nullptr);
+        CHECK(notice->reason == "Enter a number.");
+        CHECK(notice->nextAction == "Enter a value from 20 Hz to 15.0 kHz.");
+        const auto* endpoints = std::get_if<ui::HelpEndpoints>(&model.help->domain);
+        REQUIRE(endpoints != nullptr);
+        CHECK(endpoints->minimum == "20 Hz");
+        CHECK(endpoints->maximum == "15.0 kHz");
+        CHECK(endpoints->lowEffect.isNotEmpty());
+        CHECK(endpoints->highEffect.isNotEmpty());
+    }
+
+    SUBCASE("An owner notice comes first and reaches the accessible description")
+    {
+        const auto* spec = ui::findControl("Filter 1 Cutoff");
+        REQUIRE(spec != nullptr);
+        ui::FieldValue field { 0.6 };
+        field.notices.push_back({ ui::HelpNoticeKind::FactoryReadOnly, "The original factory preset stays read-only.",
+                                  "Use Save As to open an editable copy." });
+        auto model = ui::makeControlModel(*spec, field);
+        model.readOnly = true;
+        ui::Knob knob;
+        knob.setModel(model);
+        const auto help = knob.helpModel();
+        REQUIRE(help.has_value());
+        REQUIRE_FALSE(help->notices.empty());
+        CHECK(help->notices.front().kind == ui::HelpNoticeKind::FactoryReadOnly);
+        const auto description = sliderOf(knob).getDescription();
+        CHECK(description.contains("The original factory preset stays read-only. Use Save As to open an editable copy."));
+        CHECK(description.contains(help->summary));
+    }
+
+    SUBCASE("A selector lists its choices")
+    {
+        const auto* spec = ui::findControl("Filter 1 Type");
+        REQUIRE(spec != nullptr);
+        const auto model = ui::makeControlModel(*spec, spec->fixtureValue);
+        REQUIRE(model.help.has_value());
+        const auto* choices = std::get_if<ui::HelpChoices>(&model.help->domain);
+        REQUIRE(choices != nullptr);
+        CHECK(choices->labels.contains("LP24"));
+    }
+}
+
+TEST_CASE("C-controls: a generated knob gives its catalog topic to the Info panel and the tooltip")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto* spec = ui::findControl("Filter 1 Cutoff");
+    REQUIRE(spec != nullptr);
+    ui::AppShell shell;
+    PlainPage page;
+    ui::LowerWorkspace workspace;
+    ui::setControlModel(page.knob, ui::makeControlModel(*spec, 0.6));
+    shell.setFixedCanvas(true);
+    shell.setNavigationVisible(true);
+    shell.setPage(&page, "SYNTH", &workspace);
+    shell.setSize(tokens::canvas::width, tokens::canvas::height);
+
+    shell.setPointerTarget(&sliderOf(page.knob));
+    const auto topic = shell.helpTopic();
+    REQUIRE(topic.has_value());
+    checkCatalogHelp(*topic, "Filter 1 Cutoff");
+    REQUIRE(topic->value.has_value());
+    CHECK(topic->value->isNotEmpty());
+    CHECK(shell.helpView().isVisible());
+    REQUIRE(shell.showPendingTooltip());
+    CHECK(shell.tooltip().text() == ui::tooltipText(*topic));
+    shell.setPage(nullptr, {});
+}
+
+TEST_CASE("C-controls: reading the help and the accessible description of a generated control sends no action")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const std::array<const ui::ControlSpec*, 4> specs {
+        ui::findControl("Filter 1 Cutoff"),
+        ui::findControl("Filter 1 Type"),
+        firstSpec([](const ui::ControlSpec& item) { return item.kind == ui::ControlKind::Toggle; }),
+        firstSpec([](const ui::ControlSpec& item) { return item.kind == ui::ControlKind::Stepper && item.choices.empty(); }),
+    };
+
+    auto events = 0;
+    auto handlers = 0;
+    for (const auto* spec : specs)
+    {
+        REQUIRE(spec != nullptr);
+        CAPTURE(spec->schemaId);
+        auto control = ui::makeControl(*spec, ui::makeControlModel(*spec, spec->fixtureValue),
+                                       [&events](const ui::ControlEvent&) { ++events; });
+        const auto before = *ui::controlModel(*control);
+
+        std::vector<juce::Component*> components;
+        collect(*control, components);
+        auto described = false;
+        for (auto* component : components)
+        {
+            if (const auto* target = dynamic_cast<const ui::HelpTarget*>(component))
+                if (const auto help = target->helpModel())
+                {
+                    (void) ui::tooltipText(*help);
+                    (void) ui::helpText(*help);
+                }
+            const auto handler = component->createAccessibilityHandler();
+            if (handler == nullptr)
+                continue;
+            ++handlers;
+            (void) handler->getTitle();
+            (void) handler->getHelp();
+            const auto description = handler->getDescription();
+            described = described || description.contains(ui::controlModel(*control)->help->summary);
+            if (auto* value = handler->getValueInterface())
+                (void) value->getCurrentValueAsString();
+        }
+        CHECK(described);
+        CHECK(ui::controlModel(*control)->value == before.value);
+    }
+    CHECK(handlers > 0);
+    CHECK(events == 0);
 }

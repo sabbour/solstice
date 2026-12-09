@@ -216,4 +216,9 @@ std::unique_ptr<juce::AccessibilityHandler> SegmentedSelector::createAccessibili
 {
     return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::ignored);
 }
+
+std::optional<HelpModel> SegmentedSelector::helpModel() const
+{
+    return control_.help(model().valueText.isNotEmpty() ? model().valueText : optionText(selectedIndex()));
+}
 } // namespace solstice::ui

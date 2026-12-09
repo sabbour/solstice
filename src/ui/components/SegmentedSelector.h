@@ -19,7 +19,7 @@ namespace solstice::ui
  * store the committed value. The owner sends a new model. It cannot fail and
  * writes no disk state.
  */
-class SegmentedSelector final : public juce::Component, public juce::SettableTooltipClient
+class SegmentedSelector final : public juce::Component, public juce::SettableTooltipClient, public HelpTarget
 {
 public:
     /** Construction cannot fail. */
@@ -46,6 +46,8 @@ public:
     bool keyPressed(const juce::KeyPress& key) override;
     /** JUCE calls this method on the message thread. The segment strip holds the accessible value. */
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    /** Returns the help of the model with the current value text. Call it on the JUCE message thread. It sends no event. */
+    std::optional<HelpModel> helpModel() const override;
 
 private:
     class Strip;

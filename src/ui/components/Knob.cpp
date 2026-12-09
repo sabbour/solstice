@@ -190,4 +190,9 @@ std::unique_ptr<juce::AccessibilityHandler> Knob::createAccessibilityHandler()
 {
     return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::ignored);
 }
+
+std::optional<HelpModel> Knob::helpModel() const
+{
+    return control_.help(control_.exactValueText(binding_.shownValue(), 3));
+}
 } // namespace solstice::ui

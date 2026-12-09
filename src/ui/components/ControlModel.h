@@ -1,8 +1,11 @@
 #pragma once
 
+#include "components/HelpModel.h"
+
 #include <juce_core/juce_core.h>
 
 #include <functional>
+#include <optional>
 
 namespace solstice::ui
 {
@@ -34,6 +37,10 @@ struct ControlModel
     bool compact { false };
     juce::String note;
     juce::String errorText;
+    // The help of the control. The primitive is the help target. If the help has no value, the primitive adds its
+    // current value text. A value from the owner stays, for example a labeled stored value. With no help, the shell
+    // shows the tooltip text.
+    std::optional<HelpModel> help;
 };
 
 /** Kind of user gesture in a ControlEvent. */

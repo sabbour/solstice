@@ -263,4 +263,9 @@ std::unique_ptr<juce::AccessibilityHandler> NumberEditor::createAccessibilityHan
 {
     return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::ignored);
 }
+
+std::optional<HelpModel> NumberEditor::helpModel() const
+{
+    return control_.help(valueText());
+}
 } // namespace solstice::ui

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "components/HelpModel.h"
 #include "theme/SolsticeTheme.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -40,13 +41,14 @@ struct SelectorChoice
  * choose callback with the choice index. Up and Down move the focus through
  * the choices and stop at the first and last choices. A filter grid also uses
  * Left and Right. Return or Space on a focused choice chooses it. Escape
- * calls the dismiss callback. The component name is "menu".
+ * calls the dismiss callback. The component name is "menu". The opener sets
+ * the help of its control, so each choice shows the help of the selector.
  *
  * Its owner is a SelectorPopup or a gallery fixture. The menu owns its choice
  * buttons. Construct and use it on the JUCE message thread. A callback must
  * not delete the menu. It cannot fail and writes no disk state.
  */
-class ChoiceMenu final : public juce::Component
+class ChoiceMenu final : public juce::Component, public SettableHelpTarget
 {
 public:
     /** Copies the labels. selected is the index of the current choice, or -1 if the value matches no choice. */

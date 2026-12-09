@@ -29,7 +29,7 @@ namespace solstice::ui
  * no value event and no context request. It does not store the committed
  * value. The owner sends a new model. It cannot fail and writes no disk state.
  */
-class Knob final : public juce::Component, public juce::SettableTooltipClient
+class Knob final : public juce::Component, public juce::SettableTooltipClient, public HelpTarget
 {
 public:
     /** Construction cannot fail. */
@@ -72,6 +72,8 @@ public:
     void focusOfChildComponentChanged(FocusChangeType) override;
     /** JUCE calls this method on the message thread. The inner slider holds the accessible value. */
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    /** Returns the help of the model with the current value text. Call it on the JUCE message thread. It sends no event. */
+    std::optional<HelpModel> helpModel() const override;
 
 private:
     // The inner slider. It takes the right-click and the Alt+click before juce::Slider can start a drag.

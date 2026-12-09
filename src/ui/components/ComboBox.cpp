@@ -181,6 +181,8 @@ void ComboBox::showMenu()
 
         auto menu = std::make_unique<ChoiceMenu>(style_, labels, selectedIndex());
         menu->setChooseCallback([this](int index) { choose(index); });
+        // The open choices are canvas children, so they carry the help of this selector.
+        menu->setHelpModel(helpModel());
         if (gridOrigin_)
             menu->setGridOrigin(*gridOrigin_);
         const auto area = menuArea_ ? box_->getLocalArea(this, menuArea_()) : juce::Rectangle<int> {};
@@ -281,5 +283,10 @@ bool ComboBox::keyPressed(const juce::KeyPress& key)
 std::unique_ptr<juce::AccessibilityHandler> ComboBox::createAccessibilityHandler()
 {
     return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::ignored);
+}
+
+std::optional<HelpModel> ComboBox::helpModel() const
+{
+    return control_.help(model().valueText.isNotEmpty() ? model().valueText : shownText());
 }
 } // namespace solstice::ui
