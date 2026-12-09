@@ -431,6 +431,55 @@ TEST_CASE("The file buttons and the top bar commands send one typed action for e
     CHECK(documents.size() == 3);
 }
 
+TEST_CASE("The banner Save As shows only for a factory 2.0.11 preset and sends the top bar action")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+    shell.setFixedCanvas(true);
+    std::vector<DocumentCommand> documents;
+    shell.setDocumentCallback([&documents](DocumentCommand command) { documents.push_back(command); });
+
+    DocumentModel factory { "Init MPE", false, false, true };
+    factory.bannerText = "Equator2 Factory - Pads - version 2.0.11";
+    factory.bannerReason = "Factory preset.";
+    shell.setDocument(factory);
+    REQUIRE(shell.isPresetBannerVisible());
+    REQUIRE(shell.presetBanner().isVisible());
+    REQUIRE(shell.presetBannerSaveAsButton().isVisible());
+    CHECK(shell.presetBannerSaveAsButton().getButtonText() == "Save As");
+    CHECK(shell.saveAsButton().isEnabled());
+    CHECK(shell.presetBannerStatus().getDescription().contains("version 2.0.11"));
+    click(shell.saveAsButton());
+    click(shell.presetBannerSaveAsButton());
+    CHECK(documents == std::vector { DocumentCommand::SaveAs, DocumentCommand::SaveAs });
+
+    // Tab moves from the left group into the banner, then into the page.
+    const auto traverser = shell.createKeyboardFocusTraverser();
+    CHECK(traverser->getNextComponent(&shell.globalButton()) == &shell.presetBannerSaveAsButton());
+    CHECK(traverser->getNextComponent(&shell.presetBannerSaveAsButton()) == &fixture.page.first);
+
+    // A play-only preset shows the banner with no Save As, and the top bar SAVE AS is disabled.
+    DocumentModel playOnly { "Old Keys", false, false, false };
+    playOnly.bannerText = "MPE - version 2.0.9";
+    playOnly.bannerTone = StatusTone::Warning;
+    shell.setDocument(playOnly);
+    CHECK(shell.isPresetBannerVisible());
+    CHECK_FALSE(shell.presetBannerSaveAsButton().isVisible());
+    CHECK_FALSE(shell.saveAsButton().isEnabled());
+    click(shell.saveAsButton());
+    CHECK(documents.size() == 2);
+
+    // An editable preset has no banner. INSTALL hides the banner too.
+    shell.setDocument({ "Glass Pad", false, true });
+    CHECK_FALSE(shell.isPresetBannerVisible());
+    CHECK_FALSE(shell.presetBanner().isVisible());
+    shell.setDocument(factory);
+    shell.setSelectedTab(EditorTab::Install);
+    CHECK_FALSE(shell.isPresetBannerVisible());
+    CHECK_FALSE(shell.presetBanner().isVisible());
+}
+
 TEST_CASE("The fixed top bar keeps one row at both scales with edits, a long name, and Select VST3")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

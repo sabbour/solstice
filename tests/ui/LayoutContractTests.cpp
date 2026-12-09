@@ -375,6 +375,87 @@ TEST_CASE("The fixed canvas, the top bar, and the editor panels match the measur
     }
 }
 
+namespace
+{
+// Reads the visible children of the preset banner from left to right as layout contract rows.
+std::vector<ActualControl> bannerControls(ui::AppShell& shell, std::string_view state)
+{
+    std::vector<juce::Component*> children;
+    for (auto* child : shell.presetBanner().getChildren())
+        if (child->isVisible())
+            children.push_back(child);
+    std::sort(children.begin(), children.end(),
+              [](const auto* left, const auto* right) { return left->getX() < right->getX(); });
+
+    std::vector<ActualControl> result;
+    for (auto* child : children)
+    {
+        const auto type = child == &shell.presetBannerStatus()                  ? "Status banner"
+                        : dynamic_cast<ui::ActionButton*>(child) != nullptr ? "Button"
+                                                                              : "Unknown";
+        const auto label = dynamic_cast<juce::Button*>(child) != nullptr
+                             ? dynamic_cast<juce::Button*>(child)->getButtonText()
+                             : child->getTitle();
+        result.push_back({ "Shell", std::string(state), "Preset banner", "Full", "—", label.toStdString(), type });
+    }
+    return result;
+}
+
+ui::DocumentModel bannerDocument(bool factory)
+{
+    ui::DocumentModel model { factory ? "Init MPE" : "Old Keys", false, false, factory };
+    model.bannerText = factory ? "Equator2 Factory - Pads - version 2.0.11" : "MPE - version 2.0.9";
+    model.bannerReason = factory ? "Factory preset." : "Play only.";
+    model.bannerTone = factory ? ui::StatusTone::Information : ui::StatusTone::Warning;
+    return model;
+}
+} // namespace
+
+TEST_CASE("The preset banner matches its contract rows and measured bounds for factory and play-only presets")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    ui::SynthPage synth;
+    ui::LowerWorkspace workspace;
+
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        ui::AppShell shell;
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setPage(&synth, "SYNTH", &workspace);
+        const auto height = ui::tokens::canvas::height + ui::tokens::canvas::presetBanner.height;
+        shell.setSize(juce::roundToInt(1461 * scale), juce::roundToInt(height * scale));
+
+        for (const auto* state : { "Factory read-only", "Play-only" })
+        {
+            CAPTURE(state);
+            const auto factory = std::string_view(state) == "Factory read-only";
+            shell.setDocument(bannerDocument(factory));
+            REQUIRE(shell.isPresetBannerVisible());
+            CHECK(shell.canvasScale() == doctest::Approx(scale).epsilon(0.001));
+
+            const auto comparison = compareControls(scale == 1.0 ? "100%" : "75%",
+                                                    expectedControls("Shell", state, "Preset banner"),
+                                                    bannerControls(shell, state));
+            CHECK_MESSAGE(comparison.pass, comparison.error);
+
+            std::vector<LiveRegion> regions { { state, "Preset banner", "1", &shell.presetBanner() } };
+            if (factory)
+                regions.push_back({ state, "Preset banner", "2", &shell.presetBannerSaveAsButton() });
+            checkRegions(shell, regions);
+            // The page starts under the banner, so the measured page panels move down by the banner height.
+            CHECK(shell.pageBounds().getY() == ui::tokens::canvas::presetBanner.y + ui::tokens::canvas::presetBanner.height);
+        }
+
+        shell.setDocument({ "Editable", false, true });
+        CHECK_FALSE(shell.isPresetBannerVisible());
+        CHECK_FALSE(shell.presetBanner().isVisible());
+        CHECK(shell.pageBounds().getY() == ui::tokens::editor::topBarHeight);
+        shell.setPage(nullptr, {});
+    }
+}
+
 TEST_CASE("The component comparison rejects placement, count, order, case, and type changes")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;

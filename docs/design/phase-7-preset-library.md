@@ -183,6 +183,8 @@ The [factory preset mock](../../.impeccable/mocks/46-factory-readonly.png) and t
 
 No #66 slice owns this banner, so this phase owns it. The shell document model gets the banner text and a `canSaveAs` flag from the session. The #66 geometry record has no rectangle for the banner. The banner slice measures it from the two mocks and adds a `Bounds` row. #66 requires this before a slice claims parity for a panel without a measurement. The banner uses `Tokens.h` values and the canvas from #66 Slice B.
 
+The banner pushes the page and the lower workspace down by its height and makes the canvas taller by the same height. The other choice was to draw the banner over the top of the page, but that hides the first row of controls, which the user needs to see. With the taller canvas, each Equator2 panel keeps its measured size and its position relative to the other panels. The fixed canvas then scales to fit the window, so the editor draws about 3% smaller while the banner shows. The app makes the banner model in `PresetDocumentModel`, so the shell stays free of session and file types.
+
 ## Build order
 
 The core slices do not wait for #66. A and G start at once and run in parallel. C and D start when A merges, and they run in parallel. H starts when D merges, because it uses the file name check that D exposes. E waits for A and the #66 canvas and top bar. F waits for the #66 browser, dialog, and **SAVE AS** slices. G must pass before F merges, because F offers each factory version in the browser.

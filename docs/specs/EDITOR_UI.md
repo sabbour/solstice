@@ -30,7 +30,7 @@ At the smallest window size that the display allows, all editor controls remain 
 | `<`, `>` | Buttons | Load the previous or next preset in the filtered list or active playlist. Ask before leaving an edited preset. |
 | Preset type icon and preset name | Button | Open the preset browser. All three editor tabs show as unselected while the browser is open. |
 | `SAVE` | Button | Save changes to the current editable file. The button appears when the preset has edits and supports Save. |
-| `SAVE AS` | Button | Open the form for a name, description, and tags. |
+| `SAVE AS` | Button | Open the form for a name, description, and tags. The button is disabled for a play-only preset. |
 | `NEW` | Button | Start a preset from a blank preset or a template. |
 | Undo arrow, redo arrow | Buttons | Undo or redo a preset edit. Undo becomes available after an edit. Redo becomes available after an undo. |
 | Waveform icon | Toggle | Show the waveform and spectrum analyzer in the `SYNTH` center panel and clear the source selection. The icon stays selected while the analyzer shows. A second click keeps the analyzer. Selecting a source closes it. |
@@ -40,7 +40,9 @@ At the smallest window size that the display allows, all editor controls remain 
 
 The preset name gains a trailing `*` after a preset edit. Playback, live macro moves, and a change to `MASTER` do not add the marker. Solstice keeps its `INSTALL` entry and the VST3 status and recovery action separate from the reference controls. They come after the menu icon at the right end of the bar. `INSTALL` is a button, and it shows the selected state while the `INSTALL` page shows.
 
-The bar has three groups with the measured rectangles of the reference: the wordmark, the tabs, and `GLOBAL` at the left, the preset controls in the center, and the history, monitor, and app controls at the right. The Solstice mark stands before the `SOLSTICE` letters. `SAVE` keeps its place while it hides, so an edit moves no control. A long preset name shortens inside its own slot, and the `*` marker stays visible. Tab moves through the left group, the page, the lower workspace, the center group, and the right group.
+The bar has three groups with the measured rectangles of the reference: the wordmark, the tabs, and `GLOBAL` at the left, the preset controls in the center, and the history, monitor, and app controls at the right. The Solstice mark stands before the `SOLSTICE` letters. `SAVE` keeps its place while it hides, so an edit moves no control. A long preset name shortens inside its own slot, and the `*` marker stays visible. Tab moves through the left group, the preset banner, the page, the lower workspace, the center group, and the right group.
+
+A factory preset and a play-only preset show the preset banner directly under the top bar. The banner tells the user why the preset is read-only before the user tries an edit. It shows a tone dot, the source, the collection, and the version, for example `Equator2 Factory · Equator2 Fundamental · version 2.0.11`, and then the reason. A factory preset in version 2.0.11 uses the information tone and has a banner `Save As` at the right end. This button sends the same action as `SAVE AS` in the top bar. A play-only preset uses the warning tone, has no banner `Save As`, and the top bar `SAVE AS` is disabled. An editable preset has no banner. The `INSTALL` page and onboarding do not show the banner. While the banner shows, the canvas grows by the banner height and the page and lower workspace move down by the same height, so each panel keeps its measured size. The banner rectangles come from mocks 46 and 08, scaled by the mock width to the 1461 px canvas. The mocks draw a taller top bar than Equator2, so only the banner height and the right `Save As` rectangle come from the mocks. The banner starts at the Equator2 top bar edge.
 
 Undo and redo step through the edits of the open preset. Each step is one committed preset edit. `NEW`, `Open`, and `SAVE AS` start a new history, because they replace the open preset. Solstice keeps the last 100 steps. An undo back to the saved bytes removes the `*` marker. A read-only preset has no history.
 
@@ -488,6 +490,8 @@ Equator2 hides the controls of a powered-off module from UI Automation. The rect
 | All | Client canvas | `(0, 0, 1461, 972)` | Bounds |
 | All | Top bar | `(0, 0, 1461, 30)` | Bounds |
 | All | Reference tab group, preset group, monitor group | `(0, 0, 493, 30)`, `(493, 0, 474, 30)`, `(968, 0, 493, 30)` | Bounds |
+| Factory read-only | Preset banner, banner `Save As` | `(0, 30, 1461, 30)`, `(1369, 34, 77, 22)` | Bounds from mock 46 at the horizontal mock scale |
+| Play-only | Preset banner | `(0, 30, 1461, 30)` | Bounds from mock 08 at the horizontal mock scale |
 | Analyzer | All six source rows and center | `(0, 30, 1461, 339)` | Bounds |
 | Analyzer | Sources 1–3 stack | `(0, 30, 493, 339)` | Bounds |
 | Analyzer | Source 1, Source 2, Source 3 | `(0, 30, 492, 112)`, `(0, 143, 492, 112)`, `(0, 256, 492, 112)` | Bounds |

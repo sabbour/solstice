@@ -1,19 +1,21 @@
 #pragma once
 
 #include "panels/PresetBrowserPage.h"
+#include "shell/AppShell.h"
 
 #include <string>
 #include <vector>
 
 namespace solstice::gallery::editor
 {
-/** One preset browser state for the gallery and the snapshots. */
+/** One preset browser state for the gallery and the snapshots. document is the shell model of the loaded preset. */
 struct PresetBrowserState
 {
     const char* name;
     ui::PresetBrowserPageModel model;
     ui::PresetBrowserView view { ui::PresetBrowserView::Presets };
     std::string playlist; // the playlist to open, or empty
+    ui::DocumentModel document {};
 };
 
 /**
@@ -116,8 +118,17 @@ inline std::vector<PresetBrowserState> presetBrowserStates()
 
     states.push_back({ "playlists", loaded(base, 0), ui::PresetBrowserView::Playlists, "live" });
     states.push_back({ "edit-playlist", loaded(base, 0), ui::PresetBrowserView::EditPlaylist, "live" });
-    states.push_back({ "read-only", loaded(base, 9) });
-    states.push_back({ "factory", loaded(base, 8) });
+    // The loaded play-only and factory presets show the preset banner, as in mocks 08 and 46.
+    ui::DocumentModel playOnly { "Old Format Keys", false, false, false };
+    playOnly.bannerText = juce::String::fromUTF8("MPE \xc2\xb7 version 1.5.0");
+    playOnly.bannerReason = "Play only. Solstice edits version 2.0.11 presets.";
+    playOnly.bannerTone = ui::StatusTone::Warning;
+    states.push_back({ "read-only", loaded(base, 9), ui::PresetBrowserView::Presets, {}, playOnly });
+
+    ui::DocumentModel factory { "Init MPE", false, false, true };
+    factory.bannerText = juce::String::fromUTF8("Equator2 Factory \xc2\xb7 Factory \xc2\xb7 version 2.0.11");
+    factory.bannerReason = "Factory preset. The original stays read-only. Use Save As to open an editable copy in My presets.";
+    states.push_back({ "factory", loaded(base, 8), ui::PresetBrowserView::Presets, {}, factory });
     return states;
 }
 } // namespace solstice::gallery::editor

@@ -1,5 +1,6 @@
 #include "editor/EditorRegistration.h"
 
+#include "PresetDocumentModel.h"
 #include "PresetHistory.h"
 #include "SolsticeCommit.h"
 #include "SolsticeVersion.h"
@@ -139,7 +140,7 @@ public:
 
         // The main window names a new preset init MPE. A preset from a template keeps the template name.
         if (templateName_.isNotEmpty() && !parts_.session.path() && parts_.session.revision() == templateRevision_)
-            parts_.shell.setDocument({ templateName_, parts_.session.unsaved(), parts_.session.canSave() });
+            parts_.shell.setDocument(documentModel(parts_.session, templateName_));
 
         ui::TopBarModel model;
         model.canUndo = history_.canUndo() && parts_.session.editable();
