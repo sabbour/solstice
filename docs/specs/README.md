@@ -48,6 +48,7 @@ The phase issues track delivery. Each feature specification contains its accepta
 | Context help | [#63](https://github.com/sabbour/solstice/issues/63) | [Help and tooltips](../design/help-and-tooltips.md) | [Tooltips and context help for controls and pages](HELP.md#delivery) |
 | PRISM (0.2.0) | [#68](https://github.com/sabbour/solstice/issues/68) | [PRISM](../design/prism.md) | [Create and save an Equator2 preset from a song reference](PRISM.md#delivery) |
 | Effects and structural editing (0.2.0) | [#108](https://github.com/sabbour/solstice/issues/108) | [Effects and structural preset editing](../design/structural-editing.md) | [Change the preset structure](PRESET_EDITING.md#change-the-preset-structure) |
+| Runtime diagnostics | [#193](https://github.com/sabbour/solstice/issues/193) | [Runtime logging and crash dump capture](../design/logging.md) | Local logs for preset and VST3 activity, plus Windows minidumps |
 | CI and acceptance | [#8](https://github.com/sabbour/solstice/issues/8) | [CI, architecture docs, and host acceptance](../design/phase-6-ci-release.md) | Build and test automation, host acceptance, contributor documentation, application versioning, and release checks |
 
 ## Where decisions live
