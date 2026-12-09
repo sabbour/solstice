@@ -17,6 +17,7 @@ enum class TopBarView
 {
     Editor,    // SYNTH with the Ready state and an edited preset, as in mock 01
     HostError, // a long preset name, edits, VST3 Error, and Select VST3, as in mock 24
+    HostErrorTooltip, // HostError with the tooltip of the VST3 Error badge, as in mock 24
     About,     // About Solstice over SYNTH, as in mock 20
     AppMenu,   // the app menu over SYNTH, as in mock 21
     AudioMidi, // Audio and MIDI Settings over SYNTH, as in mock 22

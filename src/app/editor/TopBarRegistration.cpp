@@ -22,8 +22,14 @@ namespace
 {
 const juce::String manualUrl { "https://github.com/sabbour/solstice#readme" };
 const juce::String stepReason { "The preset library adds the previous and next presets." };
+const juce::String stepAction { "Click the preset name to open the preset browser and choose a preset." };
+const juce::String factoryHistoryReason { "A Factory Library preset is read-only, so it has no edit history." };
+const juce::String factoryHistoryAction { "Use SAVE AS to make an editable copy." };
+const juce::String playOnlyHistoryReason { "This preset format is play-only, so it has no edit history." };
+const juce::String playOnlyHistoryAction { "Open or make a preset in a supported format to edit it." };
 const juce::String animationReason { "Solstice has no interface motion to turn off." };
 const juce::String audioClosedText { "Audio output opens when the VST3 plugin is ready." };
+const juce::String audioClosedAction { "Close this dialog and wait for VST3 Ready." };
 
 // The first template is a blank Standard preset. The blank row is init MPE. The Factory Library templates follow.
 const ui::PresetTemplateModel standardTemplate { "standard", "init Standard", "Standard" };
@@ -148,6 +154,8 @@ public:
         model.canRedo = history_.canRedo() && parts_.session.editable();
         model.canStep = parts_.canStepPreset && parts_.canStepPreset();
         model.stepReason = stepReason;
+        model.stepAction = stepAction;
+        model.historyNotice = historyNotice();
         model.analyzer = !parts_.panel.source.has_value();
         const auto level = parts_.host.outputLevel();
         model.master.value = level.value_or(0.0);
@@ -163,6 +171,25 @@ public:
     }
 
 private:
+    // Undo and Redo give this notice while the current preset cannot take edits.
+    std::optional<ui::HelpNotice> historyNotice() const
+    {
+        const auto document = parts_.session.document();
+        if (document == nullptr || parts_.session.editable())
+            return std::nullopt;
+        switch (presetAccess(*document, parts_.session.source()))
+        {
+            case PresetAccess::ReadOnly:
+                return ui::HelpNotice { ui::HelpNoticeKind::FactoryReadOnly, factoryHistoryReason, factoryHistoryAction };
+            case PresetAccess::PlayOnly:
+            case PresetAccess::Unreadable:
+                return ui::HelpNotice { ui::HelpNoticeKind::PlayOnly, playOnlyHistoryReason, playOnlyHistoryAction };
+            case PresetAccess::Editable:
+                break;
+        }
+        return std::nullopt;
+    }
+
     void sendDocument(ui::DocumentCommand command)
     {
         if (openDocument_)
@@ -329,6 +356,7 @@ private:
         {
             model.available = false;
             model.unavailableText = audioClosedText;
+            model.unavailableAction = audioClosedAction;
         }
         else
         {

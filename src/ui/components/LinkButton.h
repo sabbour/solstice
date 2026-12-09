@@ -1,5 +1,6 @@
 #pragma once
 
+#include "components/HelpModel.h"
 #include "theme/SolsticeTheme.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -15,7 +16,7 @@ namespace solstice::ui
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. It cannot fail and writes no disk state.
  */
-class LinkButton final : public juce::Button
+class LinkButton final : public juce::Button, public SettableHelpTarget
 {
 public:
     /** Copies the text and the type role. The text is the accessible name. */

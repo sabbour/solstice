@@ -26,6 +26,16 @@ const juce::String unsavedMarker { " *" };
 const juce::String wordmarkText { "SOLSTICE" };
 const juce::String masterLabel { "MASTER" };
 
+const juce::String emptyUndoText { "The history has no edit to undo." };
+const juce::String emptyRedoText { "The history has no edit to redo." };
+const juce::String emptyUndoAction { "Change a control to add an edit to the history." };
+const juce::String emptyRedoAction { "Undo an edit to add it to the redo history." };
+const juce::String masterReason { "The VST3 plugin is not ready, so the app has no output level." };
+const juce::String masterAction { "Wait for VST3 Ready." };
+const juce::String hostErrorReason { "The VST3 plugin did not load." };
+const juce::String hostErrorAction { "Click Select VST3." };
+const juce::String hostLoadingReason { "The VST3 plugin is loading. MASTER and the audio settings wait for VST3 Ready." };
+
 // The preset name keeps this width in one row. A narrower top bar moves the name and the file buttons to a second row.
 constexpr int presetNameMinWidth { tokens::size::controlColumn };
 
@@ -190,13 +200,12 @@ struct AppShell::Region final : public juce::Component
 };
 
 // The wordmark opens About Solstice. The fixed bar draws the Solstice mark before the letters.
-class AppShell::Wordmark final : public juce::Button
+class AppShell::Wordmark final : public juce::Button, public SettableHelpTarget
 {
 public:
     Wordmark() : juce::Button(wordmarkText)
     {
         setTitle(wordmarkText);
-        setTooltip("About Solstice");
         setWantsKeyboardFocus(true);
         setMouseClickGrabsKeyboardFocus(false);
     }
@@ -235,13 +244,12 @@ private:
 
 // The name keeps the unsaved marker visible: a long name gets an ellipsis, and the marker follows it. In the fixed
 // bar the name is a field with the preset type icon. A click opens the preset browser.
-class AppShell::PresetName final : public juce::Button
+class AppShell::PresetName final : public juce::Button, public SettableHelpTarget
 {
 public:
     PresetName() : juce::Button("Preset name")
     {
         setTitle("Preset name");
-        setTooltip("Open a preset");
         setWantsKeyboardFocus(true);
         setMouseClickGrabsKeyboardFocus(false);
     }
@@ -299,7 +307,7 @@ private:
 
 // MASTER is a small knob with its label at the right. The value replaces the label during hover, drag, and focus,
 // as on every knob.
-class AppShell::MasterKnob final : public juce::Component, public juce::SettableTooltipClient
+class AppShell::MasterKnob final : public juce::Component, public juce::SettableTooltipClient, public HelpTarget
 {
 public:
     MasterKnob()
@@ -325,6 +333,10 @@ public:
     }
 
     const ControlModel& model() const noexcept { return control_.model(); }
+
+    juce::String valueText() const { return control_.valueText(model().value, 1); }
+
+    std::optional<HelpModel> helpModel() const override { return control_.help(valueText()); }
 
     void setEventCallback(ControlEventCallback callback)
     {
@@ -383,8 +395,8 @@ public:
 
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
     {
-        // The inner slider holds the accessible value.
-        return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::ignored);
+        // The inner slider holds the accessible value. An unavailable knob takes the focus and gives its help.
+        return makePrimitiveAccessibility(*this, control_, [this] { return valueText(); });
     }
 
 private:
@@ -612,18 +624,22 @@ AppShell::AppShell()
     };
 
     wordmark_->onClick = [this] { sendCommand(TopBarCommand::About); };
+    attachHelp(*wordmark_, catalogHelp("wordmark"));
     addRegion(TopBarSide::Left, ownedRegion("Wordmark"), { wordmark_.get() });
     wordmark_->setVisible(true);
 
     tabs_.setTitle("Editor tabs");
     tabs_.setInterceptsMouseClicks(false, true);
     for (const auto tab : editorTabs)
+    {
         tabButton(tab).setEventCallback([this, tab](const ItemEvent&) { selectPage(tab); });
+        attachHelp(tabButton(tab), catalogHelp(editorTabId(tab).toStdString()));
+    }
     addRegion(TopBarSide::Left, tabs_, { &tabButton(EditorTab::Synth), &tabButton(EditorTab::Routing), &tabButton(EditorTab::Effects) });
     for (const auto tab : editorTabs)
         tabButton(tab).setVisible(true);
 
-    global_.setTooltip("Open the global preset settings");
+    attachHelp(global_, catalogHelp("global"));
     global_.onClick = [this]
     {
         if (globalCallback_)
@@ -639,13 +655,13 @@ AppShell::AppShell()
     addRegion(TopBarSide::Center, ownedRegion("Preset navigation"), { &previous_, &next_, presetName_.get() });
 
     const std::array<std::tuple<ActionButton*, DocumentCommand, const char*>, 3> fileButtons {
-        std::tuple { &save_, DocumentCommand::Save, "Save the changes to this preset file" },
-        std::tuple { &saveAs_, DocumentCommand::SaveAs, "Save a copy of this preset" },
-        std::tuple { &new_, DocumentCommand::New, "Start a new preset" },
+        std::tuple { &save_, DocumentCommand::Save, "file.save" },
+        std::tuple { &saveAs_, DocumentCommand::SaveAs, "file.save-as" },
+        std::tuple { &new_, DocumentCommand::New, "file.new" },
     };
-    for (const auto& [button, command, tooltip] : fileButtons)
+    for (const auto& [button, command, help] : fileButtons)
     {
-        button->setTooltip(tooltip);
+        attachHelp(*button, catalogHelp(help));
         button->onClick = [this, command = command] { sendDocument(command); };
     }
     addRegion(TopBarSide::Center, ownedRegion("File actions"), { &save_, &saveAs_, &new_ });
@@ -658,19 +674,20 @@ AppShell::AppShell()
     analyzer_.setToggleable(true);
     analyzer_.setEventCallback([this](const ItemEvent&) { sendCommand(TopBarCommand::Analyzer); });
     midiReset_.setModel(iconModel("midi.reset", "MIDI reset", Icon::MidiReset));
-    midiReset_.setTooltip("Send a MIDI reset to stop held notes");
+    attachHelp(midiReset_, catalogHelp("midi.reset"));
     midiReset_.setEventCallback([this](const ItemEvent&) { sendCommand(TopBarCommand::MidiReset); });
     addRegion(TopBarSide::Right, ownedRegion("Monitor"), { &analyzer_, master_.get(), &midiReset_ });
 
     menu_.setModel(iconModel("menu", "Menu", Icon::Menu));
     menu_.setEventCallback([this](const ItemEvent&) { sendCommand(TopBarCommand::Menu); });
+    attachHelp(menu_, catalogHelp("menu"));
     addRegion(TopBarSide::Right, ownedRegion("App menu"), { &menu_ });
 
-    install_.setTooltip("Package presets into a Soundpack and install it");
+    attachHelp(install_, catalogHelp("tab.install"));
     install_.onClick = [this] { selectPage(EditorTab::Install); };
     addRegion(TopBarSide::Right, ownedRegion("Install and host"), { &install_, &hostBadge_ });
 
-    selectPlugin_.setTooltip("Select the VST3 plugin bundle");
+    attachHelp(selectPlugin_, catalogHelp("host.select"));
     selectPlugin_.onClick = [this]
     {
         if (selectPluginCallback_)
@@ -980,6 +997,7 @@ void AppShell::sendCommand(TopBarCommand command)
 void AppShell::updateDocument()
 {
     presetName_->setDocument(document_.name, document_.unsaved);
+    attachHelp(*presetName_, catalogHelp("preset.name", presetName_->text()));
     presetName_->setVisible(navigationVisible_);
     save_.setVisible(navigationVisible_ && document_.unsaved && document_.canSave);
     saveAs_.setVisible(navigationVisible_);
@@ -1002,11 +1020,11 @@ void AppShell::updateTopBar()
     previous.enabled = next.enabled = topBar_.canStep;
     previous_.setModel(previous);
     next_.setModel(next);
+    std::vector<HelpNotice> step;
     if (!topBar_.canStep && topBar_.stepReason.isNotEmpty())
-    {
-        previous_.setTooltip(topBar_.stepReason);
-        next_.setTooltip(topBar_.stepReason);
-    }
+        step.push_back({ HelpNoticeKind::DisabledDependency, topBar_.stepReason, topBar_.stepAction });
+    attachHelp(previous_, catalogHelp("preset.previous", std::nullopt, step));
+    attachHelp(next_, catalogHelp("preset.next", std::nullopt, step));
 
     auto undo = iconModel("history.undo", "Undo", Icon::Undo);
     undo.enabled = topBar_.canUndo;
@@ -1014,12 +1032,19 @@ void AppShell::updateTopBar()
     auto redo = iconModel("history.redo", "Redo", Icon::Redo);
     redo.enabled = topBar_.canRedo;
     redo_.setModel(redo);
+    attachHelp(undo_, catalogHelp("history.undo", std::nullopt, historyNotices(topBar_.canUndo, emptyUndoText, emptyUndoAction)));
+    attachHelp(redo_, catalogHelp("history.redo", std::nullopt, historyNotices(topBar_.canRedo, emptyRedoText, emptyRedoAction)));
 
     auto analyzer = iconModel("monitor.analyzer", "Waveform analyzer", Icon::Analyzer);
     analyzer.selected = topBar_.analyzer;
     analyzer_.setModel(analyzer);
-    master_->setModel(topBar_.master);
-    master_->setTooltip("Set the app output level. The preset does not store it.");
+    attachHelp(analyzer_, catalogHelp("monitor.analyzer", juce::String(topBar_.analyzer ? "On" : "Off")));
+    std::vector<HelpNotice> master;
+    if (!topBar_.master.enabled)
+        master.push_back({ HelpNoticeKind::DisabledDependency, masterReason, masterAction });
+    auto masterModel = topBar_.master;
+    masterModel.help = catalogHelp("master", std::nullopt, master);
+    master_->setModel(std::move(masterModel));
 
     for (auto* control : std::initializer_list<juce::Component*> { &previous_, &next_, &undo_, &redo_, &analyzer_,
                                                                    master_.get(), &midiReset_ })
@@ -1774,10 +1799,32 @@ void AppShell::updateTabs()
     install_.setVariant(selectedTab_ == EditorTab::Install ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary);
 }
 
+std::vector<HelpNotice> AppShell::historyNotices(bool available, const juce::String& emptyText,
+                                                 const juce::String& emptyAction) const
+{
+    if (available)
+        return {};
+    if (topBar_.historyNotice.has_value())
+        return { *topBar_.historyNotice };
+    return { { HelpNoticeKind::DisabledDependency, emptyText, emptyAction } };
+}
+
 void AppShell::updateHostStatus()
 {
     hostBadge_.setStatus(hostStatus_.text, hostStatusTone(hostStatus_.state));
-    hostBadge_.setTooltip(hostStatus_.detail);
+    std::vector<HelpNotice> notices;
+    if (hostStatus_.state == HostState::Error)
+        notices.push_back({ HelpNoticeKind::DisabledDependency,
+                            hostStatus_.detail.isNotEmpty() ? hostStatus_.detail : hostErrorReason, hostErrorAction });
+    else if (hostStatus_.state == HostState::Loading)
+        notices.push_back({ HelpNoticeKind::DisabledDependency, hostLoadingReason, masterAction });
+    // In the Ready state, the detail is the path of the loaded bundle, so the value shows it after the state.
+    const auto value = hostStatus_.state == HostState::Ready && hostStatus_.detail.isNotEmpty()
+        ? hostStatus_.text + ": " + hostStatus_.detail
+        : hostStatus_.text;
+    attachHelp(hostBadge_, catalogHelp("host.status", value, notices));
+    // The shell finds the help target under the pointer, and that search skips a component without mouse clicks.
+    hostBadge_.setInterceptsMouseClicks(true, false);
     hostBadge_.setVisible(navigationVisible_);
     selectPlugin_.setVisible(navigationVisible_ && hostStatus_.state == HostState::Error);
 }

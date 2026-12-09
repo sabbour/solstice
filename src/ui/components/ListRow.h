@@ -1,5 +1,6 @@
 #pragma once
 
+#include "components/HelpModel.h"
 #include "components/StatusBadge.h"
 #include "components/WorkflowModel.h"
 #include "theme/SolsticeTheme.h"
@@ -28,7 +29,7 @@ namespace solstice::ui
  * selection or the check state. The owner sends a new model. It cannot fail
  * and writes no disk state.
  */
-class ListRow final : public juce::Component, public juce::SettableTooltipClient
+class ListRow final : public juce::Component, public juce::SettableTooltipClient, public SettableHelpTarget
 {
 public:
     /** Construction cannot fail. */

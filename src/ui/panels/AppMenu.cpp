@@ -13,13 +13,14 @@ struct RowSpec
     const char* text;
     Icon icon;
     bool external;
+    const char* help;
 };
 
 constexpr std::array<RowSpec, 4> rowSpecs { {
-    { AppMenuCommand::Open, "Open\xe2\x80\xa6", Icon::Folder, false },
-    { AppMenuCommand::AudioMidiSettings, "Audio and MIDI Settings\xe2\x80\xa6", Icon::Settings, false },
-    { AppMenuCommand::Manual, "Manual", Icon::Book, true },
-    { AppMenuCommand::Support, "Support", Icon::Information, true },
+    { AppMenuCommand::Open, "Open\xe2\x80\xa6", Icon::Folder, false, "menu.open" },
+    { AppMenuCommand::AudioMidiSettings, "Audio and MIDI Settings\xe2\x80\xa6", Icon::Settings, false, "menu.audio-midi" },
+    { AppMenuCommand::Manual, "Manual", Icon::Book, true, "menu.manual" },
+    { AppMenuCommand::Support, "Support", Icon::Information, true, "menu.support" },
 } };
 
 const juce::String animationText { "Animation" };
@@ -38,7 +39,7 @@ std::size_t rowIndex(AppMenuCommand command)
 } // namespace
 
 // One command row: the icon, the text, and an external link icon for a browser target.
-class AppMenu::Row final : public juce::Button
+class AppMenu::Row final : public juce::Button, public SettableHelpTarget
 {
 public:
     explicit Row(const RowSpec& spec) : juce::Button(juce::String::fromUTF8(spec.text)), spec_(spec)
@@ -46,6 +47,7 @@ public:
         setTitle(getButtonText());
         setWantsKeyboardFocus(true);
         setMouseClickGrabsKeyboardFocus(false);
+        attachHelp(*this, catalogHelp(spec.help));
     }
 
     void paintButton(juce::Graphics& graphics, bool isMouseOver, bool isButtonDown) override
@@ -105,6 +107,11 @@ AppMenu::AppMenu()
 
 AppMenu::~AppMenu() = default;
 
+std::optional<HelpModel> AppMenu::helpModel() const
+{
+    return catalogHelp("dialog.app-menu");
+}
+
 void AppMenu::setModel(AppMenuModel model)
 {
     ControlModel toggle;
@@ -114,6 +121,10 @@ void AppMenu::setModel(AppMenuModel model)
     toggle.step = 1.0;
     toggle.compact = true;
     toggle.enabled = model.animationEnabled;
+    std::vector<HelpNotice> notices;
+    if (!model.animationEnabled && model.animationReason.isNotEmpty())
+        notices.push_back({ HelpNoticeKind::Unsupported, model.animationReason, {} });
+    toggle.help = catalogHelp("menu.animation", juce::String(model.animation ? "On" : "Off"), notices);
     animation_.setModel(toggle);
     animation_.setTooltip(model.animationEnabled ? juce::String() : model.animationReason);
     repaint();

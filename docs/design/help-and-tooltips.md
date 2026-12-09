@@ -46,7 +46,7 @@ HelpDomain = Endpoints { min, max, lowEffect?, highEffect? } | Choices { labels 
 HelpNotice = { kind, reason, nextActionText? }
 ```
 
-`value` and the domain carry formatted text from the same view model that draws the control. The tooltip uses `summary`, `value`, and the domain. The Info panel uses the title, the notices, `summary`, and `detail`. A notice names a typed state such as factory read-only, play-only version, unsupported field, disabled dependency, live performance, or invalid input.
+`value` and the domain carry formatted text from the same view model that draws the control. The tooltip uses the title, `value`, the notices, `summary`, and the domain. The notices come before `summary`, so a pointer over an unavailable control, such as the VST3 Error badge in mock 24, shows the reason and the next action first. The Info panel uses the title, the notices, `summary`, and `detail`. A notice names a typed state such as factory read-only, play-only version, unsupported field, disabled dependency, live performance, or invalid input.
 
 The owner that sets the state supplies its reason and next action. The app supplies session and host reasons. The panel supplies reasons for its own UI states, such as an unselected row. For a play-only version, the view shows the stored value if it lacks a verified display format. If a field also lacks edit support, its notice explains why a writable copy leaves it read-only.
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "components/HelpModel.h"
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace solstice::ui
@@ -10,7 +12,7 @@ namespace solstice::ui
  * A mouse click does not take keyboard focus, so the focus ring shows only for
  * keyboard use.
  */
-class ActionButton : public juce::TextButton
+class ActionButton : public juce::TextButton, public SettableHelpTarget
 {
 public:
     /** Visual weight of the button. */

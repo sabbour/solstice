@@ -11,6 +11,7 @@ ui::TopBarModel topBarModel(bool canRedo)
     model.canUndo = true;
     model.canRedo = canRedo;
     model.stepReason = "The preset library adds the previous and next presets.";
+    model.stepAction = "Click the preset name to open the preset browser and choose a preset.";
     model.master.value = 0.8;
     model.master.defaultValue = 0.8;
     model.master.format = [](double value) { return juce::String(juce::roundToInt(value * 100.0)) + "%"; };
@@ -24,6 +25,7 @@ const std::vector<TopBarViewEntry>& topBarViews()
         { "shell-editor", TopBarView::Editor },     { "shell", TopBarView::HostError },
         { "dialog-about", TopBarView::About },      { "menu-app", TopBarView::AppMenu },
         { "dialog-audio-midi", TopBarView::AudioMidi }, { "dialog-new-preset", TopBarView::NewPreset },
+        { "shell-vst3-tooltip", TopBarView::HostErrorTooltip },
     };
     return views;
 }
@@ -58,7 +60,7 @@ TopBarFixture::TopBarFixture(TopBarView view, double scale)
     shell_.setSelectedTab(ui::EditorTab::Synth);
     shell_.setPage(&synth_, "SYNTH", &workspace_);
 
-    const auto error = view == TopBarView::HostError;
+    const auto error = view == TopBarView::HostError || view == TopBarView::HostErrorTooltip;
     shell_.setHostStatus(error ? ui::HostStatusModel { ui::HostState::Error, "VST3 Error", "The VST3 bundle is not patched." }
                                : ui::HostStatusModel { ui::HostState::Ready, "VST3 Ready", {} });
     shell_.setDocument({ error ? "A preset name that is longer than the preset slot can show" : "init MPE", true, true });
@@ -73,6 +75,10 @@ TopBarFixture::TopBarFixture(TopBarView view, double scale)
     {
         case TopBarView::Editor:
         case TopBarView::HostError:
+            break;
+        case TopBarView::HostErrorTooltip:
+            shell_.setPointerTarget(&shell_.hostBadge());
+            shell_.showPendingTooltip();
             break;
         case TopBarView::About:
             shell_.showModal(&about_, &shell_.wordmarkButton());

@@ -189,16 +189,28 @@ TEST_CASE("The VST3 badge text and tone follow each host state")
     CHECK(shell.hostBadge().text() == "VST3 Ready");
     CHECK(shell.hostBadge().getTitle() == "VST3 Ready");
     CHECK(shell.hostBadge().tone() == StatusTone::Success);
-    CHECK(shell.hostBadge().getTooltip() == "Equator2 is loaded.");
+    auto help = shell.hostBadge().helpModel();
+    REQUIRE(help.has_value());
+    CHECK(help->id == "host.status");
+    CHECK(help->value == juce::String("VST3 Ready: Equator2 is loaded."));
+    CHECK(help->notices.empty());
 
     shell.setHostStatus({ HostState::Error, "VST3 Error", "The VST3 bundle is not patched." });
     CHECK(shell.hostBadge().text() == "VST3 Error");
     CHECK(shell.hostBadge().tone() == StatusTone::Error);
-    CHECK(shell.hostBadge().getTooltip() == "The VST3 bundle is not patched.");
+    help = shell.hostBadge().helpModel();
+    REQUIRE(help.has_value());
+    CHECK(help->value == juce::String("VST3 Error"));
+    REQUIRE(help->notices.size() == 1);
+    CHECK(help->notices.front().reason == "The VST3 bundle is not patched.");
+    CHECK(help->notices.front().nextAction.isNotEmpty());
 
     shell.setHostStatus({ HostState::Loading, "VST3 Loading", {} });
     CHECK(shell.hostBadge().tone() == StatusTone::Caption);
-    CHECK(shell.hostBadge().getTooltip().isEmpty());
+    help = shell.hostBadge().helpModel();
+    REQUIRE(help.has_value());
+    CHECK(help->value == juce::String("VST3 Loading"));
+    CHECK(help->notices.size() == 1);
 }
 
 TEST_CASE("Select VST3 shows only for the Error state and sends one request for each press")
@@ -375,13 +387,13 @@ TEST_CASE("The preset name shows the unsaved marker while the preset has edits")
 
     shell.setDocument({ "Glass Pad", false, true });
     CHECK(shell.presetNameText() == "Glass Pad");
-    // The accessible name stays fixed. The description reads the name and the marker.
+    // The accessible name stays fixed. The description reads the name and the marker, then the help.
     CHECK(shell.presetName().getTitle() == "Preset name");
-    CHECK(shell.presetName().getDescription() == "Glass Pad");
+    CHECK(shell.presetName().getDescription().upToFirstOccurrenceOf("\n", false, false) == "Glass Pad");
 
     shell.setUnsaved(true);
     CHECK(shell.presetNameText() == "Glass Pad *");
-    CHECK(shell.presetName().getDescription() == "Glass Pad *");
+    CHECK(shell.presetName().getDescription().upToFirstOccurrenceOf("\n", false, false) == "Glass Pad *");
 
     shell.setUnsaved(false);
     CHECK(shell.presetNameText() == "Glass Pad");

@@ -327,13 +327,7 @@ void applyModel(juce::Component& primitive,
     // The title and the value have their own accessible properties, so the description starts at the notices.
     juce::StringArray description;
     if (model.help.has_value())
-    {
-        for (const auto& notice : model.help->notices)
-            description.add((noticeName(notice.kind) + ". " + notice.reason + " " + notice.nextAction).trim());
-        description.add(model.help->summary);
-        description.add(model.help->detail);
-        description.add(domainText(*model.help));
-    }
+        description.add(descriptionText(*model.help));
     // The factory puts the note and the error into the help. Each line shows one time.
     for (const auto& line : { model.note, model.invalid ? model.errorText : juce::String() })
         if (!description.joinIntoString("\n").contains(line))
