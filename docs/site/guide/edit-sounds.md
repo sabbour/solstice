@@ -1,0 +1,94 @@
+# Edit sounds
+
+Use the tabs in the top bar to switch between `SYNTH`, `ROUTING`, and `EFFECTS`. Select `GLOBAL` to open the global preset settings.
+
+<figure class="sol-frame">
+  <img src="/images/hero-synth.png" alt="The Solstice SYNTH page with top bar, six source rows, center panel, filters, and lower workspace">
+  <span class="sol-pin sol-badge" style="--x: 15%; --y: 2%;">1</span>
+  <span class="sol-pin sol-badge" style="--x: 2%; --y: 10%;">2</span>
+  <span class="sol-pin sol-badge" style="--x: 34%; --y: 10%;">3</span>
+  <span class="sol-pin sol-badge" style="--x: 2%; --y: 37%;">4</span>
+  <span class="sol-pin sol-badge" style="--x: 2%; --y: 50%;">5</span>
+</figure>
+
+<ol class="sol-legend">
+  <li><span class="sol-badge">1</span><div><strong>Top bar:</strong> switches pages, opens the preset browser, saves presets, undoes edits, and shows VST3 status.</div></li>
+  <li><span class="sol-badge">2</span><div><strong>Sources 1 to 6:</strong> shows the six sound sources, three on each side of the center panel.</div></li>
+  <li><span class="sol-badge">3</span><div><strong>Center panel:</strong> displays the controls of the selected source or the <code>WAVEFORM</code> and <code>SPECTRUM</code> analyzer.</div></li>
+  <li><span class="sol-badge">4</span><div><strong>Filters:</strong> configures <code>FILTER 1</code> and <code>FILTER 2</code> with cutoff, resonance, drive, key tracking, and tone.</div></li>
+  <li><span class="sol-badge">5</span><div><strong>Lower workspace:</strong> holds macros, modulation panels, envelopes, LFOs, math modules, and the keytracking piano.</div></li>
+</ol>
+
+## SYNTH
+
+`SYNTH` shows six source rows around one center panel. Sources 1 to 3 sit on the left, and Sources 4 to 6 sit on the right. Click a source number to show that source in the center.
+
+- A Wavetable source shows the Wavetable, `FM`, `RING MOD`, and filter groups. Unison goes from 1 to 10 voices. ROLI Studio Player plays a maximum of 5 unison voices.
+- A Noise source shows the noise type, `Width`, and `Density`.
+- A Sampler or Granular source shows a `READ-ONLY` badge.
+
+Click the number of the selected source again to show the `WAVEFORM` and `SPECTRUM` analyzer. `FILTER 1` and `FILTER 2` run under the three columns.
+
+## ROUTING
+
+<figure class="sol-frame">
+  <img src="/images/routing.png" alt="The ROUTING page with send knobs for each source and the filter configuration diagrams">
+</figure>
+
+Each source row has `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, and `Dry` send knobs. The center shows the stored filter configuration. In the `SERIAL` configuration, sends to `Filter 2` are dimmed. A dashed ring marks a send with a modulation connection.
+
+## EFFECTS
+
+<figure class="sol-frame">
+  <img src="/images/effects.png" alt="The EFFECTS page with the input rail, effect slots, and the inspector">
+</figure>
+
+`EFFECTS` shows the `FX 1`, `FX 2`, and `DRY` input rail, two lanes of six effect slots, and the inspector of the selected slot. Select a slot to show its controls in the inspector.
+
+## GLOBAL
+
+<div class="sol-compare">
+  <figure class="sol-frame">
+    <span class="sol-state">Poly</span>
+    <img src="/images/global-poly.png" alt="The GLOBAL PRESET SETTINGS panel in Poly voice mode">
+    <figcaption>Poly voice mode sets voice count and hides mono portamento options.</figcaption>
+  </figure>
+  <figure class="sol-frame">
+    <span class="sol-state">Mono</span>
+    <img src="/images/global-mono.png" alt="The GLOBAL PRESET SETTINGS panel in a mono voice mode with portamento controls">
+    <figcaption>Mono voice mode shows legato and glide controls for portamento.</figcaption>
+  </figure>
+</div>
+
+The `GLOBAL PRESET SETTINGS` panel sets clock, tempo, octave shift, tuning, level, voice mode, and portamento. Press Escape to close the panel.
+
+## Lower workspace
+
+<figure class="sol-frame">
+  <img src="/images/lower-workspace.png" alt="The lower workspace with macros, modulation panels, envelopes, LFOs, and the keytracking piano">
+</figure>
+
+The lower workspace stays visible across `SYNTH`, `ROUTING`, and `EFFECTS`. It holds the five macros, the MPE and Standard modulation curves, the `MOD MATRIX`, `MATH` and `RANDOM`, five envelopes, five LFOs, two multi-mods, and the keytracking piano.
+
+## Modulation pop-up
+
+<figure class="sol-frame">
+  <img src="/images/modulation-popup.png" alt="The modulation pop-up for Source 1 Pan showing LFO 1 and an amount slider">
+</figure>
+
+Right-click any modulatable knob to open its modulation pop-up. The pop-up lists each source connected to the knob, sets the modulation amount, and lets you add or delete connections.
+
+## Control help
+
+<figure class="sol-frame">
+  <img src="/images/help-f1.png" alt="A control tooltip and the Info panel with the help of Filter 2 Cut">
+</figure>
+
+Point at a control to read its tooltip and Info panel help. Press F1 to read the help of the focused control with the keyboard.
+
+## Knob gestures
+
+- Drag a knob to change its value. Hold Ctrl for fine steps.
+- One wheel notch moves 3.5% of the range.
+- Alt+click resets the knob to its default value.
+- Use Undo and Redo in the top bar to step through your edits.
