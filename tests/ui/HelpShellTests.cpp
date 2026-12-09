@@ -1114,7 +1114,8 @@ std::vector<juce::Component*> modalControls(ui::AppShell& shell)
     return controls;
 }
 
-const ui::HelpNotice& onlyNotice(const std::optional<ui::HelpModel>& topic)
+// It returns a copy, because the callers pass a temporary topic.
+ui::HelpNotice onlyNotice(const std::optional<ui::HelpModel>& topic)
 {
     REQUIRE(topic.has_value());
     REQUIRE(topic->notices.size() == 1);

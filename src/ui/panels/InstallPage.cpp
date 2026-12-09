@@ -247,10 +247,32 @@ int InstallPage::layoutContent(juce::Rectangle<int> area, bool apply)
 
     // Each composite needs about half of a 1024 px page, so the normal layout is a 2 x 2 grid.
     // The library and its details are on top. The presets and the install target are below them.
-    const auto stack = isNarrow(area.getWidth() + tokens::space::gutter * 2);
+    const auto gutter = tokens::space::gutter;
+    if (isWide(area.getWidth() + gutter * 2))
+    {
+        // The wide layout keeps Install Selected near the top. The short library and the presets share the first
+        // column. The tiles of each column end at the same line.
+        const auto libraryHeight = library_.preferredHeight();
+        const auto height = juce::jmax(libraryHeight + gutter + presets_.preferredHeight(), details_.preferredHeight(),
+                                       target_.preferredHeight());
+        if (apply)
+        {
+            auto columns = area.withHeight(height);
+            const auto width = (area.getWidth() - gutter * 2) / 3;
+            auto left = columns.removeFromLeft(width);
+            columns.removeFromLeft(gutter);
+            details_.setBounds(columns.removeFromLeft(width));
+            columns.removeFromLeft(gutter);
+            target_.setBounds(columns);
+            library_.setBounds(left.removeFromTop(libraryHeight));
+            presets_.setBounds(left.withTrimmedTop(gutter));
+        }
+        return height;
+    }
+
+    const auto stack = isNarrow(area.getWidth() + gutter * 2);
     const auto top = layoutPageRow({ item(library_), item(details_) }, area, stack, apply);
-    const auto bottom = layoutPageRow({ item(presets_), item(target_) },
-                                      area.withTrimmedTop(top + tokens::space::gutter), stack, apply);
-    return top + tokens::space::gutter + bottom;
+    const auto bottom = layoutPageRow({ item(presets_), item(target_) }, area.withTrimmedTop(top + gutter), stack, apply);
+    return top + gutter + bottom;
 }
 } // namespace solstice::ui

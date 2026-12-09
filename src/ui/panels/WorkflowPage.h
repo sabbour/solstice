@@ -5,6 +5,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace solstice::ui
@@ -39,15 +40,17 @@ int layoutPageRow(const std::vector<PageItem>& items, juce::Rectangle<int> area,
  * has the gutter on each side. A page narrower than workflowMinWidth keeps the
  * content at that width and scrolls horizontally. If the content is taller
  * than the page, a vertical scroll bar shows and the content takes the
- * remaining width. The viewport is not a Tab stop. AppShell scrolls it to the
- * control that gets the keyboard focus.
+ * remaining width. While more content is below the visible area, a fade at the
+ * bottom edge of the viewport shows that the page scrolls. The fade does not
+ * take mouse clicks or keyboard focus. The viewport is not a Tab stop.
+ * AppShell scrolls it to the control that gets the keyboard focus.
  *
  * A subclass adds its composites to content() and places them in
  * layoutContent. The app owns each page and shows it inside AppShell.
  * Construct, update, and use it on the JUCE message thread. It writes no disk
  * state. Allocation can throw an exception. Other operations cannot fail.
  */
-class WorkflowPage : public juce::Component
+class WorkflowPage : public juce::Component, private juce::ComponentListener
 {
 public:
     /** Copies the title. It is the accessibility title of the page. */
@@ -59,6 +62,10 @@ public:
     int naturalHeight(int width);
     /** Returns true if a page width uses the narrow layout. */
     static bool isNarrow(int width) noexcept { return width < tokens::size::workflowNarrowWidth; }
+    /** Returns true if a page width uses the wide layout. */
+    static bool isWide(int width) noexcept { return width >= tokens::size::workflowWideWidth; }
+    /** Returns true while the bottom fade shows, because more content is below the visible area. */
+    bool showsScrollCue() const noexcept;
 
     /** Returns the viewport. The page owns it. */
     juce::Viewport& viewport() noexcept { return viewport_; }
@@ -81,9 +88,12 @@ protected:
 
 private:
     int contentHeight(int width, bool apply);
+    void componentMovedOrResized(juce::Component& component, bool moved, bool resized) override;
+    void updateScrollCue();
 
     juce::Viewport viewport_;
     juce::Component content_;
+    std::unique_ptr<juce::Component> scrollCue_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(WorkflowPage)
 };

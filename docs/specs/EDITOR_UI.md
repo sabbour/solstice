@@ -399,6 +399,8 @@ In the app, the pop-up reads the connections of the open preset. `preset::routeD
 
 `INSTALL` remains a Solstice page. It shows a pack library, the selected pack's details and cover art, preset selection, and the install target. The library offers New, Duplicate, Delete, and Import. Search for presets, select the rows with checkboxes, and choose `MPE` or `Standard` for each preset.
 
+In the editor window, the page has three columns: the library over `PRESETS`, `PACK DETAILS`, and `INSTALL`, so `Install Selected` shows with no scroll. A page narrower than 1440 px uses two rows of two tiles, and a page narrower than 960 px uses one column. When the page has more content below the visible area, a fade at the bottom edge shows that the page scrolls.
+
 The **PACK DETAILS** and **INSTALL** groups use these controls:
 
 | Group | Control | Type | Behavior |

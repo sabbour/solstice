@@ -1,9 +1,35 @@
 #include "panels/WorkflowPage.h"
 
+#include "theme/SolsticeTheme.h"
+
 #include <numeric>
 
 namespace solstice::ui
 {
+namespace
+{
+// The fade goes from clear to the window color, so the content under it seems to continue below the edge.
+class ScrollCue final : public juce::Component
+{
+public:
+    ScrollCue()
+    {
+        setInterceptsMouseClicks(false, false);
+        setWantsKeyboardFocus(false);
+        setAccessible(false);
+    }
+
+    void paint(juce::Graphics& graphics) override
+    {
+        const auto window = colour(tokens::colour::window);
+        const auto area = getLocalBounds().toFloat();
+        graphics.setGradientFill(juce::ColourGradient(window.withAlpha(0.0f), area.getCentreX(), area.getY(), window,
+                                                      area.getCentreX(), area.getBottom(), false));
+        graphics.fillRect(area);
+    }
+};
+} // namespace
+
 int layoutPageRow(const std::vector<PageItem>& items, juce::Rectangle<int> area, bool stack, bool apply)
 {
     if (items.empty())
@@ -63,9 +89,36 @@ WorkflowPage::WorkflowPage(juce::String title)
     // The viewport is not a Tab stop. AppShell scrolls it to the focused control.
     viewport_.setWantsKeyboardFocus(false);
     addAndMakeVisible(viewport_);
+
+    scrollCue_ = std::make_unique<ScrollCue>();
+    addChildComponent(*scrollCue_);
+    content_.addComponentListener(this);
 }
 
-WorkflowPage::~WorkflowPage() = default;
+WorkflowPage::~WorkflowPage()
+{
+    content_.removeComponentListener(this);
+}
+
+bool WorkflowPage::showsScrollCue() const noexcept
+{
+    return scrollCue_->isVisible();
+}
+
+void WorkflowPage::componentMovedOrResized(juce::Component&, bool, bool)
+{
+    updateScrollCue();
+}
+
+void WorkflowPage::updateScrollCue()
+{
+    // The content moves up as the viewport scrolls. Its bottom passes the view bottom at the end of the scroll range.
+    const auto viewHeight = viewport_.getViewHeight();
+    const auto below = content_.getBottom() > viewHeight;
+    scrollCue_->setBounds(viewport_.getX(), viewport_.getY() + viewHeight - tokens::space::xxl,
+                          viewport_.getViewWidth(), tokens::space::xxl);
+    scrollCue_->setVisible(below);
+}
 
 int WorkflowPage::naturalHeight(int width)
 {
@@ -94,6 +147,7 @@ void WorkflowPage::resized()
 
     content_.setSize(width, height);
     contentHeight(width, true);
+    updateScrollCue();
 }
 
 int WorkflowPage::contentHeight(int width, bool apply)

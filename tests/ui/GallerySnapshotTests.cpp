@@ -440,8 +440,8 @@ TEST_CASE("Workflow pages match the committed snapshots at normal and narrow wid
     const auto workspace = ui::soundpackWorkspaceFixture();
     const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
 
-    // The narrow snapshot uses the minimum workflow page width.
-    for (const auto width : { normalWidth, ui::tokens::size::workflowMinWidth })
+    // The narrow snapshot uses the minimum workflow page width. The wide snapshot uses the editor canvas width.
+    for (const auto width : { normalWidth, ui::tokens::size::workflowMinWidth, ui::tokens::canvas::width })
     {
         ui::InstallPage install;
         install.setModel(ui::makeInstallPageModel(workspace));

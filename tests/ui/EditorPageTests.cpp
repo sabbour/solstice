@@ -333,6 +333,48 @@ TEST_CASE("Pages lay out in one column below the narrow breakpoint and scroll wh
     CHECK(page.viewport().canScrollVertically());
 }
 
+TEST_CASE("The wide INSTALL page shows Install Selected and the presets in the editor canvas with no scroll")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    InstallPage page;
+    page.setModel(makeInstallPageModel(soundpackWorkspaceFixture()));
+
+    // The app shows INSTALL in the canvas under the top bar and over the Help strip.
+    page.setSize(tokens::canvas::width, tokens::canvas::height - tokens::editor::topBarHeight - tokens::canvas::info.height);
+    CHECK_FALSE(page.viewport().canScrollVertically());
+    CHECK_FALSE(page.showsScrollCue());
+    CHECK(page.presets().getX() == page.library().getX());
+    CHECK(page.presets().getY() > page.library().getBottom());
+    CHECK(page.details().getY() == page.library().getY());
+    CHECK(page.target().getY() == page.library().getY());
+    CHECK(page.target().getX() > page.details().getRight());
+    CHECK(page.presets().getBottom() == page.target().getBottom());
+
+    // One step under the wide breakpoint keeps the 2 x 2 grid.
+    page.setSize(tokens::size::workflowWideWidth - 1, 4000);
+    CHECK(page.presets().getY() > page.details().getBottom());
+}
+
+TEST_CASE("A workflow page shows a bottom fade while more content is below the visible area")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    InstallPage page;
+    page.setModel(makeInstallPageModel(soundpackWorkspaceFixture()));
+
+    page.setSize(1024, 400);
+    REQUIRE(page.viewport().canScrollVertically());
+    CHECK(page.showsScrollCue());
+
+    page.viewport().setViewPosition(0, page.content().getHeight());
+    CHECK_FALSE(page.showsScrollCue());
+
+    page.viewport().setViewPosition(0, 0);
+    CHECK(page.showsScrollCue());
+
+    page.setSize(1024, page.naturalHeight(1024));
+    CHECK_FALSE(page.showsScrollCue());
+}
+
 namespace
 {
 struct ContractRow
