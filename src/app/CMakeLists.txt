@@ -24,7 +24,8 @@ add_library(solstice_app STATIC
     editor/GesturesRegistration.cpp
     editor/UnsavedRegistration.cpp
     editor/PresetBrowserRegistration.cpp
-    editor/SaveAsRegistration.cpp)
+    editor/SaveAsRegistration.cpp
+    editor/HelpRegistration.cpp)
 target_include_directories(solstice_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(solstice_app
     PUBLIC

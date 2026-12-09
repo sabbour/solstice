@@ -77,6 +77,7 @@ add_library(solstice_ui STATIC
     Ui.cpp
     theme/SolsticeTheme.cpp
     shell/AppShell.cpp
+    shell/HelpView.cpp
     components/ActionButton.cpp
     components/Chip.cpp
     components/Announcement.cpp
@@ -86,6 +87,7 @@ add_library(solstice_ui STATIC
     components/EnvelopeGraph.cpp
     components/FieldFrame.cpp
     components/FileSelector.cpp
+    components/HelpModel.cpp
     components/HorizontalSlider.cpp
     components/IconButton.cpp
     components/Icons.cpp

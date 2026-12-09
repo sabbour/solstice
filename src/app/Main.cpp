@@ -122,9 +122,8 @@ public:
           service_(executableSibling("solstice-setup-helper.exe"))
     {
         configureSettings();
-        // The editor shows one fixed canvas. The tooltips are canvas children, so they scale with it.
+        // The editor shows one fixed canvas. The shell help and tooltip are canvas children, so they scale with it.
         shell_.setFixedCanvas(true);
-        tooltipWindow_ = std::make_unique<juce::TooltipWindow>(&shell_.canvas(), 700);
         setUsingNativeTitleBar(true);
         setResizable(true, false);
         setContentNonOwned(&shell_, true);
@@ -366,6 +365,7 @@ private:
         app::editor::registerUnsaved(editorParts_);
         app::editor::registerPresetBrowser(editorParts_);
         app::editor::registerSaveAs(editorParts_);
+        app::editor::registerHelp(editorParts_);
 
         updateEditorPages();
         updateInstallPage();
@@ -860,7 +860,6 @@ private:
     std::unique_ptr<juce::FileChooser> folderChooser_;
     std::unique_ptr<juce::FileChooser> fileChooser_;
     juce::ThreadPool threadPool_ { 1 };
-    std::unique_ptr<juce::TooltipWindow> tooltipWindow_;
     app::HostService hostService_ { settings_ };
     app::PresetWiring presetWiring_ {
         session_, editorState_,

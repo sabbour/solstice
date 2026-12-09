@@ -409,8 +409,10 @@ public:
     std::vector<juce::Component*> getAllComponents(juce::Component* parent) override
     {
         auto all = juce::KeyboardFocusTraverser().getAllComponents(parent);
+        // HelpView is not a Tab stop. Only F1 moves the focus into it.
         all.erase(std::remove_if(all.begin(), all.end(),
-                                 [this](const juce::Component* component) { return shell_.isUnselectedTab(component); }),
+                                 [this](const juce::Component* component)
+                                 { return shell_.isUnselectedTab(component) || component == &shell_.helpView_; }),
                   all.end());
         return all;
     }
@@ -434,6 +436,51 @@ private:
         const auto index = static_cast<int>(found - all.begin());
         return all[static_cast<std::size_t>(((index + direction) % count + count) % count)];
     }
+
+    AppShell& shell_;
+};
+
+// Follows the pointer on the canvas and its children for the help topic and the tooltip. It changes no control state.
+class AppShell::HelpPointer final : public juce::MouseListener
+{
+public:
+    explicit HelpPointer(AppShell& shell) : shell_(shell) {}
+
+    void mouseEnter(const juce::MouseEvent& event) override { hover(event.eventComponent); }
+    void mouseMove(const juce::MouseEvent& event) override { hover(event.eventComponent); }
+
+    void mouseExit(const juce::MouseEvent& event) override
+    {
+        // The enter event of the next component follows. If no enter follows, the pointer left the canvas.
+        if (shell_.hover_ == event.eventComponent)
+            hover(nullptr);
+    }
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        // JUCE moves the focus before it calls the listeners, so a focus change now comes from this press.
+        auto* focused = juce::Component::getCurrentlyFocusedComponent();
+        if (focused != shell_.lastFocus_.getComponent())
+            shell_.ignoredFocus_ = focused;
+        shell_.hideTooltip();
+        shell_.keyboard_ = nullptr;
+        shell_.dragTarget_ = event.eventComponent;
+        shell_.updateHelp();
+    }
+
+    void mouseUp(const juce::MouseEvent& event) override
+    {
+        shell_.dragTarget_ = nullptr;
+        auto& canvas = *shell_.canvas_;
+        const auto position = event.getEventRelativeTo(&canvas).getPosition();
+        shell_.hover_ = canvas.getLocalBounds().contains(position) ? canvas.getComponentAt(position) : nullptr;
+        // A release starts a new delay, also on the same target.
+        shell_.hideTooltip();
+        shell_.updateHelp();
+    }
+
+private:
+    void hover(juce::Component* component) { shell_.setPointerTarget(component); }
 
     AppShell& shell_;
 };
@@ -568,11 +615,20 @@ AppShell::AppShell()
     updateHostStatus();
     updateDocument();
     updateTopBar();
+
+    // HelpView and the tooltip stay above the page, the workspace, and the modal.
+    helpView_.setReturnCallback([this] { leaveHelp(); });
+    canvas_->addChildComponent(helpView_);
+    canvas_->addChildComponent(tooltip_);
+    helpPointer_ = std::make_unique<HelpPointer>(*this);
+    canvas_->addMouseListener(helpPointer_.get(), true);
     juce::Desktop::getInstance().addFocusChangeListener(this);
 }
 
 AppShell::~AppShell()
 {
+    stopTimer();
+    canvas_->removeMouseListener(helpPointer_.get());
     juce::Desktop::getInstance().removeFocusChangeListener(this);
 
     for (auto* owned : { modal_.getComponent(), page_.getComponent(), workspace_.getComponent() })
@@ -590,6 +646,9 @@ void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Compo
         return current != nullptr && current != next && current->hasKeyboardFocus(true);
     };
     const auto focusLeaves = leaves(page_.getComponent(), page) || leaves(workspace_.getComponent(), workspace);
+    // A new page, workspace, or name removes the topic and the tooltip of the last surface.
+    if (page_.getComponent() != page || workspace_.getComponent() != workspace || pageName_ != pageName)
+        clearHelp();
 
     if (page_ != nullptr && page_.getComponent() != page)
         canvas_->removeChildComponent(page_.getComponent());
@@ -618,6 +677,7 @@ void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Compo
     // The modal stays above a new page.
     if (modal_ != nullptr)
         modal_->toFront(false);
+    raiseHelp();
 
     layoutCanvas();
     repaint();
@@ -626,15 +686,17 @@ void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Compo
     if (focusLeaves && navigationVisible_)
     {
         if (selectedTab_ == EditorTab::Install)
-            install_.grabKeyboardFocus();
+            moveFocus(install_);
         else
-            tabButton(selectedTab_).grabKeyboardFocus();
+            moveFocus(tabButton(selectedTab_));
     }
 }
 
 juce::Rectangle<int> AppShell::pageBounds(bool withWorkspace) const
 {
-    const auto area = canvas_->getLocalBounds().withTrimmedTop(topBarHeight(canvas_->getWidth()));
+    auto area = canvas_->getLocalBounds().withTrimmedTop(topBarHeight(canvas_->getWidth()));
+    if (helpPlace() == HelpPlace::Strip)
+        area.removeFromBottom(stripHeight());
     return withWorkspace ? area.withHeight(juce::jmin(area.getHeight(), tokens::canvas::topPanel.height)) : area;
 }
 
@@ -715,8 +777,12 @@ void AppShell::setNavigationVisible(bool visible)
 
 void AppShell::setSelectedTab(EditorTab tab)
 {
+    const auto place = helpPlace();
     selectedTab_ = tab;
     updateTabs();
+    // INSTALL adds or removes the Help strip, so the page area changes.
+    if (helpPlace() != place)
+        layoutCanvas();
 }
 
 void AppShell::setTabCallback(std::function<void(EditorTab)> callback)
@@ -869,6 +935,9 @@ void AppShell::showModal(juce::Component* modal, juce::Component* opener)
     if (modal == nullptr)
         return;
 
+    if (modal_.getComponent() != modal)
+        clearHelp();
+
     // A replaced modal keeps the first opener, so focus goes back to the control in the page or the top bar.
     if (modal_ == nullptr)
         opener_ = opener != nullptr ? opener : juce::Component::getCurrentlyFocusedComponent();
@@ -879,11 +948,13 @@ void AppShell::showModal(juce::Component* modal, juce::Component* opener)
     canvas_->addAndMakeVisible(modal);
     modal->setBounds(canvas_->getLocalBounds());
     modal->toFront(false);
+    raiseHelp();
     auto* focus = modal->createKeyboardFocusTraverser()->getDefaultComponent(modal);
     if (focus == nullptr)
         focus = modal;
-    focus->grabKeyboardFocus();
+    moveFocus(*focus);
     setFocusedControl(focus);
+    updateHelp();
     repaint();
 }
 
@@ -892,18 +963,319 @@ void AppShell::closeModal()
     if (modal_ == nullptr)
         return;
 
+    clearHelp();
     canvas_->removeChildComponent(modal_.getComponent());
     modal_ = nullptr;
 
     if (opener_ != nullptr && opener_->isVisible())
     {
         if (opener_->isShowing())
-            opener_->grabKeyboardFocus();
+            moveFocus(*opener_);
         setFocusedControl(opener_.getComponent());
     }
 
     opener_ = nullptr;
+    updateHelp();
     repaint();
+}
+
+void AppShell::setPageHelp(PageHelpProvider provider)
+{
+    pageHelp_ = std::move(provider);
+    layoutCanvas();
+    repaint();
+}
+
+HelpPlace AppShell::helpPlace() const
+{
+    // INSTALL and onboarding keep their own layout. The strip shows their page topic.
+    if (!navigationVisible_ || selectedTab_ == EditorTab::Install)
+        return pageHelp_ && page_ != nullptr ? HelpPlace::Strip : HelpPlace::None;
+    if (!fixedCanvas_)
+        return HelpPlace::None;
+    // The preset browser has no workspace. Its audition piano covers the Info panel, so the help uses the mode box.
+    return workspace_ != nullptr || modal_ != nullptr ? HelpPlace::InfoPanel : HelpPlace::ModeBox;
+}
+
+std::optional<HelpModel> AppShell::helpTopic() const
+{
+    return topic_;
+}
+
+std::optional<HelpModel> AppShell::pageTopic() const
+{
+    if (!pageHelp_)
+        return std::nullopt;
+    return pageHelp_(pageName_, modal_.getComponent());
+}
+
+bool AppShell::showPendingTooltip()
+{
+    if (!tooltipPending_)
+        return false;
+
+    stopTimer();
+    tooltipPending_ = false;
+    auto* owner = tooltipOwner_.getComponent();
+    if (owner == nullptr || !isHelpSource(owner))
+        return false;
+
+    juce::String text;
+    if (const auto* target = dynamic_cast<const HelpTarget*>(owner))
+        if (const auto model = target->helpModel())
+            text = tooltipText(*model);
+    if (text.isEmpty())
+        if (auto* client = dynamic_cast<juce::TooltipClient*>(owner))
+            text = client->getTooltip();
+    if (text.isEmpty())
+        return false;
+
+    tooltip_.setText(text);
+    const auto size = tooltip_.preferredBounds().getBottomRight();
+    const auto anchor = canvas_->getLocalArea(owner, owner->getLocalBounds());
+    std::vector<juce::Rectangle<int>> avoid;
+    auto* focused = juce::Component::getCurrentlyFocusedComponent();
+    if (focused != nullptr && canvas_->isParentOf(focused) && focused->isShowing())
+        avoid.push_back(canvas_->getLocalArea(focused, focused->getLocalBounds()));
+    if (helpView_.isVisible())
+        avoid.push_back(helpView_.getBounds());
+
+    const auto placed = placeTooltip(size, anchor, canvas_->getLocalBounds(), avoid);
+    if (!placed.has_value())
+        return false;
+
+    tooltip_.setBounds(*placed);
+    tooltip_.setVisible(true);
+    tooltip_.toFront(false);
+    return true;
+}
+
+void AppShell::setPointerTarget(juce::Component* component)
+{
+    if (dragTarget_ != nullptr || hover_ == component)
+        return;
+    hover_ = component;
+    updateHelp();
+}
+
+void AppShell::hideTooltip()
+{
+    stopTimer();
+    tooltipPending_ = false;
+    tooltipOwner_ = nullptr;
+    tooltip_.setVisible(false);
+}
+
+bool AppShell::keyPressed(const juce::KeyPress& key)
+{
+    if (key.isKeyCode(juce::KeyPress::F1Key))
+    {
+        if (helpView_.hasKeyboardFocus(true))
+            leaveHelp();
+        else
+            enterHelp();
+        return true;
+    }
+
+    // Escape also follows the page behavior, so the shell does not use it. The target keeps its place, so the
+    // bubble shows again only after the target changes.
+    if (key.isKeyCode(juce::KeyPress::escapeKey))
+    {
+        const auto owner = tooltipOwner_;
+        hideTooltip();
+        tooltipOwner_ = owner;
+    }
+    return false;
+}
+
+void AppShell::timerCallback()
+{
+    // An app that is not active shows no tooltip and no pointer topic.
+    if (!juce::Process::isForegroundProcess())
+    {
+        hover_ = nullptr;
+        hideTooltip();
+        updateHelp();
+        return;
+    }
+    showPendingTooltip();
+}
+
+void AppShell::updateHelp()
+{
+    const auto place = helpPlace();
+    const auto overHelp = helpView_.isVisible() && hover_ != nullptr
+                       && (hover_ == &helpView_ || helpView_.isParentOf(hover_.getComponent()));
+    if (pinned_.has_value())
+        topic_ = pinned_;
+    else if (!overHelp)
+    {
+        // The pointer comes first, then the keyboard focus. While a drag runs, only its target counts.
+        topic_.reset();
+        const std::array<juce::Component*, 2> sources { dragTarget_ != nullptr ? dragTarget_.getComponent() : hover_.getComponent(),
+                                                        dragTarget_ != nullptr ? nullptr : keyboard_.getComponent() };
+        for (auto* source : sources)
+        {
+            if (source == nullptr || !isHelpSource(source))
+                continue;
+            for (auto* item = source; item != nullptr && item != canvas_.get(); item = item->getParentComponent())
+                if (const auto* target = dynamic_cast<const HelpTarget*>(item))
+                    if ((topic_ = target->helpModel()).has_value())
+                        break;
+            if (topic_.has_value())
+                break;
+        }
+    }
+
+    auto shown = topic_;
+    if (!shown.has_value() && place == HelpPlace::Strip)
+    {
+        shown = pageTopic();
+        if (!shown.has_value())
+            shown = HelpModel { "page." + pageName_.toLowerCase(), pageName_, {}, {}, {}, {}, {} };
+    }
+
+    const juce::String stripPage = place != HelpPlace::Strip ? juce::String() : navigationVisible_ ? "INSTALL" : "Onboarding";
+    if (helpView_.place() != place
+        || (place == HelpPlace::Strip && helpView_.getProperties()["solstice.page"].toString() != stripPage))
+        helpView_.setPlace(place, stripPage);
+    const auto& current = helpView_.model();
+    if (shown.has_value() != current.has_value()
+        || (shown.has_value() && (shown->id != current->id || helpText(*shown) != helpText(*current))))
+        helpView_.setModel(shown);
+
+    const auto visible = place != HelpPlace::None && shown.has_value();
+    if (visible)
+        helpView_.setBounds(helpBounds(place));
+    helpView_.setVisible(visible);
+
+    // A new tooltip target hides the bubble and starts a new delay. During a drag no tooltip shows.
+    auto* owner = dragTarget_ != nullptr ? nullptr : tooltipOwner(hover_.getComponent());
+    if (owner == nullptr && dragTarget_ == nullptr)
+        owner = tooltipOwner(keyboard_.getComponent());
+    if (owner != tooltipOwner_.getComponent())
+    {
+        hideTooltip();
+        tooltipOwner_ = owner;
+        if (owner != nullptr)
+        {
+            tooltipPending_ = true;
+            startTimer(tokens::size::tooltipDelayMs);
+        }
+    }
+}
+
+void AppShell::clearHelp()
+{
+    hover_ = nullptr;
+    keyboard_ = nullptr;
+    dragTarget_ = nullptr;
+    helpReturn_ = nullptr;
+    pinned_.reset();
+    hideTooltip();
+    updateHelp();
+}
+
+void AppShell::raiseHelp()
+{
+    helpView_.toFront(false);
+    tooltip_.toFront(false);
+}
+
+void AppShell::enterHelp()
+{
+    auto model = topic_.has_value() ? topic_ : pageTopic();
+    if (!model.has_value() && helpPlace() == HelpPlace::Strip)
+        model = helpView_.model();
+    if (!model.has_value() || helpPlace() == HelpPlace::None)
+        return;
+
+    auto* focused = juce::Component::getCurrentlyFocusedComponent();
+    helpReturn_ = focused != nullptr && isParentOf(focused) ? focused : nullptr;
+    pinned_ = std::move(model);
+    hideTooltip();
+    updateHelp();
+    moveFocus(helpView_);
+    helpView_.announce();
+}
+
+void AppShell::leaveHelp()
+{
+    pinned_.reset();
+    auto* target = helpReturn_.getComponent();
+    helpReturn_ = nullptr;
+    if (target != nullptr && (!target->isShowing() || (modal_ != nullptr && !modal_->isParentOf(target))))
+        target = nullptr;
+    if (target == nullptr && modal_ != nullptr)
+    {
+        target = modal_->createKeyboardFocusTraverser()->getDefaultComponent(modal_.getComponent());
+        if (target == nullptr)
+            target = modal_.getComponent();
+    }
+    if (target == nullptr && navigationVisible_)
+        target = selectedTab_ == EditorTab::Install ? static_cast<juce::Component*>(&install_) : &tabButton(selectedTab_);
+    if (target == nullptr)
+        target = page_.getComponent();
+
+    updateHelp();
+    if (target != nullptr)
+        moveFocus(*target);
+}
+
+void AppShell::moveFocus(juce::Component& target)
+{
+    target.grabKeyboardFocus();
+    // The focus listener runs later. It ignores this move, so a focus move of the shell selects no topic.
+    auto* focused = juce::Component::getCurrentlyFocusedComponent();
+    if (focused != nullptr && (focused == &target || target.isParentOf(focused)))
+        ignoredFocus_ = focused;
+}
+
+juce::Component* AppShell::tooltipOwner(juce::Component* source) const
+{
+    if (source == nullptr || !isHelpSource(source))
+        return nullptr;
+    // A help model above the source comes before the getTooltip text of a primitive inside the target.
+    for (auto* item = source; item != nullptr && item != canvas_.get(); item = item->getParentComponent())
+        if (const auto* target = dynamic_cast<const HelpTarget*>(item); target != nullptr && target->helpModel().has_value())
+            return item;
+    for (auto* item = source; item != nullptr && item != canvas_.get(); item = item->getParentComponent())
+        if (auto* client = dynamic_cast<juce::TooltipClient*>(item); client != nullptr && client->getTooltip().isNotEmpty())
+            return item;
+    return nullptr;
+}
+
+bool AppShell::isHelpSource(const juce::Component* component) const
+{
+    if (component == nullptr || !canvas_->isParentOf(component))
+        return false;
+    // The shell can paint without a window, as in the snapshots, so the check stops at the shell.
+    for (auto* item = component; item != this; item = item->getParentComponent())
+        if (!item->isVisible())
+            return false;
+    if (component == &helpView_ || helpView_.isParentOf(component) || component == &tooltip_)
+        return false;
+    // While a modal shows, only its controls give help.
+    return modal_ == nullptr || modal_ == component || modal_->isParentOf(component);
+}
+
+juce::Rectangle<int> AppShell::helpBounds(HelpPlace place) const
+{
+    switch (place)
+    {
+        case HelpPlace::InfoPanel: return rectangle(tokens::canvas::info);
+        case HelpPlace::ModeBox: return rectangle(tokens::canvas::browser::modeBox);
+        case HelpPlace::Strip:
+            return canvas_->getLocalBounds().withTrimmedTop(topBarHeight(canvas_->getWidth())).removeFromBottom(stripHeight());
+        case HelpPlace::None: break;
+    }
+    return {};
+}
+
+int AppShell::stripHeight() const
+{
+    // The strip has the Info panel height of the editor.
+    return tokens::canvas::info.height;
 }
 
 void AppShell::paint(juce::Graphics& graphics)
@@ -1059,6 +1431,8 @@ void AppShell::layoutCanvas()
         layoutFixedBar();
     else
         layoutFlowBar();
+
+    updateHelp();
 }
 
 void AppShell::layoutFixedBar()
@@ -1224,6 +1598,20 @@ std::unique_ptr<juce::ComponentTraverser> AppShell::createKeyboardFocusTraverser
 void AppShell::globalFocusChanged(juce::Component* focused)
 {
     setFocusedControl(focused);
+    lastFocus_ = focused;
+
+    // A focus change from a pointer press or from the shell itself selects no topic.
+    if (focused != nullptr && focused == ignoredFocus_.getComponent())
+    {
+        ignoredFocus_ = nullptr;
+        return;
+    }
+    ignoredFocus_ = nullptr;
+
+    if (focused == &helpView_)
+        return;
+    keyboard_ = focused != nullptr && isHelpSource(focused) ? focused : nullptr;
+    updateHelp();
 }
 
 void AppShell::updateTabs()

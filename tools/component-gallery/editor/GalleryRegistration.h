@@ -35,4 +35,6 @@ void addUnsavedSections(std::vector<SectionEntry>& sections);
 void addPresetBrowserSections(std::vector<SectionEntry>& sections);
 /** Slice M: SAVE AS. */
 void addSaveAsSections(std::vector<SectionEntry>& sections);
+/** #63 Slice B: help fixtures from docs/design/help-and-tooltips.md. */
+void addHelpSections(std::vector<SectionEntry>& sections);
 } // namespace solstice::gallery::editor

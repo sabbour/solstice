@@ -4,6 +4,9 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <optional>
+#include <vector>
+
 namespace solstice::ui
 {
 /**
@@ -14,10 +17,25 @@ namespace solstice::ui
 juce::String tooltipText(const ControlModel& model, const juce::String& valueText);
 
 /**
- * Static tooltip bubble. It draws text with the look and feel tooltip style,
- * the same style that juce::TooltipWindow uses on hover. Its parent owns it.
- * Construct, update, and paint it on the JUCE message thread. It cannot fail
- * and writes no disk state.
+ * Returns the bounds of a tooltip bubble of a size next to its anchor. It
+ * tries below, above, right of, and left of the anchor, in that order. A
+ * position must be inside the area and must not intersect the anchor or a
+ * rectangle in avoid. It returns nothing if no position fits. All values use
+ * one coordinate space. Any thread can call it. It cannot fail.
+ */
+std::optional<juce::Rectangle<int>> placeTooltip(juce::Point<int> size,
+                                                 juce::Rectangle<int> anchor,
+                                                 juce::Rectangle<int> area,
+                                                 const std::vector<juce::Rectangle<int>>& avoid);
+
+/**
+ * Tooltip bubble. It draws text with the look and feel tooltip style and
+ * wraps it at tokens::size::tooltipMaxWidth. AppShell owns one bubble on the
+ * canvas for hover and focus tooltips. The gallery shows static bubbles. The
+ * bubble takes no clicks and no keyboard focus. It is not in the
+ * accessibility tree, because the control description already has the same
+ * text. Construct, update, and paint it on the JUCE message thread. It cannot
+ * fail and writes no disk state.
  */
 class Tooltip : public juce::Component
 {
@@ -25,15 +43,15 @@ public:
     /** Construction cannot fail. */
     Tooltip();
 
-    /** Replaces the text and repaints. The text is also the accessibility title. */
+    /** Replaces the text and repaints. */
     void setText(juce::String text);
+    /** Returns the text. */
+    const juce::String& text() const noexcept { return text_; }
     /** Returns the bubble size for the text, with the token maximum width. */
     juce::Rectangle<int> preferredBounds();
 
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
     void paint(juce::Graphics&) override;
-    /** JUCE calls this method on the message thread. It returns a tooltip handler. */
-    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
     juce::String text_;

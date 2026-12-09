@@ -34,6 +34,7 @@ const std::vector<SectionEntry>& gallerySections()
         editor::addUnsavedSections(result);
         editor::addPresetBrowserSections(result);
         editor::addSaveAsSections(result);
+        editor::addHelpSections(result);
         return result;
     }();
     return sections;
