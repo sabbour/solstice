@@ -45,7 +45,7 @@ In the Factory Library, 154 files in `1.9.0` lack a `description`. All 360 facto
 
 Choose **Option A: upgrade a copy**. This gives users the normal editor after one explicit save. It also keeps the original available for comparison and keeps its favorite and playlist references. Option B fits a requirement to keep writing the older format. This issue needs editable sounds, and a copy meets that need without adding another editor schema.
 
-Two methods can produce an upgraded copy. An export from hosted readback would need a projection from its `2.0.16` tree to file format `2.0.11`. It would also need the original bytes for data that the engine changes or omits. `readLoadedPreset` returns the UUID, scalar `PARAM` values, and selected modulation values rather than a complete tree. A UUID match cannot identify whether the engine kept all data or whether live controls changed it.
+Two methods can produce an upgraded copy. An export from hosted readback needs a projection from its `2.0.16` tree to file format `2.0.11`. It also needs the original bytes for data that the engine changes or omits. `readLoadedPreset` returns the UUID, scalar `PARAM` values, and selected modulation values rather than a complete tree. A UUID match cannot identify whether the engine kept all data or whether live controls changed it.
 
 Use deterministic conversion from the source bytes instead. Use Equator2 save-back exports to define the conversion and VST3 readback to measure the result. This keeps the input independent of the current plugin state and makes retries repeatable. The converter keeps the original bytes outside the format changes. A conversion rule covers the structure and values as well as the version.
 
@@ -56,6 +56,8 @@ Start with `2.0.10`, then cover `2.0.6` through `2.0.9` as the export pairs esta
 For each shape, compare an older file with a `2.0.11` save-back from Equator2 2.5.1. Record the changes to field IDs and values, route destinations and curves, slot references, root metadata, and required blocks. Use controlled changes to distinguish a default from a value derived from the source. Keep redistributable user-created fixtures and aggregate results. Keep factory files, audio, and plugin state dumps local.
 
 `preset` owns the conversion over bytes. It selects a rule by numeric version and observed structure. The rule makes named replacements and inserts the records that the export pairs require. It preserves untouched spans, opaque sections, and wavetable and sampler IDs. If a replacement spans unknown data, or an asset or destination has no supported mapping, it returns a reason without a candidate.
+
+For a route with more than two nodes, the converter copies the full node list byte for byte. It keeps the node order, attribute values, and node count. If the target format or a host cannot keep the list, the preset stays play-only. The converter never truncates a list. Structural removal, including removal as part of another edit, stays blocked for these routes until the editor supports it.
 
 `preset` validates the candidate against the `2.0.11` document and field rules. It checks required structures, owned values, dependencies, and order for the changed records. Parser success alone cannot show that a default or a mapping preserves the sound. The real-host cases compare the original and the candidate before an input shape enters the supported set.
 
@@ -77,13 +79,19 @@ A: Export and host evidence -> B: Conversion rules -> C: Save As integration
 
 Branch `docs/older-preset-evidence`. Start with `2.0.10`, then add rows for the earlier shapes. Record the source version, shape, output version, and each sound-relevant change.
 
-The VST3 comparison loads the original and the exported copy with the same installed content. It uses distinct probe UUIDs and waits for stable readback. It compares owned values, curves, route order, and content references. It compares fixed MIDI renders against repeat-load variation, with notes and gestures that make the changed structures audible. The [host-proof boundary](../specs/PRESET_FORMAT.md#host-proof-boundary) defines the Equator2 save-back and patched Studio Player EXE checks.
+For each supported shape, load the original and the `2.0.11` candidate in Equator2 and in Studio Player VST3. Use the same installed content for both files. In Equator2, compare the control values and save-back exports. In the VST3, use distinct probe UUIDs and wait for stable readback. In both hosts, compare owned values, ordered curves and routes, and content references. Compare fixed MIDI renders against repeat-load variation in each host.
+
+For Slide, include both Absolute and Relative modes. Use asymmetric points in each of `SLIDE0` through `SLIDE3`. Compare the mode flag and each ordered node list. Render an MPE Slide sweep that exercises the curve in each of the four assignments.
+
+For Modulation Legacy Mode, include an active route that changes an audible destination, such as filter cutoff. Render a gesture that drives the route while a note sounds. Include cases for both mode values. Compare the readback flag, route, and response to the gesture. The [host-proof boundary](../specs/PRESET_FORMAT.md#host-proof-boundary) also defines the patched Studio Player EXE check.
 
 ### Slice B: Add deterministic conversion
 
 Branch `preset/upgrade-older-presets`. Implement the rules that Slice A establishes.
 
 Focused preset tests compare the conversion with the expected structures and preserve unknown spans. They also cover a malformed input, a version outside the range, an unrecognized structure, and missing asset mappings. Repeated conversion of the same bytes gives the same candidate before the save assigns its UUID.
+
+A conversion test compares every node byte in a route with more than two nodes. An edit test checks that direct and indirect removal leave the preset unchanged. It also checks that an unrelated edit preserves the node list.
 
 ### Slice C: Connect Save As
 

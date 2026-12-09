@@ -98,7 +98,7 @@ Solstice parses the original bytes and validates the version, UUID, supported fi
 
 Save and Save As both use this path for imported files in format 2.0.11. The [preservation rules](PRESET_EDITING.md#save-or-make-a-copy) define the result for a no-op save and for saves with edits.
 
-An [older preset upgrade](../design/older-preset-editing.md) is a separate path. Each conversion must preserve the sound, asset references, and unknown bytes outside the format changes. If a required change would discard unrecognized data, the upgrade stops. The copy must pass format `2.0.11` validation before Solstice writes it.
+An [older preset upgrade](../design/older-preset-editing.md) is a separate path. Each conversion must preserve the sound, asset references, and unknown bytes outside the format changes. If a required change discards unrecognized data, the upgrade stops. The copy must pass format `2.0.11` validation before Solstice writes it.
 
 ### Canonical Baseline and New Preset Path
 
@@ -119,6 +119,8 @@ The same attribute links a preset to its [Soundpack manifest](SOUNDPACK_FORMAT.m
 The parser reads `MODMATRIX` as connections and curves. Each connection has `source` and `dest` strings, a `weight` value, and an ordered sequence of curve nodes. Each node has `x`, `y`, and `coef` values. The parser reads `coef` as optional. In the preset format 2.0.11 fixture, each `MODMATRIX` node has `coef`. But the last node of each `CURVE_STATE` outside `MODMATRIX` omits it, for example in `GLIDE0` and `MM_INSTANCE1`. Solstice keeps unknown connection attributes and blocks as raw bytes.
 
 Each edit owns the span of one connection, one curve node, or one scalar attribute. Add and remove operations keep the order of the other connections. An amount edit keeps the curve nodes in order.
+
+For a route with more than two nodes, conversion preserves the exact node list, including its order and values. Solstice rejects the conversion if it cannot keep the full list in `2.0.11`.
 
 ## Non-Parameter Sections
 
@@ -179,7 +181,7 @@ An effect occupies two places in the file. The `EFFECT_CHAIN` block holds 12 sel
 
 A `PARAM` record is a one-line, self-closing tag with an `id` and a `value`. The effect records use one-based slot numbers: `Effect N Type`, `Effect N Enabled`, and `Effect N <setting>`. Thus a loaded slot adds `Effect N …` records that `init MPE` does not have. The `Effect N Type` value tells which effect is active. Some settings can stay in an empty slot, so the presence of a setting record does not tell the active type.
 
-`MODMATRIX` holds the modulation routes as ordered `CONNECTION` elements. Each connection has the attributes `source`, `dest`, and `weight`. The source and destination IDs are colon-delimited text. Each connection contains a `CURVE_STATE` with two `NODE` records (`x`, `y`, `coef`), or a self-closing empty curve.
+`MODMATRIX` holds the modulation routes as ordered `CONNECTION` elements. Each connection has the attributes `source`, `dest`, and `weight`. The source and destination IDs are colon-delimited text. In the `2.0.11` survey, each connection contains a `CURVE_STATE` with two `NODE` records (`x`, `y`, `coef`), or a self-closing empty curve.
 
 `Source N Type` selects Wavetable (`0`), Sampler (`1`), Noise (`2`), or Granular (`3`). Each type has its own `Source N …` `PARAM` records at the top level. Which of these records a preset has can differ from one preset to the next.
 
