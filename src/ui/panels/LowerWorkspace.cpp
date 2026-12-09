@@ -257,10 +257,10 @@ public:
  * the frame above it.
  */
 template <typename Control>
-class HelpFrame final : public juce::Component, public SettableHelpTarget
+class GraphFrame final : public juce::Component, public SettableHelpTarget
 {
 public:
-    HelpFrame()
+    GraphFrame()
     {
         setInterceptsMouseClicks(false, true);
         addAndMakeVisible(control);
@@ -861,7 +861,7 @@ private:
     Bare<ComboBox>& mode_;
     juce::Component& sync_;
     std::array<juce::Component*, 7> knobs_;
-    HelpFrame<EnvelopeGraph> graphFrame_;
+    GraphFrame<EnvelopeGraph> graphFrame_;
     EnvelopeGraph& graph_ { graphFrame_.control };
     SchemaControls& controls_;
     const ControlValues* values_ { nullptr };
@@ -977,7 +977,7 @@ private:
     juce::Component& trigger_;
     Bare<SegmentedSelector>& polarity_;
     std::array<juce::Component*, 3> knobs_;
-    HelpFrame<CurveGraph> waveformFrame_;
+    GraphFrame<CurveGraph> waveformFrame_;
     CurveGraph& waveform_ { waveformFrame_.control };
     SchemaControls& controls_;
 };
@@ -1548,7 +1548,7 @@ struct LowerWorkspace::Parts
     std::vector<std::unique_ptr<GestureEnd>> gestureEnds;
     std::array<Knob, liveMacroCount> dials;
     std::array<VerticalSlider, liveMacroCount> faders;
-    HelpFrame<XyPad> padFrame;
+    GraphFrame<XyPad> padFrame;
     XyPad& pad { padFrame.control };
     IconButton macroLayout;
 
@@ -1608,7 +1608,7 @@ struct LowerWorkspace::Parts
     std::array<std::unique_ptr<WorkspaceButton>, squareCount> keytrackingSquares;
     Bare<ComboBox> keytrackingMode;
     Box strip;
-    HelpFrame<CurveGraph> keytrackingFrame;
+    GraphFrame<CurveGraph> keytrackingFrame;
     CurveGraph& keytrackingCurve { keytrackingFrame.control };
     PianoKeyboard piano;
 

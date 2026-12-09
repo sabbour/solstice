@@ -8,6 +8,7 @@
 #include "components/ComboBox.h"
 #include "components/CurveGraph.h"
 #include "components/EnvelopeGraph.h"
+#include "components/HelpModel.h"
 #include "components/HorizontalSlider.h"
 #include "components/IconButton.h"
 #include "components/Knob.h"
@@ -16,6 +17,7 @@
 #include "components/Stepper.h"
 #include "components/TextLine.h"
 #include "components/Toggle.h"
+#include "components/Tooltip.h"
 #include "components/VerticalSlider.h"
 #include "components/XyPad.h"
 #include "schema/ControlCatalog.h"
@@ -1226,5 +1228,29 @@ TEST_CASE("C-workspace the pointer on the piano shows the piano gesture topic an
     shell.setPointerTarget(nullptr);
     CHECK(fixture->workspace().voiceModeText() == voice);
     CHECK(fixture->workspace().slideModeText() == slide);
+    CHECK(fixture->edits().empty());
+}
+TEST_CASE("C-workspace the tooltip on the pad, a curve graph, and the piano shows the catalog help")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture();
+    auto& shell = fixture->shell();
+    std::vector<juce::Component*> primitives { &fixture->workspace().macroPad(),
+                                               &control(*fixture, "workspace.keytracking.graph"),
+                                               &fixture->workspace().piano() };
+    for (auto* primitive : primitives)
+    {
+        CAPTURE(expectedHelp(*primitive).toStdString());
+        const auto help = workspaceHelpAt(*primitive);
+        REQUIRE(help.has_value());
+        // The primitive has its own getTooltip text. The help model above it comes first.
+        auto* client = dynamic_cast<juce::TooltipClient*>(primitive);
+        REQUIRE(client != nullptr);
+        CHECK(client->getTooltip() != ui::tooltipText(*help));
+        shell.setPointerTarget(primitive);
+        REQUIRE(shell.showPendingTooltip());
+        CHECK(shell.tooltip().text() == ui::tooltipText(*help));
+        shell.setPointerTarget(nullptr);
+    }
     CHECK(fixture->edits().empty());
 }
