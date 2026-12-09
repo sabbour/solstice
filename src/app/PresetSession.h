@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Preset.h"
+#include "RuntimeLog.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -91,6 +92,15 @@ public:
     PresetSession();
     /// Starts with a clean canonical init MPE document. The caller owns factoryRoot.
     explicit PresetSession(std::filesystem::path factoryRoot);
+    /**
+     * Starts with a clean document and writes session file events to log.
+     *
+     * The caller owns log and keeps it alive after the session is destroyed.
+     * Construction and file methods run on the message thread. Log errors do
+     * not change a file operation.
+     */
+    explicit PresetSession(solstice::win::RuntimeLog* log);
+    PresetSession(std::filesystem::path factoryRoot, solstice::win::RuntimeLog* log);
 
     /// Returns a current-document snapshot. The caller owns its shared lifetime.
     /// The operation cannot fail.
@@ -167,6 +177,7 @@ private:
     std::optional<std::string> savedBytes_;
     std::filesystem::path factoryRoot_;
     std::uint64_t revision_ = 0;
+    solstice::win::RuntimeLog* log_ = nullptr;
 
     void loadInitialDocument();
 };

@@ -171,6 +171,12 @@ void registerPresetBrowser(EditorParts& parts)
 
     const auto load = [&parts, update](const std::string& id)
     {
+        if (parts.log != nullptr)
+            parts.log->write("preset_selection", {
+                { "action", "LoadPreset" },
+                { "basename", std::filesystem::u8path(id).filename().u8string() },
+                { "outcome", "start" }
+            });
         parts.continueAfterUnsaved(
             [&parts, update, id]
             {
@@ -235,9 +241,16 @@ void registerPresetBrowser(EditorParts& parts)
         return parts.library->adjacent(loaded, step, parts.browser->model().library.query);
     };
 
-    parts.stepPreset = [adjacent, load](int step)
+    parts.stepPreset = [&parts, adjacent, load](int step)
     {
-        if (const auto id = adjacent(step))
+        const auto id = adjacent(step);
+        if (auto* logger = parts.log; logger != nullptr)
+            logger->write("preset_selection", {
+                { "action", "stepPreset" },
+                { "direction", step < 0 ? "previous" : "next" },
+                { "outcome", id ? "found" : "missing" }
+            });
+        if (id)
             load(*id);
     };
     parts.canStepPreset = [adjacent]

@@ -2,6 +2,7 @@
 
 #include "EditorViewState.h"
 #include "HostService.h"
+#include "RuntimeLog.h"
 #include "PresetCollections.h"
 #include "PresetLibrary.h"
 #include "PresetSession.h"
@@ -108,6 +109,7 @@ struct EditorParts
     std::function<void()> refreshLibrary;
     std::function<void(int)> stepPreset;
     std::function<bool()> canStepPreset;
+    solstice::win::RuntimeLog* log = nullptr;
 };
 
 // The main window calls the registrations in this order. Each comment names the slice of

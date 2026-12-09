@@ -1,4 +1,5 @@
 add_library(solstice_app STATIC
+    AppDiagnostics.cpp
     CoverImage.cpp
     DefaultCovers.cpp
     EditorViewState.cpp
@@ -86,8 +87,12 @@ target_link_libraries(Solstice
         solstice_juce
         solstice_version
 )
-add_dependencies(Solstice solstice-setup-helper)
+add_dependencies(Solstice solstice-setup-helper solstice-crash-helper)
 add_custom_command(TARGET Solstice POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:solstice-setup-helper>
         $<TARGET_FILE_DIR:Solstice>/solstice-setup-helper.exe)
+add_custom_command(TARGET Solstice POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:solstice-crash-helper>
+        $<TARGET_FILE_DIR:Solstice>/solstice-crash-helper.exe)

@@ -32,8 +32,25 @@ class HostSession;
 class LiveAudio;
 }
 
+namespace solstice::win
+{
+class RuntimeLog;
+}
+
 namespace solstice::app
 {
+/**
+ * Privacy-safe identity for one host operation.
+ *
+ * The caller owns the strings. The message thread copies the value. It has no
+ * failure state and no process resources.
+ */
+struct HostPresetContext
+{
+    std::string basename;
+    std::string version;
+    std::string access;
+};
 /**
  * Resolves one configured bundle without I/O. Any thread can call it. The
  * caller owns the returned path. It returns an empty path when no source exists.
@@ -148,6 +165,8 @@ public:
 
     /** Borrows settings. Construction performs no I/O and cannot report a failure. */
     explicit HostService(juce::ApplicationProperties& settings);
+    /** Borrows settings and a session log. The app keeps log alive after this service. */
+    HostService(juce::ApplicationProperties& settings, solstice::win::RuntimeLog* log);
     /**
      * Borrows settings and test steps. The message thread creates the service.
      * A test can observe load requests without a plugin. Empty steps use production work.
@@ -177,6 +196,20 @@ public:
     void loadBundle(const std::filesystem::path& bundle, bool saveSelection);
     /** Installs one status callback. The message thread calls it. */
     void setStatusCallback(std::function<void(const ui::HostStatusModel&)> callback);
+    /**
+     * Installs the session log before host work starts.
+     *
+     * The app keeps log alive after the service. The message thread calls it.
+     * It performs no I/O and cannot fail.
+     */
+    void setRuntimeLog(solstice::win::RuntimeLog* log);
+    /**
+     * Copies the privacy-safe identity used by the next reload.
+     *
+     * The message thread calls it before setDocument or reloadDocument. It
+     * performs no I/O and cannot fail.
+     */
+    void setPresetContext(HostPresetContext context);
     /**
      * Sets the document to load after the current plugin becomes ready.
      * The service keeps the shared snapshot for later plugin replacements.
@@ -335,10 +368,16 @@ private:
     [[nodiscard]] host::HostResult writeState(const host::PluginStateBlob& state);
     [[nodiscard]] host::HostResult openAudio();
     [[nodiscard]] bool hasSession() const noexcept;
+    [[nodiscard]] std::vector<std::pair<std::string, std::string>> logFields(
+        const HostPresetContext& context) const;
+    void logHostCall(const char* step,
+                     const char* outcome,
+                     const HostPresetContext& context);
     void showError(std::string detail);
     void showStatus(ui::HostState state, juce::String text, juce::String detail = {});
 
     juce::ApplicationProperties& settings_;
+    solstice::win::RuntimeLog* log_ = nullptr;
     juce::ThreadPool worker_ { 1 };
     HashStep hashStep_;
     LoadStep loadStep_;
@@ -375,6 +414,11 @@ private:
     bool pianoReady_ = false;
     bool activePreservesLiveValues_ = false;
     bool pendingPreservesLiveValues_ = true;
+    std::uint64_t nextReloadOperation_ = 0;
+    std::uint64_t activeReloadOperation_ = 0;
+    HostPresetContext nextPresetContext_;
+    HostPresetContext activePresetContext_;
+    HostPresetContext pendingPresetContext_;
     std::optional<double> outputLevel_;
     host::MpeParameters mpeParameters_;
     std::shared_ptr<int> lifetime_ { std::make_shared<int>(0) };

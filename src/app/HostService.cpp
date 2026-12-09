@@ -1,5 +1,7 @@
 #include "HostService.h"
 
+#include "CrashCapture.h"
+#include "RuntimeLog.h"
 #include "LiveAudio.h"
 #include "Preset.h"
 #include "Setup.h"
@@ -194,6 +196,14 @@ HostService::HostService(juce::ApplicationProperties& settings)
 
 HostService::HostService(
     juce::ApplicationProperties& settings,
+    solstice::win::RuntimeLog* log)
+    : HostService(settings)
+{
+    log_ = log;
+}
+
+HostService::HostService(
+    juce::ApplicationProperties& settings,
     HashStep hashStep,
     LoadStep loadStep)
     : HostService(settings,
@@ -283,6 +293,16 @@ void HostService::setStatusCallback(
     statusCallback_ = std::move(callback);
 }
 
+void HostService::setRuntimeLog(solstice::win::RuntimeLog* log)
+{
+    log_ = log;
+}
+
+void HostService::setPresetContext(HostPresetContext context)
+{
+    nextPresetContext_ = std::move(context);
+}
+
 host::HostResult HostService::setDocument(
     std::shared_ptr<const solstice::preset::PresetDocument> document)
 {
@@ -308,6 +328,7 @@ host::HostResult HostService::reloadDocument(
         if (pendingDocument_ == nullptr)
             pendingExpectedFields_ = activeExpectedFields_;
         pendingDocument_ = document_;
+        pendingPresetContext_ = nextPresetContext_;
         mergeFields(pendingExpectedFields_, expectedFields);
         pendingPreservesLiveValues_ =
             pendingPreservesLiveValues_ && preserveLiveValues;
@@ -686,6 +707,12 @@ void HostService::beginLoad(
     const bool saveSelection)
 {
     const auto revision = revisions_.advance();
+    if (log_ != nullptr)
+        log_->write("host_load", {
+            { "basename", selectedBundle.filename().u8string() },
+            { "revision", std::to_string(revision) },
+            { "outcome", "start" }
+        });
     timerRevision_ = revision;
     loadingBundle_ = selectedBundle;
     saveSelection_ = saveSelection;
@@ -772,7 +799,21 @@ void HostService::loadPlugin(
     if (! revisions_.accepts(revision))
         return;
 
+    if (log_ != nullptr)
+        log_->write("host_load", {
+            { "basename", bundle.filename().u8string() },
+            { "revision", std::to_string(revision) },
+            { "outcome", "before-call" }
+        });
+    solstice::win::setHostCrashContext(revision, "plugin_load");
     auto loaded = host::HostSession::load(bundle);
+    solstice::win::clearHostCrashContext();
+    if (log_ != nullptr)
+        log_->write("host_load", {
+            { "basename", bundle.filename().u8string() },
+            { "revision", std::to_string(revision) },
+            { "outcome", loaded.ok() ? "success" : "error" }
+        });
     if (! loaded.ok())
     {
         showError(std::move(loaded.error));
@@ -969,7 +1010,10 @@ void HostService::stopAndClose()
     session_.reset();
     testSessionLoaded_ = false;
     reloadActive_ = false;
+    activeReloadOperation_ = 0;
+    activePresetContext_ = {};
     pendingDocument_.reset();
+    pendingPresetContext_ = {};
     activeExpectedFields_.clear();
     pendingExpectedFields_.clear();
     performanceParameters_.reset();
@@ -986,6 +1030,13 @@ void HostService::startReload(
 {
     if (document == nullptr || ! hasSession())
         return;
+
+    const auto operation = ++nextReloadOperation_;
+    activeReloadOperation_ = operation;
+    activePresetContext_ = nextPresetContext_;
+    if (activePresetContext_.version.empty())
+        activePresetContext_.version = document->version().value;
+    logHostCall("reload", "start", activePresetContext_);
 
     ignoredPianoVoices_.insert(
         activePianoVoices_.begin(),
@@ -1011,8 +1062,10 @@ void HostService::startReload(
 
 void HostService::finishReload()
 {
+    logHostCall("reload", "success", activePresetContext_);
     reloadActive_ = false;
     activeExpectedFields_.clear();
+    activeReloadOperation_ = 0;
     if (pendingDocument_ == nullptr)
         return;
 
@@ -1020,6 +1073,8 @@ void HostService::finishReload()
     auto fields = std::move(pendingExpectedFields_);
     pendingExpectedFields_.clear();
     const auto preserve = pendingPreservesLiveValues_;
+    nextPresetContext_ = std::move(pendingPresetContext_);
+    pendingPresetContext_ = {};
     pendingPreservesLiveValues_ = true;
     startReload(std::move(document), std::move(fields), preserve, 0);
 }
@@ -1077,22 +1132,39 @@ host::ParameterResult HostService::listParameters()
 
 host::PluginStateBlob HostService::readState()
 {
+    logHostCall("state_read", "before", activePresetContext_);
+    solstice::win::setHostCrashContext(activeReloadOperation_, "state_read");
+    host::PluginStateBlob result;
     if (loadStep_ && stateStep_)
-        return stateStep_();
-    if (session_ != nullptr)
-        return session_->getState();
-    return {{}, "Host session is not loaded."};
+        result = stateStep_();
+    else if (session_ != nullptr)
+        result = session_->getState();
+    else
+        result = {{}, "Host session is not loaded."};
+    solstice::win::clearHostCrashContext();
+    logHostCall("state_read", result.ok() ? "after-success" : "after-error",
+                activePresetContext_);
+    return result;
 }
 
 host::HostResult HostService::writeState(
     const host::PluginStateBlob& state)
 {
+    logHostCall("state_write", "before", activePresetContext_);
+    solstice::win::setHostCrashContext(
+        activeReloadOperation_, "setStateInformation");
+    host::HostResult result;
     if (loadStep_)
-        return setStateStep_ ? setStateStep_(state)
+        result = setStateStep_ ? setStateStep_(state)
                              : host::HostResult {"Host session is not loaded."};
-    if (session_ != nullptr)
-        return session_->setState(state);
-    return {"Host session is not loaded."};
+    else if (session_ != nullptr)
+        result = session_->setState(state);
+    else
+        result = {"Host session is not loaded."};
+    solstice::win::clearHostCrashContext();
+    logHostCall("state_write", result.ok() ? "after-success" : "after-error",
+                activePresetContext_);
+    return result;
 }
 
 host::HostResult HostService::openAudio()
@@ -1112,6 +1184,8 @@ bool HostService::hasSession() const noexcept
 
 void HostService::showError(std::string detail)
 {
+    if (reloadActive_)
+        logHostCall("reload", "error", activePresetContext_);
     stopAndClose();
     showStatus(ui::HostState::Error, "VST3 Error",
                juce::String(std::move(detail)));
@@ -1122,7 +1196,37 @@ void HostService::showStatus(
     juce::String text,
     juce::String detail)
 {
+    if (log_ != nullptr)
+        log_->write("host_status", {
+            { "state", state == ui::HostState::Loading ? "loading"
+                     : state == ui::HostState::Ready ? "ready" : "error" },
+            { "outcome", state == ui::HostState::Error ? "error" : "changed" }
+        });
     if (statusCallback_ != nullptr)
         statusCallback_({state, std::move(text), std::move(detail)});
+}
+
+std::vector<std::pair<std::string, std::string>> HostService::logFields(
+    const HostPresetContext& context) const
+{
+    return {
+        { "operation", std::to_string(activeReloadOperation_) },
+        { "basename", context.basename },
+        { "version", context.version },
+        { "access", context.access }
+    };
+}
+
+void HostService::logHostCall(
+    const char* step,
+    const char* outcome,
+    const HostPresetContext& context)
+{
+    if (log_ == nullptr)
+        return;
+    auto fields = logFields(context);
+    fields.emplace_back("step", step);
+    fields.emplace_back("outcome", outcome);
+    log_->write("host_reload", fields);
 }
 } // namespace solstice::app
