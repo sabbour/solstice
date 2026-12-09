@@ -1138,3 +1138,468 @@ TEST_CASE("real host rejects another installed VST3 instrument")
     CHECK_FALSE(result.ok());
     CHECK(result.error == "Unsupported VST3 plugin: Equator2.");
 }
+
+namespace
+{
+std::shared_ptr<const solstice::preset::PresetDocument> applyChecked (
+    const std::shared_ptr<const solstice::preset::PresetDocument>& document,
+    const solstice::preset::PlanResult& planned)
+{
+    REQUIRE(document != nullptr);
+    REQUIRE(planned.valid());
+    const auto applied = solstice::preset::apply (*document, planned.plan);
+    REQUIRE(applied.valid());
+    return applied.document;
+}
+
+std::shared_ptr<const solstice::preset::PresetDocument> withUuid (
+    const std::shared_ptr<const solstice::preset::PresetDocument>& document,
+    const std::string& uuid)
+{
+    return applyChecked (
+        document, solstice::preset::planRootUuid (*document, uuid));
+}
+
+std::shared_ptr<const solstice::preset::PresetDocument> setParam (
+    const std::shared_ptr<const solstice::preset::PresetDocument>& document,
+    const std::string& id,
+    const std::string& value)
+{
+    return applyChecked (
+        document, solstice::preset::planParamValue (*document, id, value));
+}
+
+std::shared_ptr<const solstice::preset::PresetDocument> initMpeDocument()
+{
+    const auto parsed = solstice::preset::parse (readFile (
+        std::filesystem::path (SOLSTICE_SOURCE_DIR)
+        / "test-data"
+        / "equator2-2.0.11"
+        / "init-mpe.equatorpreset"));
+    REQUIRE(parsed.valid());
+    return parsed.document;
+}
+
+std::optional<std::size_t> findConnection (
+    const solstice::host::LoadedPreset& loaded,
+    const std::string& source,
+    const std::string& dest)
+{
+    const auto countIt = loaded.values.find ("MODMATRIX.connection.count");
+    if (countIt == loaded.values.end())
+        return std::nullopt;
+    const auto count = static_cast<std::size_t> (std::stoul (countIt->second));
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        const auto prefix =
+            "MODMATRIX.connection." + std::to_string (index);
+        const auto sourceIt = loaded.values.find (prefix + ".source");
+        const auto destIt = loaded.values.find (prefix + ".dest");
+        if (sourceIt != loaded.values.end() && destIt != loaded.values.end()
+            && sourceIt->second == source && destIt->second == dest)
+            return index;
+    }
+    return std::nullopt;
+}
+} // namespace
+
+TEST_CASE("real host proves structural edits")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load (pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+
+    const auto base = initMpeDocument();
+    const auto loadedBase = solstice::host::reloadBlocking (
+        *loaded.session,
+        *base,
+        solstice::host::presetReloadFirstLoadSettlePolls);
+    REQUIRE_MESSAGE(loadedBase.ok(), loadedBase.error);
+    const auto renderBase = loaded.session->renderFixedMidi();
+    REQUIRE(renderBase.ok());
+    const auto rmsBase = rms (renderBase);
+    CHECK(rmsBase > 0.000001);
+
+    // 1. Effect type change and slot settings.
+    {
+        auto bitcrusher = applyChecked (
+            base,
+            solstice::preset::planEffectType (
+                *base, 1, solstice::preset::EffectType::Bitcrusher));
+        bitcrusher = setParam (bitcrusher, "Effect 1 Bitcrusher Crush", "0.8");
+        bitcrusher = setParam (bitcrusher, "Effect 1 Bitcrusher Reduce", "0.7");
+        bitcrusher = withUuid (bitcrusher, "11111111111111111111111111111101");
+
+        const auto loadedBitcrusher =
+            solstice::host::reloadBlocking (*loaded.session, *bitcrusher, 0);
+        REQUIRE_MESSAGE(loadedBitcrusher.ok(), loadedBitcrusher.error);
+        const auto readBitcrusher =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                loadedBitcrusher.state);
+        REQUIRE(readBitcrusher.error.empty());
+        CHECK(readBitcrusher.values.at ("EFFECT_CHAIN.slot.0.categoryId")
+              == "1");
+        CHECK(readBitcrusher.values.at ("PARAM.Effect 1 Type.value") == "1.0");
+        CHECK(readBitcrusher.values.at ("PARAM.Effect 1 Enabled.value")
+              == "1.0");
+        CHECK(std::stod (readBitcrusher.values.at (
+                  "PARAM.Effect 1 Bitcrusher Crush.value"))
+              == doctest::Approx (0.8).epsilon (1e-6));
+        CHECK(std::stod (readBitcrusher.values.at (
+                  "PARAM.Effect 1 Bitcrusher Reduce.value"))
+              == doctest::Approx (0.7).epsilon (1e-6));
+        const auto renderBitcrusher = loaded.session->renderFixedMidi();
+        REQUIRE(renderBitcrusher.ok());
+        CHECK(differenceRms (renderBase, renderBitcrusher) > 0.001);
+
+        auto utility = applyChecked (
+            bitcrusher,
+            solstice::preset::planEffectType (
+                *bitcrusher, 1, solstice::preset::EffectType::UtilityGain));
+        utility = setParam (utility, "Effect 1 Utility Gain", "0.25");
+        utility = withUuid (utility, "11111111111111111111111111111102");
+
+        const auto loadedUtility =
+            solstice::host::reloadBlocking (*loaded.session, *utility, 0);
+        REQUIRE_MESSAGE(loadedUtility.ok(), loadedUtility.error);
+        const auto readUtility =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                loadedUtility.state);
+        REQUIRE(readUtility.error.empty());
+        CHECK(readUtility.values.at ("EFFECT_CHAIN.slot.0.categoryId")
+              == "16");
+        CHECK(readUtility.values.at ("PARAM.Effect 1 Type.value") == "16.0");
+        CHECK(std::stod (readUtility.values.at (
+                  "PARAM.Effect 1 Utility Gain.value"))
+              == doctest::Approx (0.25).epsilon (1e-6));
+        const auto renderUtility = loaded.session->renderFixedMidi();
+        REQUIRE(renderUtility.ok());
+        CHECK(rms (renderUtility) < rmsBase * 0.5);
+
+        auto emptied = applyChecked (
+            utility,
+            solstice::preset::planEffectType (
+                *utility, 1, solstice::preset::EffectType::Empty));
+        emptied = withUuid (emptied, "11111111111111111111111111111103");
+
+        const auto loadedEmpty =
+            solstice::host::reloadBlocking (*loaded.session, *emptied, 0);
+        REQUIRE_MESSAGE(loadedEmpty.ok(), loadedEmpty.error);
+        const auto readEmpty =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                loadedEmpty.state);
+        REQUIRE(readEmpty.error.empty());
+        CHECK(readEmpty.values.at ("EFFECT_CHAIN.slot.0.categoryId") == "0");
+        CHECK(readEmpty.values.at ("PARAM.Effect 1 Type.value") == "0.0");
+        CHECK(readEmpty.values.at ("PARAM.Effect 1 Enabled.value") == "0.0");
+        const auto renderEmpty = loaded.session->renderFixedMidi();
+        REQUIRE(renderEmpty.ok());
+        CHECK(rms (renderEmpty) == doctest::Approx (rmsBase).epsilon (0.05));
+    }
+
+    // 2. Effect move and swap.
+    {
+        auto before = applyChecked (
+            base,
+            solstice::preset::planEffectType (
+                *base, 1, solstice::preset::EffectType::SimpleDist));
+        before = setParam (before, "Effect 1 Simple Distortion Drive", "0.9");
+        before = applyChecked (
+            before,
+            solstice::preset::planEffectType (
+                *before, 2, solstice::preset::EffectType::UtilityGain));
+        before = setParam (before, "Effect 2 Utility Gain", "0.25");
+        before = applyChecked (
+            before,
+            solstice::preset::planModMatrixAdd (
+                *before, "LFO 1:0", "Effect 1:6"));
+        before = applyChecked (
+            before,
+            solstice::preset::planModMatrixWeight (
+                *before, before->connections().size() - 1, "0.2"));
+        before = withUuid (before, "22222222222222222222222222222201");
+
+        const auto loadedBefore =
+            solstice::host::reloadBlocking (*loaded.session, *before, 0);
+        REQUIRE_MESSAGE(loadedBefore.ok(), loadedBefore.error);
+        const auto readBefore =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                loadedBefore.state);
+        REQUIRE(readBefore.error.empty());
+        CHECK(readBefore.values.at ("EFFECT_CHAIN.slot.0.categoryId") == "2");
+        CHECK(readBefore.values.at ("EFFECT_CHAIN.slot.1.categoryId") == "16");
+        CHECK(findConnection (readBefore, "LFO 1:0", "Effect 1:6").has_value());
+        const auto renderBefore = loaded.session->renderFixedMidi();
+        REQUIRE(renderBefore.ok());
+
+        auto swapped = applyChecked (
+            before, solstice::preset::planEffectMove (*before, 1, 2));
+        swapped = withUuid (swapped, "22222222222222222222222222222202");
+
+        const auto loadedSwapped =
+            solstice::host::reloadBlocking (*loaded.session, *swapped, 0);
+        REQUIRE_MESSAGE(loadedSwapped.ok(), loadedSwapped.error);
+        const auto readSwapped =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                loadedSwapped.state);
+        REQUIRE(readSwapped.error.empty());
+        CHECK(readSwapped.values.at ("EFFECT_CHAIN.slot.0.categoryId") == "16");
+        CHECK(readSwapped.values.at ("EFFECT_CHAIN.slot.1.categoryId") == "2");
+        CHECK(readSwapped.values.at ("PARAM.Effect 1 Type.value") == "16.0");
+        CHECK(readSwapped.values.at ("PARAM.Effect 2 Type.value") == "2.0");
+        CHECK(std::stod (readSwapped.values.at (
+                  "PARAM.Effect 1 Utility Gain.value"))
+              == doctest::Approx (0.25).epsilon (1e-6));
+        CHECK(std::stod (readSwapped.values.at (
+                  "PARAM.Effect 2 Simple Distortion Drive.value"))
+              == doctest::Approx (0.9).epsilon (1e-6));
+        CHECK(findConnection (readSwapped, "LFO 1:0", "Effect 2:6").has_value());
+        CHECK_FALSE(
+            findConnection (readSwapped, "LFO 1:0", "Effect 1:6").has_value());
+        const auto renderSwapped = loaded.session->renderFixedMidi();
+        REQUIRE(renderSwapped.ok());
+        CHECK(differenceRms (renderBefore, renderSwapped) > 0.0001);
+
+        auto moved = applyChecked (
+            swapped, solstice::preset::planEffectMove (*swapped, 2, 3));
+        moved = withUuid (moved, "22222222222222222222222222222203");
+
+        const auto loadedMoved =
+            solstice::host::reloadBlocking (*loaded.session, *moved, 0);
+        REQUIRE_MESSAGE(loadedMoved.ok(), loadedMoved.error);
+        const auto readMoved =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                loadedMoved.state);
+        REQUIRE(readMoved.error.empty());
+        CHECK(readMoved.values.at ("EFFECT_CHAIN.slot.1.categoryId") == "0");
+        CHECK(readMoved.values.at ("EFFECT_CHAIN.slot.2.categoryId") == "2");
+        CHECK(readMoved.values.at ("PARAM.Effect 2 Type.value") == "0.0");
+        CHECK(readMoved.values.at ("PARAM.Effect 2 Enabled.value") == "0.0");
+        CHECK(readMoved.values.at ("PARAM.Effect 3 Type.value") == "2.0");
+        CHECK(std::stod (readMoved.values.at (
+                  "PARAM.Effect 3 Simple Distortion Drive.value"))
+              == doctest::Approx (0.9).epsilon (1e-6));
+        CHECK(findConnection (readMoved, "LFO 1:0", "Effect 3:6").has_value());
+    }
+
+    // 3. Route add and remove.
+    {
+        auto routeBase = setParam (base, "Filter 1 Enabled", "1.0");
+        routeBase = setParam (routeBase, "Filter 1 Cutoff", "0.2");
+        routeBase = setParam (routeBase, "LFO 1 Frequency", "0.5");
+        routeBase = withUuid (routeBase, "33333333333333333333333333333301");
+        const auto baseCount = routeBase->connections().size();
+
+        const auto loadedRouteBase =
+            solstice::host::reloadBlocking (*loaded.session, *routeBase, 0);
+        REQUIRE_MESSAGE(loadedRouteBase.ok(), loadedRouteBase.error);
+        const auto renderRouteBase = loaded.session->renderFixedMidi();
+        REQUIRE(renderRouteBase.ok());
+
+        auto added = applyChecked (
+            routeBase,
+            solstice::preset::planModMatrixAdd (
+                *routeBase, "LFO 1:0", "Filter 1:0"));
+        REQUIRE(added->connections().size() == baseCount + 1);
+        std::optional<std::size_t> addedIndex;
+        for (std::size_t index = 0; index < added->connections().size(); ++index)
+        {
+            if (added->connections()[index].source == "LFO 1:0"
+                && added->connections()[index].destination == "Filter 1:0")
+            {
+                addedIndex = index;
+                break;
+            }
+        }
+        REQUIRE(addedIndex.has_value());
+        added = withUuid (added, "33333333333333333333333333333302");
+
+        const auto loadedAdded =
+            solstice::host::reloadBlocking (*loaded.session, *added, 0);
+        REQUIRE_MESSAGE(loadedAdded.ok(), loadedAdded.error);
+        const auto readAdded =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                loadedAdded.state);
+        REQUIRE(readAdded.error.empty());
+        CHECK(readAdded.values.at ("MODMATRIX.connection.count")
+              == std::to_string (baseCount + 1));
+        const auto readAddedIndex =
+            findConnection (readAdded, "LFO 1:0", "Filter 1:0");
+        REQUIRE(readAddedIndex.has_value());
+        CHECK(readAdded.values.at (
+                  "MODMATRIX.connection." + std::to_string (*readAddedIndex)
+                  + ".weight")
+              == "1.0");
+
+        auto weighted = applyChecked (
+            added,
+            solstice::preset::planModMatrixWeight (*added, *addedIndex, "0.8"));
+        weighted = withUuid (weighted, "33333333333333333333333333333303");
+
+        const auto loadedWeighted =
+            solstice::host::reloadBlocking (*loaded.session, *weighted, 0);
+        REQUIRE_MESSAGE(loadedWeighted.ok(), loadedWeighted.error);
+        const auto readWeighted =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                loadedWeighted.state);
+        REQUIRE(readWeighted.error.empty());
+        CHECK(std::stod (readWeighted.values.at (
+                  "MODMATRIX.connection." + std::to_string (*readAddedIndex)
+                  + ".weight"))
+              == doctest::Approx (0.8).epsilon (1e-6));
+        const auto renderWeighted = loaded.session->renderFixedMidi();
+        REQUIRE(renderWeighted.ok());
+        CHECK(differenceRms (renderRouteBase, renderWeighted) > 0.001);
+
+        auto removed = applyChecked (
+            weighted,
+            solstice::preset::planModMatrixRemove (*weighted, *addedIndex));
+        removed = withUuid (removed, "33333333333333333333333333333304");
+
+        const auto loadedRemoved =
+            solstice::host::reloadBlocking (*loaded.session, *removed, 0);
+        REQUIRE_MESSAGE(loadedRemoved.ok(), loadedRemoved.error);
+        const auto readRemoved =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                loadedRemoved.state);
+        REQUIRE(readRemoved.error.empty());
+        CHECK(readRemoved.values.at ("MODMATRIX.connection.count")
+              == std::to_string (baseCount));
+        CHECK_FALSE(
+            findConnection (readRemoved, "LFO 1:0", "Filter 1:0").has_value());
+        const auto renderRemoved = loaded.session->renderFixedMidi();
+        REQUIRE(renderRemoved.ok());
+        CHECK(differenceRms (renderRouteBase, renderRemoved) < 0.0001);
+    }
+
+    // 4. Source type switch and wavetable reference.
+    {
+        auto sine = applyChecked (
+            base,
+            solstice::preset::planWavetableChoice (
+                *base, 1, "sine", std::string ("")));
+        sine = withUuid (sine, "44444444444444444444444444444401");
+
+        const auto loadedSine =
+            solstice::host::reloadBlocking (*loaded.session, *sine, 0);
+        REQUIRE_MESSAGE(loadedSine.ok(), loadedSine.error);
+        const auto readSine =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                loadedSine.state);
+        REQUIRE(readSine.error.empty());
+        CHECK(readSine.values.at ("WAVETABlE.slot.0.id") == "sine");
+        const auto renderSine = loaded.session->renderFixedMidi();
+        REQUIRE(renderSine.ok());
+        const auto rmsSine = rms (renderSine);
+        CHECK(rmsSine > 0.000001);
+        CHECK(differenceRms (renderBase, renderSine) > 0.001);
+
+        auto noise = applyChecked (
+            sine,
+            solstice::preset::planSourceType (
+                *sine, 1, solstice::preset::SourceType::Noise));
+        noise = withUuid (noise, "44444444444444444444444444444402");
+
+        const auto loadedNoise =
+            solstice::host::reloadBlocking (*loaded.session, *noise, 0);
+        REQUIRE_MESSAGE(loadedNoise.ok(), loadedNoise.error);
+        const auto readNoise =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                loadedNoise.state);
+        REQUIRE(readNoise.error.empty());
+        CHECK(readNoise.values.at ("PARAM.Source 1 Type.value") == "2.0");
+        CHECK(readNoise.values.at ("PARAM.Source 1 Noise Type.value") == "1.0");
+        const auto renderNoise = loaded.session->renderFixedMidi();
+        REQUIRE(renderNoise.ok());
+        CHECK(rms (renderNoise) > 0.000001);
+        CHECK(differenceRms (renderSine, renderNoise) > 0.001);
+
+        auto back = applyChecked (
+            noise,
+            solstice::preset::planSourceType (
+                *noise, 1, solstice::preset::SourceType::Wavetable));
+        back = withUuid (back, "44444444444444444444444444444403");
+
+        const auto loadedBack =
+            solstice::host::reloadBlocking (*loaded.session, *back, 0);
+        REQUIRE_MESSAGE(loadedBack.ok(), loadedBack.error);
+        const auto readBack =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                loadedBack.state);
+        REQUIRE(readBack.error.empty());
+        CHECK(readBack.values.at ("PARAM.Source 1 Type.value") == "0.0");
+        CHECK(readBack.values.at ("WAVETABlE.slot.0.id") == "sine");
+        const auto renderBack = loaded.session->renderFixedMidi();
+        REQUIRE(renderBack.ok());
+        CHECK(rms (renderBack) == doctest::Approx (rmsSine).epsilon (0.05));
+    }
+
+    // 5. Keytracking point edit.
+    {
+        auto keyBase = setParam (base, "Filter 1 Enabled", "1.0");
+        keyBase = setParam (keyBase, "Filter 1 Cutoff", "0.0");
+        keyBase = applyChecked (
+            keyBase,
+            solstice::preset::planModMatrixAdd (
+                *keyBase, "Keytracking 1:0", "Filter 1:0"));
+        keyBase = applyChecked (
+            keyBase,
+            solstice::preset::planModMatrixWeight (
+                *keyBase, keyBase->connections().size() - 1, "1.0"));
+        keyBase = withUuid (keyBase, "55555555555555555555555555555501");
+
+        const auto loadedKeyBase =
+            solstice::host::reloadBlocking (*loaded.session, *keyBase, 0);
+        REQUIRE_MESSAGE(loadedKeyBase.ok(), loadedKeyBase.error);
+        const auto readKeyBase =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                loadedKeyBase.state);
+        REQUIRE(readKeyBase.error.empty());
+        CHECK(readKeyBase.values.at ("KEYTRACKING1.node.count") == "2");
+        const auto renderKeyBase = loaded.session->renderFixedMidi();
+        REQUIRE(renderKeyBase.ok());
+
+        auto edited = applyChecked (
+            keyBase,
+            solstice::preset::planKeytrackingPointAdd (
+                *keyBase, 1, "0.5", "0.2"));
+        edited = applyChecked (
+            edited,
+            solstice::preset::planKeytrackingPointMove (
+                *edited, 1, 1, "0.5", "0.95"));
+        edited = withUuid (edited, "55555555555555555555555555555502");
+
+        const auto loadedEdited =
+            solstice::host::reloadBlocking (*loaded.session, *edited, 0);
+        REQUIRE_MESSAGE(loadedEdited.ok(), loadedEdited.error);
+        const auto readEdited =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                loadedEdited.state);
+        REQUIRE(readEdited.error.empty());
+        CHECK(readEdited.values.at ("KEYTRACKING1.node.count") == "3");
+        CHECK(std::stod (readEdited.values.at ("KEYTRACKING1.node.1.pitch"))
+              == doctest::Approx (0.5).epsilon (1e-6));
+        CHECK(std::stod (readEdited.values.at ("KEYTRACKING1.node.1.amount"))
+              == doctest::Approx (0.95).epsilon (1e-6));
+        const auto renderEdited = loaded.session->renderFixedMidi();
+        REQUIRE(renderEdited.ok());
+        CHECK(differenceRms (renderKeyBase, renderEdited) > 0.001);
+
+        auto removed = applyChecked (
+            edited,
+            solstice::preset::planKeytrackingPointRemove (*edited, 1, 1));
+        removed = withUuid (removed, "55555555555555555555555555555503");
+
+        const auto loadedRemoved =
+            solstice::host::reloadBlocking (*loaded.session, *removed, 0);
+        REQUIRE_MESSAGE(loadedRemoved.ok(), loadedRemoved.error);
+        const auto readRemoved =
+            solstice::host::PresetStateAdapter::readLoadedPreset (
+                loadedRemoved.state);
+        REQUIRE(readRemoved.error.empty());
+        CHECK(readRemoved.values.at ("KEYTRACKING1.node.count") == "2");
+        const auto renderRemoved = loaded.session->renderFixedMidi();
+        REQUIRE(renderRemoved.ok());
+        CHECK(differenceRms (renderKeyBase, renderRemoved) < 0.0001);
+    }
+}

@@ -153,26 +153,106 @@ void readPresetFields (const juce::ValueTree& preset,
                 child.getProperty ("value").toString().toStdString();
 
     const auto matrix = preset.getChildWithName ("MODMATRIX");
-    for (int connectionIndex = 0;
-         connectionIndex < matrix.getNumChildren();
-         ++connectionIndex)
+    if (matrix.isValid())
     {
-        const auto connection = matrix.getChild (connectionIndex);
-        const auto prefix = "MODMATRIX.connection."
-            + std::to_string (connectionIndex);
-        if (connection.hasProperty ("weight"))
-            values[prefix + ".weight"] =
-                connection.getProperty ("weight").toString().toStdString();
-
-        const auto curve = connection.getChildWithName ("CURVE_STATE");
-        for (int nodeIndex = 0; nodeIndex < curve.getNumChildren(); ++nodeIndex)
+        values["MODMATRIX.connection.count"] =
+            std::to_string (matrix.getNumChildren());
+        for (int connectionIndex = 0;
+             connectionIndex < matrix.getNumChildren();
+             ++connectionIndex)
         {
-            const auto node = curve.getChild (nodeIndex);
-            for (const auto* field : {"x", "y", "coef"})
-                if (node.hasProperty (field))
-                    values[prefix + ".node." + std::to_string (nodeIndex)
-                           + "." + field] =
-                        node.getProperty (field).toString().toStdString();
+            const auto connection = matrix.getChild (connectionIndex);
+            const auto prefix = "MODMATRIX.connection."
+                + std::to_string (connectionIndex);
+            if (connection.hasProperty ("source"))
+                values[prefix + ".source"] =
+                    connection.getProperty ("source").toString().toStdString();
+            if (connection.hasProperty ("dest"))
+                values[prefix + ".dest"] =
+                    connection.getProperty ("dest").toString().toStdString();
+            if (connection.hasProperty ("weight"))
+                values[prefix + ".weight"] =
+                    connection.getProperty ("weight").toString().toStdString();
+
+            const auto curve = connection.getChildWithName ("CURVE_STATE");
+            for (int nodeIndex = 0; nodeIndex < curve.getNumChildren(); ++nodeIndex)
+            {
+                const auto node = curve.getChild (nodeIndex);
+                for (const auto* field : {"x", "y", "coef"})
+                    if (node.hasProperty (field))
+                        values[prefix + ".node." + std::to_string (nodeIndex)
+                               + "." + field] =
+                            node.getProperty (field).toString().toStdString();
+            }
+        }
+    }
+
+    const auto effectChain = preset.getChildWithName ("EFFECT_CHAIN");
+    if (effectChain.isValid())
+    {
+        values["EFFECT_CHAIN.slot.count"] =
+            std::to_string (effectChain.getNumChildren());
+        for (int slotIndex = 0;
+             slotIndex < effectChain.getNumChildren();
+             ++slotIndex)
+        {
+            const auto slot = effectChain.getChild (slotIndex);
+            const auto prefix =
+                "EFFECT_CHAIN.slot." + std::to_string (slotIndex);
+            if (slot.hasProperty ("categoryId"))
+                values[prefix + ".categoryId"] =
+                    slot.getProperty ("categoryId").toString().toStdString();
+            if (slot.hasProperty ("modified"))
+                values[prefix + ".modified"] =
+                    slot.getProperty ("modified").toString().toStdString();
+        }
+    }
+
+    const auto wavetable = preset.getChildWithName ("WAVETABlE");
+    if (wavetable.isValid())
+    {
+        values["WAVETABlE.slot.count"] =
+            std::to_string (wavetable.getNumChildren());
+        for (int slotIndex = 0;
+             slotIndex < wavetable.getNumChildren();
+             ++slotIndex)
+        {
+            const auto slot = wavetable.getChild (slotIndex);
+            const auto prefix =
+                "WAVETABlE.slot." + std::to_string (slotIndex);
+            if (slot.hasProperty ("id"))
+                values[prefix + ".id"] =
+                    slot.getProperty ("id").toString().toStdString();
+            if (slot.hasProperty ("name"))
+                values[prefix + ".name"] =
+                    slot.getProperty ("name").toString().toStdString();
+        }
+    }
+
+    for (int curve = 1; curve <= 4; ++curve)
+    {
+        const auto name = "KEYTRACKING" + std::to_string (curve);
+        const auto block = preset.getChildWithName (juce::Identifier (name));
+        if (! block.isValid())
+            continue;
+        if (block.hasProperty ("mode"))
+            values[name + ".mode"] =
+                block.getProperty ("mode").toString().toStdString();
+        values[name + ".node.count"] =
+            std::to_string (block.getNumChildren());
+        for (int nodeIndex = 0;
+             nodeIndex < block.getNumChildren();
+             ++nodeIndex)
+        {
+            const auto node = block.getChild (nodeIndex);
+            const auto prefix =
+                name + ".node." + std::to_string (nodeIndex);
+            if (node.hasProperty ("pitch"))
+                values[prefix + ".pitch"] =
+                    node.getProperty ("pitch").toString().toStdString();
+            if (node.hasProperty ("amount"))
+                values[prefix + ".amount"] =
+                    node.getProperty ("amount").toString().toStdString();
         }
     }
 }
