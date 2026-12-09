@@ -3,6 +3,7 @@
 #include "MainWindowSetup.h"
 #include "OnboardingState.h"
 #include "PackInstaller.h"
+#include "PresetDocumentModel.h"
 #include "SetupService.h"
 #include "SoundpackController.h"
 #include "PresetWiring.h"
@@ -508,11 +509,7 @@ private:
         const auto pathName = session_.path()
             ? session_.path()->stem().wstring()
             : std::wstring(L"init MPE");
-        shell_.setDocument({
-            juce::String(pathName.c_str()),
-            session_.unsaved(),
-            session_.canSave()
-        });
+        shell_.setDocument(app::documentModel(session_, juce::String(pathName.c_str())));
     }
 
     juce::Component* editorPage(ui::EditorTab tab)

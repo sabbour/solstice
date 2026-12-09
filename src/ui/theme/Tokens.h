@@ -251,6 +251,15 @@ inline constexpr Bounds appMenu { 1259, editor::topBarHeight, 197, 168 };
 inline constexpr int appMenuRowHeight { 32 };
 /** The width of a dialog card that the top bar opens, for example Audio and MIDI Settings and New preset. */
 inline constexpr int dialogWidth { 480 };
+/**
+ * The preset banner under the top bar for a factory preset and a play-only
+ * preset. The last row is its hairline. While the banner shows, the page and
+ * the workspace move down by its height and the canvas grows by its height.
+ * The text starts at presetBannerInset. Save As is at the right end.
+ */
+inline constexpr Bounds presetBanner { 0, editor::topBarHeight, width, 30 };
+inline constexpr int presetBannerInset { space::lg };
+inline constexpr Bounds presetBannerSaveAs { 1369, 34, 77, editor::controlHeight };
 /** The page panel above the lower workspace on SYNTH, ROUTING, and EFFECTS. */
 inline constexpr Bounds topPanel { 0, 30, width, 452 };
 inline constexpr Bounds workspace { 0, 482, width, 490 };

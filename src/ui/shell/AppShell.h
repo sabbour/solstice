@@ -79,17 +79,29 @@ enum class DocumentCommand
 };
 
 /**
- * View model of the current preset in the top bar. The name shows with a
- * trailing "*" while the preset has unsaved edits. SAVE shows only while the
- * preset is unsaved and canSave is true. A factory preset sets canSave to
- * false. SAVE AS and NEW always show. A value type. Any thread can make and
- * copy it. Copy can throw an allocation exception.
+ * View model of the current preset in the top bar and the preset banner. The
+ * name shows with a trailing "*" while the preset has unsaved edits. SAVE
+ * shows only while the preset is unsaved and canSave is true. A factory preset
+ * sets canSave to false. SAVE AS and NEW always show. SAVE AS is disabled
+ * while canSaveAs is false, for example for a play-only preset.
+ *
+ * A bannerText that is not empty shows the preset banner under the top bar on
+ * the editor pages and the preset browser. bannerText names the source, the
+ * collection, and the version. bannerReason tells why the preset is read-only.
+ * bannerTone sets the color of the banner dot. The banner shows its own
+ * `Save As` button only while canSaveAs is true. An empty bannerText shows no
+ * banner. A value type. Any thread can make and copy it. Copy can throw an
+ * allocation exception.
  */
 struct DocumentModel
 {
     juce::String name { "init MPE" };
     bool unsaved { false };
     bool canSave { true };
+    bool canSaveAs { true };
+    juce::String bannerText;
+    juce::String bannerReason;
+    StatusTone bannerTone { StatusTone::Information };
 };
 
 /**
@@ -171,6 +183,16 @@ struct TopBarModel
  * SAVE keeps its place while it hides, and a long preset name shortens inside
  * its own slot, so the row never moves.
  *
+ * The preset banner shows under the top bar while the navigation shows, the
+ * document model has a bannerText, and INSTALL is not selected. It has the
+ * rectangle tokens::canvas::presetBanner. It shows a tone dot, bannerText, and
+ * bannerReason, and `Save As` at the right end while canSaveAs is true. The
+ * banner `Save As` sends DocumentCommand::SaveAs, as SAVE AS in the top bar
+ * does. While the banner shows, the page, the workspace, and the help places
+ * move down by the banner height. In the fixed mode the canvas grows by the
+ * same height, so the scale fit uses the taller canvas. A modal still covers
+ * the whole canvas.
+ *
  * The flow mode shows only the wordmark text, the tabs, GLOBAL, the preset
  * name, the file buttons, the menu button, INSTALL, and the VST3 status. Below
  * the narrow breakpoint the buttons use the compact height. If these items
@@ -186,7 +208,8 @@ struct TopBarModel
  * document, and the host, and sends new models.
  *
  * Keyboard: Left and Right move between the tabs and select them. Tab moves
- * through the left group, then into the page and the workspace, then through
+ * through the left group, then to the banner `Save As`, then into the page and
+ * the workspace, then through
  * the center group and the right group. Only the selected tab is in the Tab
  * order. While INSTALL shows, the SYNTH tab takes its place. A disabled
  * control is not in the Tab order. When a control in a viewport gets the
@@ -268,6 +291,18 @@ public:
      * the groups.
      */
     juce::Component& topBarGroup(TopBarSide side) noexcept;
+    /**
+     * Returns the container of the "Preset banner" layout region. Its
+     * children are the banner status and the banner `Save As` button. It is
+     * hidden while no banner shows. The shell owns it.
+     */
+    juce::Component& presetBanner() noexcept;
+    /** Returns the status text of the preset banner. Its accessible name is "Preset source and version". The shell owns it. */
+    juce::Component& presetBannerStatus() noexcept;
+    /** Returns the `Save As` button of the preset banner. It sends DocumentCommand::SaveAs. The shell owns it. */
+    juce::Button& presetBannerSaveAsButton() noexcept { return bannerSaveAs_; }
+    /** Returns true if the preset banner shows after the last document or page change. */
+    bool isPresetBannerVisible() const noexcept;
 
     /** Selects the fixed canvas mode (true) or the flow mode (false). The default is the flow mode. */
     void setFixedCanvas(bool fixed);
@@ -311,7 +346,11 @@ public:
     /** Sets the callback for the GLOBAL button. An empty callback drops each press. */
     void setGlobalCallback(std::function<void()> callback);
 
-    /** Shows the preset name, the unsaved marker, and SAVE for a document. The shell copies the model. It sends no event. */
+    /**
+     * Shows the preset name, the unsaved marker, SAVE, the SAVE AS state, and
+     * the preset banner for a document. The shell copies the model. It sends
+     * no event.
+     */
     void setDocument(DocumentModel model);
     /** Returns the document model that shows now. */
     const DocumentModel& document() const noexcept { return document_; }
@@ -457,6 +496,8 @@ private:
     class MasterKnob;
     class Traverser;
     class HelpPointer;
+    class PresetBanner;
+    class BannerStatus;
     struct Region;
 
     void globalFocusChanged(juce::Component* focusedComponent) override;
@@ -487,6 +528,9 @@ private:
     bool isUnselectedTab(const juce::Component* component) const;
     bool fitsOneRow(int width) const;
     int barRowHeight() const noexcept;
+    int bannerHeight() const noexcept;
+    int canvasHeight() const noexcept;
+    void layoutBanner();
     bool isCompactBar(int width) const noexcept;
 
     SolsticeLookAndFeel lookAndFeel_;
@@ -517,6 +561,9 @@ private:
     ActionButton install_ { "INSTALL", ActionButton::Variant::Secondary };
     StatusBadge hostBadge_;
     ActionButton selectPlugin_ { "Select VST3", ActionButton::Variant::Secondary };
+    std::unique_ptr<PresetBanner> banner_;
+    std::unique_ptr<BannerStatus> bannerStatus_;
+    ActionButton bannerSaveAs_ { "Save As", ActionButton::Variant::Secondary };
     juce::Component::SafePointer<juce::Component> modal_;
     juce::Component::SafePointer<juce::Component> opener_;
     juce::Component::SafePointer<juce::Component> focusedControl_;

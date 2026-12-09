@@ -384,10 +384,21 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
             if (!state.playlist.empty())
                 browser.openPlaylist(state.playlist);
             browser.showView(state.view);
+            // The preset banner makes the canvas taller, so the snapshot grows by the scaled banner height.
+            const auto banner = state.document.bannerText.isEmpty() ? 0 : ui::tokens::canvas::presetBanner.height;
+            if (banner > 0)
+                shell.setDocument(state.document);
+            shell.setSize(width, juce::roundToInt((ui::tokens::canvas::height + banner) * scale));
             shell.setPage(&browser, "PRESETS", nullptr);
             checkSnapshot(shell, juce::String("page-preset-") + state.name + "-" + suffix, update);
             shell.setPage(nullptr, {});
+            if (banner > 0)
+            {
+                shell.setDocument({});
+                shell.setUnsaved(true);
+            }
         }
+        shell.setSize(width, height);
 
         // SAVE AS opens over the editor page from the top bar, as in mock 08.
         for (const auto& state : gallery::editor::saveAsStates())

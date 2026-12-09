@@ -9,12 +9,14 @@ namespace solstice::ui
 {
 namespace
 {
-// The Tab order: the left top bar group, the page, the workspace, then the center and the right groups.
+// The Tab order: the left top bar group, the preset banner, the page, the workspace, then the center and the right
+// groups.
 constexpr int leftGroupFocusOrder { 1 };
-constexpr int pageFocusOrder { 2 };
-constexpr int workspaceFocusOrder { 3 };
-constexpr int centerGroupFocusOrder { 4 };
-constexpr int rightGroupFocusOrder { 5 };
+constexpr int bannerFocusOrder { 2 };
+constexpr int pageFocusOrder { 3 };
+constexpr int workspaceFocusOrder { 4 };
+constexpr int centerGroupFocusOrder { 5 };
+constexpr int rightGroupFocusOrder { 6 };
 
 // A canvas that overflows the client by this much or less at the minimum scale uses the fit scale. Rounding of the
 // window size then does not add a scroll bar.
@@ -485,11 +487,81 @@ private:
     AppShell& shell_;
 };
 
+// The "Preset banner" region under the top bar. It draws the panel strip and its bottom hairline. It takes no clicks
+// itself.
+class AppShell::PresetBanner final : public juce::Component
+{
+public:
+    PresetBanner()
+    {
+        setTitle("Preset banner");
+        setInterceptsMouseClicks(false, true);
+    }
+
+    void paint(juce::Graphics& graphics) override
+    {
+        const auto area = getLocalBounds();
+        graphics.setColour(colour(tokens::colour::panel));
+        graphics.fillRect(area);
+        graphics.setColour(colour(tokens::colour::hairline));
+        graphics.fillRect(area.withTop(area.getBottom() - static_cast<int>(tokens::size::hairline)));
+    }
+};
+
+// The tone dot, the source and version, and the reason of the preset banner. Assistive tools read the name and then
+// the text in the description.
+class AppShell::BannerStatus final : public juce::Component
+{
+public:
+    BannerStatus()
+    {
+        setTitle("Preset source and version");
+        setInterceptsMouseClicks(false, false);
+    }
+
+    void setText(const juce::String& source, const juce::String& reason, StatusTone tone)
+    {
+        if (source == source_ && reason == reason_ && tone == tone_)
+            return;
+        source_ = source;
+        reason_ = reason;
+        tone_ = tone;
+        setDescription(reason.isEmpty() ? source : source + ". " + reason);
+        repaint();
+    }
+
+    void paint(juce::Graphics& graphics) override
+    {
+        auto area = getLocalBounds();
+        drawStatusDot(graphics,
+                      { static_cast<float>(area.getX()) + tokens::size::statusDot * 0.5f,
+                        static_cast<float>(area.getCentreY()) },
+                      tone_);
+        area.removeFromLeft(StatusBadge::textOffset());
+        const auto sourceWidth = static_cast<int>(std::ceil(textWidth(source_, tokens::type::controlValue)));
+        drawText(graphics, source_, area.removeFromLeft(juce::jmin(area.getWidth(), sourceWidth)), tokens::type::controlValue);
+        area.removeFromLeft(tokens::space::xl);
+        drawText(graphics, reason_, area, tokens::type::pageSubtitle);
+    }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::staticText);
+    }
+
+private:
+    juce::String source_;
+    juce::String reason_;
+    StatusTone tone_ { StatusTone::Information };
+};
+
 AppShell::AppShell()
     : canvas_(std::make_unique<Canvas>(*this)),
       wordmark_(std::make_unique<Wordmark>()),
       presetName_(std::make_unique<PresetName>()),
-      master_(std::make_unique<MasterKnob>())
+      master_(std::make_unique<MasterKnob>()),
+      banner_(std::make_unique<PresetBanner>()),
+      bannerStatus_(std::make_unique<BannerStatus>())
 {
     setLookAndFeel(&lookAndFeel_);
     // Menus of the controls in the shell open as children of the canvas, so they scale with it.
@@ -606,6 +678,15 @@ AppShell::AppShell()
     };
     addRegion(TopBarSide::Right, ownedRegion("Host recovery"), { &selectPlugin_ });
 
+    // The preset banner is one region under the top bar: the status, then the banner Save As.
+    banner_->setExplicitFocusOrder(bannerFocusOrder);
+    banner_->addAndMakeVisible(*bannerStatus_);
+    bannerSaveAs_.setTooltip("Save an editable copy of this preset in My presets");
+    bannerSaveAs_.onClick = [this] { sendDocument(DocumentCommand::SaveAs); };
+    bannerSaveAs_.setExplicitFocusOrder(1);
+    banner_->addChildComponent(bannerSaveAs_);
+    canvas_->addChildComponent(*banner_);
+
     // Navigation starts hidden. Only the wordmark shows.
     tabs_.setVisible(false);
     for (const auto side : { TopBarSide::Center, TopBarSide::Right })
@@ -694,7 +775,7 @@ void AppShell::setPage(juce::Component* page, juce::String pageName, juce::Compo
 
 juce::Rectangle<int> AppShell::pageBounds(bool withWorkspace) const
 {
-    auto area = canvas_->getLocalBounds().withTrimmedTop(topBarHeight(canvas_->getWidth()));
+    auto area = canvas_->getLocalBounds().withTrimmedTop(topBarHeight(canvas_->getWidth()) + bannerHeight());
     if (helpPlace() == HelpPlace::Strip)
         area.removeFromBottom(stripHeight());
     return withWorkspace ? area.withHeight(juce::jmin(area.getHeight(), tokens::canvas::topPanel.height)) : area;
@@ -708,6 +789,31 @@ int AppShell::topBarHeight(int width) const
 int AppShell::barRowHeight() const noexcept
 {
     return fixedCanvas_ ? tokens::editor::topBarHeight : tokens::size::topBarHeight;
+}
+
+int AppShell::bannerHeight() const noexcept
+{
+    return isPresetBannerVisible() ? tokens::canvas::presetBanner.height : 0;
+}
+
+int AppShell::canvasHeight() const noexcept
+{
+    return tokens::canvas::height + bannerHeight();
+}
+
+bool AppShell::isPresetBannerVisible() const noexcept
+{
+    return navigationVisible_ && selectedTab_ != EditorTab::Install && document_.bannerText.isNotEmpty();
+}
+
+juce::Component& AppShell::presetBanner() noexcept
+{
+    return *banner_;
+}
+
+juce::Component& AppShell::presetBannerStatus() noexcept
+{
+    return *bannerStatus_;
 }
 
 bool AppShell::isCompactBar(int width) const noexcept
@@ -778,10 +884,13 @@ void AppShell::setNavigationVisible(bool visible)
 void AppShell::setSelectedTab(EditorTab tab)
 {
     const auto place = helpPlace();
+    const auto banner = bannerHeight();
     selectedTab_ = tab;
     updateTabs();
-    // INSTALL adds or removes the Help strip, so the page area changes.
-    if (helpPlace() != place)
+    // INSTALL adds or removes the Help strip and hides the preset banner, so the page area changes.
+    if (bannerHeight() != banner)
+        resized();
+    else if (helpPlace() != place)
         layoutCanvas();
 }
 
@@ -874,7 +983,13 @@ void AppShell::updateDocument()
     presetName_->setVisible(navigationVisible_);
     save_.setVisible(navigationVisible_ && document_.unsaved && document_.canSave);
     saveAs_.setVisible(navigationVisible_);
+    saveAs_.setEnabled(document_.canSaveAs);
+    saveAs_.setTooltip(document_.canSaveAs ? "Save a copy of this preset"
+                                           : "Save As is not available. Solstice writes only version 2.0.11 presets.");
     new_.setVisible(navigationVisible_);
+    bannerStatus_->setText(document_.bannerText, document_.bannerReason, document_.bannerTone);
+    bannerSaveAs_.setVisible(document_.canSaveAs);
+    banner_->setVisible(isPresetBannerVisible());
 }
 
 void AppShell::updateTopBar()
@@ -1263,10 +1378,10 @@ juce::Rectangle<int> AppShell::helpBounds(HelpPlace place) const
 {
     switch (place)
     {
-        case HelpPlace::InfoPanel: return rectangle(tokens::canvas::info);
-        case HelpPlace::ModeBox: return rectangle(tokens::canvas::browser::modeBox);
+        case HelpPlace::InfoPanel: return rectangle(tokens::canvas::info).translated(0, bannerHeight());
+        case HelpPlace::ModeBox: return rectangle(tokens::canvas::browser::modeBox).translated(0, bannerHeight());
         case HelpPlace::Strip:
-            return canvas_->getLocalBounds().withTrimmedTop(topBarHeight(canvas_->getWidth())).removeFromBottom(stripHeight());
+            return canvas_->getLocalBounds().withTrimmedTop(topBarHeight(canvas_->getWidth()) + bannerHeight()).removeFromBottom(stripHeight());
         case HelpPlace::None: break;
     }
     return {};
@@ -1372,7 +1487,7 @@ void AppShell::layoutViewport()
 
     // One uniform scale: the smaller of the two client-to-canvas ratios.
     const auto width = static_cast<double>(tokens::canvas::width);
-    const auto height = static_cast<double>(tokens::canvas::height);
+    const auto height = static_cast<double>(canvasHeight());
     auto scale = juce::jmin(client.getWidth() / width, client.getHeight() / height);
 
     // A client too small for the minimum scale keeps that scale. The canvas then scrolls on the axis that overflows.
@@ -1383,7 +1498,7 @@ void AppShell::layoutViewport()
         scale = minimumScale_;
 
     scale_ = scale;
-    canvas_->setBounds(rectangle(tokens::canvas::client));
+    canvas_->setBounds(rectangle(tokens::canvas::client).withHeight(canvasHeight()));
     canvas_->setTransform(juce::AffineTransform::scale(static_cast<float>(scale)));
     const auto scaledWidth = static_cast<int>(std::ceil(width * scale - 1.0e-6));
     const auto scaledHeight = static_cast<int>(std::ceil(height * scale - 1.0e-6));
@@ -1419,7 +1534,7 @@ void AppShell::layoutCanvas()
     if (compact != compactBar_)
     {
         compactBar_ = compact;
-        for (auto* button : { &global_, &save_, &saveAs_, &new_, &install_, &selectPlugin_ })
+        for (auto* button : { &global_, &save_, &saveAs_, &new_, &install_, &selectPlugin_, &bannerSaveAs_ })
             button->setCompact(compact);
         auto menuModel = menu_.model();
         menuModel.compact = compact;
@@ -1431,8 +1546,32 @@ void AppShell::layoutCanvas()
         layoutFixedBar();
     else
         layoutFlowBar();
+    layoutBanner();
 
     updateHelp();
+}
+
+void AppShell::layoutBanner()
+{
+    banner_->setVisible(isPresetBannerVisible());
+    if (!banner_->isVisible())
+        return;
+
+    // The banner has the measured rectangle under the top bar. In the flow mode it spans the canvas width, and
+    // Save As keeps the measured margin from the right edge.
+    const auto& measured = tokens::canvas::presetBanner;
+    const auto area = juce::Rectangle<int>(0, topBarHeight(canvas_->getWidth()), canvas_->getWidth(), measured.height);
+    banner_->setBounds(area);
+    const auto saveAs = rectangle(tokens::canvas::presetBannerSaveAs)
+                            .withX(area.getWidth() - (tokens::canvas::width - tokens::canvas::presetBannerSaveAs.x))
+                            .translated(0, -measured.y);
+    bannerSaveAs_.setBounds(saveAs);
+
+    auto text = area.withZeroOrigin().withTrimmedBottom(static_cast<int>(tokens::size::hairline));
+    text.removeFromLeft(tokens::canvas::presetBannerInset);
+    text.setRight(document_.canSaveAs ? saveAs.getX() - tokens::space::md
+                                      : text.getRight() - tokens::canvas::presetBannerInset);
+    bannerStatus_->setBounds(text);
 }
 
 void AppShell::layoutFixedBar()

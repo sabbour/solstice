@@ -1,3 +1,4 @@
+#include "PresetDocumentModel.h"
 #include "PresetSession.h"
 #include "PresetSave.h"
 #include "Win.h"
@@ -674,4 +675,45 @@ TEST_CASE("An older template stays play-only, and an unreadable template changes
     CHECK_FALSE(session.newFromTemplate(directory.path() / "missing.equatorpreset").ok);
     CHECK(session.document() == before);
     CHECK(session.revision() == revision);
+}
+
+TEST_CASE("The document model names the source and version and shows the banner only for a read-only preset")
+{
+    TempDirectory directory("document-model");
+    const auto factoryRoot = directory.path() / "Factory Library";
+    const auto collection = factoryRoot / "Equator2 Fundamental";
+    REQUIRE(std::filesystem::create_directories(collection));
+    const auto factoryFile = collection / "Init.equatorpreset";
+    write(factoryFile, fixture());
+    const auto userFolder = directory.path() / "MPE";
+    REQUIRE(std::filesystem::create_directories(userFolder));
+    const auto userFile = userFolder / "Mine.equatorpreset";
+    write(userFile, fixture());
+    const auto oldFile = userFolder / "Old.equatorpreset";
+    write(oldFile, playOnlyFixture());
+    const auto dot = juce::String::fromUTF8(" \xc2\xb7 ");
+
+    app::PresetSession session(factoryRoot);
+    REQUIRE(session.open(factoryFile).ok);
+    auto model = app::documentModel(session, "Init");
+    CHECK(model.name == "Init");
+    CHECK(model.bannerText == "Equator2 Factory" + dot + "Equator2 Fundamental" + dot + "version 2.0.11");
+    CHECK(model.bannerReason.contains("Save As"));
+    CHECK(model.bannerTone == solstice::ui::StatusTone::Information);
+    CHECK(model.canSaveAs);
+    CHECK_FALSE(model.canSave);
+
+    REQUIRE(session.open(oldFile).ok);
+    model = app::documentModel(session, "Old");
+    CHECK(model.bannerText == "MPE" + dot + "version 2.0.9");
+    CHECK(model.bannerReason.contains("2.0.11"));
+    CHECK(model.bannerTone == solstice::ui::StatusTone::Warning);
+    CHECK_FALSE(model.canSaveAs);
+    CHECK_FALSE(model.canSave);
+
+    REQUIRE(session.open(userFile).ok);
+    model = app::documentModel(session, "Mine");
+    CHECK(model.bannerText.isEmpty());
+    CHECK(model.canSaveAs);
+    CHECK(model.canSave);
 }
