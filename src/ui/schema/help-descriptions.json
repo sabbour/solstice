@@ -1243,6 +1243,330 @@
       "title": "Create",
       "summary": "Starts the selected preset.",
       "detail": "If the current preset has unsaved edits, Solstice asks before it replaces them."
+    },
+    {
+      "id": "workspace.macros.reset",
+      "title": "Reset macros",
+      "summary": "Moves the five live macros back to the start values that the preset stores.",
+      "detail": "The start values are the Macro 1 to Macro 5 fields. Use it after you play the macros to hear the saved sound again. It does not change the preset."
+    },
+    {
+      "id": "workspace.macros.layout",
+      "title": "Fader or dial layout",
+      "summary": "Shows the five macros as dials or as faders.",
+      "detail": "The layout changes only the view. The macro values and the preset stay the same."
+    },
+    {
+      "id": "workspace.macro.1",
+      "title": "Macro 1",
+      "summary": "Plays Macro 1 live. It changes the sound through the modulation connections of Macro 1 in the preset.",
+      "detail": "Hold a note on the Keytracking piano and move it to hear its connections. A live move does not change the saved preset or add the unsaved marker. Reset macros moves it back to its start value. MIDI CC 107 also moves it."
+    },
+    {
+      "id": "workspace.macro.2",
+      "title": "Macro 2",
+      "summary": "Plays Macro 2 live. It changes the sound through the modulation connections of Macro 2 in the preset.",
+      "detail": "Hold a note on the Keytracking piano and move it to hear its connections. A live move does not change the saved preset or add the unsaved marker. Reset macros moves it back to its start value. MIDI CC 109 also moves it."
+    },
+    {
+      "id": "workspace.macro.3",
+      "title": "Macro 3",
+      "summary": "Plays Macro 3 live. It changes the sound through the modulation connections of Macro 3 in the preset.",
+      "detail": "Hold a note on the Keytracking piano and move it to hear its connections. A live move does not change the saved preset or add the unsaved marker. Reset macros moves it back to its start value. MIDI CC 111 also moves it."
+    },
+    {
+      "id": "workspace.macro.x",
+      "title": "Macro X",
+      "summary": "Plays Macro X live. It changes the sound through the modulation connections of Macro X in the preset.",
+      "detail": "The X/Y pad moves the same macro from left to right. Hold a note on the Keytracking piano and move it to hear its connections. A live move does not change the saved preset or add the unsaved marker. Reset macros moves it back to its start value. MIDI CC 113 also moves it."
+    },
+    {
+      "id": "workspace.macro.y",
+      "title": "Macro Y",
+      "summary": "Plays Macro Y live. It changes the sound through the modulation connections of Macro Y in the preset.",
+      "detail": "The X/Y pad moves the same macro from bottom to top. Hold a note on the Keytracking piano and move it to hear its connections. A live move does not change the saved preset or add the unsaved marker. Reset macros moves it back to its start value. MIDI CC 114 also moves it."
+    },
+    {
+      "id": "workspace.macros.pad",
+      "title": "X/Y pad",
+      "summary": "Plays Macro X and Macro Y live with one point.",
+      "detail": "Drag the point to the left or right for Macro X, and up or down for Macro Y. The two macros change the sound through their modulation connections in the preset. Hold a note on the Keytracking piano while you drag. A live move does not change the saved preset or add the unsaved marker."
+    },
+    {
+      "id": "workspace.modulation.panels",
+      "title": "MOD PANELS",
+      "summary": "Shows the five expression curves.",
+      "detail": "Each curve sets how one gesture or MIDI control moves its modulation. Select MPE or STANDARD to show a curve set."
+    },
+    {
+      "id": "workspace.modulation.matrix",
+      "title": "MOD MATRIX",
+      "summary": "Shows each modulation connection of the preset in one row.",
+      "detail": "A row shows the source, the destination, the amount, and the curve. An expanded expression view closes when you open the matrix."
+    },
+    {
+      "id": "workspace.expression.mpe",
+      "title": "MPE",
+      "summary": "Shows the curves of the five MPE gestures: Strike, Glide, Slide, Press, and Lift.",
+      "detail": "Use this set with an MPE controller such as a Seaboard, or with the Keytracking piano."
+    },
+    {
+      "id": "workspace.expression.standard",
+      "title": "STANDARD",
+      "summary": "Shows the curves of standard MIDI: velocity, pitch bend, mod wheel, pressure, and note-off velocity.",
+      "detail": "Use this set with a MIDI controller that does not send MPE."
+    },
+    {
+      "id": "workspace.expression.notes",
+      "title": "Note configuration",
+      "summary": "Opens the MIDI note settings for MPE and standard input.",
+      "detail": "The settings show the global channel, the number of channels, and the two pitch bend ranges. Click the button again or use Close to close them."
+    },
+    {
+      "id": "workspace.expression.expand",
+      "title": "Expand expression curves",
+      "summary": "Shows the five expression curves over both workspace rows.",
+      "detail": "The larger graphs make the curve points easier to see and drag. Collapse expression curves goes back to the normal rows."
+    },
+    {
+      "id": "workspace.expression.collapse",
+      "title": "Collapse expression curves",
+      "summary": "Goes back to the normal workspace rows.",
+      "detail": "The macros, Math, the envelopes, and the LFOs show again. The curves keep their points."
+    },
+    {
+      "id": "workspace.expression.dot",
+      "title": "Expression source",
+      "summary": "Makes this gesture the active modulation source.",
+      "detail": "A filled dot marks the active source. Then drag the outer ring of a knob to add a connection from this gesture or to change its amount."
+    },
+    {
+      "id": "workspace.expression.square",
+      "title": "Curve square",
+      "summary": "Selects one of the four curves of this gesture.",
+      "detail": "The preset stores one curve for each gesture. Curve 1 shows it."
+    },
+    {
+      "id": "workspace.expression.load",
+      "title": "Load curve",
+      "summary": "Loads a curve shape from a curve preset file.",
+      "detail": "Equator2 uses this button for its curve preset files."
+    },
+    {
+      "id": "workspace.expression.save",
+      "title": "Save curve",
+      "summary": "Saves this curve shape to a curve preset file.",
+      "detail": "Equator2 uses this button for its curve preset files."
+    },
+    {
+      "id": "workspace.expression.graph",
+      "title": "Expression curve",
+      "summary": "Shows how the input of this gesture maps to its modulation output.",
+      "detail": "The input goes from left to right, and the output goes from bottom to top. Hold a note on the Keytracking piano and use the gesture to hear the curve."
+    },
+    {
+      "id": "workspace.matrix.source",
+      "title": "SOURCE",
+      "summary": "Shows the modulation source of this connection.",
+      "detail": "A source can be an envelope, an LFO, a Multi-mod, a Math or Random source, a macro, or a gesture."
+    },
+    {
+      "id": "workspace.matrix.destination",
+      "title": "DESTINATION",
+      "summary": "Shows the control that this connection moves.",
+      "detail": "The source moves the destination from its set value. The destination knob shows the amount on its outer ring."
+    },
+    {
+      "id": "workspace.matrix.amount",
+      "title": "AMOUNT",
+      "summary": "Sets how far the source moves the destination.",
+      "detail": "A negative amount moves the destination in the opposite direction. At 0% the connection has no effect."
+    },
+    {
+      "id": "workspace.matrix.curve",
+      "title": "CURVE",
+      "summary": "Shows the curve that this connection applies to its source.",
+      "detail": "The curve changes how the source value maps to the movement of the destination."
+    },
+    {
+      "id": "workspace.matrix.delete",
+      "title": "DELETE",
+      "summary": "Removes this modulation connection.",
+      "detail": "The destination then stays at its set value."
+    },
+    {
+      "id": "workspace.matrix.add",
+      "title": "ADD NEW CONNECTION",
+      "summary": "Adds a modulation connection to the preset.",
+      "detail": "You can also select a source and drag the outer ring of a knob to add a connection."
+    },
+    {
+      "id": "workspace.math.tab",
+      "title": "MATH",
+      "summary": "Shows one of the four Math sources.",
+      "detail": "A Math source combines two modulation sources with one operation. Lag smooths the result, and Quantise moves it in steps. Use the result as a modulation source."
+    },
+    {
+      "id": "workspace.random",
+      "title": "RANDOM",
+      "summary": "Shows the four Random sources and Flip Flop.",
+      "detail": "Each one gives a new value with each new note. Use it to make each note sound a little different."
+    },
+    {
+      "id": "workspace.random.dot",
+      "title": "Random source",
+      "summary": "Marks this Random source as a modulation source.",
+      "detail": "A filled dot marks the active source. The selector in the same row sets the output range."
+    },
+    {
+      "id": "workspace.envelope.tab",
+      "title": "Envelope tab",
+      "summary": "Shows this envelope. A click on the shown tab makes it the active modulation source.",
+      "detail": "AMP ENV shapes the level of each note. ENV 2 to ENV 5 are modulation sources. With an active source, drag the outer ring of a knob to add a connection."
+    },
+    {
+      "id": "workspace.envelope.dot",
+      "title": "Envelope source",
+      "summary": "Makes this envelope the active modulation source.",
+      "detail": "A filled dot marks the active source. Then drag the outer ring of a knob to add a connection from this envelope or to change its amount."
+    },
+    {
+      "id": "workspace.envelope.graph",
+      "title": "Envelope graph",
+      "summary": "Shows the attack, decay, sustain, and release of this envelope.",
+      "detail": "Drag a node to change its time or level. The A, D, S, and R knobs change the same fields. Hold a note on the Keytracking piano to hear the change."
+    },
+    {
+      "id": "workspace.envelopes.expand",
+      "title": "Expand envelopes",
+      "summary": "Shows all five envelopes side by side.",
+      "detail": "The expanded row takes the place of the LFO row. Collapse envelopes goes back to one envelope."
+    },
+    {
+      "id": "workspace.envelopes.collapse",
+      "title": "Collapse envelopes",
+      "summary": "Goes back to one envelope and its tabs.",
+      "detail": "The selected envelope stays selected."
+    },
+    {
+      "id": "workspace.lfo.tab",
+      "title": "LFO tab",
+      "summary": "Shows this LFO. A click on the shown tab makes it the active modulation source.",
+      "detail": "An LFO repeats one wave shape. With an active source, drag the outer ring of a knob to add a connection."
+    },
+    {
+      "id": "workspace.multimod.tab",
+      "title": "Multi-mod tab",
+      "summary": "Shows this Multi-mod.",
+      "detail": "A Multi-mod plays a curve with loop and sustain points. Use it for modulation that changes in steps or loops over time."
+    },
+    {
+      "id": "workspace.lfos.all",
+      "title": "LFOS 1-5",
+      "summary": "Shows the controls of all five LFOs side by side.",
+      "detail": "The Multi-mod tabs show one Multi-mod with its larger curve."
+    },
+    {
+      "id": "workspace.lfo.dot",
+      "title": "LFO source",
+      "summary": "Makes this LFO the active modulation source.",
+      "detail": "A filled dot marks the active source. Then drag the outer ring of a knob to add a connection from this LFO or to change its amount."
+    },
+    {
+      "id": "workspace.lfo.waveform",
+      "title": "Waveform",
+      "summary": "Shows the wave shape of this LFO.",
+      "detail": "The Wave shape selector sets the shape. The graph has no point to drag."
+    },
+    {
+      "id": "workspace.multimod.graph",
+      "title": "Multi-mod curve",
+      "summary": "Shows the curve of this Multi-mod with its LOOP START, SUSTAIN, and LOOP END handles.",
+      "detail": "Drag a handle to the left or right to move that point. The mode selector sets how the handles apply."
+    },
+    {
+      "id": "workspace.lfos.expand",
+      "title": "Expand LFO and Multi-mod",
+      "summary": "Shows all five LFOs side by side.",
+      "detail": "The expanded row takes the place of the envelope row. Collapse LFO and Multi-mod goes back to one LFO."
+    },
+    {
+      "id": "workspace.lfos.collapse",
+      "title": "Collapse LFO and Multi-mod",
+      "summary": "Goes back to one LFO or Multi-mod and its tabs.",
+      "detail": "The selected tab stays selected."
+    },
+    {
+      "id": "workspace.keytracking.dot",
+      "title": "Keytracking source",
+      "summary": "Marks Keytracking as a modulation source.",
+      "detail": "Keytracking gives a modulation value from the note that you play."
+    },
+    {
+      "id": "workspace.keytracking.square",
+      "title": "Keytracking curve square",
+      "summary": "Shows one of the Keytracking curves of the preset.",
+      "detail": "Each square selects one curve. A square without a curve takes no input."
+    },
+    {
+      "id": "workspace.keytracking.mode",
+      "title": "Keytracking mode",
+      "summary": "Shows how the Keytracking curve applies its value.",
+      "detail": "Add adds the curve value to the modulation of the note."
+    },
+    {
+      "id": "workspace.keytracking.graph",
+      "title": "Keytracking curve",
+      "summary": "Sets a modulation value for each note across the keyboard.",
+      "detail": "The curve uses the same note axis as the piano under it, from C-2 to C8. A point over a key sets the value for that note."
+    },
+    {
+      "id": "workspace.keytracking.piano",
+      "title": "Keytracking piano",
+      "summary": "Plays the preset with the five MPE gestures: Strike, Press, Glide, Slide, and Lift.",
+      "detail": "Strike: press a key to start a note. Touch pressure sets the strike on a touch device. A mouse uses a fixed strike of 100.\nPress: hold the key. The pressure increases while you hold it.\nGlide: move to the left or right while you hold the key. This bends the pitch of that note.\nSlide: move up or down along the key. This changes Slide for that note.\nLift: release the key to end the note. The pointer speed just before release sets the lift.\nThe arrow keys select a key. Space plays the selected key with a strike of 100 and Slide at the centre, 64. It ends the note with a lift of 64.\nThe preset sets which sounds the gestures change."
+    },
+    {
+      "id": "workspace.notes.mpe",
+      "title": "MPE",
+      "summary": "Shows the note settings for MPE input.",
+      "detail": "MPE sends each note on its own channel, so each note gets its own pitch bend, pressure, and Slide."
+    },
+    {
+      "id": "workspace.notes.standard",
+      "title": "STANDARD",
+      "summary": "Shows the note settings for standard MIDI input.",
+      "detail": "Standard MIDI sends all notes on one channel. Pitch bend and pressure then move all notes together."
+    },
+    {
+      "id": "workspace.notes.global-channel",
+      "title": "GLOBAL CHANNEL",
+      "summary": "Shows the MIDI channel that sends messages for all notes.",
+      "detail": "In the lower MPE zone, channel 1 is the global channel."
+    },
+    {
+      "id": "workspace.notes.channel-count",
+      "title": "NUMBER OF CHANNELS",
+      "summary": "Shows how many member channels carry the notes.",
+      "detail": "Each note that plays at the same time uses one member channel."
+    },
+    {
+      "id": "workspace.notes.note-bend",
+      "title": "PER NOTE PITCHBEND RANGE",
+      "summary": "Shows the pitch bend range of each note in semitones.",
+      "detail": "48 semitones is the MPE default, so a Glide across the keys follows the keys."
+    },
+    {
+      "id": "workspace.notes.global-bend",
+      "title": "GLOBAL PITCHBEND RANGE",
+      "summary": "Shows the pitch bend range of the global channel in semitones.",
+      "detail": "A pitch bend wheel uses this range. It moves all notes together."
+    },
+    {
+      "id": "workspace.notes.close",
+      "title": "Close",
+      "summary": "Closes the note configuration.",
+      "detail": "The Note configuration button opens it again."
     }
   ]
 }

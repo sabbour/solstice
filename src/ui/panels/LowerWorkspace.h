@@ -110,6 +110,13 @@ enum class WorkspacePanel
  * the values. The shell draws control help over the Info panel. The
  * workspace does not draw help.
  *
+ * Each structural control of the workspace has a help model from the
+ * catalog. Examples are the tabs, source dots, curve squares, graphs, the
+ * X/Y pad, and the piano. The help of a control that is unavailable has a
+ * notice with the reason and the next action. The help also is the
+ * accessible description of the control. The shell finds the help under the
+ * pointer or in keyboard focus. A read of the help sends no action.
+ *
  * The app owns the workspace. Construct, update, and use it on the JUCE
  * message thread. It writes no disk state and calls no plugin. A disabled
  * model sends no edit. The callbacks must not delete the workspace.
