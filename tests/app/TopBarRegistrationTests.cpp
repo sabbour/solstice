@@ -315,6 +315,39 @@ TEST_CASE("A Factory Library template opens as a new preset with the template na
     std::filesystem::remove_all(root);
 }
 
+TEST_CASE("A template file that does not read keeps the open preset and its edits")
+{
+    const auto root = std::filesystem::temp_directory_path() / ("solstice-top-bar-bad-template-" + std::to_string(juce::Time::currentTimeMillis()));
+    std::filesystem::remove_all(root);
+    const auto folder = root / "Preset Templates" / "MPE";
+    REQUIRE(std::filesystem::create_directories(folder));
+    std::ofstream(folder / "Broken.equatorpreset", std::ios::binary) << "not a preset";
+
+    {
+        Fixture fixture(root);
+        fixture.edit(0.3);
+        const auto before = fixture.bytes();
+        const auto revision = fixture.session.revision();
+
+        fixture.shell.newButton().onClick();
+        auto* chooser = dynamic_cast<ui::NewPresetPanel*>(fixture.shell.modal());
+        REQUIRE(chooser != nullptr);
+        REQUIRE(chooser->model().templates.size() == 2);
+        chooser->row(1).select();
+        // The file goes away after the chooser lists it.
+        std::filesystem::remove(folder / "Broken.equatorpreset");
+        chooser->createButton().onClick();
+
+        CHECK(fixture.documents.empty());
+        CHECK(fixture.messages.size() == 1);
+        CHECK(fixture.bytes() == before);
+        CHECK(fixture.session.revision() == revision);
+        CHECK(fixture.session.unsaved());
+        CHECK(fixture.shell.undoButton().isEnabled());
+    }
+    std::filesystem::remove_all(root);
+}
+
 TEST_CASE("MASTER shows a percent while the plugin gives no Volume text")
 {
     Fixture fixture;

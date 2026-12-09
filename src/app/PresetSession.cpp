@@ -344,15 +344,23 @@ PresetSessionResult PresetSession::newDocument()
 
 PresetSessionResult PresetSession::newFromTemplate(const std::filesystem::path& file)
 {
+    auto read = readTemplate(file);
+    if (!read.result.ok)
+        return read.result;
+    return newFromTemplate(std::move(read.document));
+}
+
+PresetTemplateResult PresetSession::readTemplate(const std::filesystem::path& file)
+{
     bool ok = false;
     auto bytes = readBytes(file, ok);
     if (!ok)
-        return failure("The template file did not open.");
+        return { failure("The template file did not open."), nullptr };
 
     const auto parsed = preset::parse(std::move(bytes));
     const auto access = presetAccess(*parsed.document, PresetSource::Draft);
     if (access == PresetAccess::Unreadable)
-        return diagnosticsFailure(parsed.diagnostics());
+        return { diagnosticsFailure(parsed.diagnostics()), nullptr };
 
     auto document = parsed.document;
     // A copy of an editable template is a new preset, so it gets its own UUID.
@@ -360,14 +368,20 @@ PresetSessionResult PresetSession::newFromTemplate(const std::filesystem::path& 
     {
         const auto plan = preset::planRootUuid(*document, preset::newPresetUuid());
         if (!plan.valid())
-            return diagnosticsFailure(plan.diagnostics);
+            return { diagnosticsFailure(plan.diagnostics), nullptr };
         const auto copy = preset::apply(*document, plan.plan);
         if (!copy.valid())
-            return diagnosticsFailure(copy.diagnostics);
+            return { diagnosticsFailure(copy.diagnostics), nullptr };
         document = copy.document;
     }
+    return { { true, {}, {} }, document };
+}
 
-    document_ = document;
+PresetSessionResult PresetSession::newFromTemplate(std::shared_ptr<const preset::PresetDocument> document)
+{
+    if (!document)
+        return failure("The template has no document.");
+    document_ = std::move(document);
     path_.reset();
     source_ = PresetSource::Draft;
     savedBytes_.reset();

@@ -249,13 +249,29 @@ private:
                 parts_.shell.closeModal();
                 return;
             case ui::NewPresetAction::Kind::Create:
+            {
                 parts_.shell.closeModal();
+                // Solstice reads the template before NEW, so a bad template file keeps the open preset.
+                std::shared_ptr<const preset::PresetDocument> document;
+                if (action.index > 0 && static_cast<std::size_t>(action.index) <= templates_.size())
+                {
+                    auto read = PresetSession::readTemplate(templates_[static_cast<std::size_t>(action.index - 1)].file);
+                    if (!read.result.ok)
+                    {
+                        if (parts_.showMessage)
+                            parts_.showMessage(errorText(read.result));
+                        return;
+                    }
+                    document = std::move(read.document);
+                }
                 // The main window asks about unsaved edits and makes init MPE. A template then replaces that new
                 // preset before its history starts.
                 pending_ = action.index >= 0 ? std::optional<int>(action.index) : std::nullopt;
+                pendingDocument_ = std::move(document);
                 pendingRevision_ = parts_.session.revision();
                 sendDocument(ui::DocumentCommand::New);
                 return;
+            }
         }
     }
 
@@ -265,15 +281,18 @@ private:
             return;
 
         const auto index = *pending_;
+        auto document = std::move(pendingDocument_);
         pending_.reset();
+        pendingDocument_.reset();
         // Only a new preset takes the template. An Open after a canceled Create has a path.
         if (parts_.session.path())
             return;
 
-        // Index 0 sets the Standard type on init MPE. A higher index copies a Factory Library template.
-        const auto fromFile = index > 0 && static_cast<std::size_t>(index) <= templates_.size();
+        // Index 0 sets the Standard type on init MPE. A higher index copies the Factory Library template that
+        // Create read.
+        const auto fromFile = document != nullptr;
         const auto result = fromFile
-            ? parts_.session.newFromTemplate(templates_[static_cast<std::size_t>(index - 1)].file)
+            ? parts_.session.newFromTemplate(std::move(document))
             : parts_.session.applyEdit(
                   parts_.session.revision(),
                   preset::planRootPresetType(*parts_.session.document(), preset::PresetType::Standard));
@@ -481,6 +500,7 @@ private:
     juce::AudioDeviceManager::LevelMeter::Ptr meter_;
     std::vector<PresetTemplate> templates_;
     std::optional<int> pending_;
+    std::shared_ptr<const preset::PresetDocument> pendingDocument_;
     std::uint64_t pendingRevision_ { 0 };
     juce::String templateName_;
     std::uint64_t templateRevision_ { 0 };
