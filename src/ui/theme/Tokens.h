@@ -129,6 +129,8 @@ inline constexpr int faderDragTravel { 116 };
 /** Part of the range that one wheel notch moves a fader. Equator2 moves 3.5% for each notch. */
 inline constexpr double faderWheelStep { 0.035 };
 inline constexpr int tooltipMaxWidth { 240 };
+/** Time in ms that the pointer or the keyboard focus stays on a target before its tooltip shows. */
+inline constexpr int tooltipDelayMs { 700 };
 
 inline constexpr int graphHeight { 112 };
 inline constexpr float graphTraceWidth { 2.0f };

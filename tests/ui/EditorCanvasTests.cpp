@@ -201,7 +201,7 @@ bool hasDesktopPopup()
     for (int index = 0; index < desktop.getNumComponents(); ++index)
     {
         auto* component = desktop.getComponent(index);
-        if (component->getName() == "menu" || dynamic_cast<juce::TooltipWindow*>(component) != nullptr)
+        if (component->getName() == "menu" || dynamic_cast<Tooltip*>(component) != nullptr)
             return true;
     }
     return false;
@@ -496,21 +496,26 @@ TEST_CASE("Menus and tooltips at 75% are canvas children next to their openers")
 
     SUBCASE("a tooltip")
     {
+        // The shell owns the one tooltip. The knob has no help model, so the bubble shows its getTooltip text.
         auto& knob = fixture.page.knob;
-        juce::TooltipWindow tooltip(&shell.canvas(), 0);
-        const auto point = knob.getLocalBounds().getCentre();
-        tooltip.displayTip(knob.localPointToGlobal(point), "Cutoff: 0.4 Hz");
+        auto& tooltip = shell.tooltip();
+        REQUIRE(knob.getTooltip().isNotEmpty());
+        shell.setPointerTarget(&knob);
+        CHECK(shell.isTooltipPending());
+        CHECK_FALSE(tooltip.isVisible());
+        REQUIRE(shell.showPendingTooltip());
 
         CHECK(tooltip.getParentComponent() == &shell.canvas());
         CHECK(tooltip.isVisible());
+        CHECK(tooltip.text() == knob.getTooltip());
         CHECK_FALSE(tooltip.isOnDesktop());
         CHECK_FALSE(hasDesktopPopup());
         const auto area = shellArea(shell, tooltip);
         CHECK(area.getWidth() == doctest::Approx(tooltip.getWidth() * 0.75f).epsilon(0.01));
         CHECK(shellArea(shell, shell.canvas()).contains(area));
-        // The bubble sits one md gap from the pointer, on the side with more room.
-        const auto pointer = shell.getLocalPoint(&knob, point.toFloat());
-        CHECK(area.expanded((tokens::space::md + 2) * 0.75f).contains(pointer));
-        CHECK_FALSE(area.contains(pointer));
+        // The bubble sits one xs gap from the knob and does not cover it.
+        const auto target = shellArea(shell, knob);
+        CHECK_FALSE(area.intersects(target));
+        CHECK(area.expanded((tokens::space::xs + 2) * 0.75f).intersects(target));
     }
 }

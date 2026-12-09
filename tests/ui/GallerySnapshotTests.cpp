@@ -2,6 +2,7 @@
 
 #include "GallerySection.h"
 #include "editor/EffectsFixture.h"
+#include "editor/HelpFixture.h"
 #include "editor/PresetBrowserFixture.h"
 #include "editor/SaveAsFixture.h"
 #include "editor/WorkspaceFixture.h"
@@ -497,6 +498,19 @@ TEST_CASE("The top bar and its overlays match the committed snapshots on the ful
         for (const auto& entry : gallery::editor::topBarViews())
         {
             gallery::editor::TopBarFixture fixture(entry.view, scale);
+            checkSnapshot(fixture.shell(), juce::String(entry.name) + "-" + suffix, update);
+        }
+}
+
+TEST_CASE("The shell help and tooltip match the committed snapshots on the full canvas and at 75%")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+
+    for (const auto& [suffix, scale] : canvasScales)
+        for (const auto& entry : gallery::editor::helpViews())
+        {
+            gallery::editor::HelpFixture fixture(entry.view, scale);
             checkSnapshot(fixture.shell(), juce::String(entry.name) + "-" + suffix, update);
         }
 }

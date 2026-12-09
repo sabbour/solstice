@@ -1,0 +1,595 @@
+#include <doctest/doctest.h>
+
+#include "DesktopTest.h"
+#include "GeneratedLayoutContract.h"
+#include "components/Knob.h"
+#include "components/Tooltip.h"
+#include "editor/HelpFixture.h"
+#include "panels/AboutPanel.h"
+#include "panels/AppMenu.h"
+#include "panels/AudioMidiSettings.h"
+#include "panels/CoverCropPanel.h"
+#include "panels/GlobalPanel.h"
+#include "panels/InstallConfirmation.h"
+#include "panels/LowerWorkspace.h"
+#include "panels/ModulationPopup.h"
+#include "panels/NewPresetPanel.h"
+#include "panels/OnboardingView.h"
+#include "schema/ControlCatalog.h"
+#include "shell/AppShell.h"
+#include "theme/SolsticeTheme.h"
+
+#include <algorithm>
+#include <array>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOGDI
+#define NOGDI
+#endif
+#include <windows.h>
+
+namespace
+{
+using namespace solstice;
+namespace tokens = ui::tokens;
+using gallery::editor::HelpFixture;
+using gallery::editor::HelpFixtureView;
+
+constexpr std::array<double, 2> scales { 1.0, 0.75 };
+
+// Surfaces that have no help yet. Each line names the #63 slice that adds the help and removes the line. The list
+// can only get shorter. #63 ends with an empty list.
+constexpr std::array<std::string_view, 11> pendingHelpSurfaces {
+    "C-controls: generated value controls",
+    "C-top-bar: top bar controls",
+    "C-synth: SYNTH composites",
+    "C-routing: ROUTING composites",
+    "C-effects: EFFECTS composites",
+    "C-workspace: lower workspace composites",
+    "C-global: GLOBAL controls",
+    "C-mod-popup: modulation pop-up controls",
+    "C-unsaved: unsaved dialog",
+    "C-workflow: INSTALL, cover crop, and onboarding controls",
+    "D: preset browser, SAVE AS, and app notices",
+};
+
+// JUCE sends focus callbacks as posted messages. The test runs no message loop, so it dispatches them here.
+void dispatchPostedMessages()
+{
+    MSG message;
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0)
+    {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+}
+
+juce::Rectangle<int> canvasArea(ui::AppShell& shell, juce::Component& component)
+{
+    return shell.canvas().getLocalArea(&component, component.getLocalBounds());
+}
+
+juce::Rectangle<int> infoPanel()
+{
+    return ui::canvasRectangle(tokens::canvas::info);
+}
+
+bool hasFocus(juce::Component& component)
+{
+    return component.hasKeyboardFocus(true);
+}
+
+// The SYNTH topic from the catalog, as the app registration gives it.
+std::optional<ui::HelpModel> synthTopic(const juce::String& pageName, const juce::Component* modal)
+{
+    if (modal != nullptr || pageName != "SYNTH")
+        return std::nullopt;
+    return ui::helpModel(*ui::findHelp("page.synth"));
+}
+
+// A page with one plain knob. The knob has getTooltip text and no help model.
+struct PlainPage final : public juce::Component
+{
+    PlainPage()
+    {
+        ui::ControlModel model;
+        model.id = "Filter 1 Cutoff";
+        model.label = "Cutoff";
+        model.valueText = "1.1 kHz";
+        knob.setModel(model);
+        addAndMakeVisible(knob);
+    }
+
+    void resized() override { knob.setBounds(getLocalBounds().withSizeKeepingCentre(tokens::size::knobDiameter * 2, knob.preferredHeight())); }
+
+    ui::Knob knob;
+};
+
+// The knob takes the keyboard focus on its inner slider.
+juce::Component& sliderOf(ui::Knob& knob)
+{
+    for (auto* child : knob.getChildren())
+        if (dynamic_cast<juce::Slider*>(child) != nullptr)
+            return *child;
+    return knob;
+}
+
+std::string text(const juce::var& value)
+{
+    return value.toString().toStdString();
+}
+} // namespace
+
+TEST_CASE("placeTooltip puts the bubble next to the anchor and rejects every position that does not fit")
+{
+    const juce::Rectangle<int> area { 0, 0, 400, 300 };
+    const juce::Point<int> size { 100, 40 };
+
+    // Below the anchor first, one xs gap from it.
+    const auto below = ui::placeTooltip(size, { 150, 100, 40, 40 }, area, {});
+    REQUIRE(below.has_value());
+    CHECK(below->getY() == 140 + tokens::space::xs);
+    CHECK(area.contains(*below));
+
+    // An anchor at the bottom puts the bubble above it.
+    const auto above = ui::placeTooltip(size, { 150, 250, 40, 40 }, area, {});
+    REQUIRE(above.has_value());
+    CHECK(above->getBottom() == 250 - tokens::space::xs);
+
+    // A rectangle to avoid under the anchor moves the bubble to another side.
+    const auto avoided = ui::placeTooltip(size, { 150, 100, 40, 40 }, area, { { 0, 140, 400, 60 } });
+    REQUIRE(avoided.has_value());
+    CHECK_FALSE(avoided->intersects(juce::Rectangle<int>{ 0, 140, 400, 60 }));
+
+    // An anchor that fills the corner leaves no position. The bubble then does not show.
+    CHECK_FALSE(ui::placeTooltip(size, { 0, 0, 380, 280 }, area, {}).has_value());
+}
+
+TEST_CASE("The shell tooltip is a canvas child that stays out of the accessibility tree and the focus order")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    HelpFixture fixture(HelpFixtureView::Control, 1.0);
+    auto& tooltip = fixture.shell().tooltip();
+    CHECK(tooltip.getParentComponent() == &fixture.shell().canvas());
+    CHECK_FALSE(tooltip.isAccessible());
+    CHECK_FALSE(tooltip.getWantsKeyboardFocus());
+    CHECK(tooltip.getAccessibilityHandler() == nullptr);
+}
+
+TEST_CASE("A pointer topic shows in the Info panel at once and the tooltip after the delay at both scales")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    for (const auto scale : scales)
+    {
+        CAPTURE(scale);
+        HelpFixture fixture(HelpFixtureView::PageTopic, scale);
+        auto& shell = fixture.shell();
+        auto& view = shell.helpView();
+        auto& tooltip = shell.tooltip();
+        // Leave the pinned page topic of the fixture first.
+        view.keyPressed(juce::KeyPress(juce::KeyPress::F1Key));
+        REQUIRE_FALSE(view.isVisible());
+
+        shell.setPointerTarget(&fixture.probe().knob());
+        REQUIRE(shell.helpTopic().has_value());
+        CHECK(shell.helpTopic()->id == "fixture.filter2.cutoff");
+        CHECK(shell.helpPlace() == ui::HelpPlace::InfoPanel);
+        CHECK(view.isVisible());
+        CHECK(view.getBounds() == infoPanel());
+        CHECK(view.getParentComponent() == &shell.canvas());
+        // The tooltip waits for the delay. The test ends the delay without wall time.
+        CHECK(shell.isTooltipPending());
+        CHECK_FALSE(tooltip.isVisible());
+        REQUIRE(shell.showPendingTooltip());
+        CHECK(tooltip.isVisible());
+        CHECK(tooltip.text() == ui::tooltipText(gallery::editor::helpFixtureModel()));
+        CHECK(tooltip.getWidth() <= tokens::size::tooltipMaxWidth);
+
+        const auto bubble = tooltip.getBounds();
+        CHECK(shell.canvas().getLocalBounds().contains(bubble));
+        CHECK_FALSE(bubble.intersects(canvasArea(shell, fixture.probe())));
+        CHECK_FALSE(bubble.intersects(view.getBounds()));
+        // The canvas transform scales the bubble with the canvas.
+        const auto shown = shell.getLocalArea(&tooltip, tooltip.getLocalBounds().toFloat());
+        CHECK(shown.getWidth() == doctest::Approx(tooltip.getWidth() * scale).epsilon(0.01));
+
+        // CP09: when the pointer leaves, HelpView hides and the mode readout of the Info panel shows again.
+        shell.setPointerTarget(nullptr);
+        CHECK_FALSE(shell.helpTopic().has_value());
+        CHECK_FALSE(view.isVisible());
+        CHECK_FALSE(tooltip.isVisible());
+        CHECK_FALSE(shell.isTooltipPending());
+    }
+}
+
+TEST_CASE("A pending tooltip does not show after its control, page, or overlay goes away")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    HelpFixture fixture(HelpFixtureView::Control, 1.0);
+    auto& shell = fixture.shell();
+    shell.hideTooltip();
+
+    SUBCASE("the control hides")
+    {
+        shell.setPointerTarget(nullptr);
+        shell.setPointerTarget(&fixture.probe().knob());
+        REQUIRE(shell.isTooltipPending());
+        fixture.probe().setVisible(false);
+        CHECK_FALSE(shell.showPendingTooltip());
+        CHECK_FALSE(shell.tooltip().isVisible());
+    }
+
+    SUBCASE("the page changes")
+    {
+        shell.setPointerTarget(nullptr);
+        shell.setPointerTarget(&fixture.probe().knob());
+        REQUIRE(shell.isTooltipPending());
+        juce::Component other;
+        shell.setPage(&other, "ROUTING");
+        CHECK_FALSE(shell.isTooltipPending());
+        CHECK_FALSE(shell.showPendingTooltip());
+        CHECK_FALSE(shell.helpTopic().has_value());
+        shell.setPage(nullptr, {});
+    }
+
+    SUBCASE("an overlay opens")
+    {
+        shell.setPointerTarget(nullptr);
+        shell.setPointerTarget(&fixture.probe().knob());
+        REQUIRE(shell.isTooltipPending());
+        ui::AboutPanel about;
+        shell.showModal(&about, &shell.wordmarkButton());
+        CHECK_FALSE(shell.isTooltipPending());
+        CHECK_FALSE(shell.showPendingTooltip());
+        // Controls under the overlay give no topic.
+        shell.setPointerTarget(&fixture.probe().knob());
+        CHECK_FALSE(shell.helpTopic().has_value());
+        CHECK_FALSE(shell.isTooltipPending());
+        shell.closeModal();
+    }
+}
+
+TEST_CASE("Escape hides the tooltip and the same target does not show it again")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    HelpFixture fixture(HelpFixtureView::Control, 1.0);
+    auto& shell = fixture.shell();
+    REQUIRE(shell.tooltip().isVisible());
+
+    CHECK_FALSE(shell.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+    CHECK_FALSE(shell.tooltip().isVisible());
+    CHECK_FALSE(shell.isTooltipPending());
+    // The topic stays in HelpView.
+    CHECK(shell.helpView().isVisible());
+
+    shell.setPointerTarget(&fixture.probe());
+    CHECK_FALSE(shell.isTooltipPending());
+    shell.setPointerTarget(&fixture.shell().saveAsButton());
+    shell.setPointerTarget(&fixture.probe().knob());
+    CHECK(shell.isTooltipPending());
+}
+
+TEST_CASE("A target at the canvas corner with no free position shows no tooltip")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    HelpFixture fixture(HelpFixtureView::Control, 1.0);
+    auto& shell = fixture.shell();
+    shell.setPointerTarget(nullptr);
+    // The probe covers the whole canvas, so no side has room for the bubble.
+    fixture.probe().setBounds(0, -tokens::canvas::topPanel.y, tokens::canvas::width, tokens::canvas::height);
+    shell.setPointerTarget(&fixture.probe().knob());
+    REQUIRE(shell.isTooltipPending());
+    CHECK_FALSE(shell.showPendingTooltip());
+    CHECK_FALSE(shell.tooltip().isVisible());
+}
+
+TEST_CASE("A control without a help model shows its getTooltip text and no HelpView")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    for (const auto scale : scales)
+    {
+        CAPTURE(scale);
+        ui::AppShell shell;
+        PlainPage page;
+        ui::LowerWorkspace workspace;
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setPage(&page, "SYNTH", &workspace);
+        shell.setSize(juce::roundToInt(tokens::canvas::width * scale), juce::roundToInt(tokens::canvas::height * scale));
+
+        REQUIRE(page.knob.getTooltip().isNotEmpty());
+        shell.setPointerTarget(&page.knob);
+        CHECK_FALSE(shell.helpTopic().has_value());
+        CHECK_FALSE(shell.helpView().isVisible());
+        REQUIRE(shell.showPendingTooltip());
+        CHECK(shell.tooltip().text() == page.knob.getTooltip());
+        CHECK_FALSE(shell.tooltip().getBounds().intersects(canvasArea(shell, page.knob)));
+        shell.setPage(nullptr, {});
+    }
+}
+
+TEST_CASE("F1 pins the page topic with one announcement and F1 in HelpView returns")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    HelpFixture fixture(HelpFixtureView::PageTopic, 1.0);
+    auto& shell = fixture.shell();
+    auto& view = shell.helpView();
+
+    REQUIRE(view.isVisible());
+    REQUIRE(shell.helpTopic().has_value());
+    CHECK(shell.helpTopic()->id == "page.synth");
+    CHECK(view.announcementCount() == 1);
+
+    // The pin keeps the topic while the pointer moves. A topic change makes no announcement.
+    shell.setPointerTarget(&fixture.probe().knob());
+    CHECK(shell.helpTopic()->id == "page.synth");
+    CHECK(view.announcementCount() == 1);
+
+    CHECK(view.keyPressed(juce::KeyPress(juce::KeyPress::F1Key)));
+    REQUIRE(shell.helpTopic().has_value());
+    CHECK(shell.helpTopic()->id == "fixture.filter2.cutoff");
+    CHECK(view.announcementCount() == 1);
+}
+
+TEST_CASE("No overlay card covers the Info panel, so HelpView never hides an overlay control")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    HelpFixture fixture(HelpFixtureView::Control, 1.0);
+    auto& shell = fixture.shell();
+    shell.setPointerTarget(nullptr);
+
+    ui::AboutPanel about;
+    ui::AppMenu menu;
+    ui::AudioMidiSettings audio;
+    ui::CoverCropPanel crop;
+    ui::GlobalPanel global;
+    ui::InstallConfirmation confirmation;
+    ui::ModulationPopup popup;
+    ui::NewPresetPanel newPreset;
+
+    const auto check = [&shell](juce::Component& panel, juce::Rectangle<int> card)
+    {
+        shell.showModal(&panel, &shell.menuButton());
+        CHECK_FALSE(shell.canvas().getLocalArea(&panel, card).intersects(infoPanel()));
+        CHECK(shell.helpPlace() == ui::HelpPlace::InfoPanel);
+        // HelpView and the tooltip stay above the scrim.
+        const auto& children = shell.canvas().getChildren();
+        CHECK(children.indexOf(&shell.helpView()) > children.indexOf(&panel));
+        CHECK(children.indexOf(&shell.tooltip()) > children.indexOf(&panel));
+        shell.closeModal();
+    };
+
+    check(about, about.cardBounds());
+    check(menu, menu.cardBounds());
+    check(audio, audio.cardBounds());
+    check(crop, crop.cardBounds());
+    check(global, global.cardBounds());
+    check(confirmation, confirmation.cardBounds());
+    check(popup, popup.cardBounds());
+    check(newPreset, newPreset.cardBounds());
+    CHECK_FALSE(ui::canvasRectangle(tokens::canvas::unsaved::card).intersects(infoPanel()));
+    CHECK_FALSE(ui::canvasRectangle(tokens::canvas::saveAs::tagColumn).intersects(infoPanel()));
+    for (const auto& action : tokens::canvas::saveAs::actions)
+        CHECK_FALSE(ui::canvasRectangle(action).intersects(infoPanel()));
+}
+
+TEST_CASE("INSTALL and onboarding end above the Help strip on the fixed canvas at both scales")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    for (const auto scale : scales)
+    {
+        for (const auto onboarding : { false, true })
+        {
+            CAPTURE(scale);
+            CAPTURE(onboarding);
+            ui::AppShell shell;
+            juce::Component page;
+            shell.setFixedCanvas(true);
+            shell.setNavigationVisible(!onboarding);
+            if (!onboarding)
+                shell.setSelectedTab(ui::EditorTab::Install);
+            shell.setPageHelp([](const juce::String& pageName, const juce::Component*) -> std::optional<ui::HelpModel>
+            {
+                const auto id = pageName == ui::OnboardingView::pageName ? "workflow.onboarding" : "page.install";
+                return ui::helpModel(*ui::findHelp(id));
+            });
+            shell.setPage(&page, onboarding ? juce::String(ui::OnboardingView::pageName) : ui::editorTabName(ui::EditorTab::Install));
+            shell.setSize(juce::roundToInt(tokens::canvas::width * scale), juce::roundToInt(tokens::canvas::height * scale));
+
+            auto& view = shell.helpView();
+            CHECK(shell.helpPlace() == ui::HelpPlace::Strip);
+            REQUIRE(view.isVisible());
+            REQUIRE(view.model().has_value());
+            CHECK(view.model()->id == (onboarding ? "workflow.onboarding" : "page.install"));
+            CHECK(text(view.getProperties()["solstice.page"]) == (onboarding ? "Onboarding" : "INSTALL"));
+            CHECK(page.getBottom() <= view.getY());
+            CHECK(view.getBottom() == shell.canvas().getHeight());
+            CHECK(shell.pageBounds().getBottom() <= view.getY());
+            shell.setPage(nullptr, {});
+        }
+    }
+}
+
+TEST_CASE("HelpView carries the Control help rows of the layout contract in each help place")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto row = [](std::string_view page, std::string_view region)
+    {
+        std::vector<layout_contract::Control> result;
+        for (const auto& control : layout_contract::controls)
+            if (control.page == page && control.region == region
+                && (control.state == "Control help" || (control.state == "All" && control.label == "Help")))
+                result.push_back(control);
+        return result;
+    };
+    const auto check = [](ui::HelpView& view, const std::vector<layout_contract::Control>& expected)
+    {
+        REQUIRE(expected.size() == 1);
+        const auto& properties = view.getProperties();
+        CHECK(text(properties["solstice.page"]) == expected[0].page);
+        CHECK(text(properties["solstice.region"]) == expected[0].region);
+        CHECK(text(properties["solstice.side"]) == expected[0].side);
+        CHECK(text(properties["solstice.occurrence"]) == expected[0].occurrence);
+        CHECK(view.getTitle().toStdString() == expected[0].label);
+        CHECK(text(properties["solstice.control"]) == expected[0].type);
+    };
+
+    HelpFixture fixture(HelpFixtureView::Control, 1.0);
+    REQUIRE(fixture.shell().helpPlace() == ui::HelpPlace::InfoPanel);
+    check(fixture.shell().helpView(), row("Lower workspace", "Footer/Info"));
+
+    ui::HelpView view;
+    view.setPlace(ui::HelpPlace::ModeBox);
+    check(view, row("Preset browser", "Info"));
+    view.setPlace(ui::HelpPlace::Strip, "INSTALL");
+    check(view, row("INSTALL", "Help strip"));
+    view.setPlace(ui::HelpPlace::Strip, "Onboarding");
+    check(view, row("Onboarding", "Help strip"));
+}
+
+TEST_CASE("The list of surfaces without help names each remaining slice one time")
+{
+    std::set<std::string_view> unique(pendingHelpSurfaces.begin(), pendingHelpSurfaces.end());
+    CHECK(unique.size() == pendingHelpSurfaces.size());
+    // Slice B gives the page and dialog topics. The app registration reads these catalog entries.
+    for (const auto id : { "page.synth", "page.routing", "page.effects", "page.install", "dialog.global", "workflow.open",
+                           "workflow.save-as", "workflow.onboarding" })
+    {
+        CAPTURE(id);
+        CHECK(ui::findHelp(id) != nullptr);
+    }
+}
+
+TEST_CASE("Keyboard focus gives a topic, a click focus does not, and F1 moves into HelpView and back")
+{
+    // Keyboard focus and pointer events need a desktop peer.
+    if (!test::desktopTestsEnabled())
+        return;
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    HelpFixture fixture(HelpFixtureView::Control, 1.0);
+    auto& shell = fixture.shell();
+    auto& view = shell.helpView();
+    shell.setPointerTarget(nullptr);
+
+    SUBCASE("keyboard focus")
+    {
+        // The screen reader focus needs a native window.
+        test::DesktopTestWindow window(shell);
+        dispatchPostedMessages();
+        auto& focusTarget = sliderOf(fixture.probe().knob());
+        auto* handler = focusTarget.getAccessibilityHandler();
+        REQUIRE(handler != nullptr);
+        handler->grabFocus();
+        dispatchPostedMessages();
+        REQUIRE(shell.helpTopic().has_value());
+        CHECK(shell.helpTopic()->id == "fixture.filter2.cutoff");
+        CHECK(shell.isTooltipPending());
+
+        // F1 pins the topic and moves the focus into HelpView. HelpView scrolls with the arrows.
+        CHECK(shell.keyPressed(juce::KeyPress(juce::KeyPress::F1Key)));
+        dispatchPostedMessages();
+        CHECK(hasFocus(view));
+        CHECK(view.announcementCount() == 1);
+        CHECK(view.keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+
+        // Escape in HelpView returns the focus to the same control.
+        CHECK(view.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+        dispatchPostedMessages();
+        CHECK(hasFocus(focusTarget));
+        REQUIRE(shell.helpTopic().has_value());
+        CHECK(shell.helpTopic()->id == "fixture.filter2.cutoff");
+    }
+
+    SUBCASE("a click focus and a drag")
+    {
+        test::PointerHost host(shell, true);
+        dispatchPostedMessages();
+        auto& knob = fixture.probe().knob();
+        const auto centre = knob.getLocalBounds().getCentre().toFloat();
+        host.send(knob, centre, false);
+        host.send(knob, centre, true);
+        dispatchPostedMessages();
+        CHECK(shell.helpTopic().has_value());
+        // During the drag the topic stays on the pressed control.
+        host.send(shell.saveAsButton(), shell.saveAsButton().getLocalBounds().getCentre().toFloat(), true);
+        REQUIRE(shell.helpTopic().has_value());
+        CHECK(shell.helpTopic()->id == "fixture.filter2.cutoff");
+        CHECK_FALSE(shell.isTooltipPending());
+
+        // The release ends the drag. The click focus gives no topic, so the topic follows the pointer away.
+        host.send(shell.saveAsButton(), shell.saveAsButton().getLocalBounds().getCentre().toFloat(), false);
+        dispatchPostedMessages();
+        CHECK_FALSE(shell.helpTopic().has_value());
+        CHECK_FALSE(view.isVisible());
+    }
+}
+
+TEST_CASE("GLOBAL: F1 puts HelpView above the scrim with focus and F1 returns to the same control")
+{
+    if (!test::desktopTestsEnabled())
+        return;
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    HelpFixture fixture(HelpFixtureView::Control, 1.0);
+    auto& shell = fixture.shell();
+    auto& view = shell.helpView();
+    shell.setPointerTarget(nullptr);
+    shell.setPageHelp([](const juce::String&, const juce::Component* modal) -> std::optional<ui::HelpModel>
+    {
+        if (modal != nullptr)
+            return ui::helpModel(*ui::findHelp("dialog.global"));
+        return std::nullopt;
+    });
+    ui::GlobalPanel global;
+    shell.setGlobalCallback([&shell, &global] { shell.showModal(&global, &shell.globalButton()); });
+    // The accessibility actions need a native window.
+    test::DesktopTestWindow window(shell);
+    dispatchPostedMessages();
+
+    // A press opens GLOBAL. No control has the keyboard focus, so the Info panel shows the mode readout.
+    auto& button = shell.globalButton();
+    REQUIRE(button.getAccessibilityHandler() != nullptr);
+    REQUIRE(button.getAccessibilityHandler()->getActions().invoke(juce::AccessibilityActionType::press));
+    dispatchPostedMessages();
+    REQUIRE(shell.modal() == &global);
+    CHECK_FALSE(view.isVisible());
+
+    auto& close = global.closeButton();
+    REQUIRE(close.getAccessibilityHandler() != nullptr);
+    close.getAccessibilityHandler()->grabFocus();
+    dispatchPostedMessages();
+
+    CHECK(shell.keyPressed(juce::KeyPress(juce::KeyPress::F1Key)));
+    dispatchPostedMessages();
+    REQUIRE(view.isVisible());
+    CHECK(hasFocus(view));
+    CHECK(global.isParentOf(&close));
+    const auto& children = shell.canvas().getChildren();
+    CHECK(children.indexOf(&view) > children.indexOf(&global));
+
+    // HelpView is not in the Tab order. Tab returns to the overlay.
+    CHECK(view.keyPressed(juce::KeyPress(juce::KeyPress::tabKey)));
+    dispatchPostedMessages();
+    CHECK(hasFocus(global));
+
+    CHECK(shell.keyPressed(juce::KeyPress(juce::KeyPress::F1Key)));
+    dispatchPostedMessages();
+    CHECK(hasFocus(view));
+    CHECK(view.keyPressed(juce::KeyPress(juce::KeyPress::F1Key)));
+    dispatchPostedMessages();
+    CHECK(hasFocus(close));
+
+    // GLOBAL closes. The focus that returns to GLOBAL selects no topic, so the mode readout shows.
+    shell.closeModal();
+    dispatchPostedMessages();
+    CHECK(shell.modal() == nullptr);
+    CHECK_FALSE(view.isVisible());
+}

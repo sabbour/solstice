@@ -1,5 +1,7 @@
 #include "components/Tooltip.h"
 
+#include "theme/Tokens.h"
+
 namespace solstice::ui
 {
 juce::String tooltipText(const ControlModel& model, const juce::String& valueText)
@@ -18,16 +20,46 @@ juce::String tooltipText(const ControlModel& model, const juce::String& valueTex
     return text;
 }
 
+std::optional<juce::Rectangle<int>> placeTooltip(juce::Point<int> size,
+                                                 juce::Rectangle<int> anchor,
+                                                 juce::Rectangle<int> area,
+                                                 const std::vector<juce::Rectangle<int>>& avoid)
+{
+    const auto gap = tokens::space::xs;
+    const auto clampX = [&](int x) { return juce::jlimit(area.getX(), juce::jmax(area.getX(), area.getRight() - size.x), x); };
+    const auto clampY = [&](int y) { return juce::jlimit(area.getY(), juce::jmax(area.getY(), area.getBottom() - size.y), y); };
+    const auto centreX = clampX(anchor.getCentreX() - size.x / 2);
+    const auto centreY = clampY(anchor.getCentreY() - size.y / 2);
+
+    const std::array<juce::Rectangle<int>, 4> candidates {
+        juce::Rectangle<int>(centreX, anchor.getBottom() + gap, size.x, size.y),
+        juce::Rectangle<int>(centreX, anchor.getY() - gap - size.y, size.x, size.y),
+        juce::Rectangle<int>(anchor.getRight() + gap, centreY, size.x, size.y),
+        juce::Rectangle<int>(anchor.getX() - gap - size.x, centreY, size.x, size.y),
+    };
+
+    for (const auto& candidate : candidates)
+    {
+        if (!area.contains(candidate) || candidate.intersects(anchor))
+            continue;
+        if (std::none_of(avoid.begin(), avoid.end(), [&candidate](const auto& other) { return candidate.intersects(other); }))
+            return candidate;
+    }
+    return std::nullopt;
+}
+
 Tooltip::Tooltip()
 {
-    // A static bubble must not block the mouse for the controls under it.
+    // The bubble must not block the mouse for the controls under it.
     setInterceptsMouseClicks(false, false);
+    setWantsKeyboardFocus(false);
+    // The control description already has this text, so a screen reader must not read it a second time.
+    setAccessible(false);
 }
 
 void Tooltip::setText(juce::String text)
 {
     text_ = std::move(text);
-    setTitle(text_);
     repaint();
 }
 
@@ -40,12 +72,6 @@ juce::Rectangle<int> Tooltip::preferredBounds()
 
 void Tooltip::paint(juce::Graphics& graphics)
 {
-    // juce::TooltipWindow uses the same method, so a static bubble and a hover tooltip look the same.
     getLookAndFeel().drawTooltip(graphics, text_, getWidth(), getHeight());
-}
-
-std::unique_ptr<juce::AccessibilityHandler> Tooltip::createAccessibilityHandler()
-{
-    return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::tooltip);
 }
 } // namespace solstice::ui

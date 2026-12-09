@@ -1,10 +1,13 @@
 #pragma once
 
 #include "components/ActionButton.h"
+#include "components/HelpModel.h"
 #include "components/IconButton.h"
 #include "components/StatusBadge.h"
 #include "components/TabButton.h"
+#include "components/Tooltip.h"
 #include "components/ValueControl.h"
+#include "shell/HelpView.h"
 #include "theme/SolsticeTheme.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -12,6 +15,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace solstice::ui
@@ -192,13 +196,39 @@ struct TopBarModel
  * A modal panel covers the whole canvas. The shell does not own it. When the
  * modal closes, focus returns to the opener control.
  *
+ * Help: the shell owns one HelpView and one Tooltip. Both are canvas
+ * children above the page, the workspace, and the modal, so the canvas
+ * transform scales them. The help topic comes from the pointer first and
+ * from the keyboard focus second. The shell finds the nearest HelpTarget
+ * above the component under the pointer or in focus. A focus change that a
+ * click or the shell itself makes does not select a topic. While a modal
+ * shows, only its controls give a topic. While the pointer is on HelpView,
+ * the topic stays. HelpView shows a topic at once in the help place (see
+ * helpPlace). The tooltip shows after tokens::size::tooltipDelayMs next to
+ * the target. It shows tooltipText of the help model, or the getTooltip text
+ * of a juce::TooltipClient without a help model. It does not cover its
+ * target, the focused control, or HelpView. If no position fits, it does not
+ * show. A pointer press hides it. A page change or a modal change clears
+ * the topic, the pin, and the tooltip.
+ *
+ * F1 pins the topic, or the page topic without a target, and moves the focus
+ * into HelpView. F1 or Escape in HelpView returns the focus to the control
+ * that had it, then to the modal, then to the selected tab. HelpView is not
+ * in the Tab order.
+ *
  * Construct and call every method on the JUCE message thread. A callback can
  * change the shell. A callback must not delete the shell. It cannot fail and
  * writes no disk state.
  */
-class AppShell final : public juce::Component, private juce::FocusChangeListener
+class AppShell final : public juce::Component, private juce::FocusChangeListener, private juce::Timer
 {
 public:
+    /**
+     * Returns the help of the page that shows, or of the modal if one shows.
+     * The shell calls it on the JUCE message thread for the page topic. It
+     * must not change the shell. An empty result means no page topic.
+     */
+    using PageHelpProvider = std::function<std::optional<HelpModel>(const juce::String& pageName, const juce::Component* modal)>;
     /** Installs the look and feel and starts to track keyboard focus. Navigation starts hidden. */
     AppShell();
     /** Removes the page, the workspace, the modal, and the look and feel. The app keeps ownership of them. */
@@ -219,7 +249,8 @@ public:
     void setPage(juce::Component* page, juce::String pageName, juce::Component* workspace = nullptr);
     /**
      * Returns the page area in canvas coordinates. With withWorkspace true, it
-     * returns the area above the workspace.
+     * returns the area above the workspace. The area ends above the Help
+     * strip while the strip shows.
      */
     juce::Rectangle<int> pageBounds(bool withWorkspace = false) const;
     /** Returns the page that shows now, or nullptr. The app owns it. */
@@ -254,9 +285,7 @@ public:
     double canvasScale() const noexcept { return scale_; }
     /**
      * Returns the canvas. It holds the top bar, the page, the workspace, the
-     * modal, and each menu and tooltip. The shell owns it. Give it to a
-     * juce::TooltipWindow as the parent component, so the tooltips scale with
-     * the canvas.
+     * modal, HelpView, the tooltip, and each menu. The shell owns it.
      */
     juce::Component& canvas() noexcept;
     /**
@@ -369,6 +398,51 @@ public:
     /** Returns the modal panel, or nullptr. */
     juce::Component* modal() const noexcept { return modal_.getComponent(); }
 
+    /**
+     * Sets the provider of the page and modal topics. The shell copies it.
+     * With a provider, INSTALL and onboarding show the Help strip. An empty
+     * provider removes the page topics and the strip.
+     */
+    void setPageHelp(PageHelpProvider provider);
+    /**
+     * Returns the help place now. A page with the navigation hidden, or the
+     * INSTALL page, is a workflow page: Strip with a page help provider, else
+     * None. The flow mode otherwise gives None. The fixed mode gives
+     * InfoPanel with a workspace or a modal, and ModeBox without them.
+     */
+    HelpPlace helpPlace() const;
+    /** Returns the help view. The shell owns it. */
+    HelpView& helpView() noexcept { return helpView_; }
+    /** Returns the tooltip bubble. The shell owns it. */
+    Tooltip& tooltip() noexcept { return tooltip_; }
+    /** Returns the topic from the pin, the pointer, or the focus, or nothing. It does not include the idle page topic. */
+    std::optional<HelpModel> helpTopic() const;
+    /** Returns the page or modal topic from the provider, or nothing. */
+    std::optional<HelpModel> pageTopic() const;
+    /** Returns true while the tooltip delay runs. */
+    bool isTooltipPending() const noexcept { return tooltipPending_; }
+    /**
+     * Ends the tooltip delay now and shows the tooltip if its target still
+     * shows and a position fits. The delay timer calls it. Returns true if the
+     * tooltip shows.
+     */
+    bool showPendingTooltip();
+    /**
+     * Sets the component under the pointer, as a pointer move does. The
+     * pointer listener of the canvas calls it. A fixture without a window can
+     * call it too. nullptr means the pointer is not on the canvas. During a
+     * drag it does nothing.
+     */
+    void setPointerTarget(juce::Component* component);
+    /** Hides the tooltip and stops its delay. */
+    void hideTooltip();
+    /**
+     * JUCE calls this method on the message thread. F1 moves into HelpView as
+     * the class comment describes. Escape hides a visible tooltip and returns
+     * false, so the overlay behavior continues.
+     */
+    bool keyPressed(const juce::KeyPress& key) override;
+
     /** JUCE calls this method on the message thread. It fills the space around the canvas with the window token. */
     void paint(juce::Graphics&) override;
     /** JUCE calls this method on the message thread for layout. It cannot fail. */
@@ -382,9 +456,21 @@ private:
     class PresetName;
     class MasterKnob;
     class Traverser;
+    class HelpPointer;
     struct Region;
 
     void globalFocusChanged(juce::Component* focusedComponent) override;
+    void timerCallback() override;
+    void updateHelp();
+    void clearHelp();
+    void raiseHelp();
+    void enterHelp();
+    void leaveHelp();
+    void moveFocus(juce::Component& target);
+    juce::Component* tooltipOwner(juce::Component* source) const;
+    bool isHelpSource(const juce::Component* component) const;
+    juce::Rectangle<int> helpBounds(HelpPlace place) const;
+    int stripHeight() const;
     void paintCanvas(juce::Graphics&);
     void paintFocusRing(juce::Graphics&);
     void layoutViewport();
@@ -450,6 +536,20 @@ private:
     double minimumScale_ { tokens::canvas::minimumScale };
     double scale_ { 1.0 };
 
+    HelpView helpView_;
+    Tooltip tooltip_;
+    std::unique_ptr<HelpPointer> helpPointer_;
+    PageHelpProvider pageHelp_;
+    juce::Component::SafePointer<juce::Component> hover_;
+    juce::Component::SafePointer<juce::Component> keyboard_;
+    juce::Component::SafePointer<juce::Component> dragTarget_;
+    juce::Component::SafePointer<juce::Component> ignoredFocus_;
+    juce::Component::SafePointer<juce::Component> lastFocus_;
+    juce::Component::SafePointer<juce::Component> helpReturn_;
+    juce::Component::SafePointer<juce::Component> tooltipOwner_;
+    std::optional<HelpModel> pinned_;
+    std::optional<HelpModel> topic_;
+    bool tooltipPending_ { false };
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AppShell)
 };
 } // namespace solstice::ui

@@ -121,4 +121,6 @@ void registerUnsaved(EditorParts& parts);
 void registerPresetBrowser(EditorParts& parts);
 /** Slice M: SAVE AS. */
 void registerSaveAs(EditorParts& parts);
+/** #63 Slice B: page and modal help topics from docs/design/help-and-tooltips.md. */
+void registerHelp(EditorParts& parts);
 } // namespace solstice::app::editor
