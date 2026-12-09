@@ -125,6 +125,7 @@ SourcePanel::SourcePanel(int source)
 
     const auto valid = source >= 1 && source <= 6;
     wavetable_.addAndMakeVisible(wavetableDisplay_);
+    wavetable_.addAndMakeVisible(wavetableHelp_);
     if (valid)
     {
         fields_.knob(wavetable_, id("Wavetable Position"), "WT Pos");
@@ -142,6 +143,7 @@ SourcePanel::SourcePanel(int source)
     }
 
     noise_.addAndMakeVisible(noiseDisplay_);
+    noise_.addAndMakeVisible(noiseHelp_);
     if (valid)
     {
         fields_.selector(noise_, id("Noise Type"), "Noise type");
@@ -158,7 +160,10 @@ SourcePanel::SourcePanel(int source)
     readOnly_.addAndMakeVisible(readOnlyBadge_);
     reason_.setName("Read-only reason");
     readOnly_.addAndMakeVisible(reason_);
+    readOnly_.addAndMakeVisible(badgeHelp_);
+    readOnly_.addAndMakeVisible(reasonHelp_);
     addChildComponent(readOnlyDisplay_);
+    addChildComponent(readOnlyHelp_);
 
     // The stored Sampler fields show read-only beside the Sampler display. The catalog hides them from the generic list,
     // so the panel reads the full section. The other leftover fields go to MORE. The mixer sends are on ROUTING.
@@ -199,7 +204,7 @@ SourcePanel::SourcePanel(int source)
     moreButton_.setCompact(true);
     moreButton_.setTitle("More source controls");
     moreButton_.onClick = [this] { setMoreOpen(!moreOpen_); };
-    addChildComponent(moreButton_);
+    addAndMakeVisible(moreHelp_);
     moreButton_.setVisible(!more.empty());
 
     setModel({});
@@ -235,17 +240,32 @@ void SourcePanel::setModel(SourcePanelModel model)
     display(noiseDisplay_, "Noise Display", "Noise waveform");
     display(readOnlyDisplay_, "Stored Display", "Source waveform");
 
+    reason_.setText("Solstice edits only Wavetable and Noise sources. It keeps the stored " + kindName(kind_)
+                    + " settings.");
+
+    // The displays and the read-only parts have no field of their own, so they give the topic of the field that they
+    // show.
+    const auto type = section_ + " Type";
+    const std::vector<HelpNotice> stored { { HelpNoticeKind::Unsupported, reason_.getText(),
+                                             "Select Wavetable or Noise in Source type to edit this source." } };
+
     ControlModel content;
     content.id = section_ + " Stored Content";
     content.label = "Content name";
     content.compact = true;
     content.enabled = model_.enabled;
     content.readOnly = true;
+    content.help = catalogHelp(type, model_.contentName, stored);
     content_->setOptions({ model_.contentName });
     content_->setModel(std::move(content));
 
-    reason_.setText("Solstice edits only Wavetable and Noise sources. It keeps the stored " + kindName(kind_)
-                    + " settings.");
+    wavetableHelp_.setHelp(catalogHelp(section_ + " Wavetable Position"));
+    noiseHelp_.setHelp(findHelp((section_ + " Noise Type").toStdString()) != nullptr ? catalogHelp(section_ + " Noise Type")
+                                                                                     : catalogHelp(type));
+    readOnlyHelp_.setHelp(catalogHelp(type, kindName(kind_), stored));
+    badgeHelp_.setHelp(catalogHelp(type, kindName(kind_), stored));
+    reasonHelp_.setHelp(catalogHelp(type, kindName(kind_), stored));
+    moreHelp_.setHelp(catalogHelp("page.synth"));
 
     resized();
     repaint();
@@ -311,7 +331,7 @@ void SourcePanel::resized()
 
     // The MORE button sits at the top right, above the groups.
     const auto button = moreButton_.preferredWidth(tokens::space::sm);
-    moreButton_.setBounds(getWidth() - pad - button, tokens::editor::selectionAccent + pad / 2, button, line);
+    moreHelp_.setBounds(getWidth() - pad - button, tokens::editor::selectionAccent + pad / 2, button, line);
 
     // Wavetable: the display at the left, then one row of six controls under the group title.
     const auto group = local(canvas::wavetableGroup);
@@ -406,7 +426,7 @@ void SourcePanel::resized()
 
     filter_.setBounds(kind_ == SourceKind::Wavetable ? local(canvas::sourceFilter) : local(canvas::displaySourceFilter));
 
-    moreView_->setBounds(getLocalBounds().withTrimmedTop(moreButton_.getBottom() + gap));
+    moreView_->setBounds(getLocalBounds().withTrimmedTop(moreHelp_.getBottom() + gap));
     moreView_->relayout();
 }
 

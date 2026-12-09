@@ -2,6 +2,7 @@
 
 #include "components/ComboBox.h"
 #include "components/CurveGraph.h"
+#include "components/HelpModel.h"
 #include "components/Knob.h"
 #include "components/SegmentedSelector.h"
 #include "components/Toggle.h"
@@ -10,6 +11,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
+#include <optional>
 #include <vector>
 
 /**
@@ -150,6 +152,16 @@ void drawPreviewWell(juce::Graphics& graphics,
                      bool enabled);
 
 /**
+ * Returns the help of the catalog topic with the ID, with the value and the
+ * notices. A UI part with no topic of its own uses the topic of the field
+ * that it shows. An ID with no topic gives nothing. Any thread can call it.
+ * Allocation can throw an exception.
+ */
+std::optional<HelpModel> catalogHelp(const juce::String& id,
+                                     std::optional<juce::String> value = std::nullopt,
+                                     std::vector<HelpNotice> notices = {});
+
+/**
  * Small square button of the SYNTH source rows and filters. It shows a letter
  * or a number, or it draws an arrow, a keyboard, or a pitch bend glyph. The
  * role gives the kind of control: a button sends one press, a toggle shows its
@@ -163,10 +175,13 @@ void drawPreviewWell(juce::Graphics& graphics,
  * click through onClick. A read-only badge sends no event and calls no
  * onClick. A disabled, read-only, or busy model sends no event.
  *
+ * The button is a help target. setHelp sets the help and the accessible
+ * description. A read of the help or the description sends no event.
+ *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. It cannot fail and writes no disk state.
  */
-class GlyphButton final : public juce::Button
+class GlyphButton final : public juce::Button, public SettableHelpTarget
 {
 public:
     /** The drawn content. Text draws the text of the constructor. */
@@ -195,6 +210,8 @@ public:
     void setModel(ControlModel model);
     /** Returns the last model. */
     const ControlModel& model() const noexcept { return model_; }
+    /** Sets the help. The full help text is the accessible description. Nothing removes the description. */
+    void setHelp(std::optional<HelpModel> help);
     /** Sets the value that a Button role sends on a press. */
     void setPressValue(double value) noexcept { pressValue_ = value; }
     /** Sets the one callback for the events of the Toggle and Button roles. */
@@ -248,6 +265,74 @@ private:
 };
 
 /**
+ * A transparent help area over one display component, such as a graph, a
+ * status badge, or a line of text. The display takes no pointer input, so
+ * the zone takes the pointer for it and gives its help. The zone follows the
+ * bounds and the visibility of the display. It draws nothing, takes no
+ * keyboard focus, and is not in the accessibility tree. setHelp puts the
+ * full help text into the accessible description of the display.
+ *
+ * The zone sends no event. A click on the zone reaches the mouse listeners
+ * of its ancestors only. The owner adds the zone to the parent of the
+ * display, above the display in the child order. The display must exist for
+ * the full life of the zone. Construct and use it on the JUCE message
+ * thread. It cannot fail.
+ */
+class HelpZone final : public juce::Component, public SettableHelpTarget, private juce::ComponentListener
+{
+public:
+    /** Starts to follow the display. */
+    explicit HelpZone(juce::Component& display);
+    /** Stops to follow the display. */
+    ~HelpZone() override;
+
+    /** Sets the help. The full help text is the accessible description of the display. */
+    void setHelp(std::optional<HelpModel> help);
+    /** Returns the display. */
+    juce::Component& display() const noexcept { return display_; }
+
+    /** JUCE calls this method on the message thread when the zone gets a parent. */
+    void parentHierarchyChanged() override;
+
+private:
+    void componentMovedOrResized(juce::Component&, bool, bool) override;
+    void componentVisibilityChanged(juce::Component&) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void follow();
+
+    juce::Component& display_;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HelpZone)
+};
+
+/**
+ * Holds one control that has no help of its own, for example an
+ * ActionButton, and gives its help. The control fills the frame. The frame
+ * passes clicks to the control. setHelp puts the full help text into the
+ * accessible description of the control.
+ *
+ * Its parent owns it. The owner of the control keeps the control alive while
+ * the frame exists. Construct and use it on the JUCE message thread. It
+ * cannot fail.
+ */
+class HelpFrame final : public juce::Component, public SettableHelpTarget
+{
+public:
+    /** Adds the control as the child of the frame. Its visibility does not change. */
+    explicit HelpFrame(juce::Component& control);
+
+    /** Sets the help. The full help text is the accessible description of the control. */
+    void setHelp(std::optional<HelpModel> help);
+    /** JUCE calls this method on the message thread for layout. It cannot fail. */
+    void resized() override;
+
+private:
+    juce::Component& control_;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HelpFrame)
+};
+
+/**
  * The value controls of a fixed editor layout. Each control binds one schema
  * ID from the catalog and shows a fixed label. The label is also the
  * accessible name. setValues sends each control its model from
@@ -294,7 +379,8 @@ public:
     /**
      * Sends a model to each control. A disabled set sends no event. The
      * controls of the unavailable schema IDs show the disabled state and send
-     * no event.
+     * no event. Each GlyphButton gets the help of the model from
+     * makeControlModel, with the value text of the model.
      */
     void setValues(const ControlValues& values, bool enabled, const juce::StringArray& unavailable = {});
     /** Shows or hides each control of an ID. The control of a missing field stays hidden. */

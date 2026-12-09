@@ -267,6 +267,19 @@ juce::String specLabel(std::string_view text)
 }
 } // namespace
 
+std::optional<HelpModel> catalogHelp(const juce::String& id, std::optional<juce::String> value, std::vector<HelpNotice> notices)
+{
+    const auto* topic = findHelp(id.toStdString());
+    if (topic == nullptr)
+        return std::nullopt;
+
+    auto help = helpModel(*topic);
+    if (value.has_value() && value->isNotEmpty())
+        help.value = std::move(value);
+    help.notices = std::move(notices);
+    return help;
+}
+
 GlyphButton::GlyphButton(Glyph glyph, Role role, juce::String text)
     : juce::Button(text), glyph_(glyph), role_(role), text_(std::move(text))
 {
@@ -295,6 +308,12 @@ void GlyphButton::setModel(ControlModel model)
 void GlyphButton::setEventCallback(ControlEventCallback callback)
 {
     callback_ = std::move(callback);
+}
+
+void GlyphButton::setHelp(std::optional<HelpModel> help)
+{
+    setDescription(help.has_value() ? helpText(*help) : juce::String());
+    setHelpModel(std::move(help));
 }
 
 bool GlyphButton::isOn() const noexcept
@@ -427,6 +446,69 @@ void LabelClip::resized()
     control_->setBounds(0, -label, getWidth(), label + getHeight());
 }
 
+HelpZone::HelpZone(juce::Component& display) : display_(display)
+{
+    setInterceptsMouseClicks(true, false);
+    setWantsKeyboardFocus(false);
+    display_.addComponentListener(this);
+    follow();
+}
+
+HelpZone::~HelpZone()
+{
+    display_.removeComponentListener(this);
+}
+
+void HelpZone::setHelp(std::optional<HelpModel> help)
+{
+    display_.setDescription(help.has_value() ? helpText(*help) : juce::String());
+    setHelpModel(std::move(help));
+}
+
+void HelpZone::parentHierarchyChanged()
+{
+    follow();
+}
+
+void HelpZone::componentMovedOrResized(juce::Component&, bool, bool)
+{
+    follow();
+}
+
+void HelpZone::componentVisibilityChanged(juce::Component&)
+{
+    follow();
+}
+
+std::unique_ptr<juce::AccessibilityHandler> HelpZone::createAccessibilityHandler()
+{
+    return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::ignored);
+}
+
+void HelpZone::follow()
+{
+    setBounds(display_.getBounds());
+    setVisible(display_.isVisible());
+}
+
+HelpFrame::HelpFrame(juce::Component& control) : control_(control)
+{
+    // The frame has no input of its own. A click outside the control reaches the component under the frame.
+    setInterceptsMouseClicks(false, true);
+    addChildComponent(control_);
+}
+
+void HelpFrame::setHelp(std::optional<HelpModel> help)
+{
+    control_.setDescription(help.has_value() ? helpText(*help) : juce::String());
+    setHelpModel(std::move(help));
+}
+
+void HelpFrame::resized()
+{
+    control_.setBounds(getLocalBounds());
+}
+
 FieldControls::FieldControls(ControlEventCallback callback) : callback_(std::move(callback)) {}
 
 FieldControls::Entry* FieldControls::add(const juce::String& id, const juce::String& label)
@@ -528,13 +610,19 @@ void FieldControls::apply(Entry& entry, const ControlValues& values, bool enable
     model.compact = true;
     model.enabled = model.enabled && enabled;
     entry.present = field.present;
-
+    // A selector clip holds a primitive that is its own help target, so only the glyph buttons need help here.
     if (auto* knob = dynamic_cast<Knob*>(entry.control))
         knob->setModel(std::move(model));
     else if (auto* toggle = dynamic_cast<Toggle*>(entry.control))
         toggle->setModel(std::move(model));
     else if (auto* button = dynamic_cast<GlyphButton*>(entry.control))
+    {
+        auto help = model.help;
+        if (help.has_value() && !help->value.has_value() && model.valueText.isNotEmpty())
+            help->value = model.valueText;
         button->setModel(std::move(model));
+        button->setHelp(std::move(help));
+    }
     else if (auto* box = dynamic_cast<ComboBox*>(entry.control))
         box->setModel(std::move(model));
     else if (auto* segments = dynamic_cast<SegmentedSelector*>(entry.control))

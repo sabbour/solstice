@@ -12,6 +12,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -47,6 +48,15 @@ struct SourcePanelModel
  *   beside the display.
  *
  * The local filter shows in every state.
+ *
+ * Help: each display and each read-only part gives the catalog help of the
+ * field that it shows. The Wavetable display gives the WT Pos topic, and the
+ * noise display gives the noise type topic, or the source type topic for a
+ * source with no noise type field. In the read-only state, the display, the
+ * stored content, the READ-ONLY badge, and the reason give the source type
+ * topic with an Unsupported notice. The notice has the reason and the type
+ * change that makes the source editable. The MORE button gives the SYNTH
+ * page topic. The help of the field controls comes from FieldControls.
  *
  * The source fields that have no place in the row, in these groups, or in the
  * ROUTING sends are in a MORE area. The MORE button at the top
@@ -97,6 +107,18 @@ public:
     FilterCard& filter() noexcept { return filter_; }
     /** Returns the MORE button. */
     ActionButton& moreButton() noexcept { return moreButton_; }
+    /** Returns the help frame of the MORE button. */
+    HelpFrame& moreHelp() noexcept { return moreHelp_; }
+    /** Returns the display of the Noise group. */
+    CurveGraph& noiseDisplay() noexcept { return noiseDisplay_; }
+    /** Returns the stored content selector of the read-only state. */
+    ComboBox& storedContent() noexcept { return *content_; }
+    /**
+     * Returns a help area: 0 is the Wavetable display, 1 the noise display, 2
+     * the read-only display, 3 the READ-ONLY badge, and 4 the reason. The
+     * index must be 0 to 4.
+     */
+    HelpZone& helpZone(int index) noexcept { return *helpZones_[static_cast<std::size_t>(index)]; }
     /** Returns the grid of the MORE area. */
     SchemaControlGrid& moreGrid() noexcept { return *moreGrid_; }
     /** Returns true if the MORE area shows. */
@@ -133,9 +155,16 @@ private:
     std::unique_ptr<LabelClip> contentClip_;
     StatusBadge readOnlyBadge_;
     TextLine reason_ { tokens::type::detail };
+    HelpZone wavetableHelp_ { wavetableDisplay_ };
+    HelpZone noiseHelp_ { noiseDisplay_ };
+    HelpZone readOnlyHelp_ { readOnlyDisplay_ };
+    HelpZone badgeHelp_ { readOnlyBadge_ };
+    HelpZone reasonHelp_ { reason_ };
+    std::array<HelpZone*, 5> helpZones_ { &wavetableHelp_, &noiseHelp_, &readOnlyHelp_, &badgeHelp_, &reasonHelp_ };
     std::unique_ptr<SchemaControlGrid> storedControls_;
     FilterCard filter_;
     ActionButton moreButton_ { "MORE", ActionButton::Variant::Secondary };
+    HelpFrame moreHelp_ { moreButton_ };
     std::unique_ptr<SchemaControlGrid> moreGrid_;
     std::unique_ptr<MoreArea> moreArea_;
     std::unique_ptr<ScrollPanel> moreView_;

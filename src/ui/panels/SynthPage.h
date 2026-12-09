@@ -59,6 +59,11 @@ struct SynthPageModel
  * before it, because the preset format has no field for it. The row, its
  * waveform, and the expanded source show the chosen wavetable at once.
  *
+ * Each structural control of the page gives catalog help: the composites
+ * give the topics of the fields that they show, and the analyzer graphs give
+ * the SYNTH page topic. The page itself is not a help target, so a point
+ * with no control gives the page topic of AppShell.
+ *
  * The page sends each preset edit to the edit callback. It does not store an
  * edit. The owner sends a new model. The app owns the page. Construct,
  * update, and use it on the JUCE message thread. It writes no disk state and
@@ -108,6 +113,8 @@ public:
     juce::Component& analyzer() noexcept;
     /** Returns the WAVEFORM graph (0) or the SPECTRUM graph (1) of the analyzer. The page owns it. */
     CurveGraph& analyzerGraph(int index) noexcept;
+    /** Returns the help area over the WAVEFORM graph (0) or the SPECTRUM graph (1). The page owns it. */
+    HelpZone& analyzerHelp(int index) noexcept;
     /** Returns the strip of Filter 1 (0) or Filter 2 (1). The page owns it. */
     FilterCard& filter(int index) noexcept { return *filters_[static_cast<std::size_t>(index)]; }
 

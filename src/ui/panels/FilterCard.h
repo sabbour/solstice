@@ -47,6 +47,11 @@ struct FilterCardModel
  * sends no event. The strip does not store a committed value. The owner
  * sends a new model.
  *
+ * Help: the response graph gives the filter type topic, and the tone arrows
+ * give the PRE / POST topic. While the filter is off, the response graph and
+ * the arrows also give a notice to turn on the filter. The help of the field
+ * controls comes from FieldControls.
+ *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. The callback must not delete the strip. A number outside the
  * catalog gives a strip with no controls. It cannot fail and writes no disk
@@ -79,6 +84,10 @@ public:
     juce::Component* control(const juce::String& schemaId) const;
     /** Returns the response graph. */
     const CurveGraph& response() const noexcept { return response_; }
+    /** Returns the help area over the response graph. */
+    HelpZone& responseHelp() noexcept { return responseHelp_; }
+    /** Returns a tone arrow of the Source style: false is Previous, true is Next. */
+    GlyphButton& toneArrow(bool next) noexcept { return next ? nextTone_ : previousTone_; }
     /** Returns the tone stage group. */
     juce::Component& tone() noexcept { return tone_; }
     /**
@@ -108,6 +117,7 @@ private:
     ControlEventCallback callback_;
     FieldControls fields_;
     CurveGraph response_;
+    HelpZone responseHelp_ { response_ };
     juce::Component tone_;
     GlyphButton previousTone_ { GlyphButton::Glyph::Previous, GlyphButton::Role::Button };
     GlyphButton nextTone_ { GlyphButton::Glyph::Next, GlyphButton::Role::Button };

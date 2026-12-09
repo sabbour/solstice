@@ -8,7 +8,9 @@
 #include "editor/SynthFixture.h"
 #include "panels/ControlFactory.h"
 #include "panels/LowerWorkspace.h"
+#include "panels/SourceParts.h"
 #include "panels/SynthPage.h"
+#include "schema/ControlCatalog.h"
 #include "shell/AppShell.h"
 
 #include <algorithm>
@@ -620,4 +622,145 @@ TEST_CASE("A Noise source has no pitch controls and no content arrows in its row
     CHECK_FALSE(has("Coarse"));
     CHECK_FALSE(has("Previous content"));
     CHECK_FALSE(has("WT Pos"));
+}
+
+namespace
+{
+// True when the component and each parent up to the shell are visible.
+bool visibleIn(const juce::Component& component, const juce::Component& shell)
+{
+    for (auto* item = &component; item != nullptr && item != &shell; item = item->getParentComponent())
+        if (!item->isVisible())
+            return false;
+    return true;
+}
+
+// Collects the visible structural help parts of the SYNTH page.
+void collectHelpParts(juce::Component& component, const juce::Component& shell, std::vector<juce::Component*>& parts)
+{
+    for (auto* child : component.getChildren())
+    {
+        if (!visibleIn(*child, shell))
+            continue;
+        if (dynamic_cast<ui::GlyphButton*>(child) != nullptr || dynamic_cast<ui::ComboBox*>(child) != nullptr
+            || dynamic_cast<ui::HelpZone*>(child) != nullptr || dynamic_cast<ui::HelpFrame*>(child) != nullptr)
+            parts.push_back(child);
+        collectHelpParts(*child, shell, parts);
+    }
+}
+
+// Reads the help of a part through AppShell, as the pointer and F1 do.
+ui::HelpModel helpAt(SynthCanvas& canvas, juce::Component& part)
+{
+    canvas.shell.setPointerTarget(&part);
+    const auto help = canvas.shell.helpTopic();
+    REQUIRE(help.has_value());
+    return *help;
+}
+
+bool hasNotice(const ui::HelpModel& help, ui::HelpNoticeKind kind)
+{
+    return std::any_of(help.notices.begin(), help.notices.end(), [kind](const ui::HelpNotice& notice)
+    {
+        return notice.kind == kind && notice.reason.isNotEmpty() && notice.nextAction.isNotEmpty();
+    });
+}
+} // namespace
+
+TEST_CASE("HELP-SYNTH: each visible SYNTH structural control gives its catalog help and sends no action")
+{
+    for (const auto state :
+         { SynthState::ExpandedWavetable, SynthState::ExpandedNoise, SynthState::ExpandedReadOnly, SynthState::Analyzer })
+    {
+        CAPTURE(static_cast<int>(state));
+        SynthCanvas canvas(1.0, state);
+        std::vector<juce::Component*> parts;
+        collectHelpParts(canvas.synth, canvas.shell, parts);
+        REQUIRE(parts.size() >= 12);
+
+        for (auto* part : parts)
+        {
+            CAPTURE(part->getName().toStdString());
+            const auto* target = dynamic_cast<const ui::HelpTarget*>(part);
+            REQUIRE(target != nullptr);
+            const auto own = target->helpModel();
+            REQUIRE(own.has_value());
+            const auto help = helpAt(canvas, *part);
+            CHECK(help.id == own->id);
+            const auto* topic = ui::findHelp(help.id.toStdString());
+            REQUIRE(topic != nullptr);
+            CHECK(help.id == juce::String(std::string(topic->id)));
+            CHECK(help.summary.isNotEmpty());
+            CHECK(help.detail.isNotEmpty());
+            // A help area puts its text on the component that it covers.
+            const juce::Component* described = part;
+            if (const auto* zone = dynamic_cast<const ui::HelpZone*>(part))
+                described = &zone->display();
+            else if (dynamic_cast<const ui::HelpFrame*>(part) != nullptr)
+                described = part->getChildComponent(0);
+            // A selector writes its help into the description of its own focus target. ControlFactory tests cover it.
+            if (dynamic_cast<ui::ComboBox*>(part) == nullptr)
+                CHECK(described->getDescription() == ui::helpText(help));
+        }
+        CHECK(canvas.edits.empty());
+    }
+}
+
+TEST_CASE("HELP-SYNTH: source and filter parts give the topic of the field that they show")
+{
+    SynthCanvas canvas;
+    auto& synth = canvas.synth;
+
+    const auto content = helpAt(canvas, synth.source(0).contentArrow(true));
+    CHECK(content.id == juce::String(std::string(ui::findHelp("Source 1 Type")->id)));
+    CHECK(content.title.isNotEmpty());
+    CHECK(helpAt(canvas, synth.source(0).waveformHelp()).id == content.id);
+    CHECK(helpAt(canvas, synth.expanded(0).helpZone(0)).id
+          == juce::String(std::string(ui::findHelp("Source 1 Wavetable Position")->id)));
+    CHECK(helpAt(canvas, synth.filter(0).responseHelp()).id
+          == juce::String(std::string(ui::findHelp("Filter 1 Type")->id)));
+    CHECK(helpAt(canvas, synth.expanded(0).filter().toneArrow(true)).id
+          == juce::String(std::string(ui::findHelp("Source 1 Filter Tone Post Mode Enabled")->id)));
+    CHECK(helpAt(canvas, synth.expanded(0).moreHelp()).id == "page.synth");
+
+    // The preset format has no Pitch Bend field, so the switch says why it cannot change.
+    const auto bend = helpAt(canvas, synth.source(0).pitchBend());
+    REQUIRE(bend.notices.size() == 1);
+    CHECK(bend.notices[0].kind == ui::HelpNoticeKind::Unsupported);
+    CHECK(bend.notices[0].reason.isNotEmpty());
+
+    // Source 2 is off in the fixture. Its row says why and how to turn it on.
+    CHECK(hasNotice(helpAt(canvas, synth.source(1).badge()), ui::HelpNoticeKind::DisabledDependency));
+    CHECK_FALSE(hasNotice(helpAt(canvas, synth.source(0).badge()), ui::HelpNoticeKind::DisabledDependency));
+    CHECK(canvas.edits.empty());
+}
+
+TEST_CASE("HELP-SYNTH: the read-only source gives the stored kind and the next action")
+{
+    SynthCanvas canvas(1.0, SynthState::ExpandedReadOnly);
+    auto& panel = canvas.synth.expanded(canvas.synth.selectedSource().value());
+    REQUIRE(panel.readOnlyGroup().isVisible());
+
+    for (int index = 2; index < 6; ++index)
+    {
+        CAPTURE(index);
+        juce::Component& part = index < 5 ? static_cast<juce::Component&>(panel.helpZone(index)) : panel.storedContent();
+        REQUIRE(visibleIn(part, canvas.shell));
+        const auto help = helpAt(canvas, part);
+        CHECK(help.id == juce::String(std::string(ui::findHelp((panel.section() + " Type").toStdString())->id)));
+        CHECK(hasNotice(help, ui::HelpNoticeKind::Unsupported));
+        CHECK(help.notices[0].reason.contains("Wavetable and Noise"));
+    }
+    CHECK(canvas.edits.empty());
+}
+
+TEST_CASE("HELP-SYNTH: a click on the row waveform still selects the row once")
+{
+    SynthCanvas canvas;
+    auto& zone = canvas.synth.source(4).waveformHelp();
+    REQUIRE(zone.getBounds() == canvas.synth.source(4).waveform().getBounds());
+    // The row listener on the sound area forwards nested clicks with the zone as the origin.
+    REQUIRE(zone.getParentComponent() == &canvas.synth.source(4).sound());
+    canvas.synth.source(4).mouseDown(click(zone));
+    CHECK(canvas.synth.selectedSource() == 4);
 }

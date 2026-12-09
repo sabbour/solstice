@@ -211,6 +211,8 @@ SourceCard::SourceCard(int source, Style style)
     // can select it. A click on the row background reaches mouseDown.
     header_.addMouseListener(clicks_.get(), true);
     sound_.addMouseListener(clicks_.get(), true);
+    // The help area of the waveform stays above the waveform after the order changes.
+    sound_.addAndMakeVisible(waveformHelp_);
     setModel({});
 }
 
@@ -233,6 +235,18 @@ void SourceCard::setModel(SourceCardModel model)
 
     const auto wavetable = kind_ == SourceKind::Wavetable && !model_.contents.isEmpty();
     const auto content = wavetable ? juce::jlimit(0, model_.contents.size() - 1, model_.content) : 0;
+
+    // The structural controls have no field of their own, so they give the topic of the field that they show.
+    std::vector<HelpNotice> row;
+    if (style_ == Style::Synth && poweredOff())
+        row.push_back({ HelpNoticeKind::DisabledDependency, section_ + " is off, so it makes no sound.",
+                        "Click the row to turn the source on." });
+    auto contentNotices = row;
+    if (!wavetable)
+        contentNotices.push_back({ HelpNoticeKind::Unsupported, "Solstice changes the content only for a Wavetable source.", {} });
+    const auto type = section_ + " Type";
+    const auto name = wavetable ? model_.contents[content] : model_.contentName;
+
     ControlModel box;
     box.id = section_ + " Content";
     box.label = "Content name";
@@ -241,6 +255,7 @@ void SourceCard::setModel(SourceCardModel model)
     box.readOnly = !wavetable;
     box.value = content;
     box.maximum = wavetable ? model_.contents.size() - 1 : 0;
+    box.help = catalogHelp(type, name, contentNotices);
     content_->setOptions(wavetable ? model_.contents : juce::StringArray { model_.contentName });
     content_->setModel(std::move(box));
 
@@ -271,7 +286,6 @@ void SourceCard::setModel(SourceCardModel model)
     bend.compact = true;
     bend.enabled = false;
     pitchBend_.setModel(std::move(bend));
-    pitchBend_.setTooltip("Pitch Bend or Glide. The preset format has no field for this switch, so Solstice cannot change it.");
 
     CurveModel wave;
     wave.id = section_ + " Waveform";
@@ -280,6 +294,15 @@ void SourceCard::setModel(SourceCardModel model)
     wave.readOnly = true;
     wave.enabled = model_.enabled;
     waveform_.setModel(std::move(wave));
+
+    previous_.setHelp(catalogHelp(type, name, contentNotices));
+    next_.setHelp(catalogHelp(type, name, contentNotices));
+    badge_.setHelp(catalogHelp(type, {}, row));
+    waveformHelp_.setHelp(catalogHelp(type, name, row));
+    pitchBend_.setHelp(catalogHelp(section_ + " Pitch Keytracking Enabled", {},
+                                   { { HelpNoticeKind::Unsupported,
+                                       "The preset format has no field for Pitch Bend or Glide, so Solstice cannot change it.",
+                                       {} } }));
 
     resized();
     repaint();
@@ -473,7 +496,8 @@ void SourceCard::rowClicked(const juce::MouseEvent& event)
         return;
 
     const auto off = poweredOff();
-    if (off || origin == this)
+    // The waveform takes no input. A click on its help area is a click on the row background.
+    if (off || origin == this || origin == &waveformHelp_)
         send(SelectSource { index_, SourceClick::Row, off });
 }
 } // namespace solstice::ui

@@ -122,10 +122,17 @@ public:
             graph->setInterceptsMouseClicks(false, false);
             addAndMakeVisible(*graph);
         }
+        // The analyzer shows when no source is selected, so its graphs give the SYNTH page topic.
+        for (auto* help : { &waveformHelp_, &spectrumHelp_ })
+        {
+            addAndMakeVisible(*help);
+            help->setHelp(catalogHelp("page.synth"));
+        }
         setSnapshot({}, true);
     }
 
     CurveGraph& graph(int index) noexcept { return index == 0 ? waveform_ : spectrum_; }
+    HelpZone& help(int index) noexcept { return index == 0 ? waveformHelp_ : spectrumHelp_; }
 
     void setSnapshot(const AnalyzerSnapshot& snapshot, bool enabled)
     {
@@ -185,6 +192,8 @@ public:
 private:
     CurveGraph waveform_;
     CurveGraph spectrum_;
+    HelpZone waveformHelp_ { waveform_ };
+    HelpZone spectrumHelp_ { spectrum_ };
 };
 
 SynthPage::SynthPage()
@@ -249,6 +258,11 @@ juce::Component& SynthPage::analyzer() noexcept
 CurveGraph& SynthPage::analyzerGraph(int index) noexcept
 {
     return analyzer_->graph(index);
+}
+
+HelpZone& SynthPage::analyzerHelp(int index) noexcept
+{
+    return analyzer_->help(index);
 }
 
 void SynthPage::setModel(SynthPageModel model)
