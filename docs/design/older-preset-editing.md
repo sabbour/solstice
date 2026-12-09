@@ -79,6 +79,26 @@ A: Export and host evidence -> B: Conversion rules -> C: Save As integration
 
 Branch `docs/older-preset-evidence`. Start with `2.0.10`, then add rows for the earlier shapes. Record the source version, shape, output version, and each sound-relevant change.
 
+#### Surveyed structural and field conversion table
+
+The table summarizes aggregate differences between `2.0.6`–`2.0.10` and `2.0.11` from the local survey of Factory Library, Soundpacks, and `test-data` files.
+
+| Source version | Observed shape and differences from `2.0.11` | Required `2.0.11` conversion |
+| --- | --- | --- |
+| `2.0.10` (66 files) | Root attributes, 41 top-level blocks, 12 `EFFECT_SLOT` records, and 2-node `MODMATRIX` curves match `2.0.11`. `WAVETABlE` slots omit `name`. | Set root `version` to `"2.0.11"`. Keep `WAVETABlE` slots, `PARAM` records, and `MODMATRIX` curves unchanged. |
+| `2.0.9` (801 files) | `Effects Bypass` is absent. 37 files have root `soundDialIndex`. 28 files have `RISEControllerSensitivities`. One file has a self-closing `EFFECT_CHAIN`, and one has two `EFFECT_CHAIN` blocks. Curves have 0 or 2–12 nodes. 41 legacy `PARAM` IDs (such as `Glide Duration`, `Modifier 1..4` fields, `Preset Polyphony`, and `Mono Voice Processing` fields) appear in subsets of files. | Set root `version` to `"2.0.11"`. Insert `Effects Bypass` with `"0.0"` when absent. Keep 0-node and multi-node `MODMATRIX` curves byte for byte. Preserve `Modulation Legacy Mode` and `Slide Absolute To Relative Mode Enabled`. Reject files with missing or duplicate `EFFECT_CHAIN` until structural repair is defined. |
+| `2.0.8` (414 files) and `2.0.7` (78 files) | `MM_INSTANCE1`, `MM_INSTANCE2`, and `MULTI_MOD` are present. `Effects Bypass` is absent. Curves have 2–4 nodes. Source `PARAM` IDs use `Source N Oscillator *` names (`Pulse Width`, `Detune`, `Symmetry`, `Wavetable Morph`, `Stereo Spread`, `Unison`, `Wavetable Position`). Effect `PARAM` IDs use pre-`2.0.9` names (`Bitcrusher Blend`, `Chorus Wet`/`Width`, `Compressor Mix`, `Delay Left`/`Right Wet`/`Feedback`, `Delay2 *`, `Distortion *`, `Distortion 2 *`, `Flanger Mix`/`Spread`, `Granular Delay *`, `Reverb *`). | Set root `version` to `"2.0.11"` and insert `Effects Bypass` (`"0.0"`). Rename `Source N Oscillator *` and pre-`2.0.9` `Effect N *` `PARAM` IDs to their `2.0.11` equivalents once Equator2 save-back exports prove each mapping. Keep multi-node curves byte for byte. |
+| `2.0.6` (322 files) | Lacks `MM_INSTANCE1`, `MM_INSTANCE2`, and `MULTI_MOD`, and instead contains `RAMP_1` and `RAMP_2`. 12 files have `EFFECT_SLOT` tags with only `uuid`. Uses the same pre-`2.0.9` source and effect `PARAM` names as `2.0.7`–`2.0.8`. Curves have 2–4 nodes. | Set root `version` to `"2.0.11"` and insert `Effects Bypass` (`"0.0"`). Supply default `MM_INSTANCE1`, `MM_INSTANCE2`, and `MULTI_MOD` blocks, complete `EFFECT_SLOT` attributes, and rename pre-`2.0.9` `PARAM` IDs once Equator2 save-back exports prove each mapping. |
+
+#### VST3 host readback and render evidence
+
+`solstice-vst3-probe` (`x64-release`) loaded clean `init MPE`-derived `2.0.11` candidates into `ROLI Studio Player.vst3` at 48,000 Hz with 512-sample blocks and fixed middle-C MIDI. Each probe used a fresh UUID and verified readback `version="2.0.16"`.
+
+- **Missing `Effects Bypass`**: Omitting `Effects Bypass` from `init MPE` reads back `Effects Bypass="0.0"` and renders RMS `0.069888`.
+- **Multi-node and empty curves**: Adding a 3-node `LFO 1:0 -> Filter 1:0` curve and a 0-node `LFO 2:0 -> Filter 1:1` curve reads back the exact 3 nodes and empty `CURVE_STATE` in `MODMATRIX` without truncation.
+- **`Modulation Legacy Mode`**: With `Filter 1 Enabled="1.0"`, `Filter 1 Cutoff="0.3"`, and `Amp Envelope:0 -> Filter 1:0` (`weight="0.5"`), `Modulation Legacy Mode="0.0"` renders RMS `0.094936` and `Modulation Legacy Mode="1.0"` renders RMS `0.063358` (difference RMS `0.100768`). Readback preserves the flag value (`0.0` vs `1.0`).
+- **Slide curves and `WAVETABlE` `name`**: [VST3 structure readback](../../test-data/equator2-2.0.11/evidence/host-vst3-structure/README.md) records the load-time Slide conversion (`(v + 1) / 2` and `2v - 1`) and shows that an omitted `WAVETABlE` `name` reads back as `name=""` with identical audio.
+
 For each supported shape, load the original and the `2.0.11` candidate in Equator2 and in Studio Player VST3. Use the same installed content for both files. In Equator2, compare the control values and save-back exports. In the VST3, use distinct probe UUIDs and wait for stable readback. In both hosts, compare owned values, ordered curves and routes, and content references. Compare fixed MIDI renders against repeat-load variation in each host.
 
 For Slide, include both Absolute and Relative modes. Use asymmetric points in each of `SLIDE0` through `SLIDE3`. Compare the mode flag and each ordered node list. Render an MPE Slide sweep that exercises the curve in each of the four assignments.
