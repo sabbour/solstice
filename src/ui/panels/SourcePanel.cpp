@@ -255,7 +255,7 @@ void SourcePanel::setModel(SourcePanelModel model)
     content.compact = true;
     content.enabled = model_.enabled;
     content.readOnly = true;
-    content.help = catalogHelp(type, model_.contentName, stored);
+    content.help = catalogHelp(juce::String("synth.source-content"), model_.contentName, stored);
     content_->setOptions({ model_.contentName });
     content_->setModel(std::move(content));
 
@@ -265,7 +265,7 @@ void SourcePanel::setModel(SourcePanelModel model)
     readOnlyHelp_.setHelp(catalogHelp(type, kindName(kind_), stored));
     badgeHelp_.setHelp(catalogHelp(type, kindName(kind_), stored));
     reasonHelp_.setHelp(catalogHelp(type, kindName(kind_), stored));
-    moreHelp_.setHelp(catalogHelp("page.synth"));
+    moreHelp_.setHelp(catalogHelp(juce::String("synth.source-more")));
 
     resized();
     repaint();

@@ -236,7 +236,8 @@ void SourceCard::setModel(SourceCardModel model)
     const auto wavetable = kind_ == SourceKind::Wavetable && !model_.contents.isEmpty();
     const auto content = wavetable ? juce::jlimit(0, model_.contents.size() - 1, model_.content) : 0;
 
-    // The structural controls have no field of their own, so they give the topic of the field that they show.
+    // The structural controls have no schema field. The content parts and the switch use their UI topics, and the badge
+    // and the waveform give the topic of the source type that they show.
     std::vector<HelpNotice> row;
     if (style_ == Style::Synth && poweredOff())
         row.push_back({ HelpNoticeKind::DisabledDependency, section_ + " is off, so it makes no sound.",
@@ -246,6 +247,7 @@ void SourceCard::setModel(SourceCardModel model)
         contentNotices.push_back({ HelpNoticeKind::Unsupported, "Solstice changes the content only for a Wavetable source.", {} });
     const auto type = section_ + " Type";
     const auto name = wavetable ? model_.contents[content] : model_.contentName;
+    const juce::String contentTopic { "synth.source-content" };
 
     ControlModel box;
     box.id = section_ + " Content";
@@ -255,12 +257,12 @@ void SourceCard::setModel(SourceCardModel model)
     box.readOnly = !wavetable;
     box.value = content;
     box.maximum = wavetable ? model_.contents.size() - 1 : 0;
-    box.help = catalogHelp(type, name, contentNotices);
+    box.help = catalogHelp(contentTopic, name, contentNotices);
     content_->setOptions(wavetable ? model_.contents : juce::StringArray { model_.contentName });
     content_->setModel(std::move(box));
 
-    const auto arrow = [this, wavetable](GlyphButton& button, const juce::String& suffix, const juce::String& label,
-                                         bool available)
+    const auto arrow = [&](GlyphButton& button, const juce::String& suffix, const juce::String& label, bool available,
+                           const juce::String& end)
     {
         ControlModel shown;
         shown.id = section_ + " " + suffix;
@@ -268,9 +270,14 @@ void SourceCard::setModel(SourceCardModel model)
         shown.compact = true;
         shown.enabled = model_.enabled && wavetable && available;
         button.setModel(std::move(shown));
+        auto notices = contentNotices;
+        if (wavetable && !available)
+            notices.push_back({ HelpNoticeKind::DisabledDependency, end, "Use the other arrow or the content selector." });
+        button.setHelp(catalogHelp(contentTopic, name, std::move(notices)));
     };
-    arrow(previous_, "Previous Content", "Previous content", content > 0);
-    arrow(next_, "Next Content", "Next content", content < model_.contents.size() - 1);
+    arrow(previous_, "Previous Content", "Previous content", content > 0, "This is the first wavetable in the list.");
+    arrow(next_, "Next Content", "Next content", content < model_.contents.size() - 1,
+          "This is the last wavetable in the list.");
 
     ControlModel badge;
     badge.id = section_ + " Number";
@@ -295,14 +302,12 @@ void SourceCard::setModel(SourceCardModel model)
     wave.enabled = model_.enabled;
     waveform_.setModel(std::move(wave));
 
-    previous_.setHelp(catalogHelp(type, name, contentNotices));
-    next_.setHelp(catalogHelp(type, name, contentNotices));
     badge_.setHelp(catalogHelp(type, {}, row));
     waveformHelp_.setHelp(catalogHelp(type, name, row));
-    pitchBend_.setHelp(catalogHelp(section_ + " Pitch Keytracking Enabled", {},
+    pitchBend_.setHelp(catalogHelp(juce::String("synth.pitch-bend"), {},
                                    { { HelpNoticeKind::Unsupported,
                                        "The preset format has no field for Pitch Bend or Glide, so Solstice cannot change it.",
-                                       {} } }));
+                                       "Set the glide time in GLOBAL." } }));
 
     resized();
     repaint();

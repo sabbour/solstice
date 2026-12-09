@@ -895,6 +895,26 @@
       "detail": "Select a source type and its content, then set its pitch, level, and filter. Hold a note on the Keytracking piano while you turn a knob to hear the change."
     },
     {
+      "id": "synth.source-content",
+      "title": "Content",
+      "summary": "Shows the wavetable or the sample of this source.",
+      "detail": "For a Wavetable source, the selector and the arrows choose a wavetable from the list. The preset format has no field for this choice, so it changes the view and Solstice does not save it.",
+      "related": ["Source 1 Type"]
+    },
+    {
+      "id": "synth.pitch-bend",
+      "title": "Pitch Bend or Glide",
+      "summary": "Equator2 uses this switch to select pitch bend or glide for this source. The preset format has no field for it, so Solstice cannot change it.",
+      "detail": "Set the glide time in GLOBAL. Pitch keytracking, the keyboard switch, sets if the source pitch follows the keys.",
+      "related": ["Source 1 Pitch Keytracking Enabled", "dialog.global"]
+    },
+    {
+      "id": "synth.source-more",
+      "title": "MORE",
+      "summary": "Opens the fields of this source that have no place in the row or the groups.",
+      "detail": "Click MORE again to close the area. The open state is view state, so it does not change the preset."
+    },
+    {
       "id": "page.routing",
       "title": "ROUTING",
       "summary": "Select where each source goes.",

@@ -11,6 +11,7 @@
 #include "panels/SourceParts.h"
 #include "panels/SynthPage.h"
 #include "schema/ControlCatalog.h"
+#include "schema/ControlValue.h"
 #include "shell/AppShell.h"
 
 #include <algorithm>
@@ -594,7 +595,7 @@ TEST_CASE("CP07: a wavetable choice updates the content name, the row preview, a
     // A Granular source shows its stored content name and cannot step.
     auto& granular = synth.source(2);
     CHECK(granular.content().model().readOnly);
-    CHECK_FALSE(granular.contentArrow(true).isEnabled());
+    CHECK_FALSE(granular.contentArrow(true).model().enabled);
     CHECK(synth.contentIndex(2) == -1);
 }
 
@@ -712,22 +713,28 @@ TEST_CASE("HELP-SYNTH: source and filter parts give the topic of the field that 
     auto& synth = canvas.synth;
 
     const auto content = helpAt(canvas, synth.source(0).contentArrow(true));
-    CHECK(content.id == juce::String(std::string(ui::findHelp("Source 1 Type")->id)));
+    CHECK(content.id == "synth.source-content");
     CHECK(content.title.isNotEmpty());
-    CHECK(helpAt(canvas, synth.source(0).waveformHelp()).id == content.id);
+    CHECK(content.value == synth.source(0).content().model().help->value);
+    CHECK(helpAt(canvas, synth.source(0).content()).id == "synth.source-content");
+    CHECK(helpAt(canvas, synth.source(0).waveformHelp()).id
+          == juce::String(std::string(ui::findHelp("Source 1 Type")->id)));
     CHECK(helpAt(canvas, synth.expanded(0).helpZone(0)).id
           == juce::String(std::string(ui::findHelp("Source 1 Wavetable Position")->id)));
     CHECK(helpAt(canvas, synth.filter(0).responseHelp()).id
           == juce::String(std::string(ui::findHelp("Filter 1 Type")->id)));
     CHECK(helpAt(canvas, synth.expanded(0).filter().toneArrow(true)).id
           == juce::String(std::string(ui::findHelp("Source 1 Filter Tone Post Mode Enabled")->id)));
-    CHECK(helpAt(canvas, synth.expanded(0).moreHelp()).id == "page.synth");
+    CHECK(helpAt(canvas, synth.expanded(0).moreHelp()).id == "synth.source-more");
 
-    // The preset format has no Pitch Bend field, so the switch says why it cannot change.
+    // The preset format has no Pitch Bend field, so the switch has its own topic, and the tooltip says why it cannot
+    // change.
     const auto bend = helpAt(canvas, synth.source(0).pitchBend());
+    CHECK(bend.id == "synth.pitch-bend");
     REQUIRE(bend.notices.size() == 1);
     CHECK(bend.notices[0].kind == ui::HelpNoticeKind::Unsupported);
     CHECK(bend.notices[0].reason.isNotEmpty());
+    CHECK(ui::tooltipText(bend).contains("cannot change"));
 
     // Source 2 is off in the fixture. Its row says why and how to turn it on.
     CHECK(hasNotice(helpAt(canvas, synth.source(1).badge()), ui::HelpNoticeKind::DisabledDependency));
@@ -747,10 +754,15 @@ TEST_CASE("HELP-SYNTH: the read-only source gives the stored kind and the next a
         juce::Component& part = index < 5 ? static_cast<juce::Component&>(panel.helpZone(index)) : panel.storedContent();
         REQUIRE(visibleIn(part, canvas.shell));
         const auto help = helpAt(canvas, part);
-        CHECK(help.id == juce::String(std::string(ui::findHelp((panel.section() + " Type").toStdString())->id)));
+        const auto topic = index < 5 ? std::string(ui::findHelp((panel.section() + " Type").toStdString())->id)
+                                     : std::string("synth.source-content");
+        CHECK(help.id == juce::String(topic));
         CHECK(hasNotice(help, ui::HelpNoticeKind::Unsupported));
         CHECK(help.notices[0].reason.contains("Wavetable and Noise"));
     }
+    // 13-source-expanded: the read-only source names its stored kind.
+    REQUIRE(canvas.synth.source(canvas.synth.selectedSource().value()).kind() == ui::SourceKind::Sampler);
+    CHECK(helpAt(canvas, panel.helpZone(2)).value == juce::String("Sampler"));
     CHECK(canvas.edits.empty());
 }
 
@@ -763,4 +775,113 @@ TEST_CASE("HELP-SYNTH: a click on the row waveform still selects the row once")
     REQUIRE(zone.getParentComponent() == &canvas.synth.source(4).sound());
     canvas.synth.source(4).mouseDown(click(zone));
     CHECK(canvas.synth.selectedSource() == 4);
+}
+
+TEST_CASE("HELP-SYNTH: an unavailable glyph button keeps its keyboard help and accepts no edit")
+{
+    SynthCanvas canvas;
+    auto& synth = canvas.synth;
+    auto& row = synth.source(0);
+    while (synth.contentIndex(0) > 0)
+        row.contentArrow(false).clicked();
+    REQUIRE(synth.contentIndex(0) == 0);
+
+    for (auto* button : { &row.contentArrow(false), &row.pitchBend() })
+    {
+        CAPTURE(button->getComponentID().toStdString());
+        REQUIRE_FALSE(button->model().enabled);
+        CHECK(button->isEnabled());
+        CHECK(button->getWantsKeyboardFocus());
+        const auto help = helpAt(canvas, *button);
+        CHECK(button->getDescription() == ui::helpText(help));
+        CHECK(std::any_of(help.notices.begin(), help.notices.end(),
+                          [](const ui::HelpNotice& notice) { return notice.reason.isNotEmpty(); }));
+
+        // A screen reader reads the title and the help. The handler offers no action.
+        const auto handler = button->createAccessibilityHandler();
+        REQUIRE(handler != nullptr);
+        CHECK(handler->getTitle() == button->model().label);
+        CHECK(handler->getDescription() == ui::helpText(help));
+        for (const auto action : { juce::AccessibilityActionType::press, juce::AccessibilityActionType::toggle })
+            CHECK_FALSE(handler->getActions().contains(action));
+
+        // The keys and the mouse change nothing.
+        for (const auto key : { juce::KeyPress::returnKey, juce::KeyPress::spaceKey })
+            CHECK_FALSE(button->keyPressed(juce::KeyPress(key)));
+        button->mouseDown(click(*button));
+        button->mouseUp(click(*button));
+    }
+    CHECK(synth.contentIndex(0) == 0);
+    CHECK(canvas.edits.empty());
+
+    // The first wavetable says why Previous does nothing.
+    const auto first = helpAt(canvas, row.contentArrow(false));
+    CHECK(hasNotice(first, ui::HelpNoticeKind::DisabledDependency));
+
+    // An available arrow gives the normal button handler back.
+    REQUIRE(row.contentArrow(true).model().enabled);
+    CHECK(row.contentArrow(true).createAccessibilityHandler()->getActions().contains(
+        juce::AccessibilityActionType::press));
+}
+
+TEST_CASE("HELP-SYNTH: the tone arrows keep the preset lock notice and add the filter state")
+{
+    SynthCanvas canvas;
+    auto& synth = canvas.synth;
+    auto model = synth.model();
+    const juce::String tone { "Source 1 Filter Tone Post Mode Enabled" };
+    const juce::String power { "Source 1 Filter Enabled" };
+    REQUIRE(ui::findControl(tone.toStdString()) != nullptr);
+    REQUIRE(ui::findControl(power.toStdString()) != nullptr);
+    auto field = model.values[tone];
+    field.presetLocked = true;
+    field.notices.push_back({ ui::HelpNoticeKind::FactoryReadOnly, "The original factory preset stays read-only.",
+                              "Use Save As to edit a copy." });
+    model.values[tone] = field;
+    model.values[power] = ui::FieldValue { ui::findControl(power.toStdString())->minimum };
+    synth.setModel(std::move(model));
+
+    for (const auto next : { false, true })
+    {
+        CAPTURE(next);
+        auto& arrow = synth.expanded(0).filter().toneArrow(next);
+        const auto help = helpAt(canvas, arrow);
+        CHECK(help.id == tone);
+        REQUIRE(help.notices.size() >= 2);
+        CHECK(help.notices.front().kind == ui::HelpNoticeKind::FactoryReadOnly);
+        CHECK(hasNotice(help, ui::HelpNoticeKind::DisabledDependency));
+        CHECK(std::any_of(help.notices.begin(), help.notices.end(), [](const ui::HelpNotice& notice)
+                          { return notice.reason.contains("filter is off"); }));
+        CHECK_FALSE(arrow.model().enabled);
+    }
+    CHECK(canvas.edits.empty());
+}
+
+TEST_CASE("HELP-SYNTH: 01-synth Filter 1 Cutoff help gives the value and the range of the mock")
+{
+    SynthCanvas canvas;
+    auto& synth = canvas.synth;
+    const auto* cutoff = ui::findControl("Filter 1 Cutoff");
+    REQUIRE(cutoff != nullptr);
+    std::optional<double> raw;
+    for (int step = 0; step <= 10000 && !raw.has_value(); ++step)
+    {
+        const auto value = cutoff->minimum + (cutoff->maximum - cutoff->minimum) * step / 10000.0;
+        if (ui::formatDisplayValue(*cutoff, value) == "1.0 kHz")
+            raw = value;
+    }
+    REQUIRE(raw.has_value());
+    auto model = synth.model();
+    model.values["Filter 1 Cutoff"] = *raw;
+    synth.setModel(std::move(model));
+
+    auto* knob = synth.filter(0).control("Filter 1 Cutoff");
+    REQUIRE(knob != nullptr);
+    const auto help = helpAt(canvas, *knob);
+    CHECK(help.id == juce::String(std::string(ui::findHelp("Filter 1 Cutoff")->id)));
+    CHECK(help.value == juce::String("1.0 kHz"));
+    const auto* range = std::get_if<ui::HelpEndpoints>(&help.domain);
+    REQUIRE(range != nullptr);
+    CHECK(range->minimum == "20 Hz");
+    CHECK(range->maximum == "15.0 kHz");
 }

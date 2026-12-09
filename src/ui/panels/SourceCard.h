@@ -81,10 +81,11 @@ using SourceCardCallback = std::function<void(const SourceCardAction&)>;
  * disabled model sends no event. The row does not store a committed value.
  * The owner sends a new model.
  *
- * Help: each structural control of the row gives the catalog help of the
- * field that it shows. The content selector, the content arrows, the badge,
- * and the waveform give the "Source N Type" topic. The Pitch Bend or Glide
- * switch gives the pitch keytracking topic and an Unsupported notice. In a
+ * Help: the content selector and the content arrows give the
+ * "synth.source-content" topic with the content name. A content arrow at the
+ * end of the list gives a notice that names that end. The badge and the
+ * waveform give the "Source N Type" topic. The Pitch Bend or Glide switch
+ * gives the "synth.pitch-bend" topic and an Unsupported notice. In a
  * powered-off row, these controls also give a notice with the click that
  * turns the source on. Outside a Wavetable source, the content selector and
  * the arrows give a notice that only a Wavetable source changes its content.

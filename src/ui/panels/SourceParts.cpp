@@ -280,6 +280,17 @@ std::optional<HelpModel> catalogHelp(const juce::String& id, std::optional<juce:
     return help;
 }
 
+std::optional<HelpModel> fieldHelp(const ControlModel& model, const std::vector<HelpNotice>& notices)
+{
+    auto help = model.help;
+    if (!help.has_value())
+        return help;
+    if (!help->value.has_value() && model.valueText.isNotEmpty())
+        help->value = model.valueText;
+    help->notices.insert(help->notices.end(), notices.begin(), notices.end());
+    return help;
+}
+
 GlyphButton::GlyphButton(Glyph glyph, Role role, juce::String text)
     : juce::Button(text), glyph_(glyph), role_(role), text_(std::move(text))
 {
@@ -295,13 +306,18 @@ GlyphButton::GlyphButton(Glyph glyph, Role role, juce::String text)
 
 void GlyphButton::setModel(ControlModel model)
 {
+    const auto wasEnabled = model_.enabled;
     model_ = std::move(model);
     setComponentID(model_.id);
     setTitle(model_.label);
     setTooltip(model_.label);
-    setEnabled(model_.enabled);
+    // JUCE gives no keyboard focus to a disabled component, so the button stays enabled and refuses input itself.
+    // Keyboard and screen reader users can then reach the help of an unavailable button.
+    setEnabled(true);
     setToggleState(isOn(), juce::dontSendNotification);
     setControlFlags(*this, model_.readOnly, model_.invalid, model_.busy, model_.compact);
+    if (wasEnabled != model_.enabled)
+        invalidateAccessibilityHandler();
     repaint();
 }
 
@@ -333,6 +349,39 @@ void GlyphButton::clicked()
 
     const auto value = role_ == Role::Toggle ? (isOn() ? model_.minimum : model_.maximum) : pressValue_;
     callback_({ model_.id, ControlGesture::Commit, value });
+}
+
+void GlyphButton::mouseDown(const juce::MouseEvent& event)
+{
+    // A disabled model does not press the button, so onClick does not run. The mouse listeners of the row still get the
+    // event.
+    if (model_.enabled)
+        juce::Button::mouseDown(event);
+}
+
+void GlyphButton::mouseDrag(const juce::MouseEvent& event)
+{
+    if (model_.enabled)
+        juce::Button::mouseDrag(event);
+}
+
+void GlyphButton::mouseUp(const juce::MouseEvent& event)
+{
+    if (model_.enabled)
+        juce::Button::mouseUp(event);
+}
+
+bool GlyphButton::keyPressed(const juce::KeyPress& key)
+{
+    return model_.enabled && juce::Button::keyPressed(key);
+}
+
+std::unique_ptr<juce::AccessibilityHandler> GlyphButton::createAccessibilityHandler()
+{
+    if (model_.enabled)
+        return juce::Button::createAccessibilityHandler();
+    // An unavailable button keeps its title and its help description, and gives no press or toggle action.
+    return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::group);
 }
 
 void GlyphButton::paintButton(juce::Graphics& graphics, bool isMouseOver, bool isButtonDown)
@@ -617,9 +666,7 @@ void FieldControls::apply(Entry& entry, const ControlValues& values, bool enable
         toggle->setModel(std::move(model));
     else if (auto* button = dynamic_cast<GlyphButton*>(entry.control))
     {
-        auto help = model.help;
-        if (help.has_value() && !help->value.has_value() && model.valueText.isNotEmpty())
-            help->value = model.valueText;
+        auto help = fieldHelp(model);
         button->setModel(std::move(model));
         button->setHelp(std::move(help));
     }

@@ -154,12 +154,22 @@ void drawPreviewWell(juce::Graphics& graphics,
 /**
  * Returns the help of the catalog topic with the ID, with the value and the
  * notices. A UI part with no topic of its own uses the topic of the field
- * that it shows. An ID with no topic gives nothing. Any thread can call it.
- * Allocation can throw an exception.
+ * that it shows. An empty value gives no value line. An ID with no topic
+ * gives nothing. Any thread can call it. Allocation can throw an exception.
+ * Pass a juce::String, because the catalogHelp of HelpModel.h also takes a
+ * string literal.
  */
 std::optional<HelpModel> catalogHelp(const juce::String& id,
                                      std::optional<juce::String> value = std::nullopt,
                                      std::vector<HelpNotice> notices = {});
+
+/**
+ * Returns the help of a field model from makeControlModel, with the value
+ * text of the model if the help has no value, and the notices after the
+ * notices of the model. A model with no help gives nothing. Any thread can
+ * call it. Allocation can throw an exception.
+ */
+std::optional<HelpModel> fieldHelp(const ControlModel& model, const std::vector<HelpNotice>& notices = {});
 
 /**
  * Small square button of the SYNTH source rows and filters. It shows a letter
@@ -177,6 +187,11 @@ std::optional<HelpModel> catalogHelp(const juce::String& id,
  *
  * The button is a help target. setHelp sets the help and the accessible
  * description. A read of the help or the description sends no event.
+ *
+ * A disabled model keeps the component enabled, so the button keeps its
+ * keyboard focus, its accessible title, and its help description. It draws
+ * the disabled state, ignores clicks and keys, calls no onClick, and gives an
+ * accessibility handler with no press or toggle action.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. It cannot fail and writes no disk state.
@@ -227,6 +242,13 @@ public:
     void paintButton(juce::Graphics&, bool isMouseOver, bool isButtonDown) override;
     /** JUCE calls this method on the message thread after a click. */
     void clicked() override;
+    /** JUCE calls these methods on the message thread. A disabled model ignores the mouse press and the keys. */
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    bool keyPressed(const juce::KeyPress&) override;
+    /** JUCE calls this method on the message thread. A disabled model gives a handler with no actions. */
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
     bool acceptsInput() const noexcept;
