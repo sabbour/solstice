@@ -40,6 +40,8 @@ You can drag an effect to another slot in either lane. A drop on an empty slot m
 
 A route makes a modulation source move a destination control, for example LFO 1 moving the filter cutoff. In the destination pop-up or `MOD MATRIX`, you can add a route between a supported source and destination. You can also remove a route. A new route starts with the native default amount and curve. The matrix, the pop-up, and the ring on the destination knob show the same change. No surveyed preset repeats a source and destination pair, so an add of an existing pair selects the existing route.
 
+Until the editor supports removal of routes with more than two nodes, Solstice blocks edits that remove those routes. Other edits keep the full node list.
+
 On `SYNTH`, you can switch a source from Wavetable to Noise or from Noise to Wavetable. The switch keeps the common controls and the routing. It also keeps the settings of the type that you leave, so a switch back restores them. Imported Sampler and Granular sources keep their type, content, and settings.
 
 The wavetable browser lists the wavetables of the base library and of your installed Soundpacks. A preset can refer to a wavetable that is not on your computer. Solstice keeps that reference until you choose a replacement.
