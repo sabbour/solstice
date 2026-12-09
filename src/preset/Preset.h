@@ -348,6 +348,26 @@ PlanResult planReplacement(const PresetDocument& document, const AttributeValue&
 /// Allocation exceptions propagate. Reparse errors return a non-null result document with diagnostics.
 ApplyResult apply(const PresetDocument& document, EditPlan plan);
 
+/// An upgrade result. Failures leave document null and report diagnostics.
+/// The caller owns the returned value. Allocation exceptions propagate.
+struct UpgradeResult
+{
+    std::shared_ptr<const PresetDocument> document;
+    std::vector<Diagnostic> diagnostics;
+    /// Returns true only when document exists and has no diagnostic.
+    bool valid() const;
+};
+
+/// Returns true when the older preset document can upgrade to format 2.0.11.
+/// Any non-audio thread can call it. It reads immutable state and allocates memory.
+bool canUpgradeTo2011(const PresetDocument& document);
+
+/// Converts a supported older preset document (2.0.6 through 2.0.10) to format 2.0.11.
+/// The result shares immutable bytes and does not mutate the source document.
+/// Non-audio threads can call it. Allocation exceptions propagate.
+/// Unsupported versions or structures return a null document and diagnostics.
+UpgradeResult upgradeTo2011(const PresetDocument& document);
+
 /// Supplies four 32-bit values for a preset UUID. Implementations own their state and thread contract.
 class RandomSource
 {

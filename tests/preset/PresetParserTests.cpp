@@ -925,3 +925,210 @@ TEST_CASE("structural removal refuses records that share a line with unknown byt
         *parsed.document, 1, solstice::preset::EffectType::Chorus);
     CHECK_FALSE(plan.valid());
 }
+
+TEST_CASE("upgradeTo2011 converts 2.0.10 and preserves wavetable and modmatrix bytes")
+{
+    std::string source = replaceOnce(readFixture(), "version=\"2.0.11\"", "version=\"2.0.10\"");
+    source = replaceOnce(source, " name=\"Digital\"", "");
+    const auto parsed = solstice::preset::parse(source);
+    REQUIRE_FALSE(parsed.valid());
+    CHECK(solstice::preset::canUpgradeTo2011(*parsed.document));
+
+    const auto first = solstice::preset::upgradeTo2011(*parsed.document);
+    const auto second = solstice::preset::upgradeTo2011(*parsed.document);
+
+    REQUIRE(first.valid());
+    REQUIRE(second.valid());
+    CHECK(*first.document->bytes() == *second.document->bytes());
+    CHECK(first.document->version().value == "2.0.11");
+    CHECK(first.document->uuid().value == "848d262d8ecb4782b64c0cf785589366");
+    CHECK(first.document->wavetableSlots().size() == 6);
+    CHECK_FALSE(first.document->wavetableSlots()[0].name.has_value());
+    CHECK(solstice::preset::playable(*first.document));
+}
+
+TEST_CASE("upgradeTo2011 converts 2.0.9 and preserves opaque spans and flags")
+{
+    std::string source = replaceOnce(readFixture(), "version=\"2.0.11\"", "version=\"2.0.9\"");
+    source = replaceOnce(source, "\r\n                description=\"\"", " soundDialIndex=\"3\"");
+    source = replaceOnce(source, "  <PARAM id=\"Effects Bypass\" value=\"0.0\"/>\r\n", "");
+    source = replaceOnce(source,
+        "  <SAMPLER>\r\n",
+        "  <RISEControllerSensitivities glide=\"0.5\"/>\r\n  <SAMPLER>\r\n");
+    source = replaceOnce(source,
+        "<PARAM id=\"Modulation Legacy Mode\" value=\"0.0\"/>",
+        "<PARAM id=\"Modulation Legacy Mode\" value=\"1.0\"/>");
+    source = replaceOnce(source,
+        "<PARAM id=\"Slide Absolute To Relative Mode Enabled\" value=\"1.0\"/>",
+        "<PARAM id=\"Slide Absolute To Relative Mode Enabled\" value=\"0.0\"/>");
+
+    const auto parsed = solstice::preset::parse(source);
+    REQUIRE_FALSE(parsed.valid());
+    CHECK(solstice::preset::canUpgradeTo2011(*parsed.document));
+
+    const auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+    REQUIRE(upgraded.valid());
+    CHECK(upgraded.document->version().value == "2.0.11");
+    CHECK(upgraded.document->description().value.empty());
+    CHECK(upgraded.document->bytes()->find("soundDialIndex=\"3\"") != std::string::npos);
+    CHECK(upgraded.document->bytes()->find("<RISEControllerSensitivities glide=\"0.5\"/>") != std::string::npos);
+    CHECK(upgraded.document->bytes()->find("<PARAM id=\"Modulation Legacy Mode\" value=\"1.0\"/>") != std::string::npos);
+    CHECK(upgraded.document->bytes()->find("<PARAM id=\"Slide Absolute To Relative Mode Enabled\" value=\"0.0\"/>") != std::string::npos);
+    CHECK(upgraded.document->bytes()->find("<PARAM id=\"Effects Bypass\" value=\"0.0\"/>") != std::string::npos);
+}
+
+TEST_CASE("upgradeTo2011 converts 2.0.7 and 2.0.8 presets")
+{
+    for (const char* version : {"2.0.7", "2.0.8"})
+    {
+        INFO(version);
+        std::string source = replaceOnce(readFixture(), "version=\"2.0.11\"", std::string("version=\"") + version + "\"");
+        source = replaceOnce(source, "  <PARAM id=\"Effects Bypass\" value=\"0.0\"/>\r\n", "");
+        source = replaceOnce(source,
+            "<PARAM id=\"Source 1 Wavetable Pulse Width\" value=\"0.25\"/>",
+            "<PARAM id=\"Source 1 Oscillator Pulse Width\" value=\"0.25\"/>");
+
+        const auto parsed = solstice::preset::parse(source);
+        REQUIRE_FALSE(parsed.valid());
+        CHECK(solstice::preset::canUpgradeTo2011(*parsed.document));
+
+        const auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+        REQUIRE(upgraded.valid());
+        CHECK(upgraded.document->version().value == "2.0.11");
+        CHECK(upgraded.document->bytes()->find("<PARAM id=\"Source 1 Oscillator Pulse Width\" value=\"0.25\"/>") != std::string::npos);
+        CHECK(upgraded.document->bytes()->find("<PARAM id=\"Effects Bypass\" value=\"0.0\"/>") != std::string::npos);
+    }
+}
+
+TEST_CASE("upgradeTo2011 converts 2.0.6 with missing multi-mod blocks and effect slot attributes")
+{
+    std::string source = replaceOnce(readFixture(), "version=\"2.0.11\"", "version=\"2.0.6\"");
+    source = replaceOnce(source, "  <PARAM id=\"Effects Bypass\" value=\"0.0\"/>\r\n", "");
+    const std::size_t mm1 = source.find("  <MM_INSTANCE1>");
+    const std::size_t closeRoot = source.rfind("</EQUATOR_PRESET>");
+    REQUIRE(mm1 != std::string::npos);
+    REQUIRE(closeRoot != std::string::npos);
+    source.replace(mm1, closeRoot - mm1, "  <RAMP_1 mode=\"0\"/>\r\n  <RAMP_2 mode=\"0\"/>\r\n");
+    source = replaceOnce(source,
+        "<EFFECT_SLOT0 uuid=\"\" categoryId=\"0\" modified=\"0\"/>",
+        "<EFFECT_SLOT0 uuid=\"11111111111111111111111111111111\"/>");
+
+    const auto parsed = solstice::preset::parse(source);
+    REQUIRE_FALSE(parsed.valid());
+    CHECK(solstice::preset::canUpgradeTo2011(*parsed.document));
+
+    const auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+    REQUIRE(upgraded.valid());
+    CHECK(upgraded.document->version().value == "2.0.11");
+    CHECK(upgraded.document->effectSlots().size() == 12);
+    CHECK(upgraded.document->bytes()->find("<EFFECT_SLOT0 uuid=\"11111111111111111111111111111111\" categoryId=\"0\" modified=\"0\"/>") != std::string::npos);
+    CHECK(upgraded.document->bytes()->find("<RAMP_1 mode=\"0\"/>") != std::string::npos);
+    CHECK(upgraded.document->bytes()->find("<RAMP_2 mode=\"0\"/>") != std::string::npos);
+    CHECK(upgraded.document->bytes()->find("<MM_INSTANCE1>") != std::string::npos);
+    CHECK(upgraded.document->bytes()->find("<MM_INSTANCE2>") != std::string::npos);
+    CHECK(upgraded.document->bytes()->find("<MULTI_MOD>") != std::string::npos);
+    CHECK(upgraded.document->bytes()->find("<PARAM id=\"Effects Bypass\" value=\"0.0\"/>") != std::string::npos);
+}
+
+TEST_CASE("upgradeTo2011 and editors preserve multi-node routes byte for byte")
+{
+    const std::string multiNodeRoute =
+        "    <CONNECTION source=\"LFO 1:0\" dest=\"Effect 1:0\" weight=\"0.5\">\r\n"
+        "      <CURVE_STATE>\r\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"0.35\" y=\"0.8\" coef=\"-0.25\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n"
+        "      </CURVE_STATE>\r\n"
+        "    </CONNECTION>\r\n";
+    std::string source = readEvidence("mpe-init-effect-types/a01-slot1-bitcrusher.equatorpreset");
+    source = replaceOnce(source, "version=\"2.0.11\"", "version=\"2.0.9\"");
+    source = replaceOnce(source, "  <PARAM id=\"Effects Bypass\" value=\"0.0\"/>\r\n", "");
+    source = replaceOnce(source, "  </MODMATRIX>", multiNodeRoute + "  </MODMATRIX>");
+
+    const auto parsed = solstice::preset::parse(source);
+    REQUIRE_FALSE(parsed.valid());
+    const auto upgraded = solstice::preset::upgradeTo2011(*parsed.document);
+    REQUIRE(upgraded.valid());
+    CHECK(upgraded.document->bytes()->find(multiNodeRoute) != std::string::npos);
+
+    const std::size_t multiIndex = upgraded.document->connections().size() - 1;
+    REQUIRE(upgraded.document->connections()[multiIndex].nodes.size() == 3);
+
+    // Direct removal of a >2-node route is blocked.
+    const auto directRemove = solstice::preset::planModMatrixRemove(*upgraded.document, multiIndex);
+    CHECK_FALSE(directRemove.valid());
+    CHECK(hasDiagnostic(directRemove, "blocked-plan"));
+
+    // Changing the targeted effect type keeps the >2-node route byte-for-byte.
+    const auto effectChange = solstice::preset::planEffectType(
+        *upgraded.document, 1, solstice::preset::EffectType::Chorus);
+    REQUIRE(effectChange.valid());
+    REQUIRE(effectChange.warnings.size() == 1);
+    CHECK(effectChange.warnings[0].code == "missing-destination");
+    const auto afterEffectChange = solstice::preset::apply(*upgraded.document, effectChange.plan);
+    REQUIRE(afterEffectChange.valid());
+    CHECK(afterEffectChange.document->bytes()->find(multiNodeRoute) != std::string::npos);
+
+    // Unrelated edits preserve the >2-node route byte-for-byte.
+    const auto paramEdit = solstice::preset::planParamValue(*afterEffectChange.document, "FMEnabled", "1.0");
+    REQUIRE(paramEdit.valid());
+    const auto afterParamEdit = solstice::preset::apply(*afterEffectChange.document, paramEdit.plan);
+    REQUIRE(afterParamEdit.valid());
+    CHECK(afterParamEdit.document->bytes()->find(multiNodeRoute) != std::string::npos);
+}
+
+TEST_CASE("upgradeTo2011 rejects unsupported versions and malformed structures")
+{
+    const std::string fixture = readFixture();
+
+    for (const char* version : {"1.9.0", "1.12.1", "2.0.5", "2.0.11", ""})
+    {
+        INFO(version);
+        const auto parsed = solstice::preset::parse(
+            replaceOnce(fixture, "version=\"2.0.11\"", std::string("version=\"") + version + "\""));
+        CHECK_FALSE(solstice::preset::canUpgradeTo2011(*parsed.document));
+        const auto result = solstice::preset::upgradeTo2011(*parsed.document);
+        CHECK_FALSE(result.valid());
+        CHECK(result.document == nullptr);
+        CHECK_FALSE(result.diagnostics.empty());
+        CHECK(result.diagnostics[0].code == "unsupported-version");
+    }
+
+    SUBCASE("duplicate EFFECT_CHAIN")
+    {
+        const std::string dup = replaceOnce(
+            replaceOnce(fixture, "version=\"2.0.11\"", "version=\"2.0.9\""),
+            "  <EFFECT_CHAIN>",
+            "  <EFFECT_CHAIN/>\r\n  <EFFECT_CHAIN>");
+        const auto parsed = solstice::preset::parse(dup);
+        CHECK_FALSE(solstice::preset::canUpgradeTo2011(*parsed.document));
+        const auto result = solstice::preset::upgradeTo2011(*parsed.document);
+        CHECK_FALSE(result.valid());
+        CHECK(result.diagnostics[0].code == "unsupported-structure");
+    }
+
+    SUBCASE("missing required block in 2.0.9")
+    {
+        const std::string missingBlock = replaceOnce(
+            replaceOnce(fixture, "version=\"2.0.11\"", "version=\"2.0.9\""),
+            "  <MacroValues/>\r\n",
+            "");
+        const auto parsed = solstice::preset::parse(missingBlock);
+        CHECK_FALSE(solstice::preset::canUpgradeTo2011(*parsed.document));
+        const auto result = solstice::preset::upgradeTo2011(*parsed.document);
+        CHECK_FALSE(result.valid());
+        CHECK(result.diagnostics[0].code == "missing-block");
+    }
+
+    SUBCASE("malformed tag")
+    {
+        const std::string malformed = replaceOnce(
+            replaceOnce(fixture, "version=\"2.0.11\"", "version=\"2.0.9\""),
+            "<MacroValues/>",
+            "<MacroValues");
+        const auto parsed = solstice::preset::parse(malformed);
+        CHECK_FALSE(solstice::preset::canUpgradeTo2011(*parsed.document));
+        const auto result = solstice::preset::upgradeTo2011(*parsed.document);
+        CHECK_FALSE(result.valid());
+    }
+}
