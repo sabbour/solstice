@@ -1,3 +1,5 @@
+#include "AppDiagnostics.h"
+#include "CrashCapture.h"
 #include "EditorViewState.h"
 #include "HostService.h"
 #include "MainWindowSetup.h"
@@ -8,6 +10,7 @@
 #include "SoundpackController.h"
 #include "PresetWiring.h"
 #include "Win.h"
+#include "RuntimeLog.h"
 #include "SolsticeVersion.h"
 #include "editor/EditorRegistration.h"
 
@@ -85,6 +88,30 @@ std::filesystem::path executableSibling(const juce::String& fileName)
             .toWideCharPointer());
 }
 
+std::string accessName(const app::PresetAccess access)
+{
+    switch (access)
+    {
+    case app::PresetAccess::Editable: return "editable";
+    case app::PresetAccess::ReadOnly: return "read-only";
+    case app::PresetAccess::PlayOnly: return "play-only";
+    case app::PresetAccess::Unreadable: return "unreadable";
+    }
+    return "unknown";
+}
+
+app::HostPresetContext hostPresetContext(const app::PresetSession& session)
+{
+    app::HostPresetContext context;
+    if (session.path())
+        context.basename = session.path()->filename().u8string();
+    context.basename = context.basename.empty() ? "new" : context.basename;
+    const auto& document = session.document();
+    context.version = document->version().value;
+    context.access = accessName(app::presetAccess(*document, session.source()));
+    return context;
+}
+
 #if SOLSTICE_TEST_HOOKS
 // Test builds only. SOLSTICE_SOUNDPACK_STOP_AT=AfterBackupMove holds the install worker at that
 // point, so a tester can end the process there and check restart recovery.
@@ -117,14 +144,18 @@ soundpacks::InstallFaultHook installStopHook()
 class MainWindow final : public juce::DocumentWindow, private juce::Timer
 {
 public:
-    MainWindow()
+    explicit MainWindow(win::RuntimeLog& log)
         : juce::DocumentWindow("Solstice",
                                ui::colour(ui::tokens::colour::chrome),
                                juce::DocumentWindow::minimiseButton
                                    | juce::DocumentWindow::closeButton),
-          service_(executableSibling("solstice-setup-helper.exe"))
+          service_(executableSibling("solstice-setup-helper.exe")),
+          log_(&log),
+          session_(&log),
+          hostService_(settings_, &log)
     {
         configureSettings();
+        editorParts_.log = log_;
         // The editor shows one fixed canvas. The shell help and tooltip are canvas children, so they scale with it.
         shell_.setFixedCanvas(true);
         setUsingNativeTitleBar(true);
@@ -213,14 +244,17 @@ public:
         juce::PropertySet stored;
         stored.addAllPropertiesFrom(*settings_.getUserSettings());
         setBusy("Inspecting ROLI Studio Player.");
+        auto* logger = log_;
 
         // Disk work stays in the job. State updates return to the JUCE message thread.
         // A one-job pool serializes startup and follow-up setup operations.
-        threadPool_.addJob([this, safe, stored]
+        threadPool_.addJob([this, safe, stored, logger]
         {
             auto resolved = service_.resolvePaths();
             if (resolved.ok)
                 resolved.paths = app::applyStoredFolders(resolved.paths, stored);
+            if (logger != nullptr)
+                logger->write("setup_inspect", {{ "outcome", "start" }});
 
             const auto report = resolved.ok ? service_.inspect(resolved.paths) : setup::SetupReport {};
             juce::MessageManager::callAsync(
@@ -527,6 +561,9 @@ private:
     // Call it only after canEnterEditor passes. It is the one way to show an editor page.
     void showEditorPage(ui::EditorTab tab)
     {
+        if (!editorEntered_ && log_ != nullptr)
+            log_->write("onboarding", {{ "outcome", "editor-entered" }});
+        editorEntered_ = true;
         shell_.setSelectedTab(tab);
         shell_.setNavigationVisible(true);
         // SYNTH, ROUTING, and EFFECTS share one lower workspace. INSTALL keeps its own layout.
@@ -535,6 +572,7 @@ private:
         // INSTALL lists the My presets files, so a preset that the editor saved shows there.
         if (tab == ui::EditorTab::Install)
             soundpacks_.refreshPresets();
+                hostService_.setPresetContext(hostPresetContext(session_));
         const auto document = hostService_.setDocument(
             session_.document());
         if (! document.ok())
@@ -586,6 +624,11 @@ private:
                             const std::string& operationError)
     {
         viewModel_ = app::makeOnboardingViewModel(report);
+        if (log_ != nullptr)
+            log_->write("setup_inspect", {
+                { "outcome", "finish" },
+                { "ready", app::canEnterEditor(viewModel_) ? "true" : "false" }
+            });
         if (!operationError.empty())
             viewModel_.errorText = operationError;
         // INSTALL shows the same Soundpacks root state and the read-only patch state as onboarding.
@@ -622,12 +665,19 @@ private:
     {
         const auto safe = juce::Component::SafePointer<MainWindow>(this);
         const auto paths = paths_;
+        auto* logger = log_;
         setBusy(progress);
-        threadPool_.addJob([this, safe, paths, operation]
+        threadPool_.addJob([this, safe, paths, operation, logger]
         {
             // Inspect after the helper exits so the page shows the new disk state, not the request.
             const auto helper = service_.runHelper(operation, paths);
             const auto report = service_.inspect(paths);
+            if (logger != nullptr)
+                logger->write("setup_helper", {
+                    { "operation", operation == setup::HelperOperation::ApplyPair
+                        ? "patch" : "recover" },
+                    { "outcome", helper.ok ? "success" : "error" }
+                });
             juce::MessageManager::callAsync(
                 [safe, helper, report]
                 {
@@ -851,6 +901,7 @@ private:
     juce::ApplicationProperties settings_;
     MainWindowBoundsConstrainer constrainer_;
     app::SetupService service_;
+    win::RuntimeLog* log_;
     ui::AppShell shell_;
     ui::OnboardingView onboarding_;
     app::PresetSession session_;
@@ -873,9 +924,9 @@ private:
     std::unique_ptr<juce::FileChooser> folderChooser_;
     std::unique_ptr<juce::FileChooser> fileChooser_;
     juce::ThreadPool threadPool_ { 1 };
-    app::HostService hostService_ { settings_ };
+    app::HostService hostService_;
     app::PresetLibrary presetLibrary_ {
-        { {}, {}, [this] { libraryChanged(); } }
+        { {}, {}, [this] { libraryChanged(); }, log_ }
     };
     app::PresetWiring presetWiring_ {
         session_, editorState_,
@@ -885,6 +936,7 @@ private:
                 std::vector<host::PresetReadbackField> fields,
                 bool preserve)
             {
+                    hostService_.setPresetContext(hostPresetContext(session_));
                 const auto result = hostService_.reloadDocument(
                     std::move(document), std::move(fields), preserve);
                 if (! result.ok())
@@ -904,6 +956,7 @@ private:
     };
     std::unique_ptr<app::PresetCollections> presetCollections_;
     bool libraryOpened_ { false };
+    bool editorEntered_ { false };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     // The last member, so its workers stop before the pages and panels that its results update go away.
     app::SoundpackController soundpacks_ {
@@ -952,17 +1005,43 @@ public:
             return;
         }
 
-        window_ = std::make_unique<MainWindow>();
+        log_ = win::RuntimeLog::forApplication();
+        log_->write("startup", {
+            { "version", getApplicationVersion().toStdString() },
+            { "outcome", "start" }
+        });
+        crashMonitor_ = std::make_unique<win::CrashMonitor>(
+            executableSibling("solstice-crash-helper.exe"),
+            win::diagnosticsDirectory(), *log_);
+        window_ = std::make_unique<MainWindow>(*log_);
         window_->showLargestFit();
         window_->start();
+    }
+
+    void unhandledException(
+        const std::exception* exception,
+        const juce::String& sourceFilename,
+        const int lineNumber) override
+    {
+        if (log_ != nullptr)
+            app::logJuceException(
+                *log_, exception, sourceFilename, lineNumber);
     }
 
     void shutdown() override
     {
         window_.reset();
+        if (crashMonitor_ != nullptr)
+            crashMonitor_->stop();
+        crashMonitor_.reset();
+        if (log_ != nullptr)
+            log_->write("startup", {{ "outcome", "stop" }});
+        log_.reset();
     }
 
 private:
+    std::unique_ptr<win::RuntimeLog> log_;
+    std::unique_ptr<win::CrashMonitor> crashMonitor_;
     std::unique_ptr<MainWindow> window_;
 };
 

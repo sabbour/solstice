@@ -169,6 +169,7 @@ target_include_directories(solstice_juce_headers
 target_compile_definitions(solstice_juce_headers
     INTERFACE
         JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1
+        JUCE_CATCH_UNHANDLED_EXCEPTIONS=1
         JUCE_MODULE_AVAILABLE_juce_audio_basics=1
         JUCE_MODULE_AVAILABLE_juce_audio_devices=1
         JUCE_MODULE_AVAILABLE_juce_audio_formats=1
@@ -201,7 +202,7 @@ target_link_libraries(solstice_juce
         juce::juce_gui_basics
         juce::juce_gui_extra
 )
-target_link_libraries(solstice_juce INTERFACE solstice_juce_headers)
+target_link_libraries(solstice_juce PUBLIC solstice_juce_headers)
 
 include(cmake/SolsticeTests.cmake)
 enable_testing()

@@ -437,6 +437,29 @@ TEST_CASE("A live scan updates the browser, and the top bar steps the filtered r
     CHECK(*fixture.session.path() == fixture.file.path());
 }
 
+TEST_CASE("preset step and load events use basenames")
+{
+    Fixture fixture;
+    const auto logDirectory = fixture.file.folder() / "logs";
+    std::filesystem::create_directories(logDirectory);
+    solstice::win::RuntimeLog log(logDirectory);
+    fixture.parts.log = &log;
+
+    fixture.parts.stepPreset(1);
+    fixture.clickRow();
+
+    std::ifstream input(log.path(), std::ios::binary);
+    const std::string text {
+        std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()
+    };
+    CHECK(text.find("\"action\":\"stepPreset\"") != std::string::npos);
+    CHECK(text.find("\"direction\":\"next\"") != std::string::npos);
+    CHECK(text.find("\"outcome\":\"missing\"") != std::string::npos);
+    CHECK(text.find("\"action\":\"LoadPreset\"") != std::string::npos);
+    CHECK(text.find("Browser Load.equatorpreset") != std::string::npos);
+    CHECK(text.find(fixture.file.folder().u8string()) == std::string::npos);
+}
+
 TEST_CASE("Refresh reloads favorites and playlists from disk")
 {
     Fixture fixture;

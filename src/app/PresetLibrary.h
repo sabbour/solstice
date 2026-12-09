@@ -59,7 +59,8 @@ LibraryScan scanLibrary(const std::filesystem::path& factoryPresets,
  *
  * The owner thread supplies each callback. dispatch receives a result
  * callback and must not call it on the worker. scan runs on the worker and
- * must return promptly after cancel becomes true.
+ * must return promptly after cancel becomes true. The owner keeps log alive
+ * after this value. A null log disables scan records.
  */
 struct PresetLibraryOptions
 {
@@ -67,6 +68,7 @@ struct PresetLibraryOptions
     std::function<LibraryScan(const std::filesystem::path&, const std::filesystem::path&,
                               const std::atomic<bool>&)> scan;
     std::function<void()> changed;
+    solstice::win::RuntimeLog* log = nullptr;
 };
 
 /**
@@ -143,6 +145,7 @@ private:
     std::condition_variable wake_;
     std::thread worker_;
     std::shared_ptr<bool> lifetime_;
+    solstice::win::RuntimeLog* log_ = nullptr;
 };
 
 } // namespace solstice::app
