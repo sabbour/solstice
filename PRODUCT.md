@@ -26,7 +26,7 @@ Combines Equator2's synthesis workflow (sources, filters, routing, effects, 5D M
 
 - Users create or edit `.equatorpreset` files in Solstice and audition sound through the hosted `ROLI Studio Player.vst3` plugin (updating Macros live and reloading full preset state on control release).
 - Soundpacks are staged and installed into `%PUBLIC%\Documents\ROLI\Soundpacks\<Pack Name>\` with a `<Pack Name>.manifest` and relative preset paths.
-- ROLI Studio Player 1.4.1 (`.exe` and `.vst3`) is patched by Solstice's native C++ setup helper only on explicit user confirmation. `Patch-RoliStudioPlayer.ps1` stays as a manual fallback and reference implementation.
+- ROLI Studio Player 1.4.1 (`.exe` and `.vst3`) is patched by Solstice's native C++ setup helper only on explicit user confirmation.
 
 ## Capabilities and Constraints
 
@@ -43,7 +43,7 @@ Combines Equator2's synthesis workflow (sources, filters, routing, effects, 5D M
 
 ## Evidence on Hand
 
-- `Patch-RoliStudioPlayer.ps1` and `README.md` in the repository root.
+- `README.md` in the repository root.
 - Live screenshots of Equator2 (`Synth`, `Routing`, `Effects`, `Global Preset Settings`) captured via Computer Use.
 - Local `.equatorpreset` and installed Soundpack `.manifest` examples on disk.
 

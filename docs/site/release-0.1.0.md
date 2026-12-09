@@ -4,7 +4,7 @@ Solstice 0.1.0 is the first release. It edits MPE presets, plays them through th
 
 ## Setup
 
-- The setup page checks ROLI Studio Player 1.4.1 and patches the EXE and the VST3 as one action.
+- The setup page checks ROLI Studio Player 1.4.1 and configures the EXE and the VST3 to load presets and soundpacks from Solstice as one action.
 - The setup page prepares the preset and Soundpack folders.
 
 ## Editor

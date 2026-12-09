@@ -35,7 +35,7 @@ tests/
 
 ## Patch implementation boundary
 
-`Patch-RoliStudioPlayer.ps1` remains in the repository as a verified fallback and reference tool for manual recovery. The Solstice application does not invoke PowerShell. The `setup` module implements hash inspection, PE mapping, patch planning, backup creation, atomic replacement, pair journaling, pair rollback, and restart recovery directly in C++. The C++ implementation must produce the same patched hashes and the same accepted byte checks as the PowerShell tool.
+The Solstice application does not invoke PowerShell. The `setup` module implements hash inspection, PE mapping, patch planning, backup creation, atomic replacement, pair journaling, pair rollback, and restart recovery directly in C++.
 
 Package a separate native setup helper for protected-file work. Solstice itself stays unelevated and sends the minimum patch request. The helper independently revalidates both target paths, hashes, backup state, journal state, and expected patch table. It receives no trusted readiness object from the UI. The editor and helper share one generated compatibility table so `host` and `setup` cannot drift to different hashes. The helper owns the protected journal and never overwrites an unexpected hash.
 
