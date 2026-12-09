@@ -717,3 +717,48 @@ TEST_CASE("The document model names the source and version and shows the banner 
     CHECK(model.canSaveAs);
     CHECK(model.canSave);
 }
+
+TEST_CASE("Factory, editable copy, and play-only presets give the help notice that matches Save As")
+{
+    TempDirectory directory("help-notice");
+    const auto factoryRoot = directory.path() / "Factory Library";
+    REQUIRE(std::filesystem::create_directories(factoryRoot));
+    const auto factoryFile = factoryRoot / "factory.equatorpreset";
+    write(factoryFile, fixture());
+    app::PresetSession session(factoryRoot);
+
+    // A factory 2.0.11 preset accepts Save As, and the notice tells the user to use it.
+    REQUIRE(session.open(factoryFile).ok);
+    REQUIRE(session.canSaveAs());
+    const auto factory = app::presetNotice(session);
+    REQUIRE(factory.has_value());
+    CHECK(factory->kind == solstice::ui::HelpNoticeKind::FactoryReadOnly);
+    CHECK(factory->nextAction.contains("Save As"));
+    const auto factoryModel = app::documentModel(session, "factory");
+    REQUIRE(factoryModel.notices.size() == 1);
+    CHECK(factoryModel.notices.front().reason == factory->reason);
+    CHECK(factoryModel.canSaveAs);
+
+    // The editable copy accepts edits, so it has no notice.
+    const auto copyPath = directory.path() / "user" / "copy.equatorpreset";
+    REQUIRE(std::filesystem::create_directories(copyPath.parent_path()));
+    REQUIRE(session.saveAs(copyPath).ok);
+    REQUIRE(session.editable());
+    CHECK_FALSE(app::presetNotice(session).has_value());
+    CHECK(app::documentModel(session, "copy").notices.empty());
+
+    // A play-only preset has no Save As, so the notice tells the user to open a 2.0.11 preset.
+    const auto oldPath = directory.path() / "old.equatorpreset";
+    write(oldPath, playOnlyFixture());
+    REQUIRE(session.open(oldPath).ok);
+    REQUIRE_FALSE(session.canSaveAs());
+    const auto playOnly = app::presetNotice(session);
+    REQUIRE(playOnly.has_value());
+    CHECK(playOnly->kind == solstice::ui::HelpNoticeKind::PlayOnly);
+    CHECK(playOnly->nextAction.contains("2.0.11"));
+    CHECK_FALSE(playOnly->nextAction.contains("Save As"));
+    const auto playOnlyModel = app::documentModel(session, "old");
+    REQUIRE(playOnlyModel.notices.size() == 1);
+    CHECK(playOnlyModel.notices.front().kind == solstice::ui::HelpNoticeKind::PlayOnly);
+    CHECK_FALSE(playOnlyModel.canSaveAs);
+}

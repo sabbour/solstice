@@ -1,5 +1,7 @@
 #pragma once
 
+#include "components/HelpModel.h"
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
@@ -12,12 +14,13 @@ namespace solstice::ui
  *
  * A click, Space, or Return sends the new selected state to the callback. The
  * chip does not change its own state. The owner sends the state with
- * setSelected. A disabled chip sends nothing.
+ * setSelected. A disabled chip sends nothing. The owner sets its help with
+ * attachHelp.
  *
  * Its parent owns it. Construct and use it on the JUCE message thread. It
  * writes no disk state and cannot fail. Allocation can throw an exception.
  */
-class Chip final : public juce::Button
+class Chip final : public juce::Button, public SettableHelpTarget
 {
 public:
     /** Copies the label. The label is also the button text and the accessibility title. */

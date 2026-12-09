@@ -163,6 +163,7 @@ void registerPresetBrowser(EditorParts& parts)
             }
         }
         model.autoDetect = state->autoDetect;
+        model.auditionNotices = auditionNotices(parts.host);
         parts.browser->setModel(std::move(model));
         if (parts.updateTopBar)
             parts.updateTopBar();

@@ -75,8 +75,11 @@ bool readable(const PresetRowModel& row)
     return row.access != PresetAccess::Unreadable;
 }
 
-/** A transparent container at a canvas rectangle. A region area carries the region and side of the layout contract. */
-class Area : public juce::Component
+/**
+ * A transparent container at a canvas rectangle. A region area carries the region and side of the layout contract. An
+ * area with help gives it to a child that is not a help target, for example the piano.
+ */
+class Area : public juce::Component, public SettableHelpTarget
 {
 public:
     explicit Area(bool tile = false) : tile_(tile)
@@ -163,7 +166,7 @@ private:
 };
 
 /** One Soundpack tile. A click asks to toggle the pack filter. */
-class PackTile final : public juce::Button
+class PackTile final : public juce::Button, public SettableHelpTarget
 {
 public:
     PackTile() : juce::Button({})
@@ -180,6 +183,7 @@ public:
         setTitle(name);
         setComponentID("browser.pack." + name);
         setToggleState(selected, juce::dontSendNotification);
+        attachHelp(*this, catalogHelp("browser.pack", name));
     }
 
     void paintButton(juce::Graphics& graphics, bool isMouseOver, bool isButtonDown) override
@@ -209,7 +213,7 @@ public:
 };
 
 /** The drag handle of one playlist entry. A vertical drag asks to move the entry by whole rows. */
-class DragHandle final : public juce::Component
+class DragHandle final : public juce::Component, public SettableHelpTarget
 {
 public:
     DragHandle()
@@ -424,6 +428,13 @@ constexpr std::array<const char*, 7> groupSides { "Filter or tag side", "Center 
                                                   "Filter or tag side", "Filter or tag side", "Filter or tag side" };
 constexpr std::array<const char*, 3> tabLabels { "PRESETS", "PLAYLISTS", "EDIT PLAYLIST" };
 constexpr std::array<const char*, 5> macroLabels { "Macro 1", "Macro 2", "Macro 3", "Macro X", "Macro Y" };
+constexpr std::array<const char*, 5> macroHelp { "browser.macro.1", "browser.macro.2", "browser.macro.3", "browser.macro.x",
+                                                 "browser.macro.y" };
+constexpr std::array<const char*, 7> groupHelp { "browser.filter.type",       "browser.filter.engine",
+                                                 "browser.filter.location",   "browser.filter.source",
+                                                 "browser.filter.instrument", "browser.filter.articulation",
+                                                 "browser.filter.timbre" };
+constexpr std::array<const char*, 3> tabHelp { "browser.tab.presets", "browser.tab.playlists", "browser.tab.edit-playlist" };
 
 std::vector<juce::String> chipLabels(std::size_t group)
 {
@@ -486,6 +497,27 @@ std::size_t activeFilters(const PresetQuery& query)
          + query.instruments.size() + query.articulations.size() + query.timbres.size() + query.collections.size();
 }
 
+// The reason why a row is read-only, play-only, or unreadable. An editable row has no notice.
+std::vector<HelpNotice> rowNotices(const PresetRowModel& row)
+{
+    switch (row.access)
+    {
+    case PresetAccess::ReadOnly:
+        return { { HelpNoticeKind::FactoryReadOnly, "The original stays read-only.",
+                   "Load it, then use Save As to open an editable copy." } };
+    case PresetAccess::PlayOnly:
+        return { { HelpNoticeKind::PlayOnly, "The preset is play-only. Solstice edits format 2.0.11 presets.",
+                   "Load it to play it. Open a format 2.0.11 preset to edit." } };
+    case PresetAccess::Unreadable:
+        return { { HelpNoticeKind::InvalidInput,
+                   row.error.empty() ? juce::String("The file did not open.") : toString(row.error),
+                   "Fix or replace the file, then click Refresh." } };
+    case PresetAccess::Editable:
+        break;
+    }
+    return {};
+}
+
 ListRowModel rowModel(const PresetRowModel& row, bool loaded)
 {
     ListRowModel model;
@@ -501,6 +533,7 @@ ListRowModel rowModel(const PresetRowModel& row, bool loaded)
         model.statusTone = StatusTone::Error;
         model.enabled = false;
         model.invalid = true;
+        model.help = catalogHelp("browser.preset", model.title, rowNotices(row));
         return model;
     }
 
@@ -511,6 +544,7 @@ ListRowModel rowModel(const PresetRowModel& row, bool loaded)
         model.statusText = toString(row.version);
         model.statusTone = StatusTone::Warning;
     }
+    model.help = catalogHelp("browser.preset", model.title, rowNotices(row));
     return model;
 }
 } // namespace
@@ -525,6 +559,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
     // Library and Soundpacks
     parts.library.setRegion("Library", "Left");
     parts.libraryButton.setModel(iconModel("browser.library", "Library", Icon::Folder));
+    attachHelp(parts.libraryButton, catalogHelp("browser.library"));
     parts.libraryButton.setEventCallback([this](const ItemEvent&) { send(RevealLibrary {}); });
     TextModel search;
     search.id = "browser.librarySearch";
@@ -532,6 +567,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
     search.placeholder = "Search";
     search.labelVisible = false;
     search.compact = true;
+    search.help = catalogHelp("browser.library-search");
     parts.librarySearch.setModel(search);
     setControl(parts.librarySearch, "Search field");
     parts.librarySearch.setEventCallback(
@@ -542,6 +578,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
             update();
         });
     parts.libraryClear.setModel(iconModel("browser.libraryClear", "Clear library search", Icon::Clear));
+    attachHelp(parts.libraryClear, catalogHelp("browser.library-clear"));
     parts.libraryClear.setEventCallback(
         [this](const ItemEvent&)
         {
@@ -550,6 +587,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
             update();
         });
     parts.reload.setModel(iconModel("browser.reload", "Reload library", Icon::Reset));
+    attachHelp(parts.reload, catalogHelp("browser.reload"));
     parts.reload.setEventCallback([this](const ItemEvent&) { send(PresetBrowserAction { RefreshLibrary {} }); });
     parts.packs.setRegion("Library/Packs", "Left");
     parts.packs.setComponentID("browser.packs");
@@ -559,6 +597,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
     parts.store.setComponentID("browser.store");
     setControl(parts.store, "Button");
     parts.store.setCompact(true);
+    attachHelp(parts.store, catalogHelp("browser.store"));
     parts.store.onClick = [this] { send(OpenSoundpackStore {}); };
     parts.promotion.addAndMakeVisible(parts.promotionCaption);
     parts.promotion.addAndMakeVisible(parts.store);
@@ -573,6 +612,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
     parts.filters.setCaption("FILTERS");
     setControl(parts.filterCount, "Read-only text", "Active filter count");
     parts.filterClear.setModel(iconModel("browser.filterClear", "Clear filters", Icon::Clear));
+    attachHelp(parts.filterClear, catalogHelp("browser.filter-clear"));
     parts.filterClear.setEventCallback(
         [this](const ItemEvent&)
         {
@@ -602,6 +642,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
             auto& item = *chipGroup.chips.emplace_back(std::make_unique<Chip>(labels[chip]));
             setControl(item, "Chip");
             item.setComponentID("browser.chip." + juce::String(groupNames[group]) + "." + labels[chip]);
+            attachHelp(item, catalogHelp(groupHelp[group], labels[chip]));
             item.setSelectCallback(
                 [this, group, chip](bool on)
                 {
@@ -635,6 +676,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
     results.placeholder = "Search";
     results.labelVisible = false;
     results.compact = true;
+    results.help = catalogHelp("browser.results-search");
     parts.resultsSearch.setModel(results);
     setControl(parts.resultsSearch, "Search field");
     parts.resultsSearch.setEventCallback(
@@ -646,6 +688,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
                 sendQuery(std::move(query));
         });
     parts.resultsClear.setModel(iconModel("browser.resultsClear", "Clear results search", Icon::Clear));
+    attachHelp(parts.resultsClear, catalogHelp("browser.results-clear"));
     parts.resultsClear.setEventCallback(
         [this](const ItemEvent&)
         {
@@ -673,6 +716,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
         });
     setControl(parts.favorites, "Icon toggle");
     parts.random.setModel(iconModel("browser.random", "Random preset", Icon::Duplicate));
+    attachHelp(parts.random, catalogHelp("browser.random"));
     parts.random.setEventCallback(
         [this](const ItemEvent&)
         {
@@ -696,6 +740,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
     setControl(parts.refresh, "Button");
     parts.refresh.setCompact(true);
     parts.refresh.setComponentID("browser.refresh");
+    attachHelp(parts.refresh, catalogHelp("browser.refresh"));
     parts.refresh.onClick = [this] { send(PresetBrowserAction { RefreshLibrary {} }); };
     parts.scanFooter.addAndMakeVisible(parts.scanSummary);
     parts.scanFooter.addAndMakeVisible(parts.refresh);
@@ -712,6 +757,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
     setControl(parts.newPlaylist, "Button");
     parts.newPlaylist.setCompact(true);
     parts.newPlaylist.setComponentID("browser.newPlaylist");
+    attachHelp(parts.newPlaylist, catalogHelp("browser.new-playlist"));
     parts.newPlaylist.onClick = [this] { send(PresetPlaylistAction { NewPlaylist {} }); };
     parts.playlistFooter.addAndMakeVisible(parts.stepCaption);
     parts.playlistFooter.addAndMakeVisible(parts.newPlaylist);
@@ -728,6 +774,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
     setControl(parts.deletePlaylist, "Button");
     parts.deletePlaylist.setCompact(true);
     parts.deletePlaylist.setComponentID("browser.deletePlaylist");
+    attachHelp(parts.deletePlaylist, catalogHelp("browser.delete-playlist"));
     parts.deletePlaylist.onClick = [this]
     {
         if (!openPlaylist_.empty())
@@ -741,6 +788,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
     setControl(parts.done, "Button");
     parts.done.setCompact(true);
     parts.done.setComponentID("browser.done");
+    attachHelp(parts.done, catalogHelp("browser.done"));
     parts.done.onClick = [this] { showView(PresetBrowserView::Playlists); };
     parts.editFooter.addAndMakeVisible(parts.drop);
     parts.editFooter.addAndMakeVisible(parts.done);
@@ -751,6 +799,7 @@ PresetBrowserPage::PresetBrowserPage() : parts_(std::make_unique<Parts>(*this))
     parts.info.setCaption("PRESET INFO");
     setControl(parts.name, "Read-only text", "Preset name");
     parts.reveal.setModel(iconModel("browser.reveal", "Reveal preset file", Icon::Folder));
+    attachHelp(parts.reveal, catalogHelp("browser.reveal"));
     parts.reveal.setEventCallback(
         [this](const ItemEvent&)
         {
@@ -1124,6 +1173,7 @@ void PresetBrowserPage::update()
     autoDetect.label = "AUTO DETECT";
     autoDetect.value = model_.autoDetect ? 1.0 : 0.0;
     autoDetect.compact = true;
+    autoDetect.help = catalogHelp("browser.auto-detect");
     parts.autoDetect.setModel(autoDetect);
 
     // Tabs and tools
@@ -1141,6 +1191,11 @@ void PresetBrowserPage::update()
         tab.enabled = index != 2 || editable;
         tab.compact = true;
         parts.tabButtons[index].setModel(tab);
+        std::vector<HelpNotice> notices;
+        if (!tab.enabled)
+            notices.push_back({ HelpNoticeKind::DisabledDependency, "No editable playlist is open.",
+                                "Open a playlist in PLAYLISTS that is not read-only." });
+        attachHelp(parts.tabButtons[index], catalogHelp(tabHelp[index], std::nullopt, std::move(notices)));
     }
     if (parts.resultsSearch.text().toStdString() != query.search)
     {
@@ -1151,10 +1206,17 @@ void PresetBrowserPage::update()
         results.text = toString(query.search);
         results.labelVisible = false;
         results.compact = true;
+        results.help = catalogHelp("browser.results-search");
         parts.resultsSearch.setModel(results);
     }
     parts.sort.setModel(iconModel("browser.sort", "Sort presets", Icon::Menu, query.sort == PresetSort::LastModified));
+    attachHelp(parts.sort, catalogHelp("browser.sort", query.sort == PresetSort::Name ? "Name" : "Date modified"));
     parts.favorites.setModel(iconModel("browser.favorites", "Show favorites", Icon::Check, query.favoritesOnly));
+    attachHelp(parts.favorites, catalogHelp("browser.favorites", query.favoritesOnly ? "On" : "Off"));
+    // The piano is not a help target, so its footer area carries the help. The piano keeps the accessible text.
+    const auto pianoHelp = catalogHelp("browser.piano", std::nullopt, model_.auditionNotices);
+    parts.footer.setHelpModel(pianoHelp);
+    parts.piano.setDescription(pianoHelp.has_value() ? descriptionText(*pianoHelp) : juce::String());
 
     const auto presets = view_ == PresetBrowserView::Presets;
     const auto playlists = view_ == PresetBrowserView::Playlists;
@@ -1210,6 +1272,7 @@ void PresetBrowserPage::updateRows()
                    readable(row) ? "Preset name" : "File name and read error");
         item.uuid = row.uuid;
         item.heart.setModel(iconModel("browser.favorite." + toString(row.uuid), "Favorite preset", Icon::Check, row.favorite));
+        attachHelp(item.heart, catalogHelp("browser.favorite", toString(row.name)));
         item.row.setVisible(true);
         item.heart.setVisible(readable(row) && model_.library.favoritesAvailable);
     }
@@ -1245,6 +1308,7 @@ void PresetBrowserPage::updatePlaylists()
         model.statusText = juce::String(playlist.entries.size());
         model.compact = true;
         model.selected = playlist.id == openPlaylist_;
+        model.help = catalogHelp("browser.playlist", model.title);
         row.setModel(model);
         row.setVisible(true);
     }
@@ -1279,6 +1343,7 @@ void PresetBrowserPage::updatePlaylists()
             item.uuid = source->uuid;
             item.heart.setModel(iconModel("browser.entryFavorite." + toString(source->uuid), "Favorite preset", Icon::Check,
                                           source->favorite));
+            attachHelp(item.heart, catalogHelp("browser.favorite", toString(source->name)));
             item.row.setVisible(true);
             item.heart.setVisible(model_.library.favoritesAvailable);
             ++shown;
@@ -1302,6 +1367,7 @@ void PresetBrowserPage::updateEditor()
     name.labelVisible = false;
     name.compact = true;
     name.text = open != model_.playlists.end() ? toString(open->name) : juce::String();
+    name.help = catalogHelp("browser.playlist-name");
     if (!parts.playlistName.isDirty())
         parts.playlistName.setModel(name);
 
@@ -1332,8 +1398,13 @@ void PresetBrowserPage::updateEditor()
         row.id = "browser.entry." + juce::String(index);
         row.title = toString(entry.name);
         row.compact = true;
+        row.help = catalogHelp("browser.playlist-entry", row.title);
         item.row.setModel(row);
+        const auto handleHelp = catalogHelp("browser.reorder", row.title);
+        item.handle.setHelpModel(handleHelp);
+        item.handle.setDescription(handleHelp.has_value() ? descriptionText(*handleHelp) : juce::String());
         item.remove.setModel(iconModel("browser.remove." + juce::String(index), "Remove preset", Icon::Remove));
+        attachHelp(item.remove, catalogHelp("browser.remove-entry", row.title));
         for (auto* child : std::initializer_list<juce::Component*> { &item.handle, &item.row, &item.remove })
             child->setVisible(true);
     }
@@ -1376,6 +1447,7 @@ void PresetBrowserPage::updateInfo()
         knob.value = details.macros[index];
         knob.defaultValue = 0.0;
         knob.format = [](double value) { return juce::String(juce::roundToInt(value * 100.0)) + "%"; };
+        knob.help = catalogHelp(macroHelp[index], std::nullopt, model_.auditionNotices);
         parts.macroKnobs[index].setModel(knob);
     }
 }

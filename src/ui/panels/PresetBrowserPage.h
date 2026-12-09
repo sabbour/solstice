@@ -1,5 +1,6 @@
 #pragma once
 
+#include "components/HelpModel.h"
 #include "components/PianoKeyboard.h"
 #include "panels/PresetBrowserModel.h"
 #include "panels/PresetPlaylistModel.h"
@@ -44,6 +45,8 @@ struct PresetBrowserPageModel
     std::vector<PresetPlaylistModel> playlists;
     std::optional<PresetDetailsModel> details; // empty if no readable preset is loaded
     bool autoDetect = false;
+    // The reasons why the macros and the piano send no sound. Empty while the audition engine is ready.
+    std::vector<HelpNotice> auditionNotices;
 };
 
 /** Requests that the app close the browser and show the last editor page. */
@@ -120,6 +123,12 @@ enum class PresetBrowserView
  * load and has no heart. A play-only row shows its format version. The
  * Soundpacks location and the Equator engine stay available as filters.
  * The app returns no rows for them.
+ *
+ * Each control, row, chip, and tile carries its catalog help. A read-only,
+ * play-only, or unreadable row adds the reason to its help. The macros and
+ * the piano add the audition notices of the model. Reading the help sends no
+ * action. The shell shows the help of the pointed or focused control in the
+ * mode box.
  *
  * The page keeps only the shown tab, the open playlist, and the library
  * search text. The app owns all other state.

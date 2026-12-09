@@ -2,7 +2,10 @@
 
 #include "PresetSession.h"
 
+#include "components/HelpModel.h"
 #include "shell/AppShell.h"
+
+#include <optional>
 
 namespace solstice::app
 {
@@ -14,11 +17,25 @@ namespace solstice::app
  * and Save As. A play-only preset gets a banner with the Warning tone and no
  * Save As. An editable preset gets no banner. The banner text names the
  * source, the collection, and the version, for example
- * "Equator2 Factory · Equator2 Fundamental · version 2.0.11".
+ * "Equator2 Factory · Equator2 Fundamental · version 2.0.11". The notice of
+ * presetNotice goes to the help of both Save As buttons.
  *
  * The caller owns the returned value. Call it on the message thread, because
  * the session belongs to that thread. It reads only session state and cannot
  * fail. Allocation can throw an exception.
  */
 ui::DocumentModel documentModel(const PresetSession& session, juce::String name);
+
+/**
+ * Returns the reason why the current preset of a session accepts no edits,
+ * and the next action. A factory preset gives a FactoryReadOnly notice. A
+ * play-only preset gives a PlayOnly notice. An editable preset gives no
+ * notice. The editor controls, the page help, and the Save As help use the
+ * same notice.
+ *
+ * Call it on the message thread, because the session belongs to that thread.
+ * It reads only session state and cannot fail. Allocation can throw an
+ * exception.
+ */
+std::optional<ui::HelpNotice> presetNotice(const PresetSession& session);
 } // namespace solstice::app

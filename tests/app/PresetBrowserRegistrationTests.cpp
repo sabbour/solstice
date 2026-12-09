@@ -623,3 +623,66 @@ TEST_CASE("Favorites and open-playlist steps use the collection services end to 
     REQUIRE_FALSE(diskPlaylists.records.empty());
     CHECK(diskPlaylists.records.front().model.entries.size() == 2);
 }
+
+TEST_CASE("A browser macro move leaves the preset bytes and the unsaved state, and reading help changes no state")
+{
+    Fixture fixture;
+    fixture.makeEdits();
+    const auto revision = fixture.session.revision();
+    app::editor::registerHelp(fixture.parts);
+    fixture.parts.openPresetBrowser();
+
+    // The test has no VST3 engine, so PRESETS, the macros, and the piano give the audition notice.
+    const auto notices = app::editor::auditionNotices(fixture.hostService);
+    REQUIRE(notices.size() == 1);
+    CHECK(notices.front().kind == ui::HelpNoticeKind::LivePerformance);
+    REQUIRE(fixture.browser.model().auditionNotices.size() == 1);
+    CHECK(fixture.browser.model().auditionNotices.front().reason == notices.front().reason);
+    const auto page = fixture.shell.pageTopic();
+    REQUIRE(page.has_value());
+    CHECK(page->id == "workflow.open");
+    REQUIRE(page->notices.size() == 1);
+    CHECK(page->notices.front().kind == ui::HelpNoticeKind::LivePerformance);
+
+    // The test has no library scan, so it gives the details of a loaded preset. The macros show only with details.
+    auto shown = fixture.browser.model();
+    shown.details = ui::PresetDetailsModel {};
+    fixture.browser.setModel(shown);
+
+    // Reading the help of the piano and each macro sends no gesture and changes no host or preset state.
+    const auto macros = fixture.hostService.liveMacros();
+    for (const auto* id : { "browser.piano", "browser.macro.1", "browser.macro.2", "browser.macro.3", "browser.macro.4",
+                            "browser.macro.5" })
+    {
+        CAPTURE(std::string(id));
+        auto* control = findComponent(fixture.browser, id);
+        REQUIRE(control != nullptr);
+        fixture.shell.setPointerTarget(control);
+        const auto topic = fixture.shell.helpTopic();
+        REQUIRE(topic.has_value());
+        REQUIRE(topic->notices.size() == 1);
+        CHECK(topic->notices.front().reason == notices.front().reason);
+        if (const auto handler = control->createAccessibilityHandler())
+            juce::ignoreUnused(handler->getDescription());
+    }
+    fixture.shell.setPointerTarget(nullptr);
+    CHECK(fixture.messages.empty());
+    CHECK(fixture.hostService.liveMacros().values == macros.values);
+    CHECK(fixture.hostService.liveMacros().available == macros.available);
+    CHECK(fixture.session.revision() == revision);
+
+    // A macro move goes to the host. The engine is not ready, so the user sees the error. The preset does not change.
+    // The knob gives its ID to a holder. The slider is a child of the holder.
+    auto* holder = findComponent(fixture.browser, "browser.macro.1");
+    REQUIRE(holder != nullptr);
+    juce::Slider* macro = nullptr;
+    for (auto* child : holder->getChildren())
+        if (auto* slider = dynamic_cast<juce::Slider*>(child))
+            macro = slider;
+    REQUIRE(macro != nullptr);
+    macro->setValue(0.7, juce::sendNotificationSync);
+    CHECK(fixture.messages.size() == 1);
+    CHECK(*fixture.session.document()->bytes() == fixture.before);
+    CHECK(fixture.session.unsaved());
+    CHECK(fixture.session.revision() == revision);
+}

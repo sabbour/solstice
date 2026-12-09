@@ -1,4 +1,5 @@
 #include "PresetWiring.h"
+#include "PresetDocumentModel.h"
 
 #include "schema/ControlValue.h"
 #include "panels/SchemaControls.h"
@@ -126,22 +127,6 @@ std::string feedbackKey(const host::HostMidiFeedbackNote& note)
         + std::to_string(note.local ? note.voiceId : note.channel)
         + ":" + std::to_string(note.note);
 }
-
-// HELP.md: the reason and the next action of a preset that accepts no edits.
-ui::HelpNotice lockNotice(const PresetAccess access)
-{
-    if (access == PresetAccess::ReadOnly)
-        return {
-            ui::HelpNoticeKind::FactoryReadOnly,
-            "The original stays read-only.",
-            "Use Save As to open an editable copy."
-        };
-    return {
-        ui::HelpNoticeKind::PlayOnly,
-        "The preset is play-only.",
-        "Open a format 2.0.11 preset to edit."
-    };
-}
 } // namespace
 
 std::vector<host::PresetReadbackField> presetReadbackFields(
@@ -177,14 +162,12 @@ void PresetWiring::sync()
     editorState_.values =
         ui::documentControlValues(*session_.document());
     // A locked preset gives its own reason. Its fields keep their real dependency state.
-    if (! session_.editable())
+    if (const auto notice = presetNotice(session_))
     {
-        const auto notice = lockNotice(
-            presetAccess(*session_.document(), session_.source()));
         for (auto& entry : editorState_.values)
         {
             entry.second.presetLocked = true;
-            entry.second.notices.push_back(notice);
+            entry.second.notices.push_back(*notice);
         }
     }
     editorState_.unsaved = session_.unsaved();

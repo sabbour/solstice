@@ -1,5 +1,6 @@
 #include "editor/EditorRegistration.h"
 
+#include "PresetDocumentModel.h"
 #include "components/HelpModel.h"
 #include "panels/CoverCropPanel.h"
 #include "panels/InstallPage.h"
@@ -13,11 +14,21 @@ namespace solstice::app::editor
 {
 namespace
 {
-std::optional<ui::HelpModel> topic(std::string_view id)
+std::optional<ui::HelpModel> topic(std::string_view id, std::vector<ui::HelpNotice> notices = {})
 {
     if (const auto* spec = ui::findHelp(id))
-        return ui::helpModel(*spec);
+    {
+        auto model = ui::helpModel(*spec);
+        model.notices = std::move(notices);
+        return model;
+    }
     return std::nullopt;
+}
+
+bool editorPage(const juce::String& pageName)
+{
+    return pageName == ui::editorTabName(ui::EditorTab::Synth) || pageName == ui::editorTabName(ui::EditorTab::Routing)
+        || pageName == ui::editorTabName(ui::EditorTab::Effects);
 }
 
 std::string_view pageTopicId(const juce::String& pageName)
@@ -38,12 +49,24 @@ std::string_view pageTopicId(const juce::String& pageName)
 }
 } // namespace
 
+std::vector<ui::HelpNotice> auditionNotices(const HostService& host)
+{
+    if (host.liveMacros().available)
+        return {};
+    return { { ui::HelpNoticeKind::LivePerformance,
+               "The VST3 audition engine is not ready, so the macros and the piano send no sound.",
+               "Wait for VST3 Ready, or use Select VST3 to choose the Equator2 plug-in." } };
+}
+
 void registerHelp(EditorParts& parts)
 {
     const auto* global = &parts.global;
     const auto* saveAs = parts.saveAs;
     const auto* shell = &parts.shell;
-    parts.shell.setPageHelp([global, saveAs, shell](const juce::String& pageName, const juce::Component* modal)
+    const auto* session = &parts.session;
+    const auto* host = &parts.host;
+    parts.shell.setPageHelp([global, saveAs, shell, session, host](const juce::String& pageName,
+                                                                   const juce::Component* modal)
                                 -> std::optional<ui::HelpModel> {
         if (modal != nullptr && modal == global)
             return topic("dialog.global");
@@ -59,7 +82,18 @@ void registerHelp(EditorParts& parts)
         if (const auto* onboarding = dynamic_cast<const ui::OnboardingView*>(shell->page()))
             return onboarding->pageHelp();
         const auto id = pageTopicId(pageName);
-        return id.empty() ? std::nullopt : topic(id);
+        if (id.empty())
+            return std::nullopt;
+        // The editor pages and PRESETS tell why the current preset accepts no edits. PRESETS also tells why the
+        // audition sends no sound.
+        std::vector<ui::HelpNotice> notices;
+        if (editorPage(pageName) || pageName == "PRESETS")
+            if (const auto notice = presetNotice(*session))
+                notices.push_back(*notice);
+        if (pageName == "PRESETS")
+            for (auto& notice : auditionNotices(*host))
+                notices.push_back(std::move(notice));
+        return topic(id, std::move(notices));
     });
 }
 } // namespace solstice::app::editor

@@ -698,7 +698,6 @@ AppShell::AppShell()
     // The preset banner is one region under the top bar: the status, then the banner Save As.
     banner_->setExplicitFocusOrder(bannerFocusOrder);
     banner_->addAndMakeVisible(*bannerStatus_);
-    bannerSaveAs_.setTooltip("Save an editable copy of this preset in My presets");
     bannerSaveAs_.onClick = [this] { sendDocument(DocumentCommand::SaveAs); };
     bannerSaveAs_.setExplicitFocusOrder(1);
     banner_->addChildComponent(bannerSaveAs_);
@@ -1002,8 +1001,8 @@ void AppShell::updateDocument()
     save_.setVisible(navigationVisible_ && document_.unsaved && document_.canSave);
     saveAs_.setVisible(navigationVisible_);
     saveAs_.setEnabled(document_.canSaveAs);
-    saveAs_.setTooltip(document_.canSaveAs ? "Save a copy of this preset"
-                                           : "Save As is not available. Solstice writes only version 2.0.11 presets.");
+    attachHelp(saveAs_, catalogHelp("file.save-as", std::nullopt, document_.notices));
+    attachHelp(bannerSaveAs_, catalogHelp("preset.banner.save-as", std::nullopt, document_.notices));
     new_.setVisible(navigationVisible_);
     bannerStatus_->setText(document_.bannerText, document_.bannerReason, document_.bannerTone);
     bannerSaveAs_.setVisible(document_.canSaveAs);
