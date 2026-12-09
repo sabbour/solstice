@@ -49,7 +49,7 @@ public:
     void mouseUp(const juce::MouseEvent&) override;
     /** Handles Space, Return, Delete, and Backspace. JUCE and the inner button call it on the message thread. */
     bool keyPressed(const juce::KeyPress& key) override;
-    /** JUCE calls this method on the message thread. The inner button holds the accessible state. */
+    /** JUCE calls this method on the message thread. The inner button holds the accessible state. A disabled control gives its help here (see makePrimitiveAccessibility). */
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
     /** Returns the help of the model with the current value text. Call it on the JUCE message thread. It sends no event. */
     std::optional<HelpModel> helpModel() const override;

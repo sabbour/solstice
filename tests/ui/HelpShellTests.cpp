@@ -907,3 +907,156 @@ TEST_CASE("C-controls: reading the help and the accessible description of a gene
     CHECK(handlers > 0);
     CHECK(events == 0);
 }
+TEST_CASE("C-controls: a locked preset gives the owner reason and no dependency reason")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto* spec = firstSpec([](const ui::ControlSpec& item)
+                                 { return item.editability == ui::Editability::Editable && !item.dependencies.empty(); });
+    REQUIRE(spec != nullptr);
+    ui::FieldValue field { spec->fixtureValue };
+    field.dependenciesHold = false;
+    field.presetLocked = true;
+    field.notices.push_back({ ui::HelpNoticeKind::FactoryReadOnly, "The original stays read-only.",
+                              "Use Save As to open an editable copy." });
+    const auto model = ui::makeControlModel(*spec, field);
+    CHECK_FALSE(model.enabled);
+    REQUIRE(model.help.has_value());
+    REQUIRE(model.help->notices.size() == 1);
+    CHECK(model.help->notices.front().kind == ui::HelpNoticeKind::FactoryReadOnly);
+    CHECK(findNotice(*model.help, ui::HelpNoticeKind::DisabledDependency) == nullptr);
+
+    // The same field in an editable preset gives the dependency reason.
+    field.presetLocked = false;
+    field.notices.clear();
+    const auto unlocked = ui::makeControlModel(*spec, field);
+    REQUIRE(unlocked.help.has_value());
+    CHECK(findNotice(*unlocked.help, ui::HelpNoticeKind::DisabledDependency) != nullptr);
+}
+
+TEST_CASE("C-controls: a disabled control keeps a focusable help target that accepts no edit")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const std::array<const ui::ControlSpec*, 4> specs {
+        ui::findControl("Filter 1 Cutoff"),
+        ui::findControl("Filter 1 Type"),
+        firstSpec([](const ui::ControlSpec& item) { return item.kind == ui::ControlKind::Toggle; }),
+        firstSpec([](const ui::ControlSpec& item) { return item.kind == ui::ControlKind::Stepper && item.choices.empty(); }),
+    };
+
+    for (const auto* spec : specs)
+    {
+        REQUIRE(spec != nullptr);
+        CAPTURE(spec->schemaId);
+        ui::FieldValue blocked { spec->fixtureValue };
+        blocked.dependenciesHold = false;
+        auto events = 0;
+        auto control = ui::makeControl(*spec, ui::makeControlModel(*spec, blocked),
+                                       [&events](const ui::ControlEvent&) { ++events; });
+        control->setSize(tokens::size::knobDiameter * 3, ui::controlPreferredHeight(*control));
+        const auto* model = ui::controlModel(*control);
+        REQUIRE(model != nullptr);
+        CHECK_FALSE(model->enabled);
+
+        // The primitive stays enabled and takes the focus. Each editing child is disabled.
+        CHECK(control->isEnabled());
+        CHECK(control->getWantsKeyboardFocus());
+        for (auto* child : control->getChildren())
+            CHECK_FALSE(child->isEnabled());
+
+        // A screen reader reads the label, the help, and the value. The handler offers no action.
+        const auto handler = control->createAccessibilityHandler();
+        REQUIRE(handler != nullptr);
+        CHECK(handler->getRole() == juce::AccessibilityRole::group);
+        CHECK(handler->getTitle() == model->label);
+        const auto* notice = findNotice(*model->help, ui::HelpNoticeKind::DisabledDependency);
+        REQUIRE(notice != nullptr);
+        CHECK(handler->getDescription().contains(notice->reason));
+        CHECK(handler->getDescription().contains(model->help->summary));
+        for (const auto action : { juce::AccessibilityActionType::press, juce::AccessibilityActionType::toggle,
+                                   juce::AccessibilityActionType::showMenu })
+            CHECK_FALSE(handler->getActions().contains(action));
+        auto* value = handler->getValueInterface();
+        REQUIRE(value != nullptr);
+        CHECK(value->isReadOnly());
+        CHECK(value->getCurrentValueAsString().isNotEmpty());
+        value->setValueAsString("1");
+
+        // The keys of the focused primitive send no edit.
+        for (const auto key : { juce::KeyPress::upKey, juce::KeyPress::downKey, juce::KeyPress::deleteKey,
+                                juce::KeyPress::returnKey, juce::KeyPress::spaceKey })
+            control->keyPressed(juce::KeyPress(key));
+        CHECK(events == 0);
+
+        // The help target resolves from the primitive itself.
+        const auto help = nearestHelp(*control);
+        REQUIRE(help.has_value());
+        checkCatalogHelp(*help, fromView(spec->schemaId));
+
+        // An active control gives the focus back to its editing child.
+        ui::setControlModel(*control, ui::makeControlModel(*spec, spec->fixtureValue));
+        CHECK_FALSE(control->getWantsKeyboardFocus());
+        CHECK(control->createAccessibilityHandler()->getRole() == juce::AccessibilityRole::ignored);
+        for (auto* child : control->getChildren())
+            CHECK(child->isEnabled());
+    }
+}
+
+TEST_CASE("C-controls: keyboard focus on a disabled control shows its help")
+{
+    if (!test::desktopTestsEnabled())
+        return;
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto* spec = ui::findControl("Filter 1 Cutoff");
+    REQUIRE(spec != nullptr);
+    ui::AppShell shell;
+    PlainPage page;
+    ui::LowerWorkspace workspace;
+    ui::FieldValue blocked { 0.6 };
+    blocked.dependenciesHold = false;
+    page.knob.setModel(ui::makeControlModel(*spec, blocked));
+    shell.setFixedCanvas(true);
+    shell.setNavigationVisible(true);
+    shell.setPage(&page, "SYNTH", &workspace);
+    shell.setSize(tokens::canvas::width, tokens::canvas::height);
+    shell.setPointerTarget(nullptr);
+    test::DesktopTestWindow window(shell);
+    dispatchPostedMessages();
+
+    auto* handler = page.knob.getAccessibilityHandler();
+    REQUIRE(handler != nullptr);
+    CHECK_FALSE(handler->isIgnored());
+    handler->grabFocus();
+    dispatchPostedMessages();
+    CHECK(hasFocus(page.knob));
+    const auto topic = shell.helpTopic();
+    REQUIRE(topic.has_value());
+    checkCatalogHelp(*topic, "Filter 1 Cutoff");
+    CHECK(findNotice(*topic, ui::HelpNoticeKind::DisabledDependency) != nullptr);
+    shell.setPage(nullptr, {});
+}
+
+TEST_CASE("C-controls: each popup choice has the accessible description of its selector")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto* spec = ui::findControl("Filter 1 Type");
+    REQUIRE(spec != nullptr);
+    juce::Component parent;
+    parent.setSize(tokens::canvas::width, tokens::canvas::height);
+    auto control = ui::makeControl(*spec, ui::makeControlModel(*spec, spec->fixtureValue), {});
+    parent.addAndMakeVisible(*control);
+    control->setBounds(0, 0, tokens::size::knobDiameter * 3, ui::controlPreferredHeight(*control));
+    auto* box = dynamic_cast<ui::ComboBox*>(control.get());
+    REQUIRE(box != nullptr);
+
+    box->showMenu();
+    auto* menu = box->openMenu();
+    REQUIRE(menu != nullptr);
+    REQUIRE(menu->choiceCount() > 0);
+    const auto& summary = box->model().help->summary;
+    for (auto index = 0; index < menu->choiceCount(); ++index)
+    {
+        const auto handler = static_cast<juce::Component&>(menu->choice(index)).createAccessibilityHandler();
+        REQUIRE(handler != nullptr);
+        CHECK(handler->getDescription().contains(summary));
+    }
+}

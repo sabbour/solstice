@@ -188,7 +188,7 @@ void Knob::focusOfChildComponentChanged(FocusChangeType)
 
 std::unique_ptr<juce::AccessibilityHandler> Knob::createAccessibilityHandler()
 {
-    return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::ignored);
+    return makePrimitiveAccessibility(*this, control_, [this] { return control_.exactValueText(binding_.shownValue(), 3); });
 }
 
 std::optional<HelpModel> Knob::helpModel() const

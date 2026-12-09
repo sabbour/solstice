@@ -111,7 +111,7 @@ bool Toggle::keyPressed(const juce::KeyPress& key)
 
 std::unique_ptr<juce::AccessibilityHandler> Toggle::createAccessibilityHandler()
 {
-    return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::ignored);
+    return makePrimitiveAccessibility(*this, control_, [this] { return valueText(); });
 }
 
 std::optional<HelpModel> Toggle::helpModel() const

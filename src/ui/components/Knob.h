@@ -70,7 +70,7 @@ public:
     bool keyPressed(const juce::KeyPress& key) override;
     /** Repaints when the inner slider gets or loses focus. JUCE calls it on the message thread. */
     void focusOfChildComponentChanged(FocusChangeType) override;
-    /** JUCE calls this method on the message thread. The inner slider holds the accessible value. */
+    /** JUCE calls this method on the message thread. The inner slider holds the accessible value. A disabled control gives its help here (see makePrimitiveAccessibility). */
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
     /** Returns the help of the model with the current value text. Call it on the JUCE message thread. It sends no event. */
     std::optional<HelpModel> helpModel() const override;
