@@ -416,7 +416,8 @@ PresetLibrary::PresetLibrary(PresetLibraryOptions options)
               }),
       changed_(std::move(options.changed)),
       worker_(),
-      lifetime_(std::make_shared<bool>(true))
+      lifetime_(std::make_shared<bool>(true)),
+      log_(options.log)
 {
     worker_ = std::thread([this] { workerLoop(); });
 }
@@ -449,6 +450,11 @@ void PresetLibrary::refresh()
     if (factoryPresets_.empty() && myPresets_.empty())
         return;
     const auto generation = ++generation_;
+    if (log_ != nullptr)
+        log_->write("library_scan", {
+            { "generation", std::to_string(generation) },
+            { "outcome", "start" }
+        });
     result_.status.scanning = true;
     if (changed_)
         changed_();
@@ -641,12 +647,36 @@ void PresetLibrary::workerLoop()
                 runningCancel_.reset();
         }
         if (cancelled)
+        {
+            if (log_ != nullptr)
+                log_->write("library_scan", {
+                    { "generation", std::to_string(work.generation) },
+                    { "outcome", "canceled" }
+                });
             continue;
+        }
 
         std::weak_ptr<bool> lifetime;
         {
             std::scoped_lock lock(mutex_);
             lifetime = lifetime_;
+        }
+        if (log_ != nullptr)
+        {
+            std::size_t factory = 0;
+            std::size_t user = 0;
+            for (const auto& row : scan.rows)
+                if (row.location == ui::PresetLocation::Factory)
+                    ++factory;
+                else if (row.location == ui::PresetLocation::User)
+                    ++user;
+            log_->write("library_scan", {
+                { "generation", std::to_string(work.generation) },
+                { "factory_count", std::to_string(factory) },
+                { "user_count", std::to_string(user) },
+                { "unreadable_count", std::to_string(scan.status.unreadableCount) },
+                { "outcome", "finish" }
+            });
         }
         dispatch_([this, generation = work.generation,
                    scan = std::move(scan), lifetime]() mutable {

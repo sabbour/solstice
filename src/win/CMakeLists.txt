@@ -1,3 +1,7 @@
-add_library(solstice_win STATIC Win.cpp)
+add_library(solstice_win STATIC CrashCapture.cpp RuntimeLog.cpp Win.cpp)
 target_include_directories(solstice_win PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(solstice_win PUBLIC bcrypt shell32 ole32 rstrtmgr)
+
+add_executable(solstice-crash-helper WIN32 CrashHelper.cpp)
+target_link_libraries(solstice-crash-helper PRIVATE dbghelp shell32)
+set_target_properties(solstice-crash-helper PROPERTIES OUTPUT_NAME "solstice-crash-helper")

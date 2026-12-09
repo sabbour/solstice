@@ -21,14 +21,20 @@ void registerUnsaved(EditorParts& parts)
             switch (choice)
             {
             case ui::UnsavedChoice::Save:
+                if (parts.log != nullptr)
+                    parts.log->write("unsaved_preset", {{ "outcome", "save" }});
                 // saveDocument calls the action only after a successful write.
                 if (parts.saveDocument)
                     parts.saveDocument(std::move(action));
                 break;
             case ui::UnsavedChoice::Discard:
+                if (parts.log != nullptr)
+                    parts.log->write("unsaved_preset", {{ "outcome", "discard" }});
                 action();
                 break;
             case ui::UnsavedChoice::Cancel:
+                if (parts.log != nullptr)
+                    parts.log->write("unsaved_preset", {{ "outcome", "cancel" }});
                 break;
             }
         });
@@ -39,10 +45,14 @@ void registerUnsaved(EditorParts& parts)
             return;
         if (! parts.session.unsaved())
         {
+            if (parts.log != nullptr)
+                parts.log->write("unsaved_preset", {{ "outcome", "proceed" }});
             action();
             return;
         }
 
+        if (parts.log != nullptr)
+            parts.log->write("unsaved_preset", {{ "outcome", "prompt" }});
         *pending = std::move(action);
         parts.shell.showModal(&parts.unsaved, nullptr);
     };

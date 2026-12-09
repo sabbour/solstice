@@ -16,6 +16,49 @@ namespace solstice::app
 namespace
 {
 
+std::string basename(const std::filesystem::path& file)
+{
+    return file.filename().u8string();
+}
+
+std::string accessName(const PresetAccess access)
+{
+    switch (access)
+    {
+    case PresetAccess::Editable: return "editable";
+    case PresetAccess::ReadOnly: return "read-only";
+    case PresetAccess::PlayOnly: return "play-only";
+    case PresetAccess::Unreadable: return "unreadable";
+    }
+    return "unknown";
+}
+
+std::vector<solstice::win::LogField> fileFields(
+    const std::filesystem::path& file,
+    const std::string& outcome)
+{
+    return {{ "basename", basename(file) }, { "outcome", outcome }};
+}
+
+void logFileResult(
+    solstice::win::RuntimeLog* log,
+    const char* event,
+    const std::filesystem::path& file,
+    const std::shared_ptr<const preset::PresetDocument>& document,
+    const PresetSource source,
+    const std::string& outcome)
+{
+    if (log == nullptr)
+        return;
+    auto fields = fileFields(file, outcome);
+    if (document != nullptr)
+    {
+        fields.emplace_back("version", document->version().value);
+        fields.emplace_back("access", accessName(presetAccess(*document, source)));
+    }
+    log->write(event, fields);
+}
+
 PresetSessionResult failure(std::string error)
 {
     return { false, std::move(error), {} };
@@ -267,6 +310,22 @@ PresetSession::PresetSession(std::filesystem::path factoryRoot)
     loadInitialDocument();
 }
 
+PresetSession::PresetSession(solstice::win::RuntimeLog* log)
+    : PresetSession({}, log)
+{
+}
+
+PresetSession::PresetSession(
+    std::filesystem::path factoryRoot,
+    solstice::win::RuntimeLog* log)
+    : factoryRoot_(factoryRoot.empty()
+        ? resolvedFactoryRoot(defaultFactoryRoot())
+        : resolvedFactoryRoot(std::move(factoryRoot))),
+      log_(log)
+{
+    loadInitialDocument();
+}
+
 void PresetSession::loadInitialDocument()
 {
     const auto bytes = preset::emitCanonical(preset::baseline(), preset::newPresetUuid());
@@ -391,12 +450,20 @@ PresetSessionResult PresetSession::newFromTemplate(std::shared_ptr<const preset:
 
 PresetSessionResult PresetSession::open(const std::filesystem::path& file)
 {
+    if (log_ != nullptr)
+        log_->write("preset_open", fileFields(file, "start"));
     std::ifstream input(file, std::ios::binary);
     if (!input)
+    {
+        logFileResult(log_, "preset_open", file, nullptr, PresetSource::UserFile, "file-open-error");
         return failure("The preset file did not open.");
+    }
     std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
     if (input.bad())
+    {
+        logFileResult(log_, "preset_open", file, nullptr, PresetSource::UserFile, "file-read-error");
         return failure("The preset file did not read.");
+    }
 
     const auto parsed = preset::parse(std::move(bytes));
     const auto finalPath = resolvedExistingPath(file);
@@ -404,20 +471,28 @@ PresetSessionResult PresetSession::open(const std::filesystem::path& file)
         ? PresetSource::FactoryLibrary
         : PresetSource::UserFile;
     if (presetAccess(*parsed.document, source) == PresetAccess::Unreadable)
+    {
+        logFileResult(log_, "preset_open", file, parsed.document, source, "unreadable");
         return diagnosticsFailure(parsed.diagnostics());
+    }
 
     document_ = parsed.document;
     path_ = finalPath;
     source_ = source;
     savedBytes_ = *document_->bytes();
     ++revision_;
+    logFileResult(log_, "preset_open", file, document_, source, "success");
     return { true, {}, {} };
 }
 
 PresetSessionResult PresetSession::save(const bool replaceChangedFile)
 {
     if (!path_)
+    {
+        if (log_ != nullptr)
+            log_->write("preset_save", {{ "outcome", "need-path" }});
         return failure("need-path");
+    }
     return save(*path_, true, replaceChangedFile);
 }
 
@@ -426,20 +501,26 @@ PresetSessionResult PresetSession::save(
     const bool replaceExisting,
     const bool replaceChangedFile)
 {
+    if (log_ != nullptr)
+        log_->write("preset_save", fileFields(file, "start"));
+    const auto failed = [this, &file](PresetSessionResult result) {
+        logFileResult(log_, "preset_save", file, document_, source_, "error");
+        return result;
+    };
     if (!canSave())
-        return failure("The current preset is read-only.");
+        return failed(failure("The current preset is read-only."));
     if (path_ && file != *path_)
-        return failure("Save keeps the current path.");
+        return failed(failure("Save keeps the current path."));
     const auto destination = resolveDestination(file, factoryRoot_);
     if (!destination.error.ok)
-        return destination.error;
+        return failed(destination.error);
 
     std::error_code error;
     const bool exists = std::filesystem::exists(destination.path, error);
     if (error)
-        return failure(error.message());
+        return failed(failure(error.message()));
     if (exists && !replaceExisting)
-        return failure("The destination exists.");
+        return failed(failure("The destination exists."));
     if (exists && path_
         && soundpacks::detail::sameSoundpackPath(destination.path, *path_)
         && !replaceChangedFile)
@@ -447,20 +528,21 @@ PresetSessionResult PresetSession::save(
         bool readOk = false;
         const auto diskBytes = readBytes(destination.path, readOk);
         if (!readOk)
-            return failure("The preset file did not read.");
+            return failed(failure("The preset file did not read."));
         if (savedBytes_ && diskBytes != *savedBytes_)
         {
-            return failure(
-                "The file changed outside Solstice. Use SAVE AS to replace it or to keep both versions.");
+            return failed(failure(
+                "The file changed outside Solstice. Use SAVE AS to replace it or to keep both versions."));
         }
     }
 
     const auto result = publish(destination.path, document_, exists);
     if (!result.ok)
-        return result;
+        return failed(result);
     path_ = destination.path;
     source_ = PresetSource::UserFile;
     savedBytes_ = *document_->bytes();
+    logFileResult(log_, "preset_save", destination.path, document_, source_, "success");
     return result;
 }
 
@@ -469,40 +551,47 @@ PresetSessionResult PresetSession::saveAs(
     const bool replaceExisting,
     const std::optional<PresetMetadata>& metadata)
 {
+    if (log_ != nullptr)
+        log_->write("preset_save_as", fileFields(file, "start"));
+    const auto failed = [this, &file](PresetSessionResult result) {
+        logFileResult(log_, "preset_save_as", file, document_, source_, "error");
+        return result;
+    };
     if (!canSaveAs())
-        return failure("Save As is unavailable for this version.");
+        return failed(failure("Save As is unavailable for this version."));
     const auto destination = resolveDestination(file, factoryRoot_);
     if (!destination.error.ok)
-        return destination.error;
+        return failed(destination.error);
     const bool updateOpenFile = path_
         && soundpacks::detail::sameSoundpackPath(*path_, destination.path);
 
     std::error_code error;
     const bool exists = std::filesystem::exists(destination.path, error);
     if (error)
-        return failure(error.message());
+        return failed(failure(error.message()));
     if (exists && !replaceExisting)
-        return failure("The destination exists.");
+        return failed(failure("The destination exists."));
 
     const auto plan = saveAsPlan(*document_, metadata, updateOpenFile);
     if (!plan.valid())
-        return diagnosticsFailure(plan.diagnostics);
+        return failed(diagnosticsFailure(plan.diagnostics));
     const auto copy = preset::apply(*document_, plan.plan);
     if (!copy.valid())
-        return diagnosticsFailure(copy.diagnostics);
+        return failed(diagnosticsFailure(copy.diagnostics));
 
     std::error_code directoryError;
     std::filesystem::create_directories(destination.path.parent_path(), directoryError);
     if (directoryError)
-        return failure(directoryError.message());
+        return failed(failure(directoryError.message()));
     const auto result = publish(destination.path, copy.document, exists);
     if (!result.ok)
-        return result;
+        return failed(result);
     document_ = copy.document;
     path_ = destination.path;
     source_ = PresetSource::UserFile;
     savedBytes_ = *document_->bytes();
     ++revision_;
+    logFileResult(log_, "preset_save_as", destination.path, document_, source_, "success");
     return result;
 }
 

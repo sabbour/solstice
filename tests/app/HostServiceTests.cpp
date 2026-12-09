@@ -1,6 +1,7 @@
 #include "HostService.h"
 #include "HostTestState.h"
 #include "PresetSession.h"
+#include "RuntimeLog.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
@@ -549,6 +550,9 @@ TEST_CASE("revision one timer and reload actions have no effect")
 
 TEST_CASE("active reload keeps one pending snapshot with all later edits")
 {
+    TestDirectory directory;
+    const auto logDirectory = directory.path() / "logs";
+    solstice::win::RuntimeLog log(logDirectory);
     juce::ScopedJuceInitialiser_GUI initializer;
     TestSettings testSettings;
     auto currentState = playerState();
@@ -601,6 +605,8 @@ TEST_CASE("active reload keeps one pending snapshot with all later edits")
     };
 
     app::HostService service(testSettings.get(), std::move(hooks));
+    service.setRuntimeLog(&log);
+    service.setPresetContext({ "First.equatorpreset", "2.0.11", "editable" });
     service.setStatusCallback(
         [&statuses](const solstice::ui::HostStatusModel& status)
         { statuses.push_back(status); });
@@ -624,10 +630,12 @@ TEST_CASE("active reload keeps one pending snapshot with all later edits")
            "0.5000000000000000" }},
         true).ok());
     CHECK(setStateCount == 2);
+    service.setPresetContext({ "Second.equatorpreset", "2.0.11", "editable" });
     REQUIRE(service.reloadDocument(
         second,
         {{ "PARAM.Amp Envelope Attack.value", "0.5" }},
         true).ok());
+    service.setPresetContext({ "Third.equatorpreset", "2.0.11", "editable" });
     REQUIRE(service.reloadDocument(
         third,
         {{ "PARAM.Amp Envelope Decay.value", "0.4" }},
@@ -649,6 +657,16 @@ TEST_CASE("active reload keeps one pending snapshot with all later edits")
           == "0.5");
     CHECK(loaded.values.at("PARAM.Amp Envelope Decay.value")
           == "0.4");
+
+    std::ifstream input(log.path(), std::ios::binary);
+    const std::string text {
+        std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()
+    };
+    const auto firstLog = text.find("First.equatorpreset");
+    const auto thirdLog = text.find("Third.equatorpreset");
+    REQUIRE(firstLog != std::string::npos);
+    REQUIRE(thirdLog != std::string::npos);
+    CHECK(firstLog < thirdLog);
 }
 
 TEST_CASE("failed reload leaves the edited document available to save")
