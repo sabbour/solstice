@@ -12,7 +12,7 @@ The starting sound comes from a user-created `init MPE` export with 458 `<PARAM>
 
 ### Open or start a preset
 
-**Open** reads an Equator2 `.equatorpreset` file and keeps its original bytes, including the UUID. If the `EQUATOR_PRESET` version is not `2.0.11`, Solstice rejects the file for editing. The [preset library](PRESET_LIBRARY.md) lists the presets in the Equator2 folders, plays presets of every version, and defines where **New** and **Save As** write.
+**Open** reads an Equator2 `.equatorpreset` file and keeps its original bytes, including the UUID. A playable file in a format other than `2.0.11` opens with read-only controls. The [preset library](PRESET_LIBRARY.md#edit-and-save) defines which older presets you can save as editable copies.
 
 **New** starts from the canonical `init MPE` baseline and assigns one unique UUID of 32 lowercase hexadecimal characters. The new file uses the same native preset format 2.0.11 as an imported file.
 
@@ -52,11 +52,13 @@ Each completed structural change is one undo step. This includes a move and a ty
 
 If you open and save a preset without changes, the output is byte-identical to the input. This keeps the original whitespace, tag spelling, and order. When you make an edit, Solstice changes only the spans for the edited fields and the metadata that the save operation requires. You can reopen the saved preset without loss of field values.
 
-**Save** keeps the UUID. **Save As** assigns one new, unique UUID in the same form that **New** uses. If you use **Save As** without other edits, the file name and UUID change. The other bytes stay the same.
+**Save** keeps the UUID. A new copy from **Save As** gets one new UUID in the same form that **New** uses. If you copy a `2.0.11` preset without other edits, the file name and UUID change. The other bytes stay the same.
+
+For a supported older preset, **Save As** writes an upgraded copy in format `2.0.11` and leaves the source file unchanged. An upgrade can change the structure and values of the copy to keep the sound. The editor starts a new history for the copy. Subsequent saves use the normal `2.0.11` rules.
 
 ## Rules
 
-Solstice writes the exact preset format 2.0.11. It uses no private preset format or translation layer. Equator2 2.5.1 and patched Studio Player 1.4.1 must accept every field, tag, value, block, and sequence that Solstice writes.
+Solstice writes the exact preset format 2.0.11. The editor uses this format for every editable document. Equator2 2.5.1 and patched Studio Player 1.4.1 must accept every field, tag, value, block, and sequence that Solstice writes.
 
 Solstice can change supported parameters, the [structural blocks](PRESET_FORMAT.md#structural-blocks), and the root metadata `uuid`, `tags`, and `description`. It preserves unknown tags and opaque sections byte for byte without assigning meaning to their contents. An edit does not rewrite the rest of the file. The [edit plan](PRESET_FORMAT.md#editplan) defines which bytes belong to each change.
 
@@ -88,6 +90,7 @@ Phase 0 establishes the file contract. Phase 4 uses it to connect the editor con
 | 0: Exact-Format and Host Feasibility | [#2](https://github.com/sabbour/solstice/issues/2) | [Exact preset core](../design/phase-0-preset-core.md) | Parses `init MPE` without XML normalization. Defines the schema and the edit boundary for owned fields. Records two deterministic preset fixtures. Generates the canonical preset format 2.0.11 baseline from documented constants and schema data. |
 | 4: Preset Control Wiring | [#6](https://github.com/sabbour/solstice/issues/6) | Not written | Maps controls to preset fields and applies the changes to the hosted sound. |
 | Effects and structural editing | [#108](https://github.com/sabbour/solstice/issues/108) | [Structural editing](../design/structural-editing.md) | Edits effects, routes, source types, wavetable references, and Keytracking points. |
+| Older preset editing | [#194](https://github.com/sabbour/solstice/issues/194) | [Older preset editing](../design/older-preset-editing.md) | Upgrades a supported older preset to an editable `2.0.11` copy. |
 
 ## Related documents
 

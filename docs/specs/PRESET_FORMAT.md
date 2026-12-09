@@ -96,7 +96,9 @@ The schema declares each span that a control owns. Before Solstice applies a pla
 
 Solstice parses the original bytes and validates the version, UUID, supported fields, and required blocks. It loads the typed values into the UI model. Each control change creates an edit plan for the original bytes. After the replacements, Solstice validates the whole document again and saves it atomically.
 
-Save and Save As both use this path for imported files. The [preservation rules](PRESET_EDITING.md#save-or-make-a-copy) define the result for a no-op save and for saves with edits.
+Save and Save As both use this path for imported files in format 2.0.11. The [preservation rules](PRESET_EDITING.md#save-or-make-a-copy) define the result for a no-op save and for saves with edits.
+
+An [older preset upgrade](../design/older-preset-editing.md) is a separate path. Each conversion must preserve the sound, asset references, and unknown bytes outside the format changes. If a required change would discard unrecognized data, the upgrade stops. The copy must pass format `2.0.11` validation before Solstice writes it.
 
 ### Canonical Baseline and New Preset Path
 
@@ -362,6 +364,8 @@ The `Equator2` node plays 2.x presets. Its decoded `stateData` has this structur
 `host/PresetStateAdapter` builds the new state from the current state. It replaces the `Equator` or `Equator2` graph node with an `Equator2` node. The new node keeps `graphNodeId` and omits `presetUid`. In its `stateData`, `Eq2CoreState` has one child, `EQUATOR_PRESET`. The adapter updates both big-endian size fields and encodes the component again. When the plugin applies the state, it adds the other children.
 
 The plugin applies state on the message thread. The host must dispatch messages and read state back until the `EQUATOR_PRESET` `uuid` in the `Equator2` node matches the preset. If the startup restore replaces the state, the host sets it again. An early readback can show an empty `EQUATOR_PRESET`. A readback can also show a new `graphNodeId`, an empty UUID before `Eq2CoreState`, and engine version `2.0.16` in `EQUATOR_PRESET`.
+
+Readback gives the current engine state. It is not a `.equatorpreset` export. Use it to compare the loaded state with the expected sound settings.
 
 The plugin ignores MIDI in the first block that it processes after `prepareToPlay` or a state change. Thus the host processes one silent block before the first note.
 
