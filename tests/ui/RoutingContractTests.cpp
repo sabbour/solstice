@@ -274,6 +274,9 @@ TEST_CASE("Each ROUTING send is bound to its own field in reference order and sh
         for (int send = 0; send < ui::SourceCard::sendCount; ++send)
             CHECK(sendKnob(routing.source(index).sendCell(send)).model().id == fields[send]);
     }
+    // SourceCard::control finds the send controls of a ROUTING row.
+    CHECK(routing.source(0).control("Source 1 to Filter 1 Mixer Gain") != nullptr);
+    CHECK(routing.source(0).control("Source 1 to Dry Mixer Gain") != nullptr);
 
     const std::vector<std::string> ring { "Ring Mod to Filter 1 Mixer Gain", "Ring Mod to Filter 2 Mixer Gain",
                                           "Ring Mod to FX 1 Mixer Gain", "Ring Mod to FX 2 Mixer Gain",
