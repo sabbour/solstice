@@ -126,7 +126,7 @@ public:
         for (auto* help : { &waveformHelp_, &spectrumHelp_ })
         {
             addAndMakeVisible(*help);
-            help->setHelp(catalogHelp("page.synth"));
+            help->setHelp(catalogHelp(juce::String("page.synth")));
         }
         setSnapshot({}, true);
     }

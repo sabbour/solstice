@@ -131,8 +131,9 @@ TEST_CASE("Every control has help and captured display facts")
 {
     const auto& catalog = controlCatalog();
     const auto& help = helpCatalog();
-    // The 8 page and workflow topics of Slice B and the 48 top bar, dialog, and menu topics of Slice C-top-bar.
-    CHECK(help.size() == catalog.size() + 8 + 48);
+    // The 8 page and workflow topics of Slice B, the 48 top bar, dialog, and menu topics of Slice C-top-bar, and the 3
+    // SYNTH topics of Slice C-synth.
+    CHECK(help.size() == catalog.size() + 8 + 48 + 3);
     for (const auto& spec : catalog)
     {
         CAPTURE(spec.schemaId);

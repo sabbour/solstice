@@ -53,10 +53,12 @@ struct SourcePanelModel
  * field that it shows. The Wavetable display gives the WT Pos topic, and the
  * noise display gives the noise type topic, or the source type topic for a
  * source with no noise type field. In the read-only state, the display, the
- * stored content, the READ-ONLY badge, and the reason give the source type
- * topic with an Unsupported notice. The notice has the reason and the type
- * change that makes the source editable. The MORE button gives the SYNTH
- * page topic. The help of the field controls comes from FieldControls.
+ * READ-ONLY badge, and the reason give the source type topic with an
+ * Unsupported notice, and the stored content gives the
+ * "synth.source-content" topic with the same notice. The notice has the
+ * reason and the type change that makes the source editable. The MORE button
+ * gives the "synth.source-more" topic. The help of the field controls comes
+ * from FieldControls.
  *
  * The source fields that have no place in the row, in these groups, or in the
  * ROUTING sends are in a MORE area. The MORE button at the top

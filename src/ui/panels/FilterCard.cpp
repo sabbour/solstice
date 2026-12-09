@@ -198,10 +198,11 @@ void FilterCard::setModel(FilterCardModel model)
             arrowModel.label = label;
             arrowModel.compact = true;
             arrowModel.enabled = arrowModel.enabled && model_.enabled && available;
-            const auto valueText = arrowModel.valueText;
+            // The field help keeps the owner notices, such as a factory or play-only preset, before the filter state.
+            auto help = fieldHelp(arrowModel, off);
             button.setPressValue(value);
             button.setModel(std::move(arrowModel));
-            button.setHelp(catalogHelp(field("Tone Post Mode Enabled"), valueText, off));
+            button.setHelp(std::move(help));
             button.setVisible(shown.present);
         };
         arrow(previousTone_, "Previous tone position", post, position->minimum);
@@ -221,10 +222,10 @@ void FilterCard::setModel(FilterCardModel model)
     response.fillUnderTrace = true;
     response.enabled = model_.enabled;
     response_.setModel(std::move(response));
-    juce::String typeText;
+    std::optional<HelpModel> typeHelp;
     if (const auto* typeSpec = findControl(field("Type").toStdString()))
-        typeText = makeControlModel(*typeSpec, fieldValue(model_.values, *typeSpec)).valueText;
-    responseHelp_.setHelp(catalogHelp(field("Type"), typeText, off));
+        typeHelp = fieldHelp(makeControlModel(*typeSpec, fieldValue(model_.values, *typeSpec)), off);
+    responseHelp_.setHelp(std::move(typeHelp));
 
     resized();
     repaint();

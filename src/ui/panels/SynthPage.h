@@ -60,9 +60,9 @@ struct SynthPageModel
  * waveform, and the expanded source show the chosen wavetable at once.
  *
  * Each structural control of the page gives catalog help: the composites
- * give the topics of the fields that they show, and the analyzer graphs give
- * the SYNTH page topic. The page itself is not a help target, so a point
- * with no control gives the page topic of AppShell.
+ * give the topics of the fields that they show or their own UI topics, and
+ * the analyzer graphs give the SYNTH page topic. The page itself is not a
+ * help target, so a point with no control gives the page topic of AppShell.
  *
  * The page sends each preset edit to the edit callback. It does not store an
  * edit. The owner sends a new model. The app owns the page. Construct,

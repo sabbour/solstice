@@ -48,9 +48,10 @@ struct FilterCardModel
  * sends a new model.
  *
  * Help: the response graph gives the filter type topic, and the tone arrows
- * give the PRE / POST topic. While the filter is off, the response graph and
- * the arrows also give a notice to turn on the filter. The help of the field
- * controls comes from FieldControls.
+ * give the PRE / POST topic. Both keep the notices of their field, such as a
+ * factory or play-only preset. While the filter is off, the response graph
+ * and the arrows also give a notice to turn on the filter. The help of the
+ * field controls comes from FieldControls.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. The callback must not delete the strip. A number outside the
