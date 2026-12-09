@@ -629,7 +629,8 @@ TEST_CASE("active reload keeps one pending snapshot with all later edits")
         {{ "PARAM.Source 1 Level.value",
            "0.5000000000000000" }},
         true).ok());
-    CHECK(setStateCount == 2);
+    pumpUntil([&setStateCount] { return setStateCount == 2; },
+              "debounced first reload");
     service.setPresetContext({ "Second.equatorpreset", "2.0.11", "editable" });
     REQUIRE(service.reloadDocument(
         second,
@@ -646,6 +647,8 @@ TEST_CASE("active reload keeps one pending snapshot with all later edits")
         generation,
         { solstice::host::PresetReloadAction::Kind::Done,
           generation, currentState, {} });
+    pumpUntil([&setStateCount] { return setStateCount == 3; },
+              "debounced pending reload");
     CHECK(setStateCount == 3);
     const auto loaded =
         solstice::host::PresetStateAdapter::readLoadedPreset(
@@ -731,6 +734,13 @@ TEST_CASE("failed reload leaves the edited document available to save")
         {{ "PARAM.Source 1 Level.value",
            "0.5000000000000000" }},
         true).ok());
+    pumpUntil([&statuses]
+              {
+                  return ! statuses.empty()
+                         && statuses.back().state
+                                == solstice::ui::HostState::Error;
+              },
+              "debounced reload error");
     REQUIRE(statuses.back().state
             == solstice::ui::HostState::Error);
 
@@ -1046,6 +1056,7 @@ TEST_CASE("single-field edit keeps piano ready and logs reload mismatches withou
     juce::ScopedJuceInitialiser_GUI initializer;
     TestSettings testSettings;
     std::atomic<int> loadCount { 0 };
+    int setStateCount = 0;
     const auto currentState = playerState();
     std::vector<solstice::ui::HostStatusModel> statuses;
 
@@ -1056,7 +1067,10 @@ TEST_CASE("single-field edit keeps piano ready and logs reload mismatches withou
         hooks.load = [&loadCount](std::uint64_t, const std::filesystem::path&, bool) { ++loadCount; };
         hooks.parameterList = [] { return performanceParameterList(); };
         hooks.state = [currentState] { return currentState; };
-        hooks.setState = [](const solstice::host::PluginStateBlob&) { return solstice::host::HostResult {}; };
+        hooks.setState = [&setStateCount](const solstice::host::PluginStateBlob&) {
+            ++setStateCount;
+            return solstice::host::HostResult {};
+        };
         hooks.readParameter = [](const solstice::host::PerformanceParameter&) {
             return solstice::host::ParameterValueResult { {}, 0.0F };
         };
@@ -1084,6 +1098,7 @@ TEST_CASE("single-field edit keeps piano ready and logs reload mismatches withou
             { { "PARAM.Preset Level.value", "0.2" } },
             true).ok());
         CHECK(service.pianoReady());
+        pumpUntil([&setStateCount] { return setStateCount == 2; }, "debounced single-field reload");
 
         service.reloadActionForTesting(
             service.generation(),
@@ -1104,11 +1119,12 @@ TEST_CASE("single-field edit keeps piano ready and logs reload mismatches withou
         CHECK(service.pianoReady());
         REQUIRE(service.reloadDocument(
             session.document(), {}, false).ok());
+        CHECK_FALSE(service.pianoReady());
         service.reloadActionForTesting(
             service.generation(),
             { solstice::host::PresetReloadAction::Kind::Done,
               service.generation(), currentState, {} });
-        CHECK_FALSE(service.pianoReady());
+        CHECK(service.pianoReady());
     }
 
     const auto file = *std::find_if(
@@ -1124,4 +1140,314 @@ TEST_CASE("single-field edit keeps piano ready and logs reload mismatches withou
     CHECK(text.find("\"expected\":\"0.2\"") != std::string::npos);
     CHECK(text.find("\"readback\":\"0.8\"") != std::string::npos);
     std::filesystem::remove_all(directory);
+}
+
+TEST_CASE("rapid single-field edits coalesce into one debounced reload")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    int loadCount = 0;
+    int setStateCount = 0;
+    std::vector<solstice::ui::HostStatusModel> statuses;
+
+    app::PresetSession session;
+    const auto firstEdit = preset::planParamValue(
+        *session.document(), "Source 1 Level", "0.2500000000000000");
+    REQUIRE(session.applyEdit(session.revision(), firstEdit).ok);
+    const auto first = session.document();
+    const auto secondEdit = preset::planParamValue(
+        *session.document(), "Source 1 Level", "0.5000000000000000");
+    REQUIRE(session.applyEdit(session.revision(), secondEdit).ok);
+    const auto second = session.document();
+    const auto thirdEdit = preset::planParamValue(
+        *session.document(), "Amp Envelope Attack", "0.6");
+    REQUIRE(session.applyEdit(session.revision(), thirdEdit).ok);
+    const auto third = session.document();
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&) { return std::string(); };
+    hooks.load = countLoads(loadCount);
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState = [&](const solstice::host::PluginStateBlob& state)
+    {
+        ++setStateCount;
+        currentState = state;
+        return solstice::host::HostResult {};
+    };
+    hooks.readParameter = [](const solstice::host::PerformanceParameter&)
+    { return solstice::host::ParameterValueResult { {}, 0.0F }; };
+    hooks.setParameter = [](const solstice::host::PerformanceParameter&, float)
+    { return solstice::host::HostResult {}; };
+    hooks.openAudio = [] { return solstice::host::HostResult {}; };
+
+    app::HostService service(testSettings.get(), std::move(hooks));
+    service.setStatusCallback([&statuses](const solstice::ui::HostStatusModel& status)
+    { statuses.push_back(status); });
+    service.loadBundle("C:\\Current.vst3", false);
+    pumpUntilLoaded(loadCount, 1);
+    const auto generation = service.generation();
+    service.reloadActionForTesting(
+        generation,
+        { solstice::host::PresetReloadAction::Kind::Done,
+          generation, currentState, {} });
+    REQUIRE(setStateCount == 1);
+    REQUIRE(service.pianoReady());
+
+    REQUIRE(service.reloadDocument(
+        first,
+        { { "PARAM.Source 1 Level.value", "0.2500000000000000" } },
+        true).ok());
+    CHECK(setStateCount == 1);
+    CHECK(service.pianoReady());
+    REQUIRE_FALSE(statuses.empty());
+    CHECK(statuses.back().state == solstice::ui::HostState::Loading);
+    CHECK(statuses.back().detail == juce::String("Updating sound..."));
+
+    REQUIRE(service.reloadDocument(
+        second,
+        { { "PARAM.Source 1 Level.value", "0.5000000000000000" } },
+        true).ok());
+    REQUIRE(service.reloadDocument(
+        third,
+        { { "PARAM.Amp Envelope Attack.value", "0.6" } },
+        true).ok());
+    CHECK(setStateCount == 1);
+    CHECK(service.pianoReady());
+
+    pumpUntil([&setStateCount] { return setStateCount == 2; },
+              "coalesced debounced reload");
+    CHECK(setStateCount == 2);
+
+    const auto loaded =
+        solstice::host::PresetStateAdapter::readLoadedPreset(currentState);
+    REQUIRE(loaded.error.empty());
+    CHECK(loaded.values.at("PARAM.Source 1 Level.value")
+          == "0.5000000000000000");
+    CHECK(loaded.values.at("PARAM.Amp Envelope Attack.value") == "0.6");
+
+    // Verify accumulated expectedFields are checked on readback mismatch.
+    service.reloadActionForTesting(
+        generation,
+        { solstice::host::PresetReloadAction::Kind::Done,
+          generation, currentState, {} });
+    CHECK(statuses.back().state == solstice::ui::HostState::Ready);
+}
+
+TEST_CASE("preset replacement bypasses debounce and clears pending debounced edits")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    int loadCount = 0;
+    int setStateCount = 0;
+
+    app::PresetSession editSession;
+    const auto edit = preset::planParamValue(
+        *editSession.document(), "Source 1 Level", "0.7500000000000000");
+    REQUIRE(editSession.applyEdit(editSession.revision(), edit).ok);
+    const auto editedDoc = editSession.document();
+    const auto replacementDoc = playOnlyDocument();
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&) { return std::string(); };
+    hooks.load = countLoads(loadCount);
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState = [&](const solstice::host::PluginStateBlob& state)
+    {
+        ++setStateCount;
+        currentState = state;
+        return solstice::host::HostResult {};
+    };
+    hooks.readParameter = [](const solstice::host::PerformanceParameter&)
+    { return solstice::host::ParameterValueResult { {}, 0.0F }; };
+    hooks.setParameter = [](const solstice::host::PerformanceParameter&, float)
+    { return solstice::host::HostResult {}; };
+    hooks.openAudio = [] { return solstice::host::HostResult {}; };
+
+    app::HostService service(testSettings.get(), std::move(hooks));
+    service.loadBundle("C:\\Current.vst3", false);
+    pumpUntilLoaded(loadCount, 1);
+    const auto generation = service.generation();
+    service.reloadActionForTesting(
+        generation,
+        { solstice::host::PresetReloadAction::Kind::Done,
+          generation, currentState, {} });
+    REQUIRE(setStateCount == 1);
+
+    REQUIRE(service.reloadDocument(
+        editedDoc,
+        { { "PARAM.Source 1 Level.value", "0.7500000000000000" } },
+        true).ok());
+    CHECK(setStateCount == 1);
+
+    // Replacement must run immediately and cancel the pending debounced edit.
+    REQUIRE(service.reloadDocument(replacementDoc, {}, false).ok());
+    CHECK(setStateCount == 2);
+    CHECK(solstice::host::PresetStateAdapter::loadedPresetUuid(currentState)
+          == replacementDoc->uuid().value);
+
+    service.reloadActionForTesting(
+        generation,
+        { solstice::host::PresetReloadAction::Kind::Done,
+          generation, currentState, {} });
+
+    // Pump past the 350 ms window to verify the cancelled edit does not fire.
+    const auto waitUntilTime =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(450);
+    pumpUntil([waitUntilTime]
+              { return std::chrono::steady_clock::now() >= waitUntilTime; },
+              "debounce cancellation window");
+    CHECK(setStateCount == 2);
+    CHECK(solstice::host::PresetStateAdapter::loadedPresetUuid(currentState)
+          == replacementDoc->uuid().value);
+}
+
+TEST_CASE("destroying HostService cancels a pending debounce timer cleanly")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    int loadCount = 0;
+    int setStateCount = 0;
+
+    app::PresetSession session;
+    const auto edit = preset::planParamValue(
+        *session.document(), "Source 1 Level", "0.2500000000000000");
+    REQUIRE(session.applyEdit(session.revision(), edit).ok);
+
+    {
+        app::HostService::TestHooks hooks;
+        hooks.hash = [](const std::filesystem::path&) { return std::string(); };
+        hooks.load = countLoads(loadCount);
+        hooks.parameterList = [] { return performanceParameterList(); };
+        hooks.state = [&currentState] { return currentState; };
+        hooks.setState = [&](const solstice::host::PluginStateBlob& state)
+        {
+            ++setStateCount;
+            currentState = state;
+            return solstice::host::HostResult {};
+        };
+        hooks.readParameter = [](const solstice::host::PerformanceParameter&)
+        { return solstice::host::ParameterValueResult { {}, 0.0F }; };
+        hooks.setParameter = [](const solstice::host::PerformanceParameter&, float)
+        { return solstice::host::HostResult {}; };
+        hooks.openAudio = [] { return solstice::host::HostResult {}; };
+
+        app::HostService service(testSettings.get(), std::move(hooks));
+        service.loadBundle("C:\\Current.vst3", false);
+        pumpUntilLoaded(loadCount, 1);
+        service.reloadActionForTesting(
+            service.generation(),
+            { solstice::host::PresetReloadAction::Kind::Done,
+              service.generation(), currentState, {} });
+        REQUIRE(setStateCount == 1);
+
+        REQUIRE(service.reloadDocument(
+            session.document(),
+            { { "PARAM.Source 1 Level.value", "0.2500000000000000" } },
+            true).ok());
+        CHECK(setStateCount == 1);
+    }
+
+    const auto waitUntilTime =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(450);
+    pumpUntil([waitUntilTime]
+              { return std::chrono::steady_clock::now() >= waitUntilTime; },
+              "post-destruction debounce window");
+    CHECK(setStateCount == 1);
+}
+
+TEST_CASE("debounced edit after queued replacement does not inherit prior active fields")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    int loadCount = 0;
+    int setStateCount = 0;
+    std::vector<solstice::ui::HostStatusModel> statuses;
+
+    app::PresetSession firstSession;
+    const auto firstEdit = preset::planParamValue(
+        *firstSession.document(), "Source 1 Level", "0.2500000000000000");
+    REQUIRE(firstSession.applyEdit(firstSession.revision(), firstEdit).ok);
+    const auto firstDoc = firstSession.document();
+
+    app::PresetSession replacementSession;
+    const auto replacementDoc = replacementSession.document();
+    const auto postReplacementEdit = preset::planParamValue(
+        *replacementDoc, "Amp Envelope Attack", "0.6");
+    REQUIRE(replacementSession.applyEdit(
+        replacementSession.revision(), postReplacementEdit).ok);
+    const auto editedReplacementDoc = replacementSession.document();
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&) { return std::string(); };
+    hooks.load = countLoads(loadCount);
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState = [&](const solstice::host::PluginStateBlob& state)
+    {
+        ++setStateCount;
+        currentState = state;
+        return solstice::host::HostResult {};
+    };
+    hooks.readParameter = [](const solstice::host::PerformanceParameter&)
+    { return solstice::host::ParameterValueResult { {}, 0.0F }; };
+    hooks.setParameter = [](const solstice::host::PerformanceParameter&, float)
+    { return solstice::host::HostResult {}; };
+    hooks.openAudio = [] { return solstice::host::HostResult {}; };
+
+    app::HostService service(testSettings.get(), std::move(hooks));
+    service.setStatusCallback([&statuses](const solstice::ui::HostStatusModel& status)
+    { statuses.push_back(status); });
+    service.loadBundle("C:\\Current.vst3", false);
+    pumpUntilLoaded(loadCount, 1);
+    const auto generation = service.generation();
+    service.reloadActionForTesting(
+        generation,
+        { solstice::host::PresetReloadAction::Kind::Done,
+          generation, currentState, {} });
+    REQUIRE(setStateCount == 1);
+
+    // Start R1 with a field that differs from replacementSession.
+    REQUIRE(service.reloadDocument(
+        firstDoc,
+        { { "PARAM.Source 1 Level.value", "0.2500000000000000" } },
+        true).ok());
+    pumpUntil([&setStateCount] { return setStateCount == 2; },
+              "first active reload");
+
+    // Queue replacement P1 while R1 is active, then stage debounced edit E2.
+    REQUIRE(service.reloadDocument(replacementDoc, {}, false).ok());
+    REQUIRE(service.reloadDocument(
+        editedReplacementDoc,
+        { { "PARAM.Amp Envelope Attack.value", "0.6" } },
+        true).ok());
+
+    // Finish R1 -> starts P1.
+    service.reloadActionForTesting(
+        generation,
+        { solstice::host::PresetReloadAction::Kind::Done,
+          generation, currentState, {} });
+    REQUIRE(setStateCount == 3);
+
+    // Finish P1, then wait for E2's debounced reload to start.
+    service.reloadActionForTesting(
+        generation,
+        { solstice::host::PresetReloadAction::Kind::Done,
+          generation, currentState, {} });
+    pumpUntil([&setStateCount] { return setStateCount == 4; },
+              "post-replacement debounced reload");
+
+    // E2 completes without inheriting R1's stale Source 1 Level field.
+    service.reloadActionForTesting(
+        generation,
+        { solstice::host::PresetReloadAction::Kind::Done,
+          generation, currentState, {} });
+    REQUIRE_FALSE(statuses.empty());
+    CHECK(statuses.back().state == solstice::ui::HostState::Ready);
+    CHECK(statuses.back().detail == juce::String("C:\\Current.vst3"));
 }

@@ -218,9 +218,10 @@ public:
     [[nodiscard]] host::HostResult setDocument(
         std::shared_ptr<const solstice::preset::PresetDocument> document);
     /**
-     * Queues one document reload. The active reload finishes before a newer
-     * pending snapshot starts. Expected fields check same-UUID readback.
-     * The message thread calls it. Missing host state keeps the document.
+     * Queues one document reload. Single-field edits wait 350 ms and merge
+     * into one reload. Preset replacements cancel pending edits and start after
+     * any active reload finishes. The message thread calls it. Missing host
+     * state keeps the document.
      */
     [[nodiscard]] host::HostResult reloadDocument(
         std::shared_ptr<const solstice::preset::PresetDocument> document,
@@ -347,6 +348,8 @@ private:
                          const host::PresetReloadAction& action);
     void timerCallback() override;
     void stepTimer(std::uint64_t revision);
+    void onDebounceTimer();
+    void clearDebounce();
     void stopAndClose();
     void startReload(
         std::shared_ptr<const solstice::preset::PresetDocument> document,
@@ -421,8 +424,33 @@ private:
     HostPresetContext nextPresetContext_;
     HostPresetContext activePresetContext_;
     HostPresetContext pendingPresetContext_;
+    class DebounceTimer final : private juce::Timer
+    {
+    public:
+        explicit DebounceTimer(HostService& owner) : owner_(owner) {}
+
+        void schedule(const int delayMs) { startTimer(delayMs); }
+        void cancel() { stopTimer(); }
+        [[nodiscard]] bool active() const noexcept { return isTimerRunning(); }
+
+    private:
+        void timerCallback() override
+        {
+            stopTimer();
+            owner_.onDebounceTimer();
+        }
+
+        HostService& owner_;
+    };
+
     std::optional<double> outputLevel_;
     host::MpeParameters mpeParameters_;
+    bool debouncePending_ = false;
+    std::shared_ptr<const solstice::preset::PresetDocument> debouncedDocument_;
+    std::vector<host::PresetReadbackField> debouncedExpectedFields_;
+    bool debouncedPreservesLiveValues_ = true;
+    HostPresetContext debouncedPresetContext_;
+    DebounceTimer debounceTimer_ { *this };
     std::shared_ptr<int> lifetime_ { std::make_shared<int>(0) };
 };
 } // namespace solstice::app

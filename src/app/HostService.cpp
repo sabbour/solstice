@@ -75,6 +75,8 @@ void mergeFields(
     }
 }
 
+constexpr int singleFieldReloadDebounceMilliseconds = 350;
+
 constexpr const char* outputLevelKey = "host.outputLevel";
 constexpr const char* deviceStateKey = "audio.deviceState";
 constexpr const char* disabledInputsKey = "audio.disabledMidiInputs";
@@ -324,28 +326,35 @@ host::HostResult HostService::reloadDocument(
         return {};
 
     const bool isReplacement = expectedFields.empty();
-    if (reloadActive_)
+    if (isReplacement)
     {
-        if (isReplacement)
+        clearDebounce();
+        if (reloadActive_)
         {
             pendingIsReplacement_ = true;
             pendingExpectedFields_.clear();
+            pendingDocument_ = document_;
+            pendingPresetContext_ = nextPresetContext_;
+            pendingPreservesLiveValues_ =
+                pendingPreservesLiveValues_ && preserveLiveValues;
+            return {};
         }
-        else if (! pendingIsReplacement_)
-        {
-            if (pendingDocument_ == nullptr)
-                pendingExpectedFields_ = activeExpectedFields_;
-            mergeFields(pendingExpectedFields_, expectedFields);
-        }
-        pendingDocument_ = document_;
-        pendingPresetContext_ = nextPresetContext_;
-        pendingPreservesLiveValues_ =
-            pendingPreservesLiveValues_ && preserveLiveValues;
+
+        startReload(document_, {}, preserveLiveValues, 0, true);
         return {};
     }
 
-    startReload(document_, std::move(expectedFields),
-                preserveLiveValues, 0, isReplacement);
+    if (! debouncePending_ && reloadActive_ && pendingDocument_ == nullptr)
+        debouncedExpectedFields_ = activeExpectedFields_;
+    mergeFields(debouncedExpectedFields_, expectedFields);
+    debouncedDocument_ = document_;
+    debouncedPresetContext_ = nextPresetContext_;
+    debouncedPreservesLiveValues_ = debouncePending_
+        ? (debouncedPreservesLiveValues_ && preserveLiveValues)
+        : preserveLiveValues;
+    debouncePending_ = true;
+    showStatus(ui::HostState::Loading, "VST3 Loading", "Updating sound...");
+    debounceTimer_.schedule(singleFieldReloadDebounceMilliseconds);
     return {};
 }
 
@@ -979,6 +988,8 @@ void HostService::runReloadAction(
                            juce::String(bundle.wstring().c_str()));
             file->saveIfNeeded();
         }
+        if (debouncePending_)
+            return;
         if (! action.mismatches.empty())
         {
             const auto& first = action.mismatches.front();
@@ -1054,9 +1065,39 @@ void HostService::stepTimer(const std::uint64_t revision)
     }
 }
 
+void HostService::onDebounceTimer()
+{
+    if (! debouncePending_ || ! hasSession())
+    {
+        clearDebounce();
+        return;
+    }
+    if (reloadActive_)
+        return;
+
+    auto document = std::move(debouncedDocument_);
+    auto fields = std::move(debouncedExpectedFields_);
+    const auto preserve = debouncedPreservesLiveValues_;
+    nextPresetContext_ = std::move(debouncedPresetContext_);
+    clearDebounce();
+
+    startReload(std::move(document), std::move(fields), preserve, 0, false);
+}
+
+void HostService::clearDebounce()
+{
+    debounceTimer_.cancel();
+    debouncePending_ = false;
+    debouncedDocument_.reset();
+    debouncedExpectedFields_.clear();
+    debouncedPreservesLiveValues_ = true;
+    debouncedPresetContext_ = {};
+}
+
 void HostService::stopAndClose()
 {
     stopTimer();
+    clearDebounce();
     ignoredPianoVoices_.insert(
         activePianoVoices_.begin(),
         activePianoVoices_.end());
@@ -1126,19 +1167,29 @@ void HostService::finishReload()
     reloadActive_ = false;
     activeExpectedFields_.clear();
     activeReloadOperation_ = 0;
-    if (pendingDocument_ == nullptr)
+    if (pendingDocument_ != nullptr)
+    {
+        auto document = std::move(pendingDocument_);
+        auto fields = std::move(pendingExpectedFields_);
+        pendingExpectedFields_.clear();
+        const auto isReplacement = pendingIsReplacement_ || fields.empty();
+        pendingIsReplacement_ = false;
+        const auto preserve = pendingPreservesLiveValues_;
+        nextPresetContext_ = std::move(pendingPresetContext_);
+        pendingPresetContext_ = {};
+        pendingPreservesLiveValues_ = true;
+        startReload(std::move(document), std::move(fields), preserve, 0, isReplacement);
         return;
-
-    auto document = std::move(pendingDocument_);
-    auto fields = std::move(pendingExpectedFields_);
-    pendingExpectedFields_.clear();
-    const auto isReplacement = pendingIsReplacement_ || fields.empty();
-    pendingIsReplacement_ = false;
-    const auto preserve = pendingPreservesLiveValues_;
-    nextPresetContext_ = std::move(pendingPresetContext_);
-    pendingPresetContext_ = {};
-    pendingPreservesLiveValues_ = true;
-    startReload(std::move(document), std::move(fields), preserve, 0, isReplacement);
+    }
+    if (debouncePending_ && ! debounceTimer_.active())
+    {
+        auto document = std::move(debouncedDocument_);
+        auto fields = std::move(debouncedExpectedFields_);
+        const auto preserve = debouncedPreservesLiveValues_;
+        nextPresetContext_ = std::move(debouncedPresetContext_);
+        clearDebounce();
+        startReload(std::move(document), std::move(fields), preserve, 0, false);
+    }
 }
 
 host::HostResult HostService::writeMacroValues()
