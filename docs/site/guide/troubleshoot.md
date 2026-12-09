@@ -8,9 +8,9 @@ If the test tone plays but the piano is silent, check the VST3 status in the top
 
 ## VST3 does not load
 
-Open the setup page from the menu and check `ROLI Studio Player.vst3`. Both `ROLI Studio Player.exe` and `ROLI Studio Player.vst3` must show `patched`.
+Open the setup page from the menu and check `ROLI Studio Player.vst3`. Both `ROLI Studio Player.exe` and `ROLI Studio Player.vst3` must be configured to load presets and soundpacks from Solstice (`patched`).
 
-If the VST3 status shows an error after patching, inspect the log files in `%LOCALAPPDATA%\Solstice\logs\`.
+If the VST3 status shows an error after setup, inspect the log files in `%LOCALAPPDATA%\Solstice\logs\`.
 
 ## Preset does not appear
 
@@ -24,7 +24,7 @@ In Solstice, open the setup page and verify that the preset folder matches your 
 
 If a control does not accept edits, point at the control or press F1 to read its help. A factory or older preset is read-only. Use `Save As` to make an editable copy.
 
-## Patch cannot run
+## Setup cannot run
 
 Close ROLI Studio Player and every DAW that has the VST3 loaded, then select **Check Again**. The setup page names the application that holds the file open.
 
@@ -40,6 +40,6 @@ If the install fails during file copy, check disk space and permissions on `%PUB
 
 ## Recovery required
 
-Restart Solstice to run automatic recovery. Solstice restores or completes interrupted Soundpack installs from `ROLI\.solstice-soundpacks` and rolls back failed patches from `.before-equator2-presets.bak`.
+Restart Solstice to run automatic recovery. Solstice restores or completes interrupted Soundpack installs from `ROLI\.solstice-soundpacks` and rolls back failed setup changes from `.before-equator2-presets.bak`.
 
 If recovery reports an error, do not delete the backup folders. Open an issue on [GitHub](https://github.com/sabbour/solstice/issues) with the Solstice version, your steps, and the log files from `%LOCALAPPDATA%\Solstice\logs\`.

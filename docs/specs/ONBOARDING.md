@@ -38,12 +38,11 @@ The startup route, recovery result, and fallback behavior must meet these result
 
 1. An unpatched installation opens **Onboarding** first. A patched installation with completed setup opens `SYNTH` directly.
 2. When the second target fails during patching, both targets again match the original hashes. After an interruption, restart recovers the journaled pair.
-3. `Patch-RoliStudioPlayer.ps1` rejects unknown hashes and refuses to overwrite mismatched backups.
-4. A patched pair opens `SYNTH` while ROLI Studio Player runs or a DAW has the VST3 loaded. An unpatched target that another app has open shows `original`. The in-use error shows only when you select **Patch (administrator needed)**.
+3. A patched pair opens `SYNTH` while ROLI Studio Player runs or a DAW has the VST3 loaded. An unpatched target that another app has open shows `original`. The in-use error shows only when you select **Patch (administrator needed)**.
 
 ## Delivery
 
-Phase 1 moved patching into the Solstice `setup` module. The C++ implementation maps PE RVAs to file offsets before it checks the patch bytes. Solstice invokes the native helper for protected file changes. `Patch-RoliStudioPlayer.ps1` remains a manual fallback and reference implementation.
+Phase 1 moved patching into the Solstice `setup` module. The C++ implementation maps PE RVAs to file offsets before it checks the patch bytes. Solstice invokes the native helper for protected file changes.
 
 | Phase | Issue | Design | What it adds |
 | --- | --- | --- | --- |

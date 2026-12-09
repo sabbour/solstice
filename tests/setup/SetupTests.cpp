@@ -215,17 +215,6 @@ std::vector<std::byte> byteList(std::string_view text)
     return result;
 }
 
-std::vector<unsigned int> parseHexBytes(const std::string& text)
-{
-    const std::regex bytePattern(R"(0x([0-9A-Fa-f]{2}))");
-    std::vector<unsigned int> result;
-    for (auto iterator = std::sregex_iterator(text.begin(), text.end(), bytePattern);
-         iterator != std::sregex_iterator(); ++iterator) {
-        result.push_back(std::stoul((*iterator)[1].str(), nullptr, 16));
-    }
-    return result;
-}
-
 } // namespace
 
 TEST_CASE("setup detects missing, unsupported, and locked targets")
@@ -567,44 +556,4 @@ TEST_CASE("recovery refuses to overwrite a drifted target")
     CHECK_FALSE(result.ok);
     CHECK(result.error == setup::SetupError::Unsupported);
     CHECK(hashFile(fixture.paths.targets[0]) == driftHash);
-}
-
-TEST_CASE("compatibility table matches the PowerShell patch")
-{
-    std::ifstream input(std::string(SOLSTICE_SOURCE_DIR) + "\\Patch-RoliStudioPlayer.ps1");
-    REQUIRE(static_cast<bool>(input));
-    const std::string script((std::istreambuf_iterator<char>(input)),
-                             std::istreambuf_iterator<char>());
-    const std::regex specPattern(
-        R"(OriginalHash = '([0-9A-F]+)'[\s\S]*?PatchedHash = '([0-9A-F]+)'[\s\S]*?Patches = @\(([\s\S]*?)\n\s*\)\n\s*\})");
-    const auto specs = std::vector<std::smatch>(
-        std::sregex_iterator(script.begin(), script.end(), specPattern),
-        std::sregex_iterator());
-    REQUIRE(specs.size() == setup::kCompatibilityTable.size());
-
-    const std::regex patchPattern(
-        R"(Rva = \[uint32\]0x([0-9A-F]+)[\s\S]*?Before = \[byte\[\]\]\(([^)]*)\)[\s\S]*?After = \[byte\[\]\]\(([^)]*)\))");
-    for (std::size_t target = 0; target < specs.size(); ++target) {
-        CHECK(std::string(specs[target][1]) ==
-              std::string(setup::kCompatibilityTable[target].originalHash));
-        CHECK(std::string(specs[target][2]) ==
-              std::string(setup::kCompatibilityTable[target].patchedHash));
-        const std::string patches = specs[target][3].str();
-        const auto matches = std::vector<std::smatch>(
-            std::sregex_iterator(patches.begin(), patches.end(), patchPattern),
-            std::sregex_iterator());
-        REQUIRE(matches.size() == setup::kCompatibilityTable[target].patchCount);
-        for (std::size_t index = 0; index < matches.size(); ++index) {
-            const auto& expected = setup::kCompatibilityTable[target].patches[index];
-            CHECK(std::stoul(matches[index][1].str(), nullptr, 16) == expected.rva);
-            const auto before = parseHexBytes(matches[index][2].str());
-            const auto after = parseHexBytes(matches[index][3].str());
-            REQUIRE(before.size() == expected.beforeLength);
-            REQUIRE(after.size() == expected.afterLength);
-            for (std::size_t byte = 0; byte < before.size(); ++byte)
-                CHECK(before[byte] == std::to_integer<unsigned int>(expected.before[byte]));
-            for (std::size_t byte = 0; byte < after.size(); ++byte)
-                CHECK(after[byte] == std::to_integer<unsigned int>(expected.after[byte]));
-        }
-    }
 }

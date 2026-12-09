@@ -12,7 +12,7 @@ When both targets are patched and both folders are ready, the user can select `C
 
 When the design started, the repository had no build system and no `src/`. Phase 0 supplied an x64 build because `ROLI Studio Player.vst3` ships its Windows binary under `Contents\x86_64-win`. On the ARM64 development machine, Solstice and its tools use x64 emulation to load it.
 
-`Patch-RoliStudioPlayer.ps1` already patched both installed targets. The original `*.before-equator2-presets.bak` files still had the original hashes. A test can copy those backups to a temporary folder and compare the C++ patch output with the PowerShell output without Administrator access. The script remains a manual fallback and the reference for the native implementation.
+Both installed targets had `.before-equator2-presets.bak` backups with the original hashes. A test can copy those backups to a temporary folder and check the C++ patch output without Administrator access.
 
 ## Finding and inspecting the paths
 
@@ -20,7 +20,7 @@ OneDrive redirects the user Documents folder on the development machine. The pat
 
 `src/win` provides `knownFolder(Documents | PublicDocuments | ProgramData)` and computes SHA-256 with BCrypt in `sha256File`. It examines each component of a full path for reparse points. The Windows error mapping distinguishes `busy` from other failures. For a file replacement, a sharing violation or access denied on an open image counts as `busy`. For the inspection read, only a sharing or lock violation counts as `busy`. Access denied on that read comes from the file ACL, so the target is `unreadable`.
 
-`src/setup` keeps the two supported 1.4.1 targets in one `constexpr` `CompatibilityTable`. It records their original hashes, patched hashes, RVAs, before bytes, and after bytes. The PE mapper, planned as `PeMap::fileOffset(bytes, rva, length)` and implemented as `fileOffset` in `src/setup`, mirrors the PowerShell bounds checks. A test reads `Patch-RoliStudioPlayer.ps1` so the script and the table cannot change independently without a test failure.
+`src/setup` keeps the two supported 1.4.1 targets in one `constexpr` `CompatibilityTable`. It records their original hashes, patched hashes, RVAs, before bytes, and after bytes. The PE mapper, planned as `PeMap::fileOffset(bytes, rva, length)` and implemented as `fileOffset` in `src/setup`, checks section bounds before mapping RVAs to file offsets.
 
 Inspection is read-only. Its contract is `inspect(targets, folders) -> SetupReport`. The report gives each target a hash and one state: `missing`, `original`, `patched`, `unsupported`, `busy`, or `unreadable`. The backup has one state: `none`, `valid-original`, or `mismatch`. The report also holds the pending journal flag and the folder states. The app uses these facts to show what the user must do before entering the editor. Inspection opens each target with read, write, and delete sharing, so a running EXE or a VST3 that a host loaded still gives its hash. A target is `busy` only when another process denies this read. The helper checks for other users of a target only before it writes that target, because only a write needs exclusive access. A loaded image keeps no file handle, so a share-none read open succeeds while a host has the VST3 loaded. The check therefore opens the target for exclusive write. That open fails for an open handle and for an image map, and it writes no bytes.
 

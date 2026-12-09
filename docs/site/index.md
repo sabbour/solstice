@@ -7,9 +7,6 @@ hero:
   name: Solstice
   text: MPE preset editor and Soundpack builder.
   tagline: Edit sounds for ROLI Studio Player on Windows, play them live with MPE, and install them as your own Soundpacks.
-  image:
-    src: /solstice-app-icon.svg
-    alt: Solstice horizon mark
   actions:
     - theme: brand
       text: Get started
@@ -31,7 +28,7 @@ Solstice 0.1.0 is in pre-release. No release ZIP is published yet. Check [GitHub
 
 <figure class="sol-hero-stage">
   <div class="sol-hero-bar">
-    <span>SYNTH &middot; 1461 &times; 972</span>
+    <span>SYNTH</span>
     <span class="sol-hero-status">VST3 Ready</span>
   </div>
   <img src="/images/hero-synth.png" alt="The Solstice SYNTH page with six source rows, the center panel, the filters, and the lower workspace">
@@ -140,7 +137,7 @@ Solstice 0.1.0 targets Windows 10 or 11 (x64). When published, the release will 
 
 <div class="sol-faq-item">
 <h3>Does Solstice change ROLI Studio Player?</h3>
-<p>Solstice patches ROLI Studio Player 1.4.1 only when you confirm the patch on the setup page. It checks the hash of each file and keeps a backup before the patch.</p>
+<p>Only when you confirm setup on the setup page. ROLI Studio Player 1.4.1 is configured to load presets and soundpacks from Solstice after checking each file hash and saving a backup.</p>
 </div>
 
 <div class="sol-faq-item">

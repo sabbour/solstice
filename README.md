@@ -3,13 +3,13 @@
 </p>
 
 
-Solstice is a Windows desktop MPE preset editor, Soundpack builder, and ROLI Studio Player 1.4.1 patcher. It hosts the patched `ROLI Studio Player.vst3` for live audio output instead of implementing a separate synth engine.
+Solstice is a Windows desktop MPE preset editor and Soundpack builder. It hosts `ROLI Studio Player.vst3` configured to load presets and soundpacks from Solstice for live audio output instead of implementing a separate synth engine.
 
 Read the [Solstice user guide](https://sabbour.me/solstice/) for setup, editing, and Soundpack instructions.
 
 ## What Solstice does
 
-- **Onboarding and patching:** Checks ROLI Studio Player 1.4.1 hashes, creates backups, patches `ROLI Studio Player.exe` and `ROLI Studio Player.vst3` through a native setup helper on user confirmation, and recovers interrupted pairs. `Patch-RoliStudioPlayer.ps1` stays in the repository as a manual fallback.
+- **Onboarding and setup:** Checks ROLI Studio Player 1.4.1 hashes, creates backups, configures `ROLI Studio Player.exe` and `ROLI Studio Player.vst3` to load presets and soundpacks from Solstice on user confirmation, and recovers interrupted setup steps.
 - **Preset editing:** Reads, edits, and creates preset format 2.0.11 `.equatorpreset` files with byte-range patches so unknown content stays unchanged. Supports Wavetable and Noise sources, Filter 1 and Filter 2, Routing, Effects inspection, Global settings, Macros, Envelopes, LFOs, Math, Random, and MPE expression curves.
 - **Live MPE audition:** Plays notes from the on-screen Keytracking piano or external MIDI and MPE controllers. Updates the five live macros immediately and reloads full preset state on control release.
 - **Preset library:** Browses factory presets and **My presets**, filters by location, type, and tags, manages favorites and `.rolicollection` playlists, plays older formats read-only, and saves editable copies with `SAVE AS`.
@@ -32,32 +32,18 @@ Read the [Solstice user guide](https://sabbour.me/solstice/) for setup, editing,
 
 ## Supported Studio Player binaries
 
-`Patch-RoliStudioPlayer.ps1` accepts only original ROLI Studio Player 1.4.1 binaries:
+Solstice accepts only original ROLI Studio Player 1.4.1 binaries:
 
 - **ROLI Studio Player.exe**
   - Original SHA-256: `E777EE1565C54781D2AD234942171CB31A6BE868E8205290AABF10336318F0C5`
-  - Patched SHA-256: `3A79708CFA8F44FA8F12C2C3E081FB32A6C58660DC307F059A1B515E5CDBA928`
+  - Configured SHA-256: `3A79708CFA8F44FA8F12C2C3E081FB32A6C58660DC307F059A1B515E5CDBA928`
 - **ROLI Studio Player.vst3**
   - Original SHA-256: `6F380C1D473B4AF8007F13CF380DAD5B190896390B06E0DE985FEFAC2C95917A`
-  - Patched SHA-256: `3A8E62F879649039870902CAB4196ACC39F0C61A7E8E86F066C51AF6111B7EA5`
+  - Configured SHA-256: `3A8E62F879649039870902CAB4196ACC39F0C61A7E8E86F066C51AF6111B7EA5`
 
-Close ROLI Studio Player and any DAW before patching. The script creates one `.before-equator2-presets.bak` backup per file and refuses to overwrite mismatched backups or unknown hashes.
+Close ROLI Studio Player and any DAW before setup. The setup helper creates one `.before-equator2-presets.bak` backup per file and refuses to overwrite mismatched backups or unknown hashes.
 
-## Patch
-
-Run Windows PowerShell as Administrator to patch both default `Program Files` targets:
-
-```powershell
-.\Patch-RoliStudioPlayer.ps1
-```
-
-To patch a specific file:
-
-```powershell
-.\Patch-RoliStudioPlayer.ps1 -Path 'C:\PatchTest\ROLI Studio Player.exe'
-```
-
-For Equator2 engine ID 2, the patch clears the preset allowlist gate so all Equator2 presets pass, and routes custom Soundpack cards through the valid-manifests path. Every other byte stays unchanged.
+The setup step configures ROLI Studio Player 1.4.1 to load presets and soundpacks from Solstice. Every other byte stays unchanged.
 
 ## Versioning
 
