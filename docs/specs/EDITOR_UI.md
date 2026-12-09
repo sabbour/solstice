@@ -44,7 +44,7 @@ The bar has three groups with the measured rectangles of the reference: the word
 
 Undo and redo step through the edits of the open preset. Each step is one committed preset edit. `NEW`, `Open`, and `SAVE AS` start a new history, because they replace the open preset. Solstice keeps the last 100 steps. An undo back to the saved bytes removes the `*` marker. A read-only preset has no history.
 
-Some reference actions wait for the surface that supplies them. Until the [preset browser](#preset-browser) exists, `<` and `>` stay disabled, and their tooltip gives the reason. A click on the preset name opens the file chooser of `Open`. `Animation` stays off and disabled, because Solstice has no interface motion to turn off.
+Some reference actions wait for the surface that supplies them. A click on the preset name opens the [preset browser](#preset-browser). Until the preset library supplies its list to the browser, `<` and `>` stay disabled, and their tooltip gives the reason. `Animation` stays off and disabled, because Solstice has no interface motion to turn off.
 
 The top bar opens four related surfaces. Their control groups are in this order:
 
