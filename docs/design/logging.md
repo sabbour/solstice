@@ -16,17 +16,17 @@ After a preset fails to open or play, the user can find the last completed step 
 
 ## Local log and privacy
 
-Solstice resolves Local AppData with `win::knownFolder` and writes to `%LOCALAPPDATA%\Solstice\logs\solstice.log`. The log holds one structured UTF-8 record per line. Each record includes a UTC timestamp, a session ID, an event name, and an outcome or step. The sink escapes line breaks in values and limits the byte count of each record without splitting a UTF-8 character.
+Solstice resolves Local AppData with `win::knownFolder` and creates `solstice-<timestamp>-<pid>.log` in `%LOCALAPPDATA%\Solstice\logs`. The timestamp is the UTC start time. Each process writes to its own log, so instances do not share a log file. Each UTF-8 line has a timestamp, a session ID, an event name, and an outcome or step. The sink escapes line breaks and limits each record without splitting a UTF-8 character.
 
-The sink rotates before a write exceeds 2 MiB and keeps two archives, `solstice.log.1` and `solstice.log.2`. Rotation removes the oldest archive and moves the active log to `solstice.log.1`. The sink reserves space for the crash marker on each write. If the directory or log is unavailable, Solstice continues the original operation and retries the log on a later write.
+The sink caps each log at 2 MiB. Before a record exceeds that limit, the sink truncates the same file and writes a rollover record before the new record. This gives each long session space for new events. At startup, Solstice keeps the ten newest session logs by start time. An open log denies deletion, so cleanup skips older logs from live sessions and removes them on a later launch. If the directory or log is unavailable, Solstice continues the original operation and retries on a later write.
 
 The log uses preset file basenames, library categories, format versions, and access states. It omits full paths, library row IDs, user search text, preset contents, audio, plugin state, and proprietary ROLI payloads. Error records use known stages and error codes instead of raw exception messages or plugin text. Diagnostics stay on the device. Users choose which files to share. A minidump contains stack memory, so users must treat it as private.
 
 ## Module and thread boundaries
 
-`win` owns the log directory, sink, rotation, and Windows crash helpers. The sink accepts generic fields and knows nothing about presets. `app` owns the sink for the application lifetime and supplies it to `host`. The sink outlives the main window and its workers. `preset` remains pure C++ over bytes and contains no logging, JUCE, or Win32 code. UI components still send typed actions without access to services.
+`win` owns the log directory, sink, retention, and Windows crash helpers. The sink accepts generic fields and knows nothing about presets. `app` owns the sink for the application lifetime and supplies it to `host`. The sink outlives the main window and its workers. `preset` remains pure C++ over bytes and contains no logging, JUCE, or Win32 code. UI components still send typed actions without access to services.
 
-The sink serializes writes and rotation with a mutex. Only the message thread and background workers call the normal sink. They release application and plugin locks before doing log I/O. The audio callback does zero log allocations, takes zero log locks, and does zero log file I/O. Neither `HostService` nor `LiveAudio` calls the sink from `processBlock` or a callback that processes audio or MIDI.
+The sink serializes writes and rollover with a mutex in the current process. Only the message thread and background workers call the normal sink. They release application and plugin locks before doing log I/O. The audio callback does zero log allocations, takes zero log locks, and does zero log file I/O. Neither `HostService` nor `LiveAudio` calls the sink from `processBlock` or a callback that processes audio or MIDI.
 
 ## Trace preset selection and VST3 calls
 
@@ -42,23 +42,27 @@ The crash marker records that value for a fault on the host thread. A fault on a
 
 ## Capture unhandled exceptions
 
-`SolsticeApplication` overrides `JUCEApplicationBase::unhandledException` and records the exception category, source basename, and line number. It does not log `what()` because exception text can contain paths or preset data. This callback reports the exception to the log. A fatal exit uses the crash path.
+`CMakeLists.txt` adds `JUCE_CATCH_UNHANDLED_EXCEPTIONS=1` to `solstice_juce_headers`. The `solstice_juce` object library links that target as `PUBLIC`, so the JUCE sources and their callers both see the definition. This enables the catch in JUCE message dispatch. `SolsticeApplication` overrides `JUCEApplicationBase::unhandledException` and records the exception category, source basename, and line number. It omits `what()` because exception text can contain paths or preset data.
 
-On Windows, `win` registers handlers with `std::set_terminate` and `SetUnhandledExceptionFilter` before plugin load. The top-level filter supplies the Windows exception context. The terminate handler captures the current thread context and labels the event as C++ termination. The first handler to claim the crash signals a dedicated worker with the faulting thread ID and context. The handler uses a preallocated request and waits up to five seconds for the worker. The crash worker does the file I/O, even for a fault on the audio callback thread.
+### Capture fatal faults in a separate process
 
-After a handler claims a crash, the normal sink stops accepting writes. The worker opens `solstice.log` for append and writes a short crash marker without taking the normal sink mutex. This handle denies rename during crash capture, so rotation does not move the marker to an archive. The marker records the session ID, UTC time, faulting thread ID, exception code or termination reason, and intended dump basename.
+Solstice starts its own unelevated `solstice-crash-helper.exe` before plugin load. The helper ships next to `Solstice.exe` and loads DbgHelp in its own process. Startup shares a request, signal handles, and a process handle for memory read, process query, and exit notification. The helper monitors a single Solstice session and exits after capture or normal shutdown. The elevated setup helper remains separate.
 
-The worker then calls `MiniDumpWriteDump` once with the faulting thread context and `MiniDumpNormal | MiniDumpWithoutOptionalData`. The filename `crash-<UTC>-<pid>.dmp` links the dump to the marker. If the dump write fails, the worker removes the incomplete file and logs the Windows error code. At startup, Solstice keeps the five newest dumps.
+`win` registers `std::set_terminate` and `SetUnhandledExceptionFilter` before plugin load. The Windows filter passes the faulting thread ID and exception pointers in the Solstice address space. The terminate handler prepares equivalent exception pointers in reserved storage with the current thread context and a C++ termination code. The first handler uses a lock-free claim to publish the request and signal the helper. The request includes the process ID and the operation ID and step for a fault on the host thread. The handler allocates no memory, takes no application locks, and does no file I/O.
 
-The crash worker uses paths and handles prepared during startup and never calls JUCE or the plugin. If the worker stalls, the timeout lets the process exit rather than hang in the crash handler. The fatal paths end the process and do not resume plugin work. Normal shutdown stops application workers before it removes the crash handlers and closes the sink.
+The handler waits up to five seconds for the helper, so the faulting thread and its exception pointers stay valid during capture. A second fault waits for the same signal and leaves the first request intact. After the signal or timeout, the process exits without resuming plugin work. If the helper cannot start, normal logging continues and the fatal path exits without an in-process dump.
+
+The helper first writes `crash-<timestamp>-<pid>.txt` in the log directory. The crash marker records the session log basename, faulting thread ID, reason, host step data, and intended dump basename. It stays separate from the session log, so capture never waits for the log mutex or a rollover. The helper calls `MiniDumpWriteDump` with `MiniDumpNormal | MiniDumpWithoutOptionalData` and `ClientPointers=TRUE` for exception pointers in Solstice. The helper reads Solstice memory from outside the process, so the Solstice loader lock cannot block code execution in the helper.
+
+The dump uses `crash-<timestamp>-<pid>.dmp` with the same UTC crash time as the marker. If the dump write fails, the helper removes the incomplete dump and records the Windows error in the marker. The helper signals completion after it closes the files. Startup keeps the five newest crash reports and deletes older markers and dumps together. An open marker denies deletion, so startup skips that report until capture ends.
 
 ## Build order
 
-The sink comes first because the app events and crash worker use the same directory and record format. After the sink, the app events and crash capture can proceed in parallel.
+The sink comes first because the app events and crash helper use the same directory and session ID. After the sink, the app events and crash capture can proceed in parallel.
 
 ### Slice A: Log sink
 
-Branch `win/runtime-log`. This slice adds the path, sink, UTF-8 records, and rotation. Windows tests exercise a small size limit and verify archive order, retention, and intact records from concurrent writers. An unwritable path test verifies that the caller receives control without an exception.
+Branch `win/runtime-log`. This slice adds the path, sink, UTF-8 records, and retention. Windows tests verify rollover at a small size limit and intact records from concurrent writers. A two-process test verifies distinct files and checks that startup cleanup keeps the ten newest logs without deleting an open log. An unwritable path test verifies that the caller receives control without an exception.
 
 ### Slice B: App and host events
 
@@ -66,7 +70,9 @@ Branch `app/runtime-log-events`. This slice adds startup, setup, preset, library
 
 ### Slice C: Crash capture
 
-Branch `win/crash-dumps`. This slice adds the JUCE exception report, fatal handlers, crash marker, and minidump. Tests verify path and record formatting, including absent exception information. A Windows child process exercises termination and an unhandled access violation. The parent verifies that each child exits, the marker names a readable minidump, and crash capture works while the normal sink mutex is held.
+Branch `win/crash-dumps`. This slice adds the JUCE exception report, fatal handlers, helper, and packaging. A JUCE test application throws from a callback posted with `MessageManager::callAsync` and runs the Windows message loop. The test verifies that `unhandledException` writes a record without a direct call to the override.
+
+Windows child processes exercise C++ termination and an unhandled access violation. The parent verifies that each child exits and that its marker links to the session log and a readable minidump. Fault tests hold the sink mutex or loader lock in the target to verify that the helper still reports the crash. A stalled helper test verifies that the target exits after the bounded wait.
 
 The combined slices run the focused Windows and app tests and `.\tools\repo\checks.ps1 -Base origin/main`. The implementation adds a Changeset that names the diagnostic folder.
 
