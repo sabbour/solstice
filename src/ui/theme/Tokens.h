@@ -174,6 +174,12 @@ inline constexpr int workflowMinWidth { 600 };
  * uses compact tabs. The editor canvas has no breakpoint.
  */
 inline constexpr int workflowNarrowWidth { 960 };
+/**
+ * Wide breakpoint of a workflow page. At this width or more, INSTALL puts its
+ * tiles in three columns, so the 1461 px editor canvas shows Install Selected
+ * and PRESETS with no scroll.
+ */
+inline constexpr int workflowWideWidth { 1440 };
 /** Vertical drag that moves a knob through its full range, in canvas px. */
 inline constexpr int knobDragTravel { 110 };
 /** Part of the range that one wheel notch moves a knob. Equator2 moves 3.5% for each notch. */

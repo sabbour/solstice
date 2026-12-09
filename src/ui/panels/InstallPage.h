@@ -80,9 +80,12 @@ using InstallPageCallback = std::function<void(const InstallPageAction&)>;
 
 /**
  * INSTALL page. It shows the SoundpackLibrary and PackDetails in the top
- * row and the PresetList and InstallTarget in the bottom row. The narrow
- * layout has one column. Each event of a composite goes to the callback. The page
- * opens no file or dialog and installs nothing. The owner changes the
+ * row and the PresetList and InstallTarget in the bottom row. The wide layout
+ * has three columns: the library over the presets, the pack details, and the
+ * install target. Thus the editor canvas shows Install Selected and PRESETS
+ * with no scroll. The narrow layout has one column. Each event of a
+ * composite goes to the callback. The page opens no file or dialog and
+ * installs nothing. The owner changes the
  * workspace and sends a new model. The page lays out again after each model,
  * because a search changes the preset list height.
  *
@@ -122,7 +125,7 @@ public:
     InstallTarget& target() noexcept { return target_; }
 
 protected:
-    /** Places the four composites in two rows of two, or in one column at the narrow width. */
+    /** Places the four composites in three columns, in two rows of two, or in one column at the narrow width. */
     int layoutContent(juce::Rectangle<int> area, bool apply) override;
 
 private:
