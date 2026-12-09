@@ -39,13 +39,14 @@ struct PresetWiringHost
 };
 
 /**
- * Result of one edit request. The value owns its error text.
+ * Result of one edit request. The value owns its error text and warnings.
  * The caller receives it on the JUCE message thread.
  */
 struct PresetWiringResult
 {
     bool changed = false;
     std::string error;
+    std::vector<preset::PlanResult::Warning> warnings;
 
     [[nodiscard]] bool ok() const noexcept { return error.empty(); }
 };
@@ -100,6 +101,82 @@ public:
     [[nodiscard]] PresetWiringResult connectionWeight(
         std::size_t index, std::uint64_t revision, double weight);
     /**
+     * Returns the current document generation of the session.
+     * Structural edit calls pass this value so stale actions after undo,
+     * redo, or document replacement do nothing. Call it on the message thread.
+     */
+    [[nodiscard]] std::uint64_t documentGeneration() const noexcept;
+    /**
+     * Changes one effect slot type and reloads the host.
+     * Slot numbers are one-based. A stale documentGeneration returns an error.
+     * Warnings include missing-destination when routes point to removed fields.
+     * Call it on the message thread. Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult effectType(
+        std::size_t slot, preset::EffectType type, std::uint64_t documentGeneration);
+    /**
+     * Moves an effect to an empty slot or swaps it with an occupied slot.
+     * Slot numbers are one-based. A stale documentGeneration returns an error.
+     * Call it on the message thread. Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult effectMove(
+        std::size_t fromSlot, std::size_t toSlot, std::uint64_t documentGeneration);
+    /**
+     * Adds one modulation connection in native destination order and reloads the host.
+     * A duplicate pair returns changed false without reload. A stale documentGeneration
+     * returns an error. Call it on the message thread. Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult addConnection(
+        std::string source, std::string destination, std::uint64_t documentGeneration);
+    /**
+     * Removes one modulation connection by index and reloads the host.
+     * A stale documentGeneration returns an error. Call it on the message thread.
+     * Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult removeConnection(
+        std::size_t connectionIndex, std::uint64_t documentGeneration);
+    /**
+     * Switches one source between Wavetable and Noise and reloads the host.
+     * Source numbers are one-based. A stale documentGeneration returns an error.
+     * Warnings include settings-reset and missing-destination.
+     * Call it on the message thread. Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult sourceType(
+        std::size_t source, preset::SourceType type, std::uint64_t documentGeneration);
+    /**
+     * Sets the wavetable ID and optional name for one source and reloads the host.
+     * Source numbers are one-based. A stale documentGeneration returns an error.
+     * Call it on the message thread. Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult wavetableChoice(
+        std::size_t source, std::string id, std::optional<std::string> name,
+        std::uint64_t documentGeneration);
+    /**
+     * Adds one Keytracking point in pitch order and reloads the host.
+     * Curve numbers are one-based. A stale documentGeneration returns an error.
+     * Call it on the message thread. Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult addKeytrackingPoint(
+        std::size_t curve, std::string pitch, std::string amount,
+        std::uint64_t documentGeneration);
+    /**
+     * Moves one interior Keytracking point and reloads the host.
+     * Curve numbers are one-based and point indexes are zero-based.
+     * A stale documentGeneration returns an error.
+     * Call it on the message thread. Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult moveKeytrackingPoint(
+        std::size_t curve, std::size_t point, std::string pitch, std::string amount,
+        std::uint64_t documentGeneration);
+    /**
+     * Removes one interior Keytracking point and reloads the host.
+     * Curve numbers are one-based and point indexes are zero-based.
+     * A stale documentGeneration returns an error.
+     * Call it on the message thread. Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult removeKeytrackingPoint(
+        std::size_t curve, std::size_t point, std::uint64_t documentGeneration);
+    /**
      * Publishes a new or opened document. It cancels live gestures and reloads
      * the host without restoring the old live values.
      */
@@ -114,6 +191,9 @@ private:
 
     bool macroTagsCurrent(const MacroGesture& tags) const;
     void clearMacroGestures();
+    PresetWiringResult applyStructuralPlan(
+        std::uint64_t documentGeneration,
+        const preset::PlanResult& plan);
 
     PresetSession& session_;
     EditorViewState& editorState_;
