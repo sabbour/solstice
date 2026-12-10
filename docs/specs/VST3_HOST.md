@@ -1,6 +1,6 @@
 # VST3 auditioning
 
-You can hear an Equator2 preset while you edit it in Solstice. The patched `ROLI Studio Player.vst3` plays the preset just as it does in ROLI Studio Player.
+You can hear an Equator2 preset through the patched `ROLI Studio Player.vst3` while you edit it in Solstice. This engine remains the compatibility path for Equator2 behavior and state proof.
 
 ## Background
 
@@ -26,7 +26,11 @@ The plugin applies a state change after a delay. On startup, it can also replace
 
 ## Rules
 
-The hosted VST3 is the sole synth engine. The plugin instance stays open across preset changes. Before it applies full preset state, Solstice suspends processing and waits for the current audio block to finish.
+The hosted VST3 is the compatibility synth engine. A live preset change loads a candidate plugin instance. The current instance keeps processing until the candidate reaches the required state. Solstice then swaps the processor at an audio-block boundary.
+
+A rejected full-state update leaves the last accepted sound active. The UI identifies the rejected edit and does not close the audio output. [Solstice synth engine](SYNTH_ENGINE.md) owns the independent sound path and the engine selector.
+
+Offline real-host proof can reuse one plugin instance to measure same-instance state behavior. Live preview uses candidate-and-swap because an unaccepted state must not replace the active processor.
 
 ## Acceptance
 
@@ -35,6 +39,7 @@ The host must meet these results for a generated preset and for repeated reloads
 1. A preset created from `init MPE.equatorpreset` with changes to Wavetable, Filter, Envelope, Modulation, and FX loads and plays in `ROLI Studio Player.vst3`.
 2. Each of two deterministic presets loads into the same plugin instance. State readback identifies the requested preset after each load. For fixed MIDI at a fixed sample rate and block size, the offline renders produce distinct, expected output.
 3. An unsupported host returns an explicit error.
+4. A rejected full-state update keeps the last accepted preset audible. The edit shows the host error without a full audio-device close.
 
 ## Delivery
 

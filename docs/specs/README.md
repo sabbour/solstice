@@ -12,6 +12,8 @@ Solstice is a Windows desktop application with MIT code and JUCE 8 binaries unde
 
 [VST3 auditioning](VST3_HOST.md) describes how Solstice loads the patched plugin, plays a preset, and updates the sound as you edit.
 
+[Solstice synth engine](SYNTH_ENGINE.md) describes the independent source, routing, modulation, MPE, and effect path. It also owns measured comparison with Equator2.
+
 [MPE piano](MPE_PIANO.md) describes how you play the five ROLI gestures on the Keytracking piano. It also describes how the piano shows the gestures from your MIDI instrument.
 
 [Preset editing](PRESET_EDITING.md) describes how you create, open, edit, and save Equator2 presets. It owns the editing boundary that keeps the rest of each file intact.
@@ -53,6 +55,7 @@ The phase issues track delivery. Each feature specification contains its accepta
 | Effects and structural editing (0.2.0) | [#108](https://github.com/sabbour/solstice/issues/108) | [Effects and structural preset editing](../design/structural-editing.md) | [Change the preset structure](PRESET_EDITING.md#change-the-preset-structure) |
 | Runtime diagnostics | [#193](https://github.com/sabbour/solstice/issues/193) | [Runtime logging and crash dump capture](../design/logging.md) | Local logs for preset and VST3 activity, plus Windows minidumps |
 | CI and acceptance | [#8](https://github.com/sabbour/solstice/issues/8) | [CI, architecture docs, and host acceptance](../design/phase-6-ci-release.md) | Build and test automation, host acceptance, contributor documentation, application versioning, and release checks |
+| Complete synthesis | [#237](https://github.com/sabbour/solstice/issues/237) | [Full synthesis and feedback](../design/full-synthesis.md) | Complete source editing, MPE Expression curves, sound feedback, and an independent engine. |
 
 ## Where decisions live
 

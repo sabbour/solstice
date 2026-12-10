@@ -187,7 +187,7 @@ A `PARAM` record is a one-line, self-closing tag with an `id` and a `value`. The
 
 `WAVETABlE` has six self-closing children, `SLOT0` through `SLOT5`, one for each source. Each child has an `id` in text or hexadecimal form and an optional `name`. A `name` that is present can be empty. A wavetable reference can stay on a source after the source changes to a different type.
 
-The `SAMPLER` block can be absent. When it is present, `MODULE0` through `MODULE5` each contain an `INSTRUMENT` with a `uuid` and a `name`. The structural edits treat Sampler and Granular fields and references as opaque, so Solstice copies them without change.
+The `SAMPLER` block can be absent. When it is present, `MODULE0` through `MODULE5` each contain an `INSTRUMENT` with a `uuid` and a `name`. A source transition that needs a sample requires an instrument choice. If the block is absent, the observed transition fixture owns insertion of the complete six-module block and its defaults. A later instrument choice replaces only the selected `uuid` and `name`.
 
 `KEYTRACKING1` through `KEYTRACKING4` each have a `mode` and an ordered list of direct `NODE` children with `pitch` and `amount`. These nodes have no `CURVE_STATE` wrapper and no `coef`. Thus Keytracking points use a different grammar from the nodes of modulation and expression curves.
 
@@ -240,13 +240,14 @@ The corpus must include presets that a user created in the Equator2 UI for the t
 
 | Part of the preset | Transitions |
 | --- | --- |
-| Sources | Wavetable to Noise and back, with reset type-specific settings and retained wavetable references |
+| Sources | Every transition among Wavetable, Sampler, Noise, and Granular. Record each type's default records, removed records, asset references, and routes that become unavailable. |
 | Filters | Changes to the filter route topology and to enabled or disabled state |
 | Effects | Empty to each effect type that Equator2 2.5.1 offers, loaded to another type, and loaded to Empty. Capture controlled exports for moves within and between lanes. Include empty and occupied destinations, a powered-off effect, and a route to an effect setting. Record the order of the slot, `PARAM`, and route records. |
 | Routing | Gain combinations |
 | Modulation | Add one connection to an empty or populated matrix. Remove a connection from among other routes and remove the last connection. Record the default amount and curve and the insertion position. |
 | Wavetables | On one source, select a different wavetable from the base library and then one from an installed Soundpack. Compare the `id` and `name` changes. Include a slot without `name`. |
 | Keytracking | Add, move, and remove an interior point. Record the boundaries, the point order, and the stored values that correspond to notes on the piano. |
+| MPE Expression | Move, add, and remove points in `STRIKE0` through `LIFT3`. Record ordered nodes, optional `coef`, missing attributes, and the four Slide mode combinations. |
 | Preset type | The last root tag, `5D` for MPE and `2D` for Standard, and other differences between the two types. Studio Player marks the type from this tag. See [Soundpack format](SOUNDPACK_FORMAT.md#preset-type). |
 
 ### Source type reset
@@ -270,6 +271,10 @@ A type change can remove the setting that a route points to. Equator2 keeps that
 The Studio Player VST3 keeps the other structures as the file gives them. The [VST3 structure readback](../../test-data/equator2-2.0.11/evidence/host-vst3-structure/README.md) shows this for three structures. A wavetable slot keeps its `id` and `name`. The `id` selects the wavetable, and the `name` does not change the sound. A missing `name` reads back as an empty `name`, and an unknown `id` makes the source silent. A Keytracking curve keeps its points in file order with their tokens, so the host does not sort the points by pitch or clamp `amount` to `0..1`. `MODMATRIX` keeps its `CONNECTION` order. The host does not sort the routes by destination, and two routes to the same destination keep their file order. Thus Solstice must write each of these structures in its final form, because the host does not correct it.
 
 The host changes Slide curves on load. See [Load-time changes](#load-time-changes).
+
+The 20 MPE Expression blocks follow the same ordered `CURVE_STATE` shape as the other curve sections. The parser exposes each node with exact source spans. A move changes only the owned `x` or `y` text. A point can carry `coef`; the planner keeps that token unless the user edits curvature.
+
+An empty `<CURVE_STATE/>` shows the native linear curve in the graph. The first add expands the wrapper to the two linear end points and the new interior point. An MPE Expression curve protects its first and last points, so a host cannot reinterpret a new first point as a different Slide coordinate mode. A remove plan accepts only an interior node that has the proven two- or three-attribute line form. If the line contains an unknown attribute or another byte, the plan rejects the remove and preserves the preset.
 
 ## Host-Proof Boundary
 

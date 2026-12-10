@@ -90,6 +90,10 @@ Controls accept the following gestures throughout the editor. Value text uses [F
 
 Alt+click on an editable Solstice knob resets the value to its default, as in Equator2. A double-click keeps the value. Equator2 knobs do not take keyboard focus. Solstice keeps keyboard focus and arrow steps on knobs for accessibility. A focus ring shows the control that gets the next action. A powered-off module stays visible and dim. The controls of a powered-off source still accept edits that the preset supports.
 
+A powered-off source shows its stored controls and values. It uses the disabled surface, trace, text, and icon tokens as one dimmed unit. A dependent route or asset control that cannot work stays dim and rejects input. The source can still be selected, turned on, and edited where its stored value remains valid.
+
+A knob with an active modulation route shows a movement span. The span starts and ends at the values that the route amount and transfer curve can produce. The base value stays visible as a tick. The Solstice engine shows a moving marker for the selected voice's current value. The VST3 engine shows only the static span because it exposes no per-destination value. The span uses the route source's dimension color and the existing control-state tokens.
+
 An assistive tool, for example a screen reader, can read and set the text of each editable text field through the Windows UI Automation Value pattern. A new value acts like typed text and then Return, so the owner of the field gets the same commit. A read-only or disabled field reports a read-only value and keeps its text. A click from an assistive tool gives the field keyboard focus.
 
 The editor distinguishes a dimmed module from a disabled, read-only, or invalid control. If a field has a stored value and no display transform, Solstice identifies the value as stored. If a field is absent from the preset, the editor does not show a substitute value. [Tooltips and context help](HELP.md) explains the state and the control.
@@ -174,14 +178,14 @@ Each row has a header and a sound control row. The right column mirrors the left
 | Row | Left column, in order | Right column, in order | Types and actions |
 | --- | --- | --- | --- |
 | Header | Power, source type, content name, `<`, `>`, number, `M`, `S` | `M`, `S`, number, power, source type, content name, `<`, `>` | Power, `M`, and `S` are toggles. The two selectors choose the source type and content. The arrow buttons step through content. Click the number badge or the row background to expand the source. |
-| Sound controls for wavetable, sampler, and granular | `Coarse`, `Fine`, keyboard icon, `<>` icon, waveform or sample graph, `Pan`, `Level` | `Level`, `Pan`, graph, keyboard icon, `<>` icon, `Coarse`, `Fine` | The named sound controls are knobs. The stacked icons are toggles for pitch keytracking and Pitch Bend or Glide. The graph shows the sound source. |
+| Sound controls for wavetable, sampler, and granular | `Coarse`, `Fine`, keyboard icon, `<>` icon, waveform or sample graph, `Pan`, `Level` | `Level`, `Pan`, graph, keyboard icon, `<>` icon, `Coarse`, `Fine` | The named sound controls are knobs. The stacked icons are toggles for pitch keytracking and Pitch Bend or Glide. The graph shows the source shape while idle. The Solstice engine adds a live phase trace. |
 | Sound controls for noise | `Width`, `Density`, graph, `Pan`, `Level` | `Level`, `Pan`, graph, `Width`, `Density` | The named sound controls are knobs. The header content selector shows the noise type. The row has no content arrows or pitch controls. |
 
 The type selector shows `WAVETABLE`, `SAMPLER`, `NOISE`, or `GRANULAR` in its closed state. The menu order is `Wavetable`, `Sampler`, `Noise`, `Granular`. The noise choices are `White`, `Pink`, and `Crackle`. `M` mutes a source before it reaches routing but leaves it available for cross-modulation. `S` solos a source. The expanded row has an accent on its number badge and its left edge.
 
-Sampler and granular sources keep their type and content visible. The [V1 source boundary](../../PRODUCT.md#capabilities-and-constraints) still applies to edits and external audio assets.
+Sampler and Granular sources keep their type and content visible. The source selector and content browser let the user change each type. A missing local asset gives an unavailable state without changing the stored preset reference.
 
-For a Wavetable or Noise source, the type selector switches the source between those two types. The source row and the center panel change to the new type at the same time. The source stays selected.
+The type selector switches a source among Wavetable, Sampler, Noise, and Granular. The source row and center panel change to the new type at the same time. The source stays selected. The confirmation lists type-specific controls that reset and routes that no longer have a target.
 
 The content browser lists the wavetables of the base library and of the installed Soundpacks. Choose a wavetable in the browser, or step through the list with `<` and `>`. The content name and the waveform change together. One click chooses a wavetable, and the browser stays open for the next choice. If the preset refers to missing content, the row shows the stored name or a missing-content message.
 
@@ -201,7 +205,8 @@ The type-specific panel keeps the source row in view. The content selector takes
 | Source type | Controls in order | Types and actions |
 | --- | --- | --- |
 | `NOISE` | Noise graph, noise type, `Width`, `Density`, `FILTER` | The graph shows the source signal. A selector chooses the noise type. Two knobs set its width and density. The source filter uses the same controls as the wavetable source filter. |
-| `SAMPLER`, `GRANULAR` | Type and content name, `READ-ONLY` badge, reason, stored source controls, `FILTER` | The type and content stay visible. A Sampler source shows its stored `Start Offset` and `Normalisation` beside the display. These controls use the read-only state. The reason names the V1 source boundary. The source filter stays editable, with the same controls as the wavetable source filter. |
+| `SAMPLER` | Sample graph, content browser, `Start Offset`, `Normalisation`, `FILTER` | The graph shows the selected local sample. The content browser changes the sample set. The two settings change the sample start and gain. |
+| `GRANULAR` | Sample graph, content browser, Rate, Position, Grain controls, random controls, Stereo Width, `FILTER` | The graph shows the selected local sample and its moving grain window. Each control changes the corresponding Granular setting. |
 
 #### Shared filter strips
 
@@ -726,6 +731,7 @@ The shell reads in table order at every scale. `Dirty` shows `SAVE` for a preset
 | App menu | All | Commands | Right | — | `Animation` | Toggle |
 | App menu | All | Commands | Right | — | `Manual` | Menu item |
 | App menu | All | Commands | Right | — | `Support` | Menu item |
+| Audio and MIDI settings | All | Engine | Center | — | Sound engine | Selector |
 | Audio and MIDI settings | All | Audio output | Center | — | Driver type | Selector |
 | Audio and MIDI settings | All | Audio output | Center | — | Output device | Selector |
 | Audio and MIDI settings | All | Audio output | Center | — | Sample rate | Selector |
@@ -822,18 +828,38 @@ The `Analyzer` state replaces the expanded source. The source filter appears in 
 | SYNTH | Expanded Noise | Expanded source/Noise | Center | — | Noise type | Selector |
 | SYNTH | Expanded Noise | Expanded source/Noise | Center | — | `Width` | Knob |
 | SYNTH | Expanded Noise | Expanded source/Noise | Center | — | `Density` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Power | Toggle |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Filter response | Read-only graph |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Filter type | Selector |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Cut` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Res` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Drive` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Key` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `TONE` | Toggle |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Previous tone position | Icon button |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Next tone position | Icon button |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `HPF` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `LPF` | Knob |
+| SYNTH | Expanded Sampler | Expanded source/Sampler | Center | — | Sample graph | Read-only graph |
+| SYNTH | Expanded Sampler | Expanded source/Sampler | Center | — | Sample content | Selector |
+| SYNTH | Expanded Sampler | Expanded source/Sampler | Center | — | `Start Offset` | Knob |
+| SYNTH | Expanded Sampler | Expanded source/Sampler | Center | — | `Normalisation` | Selector |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Sample graph | Read-only graph |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Sample content | Selector |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Granular Rate | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Granular Position | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Grain Size | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Grain Tilt | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Grain Shape | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Pitch Random Depth | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Start Random Depth | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Stereo Width | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Sampler Index | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Note or Index | Selector |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | BPM sync | Toggle |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Update grain pitch | Toggle |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Scan Rate | Knob |
+| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Grain Direction | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | Power | Toggle |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | Filter response | Read-only graph |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | Filter type | Selector |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | `Cut` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | `Res` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | `Drive` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | `Key` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | `TONE` | Toggle |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | Previous tone position | Icon button |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | Next tone position | Icon button |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | `HPF` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | `LPF` | Knob |
 | SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | Source type | Read-only selector |
 | SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | Content name | Read-only selector |
 | SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | `READ-ONLY` | Status badge |

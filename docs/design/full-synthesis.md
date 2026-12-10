@@ -1,0 +1,150 @@
+# Phase 7 design: complete synthesis and feedback
+
+Issue: [#237](https://github.com/sabbour/solstice/issues/237). Spec: [`SYNTH_ENGINE.md`](../specs/SYNTH_ENGINE.md). Format: [`PRESET_FORMAT.md`](../specs/PRESET_FORMAT.md). Architecture: [`ARCHITECTURE.md`](../ARCHITECTURE.md#vst3-host).
+
+## What this phase delivers
+
+Solstice will edit and play Wavetable, Sampler, Noise, and Granular sources across all six source slots. It will edit the five MPE Expression curves, show the modulation span on a destination knob, dim disabled panels, and animate the selected source waveform. Solstice will keep ROLI Studio Player VST3 as a compatibility engine and add an original, independent engine for the complete preset sound path.
+
+The sound path will be original C++ in Solstice. Controlled Equator2 exports, installed local assets, VST3 state, and fixed-MIDI renders will define the behavior. No proprietary binary, sample, wavetable, preset, or implementation code enters the repository.
+
+## Starting point
+
+`PresetWiring` changes scalar and structural values. `preset/Structural.cpp` changes a source only between Wavetable and Noise. `PresetDocument` parses modulation connections, Keytracking points, wavetable slots, parameters, and top-level block spans, but it does not expose Expression curve nodes. `SourceCard` uses a fixture preview for the source waveform. `LiveAudio` owns a JUCE audio player, but it reaches the VST3 processor through `HostSession`.
+
+The real-host proof already gives repeat-load noise, state readback, and fixed-MIDI render comparison. It proves 452 scalar fields, with remaining cases that lack a useful render context. The preset format already records source route indexes 0 to 26, sampler and granular field names, VST3 structure readback, and Slide coordinate conversion.
+
+The newest local run reached the VST3 ready state. An earlier run recorded `Equator2 plugin state has an unknown layout.` The exact non-default edit that stops sound needs a dedicated reproduction. The design starts with that fault because every later edit depends on reliable audition.
+
+## Isolate the silent-host path
+
+One change path must own the rule for a failed audition. `PresetSession` commits exact bytes first. `HostService` then reloads the VST3 state. A failure currently calls `showError`, which closes audio and leaves the user without a prior sound. That behavior turns one rejected state into a full host failure.
+
+Keep the last accepted document, accepted plugin state, and audio processor active while the next full state reload runs. A candidate VST3 instance receives the new preset state. The active instance remains untouched until the candidate reaches the required UUID and field readback. Then the driver swaps the prepared engine on the message thread at a defined audio boundary. A failed candidate leaves the accepted sound active and shows an error on the edit.
+
+This strategy is larger than a retry loop, but it prevents a valid edit and an unstable candidate state from destroying the active host. A direct preset-writer fix remains necessary when the regression shows wrong bytes, but it does not permit another in-place full-state update that can silence the accepted engine.
+
+The regression test uses the same preset and action as the report. It records state readback after each edit, fixed-MIDI RMS, and output status. It covers a single edit, the 350 ms edit burst path, a held note, a source switch, and preset replacement.
+
+The editor document revision and the active audition revision are separate. Save and Undo use the editor revision, because the user owns those bytes. A candidate rejection marks that audition revision as unavailable and keeps the previous active engine. A newer edit cancels the pending candidate and gets a new revision. The rejection never rolls the document back and never cancels the newer edit.
+
+## Complete the preset model
+
+`PresetDocument` will expose immutable Expression curves as plain `CurvePoint` data with byte spans. The parser will read the 20 native blocks `STRIKE0` to `LIFT3`. It will preserve the line, point order, optional `coef`, and unknown attributes. A field edit plan will move or replace only the owned coordinate token. Structural add and remove operations will own whole `NODE` lines.
+
+`planSourceType` will accept all four native source types. The planner will load a table of type-specific parameter names and native defaults. It will remove the old type records, append the target defaults, and retain common source controls, routes, and the wavetable slot. A warning will list every setting that resets and every route that points at a setting that the target type lacks.
+
+The table will also describe asset shape:
+
+| Type | Required runtime asset | Preset reference |
+| --- | --- | --- |
+| Wavetable | `SLOT<N>` ID from the installed wavetable catalog | `WAVETABlE` |
+| Sampler | Sample or sample-map name from `Source N` state | Current preset records or an observed sample block |
+| Noise | No external asset | `Source N Noise Type` |
+| Granular | Sample or sample-map name from `Source N` state | Current preset records or an observed sample block |
+
+The sample reference is the `uuid` and `name` in `SAMPLER/MODULE<N>/INSTRUMENT`. Selecting another local instrument writes that UUID and name through an owned edit plan. The parser keeps the module order, unknown attributes, and exact bytes outside the two values. If `SAMPLER` is absent, the source transition first requires an instrument selection. The plan then inserts the host-proven six-module block and sets the selected module. The fixture records the complete insertion bytes and module defaults. Asset discovery scans local `roliinstrument` headers and indexes each UUID. Solstice never stores an absolute asset path in a preset.
+
+`PresetWiring` will route Sampler and Granular source choices through the same commit, history, host reload, and warning path as Wavetable and Noise. Imported source types will become editable only after their source-specific controls and asset resolver have host proof.
+
+## Add a safe audio-engine boundary
+
+The new `synth` module owns original DSP. The `host` module continues to own `LiveAudio`, MIDI routing, the plugin session, and output-device control. `app` chooses the active engine and translates an immutable `PresetDocument` into engine-ready data.
+
+The two engine types share a narrow contract:
+
+```text
+prepare(configuration)
+compile(preset) -> RuntimePreset
+swap(RuntimePreset)
+processBlock(audio, midi)
+feedback() -> fixed-size snapshots
+```
+
+The VST3 adapter implements this boundary by converting the preset to state and using `HostSession`. The Solstice processor implements it with preallocated voices and buffers. The contract exists because two real engines use it, not for future extension.
+
+Compilation and asset I/O run on a non-audio thread. `RuntimePreset` owns copied parameter values, route tables, curves, decoded Wavetable data, and decoded sample maps. `processBlock` changes only engine state and preallocated buffers. It does not allocate or parse.
+
+## Build the original engine by sound stage
+
+The first stage is a deterministic voice with one Wavetable source, an amp envelope, and output level. This stage proves the processor contract, MIDI, polyphony, sample rate, and render harness. It does not claim to cover the preset. Missing assets block compilation only when their source is enabled and sends signal. Other unresolved assets remain visible as unavailable stored references.
+
+The next stage adds the six source slots and common source controls. Wavetable loading uses the local catalog. Sampler and Granular use one local sample resolver and one asset map. Noise uses original White, Pink, and Crackle generators. Each source type has fixed-MIDI acceptance before routing reaches it.
+
+The route stage adds source sends, two filter lanes, FX sends, Dry output, and feedback. The filter stage implements each schema type from a small, shared biquad or state-variable primitive where the measured response supports that model.
+
+The modulation stage adds the amp envelope, four envelopes, five LFOs, Multi-mod, Math, Random, macros, and the five MPE dimensions. The compile step resolves each route into a destination index. A destination that does not exist for the active source type produces no runtime write, even though the file keeps the route. The audio callback evaluates only preallocated source outputs and destination writes.
+
+Route-index evidence currently proves each non-effect destination through Source 1. Before route creation in Source 2 to Source 6, controlled Equator2 fixtures will confirm that the same source index has the same field in every slot. The compiler and editor reject an unproven slot-index pair.
+
+The effect stage adds one effect family at a time in slot order. Each effect has a state structure sized at compile time. Unsupported effect types stop compilation. They do not produce silent output.
+
+## Prove sound behavior
+
+`FieldProof` remains the VST3 audit. A new render harness accepts either engine and returns the same scalar metrics. Equator2 cannot run headless in the normal test path, so local acceptance stores controlled renders made from the same preset and MIDI event list.
+
+Each case records:
+
+- Source preset hash and UUID
+- Engine, sample rate, block size, MIDI event frames, and local asset IDs
+- Repeat-run RMS noise
+- Output RMS, peak, side RMS, and a short spectrum summary
+- Parameter readback or compiled-value snapshot
+- Difference RMS and allowed tolerance for the edited case
+
+The harness sets each tolerance from the repeat-run noise floor plus the documented quantization floor for that metric. Spectral shape, envelope shape, timing, and modulation response cover phase differences. A sample-by-sample check applies only to two native-engine repeats on the same engine. Each failure names the field, preset, context, engine, and metric.
+
+MPE tests use the same pitch, strike, glide, slide, pressure, and lift event sequence across engines. The graph and the audio test share the same normalized point model. Slide coordinate conversion happens at compile time for the Solstice engine and on load for the VST3 reference.
+
+## Add source and modulation feedback
+
+The `SourceCardModel` will carry a current waveform snapshot and a playback phase. A 30 Hz message-thread timer takes the latest lock-free snapshot for the selected source. The timer changes no preset and does not rebuild the full editor model. The existing `CurveGraph` draws the trace. A powered-off source uses the disabled palette and no animation.
+
+Destination knobs receive a compact `ModulationVisual` model with base value, minimum movement, maximum movement, and an optional current movement. The existing route projection computes the span from the route amount and transfer curve. The Solstice engine supplies the selected voice's actual destination value for the optional marker. The VST3 adapter leaves the marker unset. `Knob` draws the span as a token-colored arc and marker. It uses the same control state and focus path as the current dial.
+
+UI creation and layout work goes to a Claude Opus 5.5 agent. The work updates the source, expression, and modulation pop-up specs, the matching `.impeccable/mocks` views, and one gallery capture for each changed state.
+
+## Build order
+
+```text
+A silence regression -> B engine contract -> C source fixture proof -> D source edits
+                                 |                              |
+                                 v                              v
+                           E engine DSP -> F modulation -> G effects -> H UI feedback
+```
+
+### Slice A: sound-loss reproduction
+
+Branch `fix/non-default-sound-loss`. Add the smallest real-host reproduction, then fix the reload owner and accepted-sound behavior. The slice cannot claim that all non-default edits work until its sweep and held-note cases pass.
+
+### Slice B: preset and engine specification
+
+Branch `docs/full-synthesis`. Land this spec, the product behavior, and the measured acceptance contract. This slice adds no sound code.
+
+### Slice C: Sampler and Granular format proof
+
+Branch `preset/source-all-types`. Add controlled fixtures for every source transition, sample reference, type-specific default, and Expression curve. Add readback and render proof before edit support.
+
+### Slice D: source and Expression editing
+
+Branch `app/source-all-types`. Add parser data, edit plans, asset catalogs, `PresetWiring`, history, warning UI, and Expression graph actions. The slice keeps exact bytes and unknown structures.
+
+### Slice E: Solstice source engine
+
+Branch `synth/source-engine`. Add the engine boundary, runtime compiler, deterministic render API, and the four source types across six slots. Add local assets only through runtime fixtures.
+
+### Slice F: routing and modulation
+
+Branch `synth/routing-modulation`. Add filters, source and FX routing, LFOs, envelopes, macros, MPE dimensions, curves, and Math. Add fixed-MIDI comparison for each route family.
+
+### Slice G: effects
+
+Branch `synth/effects`. Add the 12-slot effect chain, one family at a time, with compile failures for unsupported types.
+
+### Slice H: source and modulation feedback
+
+Branch `ui/source-feedback`. Add dimmed disabled panels, animated source waveforms, and knob modulation spans. Update the visual contract and snapshots.
+
+## Not in this phase
+
+PRISM sound matching stays in its own 0.2.0 feature. User-supplied effect or source plug-ins stay outside this engine. Sample editing, time stretching, and a new proprietary asset format stay outside this phase. The first independent engine release does not claim sample-for-sample identity with Equator2.
