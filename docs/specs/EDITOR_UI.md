@@ -731,7 +731,6 @@ The shell reads in table order at every scale. `Dirty` shows `SAVE` for a preset
 | App menu | All | Commands | Right | — | `Animation` | Toggle |
 | App menu | All | Commands | Right | — | `Manual` | Menu item |
 | App menu | All | Commands | Right | — | `Support` | Menu item |
-| Audio and MIDI settings | All | Engine | Center | — | Sound engine | Selector |
 | Audio and MIDI settings | All | Audio output | Center | — | Driver type | Selector |
 | Audio and MIDI settings | All | Audio output | Center | — | Output device | Selector |
 | Audio and MIDI settings | All | Audio output | Center | — | Sample rate | Selector |
@@ -828,38 +827,18 @@ The `Analyzer` state replaces the expanded source. The source filter appears in 
 | SYNTH | Expanded Noise | Expanded source/Noise | Center | — | Noise type | Selector |
 | SYNTH | Expanded Noise | Expanded source/Noise | Center | — | `Width` | Knob |
 | SYNTH | Expanded Noise | Expanded source/Noise | Center | — | `Density` | Knob |
-| SYNTH | Expanded Sampler | Expanded source/Sampler | Center | — | Sample graph | Read-only graph |
-| SYNTH | Expanded Sampler | Expanded source/Sampler | Center | — | Sample content | Selector |
-| SYNTH | Expanded Sampler | Expanded source/Sampler | Center | — | `Start Offset` | Knob |
-| SYNTH | Expanded Sampler | Expanded source/Sampler | Center | — | `Normalisation` | Selector |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Sample graph | Read-only graph |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Sample content | Selector |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Granular Rate | Knob |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Granular Position | Knob |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Grain Size | Knob |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Grain Tilt | Knob |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Grain Shape | Knob |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Pitch Random Depth | Knob |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Start Random Depth | Knob |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Stereo Width | Knob |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Sampler Index | Knob |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Note or Index | Selector |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | BPM sync | Toggle |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Update grain pitch | Toggle |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Scan Rate | Knob |
-| SYNTH | Expanded Granular | Expanded source/Granular | Center | — | Grain Direction | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | Power | Toggle |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | Filter response | Read-only graph |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | Filter type | Selector |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | `Cut` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | `Res` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | `Drive` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | `Key` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | `TONE` | Toggle |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | Previous tone position | Icon button |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | Next tone position | Icon button |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | `HPF` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded Granular + Expanded read-only source | Expanded source/Filter | Center | — | `LPF` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Power | Toggle |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Filter response | Read-only graph |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Filter type | Selector |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Cut` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Res` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Drive` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Key` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `TONE` | Toggle |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Previous tone position | Icon button |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Next tone position | Icon button |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `HPF` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `LPF` | Knob |
 | SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | Source type | Read-only selector |
 | SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | Content name | Read-only selector |
 | SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | `READ-ONLY` | Status badge |
