@@ -120,6 +120,30 @@ TEST_CASE("parser reads exact preset structure")
     CHECK(result.document->blocks()[0].name == "MODMATRIX");
 }
 
+TEST_CASE("wavetable slots come from direct children of the top-level wavetable block")
+{
+    using namespace solstice::preset;
+    const auto baseline = parse(readFixture());
+    REQUIRE(baseline.valid());
+    REQUIRE(baseline.document->wavetableSlots().size() == 6);
+    const std::string nested = "<Future><SLOT0 id=\"nested\"/><SLOT1/></Future>";
+    const std::string opaque = "<Future><WAVETABlE><SLOT0 id=\"opaque\"/></WAVETABlE></Future>";
+    const auto fixture = replaceOnce(*baseline.document->bytes(), "</WAVETABlE>",
+        nested + "\r\n  </WAVETABlE>\r\n  " + opaque);
+    const auto parsed = parse(fixture);
+    REQUIRE(parsed.valid());
+    CHECK(*parsed.document->bytes() == fixture);
+    const auto& slots = parsed.document->wavetableSlots();
+    REQUIRE(slots.size() == 6);
+    CHECK(slots[0].id.value == baseline.document->wavetableSlots()[0].id.value);
+
+    const auto edited = applyPlan(parsed.document, planWavetableChoice(*parsed.document, 1, "new-id", "New"));
+    REQUIRE(edited.valid());
+    CHECK(edited.document->wavetableSlots()[0].id.value == "new-id");
+    CHECK(edited.document->bytes()->find(nested) != std::string::npos);
+    CHECK(edited.document->bytes()->find(opaque) != std::string::npos);
+}
+
 TEST_CASE("parser reports document validation errors")
 {
     const auto fixture = readFixture();

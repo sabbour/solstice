@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -14,6 +15,8 @@ namespace
 {
 inline constexpr std::size_t voiceCount = 8;
 inline constexpr std::size_t grainsPerVoice = 8;
+inline constexpr int maxUnison = 10;
+inline constexpr int middleC = 60;
 inline constexpr std::size_t wavetableSize = 1024;
 inline constexpr double defaultSampleRate = 48000.0;
 inline constexpr double pi = 3.14159265358979323846;
@@ -72,49 +75,57 @@ struct PreparedRegion
     std::size_t loopEnd;
 };
 
+std::optional<PreparedRegion> prepareRegion (const SampleRegion& region) noexcept
+{
+    const auto* audio = region.audio;
+    if (audio == nullptr || ! std::isfinite (audio->sampleRate)
+        || audio->sampleRate < 1.0 || audio->sampleRate > 384000.0
+        || region.rootNote < 0 || region.rootNote > 127
+        || region.lowNote < 0 || region.highNote > 127 || region.lowNote > region.highNote
+        || region.lowVelocity < 0 || region.highVelocity > 127
+        || region.lowVelocity > region.highVelocity)
+        return std::nullopt;
+
+    const auto frames = static_cast<std::size_t> (audio->frameCount());
+    const auto end = region.endFrame != 0 ? region.endFrame : frames;
+    if (region.startFrame >= end || end > frames
+        || (audio->channels.size() > 1 && audio->channels[1].size() != frames))
+        return std::nullopt;
+
+    const auto loopStart = region.loopEnd != 0 ? region.loopStart : audio->loopStart;
+    const auto loopEnd = region.loopEnd != 0 ? region.loopEnd : audio->loopEnd;
+    const bool canLoop = region.loop && loopStart >= region.startFrame
+                         && loopStart < loopEnd && loopEnd <= end;
+    return PreparedRegion {
+        audio->channels[0].data(),
+        audio->channels[audio->channels.size() > 1 ? 1 : 0].data(),
+        audio->sampleRate,
+        region.rootNote,
+        region.lowNote,
+        region.highNote,
+        region.lowVelocity,
+        region.highVelocity,
+        region.startFrame,
+        end,
+        canLoop ? static_cast<std::size_t> (loopStart) : 0,
+        canLoop ? static_cast<std::size_t> (loopEnd) : 0
+    };
+}
+
 std::vector<PreparedRegion> prepareRegions (const SourceProcessorConfig& config)
 {
     std::vector<PreparedRegion> regions;
-    if (! usesSampleRegions (config.source) || config.sampleRegions == nullptr)
+    if (! usesSampleRegions (config.source))
         return regions;
 
-    for (std::size_t i = 0; i < config.sampleRegionCount; ++i)
+    if (config.sampleRegions != nullptr && config.sampleRegionCount > 0)
     {
-        const auto& region = config.sampleRegions[i];
-        const auto* audio = region.audio;
-        if (audio == nullptr || ! std::isfinite (audio->sampleRate)
-            || audio->sampleRate < 1.0 || audio->sampleRate > 384000.0
-            || region.rootNote < 0 || region.rootNote > 127
-            || region.lowNote < 0 || region.highNote > 127 || region.lowNote > region.highNote
-            || region.lowVelocity < 0 || region.highVelocity > 127
-            || region.lowVelocity > region.highVelocity)
-            continue;
-
-        const auto frames = static_cast<std::size_t> (audio->frameCount());
-        const auto end = region.endFrame != 0 ? region.endFrame : frames;
-        if (region.startFrame >= end || end > frames
-            || (audio->channels.size() > 1 && audio->channels[1].size() != frames))
-            continue;
-
-        const auto loopStart = region.loopEnd != 0 ? region.loopStart : audio->loopStart;
-        const auto loopEnd = region.loopEnd != 0 ? region.loopEnd : audio->loopEnd;
-        const bool canLoop = region.loop && loopStart >= region.startFrame
-                             && loopStart < loopEnd && loopEnd <= end;
-        regions.push_back ({
-            audio->channels[0].data(),
-            audio->channels[audio->channels.size() > 1 ? 1 : 0].data(),
-            audio->sampleRate,
-            region.rootNote,
-            region.lowNote,
-            region.highNote,
-            region.lowVelocity,
-            region.highVelocity,
-            region.startFrame,
-            end,
-            canLoop ? static_cast<std::size_t> (loopStart) : 0,
-            canLoop ? static_cast<std::size_t> (loopEnd) : 0
-        });
+        for (std::size_t i = 0; i < config.sampleRegionCount; ++i)
+            if (const auto region = prepareRegion (config.sampleRegions[i]))
+                regions.push_back (*region);
     }
+    else if (const auto region = prepareRegion (SampleRegion {config.sampleAudio}))
+        regions.push_back (*region);
     return regions;
 }
 
@@ -145,6 +156,18 @@ std::uint32_t mixSeed (std::uint32_t seed) noexcept
 }
 } // namespace
 
+bool SourceProcessorConfig::hasUsableAsset() const noexcept
+{
+    if (source == SourceType::WavetableAsset)
+        return wavetable != nullptr && wavetable->waveformCount() != 0;
+    if (! usesSampleRegions (source))
+        return true;
+    if (sampleRegions != nullptr && sampleRegionCount > 0)
+        return std::any_of (sampleRegions, sampleRegions + sampleRegionCount,
+            [] (const SampleRegion& region) { return prepareRegion (region).has_value(); });
+    return prepareRegion (SampleRegion {sampleAudio}).has_value();
+}
+
 class SourceProcessor::Impl
 {
 public:
@@ -157,13 +180,28 @@ public:
         float pan = 0.0F;
     };
 
+    struct NoiseChannel
+    {
+        std::array<float, 8> octaves {};
+        unsigned frame = 0;
+        float sum = 0.0F;
+        float crackle = 0.0F;
+    };
+
+    struct WavetableOscillator
+    {
+        double pitchRatio = 1.0;
+        float left = 1.0F;
+        float right = 1.0F;
+    };
+
     struct Voice
     {
         bool active = false;
         bool releasing = false;
         int note = 0;
         float velocity = 0.0F;
-        double phase = 0.0;
+        std::array<double, maxUnison> phases {};
         double phaseStep = 0.0;
         double envelope = 0.0;
         double attackSamples = 0.0;
@@ -172,6 +210,9 @@ public:
         double releasePosition = 0.0;
         double releaseStartEnvelope = 0.0;
         std::uint32_t noiseState = 1;
+        std::uint32_t grainStartSeed = 1;
+        NoiseChannel leftNoise;
+        NoiseChannel rightNoise;
         std::uint64_t serial = 0;
         const PreparedRegion* sample = nullptr;
         double samplePosition = 0.0;
@@ -224,12 +265,18 @@ public:
         config = requested;
         config.sampleRegions = nullptr;
         config.sampleRegionCount = 0;
+        config.sampleAudio = nullptr;
         config.level = bounded (config.level, 0.0F, 1.0F);
         config.pan = bounded (config.pan, -1.0F, 1.0F);
         config.attackSeconds = bounded (config.attackSeconds, 0.0F, 60.0F);
         config.releaseSeconds = bounded (config.releaseSeconds, 0.0F, 60.0F);
-        config.pitchSemitones = bounded (config.pitchSemitones, -48.0F, 48.0F);
+        config.pitchSemitones = bounded (config.pitchSemitones, -49.0F, 49.0F);
         config.wavetablePosition = bounded (config.wavetablePosition, 0.0F, 1.0F);
+        config.wavetablePulseWidth = bounded (config.wavetablePulseWidth, 0.0F, 1.0F, 0.5F);
+        config.wavetableSymmetry = bounded (config.wavetableSymmetry, -1.0F, 1.0F);
+        config.wavetableUnison = std::clamp (config.wavetableUnison, 1, maxUnison);
+        config.wavetableDetune = bounded (config.wavetableDetune, 0.0F, 1.0F);
+        config.wavetableStereoSpread = bounded (config.wavetableStereoSpread, 0.0F, 1.0F);
         config.sampleStartOffset = bounded (config.sampleStartOffset, 0.0F, 1.0F);
         config.grainPosition = bounded (config.grainPosition, 0.0F, 1.0F);
         config.grainRateHz = bounded (config.grainRateHz, 0.0F, 200.0F);
@@ -237,7 +284,11 @@ public:
         config.grainTilt = bounded (config.grainTilt, 0.0F, 1.0F, 0.5F);
         config.grainShape = bounded (config.grainShape, 0.0F, 1.0F);
         config.grainRandomDepth = bounded (config.grainRandomDepth, 0.0F, 1.0F);
+        config.grainStartRandomDepth = bounded (config.grainStartRandomDepth, 0.0F, 1.0F);
         config.grainWidth = bounded (config.grainWidth, 0.0F, 1.0F);
+        config.grainReverseChance = bounded (config.grainReverseChance, 0.0F, 1.0F, 0.5F);
+        config.noiseWidth = bounded (config.noiseWidth, 0.0F, 1.0F);
+        config.noiseDensity = bounded (config.noiseDensity, 0.0F, 1.0F, 1.0F);
         prepareWavetable (config.source == SourceType::WavetableAsset ? config.wavetable : nullptr);
         updatePreparedState (true);
     }
@@ -301,7 +352,9 @@ private:
             return;
         cycleLength = table->cycleLength;
         const auto last = table->waveformCount() - 1;
-        const auto position = config.wavetablePosition * static_cast<double> (last);
+        auto position = config.wavetablePosition * static_cast<double> (last);
+        if (! config.wavetableMorph)
+            position = std::round (position);
         const auto index = static_cast<std::size_t> (position);
         firstCycle = table->samples.data() + index * cycleLength;
         nextCycle = table->samples.data() + std::min (index + 1, last) * cycleLength;
@@ -315,6 +368,23 @@ private:
             phaseSteps[static_cast<std::size_t> (note)] =
                 noteFrequency (note) * pitch / sampleRate;
 
+        pulseSplit = std::clamp (static_cast<double> (config.wavetablePulseWidth), 0.001, 0.999);
+        pulseFirstScale = 0.5 / pulseSplit;
+        pulseSecondScale = 0.5 / (1.0 - pulseSplit);
+        const auto oscillatorCount = config.wavetableUnison;
+        const float unisonGain = 1.0F / static_cast<float> (oscillatorCount);
+        for (int i = 0; i < oscillatorCount; ++i)
+        {
+            const auto offset = oscillatorCount == 1 ? 0.0F
+                : 2.0F * static_cast<float> (i) / static_cast<float> (oscillatorCount - 1) - 1.0F;
+            const auto stereoOffset = offset * config.wavetableStereoSpread;
+            wavetableOscillators[static_cast<std::size_t> (i)] = {
+                std::exp2 (offset * config.wavetableDetune * (30.0 / 1200.0)),
+                unisonGain * (1.0F - stereoOffset),
+                unisonGain * (1.0F + stereoOffset)
+            };
+        }
+
         grainIntervalStep = std::min (1.0, config.grainRateHz / sampleRate);
         grainSpan = std::max (2.0, std::round (config.grainSizeSeconds * sampleRate) - 1.0);
         grainPeak = 0.1 + 0.8 * static_cast<double> (config.grainTilt);
@@ -325,10 +395,10 @@ private:
             (static_cast<double> (config.pan) + 1.0)
             * pi
             * 0.25;
-        leftGain =
-            config.level * static_cast<float> (std::cos (panAngle));
-        rightGain =
-            config.level * static_cast<float> (std::sin (panAngle));
+        const float level = config.level * (config.source == SourceType::Sampler && config.normalizeSample
+            ? 3.9810717F : 1.0F);
+        leftGain = level * static_cast<float> (std::cos (panAngle));
+        rightGain = level * static_cast<float> (std::sin (panAngle));
 
         if (updateVoices)
         {
@@ -339,11 +409,11 @@ private:
 
     void updateVoicePitch (Voice& voice) const noexcept
     {
-        voice.phaseStep = phaseSteps[static_cast<std::size_t> (voice.note)];
+        voice.phaseStep = phaseSteps[static_cast<std::size_t> (config.pitchKeytracking ? voice.note : middleC)];
         if (voice.sample != nullptr)
         {
-            const auto semitones = static_cast<double> (voice.note - voice.sample->rootNote)
-                + config.pitchSemitones;
+            const auto keyOffset = config.pitchKeytracking ? voice.note - voice.sample->rootNote : 0;
+            const auto semitones = keyOffset + static_cast<double> (config.pitchSemitones);
             voice.sampleStep = (voice.sample->sampleRate / sampleRate) * std::exp2 (semitones / 12.0);
         }
     }
@@ -477,6 +547,9 @@ private:
         selected->velocity = static_cast<float> (velocity) / 127.0F;
         selected->sample = sample;
         updateVoicePitch (*selected);
+        if (config.source == SourceType::WavetableAsset)
+            for (int i = 1; i < config.wavetableUnison; ++i)
+                selected->phases[static_cast<std::size_t> (i)] = 0.25 * i / config.wavetableUnison;
         if (config.source == SourceType::Sampler)
         {
             selected->samplePosition = static_cast<double> (sample->start)
@@ -493,7 +566,12 @@ private:
             ^ static_cast<std::uint32_t> (note) * 0x85EBCA6BU
             ^ static_cast<std::uint32_t> (serial);
         if (config.source == SourceType::Granular)
+        {
             selected->noiseState = mixSeed (selected->noiseState);
+            selected->grainStartSeed = mixSeed (selected->noiseState ^ 0xA0761D65U);
+            if (selected->grainStartSeed == 0)
+                selected->grainStartSeed = 1;
+        }
         if (selected->noiseState == 0)
             selected->noiseState = 1;
         selected->serial = serial;
@@ -587,15 +665,23 @@ private:
         const auto pitchRandom = noiseSample (voice.noiseState) + noiseBinWidth * 0.5F;
         const auto panRandom = noiseSample (voice.noiseState);
         const bool reverse = config.grainDirection == GrainDirection::Reverse
-            || (config.grainDirection == GrainDirection::Random && noiseSample (voice.noiseState) < 0.0F);
+            || (config.grainDirection == GrainDirection::Random
+                && noiseSample (voice.noiseState) < 2.0F * config.grainReverseChance - 1.0F);
         const auto pitch = std::exp2 (static_cast<double> (pitchRandom * config.grainRandomDepth));
         const auto& region = *voice.sample;
         const auto last = static_cast<double> (region.end - region.start - 1);
         const auto step = voice.sampleStep * pitch;
         const auto span = std::min (grainSpan, std::floor (last / step));
         const auto travel = std::min (last, step * grainSpan);
+        auto start = config.grainPosition;
+        if (config.grainStartRandomDepth > 0.0F)
+        {
+            const auto lower = std::max (0.0F, start - config.grainStartRandomDepth);
+            const auto upper = std::min (1.0F, start + config.grainStartRandomDepth);
+            start = interpolate (lower, upper, 0.5F * (noiseSample (voice.grainStartSeed) + 1.0F));
+        }
         const auto position = static_cast<double> (region.start)
-            + config.grainPosition * (last - travel) + (reverse ? travel : 0.0);
+            + start * (last - travel) + (reverse ? travel : 0.0);
         // The launch sample has zero window gain. The next sample starts at age one.
         *grain = {1.0, span, position, reverse ? -pitch : pitch, panRandom * config.grainWidth};
     }
@@ -642,6 +728,60 @@ private:
         return output;
     }
 
+    float renderNoise (std::uint32_t& seed, NoiseChannel& channel) const noexcept
+    {
+        const auto white = noiseSample (seed);
+        if (config.noiseType == NoiseType::Pink)
+        {
+            // Each octave replaces one held random value at half the rate of the previous octave.
+            auto changed = ++channel.frame;
+            for (auto& octave : channel.octaves)
+            {
+                if ((changed & 1U) != 0U)
+                {
+                    const auto next = noiseSample (seed);
+                    channel.sum += next - octave;
+                    octave = next;
+                    break;
+                }
+                changed >>= 1U;
+            }
+            return (channel.sum + white) * (0.25F * config.noiseDensity);
+        }
+        if (config.noiseType == NoiseType::Crackle)
+        {
+            channel.crackle = std::abs (white) > 1.0F - 0.04F * config.noiseDensity
+                ? white : channel.crackle * 0.4F;
+            return channel.crackle;
+        }
+        return white * config.noiseDensity;
+    }
+
+    StereoFrame renderWavetable (Voice& voice, bool audible) const noexcept
+    {
+        StereoFrame output;
+        for (int i = 0; i < config.wavetableUnison; ++i)
+        {
+            const auto index = static_cast<std::size_t> (i);
+            const auto& oscillator = wavetableOscillators[index];
+            auto& phase = voice.phases[index];
+            if (audible && firstCycle != nullptr)
+            {
+                const auto splitPhase = phase < pulseSplit ? phase * pulseFirstScale
+                    : 0.5 + (phase - pulseSplit) * pulseSecondScale;
+                const auto warped = splitPhase + config.wavetableSymmetry * splitPhase * (1.0 - splitPhase);
+                auto sample = readCycle (firstCycle, cycleLength, warped);
+                if (cycleBlend > 0.0F)
+                    sample = interpolate (sample, readCycle (nextCycle, cycleLength, warped), cycleBlend);
+                output.left += sample * oscillator.left;
+                output.right += sample * oscillator.right;
+            }
+            phase += voice.phaseStep * oscillator.pitchRatio;
+            phase -= std::floor (phase);
+        }
+        return output;
+    }
+
     StereoFrame renderVoice (Voice& voice, bool audible) noexcept
     {
         float mono = 0.0F;
@@ -652,26 +792,24 @@ private:
         case SourceType::Granular:
             return renderGrains (voice);
         case SourceType::Noise:
-            if (audible)
-                mono = noiseSample (voice.noiseState);
-            break;
+            voice.phases[0] = std::fmod (voice.phases[0] + voice.phaseStep, 1.0);
+            if (! audible)
+                return {};
+            mono = renderNoise (voice.noiseState, voice.leftNoise);
+            return {mono, config.noiseWidth > 0.0F
+                ? interpolate (mono, renderNoise (voice.noiseState, voice.rightNoise), config.noiseWidth)
+                : mono};
         case SourceType::WavetableAsset:
-            if (audible && firstCycle != nullptr)
-            {
-                mono = readCycle (firstCycle, cycleLength, voice.phase);
-                if (cycleBlend > 0.0F)
-                    mono = interpolate (mono, readCycle (nextCycle, cycleLength, voice.phase), cycleBlend);
-            }
-            break;
+            return renderWavetable (voice, audible);
         default:
             if (audible)
             {
                 const auto& table = config.source == SourceType::Saw ? sawTable : sineTable;
-                mono = readCycle (table.data(), table.size(), voice.phase);
+                mono = readCycle (table.data(), table.size(), voice.phases[0]);
             }
             break;
         }
-        voice.phase = std::fmod (voice.phase + voice.phaseStep, 1.0);
+        voice.phases[0] = std::fmod (voice.phases[0] + voice.phaseStep, 1.0);
         return {mono, mono};
     }
 
@@ -681,6 +819,10 @@ private:
     const float* nextCycle = nullptr;
     std::size_t cycleLength = 0;
     float cycleBlend = 0.0F;
+    double pulseSplit = 0.5;
+    double pulseFirstScale = 1.0;
+    double pulseSecondScale = 1.0;
+    std::array<WavetableOscillator, maxUnison> wavetableOscillators {};
     double grainIntervalStep = 0.0;
     double grainSpan = 0.0;
     double grainPeak = 0.5;

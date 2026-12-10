@@ -93,7 +93,7 @@ snapshot() -> SourceFeedback
 
 `app` selects the ROLI Studio Player VST3 engine or the Solstice synth engine. `host/LiveAudio` owns audio devices and MIDI, so both engines use one live processing path. The VST3 adapter keeps `PresetStateAdapter`, plugin state readback, and parameter discovery. `synth` owns the original processor and its runtime compiler.
 
-Compilation, file reads, and asset decoding run off the audio thread. `RuntimePreset` contains copied values, route tables, curves, decoded assets, and preallocated voice state. The audio callback processes MIDI and buffers without allocation or file access. The active engine keeps its current runtime state until the next compile completes. A failed swap leaves that state and the audio output active.
+Compilation, file reads, and asset decoding run off the audio thread. `RuntimePreset` owns copied values and route tables. The processor copies the configuration and owns its voices and buffers. The asset owner keeps the borrowed decoded data alive and unchanged until the processor stops and is destroyed. The audio callback processes MIDI and buffers without allocation or file access. The active engine keeps its current runtime state until the next compile completes. A failed swap leaves that state and the audio output active.
 
 The VST3 engine and the Solstice engine share no proprietary implementation. The VST3 state remains opaque compatibility data. The Solstice engine implements the behavior that [Solstice synth engine](specs/SYNTH_ENGINE.md) defines from controlled exports and audio observations.
 

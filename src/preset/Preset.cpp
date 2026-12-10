@@ -691,10 +691,8 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
         }
         else if (const auto source = namedIndex(tag.name, "SLOT"))
         {
-            const bool inWavetable = std::any_of(stack.begin(), stack.end(), [](const StackEntry& entry) {
-                return entry.name == "WAVETABlE";
-            });
-            if (inWavetable)
+            if (stack.size() == 2 && stack.front().name == "EQUATOR_PRESET"
+                && stack.back().name == "WAVETABlE" && stack.back().topLevelIndex)
             {
                 const AttributeValue* id = findAttribute(tag, "id");
                 const AttributeValue* name = findAttribute(tag, "name");
