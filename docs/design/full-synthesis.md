@@ -67,7 +67,7 @@ feedback() -> fixed-size snapshots
 
 The VST3 adapter implements this boundary by converting the preset to state and using `HostSession`. The Solstice processor implements it with preallocated voices and buffers. The contract exists because two real engines use it, not for future extension.
 
-Compilation and asset I/O run on a non-audio thread. `RuntimePreset` owns copied parameter values, route tables, curves, decoded Wavetable data, and decoded sample maps. `processBlock` changes only engine state and preallocated buffers. It does not allocate or parse.
+Compilation and asset I/O run on a non-audio thread. `RuntimePreset` owns its values and sends and borrows decoded assets from the caller. The processor copies the region map during construction. The caller keeps the decoded asset data alive and unchanged for the life of the processor. `processBlock` changes only engine state and preallocated buffers. It does not allocate or parse.
 
 ## Build the original engine by sound stage
 
@@ -139,11 +139,17 @@ The app and UI part of this slice shows all four source types in the source card
 
 Branch `synth/source-engine`. Add the engine boundary, runtime compiler, deterministic render API, and the four source types across six slots. Add local assets only through runtime fixtures.
 
-The standalone source processor borrows immutable decoded data from its caller. Configuration prepares the sample regions before the audio callback. The Wavetable source interpolates within cycles and between adjacent cycles. Sampler and Granular both select the first valid region that matches the MIDI note and velocity.
+The standalone source processor borrows immutable decoded data from its caller. Configuration prepares the sample regions before the audio callback. Sampler and Granular both select the first valid region that matches the MIDI note and velocity.
+
+The Wavetable source interpolates within cycles and between adjacent cycles. Pulse width moves the cycle midpoint, and symmetry warps the phase within the cycle. Unison uses up to ten oscillators with fixed initial phases. The detune control sets a range of up to 30 cents from the center pitch. Stereo spread distributes the oscillators across the two channels.
 
 The Sampler plays from a region-relative offset at a rate set by the root note, pitch, and decoded sample rate. It interpolates across the loop boundary while the voice plays.
 
-The Granular source shortens each grain window to fit the frames available at its selected pitch. The window fades to zero before the sample read position leaves the region. Each voice frees finished grains before it starts new ones and skips a launch when all eight slots stay in use. Each voice mixes its seed before it draws values for grain pitch, pan, and direction. Tests use generated audio to check playback, timing, repeatability, and callback allocation.
+The Granular source shortens each grain window to fit the frames available at its selected pitch. The window fades to zero before the sample read position leaves the region. Each voice frees finished grains before it starts new ones and skips a launch when all eight slots stay in use. A separate random sequence varies each grain start within the part of the region that fits the grain. Tests use generated audio to check playback, timing, repeatability, and callback allocation.
+
+`PresetProcessor` renders six sources into separate stereo blocks of 512 frames. Each source feeds its five sends, and each filter feeds its three output sends. The filters and effects pass the signals through. The processor adds the FX 1, FX 2, and Dry buses to produce stereo output. The compiler requires assets for sources with power, nonzero level, and a path to that output.
+
+The first graph uses the stored source and filter sends. Filter topology, filter processing, and effects enter in later slices. The independent Granular source maps its stored rate to 0 to 200 Hz and its grain size to 1 to 1,000 ms.
 
 ### Slice F: routing and modulation
 

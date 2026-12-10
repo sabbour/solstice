@@ -187,6 +187,8 @@ A `PARAM` record is a one-line, self-closing tag with an `id` and a `value`. The
 
 `WAVETABlE` has six self-closing children, `SLOT0` through `SLOT5`, one for each source. Each child has an `id` in text or hexadecimal form and an optional `name`. A `name` that is present can be empty. A wavetable reference can stay on a source after the source changes to a different type.
 
+The parser reads only direct `SLOT` children of the top-level `WAVETABlE` block. It preserves nested lookalike tags as unknown bytes.
+
 The `SAMPLER` block can be absent. When it is present, `MODULE0` through `MODULE5` can appear out of order. Each module contains an `INSTRUMENT` with a `uuid` and a `name`. Each module number must be unique. A source transition that needs a sample requires one selected module with a hyphenated UUID. If the block is absent, Solstice rejects the instrument selection and the source transition. It does not invent sample references. A later instrument choice replaces only the selected `uuid` and `name`.
 
 `KEYTRACKING1` through `KEYTRACKING4` each have a `mode` and an ordered list of direct `NODE` children with `pitch` and `amount`. These nodes have no `CURVE_STATE` wrapper and no `coef`. Thus Keytracking points use a different grammar from the nodes of modulation and expression curves.

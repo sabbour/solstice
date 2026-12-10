@@ -30,6 +30,8 @@ Unknown bytes remain part of the saved preset, but they do not enter the runtime
 
 Each preset has six source slots. A source type can be Wavetable, Sampler, Noise, or Granular. Every type accepts the common source controls and the routes that the route index evidence supports.
 
+Mute removes a source from the direct mix. If an enabled, unmuted source is soloed, the direct mix includes only soloed sources. If Pitch Keytracking is off, Wavetable uses middle C and sample sources use the region root. The played note still selects the region.
+
 The Wavetable source reads the selected local wavetable ID. It applies position, pulse width, symmetry, unison, detune, stereo spread, and FM amounts. The Sampler source reads its referenced local sample set and applies start offset and level. The Noise source produces the selected White, Pink, or Crackle shape and applies width and density. The Granular source reads the selected local sample set and applies rate, position, grain size, tilt, shape, random depth, width, pitch, sampler index, scan rate, and direction.
 
 The engine resolves each asset on an active signal path before it prepares voices. An inactive source can keep an unresolved reference because it produces no signal. A missing active Wavetable or sample never falls back to a different asset. The UI shows `Asset unavailable`, and the previous compiled sound stays active.

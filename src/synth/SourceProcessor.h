@@ -33,6 +33,14 @@ enum class GrainDirection
     Random
 };
 
+/** Selects the noise spectrum. Any thread can copy this value without failure. */
+enum class NoiseType
+{
+    White,
+    Pink,
+    Crackle
+};
+
 /**
  * Maps an immutable decoded sample to inclusive MIDI note and velocity ranges.
  * The first valid matching region wins. Invalid regions do not produce sound.
@@ -71,7 +79,7 @@ struct SourceProcessorConfig
     const DecodedWavetable* wavetable = nullptr;
     const SampleRegion* sampleRegions = nullptr;
     std::size_t sampleRegionCount = 0;
-    float pitchSemitones = 0.0F; // -48 to 48.
+    float pitchSemitones = 0.0F; // -49 to 49.
     float wavetablePosition = 0.0F; // First to last cycle (0 to 1).
     float sampleStartOffset = 0.0F; // First to last frame of the region (0 to 1).
     float grainPosition = 0.0F; // First to last grain position that fits (0 to 1).
@@ -82,6 +90,24 @@ struct SourceProcessorConfig
     float grainRandomDepth = 0.0F; // No pitch variation to one octave in either direction (0 to 1).
     float grainWidth = 0.0F; // Mono to stereo with random per-grain pan (0 to 1).
     GrainDirection grainDirection = GrainDirection::Forward;
+    float grainReverseChance = 0.5F; // Reverse probability in Random mode (0 to 1).
+    const DecodedAudio* sampleAudio = nullptr; // Full-range sample when there is no region map.
+    bool normalizeSample = false; // Applies a 12 dB boost in Sampler mode.
+    bool wavetableMorph = true; // Blends adjacent cycles. False selects the nearest cycle.
+    NoiseType noiseType = NoiseType::White;
+    float noiseWidth = 0.0F; // Mono to stereo (0 to 1).
+    float noiseDensity = 1.0F; // Silence to full density (0 to 1).
+    bool pitchKeytracking = true; // False uses middle C or the sample region root note.
+    float wavetablePulseWidth = 0.5F; // Cycle split point (0 to 1).
+    float wavetableSymmetry = 0.0F; // Phase warp (-1 to 1).
+    int wavetableUnison = 1; // Oscillators per note (1 to 10).
+    float wavetableDetune = 0.1F; // From no detune to 30 cents from center (0 to 1).
+    float wavetableStereoSpread = 0.0F; // From mono to full stereo spread (0 to 1).
+    float grainStartRandomDepth = 0.0F; // Start position variation (0 to 1).
+
+    // Control thread. Returns false if this source requires an asset and has no usable asset.
+    // Reads borrowed data without allocation. It cannot fail.
+    [[nodiscard]] bool hasUsableAsset() const noexcept;
 };
 
 /**

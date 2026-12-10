@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
 #include "AssetDecoder.h"
+#include "Preset.h"
+#include "RuntimePreset.h"
 #include "SourceProcessor.h"
 
 #include <algorithm>
@@ -10,6 +12,7 @@
 #include <cstdlib>
 #include <malloc.h>
 #include <new>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -718,5 +721,466 @@ TEST_CASE("decoded source callbacks allocate no memory")
         processor.processBlock (left.data(), right.data(), left.size(), events.data(), events.size());
         countAllocations = false;
         CHECK(allocationCount == 0);
+    }
+}
+
+namespace
+{
+namespace preset = solstice::preset;
+using solstice::synth::AssetResolver;
+using solstice::synth::compileRuntimePreset;
+using solstice::synth::PresetProcessor;
+using solstice::synth::ResolvedSample;
+using solstice::synth::RuntimePresetError;
+using solstice::synth::StereoBlock;
+
+constexpr auto granularId = "11111111-1111-1111-1111-111111111111";
+constexpr auto samplerId = "22222222-2222-2222-2222-222222222222";
+constexpr auto mappedId = "33333333-3333-3333-3333-333333333333";
+
+struct GeneratedAssets final : AssetResolver
+{
+    GeneratedAssets()
+        : audio (rampSample (48000.0)), region {&audio, 60, 60, 60}
+    {
+        audio.channels[0].resize (4096, 0.35F);
+        audio.channels[1].resize (4096, 0.12F);
+    }
+
+    const DecodedWavetable* resolveWavetable (std::string_view id) const override
+    {
+        ++requests;
+        return available && id == "graph-wt" ? &table : nullptr;
+    }
+
+    ResolvedSample resolveSample (std::string_view id) const override
+    {
+        ++requests;
+        if (available && id == samplerId)
+            return {&audio, nullptr, 0};
+        if (available && (id == granularId || id == mappedId))
+            return {nullptr, &region, 1};
+        return {};
+    }
+
+    DecodedWavetable table = twoCycleTable();
+    DecodedAudio audio;
+    SampleRegion region;
+    bool available = true;
+    mutable std::size_t requests = 0;
+};
+
+std::shared_ptr<const preset::PresetDocument> graphDocument (
+    unsigned enabled = 0x3FU, std::string filter1Dry = "1", std::string filter2Fx = "1",
+    std::string source2Dry = "0")
+{
+    auto base = preset::baseline();
+    const auto set = [&] (const std::string& id, const std::string& value)
+    {
+        const auto parameter = std::find_if (base.parameters.begin(), base.parameters.end(),
+            [&] (const preset::BaselineParameter& item) { return item.id == id; });
+        REQUIRE(parameter != base.parameters.end());
+        parameter->defaultToken = value;
+    };
+    constexpr std::array types {"0", "2", "3", "1", "1", "2"};
+    constexpr std::array sends {"Filter 1", "Filter 2", "FX 1", "FX 2", "Dry"};
+    for (std::size_t slot = 0; slot < types.size(); ++slot)
+    {
+        const auto source = "Source " + std::to_string (slot + 1) + " ";
+        set (source + "Type", types[slot]);
+        set (source + "Enabled", (enabled & (1U << slot)) != 0U ? "1" : "0");
+        set (source + "Level", "1");
+        for (std::size_t bus = 0; bus < sends.size(); ++bus)
+            set (source + "to " + sends[bus] + " Mixer Gain",
+                 bus == std::min (slot, sends.size() - 1) ? "1" : "0");
+    }
+    set ("Source 1 Coarse", "0.25");
+    set ("Source 1 Fine", "-0.5");
+    set ("Source 1 Pan", "-0.25");
+    set ("Source 1 Pitch Keytracking Enabled", "0");
+    set ("Source 1 Wavetable Position", "0.75");
+    set ("Source 1 Wavetable Morph", "0");
+    set ("Source 1 Wavetable Pulse Width", "0.625");
+    set ("Source 1 Wavetable Symmetry", "-0.375");
+    set ("Source 1 Wavetable Unison", "1");
+    set ("Source 1 Wavetable Detune", "0.75");
+    set ("Source 1 Wavetable Stereo Spread", "0.5");
+    set ("Source 2 to Dry Mixer Gain", source2Dry);
+    set ("Source 3 Granular Rate", "0.25");
+    set ("Source 3 Granular Grain Size", "0.04");
+    set ("Source 3 Granular Grain Direction", "0.75");
+    set ("Source 3 Granular Start Position Random Depth", "0.5");
+    set ("Source 4 Sampler Start Offset", "0.25");
+    set ("Source 4 Sampler Normalisation Gain", "1");
+    set ("Source 5 Level", "0.5");
+    set ("Source 6 Noise Type", "2");
+    set ("Source 6 Noise Width", "1");
+    set ("Source 6 Noise Density", "0.75");
+    set ("Input 1 to FX 1 Mixer Gain", "0");
+    set ("Input 1 to FX 2 Mixer Gain", "0");
+    set ("Input 1 to Dry Mixer Gain", filter1Dry);
+    set ("Input 2 to FX 1 Mixer Gain", "0");
+    set ("Input 2 to FX 2 Mixer Gain", filter2Fx);
+    set ("Input 2 to Dry Mixer Gain", "0");
+    auto document = preset::parse (preset::emitCanonical (base, "00000000000000000000000000000001"));
+    REQUIRE(document.valid());
+    const auto apply = [&] (preset::PlanResult plan)
+    {
+        REQUIRE(plan.valid());
+        const auto edited = preset::apply (*document.document, std::move (plan.plan));
+        REQUIRE(edited.valid());
+        document.document = edited.document;
+    };
+    apply (preset::planWavetableChoice (*document.document, 1, "graph-wt", "Generated"));
+    apply (preset::planSamplerInstrumentChoice (*document.document, 3, granularId, "Generated"));
+    apply (preset::planSamplerInstrumentChoice (*document.document, 4, samplerId, "Generated"));
+    apply (preset::planSamplerInstrumentChoice (*document.document, 5, mappedId, "Generated"));
+    return document.document;
+}
+
+std::shared_ptr<const preset::PresetDocument> graphEdit (const preset::PresetDocument& document,
+    const std::string& id, const std::string& value)
+{
+    const auto plan = preset::planParamValue (document, id, value);
+    REQUIRE(plan.valid());
+    auto edited = preset::apply (document, plan.plan);
+    REQUIRE(edited.valid());
+    return edited.document;
+}
+
+constexpr MidiEvent graphNote {MidiEvent::Type::NoteOn, 16, 60, 127};
+
+StereoBlock renderGraph (const solstice::synth::RuntimePreset& preset)
+{
+    PresetProcessor processor (preset, 48000.0);
+    StereoBlock output;
+    processor.processBlock (output, &graphNote, 1);
+    return output;
+}
+
+bool hasAudio (const std::array<float, StereoBlock::frames>& channel)
+{
+    return std::any_of (channel.begin(), channel.end(), [] (float value) { return std::abs (value) > 0.001F; });
+}
+} // namespace
+
+TEST_CASE("the compiler configures six source slots that each reach the mix")
+{
+    const GeneratedAssets assets;
+    const auto compiled = compileRuntimePreset (*graphDocument(), assets);
+    REQUIRE(compiled.preset);
+    CHECK(assets.requests == 4);
+    const auto& sources = compiled.preset->sources;
+    CHECK(sources[0].wavetableId == "graph-wt");
+    CHECK(sources[0].coarseSemitones == 12.0F);
+    CHECK(sources[0].fineCents == -12.375F);
+    CHECK(sources[0].config.pitchSemitones == doctest::Approx (11.87625));
+    CHECK(sources[0].config.pan == -0.25F);
+    CHECK_FALSE(sources[0].config.pitchKeytracking);
+    CHECK(sources[0].config.wavetablePosition == 0.75F);
+    CHECK_FALSE(sources[0].config.wavetableMorph);
+    CHECK(sources[0].config.wavetablePulseWidth == 0.625F);
+    CHECK(sources[0].config.wavetableSymmetry == -0.375F);
+    CHECK(sources[0].config.wavetableUnison == 10);
+    CHECK(sources[0].config.wavetableDetune == 0.75F);
+    CHECK(sources[0].config.wavetableStereoSpread == 0.5F);
+    CHECK(sources[2].instrumentId == granularId);
+    CHECK(sources[2].config.grainRateHz == 50.0F);
+    CHECK(sources[2].config.grainReverseChance == 0.75F);
+    CHECK(sources[2].config.grainStartRandomDepth == 0.5F);
+    CHECK(sources[3].instrumentId == samplerId);
+    CHECK(sources[3].config.sampleStartOffset == 0.25F);
+    CHECK(sources[3].config.normalizeSample);
+    CHECK(sources[4].config.sampleRegionCount == 1);
+    CHECK(sources[4].config.level == doctest::Approx (0.33387048F));
+    CHECK(sources[5].config.noiseType == solstice::synth::NoiseType::Crackle);
+    CHECK(sources[5].config.noiseWidth == 1.0F);
+    CHECK(sources[5].config.noiseDensity == 0.75F);
+
+    constexpr std::array types {SourceType::WavetableAsset, SourceType::Noise, SourceType::Granular,
+                                SourceType::Sampler, SourceType::Sampler, SourceType::Noise};
+    StereoBlock sum;
+    for (std::size_t i = 0; i < types.size(); ++i)
+    {
+        CAPTURE(i);
+        CHECK(sources[i].config.source == types[i]);
+        auto solo = *compiled.preset;
+        for (std::size_t other = 0; other < types.size(); ++other)
+            solo.sources[other].enabled = other == i;
+        const auto block = renderGraph (solo);
+        CHECK(hasAudio (block.left));
+        CHECK(hasAudio (block.right));
+        CHECK(block.left[graphNote.sampleOffset - 1] == 0.0F);
+        for (std::size_t sample = 0; sample < StereoBlock::frames; ++sample)
+        {
+            sum.left[sample] += block.left[sample];
+            sum.right[sample] += block.right[sample];
+        }
+    }
+    const auto mix = renderGraph (*compiled.preset);
+    for (std::size_t sample = 0; sample < StereoBlock::frames; ++sample)
+    {
+        CHECK(std::abs (mix.left[sample] - sum.left[sample]) < 0.00001F);
+        CHECK(std::abs (mix.right[sample] - sum.right[sample]) < 0.00001F);
+    }
+}
+
+TEST_CASE("the compiler reports all missing active assets and leaves inactive references unresolved")
+{
+    GeneratedAssets assets;
+    assets.available = false;
+    auto compiled = compileRuntimePreset (*graphDocument(), assets);
+    REQUIRE_FALSE(compiled.preset);
+    REQUIRE(compiled.diagnostics.size() == 4);
+    CHECK(compiled.diagnostics[0].error == RuntimePresetError::MissingAsset);
+    CHECK(compiled.diagnostics[0].source == 1);
+    CHECK(compiled.diagnostics[0].assetId == "graph-wt");
+    CHECK(compiled.diagnostics[1].source == 3);
+    CHECK(compiled.diagnostics[1].assetId == granularId);
+
+    assets.requests = 0;
+    compiled = compileRuntimePreset (*graphDocument (0x01U, "0"), assets);
+    REQUIRE(compiled.preset);
+    CHECK(compiled.preset->sources[0].enabled);
+    CHECK(compiled.preset->sources[0].wavetableId == "graph-wt");
+    CHECK(compiled.preset->sources[2].instrumentId == granularId);
+    CHECK(assets.requests == 0);
+    const auto silent = renderGraph (*compiled.preset);
+    CHECK(silent.left == StereoBlock {}.left);
+    CHECK(silent.right == StereoBlock {}.right);
+}
+
+TEST_CASE("mute and solo exclude sources from asset resolution and the mix")
+{
+    GeneratedAssets assets;
+    assets.available = false;
+    const auto noiseOnly = compileRuntimePreset (*graphDocument (0x02U), assets);
+    REQUIRE(noiseOnly.preset);
+    const auto expected = renderGraph (*noiseOnly.preset);
+    REQUIRE(hasAudio (expected.left));
+
+    SUBCASE("a muted wavetable needs no asset")
+    {
+        const auto muted = graphEdit (*graphDocument (0x03U), "Source 1 Mute", "1");
+        const auto compiled = compileRuntimePreset (*muted, assets);
+        REQUIRE(compiled.preset);
+        CHECK(compiled.preset->sources[0].muted);
+        CHECK(assets.requests == 0);
+        const auto rendered = renderGraph (*compiled.preset);
+        CHECK(rendered.left == expected.left);
+        CHECK(rendered.right == expected.right);
+    }
+
+    SUBCASE("solo suppresses earlier and later sources")
+    {
+        const auto solo = graphEdit (*graphDocument(), "Source 2 Solo", "1");
+        const auto compiled = compileRuntimePreset (*solo, assets);
+        REQUIRE(compiled.preset);
+        CHECK(compiled.preset->sources[1].solo);
+        CHECK(assets.requests == 0);
+        const auto rendered = renderGraph (*compiled.preset);
+        CHECK(rendered.left == expected.left);
+        CHECK(rendered.right == expected.right);
+
+        const auto secondSolo = graphEdit (*solo, "Source 3 Solo", "1");
+        const auto blocked = compileRuntimePreset (*secondSolo, assets);
+        REQUIRE_FALSE(blocked.preset);
+        REQUIRE(blocked.diagnostics.size() == 1);
+        CHECK(blocked.diagnostics.front().source == 3);
+        CHECK(blocked.diagnostics.front().assetId == granularId);
+    }
+
+    SUBCASE("muted or disabled solo sources do not suppress the active source")
+    {
+        const auto muted = graphEdit (*graphDocument (0x03U), "Source 1 Mute", "1");
+        const auto solo = graphEdit (*muted, "Source 1 Solo", "1");
+        const auto disabledSolo = graphEdit (*solo, "Source 3 Solo", "1");
+        const auto compiled = compileRuntimePreset (*disabledSolo, assets);
+        REQUIRE(compiled.preset);
+        CHECK(assets.requests == 0);
+        CHECK(renderGraph (*compiled.preset).left == expected.left);
+    }
+}
+
+TEST_CASE("pitch keytracking changes pitch but not sample region selection")
+{
+    const auto lowNote = std::vector<MidiEvent> {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    const auto highNote = std::vector<MidiEvent> {{MidiEvent::Type::NoteOn, 0, 72, 127}};
+    const GeneratedAssets assets;
+    const auto compiled = compileRuntimePreset (*graphDocument (0x01U), assets);
+    REQUIRE(compiled.preset);
+    auto config = compiled.preset->sources[0].config;
+    REQUIRE_FALSE(config.pitchKeytracking);
+    const auto fixed = render (config, lowNote, 512).left;
+    REQUIRE(rms (fixed) > 0.001);
+    CHECK(render (config, highNote, 512).left == fixed);
+    config.pitchKeytracking = true;
+    CHECK(render (config, lowNote, 512).left == fixed);
+    CHECK(render (config, highNote, 512).left != fixed);
+
+    const auto audio = rampSample (1000.0);
+    const SampleRegion region {&audio, 60, 60, 72};
+    const std::vector<MidiEvent> outside {{MidiEvent::Type::NoteOn, 0, 59, 127}};
+    for (const auto type : {SourceType::Sampler, SourceType::Granular})
+    {
+        CAPTURE(static_cast<int> (type));
+        config = {};
+        config.source = type;
+        config.sampleRegions = &region;
+        config.sampleRegionCount = 1;
+        config.grainSizeSeconds = 0.01F;
+        config.pitchKeytracking = false;
+        const auto fixedSample = render (config, lowNote, 16, 1000.0).left;
+        REQUIRE(rms (fixedSample) > 0.001);
+        CHECK(render (config, highNote, 16, 1000.0).left == fixedSample);
+        CHECK(rms (render (config, outside, 16, 1000.0).left) == 0.0);
+        config.pitchKeytracking = true;
+        CHECK(render (config, lowNote, 16, 1000.0).left == fixedSample);
+        CHECK(render (config, highNote, 16, 1000.0).left != fixedSample);
+    }
+}
+
+TEST_CASE("wavetable pulse width and symmetry reshape a cycle")
+{
+    DecodedWavetable table;
+    table.cycleLength = 4;
+    table.samples = {1.0F, 1.0F, -1.0F, -1.0F};
+    SourceProcessorConfig config;
+    config.source = SourceType::WavetableAsset;
+    config.wavetable = &table;
+    config.pan = -1.0F;
+    config.level = 1.0F;
+    const std::vector<MidiEvent> note {{MidiEvent::Type::NoteOn, 0, 69, 127}};
+    const auto neutral = render (config, note, 8, 3520.0);
+    REQUIRE(neutral.left[4] == -1.0F);
+
+    config.wavetablePulseWidth = 0.75F;
+    const auto wide = render (config, note, 8, 3520.0);
+    CHECK(wide.left[4] > 0.0F);
+
+    config.wavetablePulseWidth = 0.5F;
+    config.wavetableSymmetry = -1.0F;
+    const auto shifted = render (config, note, 8, 3520.0);
+    CHECK(shifted.left[4] == 1.0F);
+}
+
+TEST_CASE("wavetable unison detunes and spreads its oscillators deterministically")
+{
+    const auto table = twoCycleTable();
+    SourceProcessorConfig config;
+    config.source = SourceType::WavetableAsset;
+    config.wavetable = &table;
+    config.wavetableDetune = 0.0F;
+    const std::vector<MidiEvent> note {{MidiEvent::Type::NoteOn, 0, 69, 127}};
+    const auto single = render (config, note, 1024);
+    config.wavetableUnison = 10;
+    const auto centered = render (config, note, 1024);
+    CHECK(centered.left != single.left);
+    CHECK(centered.left == centered.right);
+
+    config.wavetableDetune = 1.0F;
+    const auto detuned = render (config, note, 1024);
+    CHECK(detuned.left[0] == centered.left[0]);
+    CHECK(detuned.left != centered.left);
+    CHECK(detuned.left == detuned.right);
+
+    config.wavetableStereoSpread = 1.0F;
+    const auto spread = render (config, note, 1024);
+    CHECK(spread.left != spread.right);
+    CHECK(render (config, note, 1024).left == spread.left);
+}
+
+TEST_CASE("each grain varies its start inside the selected sample region")
+{
+    auto audio = rampSample (1000.0);
+    for (std::size_t i = 0; i < audio.channels[0].size(); ++i)
+        if (i < 8 || i >= 24)
+            audio.channels[0][i] = audio.channels[1][i] = -10.0F;
+    SampleRegion region {&audio};
+    region.startFrame = 8;
+    region.endFrame = 24;
+    SourceProcessorConfig config;
+    config.source = SourceType::Granular;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    config.grainRateHz = 125.0F;
+    config.grainSizeSeconds = 0.005F;
+    config.grainPosition = 0.5F;
+    const std::vector<MidiEvent> note {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    for (const auto direction : {GrainDirection::Forward, GrainDirection::Reverse})
+    {
+        config.grainDirection = direction;
+        config.grainStartRandomDepth = 0.0F;
+        const auto fixed = render (config, note, 64, 1000.0);
+        REQUIRE(fixed.left[1] > 0.0F);
+        CHECK(fixed.left[1] == fixed.left[9]);
+
+        config.grainStartRandomDepth = 1.0F;
+        const auto randomized = render (config, note, 64, 1000.0);
+        CHECK(randomized.left[1] != randomized.left[9]);
+        CHECK(randomized.left != fixed.left);
+        CHECK(std::all_of (randomized.left.begin(), randomized.left.end(),
+            [] (float value) { return value >= 0.0F; }));
+        CHECK(render (config, note, 64, 1000.0).left == randomized.left);
+    }
+}
+
+TEST_CASE("a direct send bypasses a filter and its output sends")
+{
+    const GeneratedAssets assets;
+    const auto filtered = compileRuntimePreset (*graphDocument (0x02U), assets);
+    const auto attenuated = compileRuntimePreset (*graphDocument (0x02U, "1", "0.5"), assets);
+    const auto bypass = compileRuntimePreset (*graphDocument (0x02U, "1", "0", "1"), assets);
+    const auto both = compileRuntimePreset (*graphDocument (0x02U, "1", "1", "1"), assets);
+    REQUIRE(filtered.preset);
+    REQUIRE(attenuated.preset);
+    REQUIRE(bypass.preset);
+    REQUIRE(both.preset);
+
+    const auto original = renderGraph (*filtered.preset);
+    const auto quieter = renderGraph (*attenuated.preset);
+    const auto direct = renderGraph (*bypass.preset);
+    const auto added = renderGraph (*both.preset);
+    REQUIRE(hasAudio (original.left));
+    CHECK(direct.left == original.left);
+    CHECK(direct.right == original.right);
+    for (std::size_t sample = 0; sample < StereoBlock::frames; ++sample)
+    {
+        CHECK(added.left[sample] == 2.0F * original.left[sample]);
+        CHECK(std::abs (quieter.left[sample] - 0.33387048F * original.left[sample]) < 0.00001F);
+    }
+}
+
+TEST_CASE("the graph owns its configuration and repeats fixed blocks without allocation")
+{
+    GeneratedAssets assets;
+    auto compiled = compileRuntimePreset (*graphDocument(), assets);
+    REQUIRE(compiled.preset);
+    const auto expected = renderGraph (*compiled.preset);
+    PresetProcessor processor (*compiled.preset, 48000.0);
+    compiled.preset.reset();
+    assets.region = {};
+    constexpr MidiEvent off {MidiEvent::Type::NoteOff, 80, 60, 0};
+    const auto run = [&]
+    {
+        std::array<StereoBlock, 2> blocks;
+        allocationCount = 0;
+        countAllocations = true;
+        processor.processBlock (blocks[0], &graphNote, 1);
+        processor.processBlock (blocks[1], &off, 1);
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+        return blocks;
+    };
+    const auto first = run();
+    CHECK(first[0].left == expected.left);
+    CHECK(first[0].right == expected.right);
+    REQUIRE(hasAudio (first[1].left));
+    processor.reset();
+    const auto second = run();
+    for (std::size_t i = 0; i < first.size(); ++i)
+    {
+        CHECK(first[i].left == second[i].left);
+        CHECK(first[i].right == second[i].right);
     }
 }
