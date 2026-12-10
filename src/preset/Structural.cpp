@@ -92,7 +92,26 @@ std::optional<long double> number(std::string_view token)
 
 bool validText(const std::string& text)
 {
-    return text.find_first_of("\"&<\r\n") == std::string::npos;
+    return text.find_first_of("\"&<\r\n") == std::string::npos
+        && text.find('\0') == std::string::npos;
+}
+
+bool validInstrumentUuid(const std::string& value)
+{
+    if (value.size() != 36)
+        return false;
+    for (std::size_t index = 0; index < value.size(); ++index)
+    {
+        if (index == 8 || index == 13 || index == 18 || index == 23)
+        {
+            if (value[index] != '-')
+                return false;
+        }
+        else if (!((value[index] >= '0' && value[index] <= '9')
+            || (value[index] >= 'a' && value[index] <= 'f')))
+            return false;
+    }
+    return true;
 }
 
 Edit replacement(const PresetDocument& document, ByteSpan span, std::string value, std::string field)
@@ -179,29 +198,65 @@ std::size_t rootInsertion(const std::string& bytes)
     return line;
 }
 
-std::string parameterIndent(const PresetDocument& document)
+std::size_t lineStart(const std::string& bytes, std::size_t offset)
 {
-    const std::size_t insertion = rootInsertion(*document.bytes());
-    if (insertion == std::string::npos)
-        return "  ";
-    std::size_t lineEnd = insertion;
-    while (lineEnd > 0 && ((*document.bytes())[lineEnd - 1] == '\r'
-        || (*document.bytes())[lineEnd - 1] == '\n'))
-        --lineEnd;
-    std::size_t lineStart = lineEnd;
-    while (lineStart > 0 && (*document.bytes())[lineStart - 1] != '\r'
-        && (*document.bytes())[lineStart - 1] != '\n')
-        --lineStart;
-    const std::size_t tag = document.bytes()->find('<', lineStart);
-    return tag == std::string::npos || tag >= lineEnd
-        ? std::string("  ")
-        : document.bytes()->substr(lineStart, tag - lineStart);
+    std::size_t start = offset;
+    while (start > 0 && bytes[start - 1] != '\r' && bytes[start - 1] != '\n')
+        --start;
+    return start;
+}
+
+std::optional<std::string> standaloneLineIndent(
+    const std::string& bytes, std::size_t tagStart, std::string_view expected)
+{
+    const std::size_t start = lineStart(bytes, tagStart);
+    std::size_t end = bytes.find('\n', tagStart);
+    if (end == std::string::npos)
+        end = bytes.size();
+    std::size_t contentEnd = end;
+    if (contentEnd > start && bytes[contentEnd - 1] == '\r')
+        --contentEnd;
+    const std::string_view line(bytes.data() + start, contentEnd - start);
+    if (line.size() < expected.size() + tagStart - start
+        || line.compare(tagStart - start, expected.size(), expected) != 0)
+        return std::nullopt;
+    const std::string_view prefix = line.substr(0, tagStart - start);
+    const std::string_view suffix = line.substr(tagStart - start + expected.size());
+    if (prefix.find_first_not_of(" \t") != std::string_view::npos
+        || suffix.find_first_not_of(" \t") != std::string_view::npos)
+        return std::nullopt;
+    return std::string(prefix);
+}
+
+std::optional<std::string> parameterInsertionIndent(
+    const std::string& bytes, std::size_t insertion)
+{
+    std::size_t end = insertion;
+    while (end > 0 && (bytes[end - 1] == '\r' || bytes[end - 1] == '\n'
+        || bytes[end - 1] == ' ' || bytes[end - 1] == '\t'))
+        --end;
+    if (end == 0)
+        return std::nullopt;
+    const std::size_t start = lineStart(bytes, end - 1);
+    const std::string_view line(bytes.data() + start, end - start);
+    const std::size_t tag = line.find('<');
+    if (tag == std::string_view::npos
+        || line.find('<', tag + 1) != std::string_view::npos
+        || line.substr(0, tag).find_first_not_of(" \t") != std::string_view::npos)
+        return std::nullopt;
+    const std::string_view record = line.substr(tag);
+    if (record.substr(0, 6) != "<PARAM"
+        || record.size() < 4 || record.substr(record.size() - 2) != "/>"
+        || std::count(record.begin(), record.end(), '=') != 2
+        || record.find(" id=\"") == std::string_view::npos
+        || record.find(" value=\"") == std::string_view::npos)
+        return std::nullopt;
+    return std::string(line.substr(0, tag));
 }
 
 std::string parameterLines(const PresetDocument& document, const std::string& prefix,
-    const ParameterDefault* defaults, std::size_t count)
+    const ParameterDefault* defaults, std::size_t count, const std::string& lineIndent)
 {
-    const std::string lineIndent = parameterIndent(document);
     const std::string lineEnd = newline(*document.bytes(), rootInsertion(*document.bytes()));
     std::string output;
     for (std::size_t index = 0; index < count; ++index)
@@ -661,8 +716,17 @@ PlanResult planEffectType(const PresetDocument& document, std::size_t slot, Effe
         const std::size_t insertion = rootInsertion(*document.bytes());
         if (insertion == std::string::npos)
             return {{}, {blocked("The root close tag is missing.")}};
+        const std::size_t close = document.bytes()->rfind("</EQUATOR_PRESET>");
+        if (!standaloneLineIndent(
+            *document.bytes(), close, "</EQUATOR_PRESET>"))
+            return {{}, {blocked("The root close tag shares its line with unknown bytes.")}};
+        const auto indent = parameterInsertionIndent(
+            *document.bytes(), insertion);
+        if (!indent)
+            return {{}, {blocked("The parameter insertion has unknown indentation.")}};
         edits.push_back(replacement(document, {insertion, insertion},
-            parameterLines(document, prefix, defaults, count), "PARAM.effect.defaults"));
+            parameterLines(document, prefix, defaults, count, *indent),
+            "PARAM.effect.defaults"));
     }
     std::vector<PlanResult::Warning> warnings;
     if (!routeWarning.fields.empty())
@@ -925,6 +989,35 @@ std::optional<RouteDestinationField> routeDestinationField(std::string_view dest
     };
 }
 
+std::pair<const ParameterDefault*, std::size_t> sourceDefaults(SourceType type)
+{
+    switch (type)
+    {
+    case SourceType::Wavetable: return {wavetableDefaults, std::size(wavetableDefaults)};
+    case SourceType::Noise: return {noiseDefaults, std::size(noiseDefaults)};
+    case SourceType::Sampler:
+    case SourceType::Granular:
+        return {nullptr, 0};
+    }
+    return {nullptr, 0};
+}
+
+bool sourceTypeRoute(SourceType type, std::size_t index)
+{
+    if (index <= 3)
+        return true;
+    switch (type)
+    {
+    case SourceType::Wavetable: return index <= 12;
+    case SourceType::Sampler: return index == 26;
+    case SourceType::Noise: return index == 13 || index == 14;
+    case SourceType::Granular: return index >= 15 && index <= 25;
+    }
+    return false;
+}
+
+bool knownSamplerBlock(const PresetDocument& document);
+
 PlanResult planSourceType(const PresetDocument& document, std::size_t source, SourceType type)
 {
     if (source < 1 || source > 6)
@@ -935,39 +1028,64 @@ PlanResult planSourceType(const PresetDocument& document, std::size_t source, So
         return {{}, {missing("The source type record is missing.")}};
     const auto currentValue = number(typeRecord->value.value);
     if (!currentValue || std::floor(*currentValue) != *currentValue
-        || *currentValue != static_cast<int>(SourceType::Wavetable)
-            && *currentValue != static_cast<int>(SourceType::Noise))
-        return {{}, {blocked("Solstice can only switch between Wavetable and Noise.")}};
+        || *currentValue < static_cast<int>(SourceType::Wavetable)
+        || *currentValue > static_cast<int>(SourceType::Granular))
+        return {{}, {blocked("The current source type is not supported.")}};
     const auto current = static_cast<SourceType>(static_cast<int>(*currentValue));
+    const bool usesSample = type == SourceType::Sampler || type == SourceType::Granular
+        || current == SourceType::Sampler || current == SourceType::Granular;
+    if (usesSample)
+    {
+        if (!knownSamplerBlock(document))
+            return {{}, {blocked("The SAMPLER block contains unknown bytes or duplicate modules.")}};
+        const std::size_t module = source - 1;
+        const auto found = std::find_if(
+            document.samplerInstruments().begin(), document.samplerInstruments().end(),
+            [module](const SamplerInstrument& instrument) {
+                return instrument.source == module;
+            });
+        if (found == document.samplerInstruments().end()
+            || !validInstrumentUuid(found->uuid.value)
+            || std::count_if(document.samplerInstruments().begin(),
+                document.samplerInstruments().end(),
+                [module](const SamplerInstrument& instrument) {
+                    return instrument.source == module;
+                }) != 1)
+            return {{}, {blocked(
+                "The source needs one selected sampler instrument with a hyphenated UUID.")}};
+    }
     if (current == type)
         return plan(document, {});
-    if ((type != SourceType::Wavetable && type != SourceType::Noise)
-        || (current != SourceType::Wavetable && current != SourceType::Noise))
-        return {{}, {blocked("Solstice can only switch between Wavetable and Noise.")}};
+    if (usesSample)
+        return {{}, {blocked(
+            "Sampler and Granular source transitions need controlled fixtures before planning.")}};
+    const auto [newDefaults, newCount] = sourceDefaults(type);
+    if (!newDefaults)
+        return {{}, {blocked("The source type is not supported.")}};
 
     std::vector<Edit> edits;
     appendAttributeEdit(edits, document, typeRecord->value,
         std::to_string(static_cast<int>(type)) + ".0", "Source." + std::to_string(source) + ".type");
-    const ParameterDefault* oldDefaults = current == SourceType::Wavetable
-        ? wavetableDefaults : noiseDefaults;
-    const std::size_t oldCount = current == SourceType::Wavetable
-        ? std::size(wavetableDefaults) : std::size(noiseDefaults);
-    const ParameterDefault* newDefaults = type == SourceType::Wavetable
-        ? wavetableDefaults : noiseDefaults;
-    const std::size_t newCount = type == SourceType::Wavetable
-        ? std::size(wavetableDefaults) : std::size(noiseDefaults);
+    const auto [oldDefaults, oldCount] = sourceDefaults(current);
     std::vector<std::string> resetFields;
     const std::string routeGroup = "Source " + std::to_string(source) + ":";
     const PlanResult::Warning routeWarning = missingDestinationWarning(document,
-        [&routeGroup](const ModMatrixConnection& connection) {
+        [&routeGroup, type](const ModMatrixConnection& connection) {
             if (connection.destination.compare(0, routeGroup.size(), routeGroup) != 0)
                 return false;
             const auto index = number(connection.destination.substr(routeGroup.size()));
-            return !index || std::floor(*index) != *index || *index != 1;
+            return !index || std::floor(*index) != *index || *index < 0 || *index > 26
+                || !sourceTypeRoute(type, static_cast<std::size_t>(*index));
         });
     for (std::size_t index = 0; index < oldCount; ++index)
     {
         const std::string id = prefix + oldDefaults[index].name;
+        const bool alsoNew = std::any_of(newDefaults, newDefaults + newCount,
+            [&id, &prefix](const ParameterDefault& target) {
+                return id == prefix + target.name;
+            });
+        if (alsoNew)
+            continue;
         if (const auto* record = parameter(document, id))
         {
             if (!ownedLineRecord(raw(document, record->span), "<PARAM"))
@@ -976,16 +1094,45 @@ PlanResult planSourceType(const PresetDocument& document, std::size_t source, So
             resetFields.push_back(id);
         }
     }
-    const std::size_t insertion = rootInsertion(*document.bytes());
-    if (insertion == std::string::npos)
-        return {{}, {blocked("The root close tag is missing.")}};
-    edits.push_back(replacement(document, {insertion, insertion},
-        parameterLines(document, prefix, newDefaults, newCount), "PARAM.source.defaults"));
+    std::vector<const ParameterDefault*> missingDefaults;
     for (std::size_t index = 0; index < newCount; ++index)
-        resetFields.push_back(prefix + newDefaults[index].name);
+    {
+        const std::string id = prefix + newDefaults[index].name;
+        if (const auto* record = parameter(document, id))
+        {
+            if (!ownedLineRecord(raw(document, record->span), "<PARAM"))
+                return {{}, {blocked("A target source setting shares its line with unknown bytes.")}};
+            appendAttributeEdit(edits, document, record->value, newDefaults[index].value,
+                "PARAM." + id + ".value");
+        }
+        else
+            missingDefaults.push_back(&newDefaults[index]);
+        resetFields.push_back(id);
+    }
+    if (!missingDefaults.empty())
+    {
+        const std::size_t insertion = rootInsertion(*document.bytes());
+        const std::size_t close = document.bytes()->rfind("</EQUATOR_PRESET>");
+        if (insertion == std::string::npos || close == std::string::npos)
+            return {{}, {blocked("The root close tag is missing.")}};
+        if (!standaloneLineIndent(
+            *document.bytes(), close, "</EQUATOR_PRESET>"))
+            return {{}, {blocked("The root close tag shares its line with unknown bytes.")}};
+        const auto indent = parameterInsertionIndent(
+            *document.bytes(), insertion);
+        if (!indent)
+            return {{}, {blocked("The parameter insertion has unknown indentation.")}};
+        const std::string lineEnd = newline(*document.bytes(), insertion);
+        std::string output;
+        for (const auto* defaultValue : missingDefaults)
+            output += *indent + "<PARAM id=\"" + prefix + defaultValue->name
+                + "\" value=\"" + defaultValue->value + "\"/>" + lineEnd;
+        edits.push_back(replacement(document, {insertion, insertion},
+            std::move(output), "PARAM.source.defaults"));
+    }
     std::vector<PlanResult::Warning> warnings{{
         "settings-reset",
-        "The source type change resets Wavetable or Noise settings to native defaults.",
+        "The source type change resets source settings to native defaults.",
         std::move(resetFields),
     }};
     if (!routeWarning.fields.empty())
@@ -1029,6 +1176,336 @@ PlanResult planWavetableChoice(const PresetDocument& document, std::size_t sourc
             "WAVETABLE.slot." + std::to_string(source) + ".name"));
     }
     return plan(document, std::move(edits));
+}
+
+std::string_view trimHorizontal(std::string_view text)
+{
+    const std::size_t first = text.find_first_not_of(" \t");
+    if (first == std::string_view::npos)
+        return {};
+    const std::size_t last = text.find_last_not_of(" \t");
+    return text.substr(first, last - first + 1);
+}
+
+bool knownSamplerBlock(const PresetDocument& document)
+{
+    const auto block = std::find_if(document.blocks().begin(), document.blocks().end(),
+        [](const TopLevelBlock& item) { return item.name == "SAMPLER"; });
+    if (block == document.blocks().end())
+        return false;
+    const std::string rawBlock = raw(document, block->span);
+    std::istringstream lines(rawBlock);
+    std::string line;
+    bool sawOpen = false;
+    bool sawClose = false;
+    std::optional<std::size_t> module;
+    std::set<std::size_t> modules;
+    bool sawInstrument = false;
+    while (std::getline(lines, line))
+    {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        const std::string_view text = trimHorizontal(line);
+        if (text.empty())
+            continue;
+        if (!sawOpen)
+        {
+            if (text != "<SAMPLER>")
+                return false;
+            sawOpen = true;
+            continue;
+        }
+        if (sawClose)
+            return false;
+        if (!module)
+        {
+            if (text == "</SAMPLER>")
+            {
+                sawClose = true;
+                continue;
+            }
+            if (text.size() != 9 || text.substr(0, 7) != "<MODULE"
+                || text[7] < '0' || text[7] > '5' || text[8] != '>')
+                return false;
+            const std::size_t next = static_cast<std::size_t>(text[7] - '0');
+            if (!modules.insert(next).second)
+                return false;
+            module = next;
+            sawInstrument = false;
+            continue;
+        }
+        const std::string closeModule = "</MODULE" + std::to_string(*module) + ">";
+        if (!sawInstrument)
+        {
+            const auto instrument = std::find_if(
+                document.samplerInstruments().begin(),
+                document.samplerInstruments().end(),
+                [&module](const SamplerInstrument& item) {
+                    return item.source == *module;
+                });
+            if (instrument == document.samplerInstruments().end()
+                || !validText(instrument->name.value))
+                return false;
+            const std::string expected = "<INSTRUMENT uuid=\"" + instrument->uuid.value
+                + "\" name=\"" + instrument->name.value + "\"/>";
+            if (text != expected)
+                return false;
+            sawInstrument = true;
+            continue;
+        }
+        if (text != closeModule)
+            return false;
+        module.reset();
+    }
+    return sawOpen && sawClose && !module;
+}
+
+PlanResult planSamplerInstrumentChoice(const PresetDocument& document, std::size_t source,
+    std::string uuid, std::string name)
+{
+    if (source < 1 || source > 6 || !validInstrumentUuid(uuid) || !validText(name))
+        return {{}, {{"invalid-metadata", "Sampler UUID and name use the observed quoted text form."}}};
+    const std::size_t module = source - 1;
+    const auto sampler = std::find_if(document.blocks().begin(), document.blocks().end(),
+        [](const TopLevelBlock& block) { return block.name == "SAMPLER"; });
+    if (sampler != document.blocks().end() && !knownSamplerBlock(document))
+        return {{}, {blocked("The sampler block contains unknown bytes.")}};
+    const auto instrument = std::find_if(
+        document.samplerInstruments().begin(), document.samplerInstruments().end(),
+        [module](const SamplerInstrument& item) { return item.source == module; });
+    if (instrument != document.samplerInstruments().end())
+    {
+        std::vector<Edit> edits;
+        appendAttributeEdit(edits, document, instrument->uuid, uuid,
+            "SAMPLER.module." + std::to_string(source) + ".uuid");
+        appendAttributeEdit(edits, document, instrument->name, std::move(name),
+            "SAMPLER.module." + std::to_string(source) + ".name");
+        return plan(document, std::move(edits));
+    }
+
+    if (sampler != document.blocks().end())
+        return {{}, {missing("The sampler instrument record is missing.")}};
+    return {{}, {missing("The SAMPLER block is missing.")}};
+}
+
+const ExpressionCurve* expressionCurve(const PresetDocument& document, std::string_view name)
+{
+    const auto curve = std::find_if(document.expressionCurves().begin(), document.expressionCurves().end(),
+        [name](const ExpressionCurve& item) { return item.name == name; });
+    return curve == document.expressionCurves().end() ? nullptr : &*curve;
+}
+
+bool orderedExpression(const ExpressionCurve& curve)
+{
+    if (curve.points.size() > 1)
+    {
+        std::optional<long double> previous;
+        for (const auto& point : curve.points)
+        {
+            const auto x = number(point.x.value);
+            if (!x || (previous && *x <= *previous))
+                return false;
+            previous = x;
+        }
+    }
+    else if (curve.points.size() == 1 && !number(curve.points.front().x.value))
+        return false;
+    return !curve.points.empty();
+}
+
+std::string expressionNodeTag(const CurvePoint& point)
+{
+    std::string result = "<NODE x=\"" + point.x.value + "\" y=\"" + point.y.value + "\"";
+    if (point.coef)
+        result += " coef=\"" + point.coef->value + "\"";
+    return result + "/>";
+}
+
+bool knownExpressionBlock(const PresetDocument& document, const ExpressionCurve& curve)
+{
+    std::vector<std::string> actual;
+    std::istringstream lines(raw(document, curve.span));
+    std::string line;
+    while (std::getline(lines, line))
+    {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        const std::string_view text = trimHorizontal(line);
+        if (!text.empty())
+            actual.emplace_back(text);
+    }
+
+    std::vector<std::string> expected{"<" + curve.name + ">"};
+    if (curve.points.empty())
+        expected.emplace_back("<CURVE_STATE/>");
+    else
+    {
+        expected.emplace_back("<CURVE_STATE>");
+        for (const auto& point : curve.points)
+            expected.push_back(expressionNodeTag(point));
+        expected.emplace_back("</CURVE_STATE>");
+    }
+    expected.push_back("</" + curve.name + ">");
+    return actual == expected;
+}
+
+bool ownedExpressionPointLine(const PresetDocument& document, const CurvePoint& point)
+{
+    const std::string line = raw(document, point.span);
+    const std::size_t start = line.find('<');
+    const std::size_t end = line.find('>', start == std::string::npos ? 0 : start);
+    if (start == std::string::npos || end == std::string::npos
+        || line.substr(0, start).find_first_not_of(" \t\r\n") != std::string::npos
+        || line.substr(end + 1).find_first_not_of(" \t\r\n") != std::string::npos)
+        return false;
+    const std::string expected = expressionNodeTag(point);
+    return line.substr(start, end - start + 1) == expected;
+}
+
+std::optional<std::pair<std::string, std::string>> expressionBounds(
+    const PresetDocument& document, std::string_view curve)
+{
+    if (curve.rfind("STRIKE", 0) == 0 || curve.rfind("PRESS", 0) == 0
+        || curve.rfind("LIFT", 0) == 0)
+        return std::pair<std::string, std::string>{"0.0", "1.0"};
+    if (curve.rfind("GLIDE", 0) == 0)
+        return std::pair<std::string, std::string>{"-1.0", "1.0"};
+    if (curve.rfind("SLIDE", 0) != 0)
+        return std::nullopt;
+    const auto* mode = parameter(document, "Slide Absolute To Relative Mode Enabled");
+    if (!mode)
+        return std::nullopt;
+    const auto value = number(mode->value.value);
+    if (!value || (*value != 0 && *value != 1))
+        return std::nullopt;
+    return *value == 0
+        ? std::pair<std::string, std::string>{"0.0", "1.0"}
+        : std::pair<std::string, std::string>{"-1.0", "1.0"};
+}
+
+PlanResult planExpressionPointMove(const PresetDocument& document, std::string curve,
+    std::size_t pointIndex, std::string x, std::string y)
+{
+    const auto* expression = expressionCurve(document, curve);
+    if (!expression)
+        return {{}, {missing("The MPE Expression curve is missing.")}};
+    const auto xValue = number(x);
+    const auto yValue = number(y);
+    if (!xValue || !yValue)
+        return {{}, {{"invalid-number", "Expression point values must be decimal tokens."}}};
+    if (!knownExpressionBlock(document, *expression))
+        return {{}, {blocked("The Expression curve contains unknown bytes.")}};
+    if (!orderedExpression(*expression))
+        return {{}, {blocked("The Expression points do not have a strictly increasing x order.")}};
+    if (pointIndex >= expression->points.size() || pointIndex == 0
+        || pointIndex + 1 == expression->points.size())
+        return {{}, {blocked("Only an interior Expression point can move.")}};
+    const auto previous = number(expression->points[pointIndex - 1].x.value);
+    const auto next = number(expression->points[pointIndex + 1].x.value);
+    if (!previous || !next || *previous >= *xValue || *xValue >= *next)
+        return {{}, {blocked("The moved Expression point must remain between its neighbors.")}};
+    const auto& point = expression->points[pointIndex];
+    std::vector<Edit> edits;
+    appendAttributeEdit(edits, document, point.x, std::move(x),
+        expression->name + ".point." + std::to_string(pointIndex) + ".x");
+    appendAttributeEdit(edits, document, point.y, std::move(y),
+        expression->name + ".point." + std::to_string(pointIndex) + ".y");
+    return plan(document, std::move(edits));
+}
+
+PlanResult planExpressionPointAdd(const PresetDocument& document, std::string curve,
+    std::string x, std::string y)
+{
+    const auto* expression = expressionCurve(document, curve);
+    if (!expression)
+        return {{}, {missing("The MPE Expression curve is missing.")}};
+    const auto xValue = number(x);
+    const auto yValue = number(y);
+    if (!xValue || !yValue)
+        return {{}, {{"invalid-number", "Expression point values must be decimal tokens."}}};
+    if (!knownExpressionBlock(document, *expression))
+        return {{}, {blocked("The Expression curve contains unknown bytes.")}};
+
+    if (expression->points.empty())
+    {
+        const auto bounds = expressionBounds(document, expression->name);
+        if (!bounds)
+            return {{}, {blocked("The empty Expression curve has no proven linear domain.")}};
+        const auto minimum = number(bounds->first);
+        const auto maximum = number(bounds->second);
+        if (!minimum || !maximum || *xValue <= *minimum || *xValue >= *maximum)
+            return {{}, {blocked("A new Expression point must be between the boundary points.")}};
+        const std::string empty = raw(document, expression->curveStateSpan);
+        if (empty != "<CURVE_STATE/>")
+            return {{}, {blocked("The empty Expression curve has unknown bytes.")}};
+        const std::string& bytes = *document.bytes();
+        const auto indent = standaloneLineIndent(
+            bytes, expression->curveStateSpan.start, "<CURVE_STATE/>");
+        if (!indent)
+            return {{}, {blocked("The Expression curve state shares its line with unknown bytes.")}};
+        const std::string lineEnd = newline(bytes, expression->curveStateSpan.start);
+        const std::string output = "<CURVE_STATE>" + lineEnd
+            + *indent + "  <NODE x=\"" + bounds->first + "\" y=\"" + bounds->first + "\" coef=\"0.0\"/>" + lineEnd
+            + *indent + "  <NODE x=\"" + x + "\" y=\"" + y + "\" coef=\"0.0\"/>" + lineEnd
+            + *indent + "  <NODE x=\"" + bounds->second + "\" y=\"" + bounds->second + "\"/>" + lineEnd
+            + *indent + "</CURVE_STATE>";
+        return plan(document, {replacement(document, expression->curveStateSpan,
+            output, expression->name + ".point.add")});
+    }
+
+    if (!orderedExpression(*expression) || expression->points.size() < 2)
+        return {{}, {blocked("The Expression points do not have a valid ordered boundary pair.")}};
+    if (std::any_of(expression->points.begin(), expression->points.end(),
+        [&xValue](const CurvePoint& point) { return number(point.x.value) == xValue; }))
+        return {{}, {blocked("A new Expression point needs a distinct x value.")}};
+    auto destination = expression->points.end();
+    for (auto point = expression->points.begin(); point != expression->points.end(); ++point)
+    {
+        const auto pointX = number(point->x.value);
+        if (!pointX)
+            return {{}, {{"invalid-number", "A stored Expression x value is invalid."}}};
+        if (*xValue < *pointX)
+        {
+            destination = point;
+            break;
+        }
+    }
+    if (destination == expression->points.begin() || destination == expression->points.end())
+        return {{}, {blocked("A new Expression point must be between the boundary points.")}};
+    const std::string targetLine = raw(document, destination->span);
+    const std::size_t tag = targetLine.find("<NODE");
+    if (tag == std::string::npos)
+        return {{}, {blocked("The Expression point has an unknown line.")}};
+    const auto lineIndent = standaloneLineIndent(*document.bytes(),
+        destination->span.start + tag, expressionNodeTag(*destination));
+    if (!lineIndent)
+        return {{}, {blocked("The Expression point shares its line with unknown bytes.")}};
+    const std::string record = *lineIndent + "<NODE x=\"" + x + "\" y=\"" + y
+        + "\" coef=\"0.0\"/>" + newline(*document.bytes(), destination->span.start);
+    return plan(document, {replacement(document, {destination->span.start, destination->span.start},
+        record, expression->name + ".point.add")});
+}
+
+PlanResult planExpressionPointRemove(const PresetDocument& document, std::string curve,
+    std::size_t pointIndex)
+{
+    const auto* expression = expressionCurve(document, curve);
+    if (!expression)
+        return {{}, {missing("The MPE Expression curve is missing.")}};
+    if (!orderedExpression(*expression))
+        return {{}, {blocked("The Expression points do not have a strictly increasing x order.")}};
+    if (!knownExpressionBlock(document, *expression))
+        return {{}, {blocked("The Expression curve contains unknown bytes.")}};
+    if (expression->points.size() <= 2)
+        return {{}, {blocked("An Expression curve must keep its two boundary points.")}};
+    if (pointIndex >= expression->points.size() || pointIndex == 0
+        || pointIndex + 1 == expression->points.size())
+        return {{}, {blocked("Only an interior Expression point can be removed.")}};
+    const auto& point = expression->points[pointIndex];
+    if (!ownedExpressionPointLine(document, point))
+        return {{}, {blocked("The Expression point shares its line with unknown bytes.")}};
+    return plan(document, {replacement(document, point.span, "",
+        expression->name + ".point.remove")});
 }
 
 std::vector<const KeytrackingPoint*> keytrackingCurve(

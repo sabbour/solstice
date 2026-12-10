@@ -101,12 +101,42 @@ struct KeytrackingPoint
     ByteSpan span;
 };
 
+/// One ordered point in an MPE Expression curve.
+/// The values own their text. Spans remain meaningful only with the source document.
+struct CurvePoint
+{
+    AttributeValue x;
+    AttributeValue y;
+    std::optional<AttributeValue> coef;
+    ByteSpan span;
+};
+
+/// One STRIKE, GLIDE, SLIDE, PRESS, or LIFT block and its ordered points.
+/// The curve name and points own their values. Spans use the source document.
+struct ExpressionCurve
+{
+    std::string name;
+    std::vector<CurvePoint> points;
+    ByteSpan span;
+    ByteSpan curveStateSpan;
+};
+
 /// One source slot in WAVETABlE.
 struct WavetableSlot
 {
     std::size_t source = 0;
     AttributeValue id;
     std::optional<AttributeValue> name;
+    ByteSpan span;
+};
+
+/// One source slot in SAMPLER.
+/// UUID and name values own their text. Spans use the source document.
+struct SamplerInstrument
+{
+    std::size_t source = 0;
+    AttributeValue uuid;
+    AttributeValue name;
     ByteSpan span;
 };
 
@@ -143,8 +173,12 @@ public:
     const std::optional<EffectChain>& effectChain() const;
     /// Returns all Keytracking points in curve and source order.
     const std::vector<KeytrackingPoint>& keytrackingPoints() const;
+    /// Returns all 20 MPE Expression curves in source order.
+    const std::vector<ExpressionCurve>& expressionCurves() const;
     /// Returns all six wavetable slots in source order.
     const std::vector<WavetableSlot>& wavetableSlots() const;
+    /// Returns all parsed sampler instruments in document order.
+    const std::vector<SamplerInstrument>& samplerInstruments() const;
     /// Returns all parser diagnostics.
     const std::vector<Diagnostic>& diagnostics() const;
     /// Returns true when the parser found no diagnostic.
@@ -327,11 +361,17 @@ struct EffectSetting
 /// Pure function. Any thread can call it. Allocation can throw an exception.
 std::vector<EffectSetting> effectSettings(EffectType type);
 /// Changes one source between Wavetable and Noise. Routes to removed settings stay in place.
-/// Source numbers are one-based. Warnings use settings-reset for settings and missing-destination for routes.
+/// Source numbers are one-based. Sampler and Granular transitions remain blocked until fixture proof exists.
+/// Warnings use settings-reset for settings and missing-destination for routes.
 PlanResult planSourceType(const PresetDocument& document, std::size_t source, SourceType type);
 /// Plans one wavetable ID and optional name change for one source.
 PlanResult planWavetableChoice(const PresetDocument& document, std::size_t source,
     std::string id, std::optional<std::string> name);
+/// Plans one sampler UUID and name change for one source.
+/// A missing SAMPLER block returns a planning diagnostic.
+/// The planner never invents references for unselected modules.
+PlanResult planSamplerInstrumentChoice(const PresetDocument& document, std::size_t source,
+    std::string uuid, std::string name);
 /// Adds one Keytracking point at the position selected by pitch order.
 PlanResult planKeytrackingPointAdd(const PresetDocument& document, std::size_t curve,
     std::string pitch, std::string amount);
@@ -340,6 +380,18 @@ PlanResult planKeytrackingPointMove(const PresetDocument& document, std::size_t 
     std::size_t point, std::string pitch, std::string amount);
 /// Removes one Keytracking point while at least two points remain.
 PlanResult planKeytrackingPointRemove(const PresetDocument& document, std::size_t curve,
+    std::size_t point);
+/// Moves one interior MPE Expression point while it remains between its source neighbors.
+/// The first and last points cannot move.
+PlanResult planExpressionPointMove(const PresetDocument& document, std::string curve,
+    std::size_t point, std::string x, std::string y);
+/// Adds one interior MPE Expression point.
+/// The planner expands an empty native curve to its linear end points and the new point.
+PlanResult planExpressionPointAdd(const PresetDocument& document, std::string curve,
+    std::string x, std::string y);
+/// Removes one interior MPE Expression point with a proven node line.
+/// The first and last points stay in place.
+PlanResult planExpressionPointRemove(const PresetDocument& document, std::string curve,
     std::size_t point);
 /// Plans a 32-character lowercase hexadecimal root UUID.
 /// The planner returns invalid-uuid for another form.

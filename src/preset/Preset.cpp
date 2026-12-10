@@ -28,7 +28,9 @@ struct PresetDocument::Data
     std::vector<EffectSlot> effectSlots;
     std::optional<EffectChain> effectChain;
     std::vector<KeytrackingPoint> keytrackingPoints;
+    std::vector<ExpressionCurve> expressionCurves;
     std::vector<WavetableSlot> wavetableSlots;
+    std::vector<SamplerInstrument> samplerInstruments;
     std::vector<Diagnostic> diagnostics;
 };
 
@@ -97,9 +99,19 @@ const std::vector<KeytrackingPoint>& PresetDocument::keytrackingPoints() const
     return data_->keytrackingPoints;
 }
 
+const std::vector<ExpressionCurve>& PresetDocument::expressionCurves() const
+{
+    return data_->expressionCurves;
+}
+
 const std::vector<WavetableSlot>& PresetDocument::wavetableSlots() const
 {
     return data_->wavetableSlots;
+}
+
+const std::vector<SamplerInstrument>& PresetDocument::samplerInstruments() const
+{
+    return data_->samplerInstruments;
 }
 
 const std::vector<Diagnostic>& PresetDocument::diagnostics() const
@@ -189,6 +201,8 @@ struct StackEntry
     std::optional<std::size_t> topLevelIndex;
     std::optional<std::size_t> connectionIndex;
     std::optional<std::size_t> keytrackingCurve;
+    std::optional<std::size_t> expressionCurve;
+    std::optional<std::size_t> samplerModule;
 };
 
 void addDiagnostic(PresetDocument::Data& data, std::string_view code, std::string_view message, std::size_t offset)
@@ -363,6 +377,19 @@ bool insideModMatrix(const std::vector<StackEntry>& stack)
     });
 }
 
+bool expressionBlock(std::string_view name)
+{
+    static constexpr std::array<std::string_view, 5> dimensions = {
+        "STRIKE", "GLIDE", "SLIDE", "PRESS", "LIFT",
+    };
+    for (const auto dimension : dimensions)
+        if (name.size() == dimension.size() + 1
+            && name.substr(0, dimension.size()) == dimension
+            && name.back() >= '0' && name.back() <= '3')
+            return true;
+    return false;
+}
+
 ByteSpan lineSpan(const std::string& bytes, std::size_t tagStart, std::size_t tagEnd)
 {
     std::size_t start = tagStart;
@@ -437,6 +464,15 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             if (entry.connectionIndex)
                 data->connections[*entry.connectionIndex].span =
                     lineSpan(*data->bytes, entry.start, tag.end);
+            if (entry.expressionCurve)
+            {
+                if (tag.name == "CURVE_STATE"
+                    && data->expressionCurves[*entry.expressionCurve].curveStateSpan.start
+                        == entry.start)
+                    data->expressionCurves[*entry.expressionCurve].curveStateSpan.end = tag.end;
+                else if (entry.name == data->expressionCurves[*entry.expressionCurve].name)
+                    data->expressionCurves[*entry.expressionCurve].span.end = tag.end;
+            }
             if (tag.name == "EQUATOR_PRESET")
                 rootClosed = true;
             continue;
@@ -534,6 +570,44 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             }
         }
 
+        std::optional<std::size_t> expressionCurveIndex;
+        if (expressionBlock(tag.name) && isTopLevel)
+        {
+            expressionCurveIndex = data->expressionCurves.size();
+            data->expressionCurves.push_back({tag.name, {}, {tag.start, tag.end}, {}});
+        }
+        else if (tag.name == "CURVE_STATE" && stack.size() == 2
+            && stack.back().expressionCurve.has_value()
+            && stack.back().name
+                == data->expressionCurves[*stack.back().expressionCurve].name)
+        {
+            expressionCurveIndex = stack.back().expressionCurve;
+        }
+        else if (tag.name == "NODE" && stack.size() == 3
+            && stack[1].expressionCurve.has_value()
+            && stack.back().name == "CURVE_STATE")
+        {
+            expressionCurveIndex = stack[1].expressionCurve;
+        }
+
+        std::optional<std::size_t> samplerModule;
+        const bool directSampler = stack.size() == 2
+            && stack.front().name == "EQUATOR_PRESET"
+            && stack.back().name == "SAMPLER"
+            && stack.back().topLevelIndex.has_value();
+        if (directSampler && namedIndex(tag.name, "MODULE"))
+            samplerModule = namedIndex(tag.name, "MODULE");
+        else if (stack.size() == 3
+            && stack.front().name == "EQUATOR_PRESET"
+            && stack[1].name == "SAMPLER"
+            && stack[1].topLevelIndex.has_value()
+            && stack.back().samplerModule.has_value()
+            && stack.back().name
+                == "MODULE" + std::to_string(*stack.back().samplerModule))
+        {
+            samplerModule = stack.back().samplerModule;
+        }
+
         if (tag.name == "EFFECT_CHAIN" && !tag.closing)
         {
             data->effectChain = EffectChain{
@@ -555,7 +629,8 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
         else if (const auto curve = namedIndex(tag.name, "KEYTRACKING"))
         {
             if (!tag.selfClosing)
-                stack.push_back({tag.name, tag.start, topLevelIndex, std::nullopt, curve});
+                stack.push_back({tag.name, tag.start, topLevelIndex, std::nullopt, curve,
+                    std::nullopt, std::nullopt});
             continue;
         }
         else if (tag.name == "NODE" && !insideModMatrix(stack))
@@ -576,6 +651,43 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                         lineSpan(*data->bytes, tag.start, tag.end),
                     });
             }
+            if (expressionCurveIndex && tag.selfClosing && stack.size() == 3
+                && stack[1].expressionCurve.has_value()
+                && stack.back().name == "CURVE_STATE")
+            {
+                const AttributeValue* x = findAttribute(tag, "x");
+                const AttributeValue* y = findAttribute(tag, "y");
+                const AttributeValue* coef = findAttribute(tag, "coef");
+                if (!x || !y)
+                    addDiagnostic(*data, "invalid-expression-node",
+                        "Expression NODE requires x and y attributes.", tag.start);
+                else
+                {
+                    data->expressionCurves[*expressionCurveIndex].points.push_back({
+                        *x, *y,
+                        coef ? std::optional<AttributeValue>(*coef) : std::nullopt,
+                        lineSpan(*data->bytes, tag.start, tag.end),
+                    });
+                    validateAttributeNumber(*data, *x, "Expression node x");
+                    validateAttributeNumber(*data, *y, "Expression node y");
+                    if (coef)
+                        validateAttributeNumber(*data, *coef, "Expression node coef");
+                }
+            }
+        }
+        else if (tag.name == "INSTRUMENT" && samplerModule
+            && stack.size() == 3 && stack.back().name
+                == "MODULE" + std::to_string(*samplerModule))
+        {
+            const AttributeValue* uuid = findAttribute(tag, "uuid");
+            const AttributeValue* name = findAttribute(tag, "name");
+            if (!uuid || !name)
+                addDiagnostic(*data, "invalid-sampler-instrument",
+                    "SAMPLER INSTRUMENT requires uuid and name attributes.", tag.start);
+            else
+                data->samplerInstruments.push_back({
+                    *samplerModule, *uuid, *name, lineSpan(*data->bytes, tag.start, tag.end),
+                });
         }
         else if (const auto source = namedIndex(tag.name, "SLOT"))
         {
@@ -597,9 +709,15 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             }
         }
 
+        if (tag.name == "CURVE_STATE" && expressionCurveIndex
+            && stack.size() == 2
+            && stack.back().name == data->expressionCurves[*expressionCurveIndex].name)
+            data->expressionCurves[*expressionCurveIndex].curveStateSpan = {tag.start, tag.end};
+
         if (!tag.selfClosing)
         {
-            stack.push_back({tag.name, tag.start, topLevelIndex, connectionIndex, std::nullopt});
+            stack.push_back({tag.name, tag.start, topLevelIndex, connectionIndex,
+                std::nullopt, expressionCurveIndex, samplerModule});
         }
     }
 

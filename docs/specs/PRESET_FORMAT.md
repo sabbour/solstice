@@ -187,7 +187,7 @@ A `PARAM` record is a one-line, self-closing tag with an `id` and a `value`. The
 
 `WAVETABlE` has six self-closing children, `SLOT0` through `SLOT5`, one for each source. Each child has an `id` in text or hexadecimal form and an optional `name`. A `name` that is present can be empty. A wavetable reference can stay on a source after the source changes to a different type.
 
-The `SAMPLER` block can be absent. When it is present, `MODULE0` through `MODULE5` each contain an `INSTRUMENT` with a `uuid` and a `name`. A source transition that needs a sample requires an instrument choice. If the block is absent, the observed transition fixture owns insertion of the complete six-module block and its defaults. A later instrument choice replaces only the selected `uuid` and `name`.
+The `SAMPLER` block can be absent. When it is present, `MODULE0` through `MODULE5` can appear out of order. Each module contains an `INSTRUMENT` with a `uuid` and a `name`. Each module number must be unique. A source transition that needs a sample requires one selected module with a hyphenated UUID. If the block is absent, Solstice rejects the instrument selection and the source transition. It does not invent sample references. A later instrument choice replaces only the selected `uuid` and `name`.
 
 `KEYTRACKING1` through `KEYTRACKING4` each have a `mode` and an ordered list of direct `NODE` children with `pitch` and `amount`. These nodes have no `CURVE_STATE` wrapper and no `coef`. Thus Keytracking points use a different grammar from the nodes of modulation and expression curves.
 
@@ -252,9 +252,9 @@ The corpus must include presets that a user created in the Equator2 UI for the t
 
 ### Source type reset
 
-Equator2 does not retain the settings of an inactive Wavetable or Noise source. A switch from Wavetable to Noise removes all 13 Wavetable settings. A switch back removes the Noise settings and adds the 13 Wavetable settings at their native defaults. The wavetable slot keeps its ID and name in both directions.
+Equator2 does not retain the settings of an inactive source type. Controlled fixtures prove Wavetable and Noise transitions. Their source switch removes the old type settings and adds the target settings at exact native defaults. Sampler and Granular transitions stay blocked until controlled fixtures prove their defaults and removals. Every transition keeps the stored Wavetable and Sampler references.
 
-The source type plan carries a `settings-reset` warning. The warning lists every setting that the plan removes or adds at a default value. The editor must show this warning before it applies the plan. The result keeps the Equator2 behavior, so hidden settings cannot return with old values.
+The source type plan carries a `settings-reset` warning. The warning lists every setting that the plan removes or adds at a default value. The editor must show this warning before it applies the plan. The result keeps the Equator2 behavior, so hidden settings cannot return with old values. A `missing-destination` warning uses the source indexes that the target type owns. Routes to common source controls stay valid.
 
 The [structural fixture batches](../../test-data/equator2-2.0.11/evidence/README.md#structural-fixtures) record the first results from Equator2 2.5.1. Equator2 adds new `PARAM` records after the last record of the root. It does not put them next to related records. A new effect type, a moved effect, and a new source type each add their settings there. A type change, a change to Empty, a move, and a source type switch remove the settings of the old slot or type. A source switch and a switch back reset the settings of the first type to their defaults.
 

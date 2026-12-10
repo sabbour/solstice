@@ -49,6 +49,14 @@ std::string replaceOnce(std::string text, const std::string& before, const std::
     return text;
 }
 
+const solstice::preset::ParameterRecord* findParameter(
+    const solstice::preset::PresetDocument& document, const std::string& id)
+{
+    const auto found = std::find_if(document.parameters().begin(), document.parameters().end(),
+        [&id](const auto& record) { return record.id == id; });
+    return found == document.parameters().end() ? nullptr : &*found;
+}
+
 bool hasDiagnostic(const solstice::preset::ParseResult& result, const std::string& code)
 {
     for (const auto& diagnostic : result.diagnostics())
@@ -1133,30 +1141,398 @@ TEST_CASE("upgradeTo2011 rejects unsupported versions and malformed structures")
     }
 }
 
-TEST_CASE("planSourceType blocks Sampler and Granular transitions with plain text")
+TEST_CASE("source structures expose sampler and Expression byte spans")
 {
-    const auto wavetable = solstice::preset::parse(
-        readEvidence("mpe-init-sources/w01-source1-wavetable-choice.equatorpreset"));
-    REQUIRE(wavetable.valid());
+    const auto parsed = solstice::preset::parse(readFixture());
+    REQUIRE(parsed.valid());
+    REQUIRE(parsed.document->samplerInstruments().size() == 6);
+    CHECK(parsed.document->samplerInstruments()[2].source == 2);
+    CHECK(parsed.document->samplerInstruments()[2].uuid.value
+        == "818b302d-dcb9-420d-a70f-1b5bc78559b5");
+    CHECK(parsed.document->bytes()->substr(
+        parsed.document->samplerInstruments()[2].uuid.valueSpan.start,
+        parsed.document->samplerInstruments()[2].uuid.valueSpan.end
+            - parsed.document->samplerInstruments()[2].uuid.valueSpan.start)
+        == parsed.document->samplerInstruments()[2].uuid.value);
+    CHECK(parsed.document->samplerInstruments()[2].name.value == "Granular - Textures");
 
-    for (const auto target : { solstice::preset::SourceType::Sampler, solstice::preset::SourceType::Granular })
+    REQUIRE(parsed.document->expressionCurves().size() == 20);
+    const auto strike = std::find_if(parsed.document->expressionCurves().begin(),
+        parsed.document->expressionCurves().end(),
+        [](const auto& curve) { return curve.name == "STRIKE0"; });
+    const auto glide = std::find_if(parsed.document->expressionCurves().begin(),
+        parsed.document->expressionCurves().end(),
+        [](const auto& curve) { return curve.name == "GLIDE0"; });
+    REQUIRE(strike != parsed.document->expressionCurves().end());
+    REQUIRE(glide != parsed.document->expressionCurves().end());
+    CHECK(strike->points.empty());
+    REQUIRE(glide->points.size() == 3);
+    CHECK(glide->points[0].x.value == "-1.0");
+    CHECK(glide->points[1].coef.has_value());
+    CHECK_FALSE(glide->points[2].coef.has_value());
+    CHECK(parsed.document->bytes()->substr(glide->points[1].span.start,
+        glide->points[1].span.end - glide->points[1].span.start).find(
+            "<NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>") != std::string::npos);
+
+    std::string nested = replaceOnce(readFixture(),
+        "  <GLIDE0>\r\n    <CURVE_STATE>",
+        "  <GLIDE0>\r\n    <OPAQUE>\r\n      <CURVE_STATE>");
+    nested = replaceOnce(nested,
+        "    </CURVE_STATE>\r\n  </GLIDE0>",
+        "      </CURVE_STATE>\r\n    </OPAQUE>\r\n  </GLIDE0>");
+    const auto nestedParsed = solstice::preset::parse(std::move(nested));
+    REQUIRE(nestedParsed.valid());
+    const auto nestedGlide = std::find_if(nestedParsed.document->expressionCurves().begin(),
+        nestedParsed.document->expressionCurves().end(),
+        [](const auto& curve) { return curve.name == "GLIDE0"; });
+    REQUIRE(nestedGlide != nestedParsed.document->expressionCurves().end());
+    CHECK(nestedGlide->points.empty());
+}
+
+TEST_CASE("planSourceType writes proven Wavetable and Noise defaults")
+{
+    struct Expected
     {
-        const auto plan = solstice::preset::planSourceType(*wavetable.document, 1, target);
-        CHECK_FALSE(plan.valid());
-        REQUIRE(plan.diagnostics.size() == 1);
-        CHECK(plan.diagnostics[0].message == "Solstice can only switch between Wavetable and Noise.");
+        solstice::preset::SourceType type;
+        const char* token;
+        std::vector<std::pair<const char*, const char*>> defaults;
+        std::vector<const char*> removed;
+    };
+    const std::vector<Expected> steps = {
+        {solstice::preset::SourceType::Noise, "2.0", {
+            {"Noise Type", "1.0"},
+            {"Noise Density", "1.0"},
+            {"Noise Width", "0.5"},
+        }, {"Wavetable Position", "Wavetable Morph"}},
+        {solstice::preset::SourceType::Wavetable, "0.0", {
+            {"Wavetable Position", "0.0"},
+            {"Wavetable Morph", "1.0"},
+            {"Wavetable Pulse Width", "0.25"},
+            {"Wavetable Symmetry", "0.0"},
+            {"Wavetable Unison", "0.0"},
+            {"Wavetable Detune", "0.1000000014901161"},
+            {"Wavetable Stereo Spread", "0.0"},
+            {"FM Modulator 1", "0.0"},
+            {"FM Source Amount 1", "0.0"},
+            {"FM Modulator 2", "0.0"},
+            {"FM Source Amount 2", "0.0"},
+            {"Ring Mod Source", "0.0"},
+            {"Ring Mod Amount", "0.0"},
+        }, {"Noise Type", "Noise Density", "Noise Width"}},
+    };
+
+    auto parsed = solstice::preset::parse(readFixture());
+    REQUIRE(parsed.valid());
+    auto document = parsed.document;
+    const auto blockText = [document](const std::string& name) {
+        const auto block = std::find_if(document->blocks().begin(), document->blocks().end(),
+            [&name](const auto& item) { return item.name == name; });
+        REQUIRE(block != document->blocks().end());
+        return document->bytes()->substr(block->span.start, block->span.end - block->span.start);
+    };
+    const std::string wavetable = blockText("WAVETABlE");
+    const std::string sampler = blockText("SAMPLER");
+
+    for (const auto& expected : steps)
+    {
+        const auto plan = solstice::preset::planSourceType(*document, 1, expected.type);
+        REQUIRE(plan.valid());
+        REQUIRE_FALSE(plan.warnings.empty());
+        CHECK(plan.warnings[0].code == "settings-reset");
+        const auto changed = applyPlan(document, plan);
+        REQUIRE(changed.valid());
+        document = changed.document;
+        const auto* type = findParameter(*document, "Source 1 Type");
+        REQUIRE(type != nullptr);
+        CHECK(type->value.value == expected.token);
+        for (const auto& item : expected.defaults)
+        {
+            const auto* record = findParameter(*document, std::string("Source 1 ") + item.first);
+            REQUIRE(record != nullptr);
+            CHECK(record->value.value == item.second);
+        }
+        for (const auto* removed : expected.removed)
+            CHECK(findParameter(*document, std::string("Source 1 ") + removed) == nullptr);
+        CHECK(document->bytes()->find(wavetable) != std::string::npos);
+        CHECK(document->bytes()->find(sampler) != std::string::npos);
     }
 
-    const std::string samplerBytes = replaceOnce(
-        *wavetable.document->bytes(),
-        "<PARAM id=\"Source 1 Type\" value=\"0.0\"/>",
-        "<PARAM id=\"Source 1 Type\" value=\"1.0\"/>");
-    const auto sampler = solstice::preset::parse(samplerBytes);
-    REQUIRE(sampler.valid());
-    const auto fromSampler = solstice::preset::planSourceType(
-        *sampler.document, 1, solstice::preset::SourceType::Wavetable);
-    CHECK_FALSE(fromSampler.valid());
-    REQUIRE(fromSampler.diagnostics.size() == 1);
-    CHECK(fromSampler.diagnostics[0].message == "Solstice can only switch between Wavetable and Noise.");
+    for (const auto target : {
+        solstice::preset::SourceType::Sampler,
+        solstice::preset::SourceType::Granular,
+    })
+    {
+        const auto blocked = solstice::preset::planSourceType(*parsed.document, 1, target);
+        CHECK_FALSE(blocked.valid());
+        REQUIRE_FALSE(blocked.diagnostics.empty());
+        CHECK(blocked.diagnostics[0].message
+            == "Sampler and Granular source transitions need controlled fixtures before planning.");
+    }
+}
+
+TEST_CASE("source dangling-route warnings follow target type indexes")
+{
+    const auto parsed = solstice::preset::parse(readFixture());
+    REQUIRE(parsed.valid());
+    const auto withRoute = applyPlan(parsed.document,
+        solstice::preset::planModMatrixAdd(*parsed.document, "LFO 1:0", "Source 1:26"));
+    REQUIRE(withRoute.valid());
+
+    const auto sampler = solstice::preset::planSourceType(
+        *withRoute.document, 1, solstice::preset::SourceType::Sampler);
+    CHECK_FALSE(sampler.valid());
+
+    const auto granular = solstice::preset::planSourceType(
+        *withRoute.document, 1, solstice::preset::SourceType::Granular);
+    CHECK_FALSE(granular.valid());
+}
+
+TEST_CASE("source type plans reuse target records and require sample instruments")
+{
+    const auto parsed = solstice::preset::parse(readFixture());
+    REQUIRE(parsed.valid());
+
+    std::string stale = replaceOnce(readFixture(),
+        "</EQUATOR_PRESET>",
+        "  <PARAM id=\"Source 1 Noise Type\" value=\"0.5\"/>\r\n"
+        "</EQUATOR_PRESET>");
+    const auto staleParsed = solstice::preset::parse(std::move(stale));
+    REQUIRE(staleParsed.valid());
+    const auto plan = solstice::preset::planSourceType(
+        *staleParsed.document, 1, solstice::preset::SourceType::Noise);
+    REQUIRE(plan.valid());
+    const auto changed = applyPlan(staleParsed.document, plan);
+    REQUIRE(changed.valid());
+    std::size_t count = 0;
+    for (const auto& record : changed.document->parameters())
+    {
+        if (record.id == "Source 1 Noise Type")
+        {
+            ++count;
+            CHECK(record.value.value == "1.0");
+        }
+    }
+    CHECK(count == 1);
+
+    const std::string samplerModule =
+        "    <MODULE0>\r\n"
+        "      <INSTRUMENT uuid=\"cb273f52-b8b0-4a0b-af1f-beb53bfba576\" name=\"Nylon Guitar\"/>\r\n"
+        "    </MODULE0>\r\n";
+    const auto noInstrument = solstice::preset::parse(
+        replaceOnce(readFixture(), samplerModule, ""));
+    REQUIRE(noInstrument.valid());
+    CHECK_FALSE(solstice::preset::planSourceType(
+        *noInstrument.document, 1, solstice::preset::SourceType::Sampler).valid());
+    CHECK_FALSE(solstice::preset::planSourceType(
+        *noInstrument.document, 1, solstice::preset::SourceType::Granular).valid());
+
+    const auto invalidUuid = solstice::preset::parse(replaceOnce(readFixture(),
+        "uuid=\"cb273f52-b8b0-4a0b-af1f-beb53bfba576\"",
+        "uuid=\"cb273f52b8b04a0baf1fbeb53bfba576\""));
+    REQUIRE(invalidUuid.valid());
+    const auto invalidUuidPlan = solstice::preset::planSourceType(
+        *invalidUuid.document, 1, solstice::preset::SourceType::Sampler);
+    CHECK_FALSE(invalidUuidPlan.valid());
+    REQUIRE_FALSE(invalidUuidPlan.diagnostics.empty());
+    CHECK(invalidUuidPlan.diagnostics[0].message
+        == "The source needs one selected sampler instrument with a hyphenated UUID.");
+
+    const std::string opaqueTarget = replaceOnce(readFixture(),
+        "</EQUATOR_PRESET>",
+        "  <PARAM id=\"Source 1 Noise Type\" value=\"0.5\" opaque=\"keep\"/>\r\n"
+        "</EQUATOR_PRESET>");
+    const auto opaqueParsed = solstice::preset::parse(std::move(opaqueTarget));
+    REQUIRE(opaqueParsed.valid());
+    CHECK_FALSE(solstice::preset::planSourceType(
+        *opaqueParsed.document, 1, solstice::preset::SourceType::Noise).valid());
+
+    const auto sharedRoot = solstice::preset::parse(replaceOnce(readFixture(),
+        "</EQUATOR_PRESET>",
+        "</EQUATOR_PRESET><OPAQUE/>"));
+    REQUIRE(sharedRoot.valid());
+    CHECK_FALSE(solstice::preset::planSourceType(
+        *sharedRoot.document, 1, solstice::preset::SourceType::Noise).valid());
+}
+
+TEST_CASE("sampler instrument choice replaces only proven spans")
+{
+    const auto parsed = solstice::preset::parse(readFixture());
+    REQUIRE(parsed.valid());
+    const std::string uuid = "11111111-2222-3333-4444-555555555555";
+    const auto plan = solstice::preset::planSamplerInstrumentChoice(
+        *parsed.document, 3, uuid, "Selected Texture");
+    REQUIRE(plan.valid());
+    REQUIRE(plan.plan.edits.size() == 2);
+    const auto changed = applyPlan(parsed.document, plan);
+    REQUIRE(changed.valid());
+    REQUIRE(changed.document->samplerInstruments().size() == 6);
+    CHECK(changed.document->samplerInstruments()[2].uuid.value == uuid);
+    CHECK(changed.document->samplerInstruments()[2].name.value == "Selected Texture");
+
+    const auto samplerBlock = std::find_if(parsed.document->blocks().begin(),
+        parsed.document->blocks().end(),
+        [](const auto& block) { return block.name == "SAMPLER"; });
+    REQUIRE(samplerBlock != parsed.document->blocks().end());
+    std::string withoutSampler = *parsed.document->bytes();
+    withoutSampler.erase(samplerBlock->span.start, samplerBlock->span.end - samplerBlock->span.start);
+    const auto missing = solstice::preset::parse(withoutSampler);
+    REQUIRE(missing.valid());
+    CHECK_FALSE(solstice::preset::planSamplerInstrumentChoice(
+        *missing.document, 2, uuid, "Missing Block").valid());
+
+    std::string opaqueInstrument = replaceOnce(readFixture(),
+        "      <INSTRUMENT uuid=\"818b302d-dcb9-420d-a70f-1b5bc78559b5\" name=\"Granular - Textures\"/>",
+        "      <INSTRUMENT opaque=\"keep\" uuid=\"818b302d-dcb9-420d-a70f-1b5bc78559b5\" name=\"Granular - Textures\"/>");
+    const auto unknown = solstice::preset::parse(std::move(opaqueInstrument));
+    REQUIRE(unknown.valid());
+    CHECK_FALSE(solstice::preset::planSamplerInstrumentChoice(
+        *unknown.document, 3, uuid, "Still Exact").valid());
+    CHECK_FALSE(solstice::preset::planSamplerInstrumentChoice(
+        *unknown.document, 3, "not-a-uuid", "Name").valid());
+    CHECK_FALSE(solstice::preset::planSamplerInstrumentChoice(
+        *parsed.document, 3, uuid, std::string("bad\0name", 8)).valid());
+
+    std::string sharedLine = replaceOnce(readFixture(),
+        "      <INSTRUMENT uuid=\"cb273f52-b8b0-4a0b-af1f-beb53bfba576\" name=\"Nylon Guitar\"/>",
+        "      <INSTRUMENT uuid=\"cb273f52-b8b0-4a0b-af1f-beb53bfba576\" name=\"Nylon Guitar\"/><OPAQUE/>");
+    const auto shared = solstice::preset::parse(std::move(sharedLine));
+    REQUIRE(shared.valid());
+    CHECK_FALSE(solstice::preset::planSamplerInstrumentChoice(
+        *shared.document, 1, uuid, "Shared").valid());
+
+    std::string opaqueChild = replaceOnce(readFixture(),
+        "    <MODULE0>\r\n",
+        "    <MODULE0>\r\n      <OPAQUE/>\r\n");
+    const auto opaque = solstice::preset::parse(std::move(opaqueChild));
+    REQUIRE(opaque.valid());
+    CHECK_FALSE(solstice::preset::planSamplerInstrumentChoice(
+        *opaque.document, 1, uuid, "Opaque").valid());
+
+    const std::string module0 =
+        "    <MODULE0>\r\n"
+        "      <INSTRUMENT uuid=\"cb273f52-b8b0-4a0b-af1f-beb53bfba576\" name=\"Nylon Guitar\"/>\r\n"
+        "    </MODULE0>\r\n";
+    const std::string module1 =
+        "    <MODULE1>\r\n"
+        "      <INSTRUMENT uuid=\"cb273f52-b8b0-4a0b-af1f-beb53bfba576\" name=\"Nylon Guitar\"/>\r\n"
+        "    </MODULE1>\r\n";
+    const auto outOfOrder = solstice::preset::parse(
+        replaceOnce(readFixture(), module0 + module1, module1 + module0));
+    REQUIRE(outOfOrder.valid());
+    CHECK(solstice::preset::planSamplerInstrumentChoice(
+        *outOfOrder.document, 1, uuid, "Out Of Order").valid());
+
+    const auto duplicateModule = solstice::preset::parse(replaceOnce(
+        readFixture(), "</SAMPLER>", module0 + "  </SAMPLER>"));
+    REQUIRE(duplicateModule.valid());
+    CHECK_FALSE(solstice::preset::planSamplerInstrumentChoice(
+        *duplicateModule.document, 1, uuid, "Duplicate").valid());
+}
+
+TEST_CASE("Expression point plans move add and remove only interior points")
+{
+    const auto parsed = solstice::preset::parse(readFixture());
+    REQUIRE(parsed.valid());
+    const auto moved = applyPlan(parsed.document,
+        solstice::preset::planExpressionPointMove(
+            *parsed.document, "GLIDE0", 1, "0.1", "0.2"));
+    REQUIRE(moved.valid());
+    const auto movedCurve = std::find_if(moved.document->expressionCurves().begin(),
+        moved.document->expressionCurves().end(),
+        [](const auto& curve) { return curve.name == "GLIDE0"; });
+    REQUIRE(movedCurve != moved.document->expressionCurves().end());
+    CHECK(movedCurve->points[1].x.value == "0.1");
+    CHECK(movedCurve->points[1].y.value == "0.2");
+    REQUIRE(movedCurve->points[1].coef.has_value());
+    CHECK(movedCurve->points[1].coef->value == "0.0");
+    CHECK_FALSE(solstice::preset::planExpressionPointMove(
+        *parsed.document, "GLIDE0", 0, "0.0", "0.0").valid());
+    CHECK_FALSE(solstice::preset::planExpressionPointMove(
+        *parsed.document, "GLIDE0", 2, "0.9", "0.9").valid());
+    CHECK_FALSE(solstice::preset::planExpressionPointMove(
+        *parsed.document, "GLIDE0", 1, "-1.0", "0.0").valid());
+
+    const auto added = applyPlan(moved.document,
+        solstice::preset::planExpressionPointAdd(
+            *moved.document, "GLIDE0", "0.5", "0.6"));
+    REQUIRE(added.valid());
+    const auto addedCurve = std::find_if(added.document->expressionCurves().begin(),
+        added.document->expressionCurves().end(),
+        [](const auto& curve) { return curve.name == "GLIDE0"; });
+    REQUIRE(addedCurve != added.document->expressionCurves().end());
+    REQUIRE(addedCurve->points.size() == 4);
+    CHECK(addedCurve->points[2].x.value == "0.5");
+    REQUIRE(addedCurve->points[2].coef.has_value());
+    CHECK(addedCurve->points[2].coef->value == "0.0");
+    CHECK_FALSE(addedCurve->points.back().coef.has_value());
+
+    const auto removed = applyPlan(added.document,
+        solstice::preset::planExpressionPointRemove(
+            *added.document, "GLIDE0", 2));
+    REQUIRE(removed.valid());
+    CHECK(removed.document->bytes()->find("<NODE x=\"0.5\" y=\"0.6\" coef=\"0.0\"/>")
+        == std::string::npos);
+    CHECK_FALSE(solstice::preset::planExpressionPointRemove(
+        *added.document, "GLIDE0", 0).valid());
+    CHECK_FALSE(solstice::preset::planExpressionPointRemove(
+        *added.document, "GLIDE0", 3).valid());
+
+    const auto first = applyPlan(parsed.document,
+        solstice::preset::planExpressionPointAdd(
+            *parsed.document, "STRIKE0", "0.4", "0.7"));
+    REQUIRE(first.valid());
+    const auto strike = std::find_if(first.document->expressionCurves().begin(),
+        first.document->expressionCurves().end(),
+        [](const auto& curve) { return curve.name == "STRIKE0"; });
+    REQUIRE(strike != first.document->expressionCurves().end());
+    REQUIRE(strike->points.size() == 3);
+    CHECK(strike->points[0].x.value == "0.0");
+    CHECK(strike->points[1].x.value == "0.4");
+    CHECK(strike->points[2].x.value == "1.0");
+    CHECK_FALSE(solstice::preset::planExpressionPointAdd(
+        *parsed.document, "STRIKE0", "0.0", "0.5").valid());
+
+    const std::string unknownNode = replaceOnce(readFixture(),
+        "<NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n      <NODE x=\"1.0\" y=\"1.0\"/>",
+        "<NODE x=\"0.0\" y=\"0.0\" opaque=\"keep\" coef=\"0.0\"/>\r\n      <NODE x=\"1.0\" y=\"1.0\"/>");
+    const auto unknown = solstice::preset::parse(std::move(unknownNode));
+    REQUIRE(unknown.valid());
+    CHECK_FALSE(solstice::preset::planExpressionPointRemove(
+        *unknown.document, "GLIDE0", 1).valid());
+
+    const std::string sharedNode = replaceOnce(readFixture(),
+        "  <GLIDE0>\r\n"
+        "    <CURVE_STATE>\r\n"
+        "      <NODE x=\"-1.0\" y=\"-1.0\" coef=\"0.0\"/>\r\n"
+        "      <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n",
+        "  <GLIDE0>\r\n"
+        "    <CURVE_STATE>\r\n"
+        "      <NODE x=\"-1.0\" y=\"-1.0\" coef=\"0.0\"/>\r\n"
+        "      <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/><OPAQUE/>\r\n");
+    const auto shared = solstice::preset::parse(sharedNode);
+    REQUIRE(shared.valid());
+    const auto sharedGlide = std::find_if(shared.document->expressionCurves().begin(),
+        shared.document->expressionCurves().end(),
+        [](const auto& curve) { return curve.name == "GLIDE0"; });
+    REQUIRE(sharedGlide != shared.document->expressionCurves().end());
+    CHECK(shared.document->bytes()->substr(sharedGlide->span.start,
+        sharedGlide->span.end - sharedGlide->span.start).find("<OPAQUE/>")
+        != std::string::npos);
+    CHECK_FALSE(solstice::preset::planExpressionPointMove(
+        *shared.document, "GLIDE0", 1, "0.2", "0.3").valid());
+    CHECK_FALSE(solstice::preset::planExpressionPointAdd(
+        *shared.document, "GLIDE0", "0.5", "0.6").valid());
+    CHECK_FALSE(solstice::preset::planExpressionPointRemove(
+        *shared.document, "GLIDE0", 1).valid());
+
+    const std::string opaqueChild = replaceOnce(readFixture(),
+        "  <GLIDE0>\r\n    <CURVE_STATE>\r\n",
+        "  <GLIDE0>\r\n    <OPAQUE/>\r\n    <CURVE_STATE>\r\n");
+    const auto opaque = solstice::preset::parse(opaqueChild);
+    REQUIRE(opaque.valid());
+    CHECK_FALSE(solstice::preset::planExpressionPointAdd(
+        *opaque.document, "GLIDE0", "0.5", "0.6").valid());
+    CHECK_FALSE(solstice::preset::planExpressionPointRemove(
+        *opaque.document, "GLIDE0", 1).valid());
 }
 
