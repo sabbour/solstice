@@ -139,6 +139,12 @@ The app and UI part of this slice shows all four source types in the source card
 
 Branch `synth/source-engine`. Add the engine boundary, runtime compiler, deterministic render API, and the four source types across six slots. Add local assets only through runtime fixtures.
 
+The standalone source processor borrows immutable decoded data from its caller. Configuration prepares the sample regions before the audio callback. The Wavetable source interpolates within cycles and between adjacent cycles. Sampler and Granular both select the first valid region that matches the MIDI note and velocity.
+
+The Sampler plays from a region-relative offset at a rate set by the root note, pitch, and decoded sample rate. It interpolates across the loop boundary while the voice plays.
+
+The Granular source shortens each grain window to fit the frames available at its selected pitch. The window fades to zero before the sample read position leaves the region. Each voice frees finished grains before it starts new ones and skips a launch when all eight slots stay in use. Each voice mixes its seed before it draws values for grain pitch, pan, and direction. Tests use generated audio to check playback, timing, repeatability, and callback allocation.
+
 ### Slice F: routing and modulation
 
 Branch `synth/routing-modulation`. Add filters, source and FX routing, LFOs, envelopes, macros, MPE dimensions, curves, and Math. Add fixed-MIDI comparison for each route family.

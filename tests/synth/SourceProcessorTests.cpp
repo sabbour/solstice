@@ -1,17 +1,66 @@
 #include <doctest/doctest.h>
 
+#include "AssetDecoder.h"
 #include "SourceProcessor.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
+#include <malloc.h>
+#include <new>
 #include <vector>
 
 namespace
 {
+thread_local bool countAllocations = false;
+thread_local std::size_t allocationCount = 0;
+} // namespace
+
+void* operator new (std::size_t size)
+{
+    if (countAllocations)
+        ++allocationCount;
+    if (auto* memory = std::malloc (std::max (size, std::size_t {1})))
+        return memory;
+    throw std::bad_alloc {};
+}
+
+void* operator new[] (std::size_t size) { return ::operator new (size); }
+void operator delete (void* memory) noexcept { std::free (memory); }
+void operator delete[] (void* memory) noexcept { ::operator delete (memory); }
+void operator delete (void* memory, std::size_t) noexcept { ::operator delete (memory); }
+void operator delete[] (void* memory, std::size_t) noexcept { ::operator delete (memory); }
+
+void* operator new (std::size_t size, std::align_val_t alignment)
+{
+    if (countAllocations)
+        ++allocationCount;
+    if (auto* memory = _aligned_malloc (std::max (size, std::size_t {1}),
+                                       static_cast<std::size_t> (alignment)))
+        return memory;
+    throw std::bad_alloc {};
+}
+
+void* operator new[] (std::size_t size, std::align_val_t alignment)
+{
+    return ::operator new (size, alignment);
+}
+
+void operator delete (void* memory, std::align_val_t) noexcept { _aligned_free (memory); }
+void operator delete[] (void* memory, std::align_val_t) noexcept { _aligned_free (memory); }
+void operator delete (void* memory, std::size_t, std::align_val_t) noexcept { _aligned_free (memory); }
+void operator delete[] (void* memory, std::size_t, std::align_val_t) noexcept { _aligned_free (memory); }
+
+namespace
+{
+using solstice::synth::DecodedAudio;
+using solstice::synth::DecodedWavetable;
+using solstice::synth::GrainDirection;
 using solstice::synth::MidiEvent;
 using solstice::synth::Processor;
+using solstice::synth::SampleRegion;
 using solstice::synth::SourceProcessor;
 using solstice::synth::SourceProcessorConfig;
 using solstice::synth::SourceType;
@@ -44,11 +93,12 @@ std::size_t positiveCrossings (
 Render render (
     const SourceProcessorConfig& config,
     const std::vector<MidiEvent>& events,
-    const std::size_t sampleCount)
+    const std::size_t sampleCount,
+    double sampleRate = 48000.0)
 {
     SourceProcessor concrete;
     Processor& processor = concrete;
-    processor.prepare (48000.0);
+    processor.prepare (sampleRate);
     processor.configure (config);
 
     Render output {
@@ -61,6 +111,28 @@ Render render (
         events.data(),
         events.size());
     return output;
+}
+
+DecodedAudio rampSample (double sampleRate = 24000.0)
+{
+    DecodedAudio audio;
+    audio.sampleRate = sampleRate;
+    audio.channels.resize (2);
+    for (int index = 0; index < 32; ++index)
+    {
+        const auto value = static_cast<float> (index) / 32.0F;
+        audio.channels[0].push_back (value);
+        audio.channels[1].push_back (value * 0.5F);
+    }
+    return audio;
+}
+
+DecodedWavetable twoCycleTable()
+{
+    DecodedWavetable table;
+    table.cycleLength = 4;
+    table.samples = {0.0F, 1.0F, 0.0F, -1.0F, 1.0F, 0.0F, -1.0F, 0.0F};
+    return table;
 }
 } // namespace
 
@@ -356,4 +428,295 @@ TEST_CASE("negative MIDI velocity cannot release a voice")
         left.end(),
         [] (const float sample)
         { return sample == 0.0F; }));
+}
+
+TEST_CASE("decoded wavetable interpolates adjacent cycles and wraps phase")
+{
+    const auto table = twoCycleTable();
+    SourceProcessorConfig config;
+    config.source = SourceType::WavetableAsset;
+    config.wavetable = &table;
+    config.level = 1.0F;
+    config.pan = -1.0F;
+    const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 69, 127}};
+    const auto firstCycle = render (config, on, 9, 3520.0);
+    config.wavetablePosition = 0.25F;
+    const auto blended = render (config, on, 9, 3520.0);
+
+    CHECK(blended.left[0] == doctest::Approx (0.25));
+    CHECK(blended.left[1] == doctest::Approx (0.5));
+    CHECK(blended.left[2] == doctest::Approx (0.75));
+    CHECK(blended.left[7] == doctest::Approx (-0.25));
+    CHECK(blended.left[8] == blended.left[0]);
+    CHECK(blended.left != firstCycle.left);
+    CHECK(blended.left == render (config, on, 9, 3520.0).left);
+
+    config.wavetable = nullptr;
+    CHECK(rms (render (config, on, 9, 3520.0).left) == 0.0);
+}
+
+TEST_CASE("sampler selects a note and velocity region and resamples at the requested pitch")
+{
+    const auto ramp = rampSample();
+    auto soft = rampSample();
+    soft.channels = {{0.75F, 0.75F, 0.75F, 0.75F}};
+
+    std::array<SampleRegion, 2> regions {{ {&soft}, {&ramp} }};
+    regions[0].lowNote = regions[1].lowNote = 60;
+    regions[0].highNote = regions[1].highNote = 72;
+    regions[0].highVelocity = 63;
+    regions[1].lowVelocity = 64;
+    regions[1].startFrame = 1;
+    regions[1].endFrame = 6;
+    SourceProcessorConfig config;
+    config.source = SourceType::Sampler;
+    config.sampleRegions = regions.data();
+    config.sampleRegionCount = regions.size();
+    config.sampleStartOffset = 0.25F;
+    config.level = 1.0F;
+
+    constexpr auto centerGain = 0.7071067811865476;
+    const auto atRoot = render (config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 10);
+    CHECK(atRoot.left[0] == doctest::Approx (2.0 / 32.0 * centerGain));
+    CHECK(atRoot.left[1] == doctest::Approx (2.5 / 32.0 * centerGain));
+    CHECK(atRoot.right[1] == doctest::Approx (atRoot.left[1] * 0.5));
+    CHECK(atRoot.left[7] > 0.0F);
+    CHECK(atRoot.left[8] == 0.0F);
+
+    const auto octave = render (config, {{MidiEvent::Type::NoteOn, 0, 72, 127}}, 10);
+    CHECK(octave.left[1] == doctest::Approx (atRoot.left[2]));
+    regions[1].rootNote = 72;
+    CHECK(render (config, {{MidiEvent::Type::NoteOn, 0, 72, 127}}, 10).left == atRoot.left);
+    regions[1].rootNote = 60;
+    config.pitchSemitones = 12.0F;
+    CHECK(render (config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 10).left == octave.left);
+    const auto softRender = render (config, {{MidiEvent::Type::NoteOn, 0, 60, 63}}, 2);
+    CHECK(softRender.left[0] == doctest::Approx (0.75 * 63.0 / 127.0 * centerGain));
+    CHECK(softRender.left == softRender.right);
+    CHECK(rms (render (config, {{MidiEvent::Type::NoteOn, 0, 59, 127}}, 10).left) == 0.0);
+}
+
+TEST_CASE("sampler interpolates across the loop seam and releases on note-off")
+{
+    auto audio = rampSample();
+    audio.loopStart = 1;
+    audio.loopEnd = 3;
+    SampleRegion region {&audio};
+    SourceProcessorConfig config;
+    config.source = SourceType::Sampler;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    config.level = 1.0F;
+    config.pan = -1.0F;
+    config.releaseSeconds = 0.0F;
+    const std::vector<MidiEvent> events {
+        {MidiEvent::Type::NoteOn, 0, 60, 127},
+        {MidiEvent::Type::NoteOff, 9, 60, 0}
+    };
+    const auto looped = render (config, events, 12);
+    CHECK(looped.left[5] == doctest::Approx (1.5 / 32.0));
+    CHECK(looped.left[6] == looped.left[2]);
+    CHECK(looped.left[7] == looped.left[3]);
+    CHECK(looped.left[8] == looped.left[4]);
+    CHECK(looped.left[9] == 0.0F);
+
+    region.loop = false;
+    const auto oneShot = render (config, events, 12);
+    CHECK(oneShot.left[5] == doctest::Approx (2.5 / 32.0));
+    CHECK(oneShot.left[8] > looped.left[8]);
+}
+
+TEST_CASE("granular position and window controls change the rendered grains")
+{
+    const auto audio = rampSample (1000.0);
+    const SampleRegion region {&audio};
+    SourceProcessorConfig config;
+    config.source = SourceType::Granular;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    config.grainRateHz = 125.0F;
+    config.grainSizeSeconds = 0.008F;
+    config.level = 1.0F;
+    const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    const auto output = render (config, on, 24, 1000.0);
+    REQUIRE(rms (output.left) > 0.001);
+    CHECK(output.left == output.right);
+    CHECK(output.left[0] == 0.0F);
+    CHECK(output.left[1] > 0.0F);
+    CHECK(output.left[1] == output.left[9]);
+
+    SUBCASE("position moves the read start")
+    {
+        config.grainPosition = 1.0F;
+        CHECK(render (config, on, 24, 1000.0).left[1] > output.left[1]);
+    }
+    SUBCASE("the rate can stop grain launches")
+    {
+        config.grainRateHz = 0.0F;
+        CHECK(rms (render (config, on, 24, 1000.0).left) == 0.0);
+    }
+    SUBCASE("size changes grain duration")
+    {
+        config.grainSizeSeconds = 0.004F;
+        CHECK(render (config, on, 24, 1000.0).left[5] == 0.0F);
+        CHECK(output.left[5] > 0.0F);
+    }
+    SUBCASE("tilt and shape change the window")
+    {
+        config.grainTilt = 1.0F;
+        CHECK(render (config, on, 24, 1000.0).left[1] < output.left[1]);
+        config.grainTilt = 0.5F;
+        config.grainShape = 1.0F;
+        CHECK(render (config, on, 24, 1000.0).left[1] < output.left[1]);
+    }
+    SUBCASE("reverse starts at the opposite end of the grain")
+    {
+        config.grainDirection = GrainDirection::Reverse;
+        CHECK(render (config, on, 24, 1000.0).left[1] > output.left[1]);
+    }
+}
+
+TEST_CASE("random grains repeat across reset and audio block boundaries")
+{
+    const auto audio = rampSample (1000.0);
+    const SampleRegion region {&audio};
+    SourceProcessorConfig config;
+    config.source = SourceType::Granular;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    config.grainRateHz = 150.0F;
+    config.grainSizeSeconds = 0.017F;
+    config.grainWidth = 0.8F;
+    config.grainRandomDepth = 0.5F;
+    config.grainDirection = GrainDirection::Random;
+    const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    const auto reference = render (config, on, 64, 1000.0);
+    REQUIRE(rms (reference.left) > 0.001);
+    CHECK(reference.left != reference.right);
+    auto fixedPitch = config;
+    fixedPitch.grainRandomDepth = 0.0F;
+    CHECK(render (fixedPitch, on, 64, 1000.0).left != reference.left);
+
+    SourceProcessor processor;
+    processor.prepare (1000.0);
+    processor.configure (config);
+    std::vector<float> left (64), right (64);
+    processor.processBlock (left.data(), right.data(), 13, on.data(), on.size());
+    processor.processBlock (left.data() + 13, right.data() + 13, 51, nullptr, 0);
+    CHECK(left == reference.left);
+    CHECK(right == reference.right);
+    processor.reset();
+    processor.processBlock (left.data(), right.data(), left.size(), on.data(), on.size());
+    CHECK(left == reference.left);
+    CHECK(right == reference.right);
+}
+
+TEST_CASE("a pitched grain fades within the playable region in either direction")
+{
+    auto audio = rampSample (1000.0);
+    audio.channels = {std::vector<float> (20, 1.0F)};
+    SampleRegion region {&audio};
+    region.startFrame = 4;
+    region.endFrame = 14;
+    SourceProcessorConfig config;
+    config.source = SourceType::Granular;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    config.grainRateHz = 10.0F;
+    config.grainSizeSeconds = 0.05F;
+    config.level = 1.0F;
+    config.pan = -1.0F;
+    const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 72, 127}};
+
+    for (const auto direction : {GrainDirection::Forward, GrainDirection::Reverse})
+    {
+        config.grainDirection = direction;
+        const auto output = render (config, on, 7, 1000.0);
+        CHECK(output.left == std::vector<float> {0.0F, 0.5F, 1.0F, 0.5F, 0.0F, 0.0F, 0.0F});
+    }
+}
+
+TEST_CASE("the grain pool reuses a slot at the next scheduled launch")
+{
+    for (const auto frames : {40U, 42U})
+    {
+        CAPTURE(frames);
+        auto audio = rampSample (1000.0);
+        audio.channels = {std::vector<float> (frames, 1.0F)};
+        const SampleRegion region {&audio};
+        SourceProcessorConfig config;
+        config.source = SourceType::Granular;
+        config.sampleRegions = &region;
+        config.sampleRegionCount = 1;
+        config.grainRateHz = 200.0F;
+        config.grainSizeSeconds = 0.1F;
+        const auto output = render (config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 50, 1000.0);
+        REQUIRE(output.left[36] > 0.0F);
+        for (std::size_t i = 41; i < 50; ++i)
+            CHECK(output.left[i] == doctest::Approx (output.left[i - 5]));
+    }
+}
+
+TEST_CASE("repeated notes randomize first-grain pitch above and below the root")
+{
+    const auto audio = rampSample (1000.0);
+    const SampleRegion region {&audio};
+    SourceProcessorConfig config;
+    config.source = SourceType::Granular;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    config.grainSizeSeconds = 0.009F;
+    config.level = 1.0F;
+    config.pan = -1.0F;
+    constexpr std::size_t noteSpacing = 16;
+    std::vector<MidiEvent> events;
+    for (std::size_t i = 0; i < 32; ++i)
+        events.push_back ({MidiEvent::Type::NoteOn, i * noteSpacing, 60, 127});
+    const auto reference = render (config, events, events.size() * noteSpacing, 1000.0);
+    config.grainRandomDepth = 1.0F;
+    const auto randomized = render (config, events, reference.left.size(), 1000.0);
+
+    int higher = 0;
+    int lower = 0;
+    for (const auto& event : events)
+    {
+        const auto frame = event.sampleOffset + 1;
+        higher += randomized.left[frame] > reference.left[frame];
+        lower += randomized.left[frame] < reference.left[frame];
+    }
+    CHECK(higher >= 8);
+    CHECK(lower >= 8);
+}
+
+TEST_CASE("decoded source callbacks allocate no memory")
+{
+    auto audio = rampSample (1000.0);
+    audio.channels[0].resize (256, 0.5F);
+    audio.channels[1].resize (256, 0.25F);
+    const auto table = twoCycleTable();
+    const SampleRegion region {&audio};
+    SourceProcessorConfig config;
+    config.wavetable = &table;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    config.grainRateHz = 200.0F;
+    config.grainSizeSeconds = 0.1F;
+    const std::array<MidiEvent, 3> events {{
+        {MidiEvent::Type::NoteOn, 0, 60, 127},
+        {MidiEvent::Type::NoteOn, 3, 64, 127},
+        {MidiEvent::Type::NoteOff, 100, 60, 0}
+    }};
+    SourceProcessor processor;
+    processor.prepare (1000.0);
+    std::array<float, 256> left {}, right {};
+    for (const auto source : {SourceType::WavetableAsset, SourceType::Sampler, SourceType::Granular})
+    {
+        config.source = source;
+        processor.configure (config);
+        allocationCount = 0;
+        countAllocations = true;
+        processor.processBlock (left.data(), right.data(), left.size(), events.data(), events.size());
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+    }
 }
