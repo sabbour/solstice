@@ -15,6 +15,7 @@ const juce::String pageKey { "solstice.page" };
 const juce::String controlKey { "solstice.control" };
 
 constexpr int padding { tokens::space::sm };
+constexpr int scrollBarThickness { static_cast<int>(tokens::size::trackWidth) };
 
 void append(juce::AttributedString& text, const juce::String& line, const tokens::TypeRole& role, std::uint32_t ink)
 {
@@ -69,14 +70,14 @@ public:
 
     void paint(juce::Graphics& graphics) override
     {
-        layout_.draw(graphics, getLocalBounds().reduced(padding).toFloat());
+        layout_.draw(graphics, getLocalBounds().reduced(padding, 0).toFloat());
     }
 
 private:
     void layoutText()
     {
         layout_.createLayout(text_, static_cast<float>(juce::jmax(1, width_ - padding * 2)));
-        setSize(width_, static_cast<int>(std::ceil(layout_.getHeight())) + padding * 2);
+        setSize(width_, static_cast<int>(std::ceil(layout_.getHeight())));
         repaint();
     }
 
@@ -94,8 +95,9 @@ HelpView::HelpView() : body_(std::make_unique<Body>())
     getProperties().set(controlKey, "Read-only text");
 
     viewport_.setViewedComponent(body_.get(), false);
-    // The wheel scrolls the text, but no scroll bar takes width from the small panel.
-    viewport_.setScrollBarsShown(false, false, true, false);
+    // A thin vertical scroll bar shows only when the text is taller than the panel.
+    viewport_.setScrollBarsShown(true, false);
+    viewport_.setScrollBarThickness(scrollBarThickness);
     viewport_.setWantsKeyboardFocus(false);
     viewport_.setAccessible(false);
     addAndMakeVisible(viewport_);
@@ -193,8 +195,9 @@ void HelpView::paint(juce::Graphics& graphics)
 
 void HelpView::resized()
 {
-    viewport_.setBounds(getLocalBounds());
-    body_->setTextWidth(getWidth());
+    // The text clips inside the padding, not at the frame border.
+    viewport_.setBounds(getLocalBounds().reduced(0, padding));
+    layoutBody();
 }
 
 bool HelpView::keyPressed(const juce::KeyPress& key)
@@ -208,7 +211,7 @@ bool HelpView::keyPressed(const juce::KeyPress& key)
     }
 
     const auto line = tokens::type::detail.lineHeight;
-    const auto page = juce::jmax(line, viewport_.getHeight() - padding * 2);
+    const auto page = juce::jmax(line, viewport_.getHeight());
     if (code == juce::KeyPress::upKey)
         scrollBy(-line);
     else if (code == juce::KeyPress::downKey)
@@ -236,6 +239,24 @@ void HelpView::scrollBy(int delta)
 void HelpView::updateBody()
 {
     body_->setText(model_.has_value() ? attributed(*model_) : juce::AttributedString());
+    layoutBody();
+}
+
+void HelpView::layoutBody()
+{
     body_->setTextWidth(getWidth());
+    // The scroll bar takes width from the text. The text then wraps again at the smaller width.
+    if (body_->getHeight() > viewport_.getHeight())
+        body_->setTextWidth(getWidth() - scrollBarThickness);
+}
+
+bool HelpView::showsScrollBar() const
+{
+    return viewport_.isVerticalScrollBarShown() && viewport_.canScrollVertically();
+}
+
+int HelpView::visibleHeight() const
+{
+    return viewport_.getHeight();
 }
 } // namespace solstice::ui

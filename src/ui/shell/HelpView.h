@@ -26,7 +26,8 @@ enum class HelpPlace
 /**
  * Read-only view of one help model. AppShell owns one HelpView on the canvas
  * and puts it at the help place. The view draws the title, the value, each
- * notice, the summary, the detail, and the domain. Long text scrolls. In the
+ * notice, the summary, the detail, and the domain. Text that is taller than
+ * the view scrolls, and a thin vertical scroll bar shows. In the
  * InfoPanel and ModeBox places it draws the tile frame of the panel under it.
  * In the Strip place it draws the chrome fill with a top hairline.
  *
@@ -75,6 +76,10 @@ public:
     int scrollPosition() const;
     /** Returns the height of the full text in px. */
     int contentHeight() const;
+    /** Returns the height of the text area that shows in px. */
+    int visibleHeight() const;
+    /** Returns true when the vertical scroll bar shows because the text is taller than the text area. */
+    bool showsScrollBar() const;
 
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
     void paint(juce::Graphics&) override;
@@ -90,6 +95,7 @@ private:
 
     void scrollBy(int delta);
     void updateBody();
+    void layoutBody();
 
     std::optional<HelpModel> model_;
     HelpPlace place_ { HelpPlace::None };
