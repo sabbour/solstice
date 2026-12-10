@@ -72,7 +72,8 @@ public:
         std::vector<PresetReadbackField> expectedFields = {});
 
     // The driver sends each sequential state readback.
-    // Decode errors return Failed.
+    // Non-transient decode errors return Failed.
+    // Transient payload errors poll and retry like unsettled states.
     // An unsettled third attempt returns Done with mismatches when expected fields exist and the UUID matches, or Failed otherwise.
     [[nodiscard]] Action onReadback (
         const PluginStateBlob& readback);
@@ -84,6 +85,7 @@ private:
     std::string presetBytes_;
     std::string expectedUuid_;
     std::vector<PresetReadbackField> expectedFields_;
+    std::string lastTransientError_;
     int settlePolls_ = 0;
     int sequentialMatches_ = 0;
     int attempt_ = 0;

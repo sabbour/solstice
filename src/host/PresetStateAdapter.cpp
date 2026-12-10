@@ -391,6 +391,7 @@ LoadedPreset PresetStateAdapter::readLoadedPreset (
     if (! data.fromBase64Encoding (stateData))
     {
         result.error = "Equator2 plugin state is not readable.";
+        result.transient = true;
         return result;
     }
     if (data.getSize() <= equator2StateHeader.size()
@@ -401,6 +402,7 @@ LoadedPreset PresetStateAdapter::readLoadedPreset (
             != 0)
     {
         result.error = "Equator2 plugin state has an unknown layout.";
+        result.transient = true;
         return result;
     }
 
@@ -413,6 +415,7 @@ LoadedPreset PresetStateAdapter::readLoadedPreset (
     if (position >= size)
     {
         result.error = "Equator2 plugin state has no UUID terminator.";
+        result.transient = true;
         return result;
     }
 
@@ -421,6 +424,7 @@ LoadedPreset PresetStateAdapter::readLoadedPreset (
     if (! core.isValid() || ! core.hasType ("Eq2CoreState"))
     {
         result.error = "Equator2 plugin state has an unreadable core state.";
+        result.transient = true;
         return result;
     }
 
