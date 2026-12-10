@@ -21,6 +21,8 @@
 #include "components/VerticalSlider.h"
 #include "components/XyPad.h"
 #include "schema/ControlCatalog.h"
+#include "shell/HelpView.h"
+#include "theme/Tokens.h"
 
 #include <algorithm>
 #include <map>
@@ -1284,4 +1286,33 @@ TEST_CASE("Lower workspace dims the piano and shows status caption until VST3 is
     workspace.setModel(model);
     CHECK(piano.model().enabled);
     CHECK(piano.model().statusCaption.isEmpty());
+}
+
+TEST_CASE("The Info panel scrolls long help with a notice, so no line clips at the bottom border")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto help = ui::catalogHelp(std::string_view("workspace.expression.graph"), std::nullopt,
+                                { { ui::HelpNoticeKind::Unsupported, "Solstice keeps the stored curve points of this preset.",
+                                    "Play the piano to hear the curve." } });
+    REQUIRE(help.has_value());
+
+    ui::HelpView view;
+    view.setPlace(ui::HelpPlace::InfoPanel);
+    const auto& info = ui::tokens::canvas::info;
+    view.setBounds(0, 0, info.width, info.height);
+    view.setModel(help);
+
+    // The text area stays inside the frame padding, so a cut line never touches the border.
+    CHECK(view.visibleHeight() == info.height - ui::tokens::space::sm * 2);
+    REQUIRE(view.contentHeight() > view.visibleHeight());
+    CHECK(view.showsScrollBar());
+
+    for (int step = 0; step < 32; ++step)
+        view.keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+    CHECK(view.scrollPosition() + view.visibleHeight() == view.contentHeight());
+
+    // Short help fits and shows no scroll bar.
+    view.setModel(ui::HelpModel { "short", "Title", "One line.", {}, std::nullopt, {}, {} });
+    CHECK(view.contentHeight() <= view.visibleHeight());
+    CHECK_FALSE(view.showsScrollBar());
 }
