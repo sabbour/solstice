@@ -18,7 +18,7 @@ The starting sound comes from a user-created `init MPE` export with 458 `<PARAM>
 
 ### Edit the sound
 
-In V1, you can use the built-in Wavetable and Noise types for Source 1 through Source 6. You can shape those sources with Filter 1 and Filter 2, Routing, and FX 1 and FX 2. You can also edit supported fields for Macros, Envelopes, LFOs, Keytracking, and Global settings. V1 does not support Sampler, Granular, or external audio assets.
+You can use Wavetable, Sampler, Noise, and Granular for Source 1 through Source 6. You can shape those sources with Filter 1 and Filter 2, Routing, and FX 1 and FX 2. You can also edit Macros, Envelopes, LFOs, MPE Expression, Keytracking, and Global settings. External sample and Wavetable assets stay on the local computer.
 
 The schema classifies every preset format 2.0.11 field. The classification determines what happens to a field in the editor:
 
@@ -42,11 +42,15 @@ A route makes a modulation source move a destination control, for example LFO 1 
 
 Until the editor supports removal of routes with more than two nodes, Solstice blocks edits that remove those routes. Other edits keep the full node list.
 
-On `SYNTH`, you can switch a source from Wavetable to Noise or from Noise to Wavetable. The switch keeps the common controls and the routing. It also keeps the settings of the type that you leave, so a switch back restores them. Imported Sampler and Granular sources keep their type, content, and settings.
+On `SYNTH`, you can switch a source among Wavetable, Sampler, Noise, and Granular. The switch keeps the common controls and routing. It resets the type-specific controls to the native defaults and keeps the source's stored asset references. Solstice shows each setting that resets before the user applies the change.
 
 The wavetable browser lists the wavetables of the base library and of your installed Soundpacks. A preset can refer to a wavetable that is not on your computer. Solstice keeps that reference until you choose a replacement.
 
+The Sampler and Granular content browser lists local sample sets. A preset keeps an unresolved sample reference without replacement. Solstice marks that reference as unavailable and keeps the previous accepted sound until the user selects an available asset.
+
 A Keytracking curve changes a value across the range of notes. In `KEYTRACKING`, you can add, move, or remove interior points on each of the four curves. The curve uses the same note axis as the piano. The two end points keep their pitch positions, but you can change their amount. A point stays between its neighbors while you move it. A key press on the piano plays a note, and the curve stays the same.
+
+An MPE Expression curve changes a dimension across its native range. Solstice lets the user select and move points on Strike, Glide, Slide, Press, and Lift. The user can add an interior point or remove an existing interior point. The first and last points stay in place because the host uses the first Slide coordinate to select the curve domain. Slide uses the preset's absolute or relative mode. Solstice keeps the original point order and writes only the owned node spans.
 
 Each completed structural change is one undo step. This includes a move and a type change that removes routes. A canceled gesture or a gesture with no change leaves the preset, the unsaved marker, and the audition as they were. Some edits cannot keep the data that Solstice does not understand. For such an edit, Solstice leaves the preset as it is and tells you why the edit is not available.
 
@@ -80,6 +84,8 @@ The acceptance cases cover file preservation, preset identity, and sound in the 
 4. Create a preset from the `init MPE.equatorpreset` baseline. Change Wavetable, Filter, Envelope, Modulation, and FX parameters. The saved preset reopens with the same field values. It loads and plays the expected sound in `Equator2.exe` and patched `ROLI Studio Player.exe`. [VST3 acceptance](VST3_HOST.md#acceptance) covers the same preset in patched `ROLI Studio Player.vst3`.
 5. Load and move an effect to the other lane. Undo restores the exact previous bytes. Redo restores the moved effect, its settings, and its routes. Select `Empty` and save. The effect stays absent after reopen.
 6. Add and remove a route, switch a source type and choose a wavetable, then add, move, and remove a Keytracking point. Save and reopen. The stored changes and the audition agree.
+7. Switch each of the six sources among Wavetable, Sampler, Noise, and Granular. Save and reopen. The source type, asset reference, default settings, and available routes agree with Equator2.
+8. Edit each MPE Expression curve. Save and reopen. The point order, point values, Slide mode, VST3 readback, and audible MPE response agree.
 
 The [format tests](PRESET_FORMAT.md#validation-tests) use golden fixtures, single-field changes, and randomized valid edits. The [host tests](PRESET_FORMAT.md#host-proof-boundary) cover load, sound, and save-back.
 
@@ -93,6 +99,7 @@ Phase 0 establishes the file contract. Phase 4 uses it to connect the editor con
 | 4: Preset Control Wiring | [#6](https://github.com/sabbour/solstice/issues/6) | Not written | Maps controls to preset fields and applies the changes to the hosted sound. |
 | Effects and structural editing | [#108](https://github.com/sabbour/solstice/issues/108) | [Structural editing](../design/structural-editing.md) | Edits effects, routes, source types, wavetable references, and Keytracking points. |
 | Older preset editing | [#194](https://github.com/sabbour/solstice/issues/194) | [Older preset editing](../design/older-preset-editing.md) | Upgrades a supported older preset to an editable `2.0.11` copy. |
+| Complete synthesis | [#237](https://github.com/sabbour/solstice/issues/237) | [Full synthesis and feedback](../design/full-synthesis.md) | Adds all source types, MPE curve editing, sound feedback, and an independent engine. |
 
 ## Related documents
 
@@ -102,3 +109,4 @@ The format, control inventory, editor, and host documents describe different par
 - [Control matrix](CONTROL_MATRIX.md): Native IDs and initial raw values from the `init MPE` export.
 - [Editor UI](EDITOR_UI.md): Control presentation and navigation.
 - [VST3 host](VST3_HOST.md): Audio preview and live macro updates.
+- [Solstice synth engine](SYNTH_ENGINE.md): Independent synthesis and differential sound proof.

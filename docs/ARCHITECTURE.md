@@ -11,7 +11,8 @@ src/
   app/         composition root, startup, navigation, sessions, background jobs
   ui/          views, theme, generated controls, component gallery
   preset/      exact preset format 2.0.11 parser, schema, edit plans, canonical emitter
-  host/        ROLI Studio Player VST3 adapter, audio and MIDI, state reload
+  host/        audio devices, MIDI, VST3 adapter, and state reload
+  synth/       original Solstice DSP, runtime preset compiler, and source assets
   setup/       EXE/VST3 readiness and transactional patch coordinator
   soundpacks/  multi-pack workspace, validation, manifests, install and recovery
   win/         Windows Known Folders, paths, identity, durable file operations
@@ -20,6 +21,7 @@ tests/
   preset/      format, schema, preservation, UUID and generation tests
   ui/          component snapshots and interaction tests
   host/         fake-host tests and real-host probes
+  synth/        deterministic render, voice, source, route, modulation, and effect tests
   setup/        hash, backup, failure and recovery tests
   soundpacks/  manifests, collisions, batch install and journal recovery
 ```
@@ -30,6 +32,7 @@ tests/
 - `ui` consumes typed view models and emits typed actions. It does not open files, run patch scripts, or call the VST3 directly.
 - `preset` depends only on the C++ standard library and generated schema data. It knows nothing about JUCE, Windows paths, or VST3.
 - `host` depends on JUCE Audio plus small `win` utilities. It never parses editor text.
+- `synth` depends on JUCE Audio, `preset`, and small `win` path utilities. It never writes files. The audio callback never parses the preset or resolves assets.
 - `setup` and `soundpacks` own their own recovery journals. Do not create a generic transaction framework for two different operations.
 - `win` owns filesystem details and never knows Equator2 concepts.
 
@@ -77,6 +80,22 @@ The `preset` module never creates a VST3 state object. A separate `host/PresetSt
 The adapter suspends and drains processing before full-state reload. Macro parameters update live. Revision IDs prevent stale callbacks from reporting old sound state as current.
 
 `app/HostService` owns `HostSession`, `PresetReload`, and `LiveAudio`. It checks the patched VST3 hash, then loads the canonical init preset. The service changes the top-bar status from Loading to Ready or Error. `PresetReload` waits for stable state on the app timer. `LiveAudio` then connects the session to the default output and MIDI inputs.
+
+### Audio engines
+
+```text
+compile(preset, assets) -> RuntimePreset
+prepare(runtimePreset)
+swap(runtimePreset)
+processBlock(audio, midi)
+snapshot() -> SourceFeedback
+```
+
+`app` selects the ROLI Studio Player VST3 engine or the Solstice synth engine. `host/LiveAudio` owns audio devices and MIDI, so both engines use one live processing path. The VST3 adapter keeps `PresetStateAdapter`, plugin state readback, and parameter discovery. `synth` owns the original processor and its runtime compiler.
+
+Compilation, file reads, and asset decoding run off the audio thread. `RuntimePreset` contains copied values, route tables, curves, decoded assets, and preallocated voice state. The audio callback processes MIDI and buffers without allocation or file access. The active engine keeps its current runtime state until the next compile completes. A failed swap leaves that state and the audio output active.
+
+The VST3 engine and the Solstice engine share no proprietary implementation. The VST3 state remains opaque compatibility data. The Solstice engine implements the behavior that [Solstice synth engine](specs/SYNTH_ENGINE.md) defines from controlled exports and audio observations.
 
 ### Onboarding
 
