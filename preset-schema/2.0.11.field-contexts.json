@@ -202,6 +202,18 @@
           ],
           "connections": [],
           "events": []
+        },
+        {
+          "writes": [],
+          "connections": [],
+          "wavetables": [
+            {
+              "source": 1,
+              "id": "pulse",
+              "name": ""
+            }
+          ],
+          "events": []
         }
       ],
       "reason": ""
@@ -2787,8 +2799,59 @@
       "field": "Output to Dry Mixer Gain",
       "variants": [
         {
-          "writes": [],
-          "connections": [],
+          "writes": [
+            {
+              "id": "Effect 1 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 1 Type",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 4 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 4 Type",
+              "raw": "5.0"
+            },
+            {
+              "id": "Effect 5 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 5 Type",
+              "raw": "11.0"
+            },
+            {
+              "id": "Effect 7 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Effect 7 Type",
+              "raw": "5.0"
+            },
+            {
+              "id": "Output to FX 2 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 to Filter 2 Mixer Gain",
+              "raw": "0.0"
+            },
+            {
+              "id": "Input 2 to FX 1 Mixer Gain",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [
+            {
+              "index": 9,
+              "source": "Amp Envelope:0",
+              "dest": "Source 2:0"
+            }
+          ],
           "events": []
         }
       ],
@@ -3271,14 +3334,8 @@
     {
       "id": "Modulation Legacy Mode",
       "field": "Modulation Legacy Mode",
-      "variants": [
-        {
-          "writes": [],
-          "connections": [],
-          "events": []
-        }
-      ],
-      "reason": ""
+      "variants": [],
+      "reason": "ROLI Studio Player stores and clamps Modulation Legacy Mode, but renders identical audio for Off and On."
     },
     {
       "id": "Preset Level",
@@ -3295,8 +3352,27 @@
     {
       "id": "Source N Sampler Normalisation Gain",
       "field": "Source 4 Sampler Normalisation Gain",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 4 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 4 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Source N Wavetable Detune",
@@ -3459,11 +3535,19 @@
           "writes": [
             {
               "id": "Math 1 Source 1 Amount",
-              "raw": "1.0"
+              "raw": "0.0"
             },
             {
               "id": "Math 1 Mode",
               "raw": "2.0"
+            },
+            {
+              "id": "LFO 1 Wave Shape",
+              "raw": "0.0"
+            },
+            {
+              "id": "LFO 1 Frequency",
+              "raw": "0.5"
             }
           ],
           "connections": [
@@ -3474,7 +3558,36 @@
             },
             {
               "index": 3,
-              "source": "Strike 1:0",
+              "source": "LFO 1:0",
+              "dest": "Math 1:0"
+            }
+          ],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Math 1 Source 1 Amount",
+              "raw": "0.5"
+            },
+            {
+              "id": "Math 1 Mode",
+              "raw": "2.0"
+            },
+            {
+              "id": "Amp Envelope Attack",
+              "raw": "0.5"
+            }
+          ],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Math 1:0",
+              "dest": "Source 1:1"
+            },
+            {
+              "index": 3,
+              "source": "Amp Envelope:0",
               "dest": "Math 1:0"
             }
           ],
@@ -4958,92 +5071,809 @@
     {
       "id": "Source N Granular BPM Sync Enabled",
       "field": "Source 3 Granular BPM Sync Enabled",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Rate",
+              "raw": "0.9"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Rate",
+              "raw": "0.05"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Source N Granular Rate",
       "field": "Source 3 Granular Rate",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular BPM Sync Enabled",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular BPM Sync Enabled",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Source N Granular Position",
       "field": "Source 3 Granular Position",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Scan Rate",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Grain Size",
+              "raw": "0.1"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Source N Granular Grain Size",
       "field": "Source 3 Granular Grain Size",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Position",
+              "raw": "0.5"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Source N Granular Grain Tilt",
       "field": "Source 3 Granular Grain Tilt",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Note or Index",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Source N Granular Grain Shape",
       "field": "Source 3 Granular Grain Shape",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Grain Size",
+              "raw": "0.2"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Source N Granular Pitch Random Depth",
       "field": "Source 3 Granular Pitch Random Depth",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Note or Index",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Source N Granular Start Position Random Depth",
       "field": "Source 3 Granular Start Position Random Depth",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Position",
+              "raw": "0.5"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Source N Granular Stereo Width",
       "field": "Source 3 Granular Stereo Width",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Position",
+              "raw": "0.5"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Source N Granular Sampler Index",
       "field": "Source 3 Granular Sampler Index",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Note or Index",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Source N Granular Note or Index",
       "field": "Source 3 Granular Note or Index",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Sampler Index",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Sampler Index",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Source N Granular Update Grain Pitch",
       "field": "Source 3 Granular Update Grain Pitch",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 1,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 12000,
+              "kind": "pitchWheel",
+              "channel": 1,
+              "number": 0,
+              "value": 12000
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 1,
+              "number": 60,
+              "value": 0
+            }
+          ]
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Source N Granular Scan Rate",
       "field": "Source 3 Granular Scan Rate",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Position",
+              "raw": "0.5"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Source N Granular Grain Direction",
       "field": "Source 3 Granular Grain Direction",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        },
+        {
+          "writes": [
+            {
+              "id": "Source 3 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 3 Granular Pitch Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Start Position Random Depth",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 3 Granular Note or Index",
+              "raw": "0.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Source N Sampler Start Offset",
       "field": "Source 4 Sampler Start Offset",
-      "variants": [],
-      "reason": "Sampler and Granular sources need sample assets. The proof uses no ROLI assets."
+      "variants": [
+        {
+          "writes": [
+            {
+              "id": "Source 4 Enabled",
+              "raw": "1.0"
+            },
+            {
+              "id": "Source 1 Enabled",
+              "raw": "0.0"
+            },
+            {
+              "id": "Source 4 to Filter 1 Mixer Gain",
+              "raw": "1.0"
+            }
+          ],
+          "connections": [],
+          "events": []
+        }
+      ],
+      "reason": ""
     },
     {
       "id": "Amp Envelope BPM Sync Enabled",
@@ -5698,6 +6528,46 @@
             }
           ],
           "events": []
+        },
+        {
+          "writes": [],
+          "connections": [
+            {
+              "index": 2,
+              "source": "Note On Flip Flop 1:0",
+              "dest": "Source 1:1"
+            }
+          ],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 1,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 24000,
+              "kind": "noteOff",
+              "channel": 1,
+              "number": 60,
+              "value": 0
+            },
+            {
+              "frame": 25000,
+              "kind": "noteOn",
+              "channel": 1,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 60000,
+              "kind": "noteOff",
+              "channel": 1,
+              "number": 60,
+              "value": 0
+            }
+          ]
         }
       ],
       "reason": ""

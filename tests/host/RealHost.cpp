@@ -1,14 +1,18 @@
 #include <doctest/doctest.h>
 
 #include "HostSession.h"
+#include "EditorViewState.h"
 #include "FieldProof.h"
 #include "HostMidi.h"
 #include "LiveAudio.h"
 #include "PerformanceParameters.h"
 #include "Preset.h"
 #include "PresetReload.h"
+#include "PresetSession.h"
 #include "PresetStateAdapter.h"
+#include "PresetWiring.h"
 #include "Win.h"
+#include "schema/ControlCatalog.h"
 
 #include <juce_events/juce_events.h>
 
@@ -1601,5 +1605,282 @@ TEST_CASE("real host proves structural edits")
         const auto renderRemoved = loaded.session->renderFixedMidi();
         REQUIRE(renderRemoved.ok());
         CHECK(differenceRms (renderKeyBase, renderRemoved) < 0.0001);
+    }
+}
+
+namespace
+{
+std::string extractModule0Instrument(const std::string& bytes)
+{
+    const auto modStart = bytes.find("<MODULE0>");
+    const auto modEnd = bytes.find("</MODULE0>", modStart);
+    if (modStart == std::string::npos || modEnd == std::string::npos)
+        return {};
+    const auto instStart = bytes.find("<INSTRUMENT ", modStart);
+    const auto instEnd = bytes.find("/>", instStart);
+    if (instStart == std::string::npos || instEnd == std::string::npos || instEnd > modEnd)
+        return {};
+    return bytes.substr(instStart, instEnd - instStart + 2);
+}
+
+bool replaceModuleInstrument(std::string& bytes, const int moduleIndex, const std::string& instrumentTag)
+{
+    const auto openTag = "<MODULE" + std::to_string(moduleIndex) + ">";
+    const auto closeTag = "</MODULE" + std::to_string(moduleIndex) + ">";
+    const auto modStart = bytes.find(openTag);
+    const auto modEnd = bytes.find(closeTag, modStart);
+    if (modStart == std::string::npos || modEnd == std::string::npos)
+        return false;
+    const auto instStart = bytes.find("<INSTRUMENT ", modStart);
+    const auto instEnd = bytes.find("/>", instStart);
+    if (instStart == std::string::npos || instEnd == std::string::npos || instEnd > modEnd)
+        return false;
+    bytes.replace(instStart, instEnd - instStart + 2, instrumentTag);
+    return true;
+}
+
+std::shared_ptr<const solstice::preset::PresetDocument> injectLocalRoliInstruments(
+    const solstice::preset::PresetDocument& baseline)
+{
+    const auto documents = solstice::win::knownFolder(solstice::win::KnownFolder::PublicDocuments);
+    if (! documents.status.ok)
+        std::exit(77);
+    const auto equatorRoot = documents.path / "ROLI" / "Equator2";
+    if (! std::filesystem::is_directory(equatorRoot))
+    {
+        MESSAGE("ROLI Equator2 assets are missing under Public Documents. Skipping with code 77.");
+        std::exit(77);
+    }
+
+    const auto findInstrumentByName = [&equatorRoot] (const std::string& targetName) -> std::string
+    {
+        const auto presetsRoot = equatorRoot / "Factory Library" / "Presets";
+        if (! std::filesystem::is_directory(presetsRoot))
+            return {};
+        const auto needle = "name=\"" + targetName + "\"";
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(presetsRoot))
+        {
+            if (! entry.is_regular_file() || entry.path().extension() != ".equatorpreset")
+                continue;
+            const auto bytes = readFile(entry.path());
+            const auto at = bytes.find(needle);
+            if (at == std::string::npos)
+                continue;
+            const auto start = bytes.rfind("<INSTRUMENT ", at);
+            const auto end = bytes.find("/>", at);
+            if (start != std::string::npos && end != std::string::npos && end - start < 256)
+                return bytes.substr(start, end - start + 2);
+        }
+        return {};
+    };
+
+    const auto smallestInstrumentName = [&equatorRoot] (const char* sub) -> std::string
+    {
+        const auto root = equatorRoot / "Factory Library" / "Samples" / sub;
+        if (! std::filesystem::is_directory(root))
+            return {};
+        std::uintmax_t bestSize = (std::numeric_limits<std::uintmax_t>::max)();
+        std::string bestName;
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
+        {
+            if (! entry.is_regular_file() || entry.path().extension() != ".roliinstrument")
+                continue;
+            std::uintmax_t folderSize = 0;
+            for (const auto& f : std::filesystem::directory_iterator(entry.path().parent_path()))
+                if (f.is_regular_file())
+                    folderSize += f.file_size();
+            if (folderSize < bestSize)
+            {
+                bestSize = folderSize;
+                bestName = entry.path().stem().string();
+            }
+        }
+        return bestName;
+    };
+
+    std::string samplerInstrument = findInstrumentByName("Concert Flute - Attack");
+    if (samplerInstrument.empty())
+        if (const auto name = smallestInstrumentName("sampler"); ! name.empty())
+            samplerInstrument = findInstrumentByName(name);
+    if (samplerInstrument.empty())
+        if (const auto name = smallestInstrumentName("sampler"); ! name.empty())
+            samplerInstrument = findInstrumentByName(name);
+    std::string granularInstrument;
+    if (const auto name = smallestInstrumentName("granular"); ! name.empty())
+        granularInstrument = findInstrumentByName(name);
+
+    const auto templates = equatorRoot / "Factory Library" / "Preset Templates" / "MPE";
+    if (samplerInstrument.empty())
+        if (const auto p = templates / "Acoustic Guitar.equatorpreset"; std::filesystem::is_regular_file(p))
+            samplerInstrument = extractModule0Instrument(readFile(p));
+    if (granularInstrument.empty())
+        if (const auto p = templates / "Granular Basic Scan.equatorpreset"; std::filesystem::is_regular_file(p))
+            granularInstrument = extractModule0Instrument(readFile(p));
+
+    if (samplerInstrument.empty() || granularInstrument.empty())
+    {
+        const auto presetsRoot = equatorRoot / "Factory Library" / "Presets";
+        if (std::filesystem::is_directory(presetsRoot))
+        {
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(presetsRoot))
+            {
+                if (! entry.is_regular_file() || entry.path().extension() != ".equatorpreset")
+                    continue;
+                const auto bytes = readFile(entry.path());
+                const auto parsed = solstice::preset::parse(bytes);
+                if (! parsed.valid())
+                    continue;
+                const auto type = parameterValue(*parsed.document, "Source 1 Type");
+                if (samplerInstrument.empty() && type == "1.0")
+                    samplerInstrument = extractModule0Instrument(bytes);
+                if (granularInstrument.empty() && type == "3.0")
+                    granularInstrument = extractModule0Instrument(bytes);
+                if (! samplerInstrument.empty() && ! granularInstrument.empty())
+                    break;
+            }
+        }
+    }
+
+    if (samplerInstrument.empty() || granularInstrument.empty())
+    {
+        MESSAGE("No local ROLI Sampler/Granular instrument found under Public Documents. Skipping with code 77.");
+        std::exit(77);
+    }
+
+    auto bytes = *baseline.bytes();
+    REQUIRE(replaceModuleInstrument(bytes, 2, granularInstrument));
+    REQUIRE(replaceModuleInstrument(bytes, 3, samplerInstrument));
+    REQUIRE(replaceModuleInstrument(bytes, 4, samplerInstrument));
+    const auto reparsed = solstice::preset::parse(bytes);
+    REQUIRE(reparsed.valid());
+    return reparsed.document;
+}
+} // namespace
+
+TEST_CASE("real host proves all editable fields")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto root = std::filesystem::path(SOLSTICE_SOURCE_DIR);
+    const auto facts = solstice::host::readFieldProofFacts(
+        root / "preset-schema/2.0.11.field-values.json");
+    REQUIRE_MESSAGE(facts.ok(), facts.error);
+    const auto contexts = solstice::host::readFieldProofContexts(
+        root / "preset-schema/2.0.11.field-contexts.json");
+    REQUIRE_MESSAGE(contexts.ok(), contexts.error);
+
+    const auto basePreset = solstice::preset::parse(readFile(
+        root / "test-data/equator2-2.0.11/init-mpe.equatorpreset"));
+    REQUIRE(basePreset.valid());
+    const auto injected = injectLocalRoliInstruments(*basePreset.document);
+
+    const auto loaded = solstice::host::HostSession::load(pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+    const auto results = solstice::host::proveFieldFacts(
+        *loaded.session,
+        *injected,
+        facts.facts,
+        contexts.contexts,
+        [](const std::string& line) { std::cout << line << '\n' << std::flush; });
+    REQUIRE(results.size() == facts.facts.size());
+
+    std::size_t passedAll = 0;
+    std::size_t readbackPassed = 0;
+    std::size_t clampPassed = 0;
+    std::size_t renderPassed = 0;
+    for (const auto& result : results)
+    {
+        if (result.readbackPass) ++readbackPassed;
+        if (result.clampPass) ++clampPassed;
+        if (result.renderPass) ++renderPassed;
+        if (result.pass) ++passedAll;
+        if (! result.pass)
+        {
+            std::cout << "FAIL " << result.field
+                      << " readback=" << result.readbackPass
+                      << " clamp=" << result.clampPass
+                      << " render=" << result.renderPass
+                      << " diff=" << result.renderDifferenceRms
+                      << " noise=" << result.renderNoiseRms << '\n';
+            for (const auto& f : result.failures)
+                std::cout << "  -> " << f << '\n';
+        }
+        CAPTURE(result.field);
+        CHECK(result.readbackPass);
+        CHECK(result.clampPass);
+        if (result.field != "Modulation Legacy Mode")
+            CHECK(result.renderPass);
+    }
+    std::cout << "Exhaustive sweep summary: total=" << results.size()
+              << " readback=" << readbackPassed
+              << " clamp=" << clampPassed
+              << " render=" << renderPassed
+              << " allPass=" << passedAll << '\n';
+}
+
+TEST_CASE("real host wires representative UI controls through PresetWiring")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto loaded = solstice::host::HostSession::load(pluginPath);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+
+    solstice::app::PresetSession session;
+    auto editor = solstice::app::makeEditorViewState();
+    bool firstReload = true;
+    std::vector<solstice::host::PresetReadbackField> lastReadback;
+    solstice::host::ReloadResult lastReload;
+    solstice::app::PresetWiring wiring(
+        session,
+        editor,
+        {
+            [&](std::shared_ptr<const solstice::preset::PresetDocument> doc,
+                std::vector<solstice::host::PresetReadbackField> fields,
+                const bool)
+            {
+                lastReadback = std::move(fields);
+                lastReload = solstice::host::reloadBlocking(
+                    *loaded.session,
+                    *doc,
+                    firstReload ? solstice::host::presetReloadFirstLoadSettlePolls : 0,
+                    lastReadback);
+                firstReload = false;
+            },
+            {},
+            {}
+        });
+
+    struct ControlCase
+    {
+        const char* area;
+        const char* id;
+        double value;
+    };
+    constexpr std::array<ControlCase, 5> cases {{
+        {"Synth", "Source 1 Level", 0.42},
+        {"Routing", "Source 1 to Filter 1 Mixer Gain", 0.55},
+        {"Effects", "Effect 1 Enabled", 1.0},
+        {"Global", "Octave Shift", 1.0},
+        {"Lower Workspace", "Amp Envelope Attack", 0.25},
+    }};
+
+    for (const auto& item : cases)
+    {
+        CAPTURE(item.area);
+        CAPTURE(item.id);
+        const auto* spec = solstice::ui::findControl(item.id);
+        REQUIRE(spec != nullptr);
+        const auto result = wiring.control({
+            item.id,
+            solstice::ui::ControlGesture::Commit,
+            item.value
+        });
+        REQUIRE_MESSAGE(result.ok(), result.error);
+        REQUIRE(result.changed);
+        REQUIRE_MESSAGE(lastReload.ok(), lastReload.error);
+        const auto read = solstice::host::PresetStateAdapter::readLoadedPreset(lastReload.state);
+        REQUIRE(read.error.empty());
+        const auto key = std::string("PARAM.") + item.id + ".value";
+        REQUIRE(read.values.count(key) == 1);
+        const auto actual = std::stod(read.values.at(key));
+        CHECK(actual == doctest::Approx(item.value * spec->studioPlayerReadScale).epsilon(1e-5));
     }
 }
