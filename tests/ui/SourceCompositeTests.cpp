@@ -530,3 +530,37 @@ TEST_CASE("Piano keytracking dims only the piano and shows its status when VST3 
     CHECK(tile.keyboard().model().enabled);
     CHECK(tile.keyboard().model().statusCaption.isEmpty());
 }
+
+TEST_CASE("SourceCard offers only Wavetable and Noise when editable and keeps Sampler and Granular read-only")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SourceCard card(1);
+
+    auto typeBox = [&card]() -> ComboBox*
+    {
+        auto* clip = dynamic_cast<LabelClip*>(card.control("Source 1 Type"));
+        return clip != nullptr ? dynamic_cast<ComboBox*>(&clip->control()) : nullptr;
+    };
+
+    SourceCardModel wavetable;
+    wavetable.values = { { "Source 1 Type", 0.0 }, { "Source 1 Enabled", 1.0 } };
+    wavetable.typeEditable = true;
+    card.setModel(wavetable);
+    REQUIRE(typeBox() != nullptr);
+    CHECK_FALSE(typeBox()->model().readOnly);
+    REQUIRE(typeBox()->choices().size() == 2);
+    CHECK(typeBox()->choices()[0].label == "Wavetable");
+    CHECK(typeBox()->choices()[1].label == "Noise");
+
+    for (const double storedType : { 1.0, 3.0 })
+    {
+        SourceCardModel stored;
+        stored.values = { { "Source 1 Type", storedType }, { "Source 1 Enabled", 1.0 } };
+        stored.typeEditable = true;
+        card.setModel(stored);
+        REQUIRE(typeBox() != nullptr);
+        CHECK(typeBox()->model().readOnly);
+        CHECK(typeBox()->choices().size() == 4);
+    }
+}
+

@@ -937,13 +937,13 @@ PlanResult planSourceType(const PresetDocument& document, std::size_t source, So
     if (!currentValue || std::floor(*currentValue) != *currentValue
         || *currentValue != static_cast<int>(SourceType::Wavetable)
             && *currentValue != static_cast<int>(SourceType::Noise))
-        return {{}, {blocked("Only Wavetable and Noise source transitions are proven.")}};
+        return {{}, {blocked("Solstice can only switch between Wavetable and Noise.")}};
     const auto current = static_cast<SourceType>(static_cast<int>(*currentValue));
     if (current == type)
         return plan(document, {});
     if ((type != SourceType::Wavetable && type != SourceType::Noise)
         || (current != SourceType::Wavetable && current != SourceType::Noise))
-        return {{}, {blocked("Sampler and Granular source transitions are not proven.")}};
+        return {{}, {blocked("Solstice can only switch between Wavetable and Noise.")}};
 
     std::vector<Edit> edits;
     appendAttributeEdit(edits, document, typeRecord->value,

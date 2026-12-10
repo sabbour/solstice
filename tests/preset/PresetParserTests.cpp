@@ -1132,3 +1132,31 @@ TEST_CASE("upgradeTo2011 rejects unsupported versions and malformed structures")
         CHECK_FALSE(result.valid());
     }
 }
+
+TEST_CASE("planSourceType blocks Sampler and Granular transitions with plain text")
+{
+    const auto wavetable = solstice::preset::parse(
+        readEvidence("mpe-init-sources/w01-source1-wavetable-choice.equatorpreset"));
+    REQUIRE(wavetable.valid());
+
+    for (const auto target : { solstice::preset::SourceType::Sampler, solstice::preset::SourceType::Granular })
+    {
+        const auto plan = solstice::preset::planSourceType(*wavetable.document, 1, target);
+        CHECK_FALSE(plan.valid());
+        REQUIRE(plan.diagnostics.size() == 1);
+        CHECK(plan.diagnostics[0].message == "Solstice can only switch between Wavetable and Noise.");
+    }
+
+    const std::string samplerBytes = replaceOnce(
+        *wavetable.document->bytes(),
+        "<PARAM id=\"Source 1 Type\" value=\"0.0\"/>",
+        "<PARAM id=\"Source 1 Type\" value=\"1.0\"/>");
+    const auto sampler = solstice::preset::parse(samplerBytes);
+    REQUIRE(sampler.valid());
+    const auto fromSampler = solstice::preset::planSourceType(
+        *sampler.document, 1, solstice::preset::SourceType::Wavetable);
+    CHECK_FALSE(fromSampler.valid());
+    REQUIRE(fromSampler.diagnostics.size() == 1);
+    CHECK(fromSampler.diagnostics[0].message == "Solstice can only switch between Wavetable and Noise.");
+}
+
