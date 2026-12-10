@@ -183,7 +183,7 @@ target_compile_definitions(solstice_juce_headers
         JUCE_MODULE_AVAILABLE_juce_gui_extra=1
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
-        JUCE_USE_FLAC=0
+        JUCE_USE_FLAC=1
         JUCE_USE_OGGVORBIS=0
         JUCE_PLUGINHOST_VST3=1
 )
@@ -212,6 +212,7 @@ add_subdirectory(src/win)
 add_subdirectory(src/soundpacks)
 add_subdirectory(src/setup)
 add_subdirectory(src/host)
+add_subdirectory(src/synth)
 add_subdirectory(src/ui)
 add_subdirectory(src/app)
 add_subdirectory(tools)
