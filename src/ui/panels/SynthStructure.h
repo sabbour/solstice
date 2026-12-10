@@ -23,6 +23,18 @@ struct WavetableSlot
 };
 
 /**
+ * One sample instrument that a Sampler or Granular source can load. It is a
+ * local .roliinstrument file or an instrument that the preset stores. A
+ * stored instrument with no local file has available = false. Plain data.
+ * Any thread can make or copy it. It cannot fail.
+ */
+struct InstrumentSlot
+{
+    juce::String name;
+    bool available { true };
+};
+
+/**
  * Structural editor data that has no schema field. The SYNTH page reads the
  * source previews, the wavetable list, and the stored content names. The
  * lower workspace reads the macros, the modulation, and the keytracking.
@@ -35,8 +47,12 @@ struct SynthStructure
     std::vector<std::vector<GraphPoint>> sourcePreviews; // index 0 is Source 1. A missing entry draws a flat line.
     std::vector<WavetableSlot> wavetableSlots;           // the wavetables that the content selector lists
     // The stored content name of each source: index 0 is Source 1. A Wavetable source starts at the wavetable with
-    // this name. A Sampler or Granular source shows the name. An empty name shows the first wavetable.
+    // this name. A Sampler or Granular source shows the name of its stored instrument. An empty name shows the first
+    // wavetable.
     std::vector<juce::String> sourceContent;
+    std::vector<InstrumentSlot> instrumentSlots; // the instruments that the content selector lists for a sample source
+    // The index in instrumentSlots of the stored instrument of each source: index 0 is Source 1. -1: no instrument.
+    std::vector<int> sourceInstrument;
     std::vector<MacroDescription> macroDescriptions;
     XyPadModel macroPad;
     ModulationModel modulation;
@@ -46,7 +62,7 @@ struct SynthStructure
     // curves. The preset format 2.0.11 schema has no edit evidence for these blocks, so they are read-only. The piano still plays.
     bool structureEditable { false };
     // True when the app applies structural edit plans to the open preset: the Mod Matrix rows, the Keytracking
-    // points, the source type, and the wavetable choice. The 5D curves still follow structureEditable.
+    // points, the 5D curve points, the source type, the wavetable choice, and the instrument choice.
     bool structuralEdits { false };
 };
 

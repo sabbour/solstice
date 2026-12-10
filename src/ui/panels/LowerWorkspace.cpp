@@ -1130,8 +1130,10 @@ tokens::TypeRole withColour(const tokens::TypeRole& role, std::uint32_t argb)
     return { role.size, role.weight, argb, role.tracking, role.lineHeight };
 }
 
-// The first and last points stay at the ends of the input axis. Each other point moves only between its neighbours.
-CurveModel expressionCurve(const DimensionCurveModel* curve, MpeDimension dimension, bool enabled, bool readOnly)
+// The first and last points stay at the ends of the input axis. Each other point moves only between its neighbours. An
+// editable curve also adds and removes points. A structural edit keeps the two end points of the stored curve.
+CurveModel expressionCurve(const DimensionCurveModel* curve, MpeDimension dimension, bool enabled, bool readOnly,
+                           bool lockEnds)
 {
     CurveModel model;
     model.id = curve != nullptr ? curve->id : juce::String();
@@ -1139,6 +1141,7 @@ CurveModel expressionCurve(const DimensionCurveModel* curve, MpeDimension dimens
     model.dimension = dimension;
     model.enabled = enabled;
     model.readOnly = readOnly;
+    model.editsNodes = !readOnly && curve != nullptr;
     if (curve == nullptr)
         return model;
 
@@ -1151,7 +1154,8 @@ CurveModel expressionCurve(const DimensionCurveModel* curve, MpeDimension dimens
                                 { index > 0 ? points[index - 1].x : 0.0, 0.0 },
                                 { index + 1 < points.size() ? points[index + 1].x : 1.0, 1.0 },
                                 inner,
-                                true });
+                                true,
+                                lockEnds && !inner });
     }
     return model;
 }
@@ -1174,7 +1178,8 @@ IconButtonModel iconModel(const juce::String& id, const juce::String& label, Ico
 class CurveView
 {
 public:
-    CurveView(int index, EditorPanelCallback panel, std::function<void(const NodeEvent&)> sendNode)
+    CurveView(int index, EditorPanelCallback panel, std::function<void(int)> selectInstance,
+              std::function<void(const NodeEvent&)> sendNode)
         : index_(index),
           mpeTitle_(withColour(tokens::type::compactButton, dimensionColour(dimensionAt(index)))),
           standardTitle_(withColour(tokens::type::compactButton, tokens::colour::secondaryInk)),
@@ -1197,7 +1202,12 @@ public:
                 WorkspaceButton::Style::Square,
                 "workspace.expression." + juce::String(index) + ".curve." + juce::String(square + 1),
                 "Curve " + juce::String(square + 1));
-            squares_[static_cast<std::size_t>(square)]->onClick = [panel, index] { panel(SelectCurve { index }); };
+            // A square shows one stored instance of the gesture curve and selects the curve panel.
+            squares_[static_cast<std::size_t>(square)]->onClick = [panel, index, selectInstance, square]
+            {
+                selectInstance(square);
+                panel(SelectCurve { index });
+            };
         }
         graph_.setComponentID("workspace.expression.graph." + juce::String(index));
         graph_.getProperties().set(controlKey, "Editable graph");
@@ -1235,20 +1245,33 @@ public:
             region_.place(graph_, offset(geometry::curveGraph, x).withWidth(area.getWidth() - 2 * geometry::curveGraph.x));
     }
 
-    void update(const ModulationModel& modulation, ExpressionBank bank, bool enabled, bool readOnly,
-                const EditorPanelState& state)
+    void update(const ModulationModel& modulation, ExpressionBank bank, bool enabled, bool readOnly, bool lockEnds,
+                int instance, const EditorPanelState& state)
     {
         const auto dimension = dimensionAt(index_);
-        const DimensionCurveModel* curve = nullptr;
         // The preset has data for the MPE curves. The Standard curves show their empty state.
+        std::array<const DimensionCurveModel*, squareCount> instances {};
         if (bank == ExpressionBank::Mpe)
             for (const auto& item : modulation.curves)
-                if (item.dimension == dimension)
-                    curve = &item;
+                if (item.dimension == dimension && item.instance >= 0 && item.instance < squareCount)
+                    instances[static_cast<std::size_t>(item.instance)] = &item;
+        // A square with no curve cannot show. The first stored instance then shows, or Curve 1 with the empty state.
+        auto shown = juce::jlimit(0, squareCount - 1, instance);
+        if (instances[static_cast<std::size_t>(shown)] == nullptr)
+        {
+            shown = 0;
+            for (int square = 0; square < squareCount; ++square)
+                if (instances[static_cast<std::size_t>(square)] != nullptr)
+                {
+                    shown = square;
+                    break;
+                }
+        }
+        const auto* curve = instances[static_cast<std::size_t>(shown)];
 
         showCurve(graph_,
                   expressionCurve(curve, bank == ExpressionBank::Mpe ? dimension : MpeDimension::None, enabled,
-                                  readOnly || curve == nullptr),
+                                  readOnly || curve == nullptr, lockEnds),
                   "Expression curve");
         std::vector<HelpNotice> notices;
         if (enabled && bank == ExpressionBank::Standard)
@@ -1263,16 +1286,23 @@ public:
         dot_.setHue(bank == ExpressionBank::Mpe ? colour(dimensionColour(dimension)) : colour(tokens::colour::secondaryInk));
         dot_.setEnabled(enabled);
         region_.setSelected(state.curve == index_);
-        // The preset gives one curve for each dimension. Curve 1 shows it. The other squares wait for more curves.
+        // Each square shows one stored instance of the gesture curve. A square with no stored curve takes no input.
+        // When no instance is stored, Curve 1 still selects the curve panel with the empty state.
         for (int square = 0; square < squareCount; ++square)
         {
             auto& button = *squares_[static_cast<std::size_t>(square)];
-            button.setState(square == 0);
-            button.setEnabled(enabled && square == 0);
+            const auto stored =
+                instances[static_cast<std::size_t>(square)] != nullptr || (curve == nullptr && square == 0);
+            button.setState(square == shown);
+            button.setEnabled(enabled && stored);
             std::vector<HelpNotice> squareNotices;
-            if (enabled && square > 0)
-                squareNotices.push_back(unsupported("The preset stores one curve for each gesture. Curve 1 shows it.",
-                                                    "Use Curve 1."));
+            if (enabled && !stored && bank == ExpressionBank::Mpe)
+                squareNotices.push_back(unsupported("The preset stores no Curve " + juce::String(square + 1)
+                                                        + " for this gesture.",
+                                                    "Select a curve square that has a curve."));
+            else if (enabled && !stored)
+                squareNotices.push_back(unsupported("The preset stores no curve for the Standard MIDI inputs.",
+                                                    "Select MPE to see the curves of the preset."));
             attachHelp(button, workspaceHelp("workspace.expression.square", std::move(squareNotices)));
         }
     }
@@ -1531,7 +1561,8 @@ bool operator==(const WorkspaceView& left, const WorkspaceView& right) noexcept
 {
     return left.macros == right.macros && left.modulation == right.modulation && left.bank == right.bank
         && left.math == right.math && left.noteConfiguration == right.noteConfiguration
-        && left.noteMode == right.noteMode && left.keytrackingCurve == right.keytrackingCurve;
+        && left.noteMode == right.noteMode && left.keytrackingCurve == right.keytrackingCurve
+        && left.expressionCurve == right.expressionCurve;
 }
 
 struct LowerWorkspace::Parts
@@ -1754,7 +1785,14 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     setChildren(expressionHeader, { &mpe, &standard, &noteSettings, &expandExpression, &collapseExpression });
     for (int index = 0; index < editorCurveCount; ++index)
     {
-        curves.push_back(std::make_unique<CurveView>(index, panel, [&workspace](const NodeEvent& event) { workspace.send(event); }));
+        const auto selectInstance = [&workspace, index](int instance)
+        {
+            auto view = workspace.view_;
+            view.expressionCurve[static_cast<std::size_t>(index)] = instance;
+            workspace.changeView(view);
+        };
+        curves.push_back(std::make_unique<CurveView>(index, panel, selectInstance,
+                                                     [&workspace](const NodeEvent& event) { workspace.send(event); }));
         modulationBody.addAndMakeVisible(curves.back()->region());
     }
 
@@ -2350,11 +2388,14 @@ void LowerWorkspace::Parts::update(const LowerWorkspaceModel& model, const Edito
     standard.setState(view.bank == ExpressionBank::Standard);
     noteSettings.setModel(iconModel("workspace.expression.notes", "Note configuration", Icon::Settings, true,
                                     view.noteConfiguration));
-    const auto structural = model.structure.modulation.readOnly || !model.structure.structureEditable;
-    for (auto& curve : curves)
+    const auto structural =
+        model.structure.modulation.readOnly || !(model.structure.structureEditable || model.structure.structuralEdits);
+    for (std::size_t index = 0; index < curves.size(); ++index)
     {
-        curve->region().setVisible(panels);
-        curve->update(model.structure.modulation, view.bank, enabled, structural, state);
+        auto& curve = *curves[index];
+        curve.region().setVisible(panels);
+        curve.update(model.structure.modulation, view.bank, enabled, structural, model.structure.structuralEdits,
+                     view.expressionCurve[index], state);
     }
     matrix.setVisible(!panels && state.expansion != WorkspaceExpansion::Expression);
     if (!panels)
@@ -2608,6 +2649,8 @@ void LowerWorkspace::changeView(WorkspaceView view)
 {
     view.math = juce::jlimit(0, mathCount - 1, view.math);
     view.keytrackingCurve = juce::jlimit(0, squareCount - 1, view.keytrackingCurve);
+    for (auto& instance : view.expressionCurve)
+        instance = juce::jlimit(0, squareCount - 1, instance);
     if (view == view_)
         return;
     view_ = view;

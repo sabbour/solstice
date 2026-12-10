@@ -11,6 +11,35 @@ namespace
 {
 namespace canvas = tokens::canvas;
 
+// The instrument list of a Sampler or Granular header. Only a structural owner can store an instrument choice, so
+// without structural edits the list stays empty and the header shows the stored instrument name.
+struct InstrumentList
+{
+    juce::StringArray names;
+    std::vector<bool> available;
+};
+
+InstrumentList instrumentContents(const SynthStructure& structure)
+{
+    InstrumentList list;
+    if (!structure.structuralEdits)
+        return list;
+    for (const auto& slot : structure.instrumentSlots)
+    {
+        list.names.add(slot.name);
+        list.available.push_back(slot.available);
+    }
+    return list;
+}
+
+// A read-only page lists no instruments, so the row gets the state of the stored instrument on its own.
+bool storedInstrumentAvailable(const SynthStructure& structure, std::size_t source)
+{
+    const auto stored = source < structure.sourceInstrument.size() ? structure.sourceInstrument[source] : -1;
+    return stored < 0 || stored >= static_cast<int>(structure.instrumentSlots.size())
+        || structure.instrumentSlots[static_cast<std::size_t>(stored)].available;
+}
+
 const juce::StringArray& sendLabels()
 {
     static const juce::StringArray labels { "Filter 1", "Filter 2", "FX 1", "FX 2", "Dry" };
@@ -538,6 +567,14 @@ int RoutingPage::contentIndex(int source) const
     if (contentLookup_)
         return contentLookup_(source);
 
+    // Without SYNTH, a Sampler or Granular header shows its stored instrument.
+    if (playsInstrument(sourceKind(model_.values, source + 1)))
+    {
+        const auto& stored = model_.structure.sourceInstrument;
+        const auto index = static_cast<std::size_t>(source) < stored.size() ? stored[static_cast<std::size_t>(source)] : -1;
+        return index >= 0 && index < static_cast<int>(model_.structure.instrumentSlots.size()) ? index : -1;
+    }
+
     // Without SYNTH, a Wavetable header shows the wavetable with its stored name, or the first one.
     const auto& slots = model_.structure.wavetableSlots;
     if (sourceKind(model_.values, source + 1) != SourceKind::Wavetable || slots.empty())
@@ -556,6 +593,7 @@ void RoutingPage::updateSources()
     juce::StringArray contents;
     for (const auto& slot : structure.wavetableSlots)
         contents.add(slot.name);
+    const auto instruments = instrumentContents(structure);
 
     // A send shows the modulation ring when a connection names its schema ID as the destination.
     juce::StringArray modulated;
@@ -570,7 +608,13 @@ void RoutingPage::updateSources()
         card.values = model_.values;
         card.enabled = model_.enabled;
         card.selected = selected_ == static_cast<int>(index);
-        card.contents = contents;
+        const auto instrument = playsInstrument(sourceKind(model_.values, static_cast<int>(index) + 1));
+        card.contents = instrument ? instruments.names : contents;
+        if (instrument)
+        {
+            card.contentAvailable = instruments.available;
+            card.storedContentAvailable = storedInstrumentAvailable(structure, index);
+        }
         card.content = contentIndex(static_cast<int>(index));
         if (index < structure.sourceContent.size())
             card.contentName = structure.sourceContent[index];

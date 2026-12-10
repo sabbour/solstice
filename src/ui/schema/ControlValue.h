@@ -90,6 +90,19 @@ solstice::preset::PlanResult planControlRawValue(
     double raw);
 
 /**
+ * Plans one scalar edit of a value that the document already stores. It
+ * applies the value checks of planControlRawValue, but it does not require
+ * export evidence. It returns a diagnostic for a read-only spec and for a
+ * field that the document does not store, so it never adds a record. Use it
+ * only for a spec from findSourceControl that storedSourceControl accepts. It
+ * reads the document on the caller thread and does not retain it.
+ */
+solstice::preset::PlanResult planStoredControlRawValue(
+    const solstice::preset::PresetDocument& document,
+    const ControlSpec& spec,
+    double raw);
+
+/**
  * Plans one scalar edit from a display value. It converts display to raw and
  * then applies the contract of planControlRawValue. It reads the document on
  * the caller thread and does not retain it.

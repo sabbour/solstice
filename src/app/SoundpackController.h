@@ -109,6 +109,8 @@ struct SoundpackCallbacks
     std::function<void(const ChooserRequest&)> choose;   // open a native chooser
     std::function<void(SoundpackModal)> modal;           // show or close a modal
     std::function<void(const std::string&)> message;     // show an error to the user
+    // An install or recovery job ends with at least one installed pack. The app then scans its sample catalogs again.
+    std::function<void()> installed;
 };
 
 /**
@@ -316,6 +318,7 @@ private:
     std::map<soundpacks::WorkspaceId, soundpacks::PackResult> sessionResults_;
     std::map<soundpacks::WorkspaceId, int> pendingEdits_; // edits that wait on the workspace worker
     bool installing_ { false };
+    bool packsInstalled_ { false }; // the running job installed a pack
     std::string targetError_;
     std::string workspaceError_;
     std::vector<ui::PatchBadge> patchBadges_;

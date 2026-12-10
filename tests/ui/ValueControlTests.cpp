@@ -716,6 +716,47 @@ TEST_CASE("A selector menu lists the choices in order and one click sends the st
     CHECK(box.openMenu() == nullptr);
 }
 
+TEST_CASE("A long selector menu scrolls and a focus move shows the focused choice")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    juce::Component holder;
+    holder.setSize(400, 1600);
+    ComboBox box;
+    holder.addAndMakeVisible(box);
+    std::vector<SelectorChoice> choices;
+    for (auto index = 0; index < 60; ++index)
+        choices.push_back({ "Instrument " + juce::String(index), static_cast<double>(index), index != 58 });
+    box.setChoices(choices);
+    auto model = voiceModel(45.0);
+    model.minimum = 0.0;
+    model.maximum = 59.0;
+    box.setModel(model);
+    box.setBounds(10, 10, 160, box.preferredHeight());
+
+    const auto shown = [](ChoiceMenu& menu, int index)
+    {
+        auto& choice = static_cast<juce::Component&>(menu.choice(index));
+        return menu.getLocalBounds().contains(menu.getLocalArea(&choice, choice.getLocalBounds()));
+    };
+
+    // The menu stops at the maximum height, and the selected choice shows when the menu opens.
+    box.showMenu();
+    auto* menu = box.openMenu();
+    REQUIRE(menu != nullptr);
+    CHECK(menu->getHeight() == tokens::editor::menuMaxHeight);
+    CHECK(shown(*menu, 45));
+    CHECK_FALSE(shown(*menu, 0));
+    CHECK_FALSE(shown(*menu, 59));
+
+    // Down skips the disabled choice and shows the last choice. Up shows the first choice.
+    CHECK(static_cast<juce::Component&>(menu->choice(57)).keyPressed(key(juce::KeyPress::downKey)));
+    CHECK(shown(*menu, 59));
+    CHECK_FALSE(shown(*menu, 30));
+    CHECK(static_cast<juce::Component&>(menu->choice(1)).keyPressed(key(juce::KeyPress::upKey)));
+    CHECK(shown(*menu, 0));
+    CHECK_FALSE(shown(*menu, 59));
+}
+
 TEST_CASE("A read-only, disabled, or busy selector shows its choice and sends no commit or reset")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

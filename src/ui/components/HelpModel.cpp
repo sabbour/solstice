@@ -130,7 +130,7 @@ HelpModel helpModel(const HelpSpec& topic)
 
 std::optional<HelpModel> catalogHelp(std::string_view id, std::optional<juce::String> value, std::vector<HelpNotice> notices)
 {
-    const auto* topic = findHelp(id);
+    const auto* topic = findSourceHelp(id);
     if (topic == nullptr)
         return std::nullopt;
     auto model = helpModel(*topic);

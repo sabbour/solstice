@@ -10,6 +10,7 @@
 #include "panels/SourcePanel.h"
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <optional>
 #include <set>
@@ -108,8 +109,9 @@ void checkCoverage(std::initializer_list<juce::Component*> composites, const std
         const auto count = ids[id];
         ids.erase(id);
         const auto suffix = id.fromFirstOccurrenceOf(juce::String(section) + " ", false, false);
-        // The expanded Sampler source shows its stored fields read-only, though the catalog hides them.
-        if (spec->placement == ControlPlacement::Hidden && id.startsWith(juce::String(section) + " Sampler "))
+        // The expanded Sampler and Granular sources show their stored fields, though the catalog hides them.
+        if (spec->placement == ControlPlacement::Hidden
+            && (id.startsWith(juce::String(section) + " Sampler ") || id.startsWith(juce::String(section) + " Granular ")))
             CHECK(count == 1);
         else if (spec->placement == ControlPlacement::Hidden || elsewhere.contains(suffix))
             CHECK(count == 0);
@@ -531,7 +533,7 @@ TEST_CASE("Piano keytracking dims only the piano and shows its status when VST3 
     CHECK(tile.keyboard().model().statusCaption.isEmpty());
 }
 
-TEST_CASE("SourceCard offers only Wavetable and Noise when editable and keeps Sampler and Granular read-only")
+TEST_CASE("SourceCard offers the four source types when the owner accepts a type change")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     SourceCard card(1);
@@ -541,26 +543,161 @@ TEST_CASE("SourceCard offers only Wavetable and Noise when editable and keeps Sa
         auto* clip = dynamic_cast<LabelClip*>(card.control("Source 1 Type"));
         return clip != nullptr ? dynamic_cast<ComboBox*>(&clip->control()) : nullptr;
     };
-
-    SourceCardModel wavetable;
-    wavetable.values = { { "Source 1 Type", 0.0 }, { "Source 1 Enabled", 1.0 } };
-    wavetable.typeEditable = true;
-    card.setModel(wavetable);
-    REQUIRE(typeBox() != nullptr);
-    CHECK_FALSE(typeBox()->model().readOnly);
-    REQUIRE(typeBox()->choices().size() == 2);
-    CHECK(typeBox()->choices()[0].label == "Wavetable");
-    CHECK(typeBox()->choices()[1].label == "Noise");
-
-    for (const double storedType : { 1.0, 3.0 })
+    const auto unsupported = [](const ControlModel& model)
     {
-        SourceCardModel stored;
-        stored.values = { { "Source 1 Type", storedType }, { "Source 1 Enabled", 1.0 } };
-        stored.typeEditable = true;
-        card.setModel(stored);
+        return model.help.has_value()
+            && std::any_of(model.help->notices.begin(), model.help->notices.end(),
+                           [](const HelpNotice& notice) { return notice.kind == HelpNoticeKind::Unsupported; });
+    };
+
+    for (const double storedType : { 0.0, 1.0, 2.0, 3.0 })
+    {
+        CAPTURE(storedType);
+        SourceCardModel model;
+        model.values = { { "Source 1 Type", storedType }, { "Source 1 Enabled", 1.0 } };
+        model.typeEditable = true;
+        card.setModel(model);
+        REQUIRE(typeBox() != nullptr);
+        CHECK_FALSE(typeBox()->model().readOnly);
+        CHECK_FALSE(unsupported(typeBox()->model()));
+        REQUIRE(typeBox()->choices().size() == 4);
+        const std::array<const char*, 4> labels { "Wavetable", "Sampler", "Noise", "Granular" };
+        for (std::size_t index = 0; index < labels.size(); ++index)
+        {
+            CHECK(typeBox()->choices()[index].label == labels[index]);
+            CHECK(typeBox()->choices()[index].value == doctest::Approx(static_cast<double>(index)));
+            CHECK(typeBox()->choices()[index].enabled);
+        }
+
+        // Without the owner, the type stays read-only.
+        model.typeEditable = false;
+        card.setModel(model);
         REQUIRE(typeBox() != nullptr);
         CHECK(typeBox()->model().readOnly);
         CHECK(typeBox()->choices().size() == 4);
     }
 }
 
+TEST_CASE("A Sampler or Granular row lists the instruments and sends no event for one that is not available")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SourceCard row(1);
+    std::vector<SourceCardAction> actions;
+    row.setActionCallback([&actions](const SourceCardAction& action) { actions.push_back(action); });
+    SourceCardModel model;
+    model.values = { { "Source 1 Type", 3.0 }, { "Source 1 Enabled", 1.0 } };
+    model.contents = { "Grand Piano", "Lost Strings", "Glass Bell" };
+    model.contentAvailable = { true, false, true };
+    model.content = 0;
+    row.setModel(model);
+    row.setSize(tokens::canvas::sourceRowWidth, tokens::canvas::sourceRowHeight);
+
+    REQUIRE(row.content().choices().size() == 3);
+    CHECK_FALSE(row.content().model().readOnly);
+    CHECK(row.content().choices()[0].enabled);
+    CHECK_FALSE(row.content().choices()[1].enabled);
+    CHECK(row.content().choices()[2].enabled);
+
+    // The next arrow goes past the instrument that is not available and sends the Instrument kind.
+    row.contentArrow(true).clicked();
+    REQUIRE(actions.size() == 1);
+    const auto next = std::get<ContentEvent>(actions[0]);
+    CHECK(next.source == 0);
+    CHECK(next.content == 2);
+    CHECK(next.kind == ContentKind::Instrument);
+
+    // A key step on the selector also goes past it.
+    CHECK(row.content().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    REQUIRE(actions.size() == 2);
+    CHECK(std::get<ContentEvent>(actions[1]).content == 2);
+
+    // A Sampler source that stores the missing instrument shows it with a notice, and its arrows go to the available
+    // instruments.
+    model.values["Source 1 Type"] = 1.0;
+    model.content = 1;
+    row.setModel(model);
+    CHECK(row.content().model().value == doctest::Approx(1.0));
+    CHECK(row.content().shownText() == "Lost Strings");
+    const auto& help = row.content().model().help;
+    REQUIRE(help.has_value());
+    CHECK(std::any_of(help->notices.begin(), help->notices.end(),
+                      [](const HelpNotice& notice)
+                      {
+                          return notice.kind == HelpNoticeKind::DisabledDependency
+                              && notice.reason.contains("not on this computer");
+                      }));
+    row.contentArrow(false).clicked();
+    REQUIRE(actions.size() == 3);
+    CHECK(std::get<ContentEvent>(actions[2]).content == 0);
+    CHECK(std::get<ContentEvent>(actions[2]).kind == ContentKind::Instrument);
+
+    // A Wavetable source still sends the Wavetable kind.
+    model.values["Source 1 Type"] = 0.0;
+    model.contentAvailable.clear();
+    model.content = 0;
+    row.setModel(model);
+    row.contentArrow(true).clicked();
+    REQUIRE(actions.size() == 4);
+    CHECK(std::get<ContentEvent>(actions[3]).content == 1);
+    CHECK(std::get<ContentEvent>(actions[3]).kind == ContentKind::Wavetable);
+}
+
+TEST_CASE("A Sampler or Granular panel edits the per-source fields, and a powered-off panel still sends edits")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SourcePanel panel(1);
+    std::vector<ControlEvent> events;
+    panel.setActionCallback([&events](const ControlEvent& event) { events.push_back(event); });
+    panel.setSize(tokens::canvas::synthCenter.width, tokens::canvas::synthCenter.height);
+
+    // Source 1 has no Granular fields in the catalog. The panel uses the per-source copies.
+    SourcePanelModel model;
+    model.values = { { "Source 1 Type", 3.0 }, { "Source 1 Enabled", 1.0 } };
+    FieldValue missing;
+    missing.present = false;
+    model.values["Source 1 Granular Scan Rate"] = missing;
+    model.contentName = "Grand Piano";
+    panel.setModel(model);
+    CHECK(panel.sampleGroup().isVisible());
+    CHECK_FALSE(panel.readOnlyGroup().isVisible());
+    CHECK_FALSE(panel.isPoweredOff());
+
+    auto* rate = panel.control("Source 1 Granular Rate");
+    REQUIRE(rate != nullptr);
+    CHECK(shows(*rate, panel));
+    REQUIRE(controlModel(*rate) != nullptr);
+    CHECK_FALSE(controlModel(*rate)->readOnly);
+    CHECK(rate->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].id == "Source 1 Granular Rate");
+
+    // A ReadOnly spec stays read-only, and a field that the preset does not have stays hidden.
+    auto* note = panel.control("Source 1 Granular Note or Index");
+    REQUIRE(note != nullptr);
+    REQUIRE(controlModel(*note) != nullptr);
+    CHECK(controlModel(*note)->readOnly);
+    auto* scan = panel.control("Source 1 Granular Scan Rate");
+    REQUIRE(scan != nullptr);
+    CHECK_FALSE(scan->isVisible());
+
+    // A Sampler source shows its two fields and no Granular field.
+    model.values["Source 1 Type"] = 1.0;
+    panel.setModel(model);
+    auto* offset = panel.control("Source 1 Sampler Start Offset");
+    REQUIRE(offset != nullptr);
+    CHECK(shows(*offset, panel));
+    CHECK_FALSE(shows(*panel.control("Source 1 Granular Rate"), panel));
+
+    // A powered-off source draws dimmed, but its controls keep the stored value and still send an edit.
+    model.values["Source 1 Enabled"] = 0.0;
+    model.values["Source 1 Sampler Start Offset"] = 0.25;
+    panel.setModel(model);
+    CHECK(panel.isPoweredOff());
+    REQUIRE(controlModel(*offset) != nullptr);
+    CHECK(controlModel(*offset)->enabled);
+    CHECK(controlModel(*offset)->value == doctest::Approx(0.25));
+    CHECK_FALSE(panel.sampleDisplay().model().enabled);
+    CHECK(offset->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    REQUIRE(events.size() == 2);
+    CHECK(events[1].id == "Source 1 Sampler Start Offset");
+}

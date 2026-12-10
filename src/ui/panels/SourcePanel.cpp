@@ -33,9 +33,21 @@ juce::String kindName(SourceKind kind)
     return "source";
 }
 
-bool isStoredSourceField(const juce::String& id, const juce::String& section)
+// The stored source types that have their own fields in the catalog.
+constexpr const char* storedTypes[] { "Noise", "Sampler", "Granular" };
+
+// The grid labels drop the source type and the unit words, for example "Start Offset" and "Normalisation".
+ControlLabel sampleLabel(const juce::String& type)
 {
-    return id.startsWith(section + " Sampler ");
+    return [type](const ControlSpec& spec)
+    {
+        return specText(spec.label)
+            .replace(type + " ", "")
+            .replace(" Gain", "")
+            .replace(" Enabled", "")
+            .replace("Start Position", "Start")
+            .replace(" Depth", "");
+    };
 }
 
 int knobHeight(const juce::Component* knob)
@@ -109,15 +121,16 @@ SourcePanel::SourcePanel(int source)
     fm_.setTitle("FM");
     ringMod_.setTitle("Ring mod");
     noise_.setTitle("Noise");
+    sample_.setTitle("Sample");
     readOnly_.setTitle("Read-only");
-    for (auto* group : { &wavetable_, &fm_, &ringMod_, &noise_, &readOnly_ })
+    for (auto* group : { &wavetable_, &fm_, &ringMod_, &noise_, &sample_, &readOnly_ })
     {
         group->setInterceptsMouseClicks(false, true);
         addChildComponent(*group);
     }
 
     // The displays show fixture shapes. They take no input.
-    for (auto* display : { &wavetableDisplay_, &noiseDisplay_, &readOnlyDisplay_ })
+    for (auto* display : { &wavetableDisplay_, &noiseDisplay_, &sampleDisplay_, &readOnlyDisplay_ })
     {
         display->setWantsKeyboardFocus(false);
         display->setInterceptsMouseClicks(false, false);
@@ -165,34 +178,43 @@ SourcePanel::SourcePanel(int source)
     addChildComponent(readOnlyDisplay_);
     addChildComponent(readOnlyHelp_);
 
-    // The stored Sampler fields show read-only beside the Sampler display. The catalog hides them from the generic list,
-    // so the panel reads the full section. The other leftover fields go to MORE. The mixer sends are on ROUTING.
-    std::vector<const ControlSpec*> stored;
+    // The sample group shows the stored fields of the Sampler or the Granular type. sourceTypeControls gives a spec for
+    // each field of Source N. The other leftover fields go to MORE. The mixer sends are on ROUTING.
+    const auto forward = [this](const ControlEvent& event) { send(event); };
+    const auto typeControls = [valid, source](const char* type)
+    {
+        return valid ? sourceTypeControls(source, type) : std::vector<const ControlSpec*> {};
+    };
+    samplerGrid_ = std::make_unique<SchemaControlGrid>(typeControls("Sampler"), forward, sampleLabel("Sampler"));
+    granularGrid_ = std::make_unique<SchemaControlGrid>(typeControls("Granular"), forward, sampleLabel("Granular"));
+    samplerView_ = std::make_unique<ScrollPanel>(*samplerGrid_, [this](int width) { return samplerGrid_->heightForWidth(width); });
+    granularView_ = std::make_unique<ScrollPanel>(*granularGrid_,
+                                                  [this](int width) { return granularGrid_->heightForWidth(width); });
+    contentLine_.setName("Content name");
+    sample_.addAndMakeVisible(contentLine_);
+    sample_.addAndMakeVisible(sampleDisplay_);
+    sample_.addAndMakeVisible(sampleHelp_);
+    sample_.addChildComponent(*samplerView_);
+    sample_.addChildComponent(*granularView_);
+
     std::vector<const ControlSpec*> more;
     const auto placed = fields_.ids();
     const auto row = sourceRowFields(source);
     const auto sends = sourceSendFields(source);
     if (valid)
     {
-        for (const auto* spec : controlsInSection(section_.toStdString()))
-            if (isStoredSourceField(specText(spec->schemaId), section_) && spec->editability != Editability::OutOfScope)
-                stored.push_back(spec);
+        juce::StringArray typed;
+        for (const auto* type : storedTypes)
+            for (const auto* spec : typeControls(type))
+                typed.add(specText(spec->schemaId));
         for (const auto* spec : visibleControls(section_.toStdString()))
         {
             const auto field = specText(spec->schemaId);
-            if (!isStoredSourceField(field, section_) && !placed.contains(field) && !row.contains(field)
-                && !sends.contains(field) && !field.startsWith(filter_.prefix()))
+            if (!typed.contains(field) && !placed.contains(field) && !row.contains(field) && !sends.contains(field)
+                && !field.startsWith(filter_.prefix()))
                 more.push_back(spec);
         }
     }
-
-    const auto forward = [this](const ControlEvent& event) { send(event); };
-    // The labels drop the source kind and the unit word: "Start Offset" and "Normalisation".
-    storedControls_ = std::make_unique<SchemaControlGrid>(stored, forward, [](const ControlSpec& spec)
-    {
-        return specText(spec.label).replace("Sampler ", "").replace(" Gain", "");
-    });
-    addChildComponent(*storedControls_);
 
     filter_.setActionCallback(forward);
     addAndMakeVisible(filter_);
@@ -215,8 +237,10 @@ SourcePanel::~SourcePanel() = default;
 void SourcePanel::setModel(SourcePanelModel model)
 {
     model_ = std::move(model);
+    // A powered-off source keeps its controls enabled, so the user can edit it before turning it on.
     fields_.setValues(model_.values, model_.enabled);
-    storedControls_->setValues(model_.values, model_.enabled);
+    samplerGrid_->setValues(model_.values, model_.enabled);
+    granularGrid_->setValues(model_.values, model_.enabled);
     moreGrid_->setValues(model_.values, model_.enabled);
     moreButton_.setEnabled(model_.enabled);
     updateKind();
@@ -226,28 +250,34 @@ void SourcePanel::setModel(SourcePanelModel model)
     filter.enabled = model_.enabled;
     filter_.setModel(std::move(filter));
 
-    const auto display = [this](CurveGraph& graph, const juce::String& suffix, const juce::String& label)
+    const auto off = isPoweredOff();
+    const auto display = [this, off](CurveGraph& graph, const juce::String& suffix, const juce::String& label)
     {
         CurveModel shown;
         shown.id = section_ + " " + suffix;
         shown.label = label;
         shown.trace = model_.display;
         shown.readOnly = true;
-        shown.enabled = model_.enabled;
+        shown.enabled = model_.enabled && !off;
         graph.setModel(std::move(shown));
     };
     display(wavetableDisplay_, "Wavetable Display", "Waveform");
     display(noiseDisplay_, "Noise Display", "Noise waveform");
+    display(sampleDisplay_, "Sample Display", "Sample waveform");
     display(readOnlyDisplay_, "Stored Display", "Source waveform");
+    contentLine_.setText(model_.contentName);
 
-    reason_.setText("Solstice edits only Wavetable and Noise sources. It keeps the stored " + kindName(kind_)
-                    + " settings.");
+    reason_.setText("Solstice does not know this source type. It keeps the stored settings.");
 
     // The displays and the read-only parts have no field of their own, so they give the topic of the field that they
     // show.
     const auto type = section_ + " Type";
     const std::vector<HelpNotice> stored { { HelpNoticeKind::Unsupported, reason_.getText(),
-                                             "Select Wavetable or Noise in Source type to edit this source." } };
+                                             "Select Wavetable, Sampler, Noise, or Granular in Source type." } };
+    std::vector<HelpNotice> power;
+    if (off)
+        power.push_back({ HelpNoticeKind::DisabledDependency, section_ + " is off, so it makes no sound.",
+                          "Turn on the source with its power switch." });
 
     ControlModel content;
     content.id = section_ + " Stored Content";
@@ -259,9 +289,10 @@ void SourcePanel::setModel(SourcePanelModel model)
     content_->setOptions({ model_.contentName });
     content_->setModel(std::move(content));
 
-    wavetableHelp_.setHelp(catalogHelp(section_ + " Wavetable Position"));
-    noiseHelp_.setHelp(findHelp((section_ + " Noise Type").toStdString()) != nullptr ? catalogHelp(section_ + " Noise Type")
-                                                                                     : catalogHelp(type));
+    const auto noiseType = section_ + " Noise Type";
+    wavetableHelp_.setHelp(catalogHelp(section_ + " Wavetable Position", {}, power));
+    noiseHelp_.setHelp(catalogHelp(findSourceHelp(noiseType.toStdString()) != nullptr ? noiseType : type, {}, power));
+    sampleHelp_.setHelp(catalogHelp(juce::String("synth.source-content"), model_.contentName, power));
     readOnlyHelp_.setHelp(catalogHelp(type, kindName(kind_), stored));
     badgeHelp_.setHelp(catalogHelp(type, kindName(kind_), stored));
     reasonHelp_.setHelp(catalogHelp(type, kindName(kind_), stored));
@@ -276,16 +307,25 @@ void SourcePanel::updateKind()
     kind_ = sourceKind(model_.values, section_.getTrailingIntValue());
     const auto wavetable = kind_ == SourceKind::Wavetable;
     const auto noise = kind_ == SourceKind::Noise;
-    const auto stored = !wavetable && !noise;
+    const auto sample = playsInstrument(kind_);
+    const auto unknown = kind_ == SourceKind::Unknown;
 
     wavetable_.setVisible(wavetable);
     fm_.setVisible(wavetable);
     ringMod_.setVisible(wavetable);
     noise_.setVisible(noise);
-    readOnly_.setVisible(stored);
-    readOnlyDisplay_.setVisible(stored);
-    // The stored controls are the Sampler fields, so they show only for a Sampler source.
-    storedControls_->setVisible(kind_ == SourceKind::Sampler && !storedControls_->specs().empty());
+    sample_.setVisible(sample);
+    samplerView_->setVisible(kind_ == SourceKind::Sampler);
+    granularView_->setVisible(kind_ == SourceKind::Granular);
+    readOnly_.setVisible(unknown);
+    readOnlyDisplay_.setVisible(unknown);
+}
+
+bool SourcePanel::isPoweredOff() const
+{
+    const auto* power = findControl((section_ + " Enabled").toStdString());
+    return power != nullptr && fieldValue(model_.values, *power).present
+        && controlValue(model_.values, *power) < (power->minimum + power->maximum) * 0.5;
 }
 
 void SourcePanel::setActionCallback(ControlEventCallback callback)
@@ -299,7 +339,9 @@ juce::Component* SourcePanel::control(const juce::String& schemaId) const
         return found;
     if (auto* found = filter_.control(schemaId))
         return found;
-    if (auto* found = storedControls_->control(schemaId))
+    if (auto* found = samplerGrid_->control(schemaId))
+        return found;
+    if (auto* found = granularGrid_->control(schemaId))
         return found;
     return moreGrid_->control(schemaId);
 }
@@ -402,7 +444,34 @@ void SourcePanel::resized()
     column.removeFromTop(gap * 2);
     placeRow({ { id("Noise Width"), cell }, { id("Noise Density"), cell } }, column.withHeight(knobs), knobs);
 
-    // Read-only: the type, the content, and the badge on the top line, and the reason on the bottom line.
+    // Sampler and Granular: the title and the content name on the top line. A Sampler source shows its two stored fields
+    // at the right of the display. A Granular source has more fields, so they go under a short display and scroll if
+    // they need more height.
+    sample_.setBounds(local(canvas::sourceDisplay));
+    {
+        auto area = sample_.getLocalBounds().reduced(pad);
+        const auto heading = kind_ == SourceKind::Granular ? "GRANULAR" : "SAMPLER";
+        const auto headingWidth = static_cast<int>(std::ceil(textWidth(heading, tokens::type::sectionTitle)));
+        contentLine_.setBounds(area.removeFromTop(title).withTrimmedLeft(headingWidth + gap * 2).withTrimmedRight(button + gap));
+        area.removeFromTop(gap);
+        if (kind_ == SourceKind::Granular)
+        {
+            const auto split = local(canvas::granularDisplay).getBottom() - sample_.getY();
+            sampleDisplay_.setBounds(area.withBottom(split - pad));
+            granularView_->setBounds(area.withTop(split));
+            samplerView_->setBounds({});
+        }
+        else
+        {
+            sampleDisplay_.setBounds(area.withWidth(area.getWidth() / 2));
+            samplerView_->setBounds(area.withTrimmedLeft(area.getWidth() / 2 + gap));
+            granularView_->setBounds({});
+        }
+        samplerView_->relayout();
+        granularView_->relayout();
+    }
+
+    // Read-only: the type, the content, and the badge on the top line, the display, and the reason on the bottom line.
     readOnly_.setBounds(local(canvas::sourceDisplay));
     auto stored = readOnly_.getLocalBounds().reduced(pad);
     auto firstLine = stored.removeFromTop(line).withTrimmedRight(button + gap);
@@ -411,19 +480,7 @@ void SourcePanel::resized()
     reason_.setBounds(stored.removeFromBottom(title));
     stored.removeFromTop(gap);
     stored.removeFromBottom(gap);
-    const auto storedArea = stored + readOnly_.getPosition();
-    // The stored controls take the right half. With no stored control to show, the display takes the full width.
-    if (!storedControls_->isVisible())
-    {
-        readOnlyDisplay_.setBounds(storedArea);
-        storedControls_->setBounds({});
-    }
-    else
-    {
-        readOnlyDisplay_.setBounds(storedArea.withWidth(storedArea.getWidth() / 2));
-        storedControls_->setBounds(storedArea.withTrimmedLeft(storedArea.getWidth() / 2 + gap));
-    }
-
+    readOnlyDisplay_.setBounds(stored + readOnly_.getPosition());
     filter_.setBounds(kind_ == SourceKind::Wavetable ? local(canvas::sourceFilter) : local(canvas::displaySourceFilter));
 
     moreView_->setBounds(getLocalBounds().withTrimmedTop(moreHelp_.getBottom() + gap));
@@ -434,11 +491,13 @@ void SourcePanel::paint(juce::Graphics& graphics)
 {
     graphics.fillAll(colour(tokens::colour::window));
 
-    const auto ink = colour(model_.enabled ? tokens::colour::secondaryInk : tokens::colour::disabledInk);
-    const auto surface = [&graphics](const juce::Component& group)
+    // A powered-off source draws its groups as one dimmed unit: the well surface and the disabled ink.
+    const auto off = isPoweredOff();
+    const auto ink = colour(model_.enabled && !off ? tokens::colour::secondaryInk : tokens::colour::disabledInk);
+    const auto surface = [&graphics, off](const juce::Component& group)
     {
         const auto area = group.getBounds().toFloat();
-        graphics.setColour(colour(tokens::colour::panel));
+        graphics.setColour(colour(off ? tokens::colour::controlWell : tokens::colour::panel));
         graphics.fillRoundedRectangle(area, tokens::size::tileRadius);
         graphics.setColour(colour(tokens::colour::hairline));
         graphics.drawRoundedRectangle(area.reduced(tokens::size::hairline * 0.5f), tokens::size::tileRadius,
@@ -450,7 +509,7 @@ void SourcePanel::paint(juce::Graphics& graphics)
         drawText(graphics, text, area.withHeight(tokens::type::sectionTitle.lineHeight), tokens::type::sectionTitle, ink);
     };
 
-    for (const auto* group : { &wavetable_, &fm_, &ringMod_, &noise_, &readOnly_ })
+    for (const auto* group : { &wavetable_, &fm_, &ringMod_, &noise_, &sample_, &readOnly_ })
         if (group->isVisible())
             surface(*group);
 
@@ -471,6 +530,8 @@ void SourcePanel::paint(juce::Graphics& graphics)
 
     if (noise_.isVisible())
         caption(noise_, "NOISE", 0);
+    if (sample_.isVisible())
+        caption(sample_, kind_ == SourceKind::Granular ? "GRANULAR" : "SAMPLER", 0);
 
     // The accent line marks the top of the center while a source is expanded.
     graphics.setColour(colour(tokens::colour::primaryInk));

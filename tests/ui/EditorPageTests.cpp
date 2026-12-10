@@ -89,9 +89,10 @@ TEST_CASE("Each visible catalog spec appears as exactly one control on one edito
             continue;
         }
 
-        // The expanded Sampler source shows its stored fields read-only, though the catalog hides them.
-        const auto storedSampler = id.matchesWildcard("Source ? Sampler *", false);
-        if (spec.placement == ControlPlacement::Hidden && !storedSampler)
+        // The expanded Sampler and Granular sources show their stored fields, though the catalog hides them.
+        const auto storedSample = id.matchesWildcard("Source ? Sampler *", false)
+                               || id.matchesWildcard("Source ? Granular *", false);
+        if (spec.placement == ControlPlacement::Hidden && !storedSample)
         {
             CHECK(entry == found.end());
             continue;

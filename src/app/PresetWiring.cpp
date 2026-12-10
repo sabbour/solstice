@@ -48,7 +48,7 @@ bool noOp(const preset::PlanResult& plan)
 
 double readbackScale(std::string_view schemaId)
 {
-    const auto* spec = ui::findControl(schemaId);
+    const auto* spec = ui::findSourceControl(schemaId);
     return spec == nullptr ? 1.0 : spec->studioPlayerReadScale;
 }
 
@@ -205,7 +205,7 @@ void PresetWiring::sync()
 {
     editorState_.values =
         ui::documentControlValues(*session_.document());
-    choices_ = projectStructure(*session_.document(), wavetables_, session_.editable(),
+    choices_ = projectStructure(*session_.document(), wavetables_, instruments_, session_.editable(),
                                 editorState_.synth, editorState_.values);
     // A locked preset gives its own reason. Its fields keep their real dependency state.
     if (const auto notice = presetNotice(session_))
@@ -225,13 +225,16 @@ PresetWiringResult PresetWiring::control(
     if (! stores(event.gesture))
         return {};
     const auto* spec =
-        ui::findControl(event.id.toStdString());
+        ui::findSourceControl(event.id.toStdString());
     if (spec == nullptr)
         return effectSetting(event);
 
     // A Knob gives continuous values. The schema accepts only values on the step grid.
-    const auto plan = ui::planControlRawValue(
-        *session_.document(), *spec, ui::snapControlRawValue(*spec, event.value));
+    // A per-source copy has no export evidence, so it changes only a value that the preset stores.
+    const auto raw = ui::snapControlRawValue(*spec, event.value);
+    const auto plan = ui::storedSourceControl(*spec)
+        ? ui::planStoredControlRawValue(*session_.document(), *spec, raw)
+        : ui::planControlRawValue(*session_.document(), *spec, raw);
     if (! plan.valid())
         return { false, planError(plan) };
     if (noOp(plan))
@@ -259,7 +262,7 @@ PresetWiringResult PresetWiring::synth(
     const ui::SynthPageAction& action)
 {
     if (const auto* node = std::get_if<ui::NodeEvent>(&action))
-        return keytracking(*node);
+        return node->id.startsWith("expression.") ? expression(*node) : keytracking(*node);
     const auto* control = std::get_if<ui::ControlEvent>(&action);
     if (control == nullptr)
         return { false, "The preset structure is read-only." };
@@ -271,10 +274,11 @@ PresetWiringResult PresetWiring::synth(
     {
         if (! stores(control->gesture))
             return {};
-        const auto type = static_cast<preset::SourceType>(juce::roundToInt(control->value));
-        if (type != preset::SourceType::Wavetable && type != preset::SourceType::Noise)
-            return { false, "Solstice changes a source only between Wavetable and Noise." };
-        return sourceType(*source, type, documentGeneration());
+        // The planner decides which transitions it can write. It blocks each Sampler and Granular transition.
+        const auto code = juce::roundToInt(control->value);
+        if (code < static_cast<int>(preset::SourceType::Wavetable) || code > static_cast<int>(preset::SourceType::Granular))
+            return { false, "The source type is not known." };
+        return sourceType(*source, static_cast<preset::SourceType>(code), documentGeneration());
     }
     return this->control(*control);
 }
@@ -283,6 +287,31 @@ void PresetWiring::setWavetables(std::vector<WavetableEntry> wavetables)
 {
     wavetables_ = std::move(wavetables);
     sync();
+}
+
+void PresetWiring::setInstruments(std::vector<InstrumentEntry> instruments)
+{
+    instruments_ = std::move(instruments);
+    sync();
+}
+
+PresetWiringResult PresetWiring::instrumentChoice(const int source, const int instrument)
+{
+    if (source < 0 || source >= 6)
+        return { false, "The source is not known." };
+    if (instrument < 0 || instrument >= static_cast<int>(choices_.instruments.size()))
+        return { false, "The sample set is not in the list." };
+    const auto& choice = choices_.instruments[static_cast<std::size_t>(instrument)];
+    const auto& stored = editorState_.synth.sourceInstrument;
+    if (static_cast<std::size_t>(source) < stored.size()
+        && stored[static_cast<std::size_t>(source)] == instrument)
+        return {};
+    if (! choice.available)
+        return { false, "The sample set is not on this computer." };
+    return applyStructuralPlan(
+        documentGeneration(),
+        session_.planSamplerInstrumentChoice(
+            session_.revision(), static_cast<std::size_t>(source) + 1, choice.uuid, choice.name));
 }
 
 PresetWiringResult PresetWiring::contentChoice(const int source, const int content)
@@ -476,6 +505,54 @@ PresetWiringResult PresetWiring::keytracking(
     if (event.node < 0)
         return { false, "The point is not in the curve." };
     return moveKeytrackingPoint(*curve, static_cast<std::size_t>(event.node), pitch, amount, documentGeneration());
+}
+
+PresetWiringResult PresetWiring::expression(
+    const ui::NodeEvent& event)
+{
+    const auto curve = event.id.fromFirstOccurrenceOf("expression.", false, false).toStdString();
+    const auto found = std::find_if(
+        choices_.expression.begin(), choices_.expression.end(),
+        [&curve](const ExpressionChoice& choice) { return choice.curve == curve; });
+    if (found == choices_.expression.end())
+        return { false, "The preset structure is read-only." };
+    if (event.gesture != ui::ControlGesture::Commit)
+        return {};
+
+    // The graph shows the stored range as 0 to 1.
+    const auto stored = [&found](double graph)
+    {
+        return decimalToken(found->minimum + juce::jlimit(0.0, 1.0, graph) * (found->maximum - found->minimum));
+    };
+    const auto x = stored(event.position.x);
+    const auto y = stored(event.position.y);
+    const auto generation = documentGeneration();
+    if (event.change == ui::NodeChange::Add)
+        return applyStructuralPlan(generation, session_.planExpressionPointAdd(session_.revision(), curve, x, y));
+    if (event.node < 0)
+        return { false, "The point is not in the curve." };
+    const auto point = static_cast<std::size_t>(event.node);
+    if (event.change == ui::NodeChange::Remove)
+        return applyStructuralPlan(generation, session_.planExpressionPointRemove(session_.revision(), curve, point));
+
+    // An axis that the move leaves in place keeps its stored token, so the move writes no rounded copy of it.
+    auto moveX = x;
+    auto moveY = y;
+    const auto& document = session_.document()->expressionCurves();
+    const auto block = std::find_if(document.begin(), document.end(),
+                                    [&curve](const preset::ExpressionCurve& item) { return item.name == curve; });
+    if (block != document.end() && point < block->points.size())
+    {
+        const auto same = [&found](const std::string& token, double graph)
+        { return std::abs(expressionGraphValue(*found, token) - graph) < 1.0e-9; };
+        const auto& before = block->points[point];
+        if (same(before.x.value, event.position.x))
+            moveX = before.x.value;
+        if (same(before.y.value, event.position.y))
+            moveY = before.y.value;
+    }
+    return applyStructuralPlan(
+        generation, session_.planExpressionPointMove(session_.revision(), curve, point, moveX, moveY));
 }
 
 PresetWiringResult PresetWiring::connectionWeight(

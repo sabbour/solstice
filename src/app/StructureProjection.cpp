@@ -1,8 +1,10 @@
 #include "StructureProjection.h"
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <set>
+#include <string_view>
 #include <utility>
 
 namespace solstice::app
@@ -186,6 +188,125 @@ void projectWavetables(const preset::PresetDocument& document, const std::vector
     }
 }
 
+std::optional<double> parameterNumber(const preset::PresetDocument& document, std::string_view id)
+{
+    for (const auto& parameter : document.parameters())
+        if (parameter.id == id)
+            return number(parameter.value.value);
+    return std::nullopt;
+}
+
+void projectInstruments(const preset::PresetDocument& document, const std::vector<InstrumentEntry>& instruments,
+                        ui::SynthStructure& structure, StructureChoices& choices)
+{
+    structure.instrumentSlots.clear();
+    structure.sourceInstrument.assign(6, -1);
+    for (const auto& entry : instruments)
+    {
+        structure.instrumentSlots.push_back({ juce::String(entry.name), true });
+        choices.instruments.push_back({ entry.uuid, entry.name, true });
+    }
+
+    for (const auto& stored : document.samplerInstruments())
+    {
+        if (stored.uuid.value.empty())
+            continue;
+        auto found = std::find_if(choices.instruments.begin(), choices.instruments.end(),
+                                  [&stored](const InstrumentChoice& choice) { return choice.uuid == stored.uuid.value; });
+        if (found == choices.instruments.end())
+        {
+            const auto& name = stored.name.value.empty() ? stored.uuid.value : stored.name.value;
+            structure.instrumentSlots.push_back({ juce::String(name), false });
+            choices.instruments.push_back({ stored.uuid.value, stored.name.value, false });
+            found = choices.instruments.end() - 1;
+        }
+        if (stored.source < structure.sourceInstrument.size())
+            structure.sourceInstrument[stored.source] = static_cast<int>(found - choices.instruments.begin());
+    }
+
+    // A Sampler or Granular source shows the name of its stored instrument instead of its wavetable.
+    for (std::size_t source = 0; source < structure.sourceInstrument.size(); ++source)
+    {
+        const auto type = parameterNumber(document, "Source " + std::to_string(source + 1) + " Type");
+        if (!type || (*type != static_cast<double>(preset::SourceType::Sampler)
+                      && *type != static_cast<double>(preset::SourceType::Granular)))
+            continue;
+        if (structure.sourceContent.size() <= source)
+            structure.sourceContent.resize(source + 1);
+        const auto index = structure.sourceInstrument[source];
+        structure.sourceContent[source] =
+            index < 0 ? juce::String() : structure.instrumentSlots[static_cast<std::size_t>(index)].name;
+    }
+}
+
+// The stored value range of an Expression curve. The stored points of a SLIDE curve keep the range of their first end
+// point, because Equator2 converts them to the Slide mode only on load (PRESET_FORMAT.md). So only an empty SLIDE curve
+// uses the Slide mode, as planExpressionPointAdd does. An unknown range uses the stored end points, or 0 to 1 for an
+// empty curve.
+std::pair<double, double> expressionRange(const preset::PresetDocument& document, const preset::ExpressionCurve& curve)
+{
+    const auto starts = [&curve](std::string_view prefix) { return curve.name.rfind(prefix, 0) == 0; };
+    if (starts("STRIKE") || starts("PRESS") || starts("LIFT"))
+        return { 0.0, 1.0 };
+    if (starts("GLIDE"))
+        return { -1.0, 1.0 };
+    if (starts("SLIDE"))
+    {
+        const auto mode = parameterNumber(document, "Slide Absolute To Relative Mode Enabled");
+        const auto first = curve.points.empty() ? std::nullopt
+                                                : std::optional<double>(number(curve.points.front().x.value));
+        if (first ? *first == 0.0 : mode == 0.0)
+            return { 0.0, 1.0 };
+        if (first ? *first == -1.0 : mode == 1.0)
+            return { -1.0, 1.0 };
+    }
+    if (curve.points.size() >= 2)
+    {
+        const auto first = number(curve.points.front().x.value);
+        const auto last = number(curve.points.back().x.value);
+        if (last > first)
+            return { first, last };
+    }
+    return { 0.0, 1.0 };
+}
+
+void projectExpression(const preset::PresetDocument& document, ui::SynthStructure& structure,
+                       StructureChoices& choices)
+{
+    static constexpr std::array<std::pair<std::string_view, ui::MpeDimension>, 5> dimensions { {
+        { "STRIKE", ui::MpeDimension::Strike },
+        { "GLIDE", ui::MpeDimension::Glide },
+        { "SLIDE", ui::MpeDimension::Slide },
+        { "PRESS", ui::MpeDimension::Press },
+        { "LIFT", ui::MpeDimension::Lift },
+    } };
+    auto& curves = structure.modulation.curves;
+    curves.clear();
+    for (const auto& [prefix, dimension] : dimensions)
+        for (int instance = 0; instance < 4; ++instance)
+        {
+            const auto name = std::string(prefix) + std::to_string(instance);
+            const auto found = std::find_if(document.expressionCurves().begin(), document.expressionCurves().end(),
+                                            [&name](const preset::ExpressionCurve& curve) { return curve.name == name; });
+            if (found == document.expressionCurves().end())
+                continue;
+
+            const auto [minimum, maximum] = expressionRange(document, *found);
+            const ExpressionChoice choice { name, minimum, maximum };
+            ui::DimensionCurveModel model;
+            model.id = "expression." + juce::String(name);
+            model.dimension = dimension;
+            model.instance = instance;
+            for (const auto& point : found->points)
+                model.points.push_back({ expressionGraphValue(choice, point.x.value),
+                                         expressionGraphValue(choice, point.y.value) });
+            if (model.points.empty())
+                model.points = { { 0.0, 0.0 }, { 1.0, 1.0 } };
+            curves.push_back(std::move(model));
+            choices.expression.push_back(choice);
+        }
+}
+
 void projectEffectSettings(const preset::PresetDocument& document, ui::ControlValues& values)
 {
     std::map<std::string, const preset::ParameterRecord*> parameters;
@@ -211,6 +332,11 @@ void projectEffectSettings(const preset::PresetDocument& document, ui::ControlVa
     }
 }
 } // namespace
+
+double expressionGraphValue(const ExpressionChoice& choice, const std::string& token)
+{
+    return juce::jlimit(0.0, 1.0, (number(token) - choice.minimum) / (choice.maximum - choice.minimum));
+}
 
 std::optional<std::string> routeSourceText(const ui::ModulationSourceId& source)
 {
@@ -256,14 +382,17 @@ std::optional<std::string> routeDestinationText(std::string_view field)
 }
 
 StructureChoices projectStructure(const preset::PresetDocument& document,
-                                  const std::vector<WavetableEntry>& wavetables, bool editable,
+                                  const std::vector<WavetableEntry>& wavetables,
+                                  const std::vector<InstrumentEntry>& instruments, bool editable,
                                   ui::SynthStructure& structure, ui::ControlValues& values)
 {
     StructureChoices choices;
     projectEffectSettings(document, values);
     projectRoutes(document, values, editable, structure, choices);
+    projectExpression(document, structure, choices);
     projectKeytracking(document, structure);
     projectWavetables(document, wavetables, structure, choices);
+    projectInstruments(document, instruments, structure, choices);
     structure.structuralEdits = editable;
     return choices;
 }

@@ -687,6 +687,48 @@ preset::PlanResult PresetSession::planWavetableChoice(
     return preset::planWavetableChoice(*document_, source, std::move(id), std::move(name));
 }
 
+preset::PlanResult PresetSession::planSamplerInstrumentChoice(
+    std::uint64_t revision, std::size_t source,
+    std::string uuid, std::string name) const
+{
+    if (revision != revision_)
+        return blocked("stale-revision", "The edit belongs to another document.");
+    if (!editable())
+        return blocked("read-only", "The current preset is read-only.");
+    return preset::planSamplerInstrumentChoice(*document_, source, std::move(uuid), std::move(name));
+}
+
+preset::PlanResult PresetSession::planExpressionPointAdd(
+    std::uint64_t revision, std::string curve, std::string x, std::string y) const
+{
+    if (revision != revision_)
+        return blocked("stale-revision", "The edit belongs to another document.");
+    if (!editable())
+        return blocked("read-only", "The current preset is read-only.");
+    return preset::planExpressionPointAdd(*document_, std::move(curve), std::move(x), std::move(y));
+}
+
+preset::PlanResult PresetSession::planExpressionPointMove(
+    std::uint64_t revision, std::string curve, std::size_t point,
+    std::string x, std::string y) const
+{
+    if (revision != revision_)
+        return blocked("stale-revision", "The edit belongs to another document.");
+    if (!editable())
+        return blocked("read-only", "The current preset is read-only.");
+    return preset::planExpressionPointMove(*document_, std::move(curve), point, std::move(x), std::move(y));
+}
+
+preset::PlanResult PresetSession::planExpressionPointRemove(
+    std::uint64_t revision, std::string curve, std::size_t point) const
+{
+    if (revision != revision_)
+        return blocked("stale-revision", "The edit belongs to another document.");
+    if (!editable())
+        return blocked("read-only", "The current preset is read-only.");
+    return preset::planExpressionPointRemove(*document_, std::move(curve), point);
+}
+
 preset::PlanResult PresetSession::planKeytrackingPointAdd(
     std::uint64_t revision, std::size_t curve,
     std::string pitch, std::string amount) const

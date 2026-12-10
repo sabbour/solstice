@@ -9,6 +9,35 @@ namespace solstice::ui
 {
 namespace
 {
+// The instrument list of a Sampler or Granular row. Only a structural owner can store an instrument choice, so without
+// structural edits the list stays empty and the row shows the stored instrument name.
+struct InstrumentList
+{
+    juce::StringArray names;
+    std::vector<bool> available;
+};
+
+InstrumentList instrumentContents(const SynthStructure& structure)
+{
+    InstrumentList list;
+    if (!structure.structuralEdits)
+        return list;
+    for (const auto& slot : structure.instrumentSlots)
+    {
+        list.names.add(slot.name);
+        list.available.push_back(slot.available);
+    }
+    return list;
+}
+
+// A read-only page lists no instruments, so the row gets the state of the stored instrument on its own.
+bool storedInstrumentAvailable(const SynthStructure& structure, std::size_t source)
+{
+    const auto stored = source < structure.sourceInstrument.size() ? structure.sourceInstrument[source] : -1;
+    return stored < 0 || stored >= static_cast<int>(structure.instrumentSlots.size())
+        || structure.instrumentSlots[static_cast<std::size_t>(stored)].available;
+}
+
 enum class Wave
 {
     Sine,
@@ -299,8 +328,17 @@ void SynthPage::setSelectedSource(std::optional<int> source)
 
 int SynthPage::contentIndex(int source) const
 {
-    if (source < 0 || source >= static_cast<int>(sources_.size())
-        || sourceKind(model_.values, source + 1) != SourceKind::Wavetable)
+    if (source < 0 || source >= static_cast<int>(sources_.size()))
+        return -1;
+    const auto kind = sourceKind(model_.values, source + 1);
+    if (playsInstrument(kind))
+    {
+        // A Sampler or Granular source shows its stored instrument. The page keeps no local instrument choice.
+        const auto& stored = model_.structure.sourceInstrument;
+        const auto index = static_cast<std::size_t>(source) < stored.size() ? stored[static_cast<std::size_t>(source)] : -1;
+        return index >= 0 && index < static_cast<int>(model_.structure.instrumentSlots.size()) ? index : -1;
+    }
+    if (kind != SourceKind::Wavetable)
         return -1;
 
     const auto& slots = model_.structure.wavetableSlots;
@@ -351,12 +389,16 @@ void SynthPage::chooseContent(int source, int content)
         return;
 
     // A structural owner stores the choice in the preset and sends a new model. The page keeps no local choice.
+    const auto instrument = playsInstrument(sourceKind(model_.values, source + 1));
     if (model_.structure.structuralEdits && contentCallback_)
     {
         if (model_.enabled)
-            contentCallback_(ContentEvent { source, content });
+            contentCallback_(ContentEvent { source, content, instrument ? ContentKind::Instrument : ContentKind::Wavetable });
         return;
     }
+    // Only the preset can change an instrument, so the page keeps no local instrument choice.
+    if (instrument)
+        return;
     chosenContent_[static_cast<std::size_t>(source)] = content;
     updateComposites();
 }
@@ -367,22 +409,29 @@ void SynthPage::updateComposites()
     juce::StringArray contents;
     for (const auto& slot : structure.wavetableSlots)
         contents.add(slot.name);
+    const auto instruments = instrumentContents(structure);
 
     for (std::size_t index = 0; index < sources_.size(); ++index)
     {
         const auto source = static_cast<int>(index);
+        const auto instrument = playsInstrument(sourceKind(model_.values, source + 1));
         SourceCardModel card;
         card.values = model_.values;
         card.enabled = model_.enabled;
         card.selected = selected_ == source;
         card.typeEditable = structure.structuralEdits;
-        card.contents = contents;
+        card.contents = instrument ? instruments.names : contents;
+        if (instrument)
+        {
+            card.contentAvailable = instruments.available;
+            card.storedContentAvailable = storedInstrumentAvailable(structure, index);
+        }
         if (index < structure.sourceContent.size())
             card.contentName = structure.sourceContent[index];
         if (index < structure.sourcePreviews.size())
             card.preview = structure.sourcePreviews[index];
         card.content = contentIndex(source);
-        if (card.content >= 0)
+        if (!instrument && card.content >= 0)
             card.preview = structure.wavetableSlots[static_cast<std::size_t>(card.content)].preview;
         sources_[index]->setModel(card);
 

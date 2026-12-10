@@ -6,6 +6,7 @@
 #include "HostMidi.h"
 #include "HostSession.h"
 #include "PresetStateAdapter.h"
+#include "InstrumentCatalog.h"
 #include "StructureProjection.h"
 #include "WavetableCatalog.h"
 #include "panels/SynthPage.h"
@@ -91,12 +92,16 @@ public:
     [[nodiscard]] PresetWiringResult control(const ui::ControlEvent& event);
     /**
      * Handles one SYNTH or lower workspace edit. A schema ID goes to control.
-     * "Source N Type" changes the source type. A "route.N" ID changes or
-     * removes a Mod Matrix connection: ".weight", ".source", ".destination",
-     * or ".delete". A "keytracking.N" NodeEvent adds, moves, or removes a
-     * Keytracking point. Preview and Cancel make no edit. A change of a source
-     * or a destination adds the new connection, removes the old one, and
-     * sets the old weight. Each of these steps is one undo step.
+     * "Source N Type" sends each of the four source types to the source type
+     * planner, which blocks each Sampler and Granular transition. A "route.N"
+     * ID changes or removes a Mod Matrix connection: ".weight", ".source",
+     * ".destination", or ".delete". A "keytracking.N" NodeEvent adds, moves,
+     * or removes a Keytracking point. An "expression.<block>" NodeEvent adds,
+     * moves, or removes an MPE Expression point, with graph space mapped to
+     * the stored range of the curve. A move keeps the stored token of an axis
+     * that it does not change. Preview and Cancel make no edit. A change
+     * of a source or a destination adds the new connection, removes the old
+     * one, and sets the old weight. Each of these steps is one undo step.
      */
     [[nodiscard]] PresetWiringResult synth(const ui::SynthPageAction& action);
     /**
@@ -105,6 +110,12 @@ public:
      * exception.
      */
     void setWavetables(std::vector<WavetableEntry> wavetables);
+    /**
+     * Sets the local sample instruments that the content selector lists for a
+     * Sampler or Granular source, and projects the document again. Call it on
+     * the message thread. Allocation can throw an exception.
+     */
+    void setInstruments(std::vector<InstrumentEntry> instruments);
     /** Returns the document text behind the structural choices of the last projection. */
     [[nodiscard]] const StructureChoices& structureChoices() const noexcept { return choices_; }
     /**
@@ -113,6 +124,14 @@ public:
      * the message thread. Allocation can throw an exception.
      */
     [[nodiscard]] PresetWiringResult contentChoice(int source, int content);
+    /**
+     * Loads the sample instrument at an instrument index into a source.
+     * source is 0 for Source 1. An index outside the list returns an error.
+     * The stored instrument of the source returns changed false. Another
+     * instrument with no local file returns an error. Call it on the message
+     * thread. Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult instrumentChoice(int source, int instrument);
     /**
      * Returns the warnings of a source type change without a change to the
      * document. Source numbers are one-based. A plan that is not valid
@@ -194,7 +213,9 @@ public:
     [[nodiscard]] PresetWiringResult removeConnection(
         std::size_t connectionIndex, std::uint64_t documentGeneration);
     /**
-     * Switches one source between Wavetable and Noise and reloads the host.
+     * Changes the type of one source through the source type planner and
+     * reloads the host. The planner changes only between Wavetable and Noise
+     * and returns an error for each Sampler and Granular transition.
      * Source numbers are one-based. A stale documentGeneration returns an error.
      * Warnings include settings-reset and missing-destination.
      * Call it on the message thread. Allocation can throw an exception.
@@ -255,10 +276,12 @@ private:
     PresetWiringResult effectSetting(const ui::ControlEvent& event);
     PresetWiringResult route(const ui::ControlEvent& event);
     PresetWiringResult keytracking(const ui::NodeEvent& event);
+    PresetWiringResult expression(const ui::NodeEvent& event);
     PresetSession& session_;
     EditorViewState& editorState_;
     PresetWiringHost host_;
     std::vector<WavetableEntry> wavetables_;
+    std::vector<InstrumentEntry> instruments_;
     StructureChoices choices_;
     std::array<std::uint64_t, ui::liveMacroCount> macroActive_ {};
     std::array<std::uint64_t, ui::liveMacroCount> macroBlocked_ {};

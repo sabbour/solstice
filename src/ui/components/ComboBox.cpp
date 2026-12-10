@@ -154,6 +154,7 @@ void ComboBox::rebuildItems()
     {
         const auto& label = choices_[index].label;
         box_->addItem(uppercase_ ? label.toUpperCase() : label, static_cast<int>(index) + 1);
+        box_->setItemEnabled(static_cast<int>(index) + 1, choices_[index].enabled);
     }
 }
 
@@ -183,9 +184,12 @@ void ComboBox::showMenu()
         menu->setChooseCallback([this](int index) { choose(index); });
         // The open choices are canvas children, so they carry the help of this selector.
         menu->setHelpModel(helpModel());
-        // A screen reader reads the selector help on each choice.
+        // A screen reader reads the selector help on each choice. A disabled choice takes no click and no focus.
         for (auto index = 0; index < menu->choiceCount(); ++index)
+        {
             menu->choice(index).setDescription(box_->getDescription());
+            menu->choice(index).setEnabled(choices_[static_cast<std::size_t>(index)].enabled);
+        }
         if (gridOrigin_)
             menu->setGridOrigin(*gridOrigin_);
         const auto area = menuArea_ ? box_->getLocalArea(this, menuArea_()) : juce::Rectangle<int> {};
@@ -206,8 +210,9 @@ void ComboBox::choose(int index)
     if (popup_ != nullptr)
         popup_->close();
 
-    // Choice commands send the stored value. The current choice sends no event.
-    if (index >= 0 && index < static_cast<int>(choices_.size()) && index != current)
+    // Choice commands send the stored value. The current choice and a disabled choice send no event.
+    if (index >= 0 && index < static_cast<int>(choices_.size()) && index != current
+        && choices_[static_cast<std::size_t>(index)].enabled)
         control_.commit(choices_[static_cast<std::size_t>(index)].value);
 
     sync();
@@ -219,9 +224,13 @@ void ComboBox::stepChoice(int delta)
     if (count == 0)
         return;
 
+    // A step skips each disabled choice and stops at the first and last enabled choices.
     const auto current = selectedIndex();
-    const auto next = current < 0 ? (delta > 0 ? 0 : count - 1) : juce::jlimit(0, count - 1, current + delta);
-    if (next != current)
+    auto next = current < 0 ? (delta > 0 ? 0 : count - 1) : current + delta;
+    const auto step = delta > 0 ? 1 : -1;
+    while (next >= 0 && next < count && !choices_[static_cast<std::size_t>(next)].enabled)
+        next += step;
+    if (next >= 0 && next < count && next != current)
         control_.commit(choices_[static_cast<std::size_t>(next)].value);
 
     sync();

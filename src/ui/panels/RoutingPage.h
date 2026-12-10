@@ -121,7 +121,10 @@ private:
  * committed value. The owner sends a new model. A content choice in a source
  * header goes to the content callback, and the page then shows the content
  * that the content lookup gives. Without a lookup, a Wavetable header shows
- * the wavetable with its stored name. The number badges are read-only. They
+ * the wavetable with its stored name, and a Sampler or Granular header shows
+ * its stored instrument. With structuralEdits, a Sampler or Granular header
+ * lists the structure instruments, and an instrument with no sample set on
+ * this computer cannot be chosen. The number badges are read-only. They
  * show the selected SYNTH source, and a click on a row selects nothing.
  *
  * The app owns the page. Construct, update, and use it on the JUCE message
@@ -133,7 +136,7 @@ class RoutingPage final : public juce::Component
 public:
     /** Receives a content choice of a source header. The callback must not delete the page. */
     using ContentCallback = std::function<void(const ContentEvent&)>;
-    /** Returns the wavetable index that SYNTH shows for a source, 0 for Source 1, or -1. */
+    /** Returns the wavetable or instrument index that SYNTH shows for a source, 0 for Source 1, or -1. */
     using ContentLookup = std::function<int(int)>;
 
     /** Makes the panels at the fixture values. Source 1 is selected. */

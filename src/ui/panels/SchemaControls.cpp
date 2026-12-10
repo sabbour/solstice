@@ -43,7 +43,7 @@ ControlValues documentControlValues(const solstice::preset::PresetDocument& docu
         parameters.emplace(parameter.id, &parameter);
 
     ControlValues values;
-    for (const auto& spec : controlCatalog())
+    const auto add = [&](const ControlSpec& spec)
     {
         FieldValue field;
         const auto found = parameters.find(spec.schemaId);
@@ -59,6 +59,19 @@ ControlValues documentControlValues(const solstice::preset::PresetDocument& docu
         }
 
         values.emplace(specText(spec.schemaId), std::move(field));
+    };
+    for (const auto& spec : controlCatalog())
+        add(spec);
+
+    // Each source also gets the per-source fields of its stored type, which the catalog lists for one source only.
+    constexpr std::string_view typeNames[] { "", "Sampler", "Noise", "Granular" };
+    for (int source = 1; source <= 6; ++source)
+    {
+        const auto type = parameters.find("Source " + std::to_string(source) + " Type");
+        const auto index = type != parameters.end() ? specText(type->second->value.value).getIntValue() : 0;
+        if (index >= 1 && index <= 3)
+            for (const auto* spec : sourceTypeControls(source, typeNames[index]))
+                add(*spec);
     }
 
     return values;

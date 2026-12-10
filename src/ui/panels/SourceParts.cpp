@@ -269,7 +269,7 @@ juce::String specLabel(std::string_view text)
 
 std::optional<HelpModel> catalogHelp(const juce::String& id, std::optional<juce::String> value, std::vector<HelpNotice> notices)
 {
-    const auto* topic = findHelp(id.toStdString());
+    const auto* topic = findSourceHelp(id.toStdString());
     if (topic == nullptr)
         return std::nullopt;
 
@@ -562,7 +562,7 @@ FieldControls::FieldControls(ControlEventCallback callback) : callback_(std::mov
 
 FieldControls::Entry* FieldControls::add(const juce::String& id, const juce::String& label)
 {
-    const auto* spec = findControl(id.toStdString());
+    const auto* spec = findSourceControl(id.toStdString());
     if (spec == nullptr || spec->placement == ControlPlacement::Hidden)
         return nullptr;
 

@@ -209,6 +209,8 @@ inline constexpr int compactKnobDiameter { 32 };
 inline constexpr int xyPad { 77 };
 /** One row of a selector text list. Equator2 menu rows are 22 px high. */
 inline constexpr int menuRowHeight { 22 };
+/** The maximum height of an open selector menu: 20 rows and the menu padding. A longer menu scrolls. */
+inline constexpr int menuMaxHeight { 20 * menuRowHeight + 2 * space::xs };
 /** One tile of the filter type panel, and the distance from one tile to the next in a row and in a column. */
 inline constexpr int filterTileWidth { 114 };
 inline constexpr int filterTileHeight { 74 };
@@ -292,6 +294,8 @@ inline constexpr Bounds sourceFilter { 493, 268, 473, 100 };
 /** The display of an expanded Noise, Sampler, or Granular source, and the local filter under it. */
 inline constexpr Bounds sourceDisplay { 493, 33, 474, 233 };
 inline constexpr Bounds displaySourceFilter { 493, 267, 474, 101 };
+/** The title and display part of an expanded Granular source. The stored Granular fields fill the rest of sourceDisplay. */
+inline constexpr Bounds granularDisplay { 493, 33, 474, 73 };
 /** Parts of the Filter 2 strip. Filter 1 uses the same offsets from its own corner. */
 inline constexpr int filterHeaderHeight { 20 };
 inline constexpr Bounds filterResponse { 737, 391, 142, 84 };

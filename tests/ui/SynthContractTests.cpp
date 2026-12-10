@@ -275,14 +275,14 @@ TEST_CASE("Each SYNTH center state matches the layout contract")
         CHECK_FALSE(panel.fmGroup().isVisible());
     }
 
-    SUBCASE("expanded read-only source")
+    SUBCASE("expanded Sampler source")
     {
-        SynthCanvas canvas(1.0, SynthState::ExpandedReadOnly);
+        SynthCanvas canvas(1.0, SynthState::ExpandedSampler);
         auto& panel = canvas.synth.expanded(3);
-        checkRegion(panel.readOnlyGroup(),
-                    expected("Expanded source/Read-only", "Center", noSide, { "Expanded read-only source" }), true);
-        checkRegion(panel.filter(), expected("Expanded source/Filter", "Center", noSide, { "Expanded read-only source" }));
-        // The stored Sampler fields show beside the display in the read-only state.
+        const std::initializer_list<std::string_view> state { "Expanded Sampler" };
+        checkRegion(panel.sampleGroup(), expected("Expanded source/Sample", "Center", noSide, state));
+        checkRegion(panel.filter(), expected("Expanded source/Filter", "Center", noSide, state));
+        // The stored Sampler fields show beside the display as editable controls.
         for (const auto& [id, label] : { std::pair { "Source 4 Sampler Start Offset", "Start Offset" },
                                          std::pair { "Source 4 Sampler Normalisation Gain", "Normalisation" } })
         {
@@ -294,13 +294,30 @@ TEST_CASE("Each SYNTH center state matches the layout contract")
             CHECK_FALSE(control->getBounds().isEmpty());
             const auto* model = ui::controlModel(*control);
             REQUIRE(model != nullptr);
-            CHECK(model->readOnly);
+            CHECK_FALSE(model->readOnly);
             CHECK(model->label == label);
         }
+        CHECK_FALSE(panel.readOnlyGroup().isVisible());
         CHECK_FALSE(panel.wavetableGroup().isVisible());
         CHECK_FALSE(panel.noiseGroup().isVisible());
     }
 
+    SUBCASE("expanded read-only source")
+    {
+        // Solstice does not know the stored type 7, so the source shows the read-only group.
+        SynthCanvas canvas(1.0, SynthState::ExpandedSampler);
+        auto model = canvas.synth.model();
+        model.values["Source 4 Type"] = 7.0;
+        canvas.synth.setModel(std::move(model));
+        auto& panel = canvas.synth.expanded(3);
+        REQUIRE(panel.kind() == ui::SourceKind::Unknown);
+        checkRegion(panel.readOnlyGroup(),
+                    expected("Expanded source/Read-only", "Center", noSide, { "Expanded read-only source" }), true);
+        checkRegion(panel.filter(), expected("Expanded source/Filter", "Center", noSide, { "Expanded read-only source" }));
+        CHECK_FALSE(panel.sampleGroup().isVisible());
+        CHECK_FALSE(panel.wavetableGroup().isVisible());
+        CHECK_FALSE(panel.noiseGroup().isVisible());
+    }
     SUBCASE("analyzer")
     {
         SynthCanvas canvas(1.0, SynthState::Analyzer);
@@ -402,14 +419,14 @@ TEST_CASE("CP01: a source click selects the source, and a second badge click sho
     REQUIRE(synth.selectedSource() == 0);
     CHECK(synth.source(0).model().selected);
 
-    // Source 3 is a Granular source. It is off in the fixture. Its badge shows its read-only panel in the center, marks
-    // its row, and turns it on.
+    // Source 3 is a Granular source. It is off in the fixture. Its badge shows its panel in the center, marks its row,
+    // and turns it on.
     synth.source(2).badge().onClick();
     REQUIRE(synth.selectedSource() == 2);
     CHECK(canvas.panel.source == 2);
     CHECK(synth.expanded(2).isVisible());
     CHECK(synth.expanded(2).kind() == ui::SourceKind::Granular);
-    CHECK(synth.expanded(2).readOnlyGroup().isVisible());
+    CHECK(synth.expanded(2).sampleGroup().isVisible());
     CHECK_FALSE(synth.expanded(0).isVisible());
     CHECK_FALSE(synth.analyzer().isVisible());
     CHECK(synth.source(2).model().selected);
@@ -700,7 +717,7 @@ bool hasNotice(const ui::HelpModel& help, ui::HelpNoticeKind kind)
 TEST_CASE("HELP-SYNTH: each visible SYNTH structural control gives its catalog help and sends no action")
 {
     for (const auto state :
-         { SynthState::ExpandedWavetable, SynthState::ExpandedNoise, SynthState::ExpandedReadOnly, SynthState::Analyzer })
+         { SynthState::ExpandedWavetable, SynthState::ExpandedNoise, SynthState::ExpandedSampler, SynthState::Analyzer })
     {
         CAPTURE(static_cast<int>(state));
         SynthCanvas canvas(1.0, state);
@@ -771,9 +788,12 @@ TEST_CASE("HELP-SYNTH: source and filter parts give the topic of the field that 
     CHECK(canvas.edits.empty());
 }
 
-TEST_CASE("HELP-SYNTH: the read-only source gives the stored kind and the next action")
+TEST_CASE("HELP-SYNTH: a source of an unknown type gives the reason and the next action")
 {
-    SynthCanvas canvas(1.0, SynthState::ExpandedReadOnly);
+    SynthCanvas canvas(1.0, SynthState::ExpandedSampler);
+    auto model = canvas.synth.model();
+    model.values["Source 4 Type"] = 7.0;
+    canvas.synth.setModel(std::move(model));
     auto& panel = canvas.synth.expanded(canvas.synth.selectedSource().value());
     REQUIRE(panel.readOnlyGroup().isVisible());
 
@@ -787,14 +807,31 @@ TEST_CASE("HELP-SYNTH: the read-only source gives the stored kind and the next a
                                      : std::string("synth.source-content");
         CHECK(help.id == juce::String(topic));
         CHECK(hasNotice(help, ui::HelpNoticeKind::Unsupported));
-        CHECK(help.notices[0].reason.contains("Wavetable and Noise"));
+        CHECK(help.notices[0].reason.contains("does not know"));
+        CHECK(help.notices[0].nextAction.contains("Wavetable, Sampler, Noise, or Granular"));
     }
-    // 13-source-expanded: the read-only source names its stored kind.
-    REQUIRE(canvas.synth.source(canvas.synth.selectedSource().value()).kind() == ui::SourceKind::Sampler);
-    CHECK(helpAt(canvas, panel.helpZone(2)).value == juce::String("Sampler"));
     CHECK(canvas.edits.empty());
 }
 
+TEST_CASE("HELP-SYNTH: the sample display gives the content topic, and a powered-off source says how to turn it on")
+{
+    SynthCanvas canvas(1.0, SynthState::ExpandedSampler);
+    auto& synth = canvas.synth;
+    auto& sampler = synth.expanded(3);
+    REQUIRE(sampler.sampleGroup().isVisible());
+    const auto help = helpAt(canvas, sampler.helpZone(5));
+    CHECK(help.id == "synth.source-content");
+    CHECK_FALSE(hasNotice(help, ui::HelpNoticeKind::DisabledDependency));
+
+    // Source 3 is a Granular source that is off in the fixture. Its panel draws dimmed and gives the power notice.
+    auto& granular = synth.expanded(2);
+    REQUIRE(granular.isPoweredOff());
+    CHECK_FALSE(granular.sampleDisplay().model().enabled);
+    const auto off = granular.helpZone(5).helpModel();
+    REQUIRE(off.has_value());
+    CHECK(hasNotice(*off, ui::HelpNoticeKind::DisabledDependency));
+    CHECK(canvas.edits.empty());
+}
 TEST_CASE("HELP-SYNTH: a click on the row waveform still selects the row once")
 {
     SynthCanvas canvas;

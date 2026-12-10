@@ -161,9 +161,9 @@ ControlModel valueModel(const ControlSpec& spec, const FieldValue& field)
 // The help name of a field: the Equator2 title of its topic, or its catalog label.
 juce::String fieldName(std::string_view id)
 {
-    if (const auto* topic = findHelp(id))
+    if (const auto* topic = findSourceHelp(id))
         return text(topic->title);
-    if (const auto* spec = findControl(id))
+    if (const auto* spec = findSourceControl(id))
         return text(spec->label);
     return text(id);
 }
@@ -175,7 +175,7 @@ juce::String dependencyText(const ControlSpec& spec, const juce::String& joint)
     for (const auto& dependency : spec.dependencies)
     {
         const auto raw = text(dependency.raw);
-        const auto* source = findControl(dependency.fieldId);
+        const auto* source = findSourceControl(dependency.fieldId);
         const auto* choice = source != nullptr && isNumber(raw) ? findChoice(*source, raw.getDoubleValue()) : nullptr;
         settings.add(fieldName(dependency.fieldId) + joint + (choice != nullptr ? text(choice->label) : raw));
     }
@@ -193,7 +193,7 @@ void addLine(juce::String& text, const juce::String& line)
 
 std::optional<HelpModel> controlHelp(const ControlSpec& spec, const FieldValue& field, const ControlModel& model)
 {
-    const auto* topic = findHelp(spec.schemaId);
+    const auto* topic = findSourceHelp(spec.schemaId);
     if (topic == nullptr)
         return std::nullopt;
 

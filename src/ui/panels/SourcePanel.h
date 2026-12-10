@@ -42,23 +42,30 @@ struct SourcePanelModel
  *   local filter.
  * - Noise: the noise display, the noise type, Width, and Density, then the
  *   local filter.
- * - Sampler, Granular, or an unknown type: the type and the content in the
- *   read-only state, a READ-ONLY badge, and the reason. A Sampler source also
- *   shows its stored Start Offset and Normalisation as read-only controls
- *   beside the display.
+ * - Sampler or Granular: the sample group with the type title, the content
+ *   name, the display, and the stored fields of the type from
+ *   sourceTypeControls, then the local filter. A Sampler source shows Start
+ *   Offset and Normalisation. A Granular source shows its grain fields in a
+ *   scroll area. A ReadOnly spec stays read-only, and the preset fields that
+ *   are not present stay hidden.
+ * - An unknown type: the type and the content in the read-only state, a
+ *   READ-ONLY badge, and the reason.
  *
- * The local filter shows in every state.
+ * The local filter shows in every state. A powered-off source ("Source N
+ * Enabled" stored 0) draws its surfaces, titles, and displays with the
+ * disabled tokens. Its controls keep their stored values and still send
+ * edits.
  *
  * Help: each display and each read-only part gives the catalog help of the
- * field that it shows. The Wavetable display gives the WT Pos topic, and the
- * noise display gives the noise type topic, or the source type topic for a
- * source with no noise type field. In the read-only state, the display, the
- * READ-ONLY badge, and the reason give the source type topic with an
- * Unsupported notice, and the stored content gives the
- * "synth.source-content" topic with the same notice. The notice has the
- * reason and the type change that makes the source editable. The MORE button
- * gives the "synth.source-more" topic. The help of the field controls comes
- * from FieldControls.
+ * field that it shows. The Wavetable display gives the WT Pos topic, the
+ * noise display gives the noise type topic, and the sample display gives the
+ * "synth.source-content" topic with the content name. A powered-off source
+ * adds a DisabledDependency notice to the display help. In the read-only
+ * state, the display, the READ-ONLY badge, and the reason give the source
+ * type topic with an Unsupported notice, and the stored content gives the
+ * "synth.source-content" topic with the same notice. The MORE button gives
+ * the "synth.source-more" topic. The help of the field controls comes from
+ * FieldControls and SchemaControlGrid.
  *
  * The source fields that have no place in the row, in these groups, or in the
  * ROUTING sends are in a MORE area. The MORE button at the top
@@ -103,7 +110,18 @@ public:
     juce::Component& ringModGroup() noexcept { return ringMod_; }
     /** Returns the Noise group. */
     juce::Component& noiseGroup() noexcept { return noise_; }
-    /** Returns the read-only group. */
+    /** Returns the sample group of a Sampler or Granular source. */
+    juce::Component& sampleGroup() noexcept { return sample_; }
+    /** Returns the display of the sample group. */
+    CurveGraph& sampleDisplay() noexcept { return sampleDisplay_; }
+    /** Returns the stored field grid of a type: "Sampler" or "Granular". Another type gives the Granular grid. */
+    SchemaControlGrid& sampleGrid(const juce::String& type) noexcept
+    {
+        return type == "Sampler" ? *samplerGrid_ : *granularGrid_;
+    }
+    /** Returns true if the last model stores 0 in "Source N Enabled". The panel then draws dimmed. */
+    bool isPoweredOff() const;
+    /** Returns the read-only group of an unknown source type. */
     juce::Component& readOnlyGroup() noexcept { return readOnly_; }
     /** Returns the local filter. */
     FilterCard& filter() noexcept { return filter_; }
@@ -117,8 +135,8 @@ public:
     ComboBox& storedContent() noexcept { return *content_; }
     /**
      * Returns a help area: 0 is the Wavetable display, 1 the noise display, 2
-     * the read-only display, 3 the READ-ONLY badge, and 4 the reason. The
-     * index must be 0 to 4.
+     * the read-only display, 3 the READ-ONLY badge, 4 the reason, and 5 the
+     * sample display. The index must be 0 to 5.
      */
     HelpZone& helpZone(int index) noexcept { return *helpZones_[static_cast<std::size_t>(index)]; }
     /** Returns the grid of the MORE area. */
@@ -148,11 +166,14 @@ private:
     juce::Component fm_;
     juce::Component ringMod_;
     juce::Component noise_;
+    juce::Component sample_;
     juce::Component readOnly_;
     FieldControls fields_;
     CurveGraph wavetableDisplay_;
     CurveGraph noiseDisplay_;
+    CurveGraph sampleDisplay_;
     CurveGraph readOnlyDisplay_;
+    TextLine contentLine_ { tokens::type::detail };
     ComboBox* content_ { nullptr };
     std::unique_ptr<LabelClip> contentClip_;
     StatusBadge readOnlyBadge_;
@@ -162,8 +183,13 @@ private:
     HelpZone readOnlyHelp_ { readOnlyDisplay_ };
     HelpZone badgeHelp_ { readOnlyBadge_ };
     HelpZone reasonHelp_ { reason_ };
-    std::array<HelpZone*, 5> helpZones_ { &wavetableHelp_, &noiseHelp_, &readOnlyHelp_, &badgeHelp_, &reasonHelp_ };
-    std::unique_ptr<SchemaControlGrid> storedControls_;
+    HelpZone sampleHelp_ { sampleDisplay_ };
+    std::array<HelpZone*, 6> helpZones_ { &wavetableHelp_, &noiseHelp_,  &readOnlyHelp_,
+                                          &badgeHelp_,     &reasonHelp_, &sampleHelp_ };
+    std::unique_ptr<SchemaControlGrid> samplerGrid_;
+    std::unique_ptr<SchemaControlGrid> granularGrid_;
+    std::unique_ptr<ScrollPanel> samplerView_;
+    std::unique_ptr<ScrollPanel> granularView_;
     FilterCard filter_;
     ActionButton moreButton_ { "MORE", ActionButton::Variant::Secondary };
     HelpFrame moreHelp_ { moreButton_ };

@@ -436,6 +436,8 @@ void SoundpackController::runRecovery()
             }
             requestActivePlan();
             notify();
+            if (std::exchange(packsInstalled_, false) && callbacks_.installed)
+                callbacks_.installed();
         });
     });
 }
@@ -1445,12 +1447,16 @@ void SoundpackController::startInstall(const Preview& preview, const juce::Strin
             activePlan_.reset();
             requestActivePlan();
             notify();
+            if (std::exchange(packsInstalled_, false) && callbacks_.installed)
+                callbacks_.installed();
         });
     });
 }
 
 void SoundpackController::applyInstallResult(const sp::PackResult& result)
 {
+    if (result.status == sp::PackStatus::Installed)
+        packsInstalled_ = true;
     for (auto& row : progress_)
         if (row.packId == text(result.workspaceId))
         {
