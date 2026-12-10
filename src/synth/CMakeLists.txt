@@ -1,4 +1,4 @@
-add_library(solstice_synth STATIC AssetDecoder.cpp)
+add_library(solstice_synth STATIC AssetDecoder.cpp SourceProcessor.cpp)
 target_include_directories(solstice_synth PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(solstice_synth
     PRIVATE
