@@ -67,18 +67,36 @@ void queueMidiMessages(
     const juce::MidiBuffer& messages,
     juce::MidiMessageCollector& collector)
 {
+    const auto now = juce::Time::getMillisecondCounterHiRes() * 0.001;
     for (const auto event : messages)
-        collector.addMessageToQueue(event.getMessage());
+    {
+        auto message = event.getMessage();
+        // MidiBuffer sample positions replace the original timestamp on read.
+        if (message.getTimeStamp() <= 0.0)
+            message.setTimeStamp (now);
+        collector.addMessageToQueue (message);
+    }
 }
 
 class HostMidiRouter::Impl
 {
 public:
+    struct ExternalExpression
+    {
+        std::array<char, hostMidiSourceIdCapacity> sourceId {};
+        int channel = 0;
+        int pressure = 0;
+        int pitchBend = 8192;
+        int slide = 64;
+    };
+
     std::mutex lock;
     std::array<std::uint64_t, 17> localVoices {};
     std::array<int, 17> localNotes {};
     std::array<HostMidiFeedbackNote, hostMidiFeedbackCapacity> notes {};
     std::size_t noteCount = 0;
+    std::array<ExternalExpression, hostMidiFeedbackCapacity> externalExpressions {};
+    std::size_t externalExpressionCount = 0;
     MpeLayout layout;
 
     HostMidiFeedbackNote* findLocal (const std::uint64_t voiceId)
@@ -91,11 +109,13 @@ public:
 
     HostMidiFeedbackNote* findExternal (
         const std::string_view sourceId,
-        const int channel)
+        const int channel,
+        const int note = -1)
     {
         for (std::size_t index = 0; index < noteCount; ++index)
             if (! notes[index].local
                 && notes[index].channel == channel
+                && (note < 0 || notes[index].note == note)
                 && sourceMatches (notes[index].sourceId, sourceId))
                 return notes.data() + index;
         return notes.data() + noteCount;
@@ -112,6 +132,50 @@ public:
             });
         noteCount =
             static_cast<std::size_t> (first - notes.begin());
+    }
+
+    ExternalExpression* findExternalExpression (
+        const std::string_view sourceId,
+        const int channel)
+    {
+        for (std::size_t index = 0;
+             index < externalExpressionCount;
+             ++index)
+            if (externalExpressions[index].channel == channel
+                && sourceMatches (
+                    externalExpressions[index].sourceId, sourceId))
+                return externalExpressions.data() + index;
+        return externalExpressions.data() + externalExpressionCount;
+    }
+
+    ExternalExpression* getExternalExpression (
+        const std::string_view sourceId,
+        const int channel)
+    {
+        auto* expression = findExternalExpression (sourceId, channel);
+        if (expression
+                != externalExpressions.data() + externalExpressionCount
+            )
+            return expression;
+        if (externalExpressionCount >= externalExpressions.size())
+            return nullptr;
+        expression = externalExpressions.data() + externalExpressionCount++;
+        setSourceId (expression->sourceId, sourceId);
+        expression->channel = channel;
+        return expression;
+    }
+
+    void removeExternalExpressions (const std::string_view sourceId)
+    {
+        const auto first = std::remove_if (
+            externalExpressions.begin(),
+            externalExpressions.begin() + externalExpressionCount,
+            [sourceId] (const ExternalExpression& expression)
+            {
+                return sourceMatches (expression.sourceId, sourceId);
+            });
+        externalExpressionCount =
+            static_cast<std::size_t> (first - externalExpressions.begin());
     }
 };
 
@@ -291,14 +355,25 @@ void HostMidiRouter::receiveExternal (
 {
     const auto channel = message.getChannel();
     const std::lock_guard<std::mutex> guard (impl->lock);
-    if (channel < impl->layout.firstChannel()
-        || channel > impl->layout.lastChannel())
+    const auto masterChannel =
+        impl->layout.upperZone ? mpeLastMemberChannel
+                               : mpeMasterChannel;
+    if (channel < 1 || channel > 16
+        || (impl->layout.enabled
+            && (channel < impl->layout.firstChannel()
+                || channel > impl->layout.lastChannel())
+            && channel != masterChannel))
         return;
 
-    auto* note = impl->findExternal (sourceId, channel);
+    auto* note = message.isNoteOn() || message.isNoteOff()
+        ? impl->findExternal (
+            sourceId, channel, message.getNoteNumber())
+        : nullptr;
 
     if (message.isNoteOn())
     {
+        auto* expression =
+            impl->findExternalExpression (sourceId, channel);
         HostMidiFeedbackNote feedback;
         setSourceId (feedback.sourceId, sourceId);
         feedback.channel = channel;
@@ -306,7 +381,16 @@ void HostMidiRouter::receiveExternal (
         feedback.strikeVelocity =
             static_cast<int> (message.getVelocity());
         feedback.active = true;
-        if (note != impl->notes.data() + impl->noteCount)
+        if (expression
+            != impl->externalExpressions.data()
+                   + impl->externalExpressionCount)
+        {
+            feedback.pressure = expression->pressure;
+            feedback.pitchBend = expression->pitchBend;
+            feedback.slide = expression->slide;
+        }
+        if (note != nullptr
+            && note != impl->notes.data() + impl->noteCount)
             *note = feedback;
         else if (impl->noteCount < impl->notes.size())
             impl->notes[impl->noteCount++] = feedback;
@@ -315,7 +399,8 @@ void HostMidiRouter::receiveExternal (
 
     if (message.isNoteOff())
     {
-        if (note != impl->notes.data() + impl->noteCount)
+        if (note != nullptr
+            && note != impl->notes.data() + impl->noteCount)
         {
             note->active = false;
             note->liftVelocity =
@@ -338,6 +423,21 @@ void HostMidiRouter::receiveExternal (
         else if (message.isControllerOfType (74))
             feedback.slide = message.getControllerValue();
     }
+
+    const auto isPressure = message.isChannelPressure();
+    const auto isPitch = message.isPitchWheel();
+    const auto isSlide = message.isControllerOfType (74);
+    if (! isPressure && ! isPitch && ! isSlide)
+        return;
+    auto* expression = impl->getExternalExpression (sourceId, channel);
+    if (expression == nullptr)
+        return;
+    if (isPressure)
+        expression->pressure = message.getChannelPressureValue();
+    else if (isPitch)
+        expression->pitchBend = message.getPitchWheelValue();
+    else
+        expression->slide = message.getControllerValue();
 }
 
 HostMidiFeedbackSnapshot HostMidiRouter::feedback() const
@@ -381,6 +481,78 @@ juce::MidiBuffer HostMidiRouter::releaseLocalNotes()
     return messages;
 }
 
+juce::MidiBuffer HostMidiRouter::resumeActiveNotes(
+    const bool moveLocalVoices)
+{
+    juce::MidiBuffer messages;
+    const std::lock_guard<std::mutex> guard (impl->lock);
+    if (moveLocalVoices)
+    {
+        std::array<bool, 17> externalBusy {};
+        for (std::size_t index = 0; index < impl->noteCount; ++index)
+        {
+            const auto& note = impl->notes[index];
+            if (! note.local && note.active)
+                externalBusy[static_cast<std::size_t>(note.channel)] = true;
+        }
+        impl->localVoices.fill (0);
+        impl->localNotes.fill (0);
+        for (std::size_t index = 0; index < impl->noteCount; ++index)
+        {
+            auto& note = impl->notes[index];
+            if (! note.local || ! note.active)
+                continue;
+            const auto first = impl->layout.firstChannel();
+            const auto last = impl->layout.lastChannel();
+            const int start = note.channel;
+            int selected = 0;
+            for (int step = 1; step <= last - first + 1; ++step)
+            {
+                const int offset = start - first + step;
+                const int candidate =
+                    first + offset % (last - first + 1);
+                const auto position = static_cast<std::size_t>(candidate);
+                if (! externalBusy[position]
+                    && impl->localVoices[position] == 0)
+                {
+                    selected = candidate;
+                    break;
+                }
+            }
+            if (selected == 0)
+                selected = note.channel;
+            const auto position = static_cast<std::size_t>(selected);
+            impl->localVoices[position] = note.voiceId;
+            impl->localNotes[position] = note.note;
+            note.channel = selected;
+        }
+    }
+    for (std::size_t index = 0; index < impl->noteCount; ++index)
+    {
+        const auto& note = impl->notes[index];
+        if (! note.active)
+            continue;
+        stamp (
+            messages,
+            juce::MidiMessage::pitchWheel (note.channel, note.pitchBend));
+        stamp (
+            messages,
+            juce::MidiMessage::channelPressureChange (
+                note.channel, note.pressure));
+        stamp (
+            messages,
+            juce::MidiMessage::controllerEvent (
+                note.channel, 74, note.slide));
+        stamp (
+            messages,
+            juce::MidiMessage::noteOn (
+                note.channel,
+                note.note,
+                static_cast<juce::uint8> (note.strikeVelocity)));
+    }
+    return messages;
+}
+
 juce::MidiBuffer HostMidiRouter::releaseExternalNotes (
     const std::string_view sourceId)
 {
@@ -397,6 +569,7 @@ juce::MidiBuffer HostMidiRouter::releaseExternalNotes (
         note.active = false;
         note.liftVelocity = 64;
     }
+    impl->removeExternalExpressions (sourceId);
     return messages;
 }
 
@@ -406,6 +579,7 @@ void HostMidiRouter::clear()
     impl->localVoices.fill (0);
     impl->localNotes.fill (0);
     impl->noteCount = 0;
+    impl->externalExpressionCount = 0;
 }
 
 void HostMidiRouter::setLayout (const MpeLayout& layout)

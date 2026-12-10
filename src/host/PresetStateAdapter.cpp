@@ -125,12 +125,77 @@ std::string decode (const PluginStateBlob& currentState,
     return {};
 }
 
-juce::MemoryBlock equator2State (const juce::ValueTree& preset)
+struct DecodedEquatorState
 {
-    // The Equator2 node accepts the preset as the only Eq2CoreState child in its state blob.
+    juce::ValueTree core;
+    std::string error;
+    bool transient = false;
+};
+
+DecodedEquatorState decodeEquator2State (const juce::ValueTree& node)
+{
+    DecodedEquatorState result;
+    if (! node.isValid() || ! node.hasProperty ("stateData"))
+        return result;
+    const auto stateData = node.getProperty ("stateData").toString();
+    if (stateData.isEmpty())
+        return result;
+
+    juce::MemoryBlock data;
+    if (! data.fromBase64Encoding (stateData))
+    {
+        result.error = "Equator2 plugin state is not readable.";
+        result.transient = true;
+        return result;
+    }
+    if (data.getSize() <= equator2StateHeader.size()
+        || std::memcmp (
+               data.getData(),
+               equator2StateHeader.data(),
+               equator2StateHeader.size())
+            != 0)
+    {
+        result.error = "Equator2 plugin state has an unknown layout.";
+        result.transient = true;
+        return result;
+    }
+
+    const auto* bytes = static_cast<const char*> (data.getData());
+    const auto size = data.getSize();
+    auto position = equator2StateHeader.size();
+    while (position < size && bytes[position] != 0)
+        ++position;
+    if (position >= size)
+    {
+        result.error = "Equator2 plugin state has no UUID terminator.";
+        result.transient = true;
+        return result;
+    }
+
+    result.core = juce::ValueTree::readFromData (
+        bytes + position + 1, size - position - 1);
+    if (! result.core.isValid() || ! result.core.hasType ("Eq2CoreState"))
+    {
+        result.error = "Equator2 plugin state has an unreadable core state.";
+        result.transient = true;
+        result.core = {};
+    }
+    return result;
+}
+
+juce::MemoryBlock equator2State (
+    const juce::ValueTree& preset,
+    const juce::ValueTree& previousCore)
+{
     juce::ValueTree core ("Eq2CoreState");
+    if (previousCore.isValid())
+        core.copyPropertiesFrom (previousCore, nullptr);
     core.setProperty ("modified", false, nullptr);
     core.appendChild (preset, nullptr);
+    if (previousCore.isValid())
+        for (const auto child : previousCore)
+            if (! child.hasType ("EQUATOR_PRESET"))
+                core.appendChild (child.createCopy(), nullptr);
 
     juce::MemoryOutputStream stream;
     // This four-byte marker and UUID precede the JUCE binary tree.
@@ -299,8 +364,11 @@ PluginStateBlob PresetStateAdapter::build (
     node.copyPropertiesFrom (oldNode, nullptr);
     // Keep the graph node identity but remove a library preset identifier.
     node.removeProperty ("presetUid", nullptr);
+    const auto previousCore = decodeEquator2State (oldNode);
     node.setProperty (
-        "stateData", equator2State (preset).toBase64Encoding(), nullptr);
+        "stateData",
+        equator2State (preset, previousCore.core).toBase64Encoding(),
+        nullptr);
     // Keep the node position so the plugin graph order and other nodes stay unchanged.
     graph.removeChild (synthIndex, nullptr);
     graph.addChild (node, synthIndex, nullptr);
@@ -383,52 +451,19 @@ LoadedPreset PresetStateAdapter::readLoadedPreset (
     if (! node.isValid() || ! node.hasProperty ("stateData"))
         return result;
 
-    const auto stateData = node.getProperty ("stateData").toString();
-    if (stateData.isEmpty())
-        return result;
-
-    juce::MemoryBlock data;
-    if (! data.fromBase64Encoding (stateData))
+    const auto decodedCore = decodeEquator2State (node);
+    if (! decodedCore.error.empty())
     {
-        result.error = "Equator2 plugin state is not readable.";
-        result.transient = true;
+        result.error = decodedCore.error;
+        result.transient = decodedCore.transient;
         return result;
     }
-    if (data.getSize() <= equator2StateHeader.size()
-        || std::memcmp (
-               data.getData(),
-               equator2StateHeader.data(),
-               equator2StateHeader.size())
-            != 0)
-    {
-        result.error = "Equator2 plugin state has an unknown layout.";
-        result.transient = true;
+    if (! decodedCore.core.isValid())
         return result;
-    }
 
-    const auto* bytes = static_cast<const char*> (data.getData());
-    const auto size = data.getSize();
-    auto position = equator2StateHeader.size();
-    // The UUID is a null-terminated string before the binary ValueTree.
-    while (position < size && bytes[position] != 0)
-        ++position;
-    if (position >= size)
-    {
-        result.error = "Equator2 plugin state has no UUID terminator.";
-        result.transient = true;
-        return result;
-    }
-
-    const auto core = juce::ValueTree::readFromData (
-        bytes + position + 1, size - position - 1);
-    if (! core.isValid() || ! core.hasType ("Eq2CoreState"))
-    {
-        result.error = "Equator2 plugin state has an unreadable core state.";
-        result.transient = true;
-        return result;
-    }
-
-    const auto preset = core.getChildWithName ("EQUATOR_PRESET");
+    result.hasMpeConfiguration =
+        decodedCore.core.getChildWithName ("MPEConfiguration").isValid();
+    const auto preset = decodedCore.core.getChildWithName ("EQUATOR_PRESET");
     if (! preset.isValid())
         return result;
 

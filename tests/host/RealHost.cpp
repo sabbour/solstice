@@ -1022,19 +1022,74 @@ TEST_CASE("real host reloads a preset while live audio is open")
         *presetA.document,
         solstice::host::presetReloadFirstLoadSettlePolls);
     REQUIRE_MESSAGE(loadedA.ok(), loadedA.error);
+    const auto parameters = loaded.session->listParameters();
+    REQUIRE_MESSAGE(parameters.ok(), parameters.error);
+    const auto performance =
+        solstice::host::findPerformanceParameters (parameters);
+    REQUIRE_MESSAGE(performance.ok(), performance.error);
+    const auto mpe = solstice::host::findMpeParameters (parameters);
+    REQUIRE(mpe.found);
+    const auto level =
+        loaded.session->readParameterValue (performance.level);
+    REQUIRE_MESSAGE(level.ok(), level.error);
 
     solstice::host::LiveAudio liveAudio;
     const auto opened = liveAudio.open (*loaded.session);
     REQUIRE_MESSAGE(opened.ok(), opened.error);
+    const auto note = liveAudio.sendLocalMidi (
+        {solstice::host::HostMidiCommand::Kind::NoteStart, 1, 60, 100});
+    REQUIRE(note.accepted);
+    solstice::host::pumpMessages (100);
 
     CHECK(loaded.session->isLive());
     const auto liveRender = loaded.session->renderFixedMidi();
     CHECK(liveRender.error
           == "Render needs an offline host. Close live audio first.");
 
+    const auto currentState = loaded.session->getState();
+    REQUIRE_MESSAGE(currentState.ok(), currentState.error);
+    const auto candidateState =
+        solstice::host::PresetStateAdapter::build (
+            *presetB.document, currentState);
+    REQUIRE_MESSAGE(candidateState.ok(), candidateState.error);
+    const auto candidatePreset =
+        solstice::host::PresetStateAdapter::readLoadedPreset (
+            candidateState);
+    CHECK(candidatePreset.hasMpeConfiguration);
+
     const auto loadedB = solstice::host::reloadBlocking (
-        *loaded.session, *presetB.document, 0);
+        *loaded.session, *presetB.document, 1);
     REQUIRE_MESSAGE(loadedB.ok(), loadedB.error);
+    REQUIRE(loaded.session->setParameterValue (
+                performance.level, level.value)
+                .ok());
+    const auto mpeValues = solstice::host::mpeParameterValues ({});
+    const std::array<const solstice::host::PerformanceParameter*, 5>
+        mpeParameters {
+            &mpe.enabled,
+            &mpe.zoneType,
+            &mpe.channels,
+            &mpe.firstChannel,
+            &mpe.lastChannel
+        };
+    for (std::size_t index = 0; index < mpeParameters.size(); ++index)
+        REQUIRE(loaded.session->setParameterValue (
+                    *mpeParameters[index], mpeValues[index])
+                    .ok());
+    const auto refreshed = liveAudio.refresh();
+    REQUIRE_MESSAGE(refreshed.ok(), refreshed.error);
+    for (int poll = 0;
+         poll < 20 && liveAudio.lastOutputPeak() <= 1.0e-5F;
+         ++poll)
+    {
+        solstice::host::pumpMessages (50);
+        std::this_thread::sleep_for (std::chrono::milliseconds (10));
+    }
+    const auto feedback = liveAudio.feedback();
+    REQUIRE(feedback.noteCount == 1);
+    CHECK(feedback.notes[0].active);
+    CHECK(liveAudio.midiReplayCount() > 0);
+    CHECK(liveAudio.lastOutputPeak() > 1.0e-5F);
     liveAudio.close();
     CHECK_FALSE(loaded.session->isLive());
 

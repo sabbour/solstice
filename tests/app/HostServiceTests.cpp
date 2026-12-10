@@ -1057,6 +1057,7 @@ TEST_CASE("single-field edit keeps piano ready and logs reload mismatches withou
     TestSettings testSettings;
     std::atomic<int> loadCount { 0 };
     int setStateCount = 0;
+    int refreshCount = 0;
     const auto currentState = playerState();
     std::vector<solstice::ui::HostStatusModel> statuses;
 
@@ -1078,6 +1079,10 @@ TEST_CASE("single-field edit keeps piano ready and logs reload mismatches withou
             return solstice::host::HostResult {};
         };
         hooks.openAudio = [] { return solstice::host::HostResult {}; };
+        hooks.refreshAudio = [&refreshCount] {
+            ++refreshCount;
+            return solstice::host::HostResult {};
+        };
 
         app::HostService service(testSettings.get(), std::move(hooks));
         service.setRuntimeLog(&log);
@@ -1098,6 +1103,7 @@ TEST_CASE("single-field edit keeps piano ready and logs reload mismatches withou
             { { "PARAM.Preset Level.value", "0.2" } },
             true).ok());
         CHECK(service.pianoReady());
+        CHECK(refreshCount == 0);
         pumpUntil([&setStateCount] { return setStateCount == 2; }, "debounced single-field reload");
 
         service.reloadActionForTesting(
@@ -1108,6 +1114,7 @@ TEST_CASE("single-field edit keeps piano ready and logs reload mismatches withou
               {},
               { { "PARAM.Preset Level.value", "0.2", "0.8" } } });
         CHECK(service.pianoReady());
+        CHECK(refreshCount == 1);
         REQUIRE_FALSE(statuses.empty());
         CHECK(statuses.back().state == solstice::ui::HostState::Ready);
         CHECK(statuses.back().detail.contains("PARAM.Preset Level.value"));
@@ -1117,6 +1124,7 @@ TEST_CASE("single-field edit keeps piano ready and logs reload mismatches withou
             { { "PARAM.Preset Level.value", "0.3" } },
             true).ok());
         CHECK(service.pianoReady());
+        CHECK(refreshCount == 1);
         REQUIRE(service.reloadDocument(
             session.document(), {}, false).ok());
         CHECK_FALSE(service.pianoReady());
@@ -1125,6 +1133,7 @@ TEST_CASE("single-field edit keeps piano ready and logs reload mismatches withou
             { solstice::host::PresetReloadAction::Kind::Done,
               service.generation(), currentState, {} });
         CHECK(service.pianoReady());
+        CHECK(refreshCount == 2);
     }
 
     const auto file = *std::find_if(
