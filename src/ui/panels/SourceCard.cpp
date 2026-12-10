@@ -226,26 +226,43 @@ void SourceCard::setModel(SourceCardModel model)
 {
     model_ = std::move(model);
     fields_.setValues(model_.values, model_.enabled);
-    // The catalog keeps the source type read-only. A structural owner accepts the choice, so the selector takes input.
-    auto* typeClip = model_.typeEditable ? dynamic_cast<LabelClip*>(fields_.placed(section_ + " Type")) : nullptr;
+    updateKind();
+    // The catalog keeps the source type read-only. A structural owner accepts switches only between Wavetable and Noise.
+    const auto canSwitchType = model_.typeEditable
+        && (kind_ == SourceKind::Wavetable || kind_ == SourceKind::Noise);
+    auto* typeClip = dynamic_cast<LabelClip*>(fields_.placed(section_ + " Type"));
     auto* typeBox = typeClip != nullptr ? dynamic_cast<ComboBox*>(&typeClip->control()) : nullptr;
-    if (typeBox != nullptr && typeBox->model().readOnly && typeBox->model().enabled)
+    if (typeBox != nullptr && canSwitchType)
     {
-        auto shown = typeBox->model();
-        shown.readOnly = false;
-        if (shown.help.has_value())
-            shown.help->notices.erase(std::remove_if(shown.help->notices.begin(), shown.help->notices.end(),
-                                                     [](const HelpNotice& notice)
-                                                     { return notice.kind == HelpNoticeKind::Unsupported; }),
-                                      shown.help->notices.end());
-        typeBox->setModel(std::move(shown));
+        typeBox->setChoices({ { "Wavetable", 0.0 }, { "Noise", 2.0 } });
+        if (typeBox->model().readOnly && typeBox->model().enabled)
+        {
+            auto shown = typeBox->model();
+            shown.readOnly = false;
+            if (shown.help.has_value())
+                shown.help->notices.erase(std::remove_if(shown.help->notices.begin(), shown.help->notices.end(),
+                                                         [](const HelpNotice& notice)
+                                                         { return notice.kind == HelpNoticeKind::Unsupported; }),
+                                          shown.help->notices.end());
+            typeBox->setModel(std::move(shown));
+        }
+    }
+    else if (typeBox != nullptr && typeBox->choices().size() != 4)
+    {
+        if (const auto* spec = findControl((section_ + " Type").toStdString()))
+        {
+            std::vector<SelectorChoice> choices;
+            for (const auto& choice : spec->choices)
+                choices.push_back({ juce::String::fromUTF8(choice.label.data(), static_cast<int>(choice.label.size())),
+                                    juce::String::fromUTF8(choice.raw.data(), static_cast<int>(choice.raw.size())).getDoubleValue() });
+            typeBox->setChoices(std::move(choices));
+        }
     }
     // A powered-off source sends no signal, so its sends show the disabled state.
     sendFields_.setValues(model_.values, model_.enabled && !poweredOff(), model_.unavailable);
     for (auto& cell : cells_)
         if (const auto* knob = cell.knob())
             cell.setModulated(model_.modulated.contains(knob->model().id));
-    updateKind();
 
     const auto wavetable = kind_ == SourceKind::Wavetable && !model_.contents.isEmpty();
     const auto content = wavetable ? juce::jlimit(0, model_.contents.size() - 1, model_.content) : 0;

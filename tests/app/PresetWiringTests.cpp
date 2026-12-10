@@ -448,6 +448,34 @@ TEST_CASE("LiveAudio lower-zone input maps all five gestures to the piano")
     CHECK(notes[0].lift == 55);
 }
 
+TEST_CASE("synth rejects Sampler and Granular source type changes with plain text")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macros = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(
+            reloads, macros, generation, fields, preserve));
+
+    for (const double value : { 1.0, 3.0 })
+    {
+        const auto result = wiring.synth(ui::ControlEvent {
+            "Source 1 Type",
+            ui::ControlGesture::Commit,
+            value
+        });
+        CHECK_FALSE(result.ok());
+        CHECK(result.error == "Solstice changes a source only between Wavetable and Noise.");
+    }
+    CHECK(reloads == 0);
+}
+
+
 TEST_CASE("Piano feedback shows no Lift for notes released while the piano was hidden")
 {
     host::LiveAudio live;
