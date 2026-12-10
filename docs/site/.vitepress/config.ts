@@ -62,7 +62,7 @@ export default defineConfig({
       text: 'Edit this page on GitHub'
     },
     footer: {
-      message: `Solstice is MIT licensed. <a href="${repo}/blob/main/CONTRIBUTING.md">Contribute</a>`,
+      message: `Solstice is MIT licensed. <a href="${repo}/blob/main/CONTRIBUTING.md">Contribute</a> | <a href="/solstice/dev-infrastructure">Dev Infrastructure</a>`,
       copyright: 'ROLI, Equator2, and ROLI Studio Player are trademarks of their owners.'
     }
   }
