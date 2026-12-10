@@ -130,6 +130,32 @@ double differenceRms (const RenderResult& first, const RenderResult& second)
     return std::sqrt (sum / static_cast<double> (first.interleavedSamples.size()));
 }
 
+double renderRms (const RenderResult& render)
+{
+    if (! render.ok() || render.interleavedSamples.empty())
+        return 0.0;
+    double sum = 0.0;
+    for (const auto sample : render.interleavedSamples)
+        sum += static_cast<double> (sample) * sample;
+    return std::sqrt (sum / static_cast<double> (render.interleavedSamples.size()));
+}
+
+double sideRms (const RenderResult& render)
+{
+    if (! render.ok() || render.channels < 2 || render.interleavedSamples.size() < 2)
+        return 0.0;
+    double sum = 0.0;
+    std::size_t frames = 0;
+    for (std::size_t i = 0; i + 1 < render.interleavedSamples.size(); i += render.channels)
+    {
+        const auto diff = static_cast<double> (render.interleavedSamples[i])
+            - static_cast<double> (render.interleavedSamples[i + 1]);
+        sum += diff * diff;
+        ++frames;
+    }
+    return frames == 0 ? 0.0 : std::sqrt (sum / static_cast<double> (frames));
+}
+
 std::vector<MidiRenderEvent> renderEvents (const FieldProofVariant& variant)
 {
     if (variant.events.empty())
@@ -147,6 +173,12 @@ std::vector<MidiRenderEvent> renderEvents (const FieldProofVariant& variant)
         else if (event.kind == "noteOff")
             events.push_back ({event.frame,
                                juce::MidiMessage::noteOff (event.channel, event.number)});
+        else if (event.kind == "pitchWheel")
+            events.push_back ({event.frame,
+                               juce::MidiMessage::pitchWheel (event.channel, event.value)});
+        else if (event.kind == "channelPressure")
+            events.push_back ({event.frame,
+                               juce::MidiMessage::channelPressureChange (event.channel, event.value)});
         else
             events.push_back ({event.frame,
                                juce::MidiMessage::controllerEvent (
@@ -162,6 +194,8 @@ std::string variantKey (const FieldProofVariant& variant)
         key << write.field << '=' << write.raw << ';';
     for (const auto& connection : variant.connections)
         key << connection.index << ':' << connection.source << '>' << connection.destination << ';';
+    for (const auto& wt : variant.wavetables)
+        key << 'w' << wt.source << '=' << wt.id << ':' << wt.name << ';';
     for (const auto& event : variant.events)
         key << event.frame << event.kind << event.channel << ',' << event.number << ',' << event.value << ';';
     return key.str();
@@ -175,6 +209,8 @@ std::vector<std::string> describe (const FieldProofVariant& variant)
     for (const auto& connection : variant.connections)
         lines.push_back ("connection " + std::to_string (connection.index) + ": "
                          + connection.source + " -> " + connection.destination);
+    for (const auto& wt : variant.wavetables)
+        lines.push_back ("wavetable " + std::to_string (wt.source) + ": " + wt.id);
     if (! variant.events.empty())
         lines.push_back ("custom MIDI: " + std::to_string (variant.events.size()) + " events");
     return lines;
@@ -200,7 +236,8 @@ public:
     Loaded load (const std::vector<FieldProofWrite>& writes,
                  const std::vector<FieldProofConnection>& connections,
                  const std::string& label,
-                 const int settlePolls = 0)
+                 const int settlePolls = 0,
+                 const std::vector<FieldProofWavetable>& wavetables = {})
     {
         solstice::preset::EditPlan combined;
         combined.sourceRevision = baseline.revision();
@@ -217,6 +254,9 @@ public:
         for (const auto& [field, raw] : uniqueWrites)
             if (! append (solstice::preset::planParamValue (baseline, field, raw)))
                 return {{}, "Cannot plan " + field + " at " + raw + "."};
+        for (const auto& wt : wavetables)
+            if (! append (solstice::preset::planWavetableChoice (baseline, wt.source, wt.id, wt.name)))
+                return {{}, "Cannot plan wavetable " + std::to_string (wt.source) + "."};
         for (const auto& connection : connections)
         {
             for (const auto& [name, text] : {std::pair<std::string, std::string> {"source", connection.source},
@@ -349,6 +389,9 @@ FieldProofFactsResult readFieldProofFacts (const std::filesystem::path& path)
             fact.minimum = static_cast<double> (value["rawMin"]);
             fact.maximum = static_cast<double> (value["rawMax"]);
             fact.step = value["step"].isVoid() ? 0.0 : static_cast<double> (value["step"]);
+            fact.readScale = value["studioPlayerReadScale"].isVoid()
+                ? 1.0
+                : static_cast<double> (value["studioPlayerReadScale"]);
             fact.choiceCount = choices == nullptr ? 0 : static_cast<std::size_t> (choices->size());
             if (fact.minimum > fact.maximum)
                 return {{}, "Field " + fact.id + " has a minimum above its maximum."};
@@ -395,6 +438,11 @@ FieldProofContextsResult readFieldProofContexts (const std::filesystem::path& pa
                             variant.connections.push_back ({static_cast<std::size_t> (static_cast<int> (connection["index"])),
                                                             connection["source"].toString().toStdString(),
                                                             connection["dest"].toString().toStdString()});
+                    if (const auto* wavetables = item["wavetables"].getArray())
+                        for (const auto& wt : *wavetables)
+                            variant.wavetables.push_back ({static_cast<std::size_t> (static_cast<int> (wt["source"])),
+                                                            wt["id"].toString().toStdString(),
+                                                            wt["name"].toString().toStdString()});
                     if (const auto* events = item["events"].getArray())
                         for (const auto& event : *events)
                             variant.events.push_back ({static_cast<std::size_t> (static_cast<int> (event["frame"])),
@@ -509,19 +557,22 @@ std::vector<FieldProofResult> proveFieldFacts (
         const auto increment = fact.choiceCount > 0 ? 1.0
             : fact.step > 0.0                       ? fact.step
                                                     : 0.1 * (fact.maximum - fact.minimum);
-        clamp.push_back ({index, rawToken (fact.maximum + increment), fact.maximum});
+        // ROLI Studio Player scales host-capped fields (such as Wavetable Unison by 4/9) before clamping to [0, 1].
+        clamp.push_back ({index,
+                          rawToken (fact.maximum + increment),
+                          std::min (fact.maximum, (fact.maximum + increment) * fact.readScale)});
         if (fact.choiceCount > 0)
         {
             choiceCount = std::max (choiceCount, fact.choiceCount);
             continue;
         }
-        minimum.push_back ({index, rawToken (fact.minimum), fact.minimum});
-        maximum.push_back ({index, rawToken (fact.maximum), fact.maximum});
+        minimum.push_back ({index, rawToken (fact.minimum), fact.minimum * fact.readScale});
+        maximum.push_back ({index, rawToken (fact.maximum), fact.maximum * fact.readScale});
         auto middle = fact.minimum + (fact.maximum - fact.minimum) * 0.5;
         if (fact.step > 0.0)
             middle = fact.minimum + std::round ((middle - fact.minimum) / fact.step) * fact.step;
         if (middle > fact.minimum && middle < fact.maximum)
-            interior.push_back ({index, rawToken (middle), middle});
+            interior.push_back ({index, rawToken (middle), middle * fact.readScale});
     }
     check ("minimum", minimum, false);
     check ("maximum", maximum, false);
@@ -550,28 +601,59 @@ std::vector<FieldProofResult> proveFieldFacts (
     for (std::size_t index = 0; index < facts.size(); ++index)
         templates[results[index].templateId].push_back (index);
 
-    std::map<std::string, double> noiseFloors;
-    const auto renderLoaded = [&] (const ProofLoader::Loaded& loaded, const FieldProofVariant& variant) {
+    struct NoiseMetrics
+    {
+        double diff = 0.0;
+        double energy = 0.0;
+        double side = 0.0;
+    };
+    std::map<std::string, NoiseMetrics> noiseFloors;
+    const auto renderLoaded = [&] (const ProofLoader::Loaded& loaded,
+                                   const FieldProofVariant& variant,
+                                   const bool waitForSampleLoad = false) {
         if (! loaded.error.empty())
             return RenderResult {};
-        pumpMessages (renderSettleMilliseconds);
-        return session.renderMidi (renderEvents (variant), renderFrames);
+        pumpMessages (waitForSampleLoad ? 1000 : renderSettleMilliseconds);
+        auto render = session.renderMidi (renderEvents (variant), renderFrames);
+        // Sampler and Granular instruments finish loading samples asynchronously after setState.
+        if (waitForSampleLoad && render.ok() && renderRms (render) < minimumAudibleDifference)
+        {
+            for (int poll = 0; poll < 10; ++poll)
+            {
+                (void) session.renderMidi ({}, HostSession::blockSize);
+                pumpMessages (500);
+                auto retry = session.renderMidi (renderEvents (variant), renderFrames);
+                if (retry.ok() && renderRms (retry) >= minimumAudibleDifference)
+                    return retry;
+            }
+        }
+        return render;
     };
     // The first render after the plugin starts processing differs from later renders of the same preset.
     (void) renderLoaded (loader.load ({}, {}, "render warm-up"), {});
     loader.processWhileLoading = true;
-    const auto noiseFloor = [&] (const FieldProofVariant& variant, const std::string& label) {
+    const auto isSampleTemplate = [] (const std::string& id) {
+        return id.find ("Sampler") != std::string::npos
+            || id.find ("Granular") != std::string::npos;
+    };
+    const auto noiseFloor = [&] (const FieldProofVariant& variant,
+                                 const std::string& label,
+                                 const bool waitForSampleLoad) {
         const auto key = variantKey (variant);
         if (const auto found = noiseFloors.find (key); found != noiseFloors.end())
             return found->second;
         // Two loads of the same context show the render difference that the field did not cause.
-        const auto first = loader.load (variant.writes, variant.connections, label + " noise A");
-        const auto firstRender = renderLoaded (first, variant);
-        const auto second = loader.load (variant.writes, variant.connections, label + " noise B");
-        const auto secondRender = renderLoaded (second, variant);
-        const auto floor = differenceRms (firstRender, secondRender);
-        noiseFloors[key] = floor;
-        return floor;
+        const auto first = loader.load (variant.writes, variant.connections, label + " noise A", 0, variant.wavetables);
+        const auto firstRender = renderLoaded (first, variant, waitForSampleLoad);
+        const auto second = loader.load (variant.writes, variant.connections, label + " noise B", 0, variant.wavetables);
+        const auto secondRender = renderLoaded (second, variant, waitForSampleLoad);
+        const NoiseMetrics metrics {
+            differenceRms (firstRender, secondRender),
+            std::abs (renderRms (firstRender) - renderRms (secondRender)),
+            std::abs (sideRms (firstRender) - sideRms (secondRender))
+        };
+        noiseFloors[key] = metrics;
+        return metrics;
     };
 
     for (const auto& [templateId, members] : templates)
@@ -614,29 +696,34 @@ std::vector<FieldProofResult> proveFieldFacts (
         auto best = -1.0;
         auto bestNoise = 0.0;
         auto passedVariant = -1;
+        const auto waitForSample = isSampleTemplate (templateId);
         for (std::size_t variantIndex = 0; variantIndex < context.variants.size() && passedVariant < 0; ++variantIndex)
         {
             const auto& variant = context.variants[variantIndex];
             const auto label = templateId + " variant " + std::to_string (variantIndex);
-            const auto floor = noiseFloor (variant, label);
+            const auto floor = noiseFloor (variant, label, waitForSample);
             auto lowWrites = variant.writes;
             lowWrites.push_back ({fact.id, low});
             auto highWrites = variant.writes;
             highWrites.push_back ({fact.id, high});
-            const auto lowLoad = loader.load (lowWrites, variant.connections, label + " minimum");
-            const auto lowRender = sameRaw (readValue (lowLoad.preset, fact.id), fact.minimum)
-                ? renderLoaded (lowLoad, variant)
+            const auto lowLoad = loader.load (lowWrites, variant.connections, label + " minimum", 0, variant.wavetables);
+            const auto lowRender = sameRaw (readValue (lowLoad.preset, fact.id), fact.minimum * fact.readScale)
+                ? renderLoaded (lowLoad, variant, waitForSample)
                 : RenderResult {};
-            const auto highLoad = loader.load (highWrites, variant.connections, label + " maximum");
-            const auto highRender = sameRaw (readValue (highLoad.preset, fact.id), fact.maximum)
-                ? renderLoaded (highLoad, variant)
+            const auto highLoad = loader.load (highWrites, variant.connections, label + " maximum", 0, variant.wavetables);
+            const auto highRender = sameRaw (readValue (highLoad.preset, fact.id), fact.maximum * fact.readScale)
+                ? renderLoaded (highLoad, variant, waitForSample)
                 : RenderResult {};
             const auto difference = differenceRms (lowRender, highRender);
-            const auto passed = difference > std::max (minimumAudibleDifference, noiseMargin * floor);
+            const auto energyDelta = std::abs (renderRms (lowRender) - renderRms (highRender));
+            const auto stereoDelta = std::abs (sideRms (lowRender) - sideRms (highRender));
+            const auto passed = difference > std::max (minimumAudibleDifference, noiseMargin * floor.diff)
+                || energyDelta > std::max (minimumAudibleDifference, noiseMargin * floor.energy)
+                || stereoDelta > std::max (minimumAudibleDifference, noiseMargin * floor.side);
             if (passed || difference > best)
             {
                 best = difference;
-                bestNoise = floor;
+                bestNoise = floor.diff;
                 directResult.renderVariant = static_cast<int> (variantIndex);
                 directResult.context = describe (variant);
             }

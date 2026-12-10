@@ -26,7 +26,16 @@ struct FieldProofFact
     double minimum = 0.0;
     double maximum = 0.0;
     double step = 0.0;
+    double readScale = 1.0;
     std::size_t choiceCount = 0;
+};
+
+/** One wavetable slot change in a render context. The struct owns both strings. */
+struct FieldProofWavetable
+{
+    std::size_t source = 1;
+    std::string id;
+    std::string name;
 };
 
 /** One scalar write in a render context. The write owns both strings. */
@@ -68,6 +77,7 @@ struct FieldProofVariant
 {
     std::vector<FieldProofWrite> writes;
     std::vector<FieldProofConnection> connections;
+    std::vector<FieldProofWavetable> wavetables;
     std::vector<FieldProofEvent> events;
 };
 
