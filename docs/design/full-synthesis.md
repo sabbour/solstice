@@ -32,7 +32,7 @@ The editor document revision and the active audition revision are separate. Save
 
 `PresetDocument` will expose immutable Expression curves as plain `CurvePoint` data with byte spans. The parser will read the 20 native blocks `STRIKE0` to `LIFT3`. It will preserve the line, point order, optional `coef`, and unknown attributes. A field edit plan will move or replace only the owned coordinate token. Structural add and remove operations will own whole `NODE` lines.
 
-`planSourceType` will accept all four native source types. The planner will load a table of type-specific parameter names and native defaults. It will remove the old type records, append the target defaults, and retain common source controls, routes, and the wavetable slot. A warning will list every setting that resets and every route that points at a setting that the target type lacks.
+`planSourceType` currently accepts transitions between Wavetable and Noise. It removes the old type records, resets the target defaults, and retains common source controls, routes, and asset references. A warning lists every setting that resets and every route that points at a setting that the target type lacks. Controlled fixtures must prove the Sampler and Granular tables before those transitions become editable.
 
 The table will also describe asset shape:
 
@@ -43,7 +43,9 @@ The table will also describe asset shape:
 | Noise | No external asset | `Source N Noise Type` |
 | Granular | Sample or sample-map name from `Source N` state | Current preset records or an observed sample block |
 
-The sample reference is the `uuid` and `name` in `SAMPLER/MODULE<N>/INSTRUMENT`. Selecting another local instrument writes that UUID and name through an owned edit plan. The parser keeps the module order, unknown attributes, and exact bytes outside the two values. If `SAMPLER` is absent, the source transition first requires an instrument selection. The plan then inserts the host-proven six-module block and sets the selected module. The fixture records the complete insertion bytes and module defaults. Asset discovery scans local `roliinstrument` headers and indexes each UUID. Solstice never stores an absolute asset path in a preset.
+The sample reference is the `uuid` and `name` in `SAMPLER/MODULE<N>/INSTRUMENT`. Selecting another local instrument writes that UUID and name through an owned edit plan. The parser accepts unique modules and keeps their document order, including out-of-order module numbers. It keeps exact bytes outside the two values. A source transition requires a selected module with a hyphenated UUID. If `SAMPLER` is absent, the instrument plan and the transition stop. Solstice does not invent sample references. Asset discovery scans local `roliinstrument` headers and indexes each UUID. Solstice never stores an absolute asset path in a preset.
+
+Controlled fixtures currently prove transitions between Wavetable and Noise. Sampler and Granular transitions remain blocked until controlled fixtures prove their defaults and removed fields.
 
 `PresetWiring` will route Sampler and Granular source choices through the same commit, history, host reload, and warning path as Wavetable and Noise. Imported source types will become editable only after their source-specific controls and asset resolver have host proof.
 
