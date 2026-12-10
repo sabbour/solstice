@@ -5,6 +5,8 @@
 
 namespace solstice::synth
 {
+struct DecodedAudio;
+struct DecodedWavetable;
 
 /**
  * One original source shape. This value owns no asset.
@@ -14,21 +16,72 @@ enum class SourceType
 {
     Sine,
     Saw,
-    Noise
+    Noise,
+    WavetableAsset,
+    Sampler,
+    Granular
 };
 
 /**
- * One copied source configuration. configure clamps level between 0 and 1.
- * It clamps pan between -1 and 1. It clamps times from zero to 60 seconds.
- * Any thread can copy this value. It cannot fail.
+ * Selects the read direction of each grain. Random selects it per grain.
+ * Any thread can copy this value. It owns no storage and cannot fail.
+ */
+enum class GrainDirection
+{
+    Forward,
+    Reverse,
+    Random
+};
+
+/**
+ * Maps an immutable decoded sample to inclusive MIDI note and velocity ranges.
+ * The first valid matching region wins. Invalid regions do not produce sound.
+ * The caller owns the audio. Any thread can copy the region without failure.
+ * The source duplicates mono or uses the first two channels.
+ */
+struct SampleRegion
+{
+    const DecodedAudio* audio = nullptr;
+    int rootNote = 60;
+    int lowNote = 0;
+    int highNote = 127;
+    int lowVelocity = 0;
+    int highVelocity = 127;
+    std::size_t startFrame = 0;
+    std::size_t endFrame = 0; // Exclusive. Zero uses the full sample length.
+    bool loop = true; // Sampler repeats a valid loop when playback starts before loopEnd.
+    std::size_t loopStart = 0;
+    std::size_t loopEnd = 0; // Exclusive. Zero uses both decoded loop markers.
+};
+
+/**
+ * One source configuration. Any thread can copy it without failure.
+ * The region array must be valid for the duration of configure. The processor copies the region data.
+ * The caller keeps the decoded assets alive and unchanged until the next successful configure or destruction.
+ * Missing assets produce silence. Configure clamps scalar values to the ranges shown.
  */
 struct SourceProcessorConfig
 {
     SourceType source = SourceType::Sine;
-    float level = 0.2F;
-    float pan = 0.0F;
+    float level = 0.2F; // 0 to 1.
+    float pan = 0.0F; // -1 to 1.
+    // Envelope times are 0 to 60 seconds.
     float attackSeconds = 0.0F;
     float releaseSeconds = 0.1F;
+    const DecodedWavetable* wavetable = nullptr;
+    const SampleRegion* sampleRegions = nullptr;
+    std::size_t sampleRegionCount = 0;
+    float pitchSemitones = 0.0F; // -48 to 48.
+    float wavetablePosition = 0.0F; // First to last cycle (0 to 1).
+    float sampleStartOffset = 0.0F; // First to last frame of the region (0 to 1).
+    float grainPosition = 0.0F; // First to last grain position that fits (0 to 1).
+    float grainRateHz = 20.0F; // Grains per second (0 to 200).
+    float grainSizeSeconds = 0.08F; // Requested grain duration in seconds (0.001 to 1).
+    float grainTilt = 0.5F; // Early to late envelope peak (0 to 1).
+    float grainShape = 0.0F; // Triangle to squared triangle (0 to 1).
+    float grainRandomDepth = 0.0F; // No pitch variation to one octave in either direction (0 to 1).
+    float grainWidth = 0.0F; // Mono to stereo with random per-grain pan (0 to 1).
+    GrainDirection grainDirection = GrainDirection::Forward;
 };
 
 /**
@@ -66,10 +119,10 @@ public:
     // Control thread. Prepares timing at one positive sample rate.
     virtual void prepare (double sampleRate) = 0;
 
-    // Control thread. Stores a clamped copy of config.
+    // Control thread. Copies config and borrows decoded assets. Can throw std::bad_alloc.
     virtual void configure (const SourceProcessorConfig& config) = 0;
 
-    // Control thread. Clears voice and deterministic noise state.
+    // Control thread. Clears voices and their random state. It cannot fail.
     virtual void reset() noexcept = 0;
 
     // Audio thread. Overwrites output. Invalid events are ignored.
@@ -82,10 +135,10 @@ public:
 };
 
 /**
- * Fixed eight-voice processor for generated Sine, Saw, and Noise sources.
- * Construction owns fixed storage and can throw std::bad_alloc. The owner
- * destroys it after audio callbacks stop. Control calls run outside the audio
- * callback. Invalid control values clamp. Realtime calls never throw.
+ * Fixed eight-voice processor for generated and decoded sources.
+ * The processor owns voice state and borrows decoded assets. The caller owns the output buffers.
+ * Control calls run outside audio callbacks. The owner destroys the processor after callbacks stop.
+ * Realtime calls never throw.
  */
 class SourceProcessor final : public Processor
 {
@@ -100,13 +153,14 @@ public:
     SourceProcessor (const SourceProcessor&) = delete;
     SourceProcessor& operator= (const SourceProcessor&) = delete;
 
-    // Runs outside the callback. Uses 48 kHz when sampleRate is invalid.
+    // Control thread. Rates below 1 Hz or nonfinite rates use 48 kHz. It cannot fail.
     void prepare (double sampleRate) override;
 
-    // Runs outside the callback. Clamps level, pan, and envelope times.
+    // Control thread. Changes involving Sampler or Granular clear the voices.
+    // If allocation fails, std::bad_alloc leaves the previous configuration active.
     void configure (const SourceProcessorConfig& config) override;
 
-    // Runs outside the callback. Clears voices and the deterministic noise state.
+    // Control thread. Clears voices and their random state. It cannot fail.
     void reset() noexcept override;
 
     // Audio thread. Overwrites stereo output and never allocates.
