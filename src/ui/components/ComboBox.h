@@ -25,6 +25,9 @@ namespace solstice::ui
  *   event.
  * - Up and Down step through the choices without the menu and send Commit.
  *   They stop at the first and last choices. Left and Right do the same.
+ * - A disabled choice shows in the disabled ink in the open menu. It takes no
+ *   click and no focus, and a step goes past it. A stored value can select a
+ *   disabled choice, and the box then shows it.
  * - Delete sends Reset.
  * - A model value that matches no choice shows the model value text, the
  *   stored token, and selects no choice. Down then goes to the first choice,

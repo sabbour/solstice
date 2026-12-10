@@ -11,7 +11,7 @@ enum class SynthState
 {
     ExpandedWavetable, // Source 1 is expanded, as in mock 01
     ExpandedNoise,     // Source 6 is a Noise source, as in mock 13
-    ExpandedReadOnly,  // Source 4 is a Sampler source in the read-only state, as in mock 13
+    ExpandedSampler,   // Source 4 is a Sampler source with its stored fields, as in mock 13
     Analyzer           // no source is selected, as in mock 59
 };
 

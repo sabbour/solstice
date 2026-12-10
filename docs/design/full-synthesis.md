@@ -47,7 +47,9 @@ The sample reference is the `uuid` and `name` in `SAMPLER/MODULE<N>/INSTRUMENT`.
 
 Controlled fixtures currently prove transitions between Wavetable and Noise. Sampler and Granular transitions remain blocked until controlled fixtures prove their defaults and removed fields.
 
-`PresetWiring` will route Sampler and Granular source choices through the same commit, history, host reload, and warning path as Wavetable and Noise. Imported source types will become editable only after their source-specific controls and asset resolver have host proof.
+`PresetWiring` sends each of the four source type choices to `planSourceType` through the same commit, history, host reload, and warning path as Wavetable and Noise. The planner still blocks each Sampler and Granular transition, so the user sees its reason and the preset keeps its bytes. A Sampler or Granular source that the preset already stores is editable. The user can choose its instrument from the local catalog and change its type-specific values. The schema export lists these values for one source only, for example the Granular values on Source 3. The editor copies each field to all six sources, but it changes only a value that the preset stores and never adds a record. This rule keeps the edit inside proven bytes until Slice C proves the defaults for each slot.
+
+The instrument list shows each local `.roliinstrument` file first. A stored instrument with no local file follows it as unavailable, so the user can see the reference but cannot load it into another source. When an install or a recovery job installs a Soundpack, Solstice scans the wavetable and instrument catalogs again, so the new content shows without a restart. The lower workspace edits the 20 Expression curves. Curve squares 1 to 4 show the blocks `<DIMENSION>0` to `<DIMENSION>3`. The graph shows the stored range of each curve as 0 to 1: Glide uses -1 to 1, and Strike, Press, and Lift use 0 to 1. A Slide curve with points uses the range of its first stored end point, because Equator2 converts Slide points to the Slide mode only when it loads the preset ([PRESET_FORMAT.md](../specs/PRESET_FORMAT.md)). A first end point at -1 gives -1 to 1, and a first end point at 0 gives 0 to 1. Only an empty Slide curve uses the range of the Slide mode, as the planner does when it adds the first point. A move writes a new token only for the axis that it changes, so the other stored token stays byte for byte. An empty curve shows its two linear end points. When the user adds a point to an empty curve, Solstice writes the two end points and the new point.
 
 ## Add a safe audio-engine boundary
 
@@ -130,6 +132,8 @@ Branch `preset/source-all-types`. Add controlled fixtures for every source trans
 ### Slice D: source and Expression editing
 
 Branch `app/source-all-types`. Add parser data, edit plans, asset catalogs, `PresetWiring`, history, warning UI, and Expression graph actions. The slice keeps exact bytes and unknown structures.
+
+The app and UI part of this slice shows all four source types in the source card and the type menu, dims a powered-off source panel, and keeps its stored values editable. It edits the stored Sampler and Granular values, lists local instruments, writes the instrument choice, and edits Expression points. It adds no sound code and no source animation.
 
 ### Slice E: Solstice source engine
 

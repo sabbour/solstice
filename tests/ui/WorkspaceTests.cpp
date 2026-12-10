@@ -501,6 +501,66 @@ TEST_CASE("CP13 the Keytracking curve and the piano share one note axis and keep
     }
 }
 
+TEST_CASE("An Expression square shows its stored instance, and a structural edit moves only the inner points")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture();
+    auto& workspace = fixture->workspace();
+
+    // STRIKE stores Curve 1 to Curve 3. Curve 4 has no stored curve.
+    auto model = workspace.model();
+    model.structure.structuralEdits = true;
+    model.structure.modulation.readOnly = false;
+    model.structure.modulation.curves.clear();
+    for (int instance = 0; instance < 3; ++instance)
+        model.structure.modulation.curves.push_back(
+            { "expression.STRIKE" + juce::String(instance), ui::MpeDimension::Strike,
+              { { 0.0, 0.0 }, { 0.5, 0.2 + 0.1 * instance }, { 1.0, 1.0 } }, instance });
+    workspace.setModel(model);
+
+    auto* graph = dynamic_cast<ui::CurveGraph*>(&control(*fixture, "workspace.expression.graph.0"));
+    REQUIRE(graph != nullptr);
+    CHECK(graph->model().id == "expression.STRIKE0");
+
+    click(*fixture, "workspace.expression.0.curve.3");
+    CHECK(workspace.view().expressionCurve[0] == 2);
+    CHECK(isSelected(control(*fixture, "workspace.expression.0.curve.3")));
+    CHECK(graph->model().id == "expression.STRIKE2");
+    CHECK_FALSE(control(*fixture, "workspace.expression.0.curve.4").isEnabled());
+    CHECK(fixture->edits().empty());
+
+    // The two end points keep their place. An inner point moves, and a graph edit sends the ID of the shown curve.
+    REQUIRE(graph->model().nodes.size() == 3);
+    CHECK(graph->model().editsNodes);
+    CHECK_FALSE(graph->nodeAcceptsInput(0));
+    CHECK_FALSE(graph->nodeAcceptsInput(2));
+    REQUIRE(graph->nodeAcceptsInput(1));
+    graph->selectNode(1);
+    CHECK(graph->moveSelected(0.0, -0.1));
+    REQUIRE(fixture->edits().size() == 1);
+    const auto* move = std::get_if<ui::NodeEvent>(&fixture->edits().back());
+    REQUIRE(move != nullptr);
+    CHECK(move->id == "expression.STRIKE2");
+    CHECK(move->node == 1);
+    CHECK(move->change == ui::NodeChange::Move);
+
+    graph->selectNode(1);
+    CHECK(graph->keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)));
+    REQUIRE(fixture->edits().size() == 2);
+    const auto* remove = std::get_if<ui::NodeEvent>(&fixture->edits().back());
+    REQUIRE(remove != nullptr);
+    CHECK(remove->id == "expression.STRIKE2");
+    CHECK(remove->change == ui::NodeChange::Remove);
+
+    // A read-only preset blocks each curve edit.
+    model.structure.modulation.readOnly = true;
+    workspace.setModel(model);
+    CHECK_FALSE(graph->model().editsNodes);
+    graph->selectNode(1);
+    CHECK_FALSE(graph->nodeAcceptsInput(1));
+    graph->moveSelected(0.0, -0.1);
+    CHECK(fixture->edits().size() == 2);
+}
 TEST_CASE("CP15 a page change keeps the workspace selections, choices, and place")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;

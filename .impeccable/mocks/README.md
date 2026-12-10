@@ -201,7 +201,7 @@ Each tile names the selector and the control that owns it. The closed selector i
 - **Regions:** top bar, NOISE center panel, noise type selector, Width, Density, source FILTER, Source 6 row, SAMPLER center panel, READ-ONLY badge, reason banner, Source 4 row, Help strip
 - **States:** expanded source, accent badge and edge, read-only, powered off
 
-The sheet shows two `SYNTH` top panels. In the upper panel, Source 6 is on and expanded, so its number badge and its left edge show the accent. The center shows the noise graph, the `White` noise type selector, and the `Width` and `Density` knobs, with the source `FILTER` below. In the lower panel, Source 4 is a Sampler and is expanded. Its type and its content `Nylon Guitar` stay visible. The Sampler controls use the read-only state, and a banner gives the reason: Solstice V1 edits Wavetable and Noise sources only. The Help strip gives the read-only reason for a field that Solstice does not edit yet. A Granular source uses the same state and reason.
+The sheet shows two `SYNTH` top panels. In the upper panel, Source 6 is on and expanded, so its number badge and its left edge show the accent. The center shows the noise graph, the `White` noise type selector, and the `Width` and `Density` knobs, with the source `FILTER` below. In the lower panel, Source 4 is a Sampler and is expanded. Its type and its content `Nylon Guitar` stay visible. The mock shows the Sampler controls in the read-only state with a reason banner. Phase 7 Slice D replaces this state: the stored Sampler and Granular fields are editable, and the panel has no badge or banner. Only a source of an unknown type stays read-only.
 
 <a id="effects-loaded"></a>
 ## Effects with a loaded slot

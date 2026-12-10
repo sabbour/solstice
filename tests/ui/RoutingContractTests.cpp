@@ -674,6 +674,55 @@ TEST_CASE("CP14: a ROUTING send edit keeps the selected SYNTH source and the low
     CHECK(edits.size() == 2);
 }
 
+TEST_CASE("A read-only Sampler or Granular row on SYNTH and ROUTING says that its sample set is missing")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    ui::SynthPage synth;
+    ui::RoutingPage routing;
+    gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
+    gallery::editor::applyRoutingFixture(routing);
+
+    const auto missing = [](ui::SourceCard& row)
+    {
+        const auto& help = row.content().model().help;
+        return help.has_value()
+            && std::any_of(help->notices.begin(), help->notices.end(), [](const ui::HelpNotice& notice)
+                           {
+                               return notice.kind == ui::HelpNoticeKind::DisabledDependency
+                                   && notice.reason.contains("Lost Strings is not on this computer");
+                           });
+    };
+    // Source 3 stores an instrument with no sample set. The pages have no structural edits, so they list no instruments.
+    const auto lose = [](ui::SynthStructure& structure)
+    {
+        REQUIRE_FALSE(structure.structuralEdits);
+        structure.instrumentSlots = { { "Lost Strings", false } };
+        structure.sourceInstrument = { -1, -1, 0, -1, -1, -1 };
+        structure.sourceContent.resize(6);
+        structure.sourceContent[2] = "Lost Strings";
+    };
+
+    auto& synthRow = synth.source(2);
+    auto& routingRow = routing.source(2);
+    REQUIRE(synthRow.kind() == ui::SourceKind::Granular);
+    REQUIRE(routingRow.kind() == ui::SourceKind::Granular);
+    CHECK_FALSE(missing(synthRow));
+    CHECK_FALSE(missing(routingRow));
+
+    auto synthModel = synth.model();
+    lose(synthModel.structure);
+    synth.setModel(std::move(synthModel));
+    auto routingModel = routing.model();
+    lose(routingModel.structure);
+    routing.setModel(std::move(routingModel));
+    for (auto* row : { &synthRow, &routingRow })
+    {
+        CHECK(row->content().model().readOnly);
+        CHECK(row->content().shownText() == "Lost Strings");
+        CHECK(missing(*row));
+    }
+}
+
 TEST_CASE("C-routing: each visible ROUTING control resolves to its catalog entry with a summary and a detail")
 {
     RoutingCanvas canvas;

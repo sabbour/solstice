@@ -313,7 +313,7 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
             shell.setPage(nullptr, {});
         }
 
-        // The other SYNTH states: the Noise and read-only sources of mock 13 and the analyzer of mock 59.
+        // The other SYNTH states: the Noise and Sampler sources of mock 13 and the analyzer of mock 59.
         for (const auto& fixture : gallery::editor::synthFixtures())
         {
             if (fixture.state == gallery::editor::SynthState::ExpandedWavetable)

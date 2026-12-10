@@ -14,14 +14,17 @@ juce::String dimensionName(MpeDimension dimension);
 
 /**
  * One 5D curve. X is the dimension input and Y is the output, both from 0 to
- * 1. The first and last points stay at X 0 and X 1. It is plain data. Any
- * thread can make or copy it. Allocation can throw an exception.
+ * 1. The first and last points stay at X 0 and X 1. The preset stores four
+ * curves for each dimension. The instance gives the stored curve, 0 to 3, and
+ * curve square instance + 1 shows it. It is plain data. Any thread can make
+ * or copy it. Allocation can throw an exception.
  */
 struct DimensionCurveModel
 {
     juce::String id; // automation ID of the curve graph
     MpeDimension dimension { MpeDimension::Strike };
     std::vector<GraphPoint> points;
+    int instance { 0 };
 };
 
 /**
@@ -47,7 +50,7 @@ struct ModulationConnectionModel
  */
 struct ModulationModel
 {
-    std::vector<DimensionCurveModel> curves; // one curve for each dimension, in MpeDimension order
+    std::vector<DimensionCurveModel> curves; // the 5D curves in MpeDimension order, then in instance order
     juce::StringArray sources;
     juce::StringArray destinations;
     std::vector<ModulationConnectionModel> connections;

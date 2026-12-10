@@ -164,8 +164,8 @@ SourceCard::SourceCard(int source, Style style)
     contentClip_ = std::make_unique<LabelClip>(std::move(content));
     header_.addAndMakeVisible(*contentClip_);
 
-    previous_.setEventCallback([this](const ControlEvent&) { sendContent(model_.content - 1); });
-    next_.setEventCallback([this](const ControlEvent&) { sendContent(model_.content + 1); });
+    previous_.setEventCallback([this](const ControlEvent&) { sendContent(stepContent(-1)); });
+    next_.setEventCallback([this](const ControlEvent&) { sendContent(stepContent(1)); });
     header_.addAndMakeVisible(previous_);
     header_.addAndMakeVisible(next_);
     if (!routing)
@@ -227,27 +227,11 @@ void SourceCard::setModel(SourceCardModel model)
     model_ = std::move(model);
     fields_.setValues(model_.values, model_.enabled);
     updateKind();
-    // The catalog keeps the source type read-only. A structural owner accepts switches only between Wavetable and Noise.
-    const auto canSwitchType = model_.typeEditable
-        && (kind_ == SourceKind::Wavetable || kind_ == SourceKind::Noise);
+    // The type selector always lists the four catalog types. The catalog keeps the type read-only. A structural owner
+    // plans each type change, and the preset planner can block it.
     auto* typeClip = dynamic_cast<LabelClip*>(fields_.placed(section_ + " Type"));
     auto* typeBox = typeClip != nullptr ? dynamic_cast<ComboBox*>(&typeClip->control()) : nullptr;
-    if (typeBox != nullptr && canSwitchType)
-    {
-        typeBox->setChoices({ { "Wavetable", 0.0 }, { "Noise", 2.0 } });
-        if (typeBox->model().readOnly && typeBox->model().enabled)
-        {
-            auto shown = typeBox->model();
-            shown.readOnly = false;
-            if (shown.help.has_value())
-                shown.help->notices.erase(std::remove_if(shown.help->notices.begin(), shown.help->notices.end(),
-                                                         [](const HelpNotice& notice)
-                                                         { return notice.kind == HelpNoticeKind::Unsupported; }),
-                                          shown.help->notices.end());
-            typeBox->setModel(std::move(shown));
-        }
-    }
-    else if (typeBox != nullptr && typeBox->choices().size() != 4)
+    if (typeBox != nullptr && typeBox->choices().size() != 4)
     {
         if (const auto* spec = findControl((section_ + " Type").toStdString()))
         {
@@ -258,14 +242,30 @@ void SourceCard::setModel(SourceCardModel model)
             typeBox->setChoices(std::move(choices));
         }
     }
+    if (typeBox != nullptr && model_.typeEditable && typeBox->model().readOnly && typeBox->model().enabled)
+    {
+        auto shown = typeBox->model();
+        shown.readOnly = false;
+        if (shown.help.has_value())
+            shown.help->notices.erase(std::remove_if(shown.help->notices.begin(), shown.help->notices.end(),
+                                                     [](const HelpNotice& notice)
+                                                     { return notice.kind == HelpNoticeKind::Unsupported; }),
+                                      shown.help->notices.end());
+        typeBox->setModel(std::move(shown));
+    }
     // A powered-off source sends no signal, so its sends show the disabled state.
     sendFields_.setValues(model_.values, model_.enabled && !poweredOff(), model_.unavailable);
     for (auto& cell : cells_)
         if (const auto* knob = cell.knob())
             cell.setModulated(model_.modulated.contains(knob->model().id));
 
-    const auto wavetable = kind_ == SourceKind::Wavetable && !model_.contents.isEmpty();
-    const auto content = wavetable ? juce::jlimit(0, model_.contents.size() - 1, model_.content) : 0;
+    // A Wavetable source lists the wavetables. A Sampler or Granular source lists the instruments. A sample source with
+    // no stored instrument in the list selects no entry.
+    const auto sample = playsInstrument(kind_);
+    const auto count = model_.contents.size();
+    const auto listed = (kind_ == SourceKind::Wavetable || sample) && count > 0;
+    const auto stored = model_.content >= 0 && model_.content < count;
+    const auto content = !listed ? 0 : sample ? (stored ? model_.content : -1) : juce::jlimit(0, count - 1, model_.content);
 
     // The structural controls have no schema field. The content parts and the switch use their UI topics, and the badge
     // and the waveform give the topic of the source type that they show.
@@ -274,10 +274,20 @@ void SourceCard::setModel(SourceCardModel model)
         row.push_back({ HelpNoticeKind::DisabledDependency, section_ + " is off, so it makes no sound.",
                         "Click the row to turn the source on." });
     auto contentNotices = row;
-    if (!wavetable)
-        contentNotices.push_back({ HelpNoticeKind::Unsupported, "Solstice changes the content only for a Wavetable source.", {} });
+    if (!listed)
+        contentNotices.push_back({ HelpNoticeKind::Unsupported,
+                                   sample ? juce::String("Solstice has no instrument list for this preset.")
+                                          : juce::String("Solstice changes the content only for a Wavetable, Sampler, "
+                                                         "or Granular source."),
+                                   {} });
+    const auto name = listed && content >= 0 ? model_.contents[content] : model_.contentName;
+    // A row with no instrument list stays read-only, but it still tells the user that the stored sample set is missing.
+    const auto missing = listed ? content >= 0 && !contentAvailable(content) : !model_.storedContentAvailable;
+    if (sample && missing)
+        contentNotices.push_back({ HelpNoticeKind::DisabledDependency,
+                                   "The sample set of " + name + " is not on this computer.",
+                                   "Install the pack that has this instrument, or select an available instrument." });
     const auto type = section_ + " Type";
-    const auto name = wavetable ? model_.contents[content] : model_.contentName;
     const juce::String contentTopic { "synth.source-content" };
 
     ControlModel box;
@@ -285,30 +295,45 @@ void SourceCard::setModel(SourceCardModel model)
     box.label = "Content name";
     box.compact = true;
     box.enabled = model_.enabled;
-    box.readOnly = !wavetable;
+    box.readOnly = !listed;
     box.value = content;
-    box.maximum = wavetable ? model_.contents.size() - 1 : 0;
+    box.maximum = listed ? count - 1 : 0;
+    if (listed && content < 0)
+        box.valueText = model_.contentName.isNotEmpty() ? model_.contentName : juce::String("No instrument");
     box.help = catalogHelp(contentTopic, name, contentNotices);
-    content_->setOptions(wavetable ? model_.contents : juce::StringArray { model_.contentName });
+    if (sample && listed)
+    {
+        // An instrument with no sample set on this computer stays in the list. It shows the disabled state and takes no
+        // choice.
+        std::vector<SelectorChoice> choices;
+        for (int index = 0; index < count; ++index)
+            choices.push_back({ model_.contents[index], static_cast<double>(index), contentAvailable(index) });
+        content_->setChoices(std::move(choices));
+    }
+    else
+    {
+        content_->setOptions(listed ? model_.contents : juce::StringArray { model_.contentName });
+    }
     content_->setModel(std::move(box));
 
-    const auto arrow = [&](GlyphButton& button, const juce::String& suffix, const juce::String& label, bool available,
+    const auto arrow = [&](GlyphButton& button, const juce::String& suffix, const juce::String& label, int step,
                            const juce::String& end)
     {
+        const auto available = listed && stepContent(step) >= 0;
         ControlModel shown;
         shown.id = section_ + " " + suffix;
         shown.label = label;
         shown.compact = true;
-        shown.enabled = model_.enabled && wavetable && available;
+        shown.enabled = model_.enabled && available;
         button.setModel(std::move(shown));
         auto notices = contentNotices;
-        if (wavetable && !available)
+        if (listed && !available)
             notices.push_back({ HelpNoticeKind::DisabledDependency, end, "Use the other arrow or the content selector." });
         button.setHelp(catalogHelp(contentTopic, name, std::move(notices)));
     };
-    arrow(previous_, "Previous Content", "Previous content", content > 0, "This is the first wavetable in the list.");
-    arrow(next_, "Next Content", "Next content", content < model_.contents.size() - 1,
-          "This is the last wavetable in the list.");
+    const juce::String item = sample ? "available instrument" : "wavetable";
+    arrow(previous_, "Previous Content", "Previous content", -1, "This is the first " + item + " in the list.");
+    arrow(next_, "Next Content", "Next content", 1, "This is the last " + item + " in the list.");
 
     ControlModel badge;
     badge.id = section_ + " Number";
@@ -387,12 +412,37 @@ void SourceCard::send(const SourceCardAction& action)
         callback_(action);
 }
 
+bool SourceCard::contentAvailable(int content) const
+{
+    const auto& available = model_.contentAvailable;
+    return content < 0 || static_cast<std::size_t>(content) >= available.size()
+        || available[static_cast<std::size_t>(content)];
+}
+
+int SourceCard::stepContent(int step) const
+{
+    const auto sample = playsInstrument(kind_);
+    const auto count = model_.contents.size();
+    if (count == 0 || (kind_ != SourceKind::Wavetable && !sample))
+        return -1;
+
+    // The same entry that setModel shows is the start. An arrow goes past each instrument that is not available.
+    const auto stored = model_.content >= 0 && model_.content < count;
+    auto index = sample ? (stored ? model_.content : -1) : juce::jlimit(0, count - 1, model_.content);
+    for (index += step; index >= 0 && index < count; index += step)
+        if (contentAvailable(index))
+            return index;
+    return -1;
+}
+
 void SourceCard::sendContent(int content)
 {
-    if (kind_ != SourceKind::Wavetable || content < 0 || content >= model_.contents.size() || content == model_.content)
+    const auto sample = playsInstrument(kind_);
+    if ((kind_ != SourceKind::Wavetable && !sample) || content < 0 || content >= model_.contents.size()
+        || content == model_.content || !contentAvailable(content))
         return;
 
-    send(ContentEvent { index_, content });
+    send(ContentEvent { index_, content, sample ? ContentKind::Instrument : ContentKind::Wavetable });
 }
 
 void SourceCard::resized()

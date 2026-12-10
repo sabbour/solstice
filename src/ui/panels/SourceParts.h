@@ -505,4 +505,10 @@ enum class SourceKind
 
 /** Returns the kind of a source: 1 is Source 1. Any thread can call it. Allocation can throw an exception. */
 SourceKind sourceKind(const ControlValues& values, int source);
+
+/** Returns true for a Sampler or Granular source. These sources play an instrument. Any thread can call it. It cannot fail. */
+constexpr bool playsInstrument(SourceKind kind) noexcept
+{
+    return kind == SourceKind::Sampler || kind == SourceKind::Granular;
+}
 } // namespace solstice::ui

@@ -184,4 +184,49 @@ const std::vector<HelpSpec>& helpCatalog();
  * It returns nullptr for an unknown stable ID.
  */
 const HelpSpec* findHelp(std::string_view id);
+
+/**
+ * Returns the spec of a source field, including the per-source fields that
+ * the generated catalog lists for only one source. The schema export shows
+ * the Noise fields only on Source 6, the Granular fields only on Source 3,
+ * and the Sampler fields only on Sources 4 and 5. For an ID of the form
+ * "Source N Noise ...", "Source N Sampler ...", or "Source N Granular ...",
+ * with N from 1 to 6, the function returns a copy of the catalog spec of the
+ * lowest source that has the field. The copy has the ID and section of
+ * Source N, Primary placement, and no export evidence. It is Editable, except
+ * a choice field with no confirmed choices, which stays ReadOnly. A catalog
+ * spec that is Editable with export evidence is returned as it is. Each
+ * other ID gives the result of findControl.
+ *
+ * The result points into static storage for the process lifetime. Any thread
+ * can call it. The first call builds the table. Allocation can throw an
+ * exception. It returns nullptr for an unknown ID.
+ */
+const ControlSpec* findSourceControl(std::string_view schemaId);
+
+/**
+ * Returns true for a per-source copy from findSourceControl. Such a spec has
+ * no export evidence, so an edit must change only a value that the document
+ * stores. Use planStoredControlRawValue for it. Any thread can call it. It
+ * cannot fail.
+ */
+bool storedSourceControl(const ControlSpec& spec);
+
+/**
+ * Returns the specs of the fields of one source type for one source, in
+ * catalog order. source is 1 to 6. type is "Noise", "Sampler", or
+ * "Granular". Each spec comes from findSourceControl. Another source or type
+ * gives an empty vector. Any thread can call it. Allocation can throw an
+ * exception.
+ */
+std::vector<const ControlSpec*> sourceTypeControls(int source, std::string_view type);
+
+/**
+ * Returns the help topic of a source field. A per-source copy from
+ * findSourceControl that has no topic of its own gets the topic of the
+ * catalog field that it copies. Each other ID gives the result of findHelp.
+ * The result points into the static help catalog. Any thread can call it.
+ * It returns nullptr for an unknown ID.
+ */
+const HelpSpec* findSourceHelp(std::string_view id);
 } // namespace solstice::ui

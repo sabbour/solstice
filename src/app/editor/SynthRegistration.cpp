@@ -67,7 +67,9 @@ void registerSynth(EditorParts& parts)
     parts.synth.setActionCallback([&parts](const ui::SynthPageAction& action) { runSynthEdit(parts, action); });
     parts.synth.setContentCallback([&parts](const ui::ContentEvent& event)
     {
-        finishEdit(parts, parts.wiring.contentChoice(event.source, event.content));
+        finishEdit(parts, event.kind == ui::ContentKind::Instrument
+                              ? parts.wiring.instrumentChoice(event.source, event.content)
+                              : parts.wiring.contentChoice(event.source, event.content));
     });
     parts.modelUpdates.push_back([&parts] { parts.synth.setSelectedSource(parts.panel.source); });
 }

@@ -182,6 +182,20 @@ public:
     preset::PlanResult planWavetableChoice(
         std::uint64_t revision, std::size_t source,
         std::string id, std::optional<std::string> name) const;
+    /// Plans choosing one sampler instrument UUID and name for one source after checking session revision and editability.
+    preset::PlanResult planSamplerInstrumentChoice(
+        std::uint64_t revision, std::size_t source,
+        std::string uuid, std::string name) const;
+    /// Plans adding one MPE Expression point to a named curve after checking session revision and editability.
+    preset::PlanResult planExpressionPointAdd(
+        std::uint64_t revision, std::string curve, std::string x, std::string y) const;
+    /// Plans moving one MPE Expression point after checking session revision and editability.
+    preset::PlanResult planExpressionPointMove(
+        std::uint64_t revision, std::string curve, std::size_t point,
+        std::string x, std::string y) const;
+    /// Plans removing one MPE Expression point after checking session revision and editability.
+    preset::PlanResult planExpressionPointRemove(
+        std::uint64_t revision, std::string curve, std::size_t point) const;
     /// Plans adding one Keytracking point after checking session revision and editability.
     preset::PlanResult planKeytrackingPointAdd(
         std::uint64_t revision, std::size_t curve,

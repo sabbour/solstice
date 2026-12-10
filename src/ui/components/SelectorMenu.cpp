@@ -124,7 +124,9 @@ public:
     {
         const auto selected = getToggleState();
         const auto area = getLocalBounds().toFloat();
-        const auto ink = colour(selected ? tokens::colour::primaryInk : tokens::colour::secondaryInk);
+        const auto ink = colour(!isEnabled() ? tokens::colour::disabledInk
+                                : selected   ? tokens::colour::primaryInk
+                                             : tokens::colour::secondaryInk);
         const auto fill = selected ? tokens::colour::selected
                                    : (highlighted || down ? tokens::colour::raisedControl : tokens::colour::controlWell);
 
@@ -233,15 +235,19 @@ private:
 };
 
 ChoiceMenu::ChoiceMenu(SelectorMenuStyle style, const juce::StringArray& labels, int selected)
-    : style_(style), selected_(selected >= 0 && selected < labels.size() ? selected : -1), gridOrigin_(padding, padding)
+    : style_(style),
+      selected_(selected >= 0 && selected < labels.size() ? selected : -1),
+      gridOrigin_(padding, padding),
+      scroll_(content_, [this](int width) { return contentHeight(width); })
 {
     // The canvas tests and the help shell find an open menu by this name, the same name as a JUCE menu window.
     setName("menu");
     setWantsKeyboardFocus(false);
+    addAndMakeVisible(scroll_);
     for (int index = 0; index < labels.size(); ++index)
     {
         choices_.push_back(std::make_unique<Choice>(*this, index, labels[index], index == selected_));
-        addAndMakeVisible(*choices_.back());
+        content_.addAndMakeVisible(*choices_.back());
     }
 }
 
@@ -283,7 +289,9 @@ int ChoiceMenu::preferredWidth(int gridColumns) const
         return padding * 2 + tokens::space::md * 2 + waveIconWidth() + tokens::space::lg + textSpan + tokens::space::lg
              + tokens::size::compactIcon;
 
-    return padding * 2 + tokens::space::sm * 2 + textSpan + tokens::space::xs + tokens::size::compactIcon;
+    // A list that scrolls gives the width of the scroll bar to the bar, so the labels keep their width.
+    const auto bar = contentHeight(0) > editor::menuMaxHeight ? scroll_.getScrollBarThickness() : 0;
+    return padding * 2 + tokens::space::sm * 2 + textSpan + tokens::space::xs + tokens::size::compactIcon + bar;
 }
 
 void ChoiceMenu::setGridOrigin(juce::Point<int> origin)
@@ -323,33 +331,64 @@ juce::Rectangle<int> ChoiceMenu::choiceBounds(int index, int width) const
              waveButtonHeight() };
 }
 
+int ChoiceMenu::contentHeight(int width) const
+{
+    return choices_.empty() ? padding * 2 : choiceBounds(choiceCount() - 1, width).getBottom() + padding;
+}
+
 int ChoiceMenu::preferredHeight(int width) const
 {
-    if (choices_.empty())
-        return padding * 2;
+    return juce::jmin(contentHeight(width), editor::menuMaxHeight);
+}
 
-    return choiceBounds(choiceCount() - 1, width).getBottom() + padding;
+void ChoiceMenu::showChoice(int index)
+{
+    // The view moves the smallest distance that shows the choice and the menu padding around it.
+    const auto area = choice(index).getBounds().expanded(0, padding);
+    const auto view = scroll_.getViewArea();
+    auto top = view.getY();
+    if (area.getY() < top)
+        top = area.getY();
+    else if (area.getBottom() > view.getBottom())
+        top = area.getBottom() - view.getHeight();
+    scroll_.setViewPosition(view.getX(), top);
 }
 
 void ChoiceMenu::focusSelected()
 {
-    if (!choices_.empty())
-        choice(juce::jmax(0, selected_)).grabKeyboardFocus();
+    // A disabled choice takes no focus, so the focus goes to the first enabled choice.
+    auto index = juce::jmax(0, selected_);
+    if (index < choiceCount() && !choice(index).isEnabled())
+        for (index = 0; index < choiceCount() && !choice(index).isEnabled(); ++index) {}
+    if (index < choiceCount())
+    {
+        showChoice(index);
+        choice(index).grabKeyboardFocus();
+    }
 }
 
 void ChoiceMenu::paint(juce::Graphics& graphics)
 {
-    const auto area = getLocalBounds().toFloat().reduced(tokens::size::hairline * 0.5f);
     graphics.setColour(colour(tokens::colour::panel));
-    graphics.fillRoundedRectangle(area, tokens::size::controlRadius);
+    graphics.fillRoundedRectangle(getLocalBounds().toFloat().reduced(tokens::size::hairline * 0.5f),
+                                  tokens::size::controlRadius);
+}
+
+void ChoiceMenu::paintOverChildren(juce::Graphics& graphics)
+{
     graphics.setColour(colour(tokens::colour::hairline));
-    graphics.drawRoundedRectangle(area, tokens::size::controlRadius, tokens::size::hairline);
+    graphics.drawRoundedRectangle(getLocalBounds().toFloat().reduced(tokens::size::hairline * 0.5f),
+                                  tokens::size::controlRadius,
+                                  tokens::size::hairline);
 }
 
 void ChoiceMenu::resized()
 {
+    // The scroll view sizes the content. The choices then use the content width, which leaves room for a scroll bar.
+    scroll_.setBounds(getLocalBounds());
+    scroll_.relayout();
     for (int index = 0; index < choiceCount(); ++index)
-        choice(index).setBounds(choiceBounds(index, getWidth()));
+        choice(index).setBounds(choiceBounds(index, content_.getWidth()));
 }
 
 bool ChoiceMenu::keyPressed(const juce::KeyPress& key)
@@ -372,7 +411,7 @@ bool ChoiceMenu::handleChoiceKey(int index, const juce::KeyPress& key)
         return true;
     }
 
-    const auto row = columns(getWidth());
+    const auto row = columns(content_.getWidth());
     auto next = index;
     if (code == juce::KeyPress::upKey)
         next -= row;
@@ -387,9 +426,15 @@ bool ChoiceMenu::handleChoiceKey(int index, const juce::KeyPress& key)
     else
         return keyPressed(key);
 
-    // The focus stops at the first and last choices. Tab stays inside the open menu.
+    // The focus skips a disabled choice and stops at the first and last choices. Tab stays inside the open menu.
+    const auto step = next - index;
+    while (step != 0 && next >= 0 && next < choiceCount() && !choice(next).isEnabled())
+        next += step;
     if (next >= 0 && next < choiceCount())
+    {
+        showChoice(next);
         choice(next).grabKeyboardFocus();
+    }
     return true;
 }
 

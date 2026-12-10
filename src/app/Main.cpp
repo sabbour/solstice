@@ -2,6 +2,7 @@
 #include "CrashCapture.h"
 #include "EditorViewState.h"
 #include "HostService.h"
+#include "InstrumentCatalog.h"
 #include "MainWindowSetup.h"
 #include "OnboardingState.h"
 #include "PackInstaller.h"
@@ -159,6 +160,7 @@ public:
         editorParts_.log = log_;
         editorParts_.confirm = [this](std::string message, std::function<void()> accept) { confirm(message, std::move(accept)); };
         presetWiring_.setWavetables(app::discoverWavetables());
+        presetWiring_.setInstruments(app::discoverInstruments());
         // The editor shows one fixed canvas. The shell help and tooltip are canvas children, so they scale with it.
         shell_.setFixedCanvas(true);
         setUsingNativeTitleBar(true);
@@ -404,6 +406,14 @@ private:
     void updateInstallPage()
     {
         installPage_.setModel(soundpacks_.pageModel());
+    }
+
+    // A new Soundpack can add wavetables and sample instruments, so the content selectors scan the catalogs again.
+    void refreshCatalogs()
+    {
+        presetWiring_.setWavetables(app::discoverWavetables());
+        presetWiring_.setInstruments(app::discoverInstruments());
+        updateEditorPages();
     }
 
     void configureLibrary()
@@ -972,7 +982,8 @@ private:
         { [this] { updateInstallPage(); },
           [this](const app::ChooserRequest& request) { chooseSoundpackFiles(request); },
           [this](app::SoundpackModal modal) { showSoundpackModal(modal); },
-          [this](const std::string& message) { showMessage(message); } }
+          [this](const std::string& message) { showMessage(message); },
+          [this] { refreshCatalogs(); } }
     };
 };
 } // namespace

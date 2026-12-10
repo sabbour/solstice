@@ -898,7 +898,7 @@
       "id": "synth.source-content",
       "title": "Content",
       "summary": "Shows the wavetable or the sample of this source.",
-      "detail": "For a Wavetable source, the selector and the arrows choose a wavetable from the list. The preset format has no field for this choice, so it changes the view and Solstice does not save it.",
+      "detail": "For a Wavetable source, the selector and the arrows choose a wavetable from the list. For a Sampler or Granular source, they choose an instrument from the sample sets on this computer. An instrument whose sample set is not on this computer is unavailable, and you cannot choose it.",
       "related": ["Source 1 Type"]
     },
     {
@@ -1371,7 +1371,7 @@
       "id": "workspace.expression.square",
       "title": "Curve square",
       "summary": "Selects one of the four curves of this gesture.",
-      "detail": "The preset stores one curve for each gesture. Curve 1 shows it."
+      "detail": "The preset stores up to four curves for each gesture. Each square shows one of them. A square is not available when the preset stores no curve for it."
     },
     {
       "id": "workspace.expression.load",

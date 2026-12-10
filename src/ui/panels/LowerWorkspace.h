@@ -64,6 +64,7 @@ struct WorkspaceView
     bool noteConfiguration { false };
     ExpressionBank noteMode { ExpressionBank::Mpe };
     int keytrackingCurve { 0 };   // the shown Keytracking curve, 0 to 3
+    std::array<int, 5> expressionCurve {}; // the shown instance of each expression curve, 0 to 3
 };
 
 /** Field-by-field equality. Any thread can call it. It cannot fail. */
@@ -111,6 +112,14 @@ enum class WorkspacePanel
  * The Info panel shows the VOICE MODE and PRESET SLIDE MODE readout from
  * the values. The shell draws control help over the Info panel. The
  * workspace does not draw help.
+ *
+ * Each MPE expression curve has four squares, one for each stored instance
+ * of its gesture. A square click shows that instance, stores the choice in
+ * WorkspaceView::expressionCurve, and sends SelectCurve. A square with no
+ * stored curve is disabled. With structureEditable or structuralEdits, and
+ * a modulation model that is not read-only, a point move, add, or remove on
+ * the shown curve sends a NodeEvent with the curve ID. With structuralEdits,
+ * the first and last points are read-only.
  *
  * Each structural control of the workspace has a help model from the
  * catalog. Examples are the tabs, source dots, curve squares, graphs, the

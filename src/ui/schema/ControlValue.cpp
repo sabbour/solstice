@@ -340,15 +340,15 @@ std::string formatDisplayValue(
         : formatRawToken(spec, raw);
 }
 
-solstice::preset::PlanResult planControlRawValue(
+namespace
+{
+// The value checks and the edit plan that the evidence-checked and the stored-only edits share.
+solstice::preset::PlanResult planCheckedRawValue(
     const solstice::preset::PresetDocument& document,
     const ControlSpec& spec,
-    double raw)
+    double raw,
+    bool storedOnly)
 {
-    if (spec.editability != Editability::Editable)
-        return planningError("read-only", "The control is read-only.");
-    if (spec.evidence.empty())
-        return planningError("missing-evidence", "The editable control has no evidence.");
     if (!dependenciesHold(document, spec))
         return planningError("dependency", "A control dependency is not active.");
     if (!std::isfinite(raw))
@@ -369,6 +369,8 @@ solstice::preset::PlanResult planControlRawValue(
         document.parameters().begin(),
         document.parameters().end(),
         [&spec](const auto& parameter) { return parameter.id == spec.schemaId; });
+    if (found == document.parameters().end() && storedOnly)
+        return planningError("missing-field", "The preset does not store this control.");
     if (found == document.parameters().end())
         return solstice::preset::planParamValue(
             document, std::string(spec.schemaId), formatRawToken(spec, raw));
@@ -382,6 +384,29 @@ solstice::preset::PlanResult planControlRawValue(
     // Equal values keep the parsed token, so a no-op never changes decimal spelling.
     return solstice::preset::planParamValue(
         document, std::string(spec.schemaId), token);
+}
+} // namespace
+
+solstice::preset::PlanResult planControlRawValue(
+    const solstice::preset::PresetDocument& document,
+    const ControlSpec& spec,
+    double raw)
+{
+    if (spec.editability != Editability::Editable)
+        return planningError("read-only", "The control is read-only.");
+    if (spec.evidence.empty())
+        return planningError("missing-evidence", "The editable control has no evidence.");
+    return planCheckedRawValue(document, spec, raw, false);
+}
+
+solstice::preset::PlanResult planStoredControlRawValue(
+    const solstice::preset::PresetDocument& document,
+    const ControlSpec& spec,
+    double raw)
+{
+    if (spec.editability != Editability::Editable)
+        return planningError("read-only", "The control is read-only.");
+    return planCheckedRawValue(document, spec, raw, true);
 }
 
 solstice::preset::PlanResult planControlDisplayValue(

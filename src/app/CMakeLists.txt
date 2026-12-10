@@ -1,9 +1,11 @@
 add_library(solstice_app STATIC
     AppDiagnostics.cpp
+    CatalogScan.cpp
     CoverImage.cpp
     DefaultCovers.cpp
     EditorViewState.cpp
     HostService.cpp
+    InstrumentCatalog.cpp
     MainWindowSetup.cpp
     OnboardingState.cpp
     PresetCollections.cpp

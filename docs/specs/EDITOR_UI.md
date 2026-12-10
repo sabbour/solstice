@@ -183,9 +183,9 @@ Each row has a header and a sound control row. The right column mirrors the left
 
 The type selector shows `WAVETABLE`, `SAMPLER`, `NOISE`, or `GRANULAR` in its closed state. The menu order is `Wavetable`, `Sampler`, `Noise`, `Granular`. The noise choices are `White`, `Pink`, and `Crackle`. `M` mutes a source before it reaches routing but leaves it available for cross-modulation. `S` solos a source. The expanded row has an accent on its number badge and its left edge.
 
-Sampler and Granular sources keep their type and content visible. The source selector and content browser let the user change each type. A missing local asset gives an unavailable state without changing the stored preset reference.
+Sampler and Granular sources keep their type and content visible. For these sources, the content selector lists the instruments of the sample sets on this computer and the instrument that the preset stores. An instrument whose sample set is not on this computer shows the unavailable state. You cannot choose it, and the `<` and `>` arrows go past it. When the preset stores that instrument, the row shows its name, and the help says that its sample set is not on this computer. When Solstice cannot change the instrument, for example in a read-only preset, the content selector is read-only. Its help still says when the sample set of the stored instrument is not on this computer. Solstice keeps the stored preset reference.
 
-The type selector switches a source among Wavetable, Sampler, Noise, and Granular. The source row and center panel change to the new type at the same time. The source stays selected. The confirmation lists type-specific controls that reset and routes that no longer have a target.
+The type selector switches a source among Wavetable, Sampler, Noise, and Granular. The source row and center panel change to the new type at the same time. The source stays selected. The confirmation lists type-specific controls that reset and routes that no longer have a target. The preset planner can block a type change. The editor then shows the reason and keeps the stored type.
 
 The content browser lists the wavetables of the base library and of the installed Soundpacks. Choose a wavetable in the browser, or step through the list with `<` and `>`. The content name and the waveform change together. One click chooses a wavetable, and the browser stays open for the next choice. If the preset refers to missing content, the row shows the stored name or a missing-content message.
 
@@ -200,13 +200,15 @@ The center panel shows controls for one source at a time. The rows in the table 
 | `RING MOD` | Ring mod source, `Amount` | The selector shows a source name, such as `Source 1`. The amount knob sets depth. The ring mod signal has its own routing sends. |
 | `FILTER` | Power, response graph with type selector, `Cut`, `Res`, `Drive`, `Key`, `TONE` power, `<-`, `->`, `HPF`, `LPF` | Power and `TONE` are toggles. The arrows choose tone position. The knobs shape the response. An off filter is dimmed. |
 
-The type-specific panel keeps the source row in view. The content selector takes the place of a permanent wavetable slot list above the sources. The expanded state also has a layout for Noise and for unsupported source types:
+The type-specific panel keeps the source row in view. The content selector takes the place of a permanent wavetable slot list above the sources. The expanded state also has a layout for Noise, Sampler, and Granular sources:
 
 | Source type | Controls in order | Types and actions |
 | --- | --- | --- |
 | `NOISE` | Noise graph, noise type, `Width`, `Density`, `FILTER` | The graph shows the source signal. A selector chooses the noise type. Two knobs set its width and density. The source filter uses the same controls as the wavetable source filter. |
-| `SAMPLER` | Sample graph, content browser, `Start Offset`, `Normalisation`, `FILTER` | The graph shows the selected local sample. The content browser changes the sample set. The two settings change the sample start and gain. |
-| `GRANULAR` | Sample graph, content browser, Rate, Position, Grain controls, random controls, Stereo Width, `FILTER` | The graph shows the selected local sample and its moving grain window. Each control changes the corresponding Granular setting. |
+| `SAMPLER` | Content name, sample graph, `Normalisation`, `Start Offset`, `FILTER` | The graph shows the selected local sample. The content selector in the source row changes the instrument. The `Normalisation` selector changes the sample gain, and the `Start Offset` knob changes the sample start. |
+| `GRANULAR` | Content name, sample graph, Rate, Position, Grain controls, random controls, Stereo Width, `FILTER` | The graph shows the selected local sample. The content selector in the source row changes the instrument. The Granular controls are in a scroll area under the graph. Each control changes the corresponding Granular setting. `Note or Index` is read-only. |
+
+A Sampler or Granular source shows only the fields that the preset stores. A source of a type that Solstice does not know shows its type and content in the read-only state, a `READ-ONLY` badge, and the reason. Solstice keeps its stored settings. A powered-off source draws its expanded panel with the disabled colors. Its controls keep the stored values and still accept edits.
 
 #### Shared filter strips
 
@@ -270,7 +272,7 @@ One lower workspace stays under `SYNTH`, `ROUTING`, and `EFFECTS`. It keeps the 
 | `MACROS` | Reset icon, `Macro 1`, `Macro 2`, `Macro 3`, `Macro X`, X/Y pad, `Macro Y`, fader/dial icon | Reset the macros with the icon. Drag a knob or the pad handle to play the sound. The last icon switches between fader and dial layouts. |
 | Modulation tabs | `MOD PANELS`, `MOD MATRIX` | Click to switch the center area between expression curves and connections. |
 | `MOD PANELS` header | `MPE`, `STANDARD`, gear icon, expand icon | Switch the source set for the five expression curves. Open note settings with the gear. Open a larger view with the expand icon. |
-| Expression curves | `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, `LIFT` | Each curve has a source dot, load icon, save icon, a selector with four squares, and a graph. Click a square to choose a curve. Drag a point to edit it. |
+| Expression curves | `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, `LIFT` | Each curve has a source dot, load icon, save icon, a selector with four squares, and a graph. Each gesture stores four curves. Click a square to show one of them. A square without a stored curve is disabled. In `Standard`, only Curve 1 is available, and it shows the empty state. Drag an inner point between its neighbours. The first and last points stay in place. Double-click the graph to add a point, and press Delete to remove the selected inner point. |
 | `MOD MATRIX` | Source, destination, amount, curve, and `DELETE` for each connection. `ADD NEW CONNECTION` after the rows. | Choose both ends of a new route. Remove an existing route with `DELETE`. The matrix and the destination pop-up show the same connections. |
 | Math and Random tabs | `MATH 1`, `MATH 2`, `MATH 3`, `MATH 4`, `RANDOM` | Click a tab to show its controls. The dot identifies a modulation source. |
 | Math controls | Operation selector, `Source 1`, `Source 2`, `Scale Factor` | Choose the operation, such as `Add`. Turn the three knobs to set the two inputs and the output scale. |
@@ -806,7 +808,7 @@ The left source stack, center panel, and right source stack keep that order at b
 
 ### SYNTH center and filter strips
 
-The `Analyzer` state replaces the expanded source. The source filter appears in every expanded source state: wavetable, Noise, and read-only. The two shared filter strips remain below the top panel in every state.
+The `Analyzer` state replaces the expanded source. The source filter appears in every expanded source state: wavetable, Noise, Sampler, Granular, and read-only. The Granular state uses the Sampler layout with its own fields in a scroll area, so the table does not repeat it. The two shared filter strips remain below the top panel in every state.
 
 | Page | State | Region | Side | Occurrence | Label | Type |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -827,18 +829,22 @@ The `Analyzer` state replaces the expanded source. The source filter appears in 
 | SYNTH | Expanded Noise | Expanded source/Noise | Center | — | Noise type | Selector |
 | SYNTH | Expanded Noise | Expanded source/Noise | Center | — | `Width` | Knob |
 | SYNTH | Expanded Noise | Expanded source/Noise | Center | — | `Density` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Power | Toggle |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Filter response | Read-only graph |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Filter type | Selector |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Cut` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Res` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Drive` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `Key` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `TONE` | Toggle |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Previous tone position | Icon button |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | Next tone position | Icon button |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `HPF` | Knob |
-| SYNTH | Expanded wavetable + Expanded Noise + Expanded read-only source | Expanded source/Filter | Center | — | `LPF` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded read-only source | Expanded source/Filter | Center | — | Power | Toggle |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded read-only source | Expanded source/Filter | Center | — | Filter response | Read-only graph |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded read-only source | Expanded source/Filter | Center | — | Filter type | Selector |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded read-only source | Expanded source/Filter | Center | — | `Cut` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded read-only source | Expanded source/Filter | Center | — | `Res` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded read-only source | Expanded source/Filter | Center | — | `Drive` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded read-only source | Expanded source/Filter | Center | — | `Key` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded read-only source | Expanded source/Filter | Center | — | `TONE` | Toggle |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded read-only source | Expanded source/Filter | Center | — | Previous tone position | Icon button |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded read-only source | Expanded source/Filter | Center | — | Next tone position | Icon button |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded read-only source | Expanded source/Filter | Center | — | `HPF` | Knob |
+| SYNTH | Expanded wavetable + Expanded Noise + Expanded Sampler + Expanded read-only source | Expanded source/Filter | Center | — | `LPF` | Knob |
+| SYNTH | Expanded Sampler | Expanded source/Sample | Center | — | Content name | Read-only text |
+| SYNTH | Expanded Sampler | Expanded source/Sample | Center | — | Sample waveform | Read-only graph |
+| SYNTH | Expanded Sampler | Expanded source/Sample | Center | — | `Normalisation` | Selector |
+| SYNTH | Expanded Sampler | Expanded source/Sample | Center | — | `Start Offset` | Knob |
 | SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | Source type | Read-only selector |
 | SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | Content name | Read-only selector |
 | SYNTH | Expanded read-only source | Expanded source/Read-only | Center | — | `READ-ONLY` | Status badge |
@@ -1254,7 +1260,7 @@ This dialog keeps the requested action pending until the user chooses how to han
 
 ### Selector menus
 
-An open selector uses a menu anchored to its control. A text list gets one item for each documented choice in [Field values](FIELD_VALUES.md). The list keeps the order in that spec. The filter grid and LFO waveform menu use buttons rather than menu items.
+An open selector uses a menu anchored to its control. A text list gets one item for each documented choice in [Field values](FIELD_VALUES.md). The list keeps the order in that spec. A list with more than 20 items, such as a long instrument list, stops at 20 rows and scrolls. When the keyboard focus moves to an item, the list scrolls to show that item. The filter grid and LFO waveform menu use buttons rather than menu items.
 
 | Page | State | Region | Side | Occurrence | Label | Type |
 | --- | --- | --- | --- | --- | --- | --- |

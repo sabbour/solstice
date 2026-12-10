@@ -1,6 +1,7 @@
 #pragma once
 
 #include "components/HelpModel.h"
+#include "components/ScrollPanel.h"
 #include "theme/SolsticeTheme.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -26,13 +27,15 @@ enum class SelectorMenuStyle
 
 /**
  * One choice of a selector: the visible label and the stored value that a
- * choice command sends. Plain data. Any thread can make or copy it. Copy can
- * throw an allocation exception.
+ * choice command sends. A choice that is not enabled shows in the disabled
+ * ink, takes no focus, and sends no choice command. Plain data. Any thread
+ * can make or copy it. Copy can throw an allocation exception.
  */
 struct SelectorChoice
 {
     juce::String label;
     double value { 0.0 };
+    bool enabled { true };
 };
 
 /**
@@ -43,10 +46,15 @@ struct SelectorChoice
  * Left and Right. Return or Space on a focused choice chooses it. Escape
  * calls the dismiss callback. The component name is "menu". The opener sets
  * the help of its control, so each choice shows the help of the selector.
+ * The choices are in an inner scroll view. A menu with more choices than
+ * its height holds shows a vertical scroll bar. Each focus move scrolls the
+ * focused choice into view. preferredHeight is not more than the
+ * menuMaxHeight token.
  *
  * Its owner is a SelectorPopup or a gallery fixture. The menu owns its choice
- * buttons. Construct and use it on the JUCE message thread. A callback must
- * not delete the menu. It cannot fail and writes no disk state.
+ * buttons and the scroll view. Construct and use it on the JUCE message
+ * thread. A callback must not delete the menu. It cannot fail and writes no
+ * disk state.
  */
 class ChoiceMenu final : public juce::Component, public SettableHelpTarget
 {
@@ -81,13 +89,18 @@ public:
 
     /** Returns the width that shows each label in full. A filter grid gets the count of tiles in a row. */
     int preferredWidth(int gridColumns = 3) const;
-    /** Returns the height for a width. A filter grid puts as many tiles in a row as the width holds. */
+    /**
+     * Returns the height for a width, not more than the menuMaxHeight token.
+     * A filter grid puts as many tiles in a row as the width holds.
+     */
     int preferredHeight(int width) const;
-    /** Gives the keyboard focus to the selected choice, or to the first choice. */
+    /** Scrolls the selected choice, or the first enabled choice, into view and gives it the keyboard focus. */
     void focusSelected();
 
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
     void paint(juce::Graphics&) override;
+    /** Draws the menu outline over a scrolled choice. JUCE calls it on the message thread. It cannot fail. */
+    void paintOverChildren(juce::Graphics&) override;
     /** JUCE calls this method on the message thread for layout. It cannot fail. */
     void resized() override;
     /** Handles Escape. JUCE calls it on the message thread. */
@@ -98,6 +111,8 @@ private:
 
     int columns(int width) const;
     juce::Rectangle<int> choiceBounds(int index, int width) const;
+    int contentHeight(int width) const;
+    void showChoice(int index);
     bool handleChoiceKey(int index, const juce::KeyPress& key);
     void choose(int index);
 
@@ -105,6 +120,8 @@ private:
     int selected_;
     juce::Point<int> gridOrigin_;
     std::vector<std::unique_ptr<Choice>> choices_;
+    juce::Component content_;
+    ScrollPanel scroll_;
     std::function<void(int)> chooseCallback_;
     std::function<void()> dismissCallback_;
 

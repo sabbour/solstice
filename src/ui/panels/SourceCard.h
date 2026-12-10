@@ -21,9 +21,11 @@ namespace solstice::ui
  * shows no audio. An empty preview draws a flat line.
  *
  * A Wavetable source lists the contents and shows the one at the content
- * index. A content index outside the list, and each other source type, shows
- * the content name. Plain data. Any thread can make or copy it. Allocation
- * can throw an exception.
+ * index. A Sampler or Granular source lists the instruments in contents and
+ * shows the one at the content index. A content index outside the list
+ * selects no instrument and shows the content name. Each other source type
+ * shows the content name. Plain data. Any thread can make or copy it.
+ * Allocation can throw an exception.
  */
 struct SourceCardModel
 {
@@ -36,20 +38,34 @@ struct SourceCardModel
     juce::StringArray unavailable; // ROUTING: the schema IDs of the sends that show the disabled state and accept no edit
     bool selected { false };
     bool enabled { true };
-    // true: the type selector accepts a choice and sends "Source N Type". The owner accepts only Wavetable and Noise.
+    // true: the type selector offers the four source types and sends "Source N Type". The owner plans the change, and
+    // the preset planner can block it.
     bool typeEditable { false };
+    // One flag for each entry of contents. false marks a stored instrument that has no local file. An empty vector
+    // marks each entry available.
+    std::vector<bool> contentAvailable;
+    // false: the stored instrument of a Sampler or Granular source has no local file. The row uses it when contents
+    // is empty, for example in a read-only preset. With a list, contentAvailable gives the state.
+    bool storedContentAvailable { true };
+};
+
+/** The list that a ContentEvent indexes. */
+enum class ContentKind
+{
+    Wavetable,  // the wavetable list of a Wavetable source
+    Instrument  // the instrument list of a Sampler or Granular source
 };
 
 /**
- * Request to show another content in a Wavetable source. The source is 0 for
- * Source 1. The content is an index in the content list of the model. The
- * row sends it on the JUCE message thread. The event is a copy. The receiver
- * can keep it.
+ * Request to change the content of a source. The source is 0 for Source 1.
+ * The content is an index in the list that the kind names. The row sends it
+ * on the JUCE message thread. The event is a copy. The receiver can keep it.
  */
 struct ContentEvent
 {
     int source { 0 };
     int content { 0 };
+    ContentKind kind { ContentKind::Wavetable };
 };
 
 /** One user action from a SourceCard. */
@@ -76,9 +92,15 @@ using SourceCardCallback = std::function<void(const SourceCardAction&)>;
  * the model shows the modulation ring. A row click sends nothing.
  *
  * Each field control sends a ControlEvent with its schema ID. The content
- * selector and the arrows send a ContentEvent. In the Synth style, a click on
- * the badge sends a SelectSource with the Badge click. A click on the row background, or any
- * click in a powered-off row, sends a SelectSource with the Row click. The
+ * selector and the arrows send a ContentEvent: the Wavetable kind for a
+ * Wavetable source and the Instrument kind for a Sampler or Granular source.
+ * An instrument that is not available shows the disabled state in the list,
+ * an arrow goes past it, and the row sends no event for it. With
+ * typeEditable, the type selector offers Wavetable, Sampler, Noise, and
+ * Granular and sends "Source N Type". Without it, the type is read-only. In
+ * the Synth style, a click on the badge sends a SelectSource with the Badge
+ * click. A click on the row background, or any click in a powered-off row,
+ * sends a SelectSource with the Row click. The
  * Pitch Bend or Glide switch has no preset field, so it stays disabled. A
  * disabled model sends no event. The row does not store a committed value.
  * The owner sends a new model.
@@ -89,8 +111,10 @@ using SourceCardCallback = std::function<void(const SourceCardAction&)>;
  * waveform give the "Source N Type" topic. The Pitch Bend or Glide switch
  * gives the "synth.pitch-bend" topic and an Unsupported notice. In a
  * powered-off row, these controls also give a notice with the click that
- * turns the source on. Outside a Wavetable source, the content selector and
- * the arrows give a notice that only a Wavetable source changes its content.
+ * turns the source on. A stored instrument that is not available gives a
+ * notice that its sample set is not on this computer. A read-only row with no
+ * instrument list gives the same notice from storedContentAvailable. A source with no
+ * content list gives a notice that Solstice cannot change its content.
  * The help of the field controls comes from FieldControls.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
@@ -164,10 +188,12 @@ public:
 private:
     class RowClicks;
 
+    bool contentAvailable(int content) const;
     bool poweredOff() const;
     void rowClicked(const juce::MouseEvent& event);
     void send(const SourceCardAction& action);
     void sendContent(int content);
+    int stepContent(int step) const;
     void updateKind();
 
     int index_;

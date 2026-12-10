@@ -175,6 +175,7 @@ add_library(solstice_ui STATIC
     panels/SynthPage.cpp
     panels/UnsavedDialog.cpp
     schema/ControlValue.cpp
+    schema/SourceControls.cpp
     "${ui_control_catalog_source}"
 )
 target_include_directories(solstice_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

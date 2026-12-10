@@ -58,8 +58,12 @@ struct SynthPageModel
  * structure list. With structuralEdits and a content callback, the page sends
  * the choice to the owner, which stores it in the preset. Otherwise the choice
  * is view state of the page. The row, its waveform, and the expanded source
- * show the chosen wavetable. With structuralEdits, the source type selector
- * also accepts a choice and sends "Source N Type".
+ * show the chosen wavetable. With structuralEdits, the content selector of a
+ * Sampler or Granular source lists the structure instruments and sends the
+ * Instrument kind. An instrument with no sample set on this computer cannot be
+ * chosen. Without structuralEdits, the row shows the stored instrument name.
+ * With structuralEdits, the source type selector offers the four source types
+ * and sends "Source N Type".
  *
  * Each structural control of the page gives catalog help: the composites
  * give the topics of the fields that they show or their own UI topics, and
@@ -89,9 +93,10 @@ public:
     /** Sets the callback for source selections. An empty callback makes the page keep its own selection. */
     void setPanelCallback(EditorPanelCallback callback);
     /**
-     * Sets the callback for wavetable choices of a structural model. With a
+     * Sets the callback for content choices of a structural model. With a
      * callback and structuralEdits, chooseContent sends the choice to it and
-     * keeps no local choice. An empty callback keeps the choice in the page.
+     * keeps no local choice. An empty callback keeps a wavetable choice in the
+     * page and drops an instrument choice.
      */
     void setContentCallback(std::function<void(const ContentEvent&)> callback);
 
@@ -99,13 +104,20 @@ public:
     void setSelectedSource(std::optional<int> source);
     /** Returns the selected source, or no value while the analyzer shows. */
     std::optional<int> selectedSource() const noexcept { return selected_; }
-    /** Returns the content index of a Wavetable source in the structure list, or -1. */
+    /**
+     * Returns the content index of a source: the wavetable index of a
+     * Wavetable source or the stored instrument index of a Sampler or Granular
+     * source in the structure lists. Each other source, or no match, gives -1.
+     */
     int contentIndex(int source) const;
     /**
-     * Shows another wavetable in a Wavetable source, as its content selector
-     * does: 0 is Source 1, and the content is an index in the structure list.
-     * ROUTING sends the choice of its source header here, so both pages show
-     * the same content. It sends no preset edit.
+     * Chooses the content of a source, as its content selector does: 0 is
+     * Source 1, and the content is an index in the structure list of the
+     * source type. ROUTING sends the choice of its source header here, so both
+     * pages show the same content. With structuralEdits and a content
+     * callback, it sends a ContentEvent of the Wavetable kind, or of the
+     * Instrument kind for a Sampler or Granular source. Otherwise it shows a
+     * wavetable choice and drops an instrument choice. It sends no preset edit.
      */
     void chooseContent(int source, int content);
 

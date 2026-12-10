@@ -220,6 +220,7 @@ struct Harness
     std::vector<app::SoundpackModal> modals;
     std::vector<app::ChooserRequest> choosers;
     std::vector<std::string> messages;
+    int installedCalls = 0;
     std::optional<sp::InstallFault> stopAt;
     app::InstallJobHook jobHook;
     std::optional<std::uint32_t> coverSeed { 7 };
@@ -263,6 +264,7 @@ struct Harness
         callbacks.choose = [this](const app::ChooserRequest& request) { choosers.push_back(request); };
         callbacks.modal = [this](app::SoundpackModal modal) { modals.push_back(modal); };
         callbacks.message = [this](const std::string& text) { messages.push_back(text); };
+        callbacks.installed = [this] { ++installedCalls; };
         controller = std::make_unique<app::SoundpackController>(options, callbacks);
         controller->start(sp::installPaths(root), presets);
         settle();
@@ -892,6 +894,8 @@ TEST_CASE("each pack reports its own result after a partial success")
     CHECK(std::filesystem::exists(harness.root / "Solstice Test First" / "Solstice Test First.manifest"));
     CHECK(names(harness.root / "Solstice Test Second").empty());
     CHECK(harness.draft(first).lastInstallResult->status == sp::PackStatus::Installed);
+    // One rescan for the job, because one pack installed.
+    CHECK(harness.installedCalls == 1);
 }
 
 TEST_CASE("startup recovery restores an interrupted replacement without the setup helper")
@@ -926,6 +930,8 @@ TEST_CASE("startup recovery restores an interrupted replacement without the setu
     CHECK(harness.progress(id).state == ui::PackInstallState::RolledBack);
     CHECK(tree(harness.root / "Solstice Test Recover") == original);
     CHECK(names(harness.directory / "Public" / "ROLI" / ".solstice-soundpacks" / "journals").empty());
+    // Only the first install changed the installed packs. The stopped job and the rollback ask for no rescan.
+    CHECK(harness.installedCalls == 1);
 }
 
 TEST_CASE("Install Selected previews the newest revision when an edit waits on the worker")

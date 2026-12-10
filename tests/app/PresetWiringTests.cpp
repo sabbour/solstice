@@ -448,7 +448,88 @@ TEST_CASE("LiveAudio lower-zone input maps all five gestures to the piano")
     CHECK(notes[0].lift == 55);
 }
 
-TEST_CASE("synth rejects Sampler and Granular source type changes with plain text")
+TEST_CASE("synth sends all four source types to the planner, which blocks Sampler and Granular transitions")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macros = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(
+            reloads, macros, generation, fields, preserve));
+    const auto before = *session.document()->bytes();
+
+    // Source 1 is Wavetable and Source 3 is Granular in the default preset.
+    for (const auto& [id, value] : { std::pair { "Source 1 Type", 1.0 }, std::pair { "Source 1 Type", 3.0 },
+                                     std::pair { "Source 3 Type", 0.0 }, std::pair { "Source 3 Type", 2.0 } })
+    {
+        const auto result = wiring.synth(ui::ControlEvent { id, ui::ControlGesture::Commit, value });
+        CHECK_FALSE(result.ok());
+        CHECK(result.error == "Sampler and Granular source transitions need controlled fixtures before planning.");
+    }
+    CHECK_FALSE(wiring.synth(ui::ControlEvent { "Source 1 Type", ui::ControlGesture::Commit, 4.0 }).ok());
+    CHECK(*session.document()->bytes() == before);
+    CHECK(reloads == 0);
+}
+
+TEST_CASE("instrument choices list local sample sets and stored references and write through the planner")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macros = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(
+            reloads, macros, generation, fields, preserve));
+    wiring.setInstruments({ { "abcdef01-2345-6789-abcd-ef0123456789", "Glass Pad", "Night Keys",
+                              app::WavetableSource::Soundpack, {} } });
+
+    const auto& slots = editor.synth.instrumentSlots;
+    const auto slot = [&slots](const juce::String& name)
+    {
+        const auto found = std::find_if(slots.begin(), slots.end(), [&name](const auto& item) { return item.name == name; });
+        REQUIRE(found != slots.end());
+        return static_cast<int>(found - slots.begin());
+    };
+    REQUIRE(slots.size() == 4);
+    CHECK(slots[0].name == "Glass Pad");
+    CHECK(slots[0].available);
+    CHECK_FALSE(slots[static_cast<std::size_t>(slot("Granular - Textures"))].available);
+    REQUIRE(editor.synth.sourceInstrument.size() == 6);
+    CHECK(editor.synth.sourceInstrument[2] == slot("Granular - Textures"));
+    CHECK(editor.synth.sourceInstrument[4] == slot("OBXa - Big Unison Stack"));
+    CHECK(editor.synth.sourceContent[2] == "Granular - Textures");
+    CHECK(editor.synth.sourceContent[4] == "OBXa - Big Unison Stack");
+
+    // The stored instrument is a no-op. Another stored instrument with no local file cannot load.
+    CHECK(wiring.instrumentChoice(4, slot("OBXa - Big Unison Stack")).ok());
+    CHECK_FALSE(wiring.instrumentChoice(4, slot("OBXa - Big Unison Stack")).changed);
+    CHECK(wiring.instrumentChoice(2, slot("Nylon Guitar")).error == "The sample set is not on this computer.");
+    CHECK_FALSE(wiring.instrumentChoice(2, 99).ok());
+    CHECK(reloads == 0);
+
+    const auto chosen = wiring.instrumentChoice(2, 0);
+    INFO(chosen.error);
+    REQUIRE(chosen.changed);
+    CHECK(reloads == 1);
+    const auto& stored = session.document()->samplerInstruments();
+    const auto granular = std::find_if(stored.begin(), stored.end(), [](const auto& item) { return item.source == 2; });
+    REQUIRE(granular != stored.end());
+    CHECK(granular->uuid.value == "abcdef01-2345-6789-abcd-ef0123456789");
+    CHECK(granular->name.value == "Glass Pad");
+    CHECK(editor.synth.sourceInstrument[2] == 0);
+    CHECK(editor.synth.sourceContent[2] == "Glass Pad");
+}
+
+TEST_CASE("Expression curve nodes map graph space to the stored range and write through the planners")
 {
     app::PresetSession session;
     auto editor = app::makeEditorViewState();
@@ -462,17 +543,171 @@ TEST_CASE("synth rejects Sampler and Granular source type changes with plain tex
         testHost(
             reloads, macros, generation, fields, preserve));
 
-    for (const double value : { 1.0, 3.0 })
+    const auto& curves = editor.synth.modulation.curves;
+    REQUIRE(curves.size() == 20);
+    const auto glide = std::find_if(curves.begin(), curves.end(), [](const auto& curve) { return curve.id == "expression.GLIDE0"; });
+    REQUIRE(glide != curves.end());
+    CHECK(glide->dimension == ui::MpeDimension::Glide);
+    CHECK(glide->instance == 0);
+    REQUIRE(glide->points.size() == 3);
+    CHECK(glide->points[1].x == doctest::Approx(0.5));
+    const auto strike3 = std::find_if(curves.begin(), curves.end(), [](const auto& curve) { return curve.id == "expression.STRIKE3"; });
+    REQUIRE(strike3 != curves.end());
+    CHECK(strike3->instance == 3);
+    CHECK(strike3->points.size() == 2);
+
+    const auto points = [&session](const std::string& name)
     {
-        const auto result = wiring.synth(ui::ControlEvent {
-            "Source 1 Type",
-            ui::ControlGesture::Commit,
-            value
-        });
-        CHECK_FALSE(result.ok());
-        CHECK(result.error == "Solstice changes a source only between Wavetable and Noise.");
+        const auto& all = session.document()->expressionCurves();
+        const auto found = std::find_if(all.begin(), all.end(), [&name](const auto& curve) { return curve.name == name; });
+        REQUIRE(found != all.end());
+        return found->points;
+    };
+
+    ui::NodeEvent node { "expression.GLIDE0", 1, ui::ControlGesture::Preview, { 0.25, 0.75 }, ui::NodeChange::Move };
+    CHECK_FALSE(wiring.synth(node).changed);
+    node.gesture = ui::ControlGesture::Commit;
+    REQUIRE(wiring.synth(node).changed);
+    CHECK(points("GLIDE0")[1].x.value == "-0.5");
+    CHECK(points("GLIDE0")[1].y.value == "0.5");
+
+    node = { "expression.GLIDE0", -1, ui::ControlGesture::Commit, { 0.75, 0.25 }, ui::NodeChange::Add };
+    REQUIRE(wiring.synth(node).changed);
+    REQUIRE(points("GLIDE0").size() == 4);
+    CHECK(points("GLIDE0")[2].x.value == "0.5");
+    CHECK(points("GLIDE0")[2].y.value == "-0.5");
+
+    node = { "expression.GLIDE0", 2, ui::ControlGesture::Commit, {}, ui::NodeChange::Remove };
+    REQUIRE(wiring.synth(node).changed);
+    CHECK(points("GLIDE0").size() == 3);
+
+    // An empty curve expands to its linear end points and the new point.
+    node = { "expression.STRIKE0", -1, ui::ControlGesture::Commit, { 0.5, 0.25 }, ui::NodeChange::Add };
+    REQUIRE(wiring.synth(node).changed);
+    REQUIRE(points("STRIKE0").size() == 3);
+    CHECK(points("STRIKE0")[1].x.value == "0.5");
+    CHECK(points("STRIKE0")[1].y.value == "0.25");
+    CHECK(reloads == 4);
+
+    // The end points stay in place.
+    const auto before = *session.document()->bytes();
+    node = { "expression.STRIKE0", 0, ui::ControlGesture::Commit, { 0.1, 0.1 }, ui::NodeChange::Move };
+    CHECK_FALSE(wiring.synth(node).ok());
+    node = { "expression.UNKNOWN0", 1, ui::ControlGesture::Commit, { 0.1, 0.1 }, ui::NodeChange::Move };
+    CHECK_FALSE(wiring.synth(node).ok());
+    CHECK(*session.document()->bytes() == before);
+    CHECK(reloads == 4);
+}
+
+TEST_CASE("Slide curves read their range from the first stored end point and a move keeps unchanged tokens")
+{
+    TestDirectory directory;
+    auto bytes = *app::PresetSession().document()->bytes();
+    const std::string newline = bytes.find("\r\n") == std::string::npos ? "\n" : "\r\n";
+    // SLIDE0 keeps the Relative points of init MPE, with one y token that a decimal round trip changes.
+    const auto slide0 = bytes.find("<SLIDE0>");
+    REQUIRE(slide0 != std::string::npos);
+    const auto token = bytes.find("y=\"0.0\"", slide0);
+    REQUIRE(token != std::string::npos);
+    bytes.replace(token, 7, "y=\"0.1234567\"");
+    // SLIDE1 is empty, so only the Slide mode gives its range.
+    const auto slide1 = bytes.find("<SLIDE1>");
+    const auto slide1End = bytes.find("</SLIDE1>");
+    REQUIRE(slide1 != std::string::npos);
+    REQUIRE(slide1End != std::string::npos);
+    bytes.replace(slide1, slide1End - slide1, "<SLIDE1>" + newline + "    <CURVE_STATE/>" + newline + "  ");
+    const auto file = directory.path() / "slide.equatorpreset";
+    {
+        std::ofstream out(file, std::ios::binary);
+        out << bytes;
     }
-    CHECK(reloads == 0);
+
+    app::PresetSession session;
+    REQUIRE(session.open(file).ok);
+    // The Absolute mode does not change the stored Relative points of SLIDE0.
+    const auto mode = preset::planParamValue(*session.document(), "Slide Absolute To Relative Mode Enabled", "0.0");
+    REQUIRE(mode.valid());
+    REQUIRE(session.applyEdit(session.revision(), mode.plan).ok);
+
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macros = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(session, editor, testHost(reloads, macros, generation, fields, preserve));
+
+    const auto curve = [&editor](const juce::String& id)
+    {
+        const auto& curves = editor.synth.modulation.curves;
+        const auto found = std::find_if(curves.begin(), curves.end(), [&id](const auto& item) { return item.id == id; });
+        REQUIRE(found != curves.end());
+        return *found;
+    };
+    const auto points = [&session](const std::string& name)
+    {
+        const auto& all = session.document()->expressionCurves();
+        const auto found = std::find_if(all.begin(), all.end(), [&name](const auto& item) { return item.name == name; });
+        REQUIRE(found != all.end());
+        return found->points;
+    };
+
+    const auto relative = curve("expression.SLIDE0");
+    REQUIRE(relative.points.size() == 3);
+    CHECK(relative.points[0].x == doctest::Approx(0.0));
+    CHECK(relative.points[1].x == doctest::Approx(0.5));
+    CHECK(relative.points[2].x == doctest::Approx(1.0));
+
+    // Only x moves, so the stored y token stays as it is.
+    ui::NodeEvent node { "expression.SLIDE0", 1, ui::ControlGesture::Commit, { 0.25, relative.points[1].y },
+                         ui::NodeChange::Move };
+    REQUIRE(wiring.synth(node).changed);
+    CHECK(points("SLIDE0")[1].x.value == "-0.5");
+    CHECK(points("SLIDE0")[1].y.value == "0.1234567");
+
+    // The empty SLIDE1 uses the Absolute range 0 to 1 of the Slide mode.
+    node = { "expression.SLIDE1", -1, ui::ControlGesture::Commit, { 0.5, 0.25 }, ui::NodeChange::Add };
+    REQUIRE(wiring.synth(node).changed);
+    const auto added = points("SLIDE1");
+    REQUIRE(added.size() == 3);
+    CHECK(added[0].x.value == "0.0");
+    CHECK(added[1].x.value == "0.5");
+    CHECK(added[1].y.value == "0.25");
+}
+
+TEST_CASE("Sampler and Granular fields edit only the values that the preset stores")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macros = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(
+            reloads, macros, generation, fields, preserve));
+
+    REQUIRE(editor.values.count("Source 3 Granular Rate") == 1);
+    REQUIRE(editor.values.count("Source 4 Sampler Start Offset") == 1);
+
+    for (const std::string id : { "Source 3 Granular Rate", "Source 4 Sampler Start Offset" })
+    {
+        const auto result = wiring.control({ juce::String(id), ui::ControlGesture::Commit, 0.25 });
+        INFO(id << ": " << result.error);
+        REQUIRE(result.changed);
+        CHECK(std::stod(parameter(*session.document(), id)) == doctest::Approx(0.25));
+    }
+    CHECK(reloads == 2);
+    REQUIRE(fields.size() == 1);
+    CHECK(fields.front().id == "PARAM.Source 4 Sampler Start Offset.value");
+
+    // Source 1 stores no Granular field, so the edit adds nothing.
+    const auto before = *session.document()->bytes();
+    const auto missing = wiring.control({ "Source 1 Granular Rate", ui::ControlGesture::Commit, 0.25 });
+    CHECK_FALSE(missing.ok());
+    CHECK(*session.document()->bytes() == before);
 }
 
 
@@ -875,7 +1110,7 @@ TEST_CASE("page events reach the structural plans: effect settings, routes, keyt
     CHECK(*session.document()->bytes() == before);
     CHECK(app::presetWarningText(preview.warnings).find("resets") != std::string::npos);
 
-    // Only Wavetable and Noise are source type choices.
+    // The planner blocks a Sampler transition and changes Wavetable to Noise.
     CHECK_FALSE(wiring.synth(ui::ControlEvent { "Source 1 Type", ui::ControlGesture::Commit, 1.0 }).ok());
     REQUIRE(wiring.synth(ui::ControlEvent { "Source 1 Type", ui::ControlGesture::Commit, 2.0 }).changed);
     CHECK(parameter(*session.document(), "Source 1 Type").rfind("2", 0) == 0);

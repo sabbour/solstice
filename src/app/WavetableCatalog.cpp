@@ -1,12 +1,9 @@
 #include "WavetableCatalog.h"
 
+#include "CatalogScan.h"
 #include "Win.h"
 
 #include <algorithm>
-#include <array>
-#include <cctype>
-#include <cstddef>
-#include <fstream>
 #include <optional>
 #include <set>
 #include <string_view>
@@ -17,15 +14,6 @@ namespace solstice::app
 {
 namespace
 {
-bool isWavetableExtension(const std::filesystem::path& path)
-{
-    auto ext = path.extension().u8string();
-    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) {
-        return static_cast<char>(std::tolower(ch));
-    });
-    return ext == ".equatorwavetable";
-}
-
 bool validWavetableId(std::string_view id)
 {
     if (id.empty())
@@ -44,36 +32,10 @@ bool validWavetableId(std::string_view id)
 // and a null-terminated wavetable ID string at offset 8.
 std::optional<std::string> readWavetableId(const std::filesystem::path& file)
 {
-    std::ifstream input(file, std::ios::binary);
-    if (!input)
+    auto header = catalog::readRoliHeader(file);
+    if (!header || header->version != 1U || !validWavetableId(header->text))
         return std::nullopt;
-
-    std::array<char, 136> header {};
-    input.read(header.data(), static_cast<std::streamsize>(header.size()));
-    const auto readCount = static_cast<std::size_t>(input.gcount());
-    if (readCount < 10)
-        return std::nullopt;
-
-    if (header[0] != 'R' || header[1] != 'O' || header[2] != 'L' || header[3] != 'I')
-        return std::nullopt;
-
-    const auto version = static_cast<std::uint32_t>(static_cast<unsigned char>(header[4]))
-        | (static_cast<std::uint32_t>(static_cast<unsigned char>(header[5])) << 8U)
-        | (static_cast<std::uint32_t>(static_cast<unsigned char>(header[6])) << 16U)
-        | (static_cast<std::uint32_t>(static_cast<unsigned char>(header[7])) << 24U);
-    if (version != 1U)
-        return std::nullopt;
-
-    const auto begin = header.begin() + 8;
-    const auto end = header.begin() + static_cast<std::ptrdiff_t>(readCount);
-    const auto nullPos = std::find(begin, end, '\0');
-    if (nullPos == end || nullPos == begin)
-        return std::nullopt;
-
-    std::string id(begin, nullPos);
-    if (!validWavetableId(id))
-        return std::nullopt;
-    return id;
+    return std::move(header->text);
 }
 
 std::string wavetableCategory(
@@ -104,52 +66,10 @@ void scanRoot(
     WavetableSource source,
     std::vector<WavetableEntry>& entries)
 {
-    if (root.empty())
-        return;
-
-    std::error_code error;
-    if (!std::filesystem::is_directory(root, error) || error)
-        return;
-
-    const auto rootReparse = win::hasReparsePoint(root);
-    if (!rootReparse.status.ok || rootReparse.present)
-        return;
-
-    constexpr auto options = std::filesystem::directory_options::skip_permission_denied;
-    std::filesystem::recursive_directory_iterator it(root, options, error);
-    std::filesystem::recursive_directory_iterator end;
-    while (!error && it != end)
+    for (const auto& file : catalog::findFiles(root, ".equatorwavetable"))
     {
-        const auto& entryPath = it->path();
-        std::error_code typeError;
-        if (it->is_symlink(typeError) || typeError)
-        {
-            it.disable_recursion_pending();
-            it.increment(error);
-            continue;
-        }
-        if (it->is_directory(typeError))
-        {
-            const auto dirReparse = win::hasReparsePoint(entryPath);
-            if (!dirReparse.status.ok || dirReparse.present)
-                it.disable_recursion_pending();
-            it.increment(error);
-            continue;
-        }
-        if (it->is_regular_file(typeError) && !typeError && isWavetableExtension(entryPath))
-        {
-            if (auto id = readWavetableId(entryPath))
-            {
-                entries.push_back({
-                    std::move(*id),
-                    entryPath.stem().u8string(),
-                    wavetableCategory(root, entryPath, source),
-                    source,
-                    entryPath
-                });
-            }
-        }
-        it.increment(error);
+        if (auto id = readWavetableId(file))
+            entries.push_back({ std::move(*id), file.stem().u8string(), wavetableCategory(root, file, source), source, file });
     }
 }
 } // namespace
