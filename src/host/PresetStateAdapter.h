@@ -26,12 +26,14 @@ struct PluginStateBlob
 /**
  * One decoded preset identity. The result owns the UUID text.
  * Any thread can copy it. Readback decode failures return an error.
+ * A transient error marks an incomplete Equator2 state payload during reload.
  */
 struct LoadedPreset
 {
     std::string uuid;
     std::map<std::string, std::string> values;
     std::string error;
+    bool transient = false;
 };
 
 /**

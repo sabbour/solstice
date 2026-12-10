@@ -81,6 +81,63 @@ PluginStateBlob playerState (const int synthGraphNodeId = 5)
     return {{data, data + blob.getDataSize()}, {}};
 }
 
+PluginStateBlob playerStateWithBadEquator2Header (
+    const int synthGraphNodeId = 5)
+{
+    juce::MemoryBlock badData;
+    const std::uint8_t badBytes[] = {0x01, 0x02, 0x03, 0x04, 0x05};
+    badData.append (badBytes, sizeof (badBytes));
+
+    juce::ValueTree player ("RoliStudioPlayer");
+    juce::ValueTree graph ("PluginGraph");
+    graph.appendChild (
+        juce::ValueTree ("MidiInspector")
+            .setProperty ("graphNodeId", 1, nullptr),
+        nullptr);
+    graph.appendChild (
+        juce::ValueTree ("Equator2")
+            .setProperty ("graphNodeId", synthGraphNodeId, nullptr)
+            .setProperty ("stateData", badData.toBase64Encoding(), nullptr),
+        nullptr);
+    player.appendChild (graph, nullptr);
+
+    juce::MemoryOutputStream chunk;
+    player.writeToStream (chunk);
+
+    juce::MemoryOutputStream component;
+    component.write ("VstW", 4);
+    component.writeIntBigEndian (8);
+    component.writeIntBigEndian (1);
+    component.writeIntBigEndian (0);
+    component.write ("CcnK", 4);
+    component.writeIntBigEndian (
+        static_cast<int> (0xB0 - 0x18 + chunk.getDataSize()));
+    component.write ("FBCh", 4);
+    component.writeIntBigEndian (2);
+    component.write ("RSMe", 4);
+    component.writeIntBigEndian (1);
+    component.writeIntBigEndian (0);
+    component.writeRepeatedByte (0, 128);
+    component.writeIntBigEndian (
+        static_cast<int> (chunk.getDataSize()));
+    component.write (chunk.getData(), chunk.getDataSize());
+
+    const auto xml =
+        ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\n"
+         "<VST3PluginState><IComponent>"
+         + component.getMemoryBlock().toBase64Encoding()
+         + "</IComponent></VST3PluginState>")
+            .toStdString();
+    juce::MemoryOutputStream blob;
+    blob.writeInt (0x21324356);
+    blob.writeInt (static_cast<int> (xml.size()));
+    blob.write (xml.data(), xml.size());
+    blob.writeByte (0);
+
+    const auto* data = static_cast<const std::byte*> (blob.getData());
+    return {{data, data + blob.getDataSize()}, {}};
+}
+
 std::shared_ptr<const solstice::preset::PresetDocument> preset (
     const std::string& uuid)
 {
@@ -479,6 +536,66 @@ TEST_CASE("preset reload reports an unreadable readback")
     const auto failed = reload.onReadback (bad);
     CHECK(failed.kind == PresetReloadAction::Kind::Failed);
     CHECK(failed.error == "Current plugin state is too short.");
+}
+
+TEST_CASE("preset reload polls through transient stateData bad-header readback")
+{
+    const auto document = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    const auto transientBad = playerStateWithBadEquator2Header();
+    const auto readTransient =
+        solstice::host::PresetStateAdapter::readLoadedPreset (transientBad);
+    CHECK(readTransient.error == "Equator2 plugin state has an unknown layout.");
+    CHECK(readTransient.transient);
+
+    const PluginStateBlob outerBad {{std::byte {0}}, {}};
+    const auto readOuter =
+        solstice::host::PresetStateAdapter::readLoadedPreset (outerBad);
+    CHECK(readOuter.error == "Current plugin state is too short.");
+    CHECK_FALSE(readOuter.transient);
+
+    PresetReload reload;
+    const auto set = reload.start (10, *document, playerState(), 0);
+    REQUIRE(set.kind == PresetReloadAction::Kind::SetState);
+
+    CHECK(reload.onReadback (transientBad).kind
+          == PresetReloadAction::Kind::Poll);
+    const auto done = reload.onReadback (set.state);
+    CHECK(done.kind == PresetReloadAction::Kind::Done);
+    CHECK(done.state.bytes == set.state.bytes);
+
+    PresetReload outerReload;
+    REQUIRE(outerReload.start (11, *document, playerState(), 0).kind
+            == PresetReloadAction::Kind::SetState);
+    const auto failed = outerReload.onReadback (outerBad);
+    CHECK(failed.kind == PresetReloadAction::Kind::Failed);
+    CHECK(failed.error == "Current plugin state is too short.");
+}
+
+TEST_CASE("preset reload includes last transient error after three attempts")
+{
+    const auto document = preset (
+        "848d262d8ecb4782b64c0cf785589366");
+    const auto transientBad = playerStateWithBadEquator2Header();
+
+    PresetReload reload;
+    REQUIRE(reload.start (12, *document, playerState(), 0).kind
+            == PresetReloadAction::Kind::SetState);
+
+    for (int attempt = 1;
+         attempt < solstice::host::presetReloadMaximumAttempts;
+         ++attempt)
+    {
+        advanceUnsettled (reload, transientBad);
+        CHECK(reload.onReadback (transientBad).kind
+              == PresetReloadAction::Kind::SetState);
+    }
+    advanceUnsettled (reload, transientBad);
+    const auto failed = reload.onReadback (transientBad);
+    CHECK(failed.kind == PresetReloadAction::Kind::Failed);
+    CHECK(failed.error
+          == "The plugin did not keep the preset state. "
+             "Last error: Equator2 plugin state has an unknown layout.");
 }
 
 TEST_CASE("preset reload reports a build failure at start")

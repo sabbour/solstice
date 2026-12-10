@@ -56,9 +56,9 @@ The machine works like this:
 - When the readback has the expected uuid, the machine counts it as a match. A readback with a different uuid sets the count back to zero.
 - The machine returns `Done` after `settlePolls + 1` matches in sequence. For the first reload after a plugin load, the driver uses 24 settle polls, which is 6 seconds. This covers the startup restore. For a later reload in the same instance, the driver uses 0, so the first match is enough.
 - One attempt lasts a maximum of 80 polls (20 seconds). If the uuid does not settle in that time, the machine builds the state again from the last readback and returns `SetState`. This starts a new attempt. After three attempts, it returns `Failed`.
-- If a readback cannot be decoded, the machine returns `Failed` with the decode error. A valid readback with an empty uuid gives `Poll`, because it is the normal early step.
+- If the outer plugin state cannot be decoded, the machine returns `Failed` with the decode error. A valid readback with an empty uuid or a transient `stateData` payload error gives `Poll`. Equator2 can expose incomplete state bytes during a reload.
 
-To tell "empty uuid" apart from "bad bytes", the adapter gets a new function, `PresetStateAdapter::readLoadedPreset(state) -> {uuid, error}`. The current `loadedPresetUuid` returns an empty string for both cases. It stays for existing callers.
+To tell "empty uuid", "transient payload error", and "outer decode error" apart, the adapter gets `PresetStateAdapter::readLoadedPreset(state) -> {uuid, error, transient}`. The current `loadedPresetUuid` returns an empty string for all error cases. It stays for existing callers.
 
 Each action carries a revision number. If the app starts a new load while an old one runs, the driver drops the actions of the old revision.
 

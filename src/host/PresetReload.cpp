@@ -81,6 +81,7 @@ PresetReloadAction PresetReload::start (
     presetBytes_ = *preset.bytes();
     expectedUuid_ = preset.uuid().value;
     expectedFields_ = std::move (expectedFields);
+    lastTransientError_.clear();
     settlePolls_ = std::max (0, settlePolls);
     sequentialMatches_ = 0;
     attempt_ = 1;
@@ -105,35 +106,45 @@ PresetReloadAction PresetReload::onReadback (
     const PluginStateBlob& readback)
 {
     const auto loaded = PresetStateAdapter::readLoadedPreset (readback);
-    if (! loaded.error.empty())
+    if (! loaded.error.empty() && ! loaded.transient)
         return failedAction (revision_, loaded.error);
 
     ++polls_;
     std::vector<PresetFieldMismatch> mismatches;
-    for (const auto& expected : expectedFields_)
+    if (loaded.error.empty())
     {
-        const auto field = loaded.values.find (expected.id);
-        const auto readbackValue =
-            field != loaded.values.end() ? field->second : std::string {};
-        if (field == loaded.values.end()
-            || ! fieldMatches (expected, readbackValue))
+        lastTransientError_.clear();
+        for (const auto& expected : expectedFields_)
         {
-            mismatches.push_back ({expected.id, expected.rawValue, readbackValue});
+            const auto field = loaded.values.find (expected.id);
+            const auto readbackValue =
+                field != loaded.values.end() ? field->second : std::string {};
+            if (field == loaded.values.end()
+                || ! fieldMatches (expected, readbackValue))
+            {
+                mismatches.push_back (
+                    {expected.id, expected.rawValue, readbackValue});
+            }
         }
-    }
 
-    if (loaded.uuid == expectedUuid_ && mismatches.empty())
-    {
-        ++sequentialMatches_;
-        if (sequentialMatches_ >= settlePolls_ + 1)
-            return {PresetReloadAction::Kind::Done,
-                    revision_,
-                    readback,
-                    {},
-                    {}};
+        if (loaded.uuid == expectedUuid_ && mismatches.empty())
+        {
+            ++sequentialMatches_;
+            if (sequentialMatches_ >= settlePolls_ + 1)
+                return {PresetReloadAction::Kind::Done,
+                        revision_,
+                        readback,
+                        {},
+                        {}};
+        }
+        else
+        {
+            sequentialMatches_ = 0;
+        }
     }
     else
     {
+        lastTransientError_ = loaded.error;
         sequentialMatches_ = 0;
     }
 
@@ -146,12 +157,22 @@ PresetReloadAction PresetReload::onReadback (
 
     if (attempt_ >= presetReloadMaximumAttempts)
     {
-        if (! expectedFields_.empty() && loaded.uuid == expectedUuid_)
+        if (loaded.error.empty()
+            && ! expectedFields_.empty()
+            && loaded.uuid == expectedUuid_)
+        {
             return {PresetReloadAction::Kind::Done,
                     revision_,
                     readback,
                     {},
                     std::move (mismatches)};
+        }
+
+        if (! lastTransientError_.empty())
+            return failedAction (
+                revision_,
+                "The plugin did not keep the preset state. Last error: "
+                    + lastTransientError_);
 
         return failedAction (
             revision_, "The plugin did not keep the preset state.");
