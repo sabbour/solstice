@@ -223,6 +223,7 @@ HostService::HostService(
       stateStep_(std::move(hooks.state)),
       setStateStep_(std::move(hooks.setState)),
       openAudioStep_(std::move(hooks.openAudio)),
+      refreshAudioStep_(std::move(hooks.refreshAudio)),
       parameterValueStep_(std::move(hooks.setParameter)),
       parameterReadStep_(std::move(hooks.readParameter)),
       midiStep_(std::move(hooks.midi)),
@@ -922,6 +923,15 @@ void HostService::runReloadAction(
     case host::PresetReloadAction::Kind::Done:
     {
         stopTimer();
+        if (audioOpen_)
+        {
+            const auto refreshed = refreshAudio();
+            if (! refreshed.ok())
+            {
+                showError(refreshed.error);
+                return;
+            }
+        }
         if (! action.mismatches.empty() && log_ != nullptr)
         {
             for (const auto& mismatch : action.mismatches)
@@ -1154,8 +1164,10 @@ void HostService::startReload(
     reloadActive_ = true;
     activePreservesLiveValues_ = preserveLiveValues;
     activeExpectedFields_ = expectedFields;
+    const auto effectiveSettlePolls =
+        audioOpen_ ? std::max (settlePolls, 1) : settlePolls;
     const auto action = reload_->start(
-        timerRevision_, *document, currentState, settlePolls,
+        timerRevision_, *document, currentState, effectiveSettlePolls,
         std::move(expectedFields));
     runReloadAction(
         timerRevision_, loadingBundle_, saveSelection_, action);
@@ -1287,6 +1299,16 @@ host::HostResult HostService::openAudio()
                               : host::HostResult {"Host session is not loaded."};
     if (session_ != nullptr)
         return liveAudio_->open(*session_, audioSettings());
+    return {"Host session is not loaded."};
+}
+
+host::HostResult HostService::refreshAudio()
+{
+    if (loadStep_)
+        return refreshAudioStep_ ? refreshAudioStep_()
+                                 : host::HostResult {};
+    if (session_ != nullptr)
+        return liveAudio_->refresh();
     return {"Host session is not loaded."};
 }
 

@@ -32,6 +32,7 @@ struct LoadedPreset
 {
     std::string uuid;
     std::map<std::string, std::string> values;
+    bool hasMpeConfiguration = false;
     std::string error;
     bool transient = false;
 };

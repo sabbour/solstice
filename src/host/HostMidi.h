@@ -145,6 +145,11 @@ public:
     // Message thread. Returns and releases every local note before close.
     [[nodiscard]] juce::MidiBuffer releaseLocalNotes();
 
+    // Message thread. Returns the current state of each active note.
+    // It does not change channel ownership or feedback. Allocation exceptions propagate.
+    [[nodiscard]] juce::MidiBuffer resumeActiveNotes(
+        bool moveLocalVoices = false);
+
     // Message thread. Returns a note-off for each sounding note of one
     // external source and marks those notes released. Call it after the
     // source callback stops.

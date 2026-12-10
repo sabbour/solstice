@@ -131,6 +131,8 @@ public:
             const host::PerformanceParameter&)>;
     /** Replaces live audio opening. The message thread calls it. */
     using OpenAudioStep = std::function<host::HostResult()>;
+    /** Replaces live audio refresh after a full-state update. */
+    using RefreshAudioStep = std::function<host::HostResult()>;
     /** Replaces local MIDI delivery. The message thread calls it. */
     using MidiStep =
         std::function<host::HostMidiCommandResult(
@@ -158,6 +160,7 @@ public:
         ParameterValueStep setParameter;
         ParameterReadStep readParameter;
         OpenAudioStep openAudio;
+        RefreshAudioStep refreshAudio;
         MidiStep midi;
         FeedbackStep feedback;
         ParameterTextStep parameterText;
@@ -371,6 +374,7 @@ private:
     [[nodiscard]] host::PluginStateBlob readState();
     [[nodiscard]] host::HostResult writeState(const host::PluginStateBlob& state);
     [[nodiscard]] host::HostResult openAudio();
+    [[nodiscard]] host::HostResult refreshAudio();
     [[nodiscard]] bool hasSession() const noexcept;
     [[nodiscard]] std::vector<std::pair<std::string, std::string>> logFields(
         const HostPresetContext& context) const;
@@ -389,6 +393,7 @@ private:
     StateStep stateStep_;
     SetStateStep setStateStep_;
     OpenAudioStep openAudioStep_;
+    RefreshAudioStep refreshAudioStep_;
     ParameterValueStep parameterValueStep_;
     ParameterReadStep parameterReadStep_;
     MidiStep midiStep_;

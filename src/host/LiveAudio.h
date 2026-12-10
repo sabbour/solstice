@@ -3,6 +3,7 @@
 #include "HostSession.h"
 #include "HostMidi.h"
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -52,6 +53,11 @@ public:
     // Stored device state that does not open falls back to the default devices.
     [[nodiscard]] HostResult open (HostSession& session, const LiveAudioSettings& settings = {});
 
+    // Message thread. Re-prepares the current processor after a full-state update.
+    // It keeps the audio device, MIDI inputs, and active note records open.
+    // Processor exceptions return an error. The caller can close the connection.
+    [[nodiscard]] HostResult refresh();
+
     // Message thread. Returns the device manager. The instance owns it for its whole life.
     // It has no open device before open or after close.
     [[nodiscard]] juce::AudioDeviceManager& devices() noexcept;
@@ -85,6 +91,13 @@ public:
 
     // Message thread. Returns one independent feedback copy.
     [[nodiscard]] HostMidiFeedbackSnapshot feedback() const;
+
+    // Any thread. Returns the peak of the latest live output block.
+    // The audio callback writes the value without allocation.
+    [[nodiscard]] float lastOutputPeak() const noexcept;
+
+    // Any thread. Returns the number of completed held-note replay batches.
+    [[nodiscard]] std::uint64_t midiReplayCount() const noexcept;
 
     // Message thread. Sends note-off for every local note and releases each voice.
     // A closed connection performs no work. Delivery errors are not reported.
