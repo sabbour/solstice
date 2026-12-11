@@ -1,4 +1,5 @@
 #include "FilterProcessor.h"
+#include "Biquad.h"
 
 #include <algorithm>
 #include <array>
@@ -10,10 +11,10 @@ namespace solstice::synth
 {
 namespace
 {
-constexpr double pi = 3.14159265358979323846;
 constexpr double butterworth = 0.70710678118654752;
 
-enum class Response { Lowpass, Bandpass, Highpass, Notch };
+using detail::Biquad;
+using Response = detail::BiquadResponse;
 
 double bounded (double value, double low, double high, double fallback) noexcept
 {
@@ -27,40 +28,8 @@ double clean (double value) noexcept
 
 double angle (double cutoffHz, double rate) noexcept
 {
-    return 2.0 * pi * std::min (cutoffHz / rate, 0.45);
+    return detail::frequencyAngle (cutoffHz, rate);
 }
-
-struct Biquad
-{
-    struct History { double z1 = 0.0, z2 = 0.0; };
-
-    Biquad() = default;
-    Biquad (Response response, double w, double q) noexcept
-    {
-        const double c = std::cos (w);
-        const double alpha = std::sin (w) / (2.0 * q);
-        const double scale = 1.0 / (1.0 + alpha);
-        a1 = -2.0 * c * scale;
-        a2 = (1.0 - alpha) * scale;
-        switch (response)
-        {
-            case Response::Lowpass:  b0 = (1.0 - c) * 0.5 * scale; b1 = 2.0 * b0; b2 = b0; break;
-            case Response::Bandpass: b0 = alpha * scale; b1 = 0.0; b2 = -b0; break;
-            case Response::Highpass: b0 = (1.0 + c) * 0.5 * scale; b1 = -2.0 * b0; b2 = b0; break;
-            case Response::Notch:    b0 = scale; b1 = a1; b2 = b0; break;
-        }
-    }
-
-    double process (double input, History& history) const noexcept
-    {
-        const double output = b0 * input + history.z1;
-        history.z1 = clean (b1 * input - a1 * output + history.z2);
-        history.z2 = clean (b2 * input - a2 * output);
-        return output;
-    }
-
-    double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
-};
 
 struct StateVariable
 {

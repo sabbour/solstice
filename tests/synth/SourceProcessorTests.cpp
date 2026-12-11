@@ -1741,11 +1741,86 @@ TEST_CASE("the compiler creates typed metadata for active and bypassed effect sl
     CHECK(poweredOff.preset->effects.slots[1].enabled);
 }
 
+TEST_CASE("the compiler keeps stored settings and defaults for every supported tone effect")
+{
+    const GeneratedAssets assets;
+    auto document = graphDocument();
+    document = graphEffect (*document, 1, preset::EffectType::Bitcrusher);
+    document = graphEffect (*document, 2, preset::EffectType::SimpleDist);
+    document = graphEffect (*document, 3, preset::EffectType::Eq);
+    document = graphEffect (*document, 4, preset::EffectType::Filter);
+    const std::initializer_list<std::pair<const char*, const char*>> edits {
+        {"Effect 1 Bitcrusher Drive", "0.11"}, {"Effect 1 Bitcrusher Crush", "0.22"},
+        {"Effect 1 Bitcrusher Reduce", "0.33"}, {"Effect 1 Bitcrusher Tone", "0.44"},
+        {"Effect 1 Bitcrusher Dry / Wet", "0.55"}, {"Effect 1 Bitcrusher Level", "0.66"},
+        {"Effect 2 Simple Distortion Drive", "0.12"}, {"Effect 2 Simple Distortion Bass", "0.23"},
+        {"Effect 2 Simple Distortion Tone", "0.34"}, {"Effect 2 Simple Distortion Fuzz", "0.45"},
+        {"Effect 2 Simple Distortion Bite", "0.56"},
+        {"Effect 2 Simple Distortion Dry / Wet", "0.67"},
+        {"Effect 2 Simple Distortion Level", "0.78"},
+        {"Effect 3 EQ Frequency 1", "0.13"}, {"Effect 3 EQ Gain 1", "-0.24"},
+        {"Effect 3 EQ Q 1", "0.35"},
+        {"Effect 3 EQ Frequency 5", "0.86"}, {"Effect 3 EQ Gain 5", "0.47"},
+        {"Effect 3 EQ Q 5", "0.58"},
+        {"Effect 4 Filter Type", "6"}, {"Effect 4 Filter Cutoff", "0.14"},
+        {"Effect 4 Filter Resonance", "0.25"}, {"Effect 4 Filter Drive", "0.36"},
+        {"Effect 4 Filter Comb Delay", "0.47"}, {"Effect 4 Filter Comb Mix", "-0.58"},
+        {"Effect 4 Filter Comb Feedback", "0.69"}, {"Effect 4 Filter Waveshaper Bias", "0.7"},
+        {"Effect 4 Filter Waveshaper Level", "0.81"}, {"Effect 4 Filter Tone Enabled", "1"},
+        {"Effect 4 Filter Tone Post Mode Enabled", "1"}, {"Effect 4 Filter Tone HPF", "0.22"},
+        {"Effect 4 Filter Tone LPF", "0.92"}, {"Effect 4 Filter Dry / Wet", "0.63"}
+    };
+    for (const auto& edit : edits)
+        document = graphEdit (*document, edit.first, edit.second);
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    CHECK(compiled.diagnostics.empty());
+    CHECK(compiled.preset->effects.slots[0].bitcrusher.drive == doctest::Approx (0.11F));
+    CHECK(compiled.preset->effects.slots[0].bitcrusher.level == doctest::Approx (0.66F));
+    CHECK(compiled.preset->effects.slots[1].simpleDistortion.bass == doctest::Approx (0.23F));
+    CHECK(compiled.preset->effects.slots[1].simpleDistortion.level == doctest::Approx (0.78F));
+    CHECK(compiled.preset->effects.slots[2].equalizer.bands[0].gain
+          == doctest::Approx (-0.24F));
+    CHECK(compiled.preset->effects.slots[2].equalizer.bands[0].type
+          == solstice::synth::EqualizerBandType::Peak);
+    CHECK(compiled.preset->effects.slots[2].equalizer.bands[4].frequency
+          == doctest::Approx (0.86F));
+    CHECK(compiled.preset->effects.slots[2].equalizer.bands[4].type
+          == solstice::synth::EqualizerBandType::Peak);
+    CHECK(compiled.preset->effects.slots[3].filter.filter.type
+          == solstice::synth::FilterType::Comb);
+    CHECK(compiled.preset->effects.slots[3].filter.filter.combMix
+          == doctest::Approx (-0.58));
+    CHECK(compiled.preset->effects.slots[3].filter.filter.tonePost);
+    CHECK(compiled.preset->effects.slots[3].filter.dryWet == doctest::Approx (0.63F));
+
+    const auto defaults = compileRuntimePreset (*graphDocument (0x3FU, "1", "1", "0", {
+        {"Effect 1 Type", "1"}, {"Effect 1 Enabled", "1"}
+    }), assets);
+    REQUIRE(defaults.preset);
+    CHECK(defaults.preset->effects.slots[0].bitcrusher.drive == 0.0F);
+    CHECK(defaults.preset->effects.slots[0].bitcrusher.tone == 1.0F);
+    CHECK(defaults.preset->effects.slots[0].bitcrusher.level == 1.0F);
+
+    const auto filterDocument = graphEffect (
+        *graphDocument(), 4, preset::EffectType::Filter);
+    auto bytes = *filterDocument->bytes();
+    const auto resonance = bytes.find (
+        "  <PARAM id=\"Effect 4 Filter Resonance\" value=\"0.0\"/>");
+    REQUIRE(resonance != std::string::npos);
+    bytes.erase (resonance, bytes.find ('\n', resonance) + 1 - resonance);
+    const auto missingResonance = preset::parse (std::move (bytes));
+    REQUIRE(missingResonance.valid());
+    const auto omitted = compileRuntimePreset (*missingResonance.document, assets);
+    REQUIRE(omitted.preset);
+    CHECK(omitted.preset->effects.slots[3].filter.filter.resonance == 0.0F);
+}
+
 TEST_CASE("the compiler reports every unsupported active effect type and setting")
 {
     const GeneratedAssets assets;
     const auto unsupported = graphDocument (0x3FU, "1", "1", "0", {
-        {"Effect 1 Type", "1"}, {"Effect 1 Enabled", "1"},
+        {"Effect 1 Type", "4"}, {"Effect 1 Enabled", "1"},
         {"Effect 6 Type", "17"}, {"Effect 6 Enabled", "1"},
         {"Effect 12 Type", "15"}, {"Effect 12 Enabled", "1"}
     });
@@ -1901,12 +1976,16 @@ TEST_CASE("Dry output bypasses the effect rack")
 TEST_CASE("the graph owns its configuration and repeats fixed blocks without allocation")
 {
     GeneratedAssets assets;
-    const auto document = graphDocument (0x3FU, "1", "1", "0", {
+    auto document = graphDocument (0x3FU, "1", "1", "0", {
         {"Filter 1 Enabled", "1"}, {"Filter 1 Type", "10"},
         {"Filter 2 Enabled", "1"}, {"Filter 2 Type", "6"},
         {"Filter 2 Comb Feedback", "0.75"},
         {"Effect 7 Type", "16"}, {"Effect 7 Enabled", "1"}
     });
+    document = graphEffect (*document, 1, preset::EffectType::Bitcrusher);
+    document = graphEffect (*document, 2, preset::EffectType::SimpleDist);
+    document = graphEffect (*document, 3, preset::EffectType::Eq);
+    document = graphEffect (*document, 4, preset::EffectType::Filter);
     auto compiled = compileRuntimePreset (*document, assets);
     REQUIRE(compiled.preset);
     const auto expected = renderGraph (*compiled.preset);
