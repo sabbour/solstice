@@ -1,6 +1,5 @@
 #include "PresetSession.h"
 
-#include "SoundpackPaths.h"
 #include "Win.h"
 
 #include <algorithm>
@@ -11,7 +10,7 @@
 #include <tuple>
 #include <utility>
 
-namespace solstice::app
+namespace solstice::editor
 {
 namespace
 {
@@ -150,6 +149,21 @@ bool within(const std::filesystem::path& root, const std::filesystem::path& path
     return true;
 }
 
+bool samePath(const std::filesystem::path& left,
+              const std::filesystem::path& right)
+{
+    const auto leftNormal = left.lexically_normal();
+    const auto rightNormal = right.lexically_normal();
+    auto leftPart = leftNormal.begin();
+    auto rightPart = rightNormal.begin();
+    for (; leftPart != leftNormal.end() && rightPart != rightNormal.end();
+         ++leftPart, ++rightPart)
+        if (!equalPathPart(leftPart->native(), rightPart->native()))
+            return false;
+    return leftPart == leftNormal.end()
+        && rightPart == rightNormal.end();
+}
+
 std::optional<std::vector<std::byte>> documentBytes(
     const std::shared_ptr<const preset::PresetDocument>& document)
 {
@@ -183,7 +197,7 @@ WritableDestination resolveDestination(
     const auto finalPath = parent / absolute.filename();
     // Save can replace the open factory preset. No operation adds a file to the Factory Library.
     const bool replacesOpenFactoryFile = openFactoryFile
-        && soundpacks::detail::sameSoundpackPath(finalPath, *openFactoryFile);
+        && samePath(finalPath, *openFactoryFile);
     if (within(resolvedFactoryRoot(factoryRoot), finalPath) && !replacesOpenFactoryFile)
         return { {}, failure("Solstice does not add files to the Factory Library.") };
     return { finalPath, { true, {}, {} } };
@@ -536,7 +550,7 @@ PresetSessionResult PresetSession::save(
     if (exists && !replaceExisting)
         return failed(failure("The destination exists."));
     if (exists && path_
-        && soundpacks::detail::sameSoundpackPath(destination.path, *path_)
+        && samePath(destination.path, *path_)
         && !replaceChangedFile)
     {
         bool readOk = false;
@@ -579,7 +593,7 @@ PresetSessionResult PresetSession::saveAs(
     if (!destination.error.ok)
         return failed(destination.error);
     const bool updateOpenFile = !isUpgrade && path_
-        && soundpacks::detail::sameSoundpackPath(*path_, destination.path);
+        && samePath(*path_, destination.path);
 
     std::error_code error;
     const bool exists = std::filesystem::exists(destination.path, error);
@@ -804,4 +818,4 @@ PresetSessionResult PresetSession::restore(
     return { true, {}, {} };
 }
 
-} // namespace solstice::app
+} // namespace solstice::editor

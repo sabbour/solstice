@@ -1,6 +1,7 @@
 #include "AppDiagnostics.h"
 #include "CrashCapture.h"
-#include "EditorViewState.h"
+#include "DesktopEditorEngine.h"
+#include "EditorController.h"
 #include "HostService.h"
 #include "InstrumentCatalog.h"
 #include "LiveOutputView.h"
@@ -10,7 +11,6 @@
 #include "PresetDocumentModel.h"
 #include "SetupService.h"
 #include "SoundpackController.h"
-#include "PresetWiring.h"
 #include "WavetableCatalog.h"
 #include "Win.h"
 #include "RuntimeLog.h"
@@ -40,6 +40,7 @@
 namespace
 {
 namespace app = solstice::app;
+namespace editor = solstice::editor;
 namespace host = solstice::host;
 namespace win = solstice::win;
 namespace preset = solstice::preset;
@@ -153,8 +154,8 @@ public:
                                    | juce::DocumentWindow::closeButton),
           service_(executableSibling("solstice-setup-helper.exe")),
           log_(&log),
-          session_(&log),
-          hostService_(settings_, &log)
+          hostService_(settings_, &log),
+          editorController_(editorEngine_, {}, &log)
     {
         configureSettings();
         editorParts_.log = log_;
@@ -586,7 +587,8 @@ private:
         {
             // Notes released while another page showed must not show a new Lift on the first tick.
             if (! isTimerRunning())
-                pianoFeedback_.resume([this] { return hostService_.feedback(); });
+                pianoFeedback_.resume(
+                    [this] { return hostService_.feedback(); });
             startTimerHz(30);
         }
         else
@@ -924,8 +926,6 @@ private:
     win::RuntimeLog* log_;
     ui::AppShell shell_;
     ui::OnboardingView onboarding_;
-    app::PresetSession session_;
-    app::EditorViewState editorState_ { app::makeEditorViewState() };
     ui::SynthPage synthPage_;
     ui::RoutingPage routingPage_;
     ui::EffectsPage effectsPage_;
@@ -945,28 +945,17 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser_;
     juce::ThreadPool threadPool_ { 1 };
     app::HostService hostService_;
+    app::DesktopEditorEngine editorEngine_ {
+        hostService_,
+        [this](const std::string& message) { showMessage(message); }
+    };
+    editor::EditorController editorController_ { editorEngine_, {} };
+    editor::PresetSession& session_ { editorController_.session() };
+    editor::EditorViewState& editorState_ { editorController_.state() };
     app::PresetLibrary presetLibrary_ {
         { {}, {}, [this] { libraryChanged(); }, log_ }
     };
-    app::PresetWiring presetWiring_ {
-        session_, editorState_,
-        {
-            [this](
-                std::shared_ptr<const preset::PresetDocument> document,
-                std::vector<host::PresetReadbackField> fields,
-                bool preserve)
-            {
-                    hostService_.setPresetContext(hostPresetContext(session_));
-                const auto result = hostService_.reloadDocument(
-                    std::move(document), std::move(fields), preserve);
-                if (! result.ok())
-                    showMessage(result.error);
-            },
-            [this](int macro, double value)
-            { return hostService_.setMacroValue(macro, value); },
-            [this] { return hostService_.generation(); }
-        }
-    };
+    editor::PresetWiring& presetWiring_ { editorController_.wiring() };
     app::PianoFeedbackMapper pianoFeedback_;
     app::LiveOutputMapper liveOutput_;
     app::editor::EditorParts editorParts_ {

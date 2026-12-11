@@ -10,7 +10,7 @@
 #include <tuple>
 #include <utility>
 
-namespace solstice::app
+namespace solstice::editor
 {
 namespace
 {
@@ -118,4 +118,4 @@ std::vector<WavetableEntry> discoverWavetables()
 {
     return discoverWavetables(defaultBaseWavetableRoot(), defaultSoundpacksRoot());
 }
-} // namespace solstice::app
+} // namespace solstice::editor

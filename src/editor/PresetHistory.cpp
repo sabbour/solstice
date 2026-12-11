@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace solstice::app
+namespace solstice::editor
 {
 PresetHistory::PresetHistory(std::size_t depth) : depth_(std::max<std::size_t>(depth, 1))
 {
@@ -67,4 +67,4 @@ PresetSessionResult PresetHistory::move(PresetSession& session, std::vector<Docu
     from.pop_back();
     return result;
 }
-} // namespace solstice::app
+} // namespace solstice::editor

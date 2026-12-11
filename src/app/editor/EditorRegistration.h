@@ -87,8 +87,8 @@ struct EditorParts
     ui::GlobalPanel& global;
     ui::UnsavedDialog& unsaved;
     PresetSession& session;
-    EditorViewState& state;
-    PresetWiring& wiring;
+    solstice::editor::EditorViewState& state;
+    solstice::editor::PresetWiring& wiring;
     HostService& host;
     std::vector<std::function<void()>> modelUpdates;
     std::function<void()> refresh;

@@ -6,8 +6,17 @@ target_link_libraries(solstice_plugin
     PRIVATE
         solstice_juce
         solstice_juce_headers
+        solstice_editor
         solstice_synth
         solstice_preset)
+
+get_target_property(_solstice_plugin_links solstice_plugin LINK_LIBRARIES)
+foreach (forbidden IN ITEMS solstice_app solstice_host solstice_setup solstice_soundpacks)
+    if ("${forbidden}" IN_LIST _solstice_plugin_links)
+        message(FATAL_ERROR "solstice_plugin cannot link ${forbidden}")
+    endif()
+endforeach()
+unset(_solstice_plugin_links)
 
 juce_add_plugin(SolsticeVST3
     PRODUCT_NAME "Solstice"
@@ -29,3 +38,11 @@ target_link_libraries(SolsticeVST3
     PRIVATE
         solstice_plugin
         solstice_juce)
+
+get_target_property(_solstice_vst3_links SolsticeVST3 LINK_LIBRARIES)
+foreach (forbidden IN ITEMS solstice_app solstice_host solstice_setup solstice_soundpacks)
+    if ("${forbidden}" IN_LIST _solstice_vst3_links)
+        message(FATAL_ERROR "SolsticeVST3 cannot link ${forbidden}")
+    endif()
+endforeach()
+unset(_solstice_vst3_links)
