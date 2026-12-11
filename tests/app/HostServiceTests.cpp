@@ -2005,7 +2005,7 @@ TEST_CASE("a ROLI bundle load keeps accepted live audio open")
     CHECK(openAudioCount == 1);
 }
 
-TEST_CASE("active Solstice disables inactive ROLI performance writes")
+TEST_CASE("active Solstice keeps native performance controls live")
 {
     juce::ScopedJuceInitialiser_GUI initializer;
     TestSettings testSettings;
@@ -2073,9 +2073,11 @@ TEST_CASE("active Solstice disables inactive ROLI performance writes")
             == app::AudioEngine::Solstice);
     parameterWrites = 0;
 
-    CHECK_FALSE(service.liveMacros().available);
-    CHECK_FALSE(service.setMacroValue(0, 0.5).ok());
-    CHECK_FALSE(service.setOutputLevel(0.5).ok());
+    CHECK(service.liveMacros().available);
+    REQUIRE(service.setMacroValue(0, 0.5).ok());
+    REQUIRE(service.setOutputLevel(0.5).ok());
+    CHECK(service.liveMacros().values[0] == doctest::Approx(0.5));
+    CHECK(service.outputLevel() == std::optional<double> {0.5});
     CHECK(parameterWrites == 0);
 }
 

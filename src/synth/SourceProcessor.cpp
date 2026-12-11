@@ -327,6 +327,9 @@ public:
             config.mpe.glidePitchWeight = 0.0F;
         if (! std::isfinite (config.mpe.strikeAmpEnvelopeWeight))
             config.mpe.strikeAmpEnvelopeWeight = 0.0F;
+        for (auto& weight : config.performance.sourcePitchWeights)
+            if (! std::isfinite (weight))
+                weight = 0.0F;
         prepareWavetable (config.source == SourceType::WavetableAsset ? config.wavetable : nullptr);
         updatePreparedState (true);
     }
@@ -389,6 +392,7 @@ public:
         std::array<float*, 3> left,
         std::array<float*, 3> right,
         const SourceOutputModulation& modulation,
+        const std::array<float, 5>& performance,
         const std::size_t sampleCount,
         const MidiEvent* events,
         const std::size_t eventCount) noexcept
@@ -401,6 +405,13 @@ public:
 
         const bool hasRoutes = std::any_of (
             modulation.routed.begin(), modulation.routed.end(), [] (bool routed) { return routed; });
+        for (std::size_t index = 0; index < performanceValues.size(); ++index)
+            performanceValues[index] = std::isfinite (performance[index])
+                ? std::clamp (performance[index], 0.0F, 1.0F)
+                : 0.0F;
+        for (auto& voice : voices)
+            if (voice.active)
+                updateVoicePitch (voice);
         std::size_t eventIndex = 0;
         for (std::size_t sample = 0; sample < sampleCount; ++sample)
         {
@@ -556,6 +567,16 @@ private:
                 * static_cast<double> (config.mpe.glidePitchWeight)
                 * static_cast<double> (2.0F * routeValue - 1.0F);
         }
+        for (std::size_t macro = 0; macro < performanceValues.size(); ++macro)
+        {
+            if (! config.performance.sourcePitchRouted[macro])
+                continue;
+            pitchBend += static_cast<double> (config.mpePitchBendRange)
+                * static_cast<double> (evaluateModulationRoute (
+                    config.performance.sourcePitchCurves[macro],
+                    config.performance.sourcePitchWeights[macro],
+                    performanceValues[macro]));
+        }
         const auto pitch = std::exp2 (
             (static_cast<double> (config.pitchSemitones) + pitchBend) / 12.0);
         voice.phaseStep =
@@ -672,9 +693,19 @@ private:
         case MidiEvent::Type::AllNotesOff:
             noteOffChannel (event.channel, event.velocity);
             return;
+        case MidiEvent::Type::AllSoundOff:
+            allSoundOffChannel (event.channel);
+            return;
         case MidiEvent::Type::Reset:
             return;
         }
+    }
+
+    void allSoundOffChannel (const int channel) noexcept
+    {
+        for (auto& voice : voices)
+            if (voice.active && voice.channel == channel)
+                voice = {};
     }
 
     void noteOffChannel (const int channel, const int velocity) noexcept
@@ -1104,6 +1135,7 @@ private:
     std::array<float, wavetableSize> sineTable {};
     std::array<float, wavetableSize> sawTable {};
     std::array<Voice, voiceCount> voices {};
+    std::array<float, 5> performanceValues {};
     float leftGain = 0.0F;
     float rightGain = 0.0F;
     float leftBaseGain = 0.0F;
@@ -1153,6 +1185,7 @@ void SourceProcessor::processBlockWithModulation (
     std::array<float*, 3> left,
     std::array<float*, 3> right,
     const SourceOutputModulation& modulation,
+    const std::array<float, 5>& performance,
     const std::size_t sampleCount,
     const MidiEvent* events,
     const std::size_t eventCount) noexcept
@@ -1161,6 +1194,7 @@ void SourceProcessor::processBlockWithModulation (
         left,
         right,
         modulation,
+        performance,
         sampleCount,
         events,
         eventCount);

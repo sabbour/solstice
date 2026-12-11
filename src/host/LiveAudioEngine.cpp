@@ -2,20 +2,22 @@
 
 #include "HostSession.h"
 #include "LocalAssetResolver.h"
+#include "PresetProcessorAdapter.h"
 #include "RuntimePreset.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-#include <algorithm>
-#include <array>
-#include <cmath>
 #include <exception>
-#include <limits>
 #include <stdexcept>
 #include <utility>
 
 namespace solstice::host
 {
+void LiveAudioEngine::setPerformance (
+    const std::array<float, 5>&, const float) noexcept
+{
+}
+
 namespace
 {
 void releaseEngine (
@@ -154,8 +156,6 @@ void LiveAudioEngineHandoff::clear() noexcept
     candidateGeneration_.store(0, std::memory_order_release);
 }
 
-constexpr std::size_t maximumMidiEvents = 1024;
-
 class HostSessionEngine final : public LiveAudioEngine
 {
 public:
@@ -284,7 +284,8 @@ public:
         std::unique_ptr<synth::LocalAssetResolver> resolverIn,
         std::unique_ptr<synth::PresetProcessor> processorIn)
         : resolver (std::move (resolverIn)),
-          processor (std::move (processorIn))
+          processor (std::move (processorIn)),
+          adapter (*processor)
     {
     }
 
@@ -296,124 +297,48 @@ public:
         juce::AudioBuffer<float>& buffer,
         juce::MidiBuffer& midi) noexcept override
     {
-        const auto frameCount = static_cast<std::size_t> (
-            std::max (0, buffer.getNumSamples()));
-        const auto channels = std::max (
-            0, std::min (buffer.getNumChannels(), 2));
-        for (int channel = 0; channel < channels; ++channel)
-            buffer.clear (channel, 0, buffer.getNumSamples());
-
-        std::size_t position = 0;
-        std::size_t eventCount = 0;
-        for (const auto event : midi)
-        {
-            if (eventCount == fixedEvents.size())
-                break;
-            const auto message = event.getMessage();
-            const auto offset = static_cast<std::size_t> (
-                std::clamp (event.samplePosition, 0,
-                            std::numeric_limits<int>::max()));
-            auto mapped = synth::MidiEvent {};
-            mapped.sampleOffset = offset;
-            mapped.channel = message.getChannel();
-            if (message.isNoteOnOrOff())
-            {
-                mapped.type = message.isNoteOn()
-                    ? synth::MidiEvent::Type::NoteOn
-                    : synth::MidiEvent::Type::NoteOff;
-                mapped.note = message.getNoteNumber();
-                mapped.velocity = static_cast<int> (
-                    std::round (message.getFloatVelocity() * 127.0F));
-            }
-            else if (message.isPitchWheel())
-            {
-                mapped.type = synth::MidiEvent::Type::PitchBend;
-                mapped.value = message.getPitchWheelValue();
-            }
-            else if (message.isControllerOfType (74))
-            {
-                mapped.type = synth::MidiEvent::Type::ControlChange;
-                mapped.controller = 74;
-                mapped.value = message.getControllerValue();
-            }
-            else if (message.isChannelPressure())
-            {
-                mapped.type = synth::MidiEvent::Type::ChannelPressure;
-                mapped.value = message.getChannelPressureValue();
-            }
-            else if (message.isControllerOfType (123))
-            {
-                mapped.type = synth::MidiEvent::Type::AllNotesOff;
-                mapped.velocity = 64;
-            }
-            else if (message.isControllerOfType (120))
-            {
-                mapped.type = synth::MidiEvent::Type::Reset;
-            }
-            else if (message.getRawDataSize() == 1
-                     && message.getRawData()[0] == 0xFFU)
-            {
-                mapped.type = synth::MidiEvent::Type::Reset;
-                mapped.channel = 0;
-            }
-            else
-                continue;
-            fixedEvents[eventCount++] = mapped;
-        }
-        for (std::size_t index = 1; index < eventCount; ++index)
-        {
-            for (std::size_t next = index; next > 0
-                 && fixedEvents[next].sampleOffset
-                        < fixedEvents[next - 1].sampleOffset;
-                 --next)
-                std::swap (fixedEvents[next], fixedEvents[next - 1]);
-        }
-
-        while (position < frameCount)
-        {
-            const auto frames = std::min (
-                synth::StereoBlock::frames, frameCount - position);
-            std::size_t count = 0;
-            for (std::size_t index = 0; index < eventCount; ++index)
-            {
-                const auto& event = fixedEvents[index];
-                if (event.sampleOffset < position
-                    || event.sampleOffset >= position + frames)
-                    continue;
-                chunkEvents[count++] = event;
-                chunkEvents[count - 1].sampleOffset -= position;
-            }
-            processor->processBlock (
-                block, chunkEvents.data(), count, frames);
-            const auto copied = static_cast<int> (frames);
-            if (channels > 0)
-                buffer.copyFrom (
-                    0, static_cast<int> (position),
-                    block.left.data(), copied);
-            if (channels > 1)
-                buffer.copyFrom (
-                    1, static_cast<int> (position),
-                    block.right.data(), copied);
-            position += frames;
-        }
-        midi.clear();
+        const synth::PerformanceSnapshot performance {
+            macros[0].load (std::memory_order_acquire),
+            macros[1].load (std::memory_order_acquire),
+            macros[2].load (std::memory_order_acquire),
+            macros[3].load (std::memory_order_acquire),
+            macros[4].load (std::memory_order_acquire),
+            master.load (std::memory_order_acquire)};
+        adapter.processBlock (buffer, midi, performance);
     }
 
     void reset() noexcept override
     {
-        processor->reset();
+        adapter.reset();
     }
 
     void release() override
     {
     }
 
+    void setPerformance (
+        const std::array<float, 5>& values, const float level) noexcept override
+    {
+        for (std::size_t index = 0; index < macros.size(); ++index)
+            macros[index].store (
+                std::isfinite (values[index])
+                    ? std::clamp (values[index], 0.0F, 1.0F)
+                    : 0.0F,
+                std::memory_order_release);
+        master.store (
+            std::isfinite (level)
+                ? std::clamp (level, 0.0F, 1.0F)
+                : 1.0F,
+            std::memory_order_release);
+    }
+
 private:
     std::unique_ptr<synth::LocalAssetResolver> resolver;
     std::unique_ptr<synth::PresetProcessor> processor;
-    synth::StereoBlock block;
-    std::array<synth::MidiEvent, maximumMidiEvents> fixedEvents {};
-    std::array<synth::MidiEvent, maximumMidiEvents> chunkEvents {};
+    synth::PresetProcessorAdapter adapter;
+    std::array<std::atomic<float>, 5> macros {
+        0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+    std::atomic<float> master {1.0F};
 };
 
 LiveAudioEngineResult compileWithResolver (

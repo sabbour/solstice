@@ -1,0 +1,591 @@
+#include <doctest/doctest.h>
+
+#include "PluginState.h"
+#include "Preset.h"
+#include "SolsticeAudioProcessor.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <chrono>
+#include <mutex>
+#include <string>
+#include <thread>
+
+namespace
+{
+using Processor = solstice::plugin::SolsticeAudioProcessor;
+
+double rms (const juce::AudioBuffer<float>& buffer)
+{
+    double sum = 0.0;
+    std::size_t count = 0;
+    for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+    {
+        for (int frame = 0; frame < buffer.getNumSamples(); ++frame)
+        {
+            const auto sample =
+                static_cast<double> (buffer.getSample (channel, frame));
+            sum += sample * sample;
+            ++count;
+        }
+    }
+    return count == 0 ? 0.0
+                      : std::sqrt (sum / static_cast<double> (count));
+}
+
+void addMidi (
+    juce::MidiBuffer& midi,
+    const int start,
+    const int end,
+    const int noteChannel = 2)
+{
+    if (start <= 0 && end > 0)
+        midi.addEvent (
+            juce::MidiMessage::noteOn (noteChannel, 60, 100.0F),
+            0 - start);
+    if (start <= 100 && end > 100)
+        midi.addEvent (
+            juce::MidiMessage::pitchWheel (noteChannel, 10000),
+            100 - start);
+    if (start <= 300 && end > 300)
+        midi.addEvent (
+            juce::MidiMessage::channelPressureChange (noteChannel, 72),
+            300 - start);
+    if (start <= 500 && end > 500)
+        midi.addEvent (
+            juce::MidiMessage::controllerEvent (noteChannel, 74, 30),
+            500 - start);
+    if (start <= 1600 && end > 1600)
+        midi.addEvent (
+            juce::MidiMessage::noteOff (noteChannel, 60, 90.0F),
+            1600 - start);
+}
+
+std::array<float, 6> parameterValues (const Processor& processor)
+{
+    std::array<float, 6> values {};
+    const auto& parameters = processor.getParameters();
+    for (std::size_t index = 0; index < values.size(); ++index)
+        values[index] = parameters[static_cast<int> (index)]->getValue();
+    return values;
+}
+
+void waitForCandidate (Processor& processor)
+{
+    for (int attempt = 0; attempt < 500; ++attempt)
+    {
+        if (! processor.editorState().candidatePending)
+            return;
+        juce::AudioBuffer<float> output (2, 1);
+        juce::MidiBuffer midi;
+        processor.processBlock (output, midi);
+        std::this_thread::sleep_for (std::chrono::milliseconds (2));
+    }
+    FAIL("The plugin candidate did not finish.");
+}
+
+void waitForReadyCandidate (Processor& processor)
+{
+    for (int attempt = 0; attempt < 500; ++attempt)
+    {
+        if (processor.candidateReadyForTesting())
+            return;
+        std::this_thread::sleep_for (std::chrono::milliseconds (2));
+    }
+    FAIL("The plugin candidate did not become ready.");
+}
+
+std::shared_ptr<const solstice::preset::PresetDocument> changedUuid (
+    const solstice::preset::PresetDocument& document,
+    const std::string& uuid)
+{
+    const auto plan =
+        solstice::preset::planRootUuid (document, uuid);
+    REQUIRE(plan.valid());
+    const auto result =
+        solstice::preset::apply (document, plan.plan);
+    REQUIRE(result.valid());
+    return result.document;
+}
+} // namespace
+
+TEST_CASE("plugin starts as a stereo MIDI instrument with stable controls")
+{
+    Processor processor;
+    CHECK(processor.getName() == "Solstice");
+    CHECK(processor.acceptsMidi());
+    CHECK_FALSE(processor.producesMidi());
+    CHECK_FALSE(processor.isMidiEffect());
+    CHECK(processor.getBusCount (true) == 0);
+    CHECK(
+        processor.getBus (false, 0)->getCurrentLayout()
+        == juce::AudioChannelSet::stereo());
+    CHECK(processor.getParameters().size() == 6);
+    for (std::size_t index = 0; index < 6; ++index)
+    {
+        CHECK(
+            processor.getParameters()[static_cast<int> (index)]->getName (64)
+            == solstice::plugin::performanceParameterNames[index]);
+        CHECK(
+            processor.getParameterID (static_cast<int> (index))
+            == solstice::plugin::performanceParameterIds[index]);
+    }
+    CHECK(parameterValues (processor) == std::array<float, 6> {
+              0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F});
+}
+
+TEST_CASE("plugin state preserves exact bytes, controls, and MPE layout")
+{
+    Processor processor;
+    const std::array<float, 6> values {
+        0.1F, 0.2F, 0.3F, 0.4F, 0.5F, 0.6F};
+    for (std::size_t index = 0; index < values.size(); ++index)
+        processor.getParameters()[static_cast<int> (index)]
+            ->setValueNotifyingHost (values[index]);
+    processor.setMpeLayout (
+        {solstice::plugin::PluginMpeMode::Upper, 6});
+
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+    Processor restored;
+    restored.setStateInformation (
+        state.getData(), static_cast<int> (state.getSize()));
+    juce::MemoryBlock restoredState;
+    restored.getStateInformation (restoredState);
+    const auto decoded = solstice::plugin::decodePluginState (
+        restoredState.getData(), restoredState.getSize());
+
+    REQUIRE(decoded.valid());
+    CHECK(decoded.state.performance == values);
+    CHECK(
+        decoded.state.mpe.mode
+        == solstice::plugin::PluginMpeMode::Upper);
+    CHECK(decoded.state.mpe.memberChannels == 6);
+    CHECK(restoredState.getSize() == state.getSize());
+    CHECK(
+        std::memcmp (
+            restoredState.getData(),
+            state.getData(),
+            state.getSize())
+        == 0);
+    CHECK(parameterValues (restored) == values);
+}
+
+TEST_CASE("plugin maps five preset macro fields without changing Master")
+{
+    Processor processor;
+    juce::MemoryBlock stateBytes;
+    processor.getStateInformation (stateBytes);
+    const auto state = solstice::plugin::decodePluginState (
+        stateBytes.getData(), stateBytes.getSize());
+    REQUIRE(state.valid());
+    const auto parsed =
+        solstice::preset::parse (state.state.requestedPreset);
+    REQUIRE(parsed.valid());
+    auto document = parsed.document;
+    for (std::size_t index = 0; index < 5; ++index)
+    {
+        const auto plan = solstice::preset::planParamValue (
+            *document,
+            "Macro " + std::to_string (index + 1),
+            "0." + std::to_string (index + 1));
+        REQUIRE(plan.valid());
+        const auto applied = solstice::preset::apply (
+            *document, plan.plan);
+        REQUIRE(applied.valid());
+        document = applied.document;
+    }
+    processor.getParameters()[5]->setValueNotifyingHost (0.6F);
+
+    REQUIRE(processor.loadPresetBytes (*document->bytes()));
+
+    CHECK(
+        parameterValues (processor)
+        == std::array<float, 6> {
+               0.1F, 0.2F, 0.3F, 0.4F, 0.5F, 0.6F});
+}
+
+TEST_CASE("plugin preserves an unsupported state frame")
+{
+    Processor processor;
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+    REQUIRE(state.getSize() > 8);
+    auto* bytes = static_cast<std::uint8_t*> (state.getData());
+    bytes[4] = 2;
+    bytes[5] = 0;
+    bytes[6] = 0;
+    bytes[7] = 0;
+
+    processor.setStateInformation (
+        state.getData(), static_cast<int> (state.getSize()));
+    CHECK_FALSE(processor.editorState().error.empty());
+    juce::MemoryBlock restored;
+    processor.getStateInformation (restored);
+    CHECK(restored.getSize() == state.getSize());
+    CHECK(
+        std::memcmp (
+            restored.getData(), state.getData(), state.getSize())
+        == 0);
+}
+
+TEST_CASE("plugin renders the first event and equal variable blocks")
+{
+    Processor single;
+    Processor chunked;
+    single.prepareToPlay (48000.0, 2048);
+    chunked.prepareToPlay (48000.0, 2048);
+
+    juce::AudioBuffer<float> expected (2, 2048);
+    juce::MidiBuffer expectedMidi;
+    addMidi (expectedMidi, 0, 2048);
+    single.processBlock (expected, expectedMidi);
+    CHECK(rms (expected) > 0.000001);
+
+    juce::AudioBuffer<float> actual (2, 2048);
+    const std::array<int, 5> sizes {64, 448, 512, 512, 512};
+    int position = 0;
+    for (const auto size : sizes)
+    {
+        juce::AudioBuffer<float> part (2, size);
+        juce::MidiBuffer midi;
+        addMidi (midi, position, position + size);
+        chunked.processBlock (part, midi);
+        for (int channel = 0; channel < 2; ++channel)
+            actual.copyFrom (
+                channel, position, part, channel, 0, size);
+        position += size;
+    }
+    for (int channel = 0; channel < 2; ++channel)
+        for (int frame = 0; frame < 2048; ++frame)
+            CHECK(
+                actual.getSample (channel, frame)
+                == doctest::Approx (
+                    expected.getSample (channel, frame)).epsilon (0.000001));
+}
+
+TEST_CASE("plugin applies Lower, Upper, and Standard MIDI layouts")
+{
+    const auto render = [] (
+        const solstice::plugin::PluginMpeMode mode,
+        const int members,
+        const int channel)
+    {
+        Processor processor;
+        processor.setMpeLayout ({mode, members});
+        processor.prepareToPlay (48000.0, 256);
+        juce::AudioBuffer<float> output (2, 256);
+        juce::MidiBuffer midi;
+        midi.addEvent (
+            juce::MidiMessage::noteOn (channel, 60, 100.0F), 0);
+        processor.processBlock (output, midi);
+        return rms (output);
+    };
+
+    CHECK(render (solstice::plugin::PluginMpeMode::Lower, 15, 2) > 0.000001);
+    CHECK(render (solstice::plugin::PluginMpeMode::Lower, 15, 1) == 0.0);
+    CHECK(render (solstice::plugin::PluginMpeMode::Upper, 6, 10) > 0.000001);
+    CHECK(render (solstice::plugin::PluginMpeMode::Upper, 6, 9) == 0.0);
+    CHECK(
+        render (solstice::plugin::PluginMpeMode::Standard, 15, 1)
+        > 0.000001);
+}
+
+TEST_CASE("plugin keeps accepted audio after a blocked preset")
+{
+    Processor processor;
+    processor.prepareToPlay (48000.0, 512);
+    juce::AudioBuffer<float> before (2, 512);
+    juce::MidiBuffer beforeMidi;
+    addMidi (beforeMidi, 0, 512);
+    processor.processBlock (before, beforeMidi);
+    REQUIRE(rms (before) > 0.000001);
+
+    CHECK(processor.loadPresetBytes ("not a preset"));
+    waitForCandidate (processor);
+    const auto editor = processor.editorState();
+    CHECK_FALSE(editor.error.empty());
+    processor.reset();
+
+    juce::AudioBuffer<float> after (2, 512);
+    juce::MidiBuffer afterMidi;
+    addMidi (afterMidi, 0, 512);
+    processor.processBlock (after, afterMidi);
+    CHECK(rms (after) > 0.000001);
+}
+
+TEST_CASE("plugin discards a stale pending candidate")
+{
+    Processor processor;
+    processor.prepareToPlay (48000.0, 512);
+    juce::MemoryBlock stateBytes;
+    processor.getStateInformation (stateBytes);
+    const auto state = solstice::plugin::decodePluginState (
+        stateBytes.getData(), stateBytes.getSize());
+    REQUIRE(state.valid());
+    const auto parsed =
+        solstice::preset::parse (state.state.requestedPreset);
+    REQUIRE(parsed.valid());
+    const auto first = changedUuid (
+        *parsed.document, "00000000000000000000000000000031");
+    const auto second = changedUuid (
+        *parsed.document, "00000000000000000000000000000032");
+
+    std::mutex gateMutex;
+    std::condition_variable gate;
+    bool release = false;
+    bool entered = false;
+    processor.setCompilePublishHookForTesting (
+        [&] (const std::uint64_t revision)
+        {
+            if (revision != 1)
+                return;
+            std::unique_lock<std::mutex> lock (gateMutex);
+            entered = true;
+            gate.notify_all();
+            gate.wait (lock, [&] { return release; });
+        });
+    CHECK(processor.loadPresetBytes (*first->bytes()));
+    {
+        std::unique_lock<std::mutex> lock (gateMutex);
+        gate.wait_for (
+            lock,
+            std::chrono::seconds (2),
+            [&] { return entered; });
+        REQUIRE(entered);
+        CHECK(processor.loadPresetBytes (*second->bytes()));
+        release = true;
+    }
+    gate.notify_all();
+    waitForCandidate (processor);
+
+    CHECK(
+        processor.editorState().acceptedPresetUuid
+        == "00000000000000000000000000000032");
+    juce::MemoryBlock currentBytes;
+    processor.getStateInformation (currentBytes);
+    const auto current = solstice::plugin::decodePluginState (
+        currentBytes.getData(), currentBytes.getSize());
+    REQUIRE(current.valid());
+    CHECK(current.state.requestedPreset == *second->bytes());
+}
+
+TEST_CASE("plugin restore uses the saved fallback after a blocked request")
+{
+    Processor source;
+    juce::MemoryBlock stateBytes;
+    source.getStateInformation (stateBytes);
+    auto state = solstice::plugin::decodePluginState (
+        stateBytes.getData(), stateBytes.getSize());
+    REQUIRE(state.valid());
+    state.state.requestedPreset = "not a preset";
+    const auto blocked = solstice::plugin::encodePluginState (state.state);
+
+    Processor restored;
+    restored.setStateInformation (
+        blocked.data(), static_cast<int> (blocked.size()));
+    const auto editor = restored.editorState();
+    CHECK_FALSE(editor.error.empty());
+    CHECK(editor.requestedPresetUuid.empty());
+    CHECK_FALSE(editor.acceptedPresetUuid.empty());
+
+    restored.prepareToPlay (48000.0, 256);
+    juce::AudioBuffer<float> output (2, 256);
+    juce::MidiBuffer midi;
+    addMidi (midi, 0, 256);
+    restored.processBlock (output, midi);
+    CHECK(rms (output) > 0.000001);
+}
+
+TEST_CASE("plugin failed initial restore keeps bytes and renders silence")
+{
+    Processor source;
+    juce::MemoryBlock stateBytes;
+    source.getStateInformation (stateBytes);
+    auto state = solstice::plugin::decodePluginState (
+        stateBytes.getData(), stateBytes.getSize());
+    REQUIRE(state.valid());
+    state.state.requestedPreset = "blocked requested preset";
+    state.state.acceptedPreset = "blocked accepted preset";
+    const auto blocked = solstice::plugin::encodePluginState (state.state);
+
+    Processor restored;
+    restored.setStateInformation (
+        blocked.data(), static_cast<int> (blocked.size()));
+    juce::MemoryBlock saved;
+    restored.getStateInformation (saved);
+    CHECK(
+        std::memcmp (saved.getData(), blocked.data(), blocked.size())
+        == 0);
+    restored.prepareToPlay (48000.0, 256);
+    juce::AudioBuffer<float> output (2, 256);
+    juce::MidiBuffer midi;
+    addMidi (midi, 0, 256);
+    restored.processBlock (output, midi);
+    CHECK(output.getMagnitude (0, 256) == 0.0F);
+    CHECK(output.getMagnitude (1, 256) == 0.0F);
+}
+
+TEST_CASE("plugin reset clears the processor adopted at block entry")
+{
+    Processor processor;
+    processor.prepareToPlay (48000.0, 512);
+    juce::MemoryBlock stateBytes;
+    processor.getStateInformation (stateBytes);
+    const auto state = solstice::plugin::decodePluginState (
+        stateBytes.getData(), stateBytes.getSize());
+    REQUIRE(state.valid());
+    const auto parsed =
+        solstice::preset::parse (state.state.requestedPreset);
+    REQUIRE(parsed.valid());
+    const auto candidate = changedUuid (
+        *parsed.document, "00000000000000000000000000000033");
+    CHECK(processor.loadPresetBytes (*candidate->bytes()));
+    waitForReadyCandidate (processor);
+
+    juce::AudioBuffer<float> noteBlock (2, 512);
+    juce::MidiBuffer noteMidi;
+    addMidi (noteMidi, 0, 512);
+    processor.processBlock (noteBlock, noteMidi);
+    REQUIRE(rms (noteBlock) > 0.000001);
+    processor.reset();
+
+    juce::AudioBuffer<float> tail (2, 512);
+    juce::MidiBuffer noMidi;
+    processor.processBlock (tail, noMidi);
+    CHECK(tail.getMagnitude (0, 512) < 0.000001F);
+    CHECK(tail.getMagnitude (1, 512) < 0.000001F);
+}
+
+TEST_CASE("plugin invalid state cancels a compiling candidate")
+{
+    Processor processor;
+    processor.prepareToPlay (48000.0, 256);
+    juce::MemoryBlock stateBytes;
+    processor.getStateInformation (stateBytes);
+    const auto state = solstice::plugin::decodePluginState (
+        stateBytes.getData(), stateBytes.getSize());
+    REQUIRE(state.valid());
+    const auto parsed =
+        solstice::preset::parse (state.state.requestedPreset);
+    REQUIRE(parsed.valid());
+    const auto candidate = changedUuid (
+        *parsed.document, "00000000000000000000000000000034");
+
+    std::mutex gateMutex;
+    std::condition_variable gate;
+    bool release = false;
+    bool entered = false;
+    processor.setCompilePublishHookForTesting (
+        [&] (const std::uint64_t)
+        {
+            std::unique_lock<std::mutex> lock (gateMutex);
+            entered = true;
+            gate.notify_all();
+            gate.wait (lock, [&] { return release; });
+        });
+    CHECK(processor.loadPresetBytes (*candidate->bytes()));
+    {
+        std::unique_lock<std::mutex> lock (gateMutex);
+        gate.wait_for (
+            lock,
+            std::chrono::seconds (2),
+            [&] { return entered; });
+        REQUIRE(entered);
+        processor.setStateInformation ("corrupt", 7);
+        release = true;
+    }
+    gate.notify_all();
+    std::this_thread::sleep_for (std::chrono::milliseconds (20));
+
+    CHECK(
+        processor.editorState().acceptedPresetUuid
+        == "00000000000000000000000000000042");
+}
+
+TEST_CASE("plugin unsupported state discards a ready candidate")
+{
+    Processor processor;
+    processor.prepareToPlay (48000.0, 256);
+    juce::MemoryBlock stateBytes;
+    processor.getStateInformation (stateBytes);
+    auto state = solstice::plugin::decodePluginState (
+        stateBytes.getData(), stateBytes.getSize());
+    REQUIRE(state.valid());
+    const auto parsed =
+        solstice::preset::parse (state.state.requestedPreset);
+    REQUIRE(parsed.valid());
+    const auto candidate = changedUuid (
+        *parsed.document, "00000000000000000000000000000035");
+    CHECK(processor.loadPresetBytes (*candidate->bytes()));
+    waitForReadyCandidate (processor);
+
+    const auto unsupported = solstice::plugin::encodePluginState (state.state);
+    auto changedVersion = unsupported;
+    changedVersion[4] = 2;
+    processor.setStateInformation (
+        changedVersion.data(), static_cast<int> (changedVersion.size()));
+    CHECK(
+        processor.editorState().acceptedPresetUuid
+        == "00000000000000000000000000000042");
+    CHECK_FALSE(processor.candidateReadyForTesting());
+    juce::MemoryBlock saved;
+    processor.getStateInformation (saved);
+    CHECK(saved.getSize() == changedVersion.size());
+    CHECK(
+        std::memcmp (
+            saved.getData(),
+            changedVersion.data(),
+            changedVersion.size())
+        == 0);
+}
+
+TEST_CASE("plugin all-sound-off follows member and master channels")
+{
+    Processor processor;
+    processor.setMpeLayout (
+        {solstice::plugin::PluginMpeMode::Lower, 15});
+    processor.prepareToPlay (48000.0, 512);
+
+    juce::AudioBuffer<float> memberStop (2, 512);
+    juce::MidiBuffer memberMidi;
+    memberMidi.addEvent (
+        juce::MidiMessage::noteOn (2, 60, 100.0F), 0);
+    memberMidi.addEvent (
+        juce::MidiMessage::noteOn (3, 62, 100.0F), 0);
+    memberMidi.addEvent (
+        juce::MidiMessage::allSoundOff (2), 128);
+    processor.processBlock (memberStop, memberMidi);
+    CHECK(memberStop.getRMSLevel (0, 129, 382) > 0.001);
+
+    processor.reset();
+    juce::AudioBuffer<float> masterStop (2, 512);
+    juce::MidiBuffer masterMidi;
+    masterMidi.addEvent (
+        juce::MidiMessage::noteOn (2, 60, 100.0F), 0);
+    masterMidi.addEvent (
+        juce::MidiMessage::noteOn (3, 62, 100.0F), 0);
+    masterMidi.addEvent (
+        juce::MidiMessage::allSoundOff (1), 128);
+    processor.processBlock (masterStop, masterMidi);
+    CHECK(masterStop.getRMSLevel (0, 129, 382) == 0.0F);
+    CHECK(masterStop.getRMSLevel (1, 129, 382) == 0.0F);
+}
+
+TEST_CASE("plugin maps Master to the shared processor output")
+{
+    Processor processor;
+    processor.prepareToPlay (48000.0, 256);
+    processor.getParameters()[5]->setValueNotifyingHost (0.0F);
+    juce::AudioBuffer<float> output (2, 256);
+    juce::MidiBuffer midi;
+    addMidi (midi, 0, 256);
+    processor.processBlock (output, midi);
+    CHECK(output.getMagnitude (0, 256) == 0.0F);
+}

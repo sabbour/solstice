@@ -101,6 +101,18 @@ struct MpeSourceModulation
 };
 
 /**
+ * Fixed modulation routes from the five live performance controls.
+ * The control thread copies each curve. The audio thread reads the current
+ * normalized values without allocation.
+ */
+struct PerformanceSourceModulation
+{
+    std::array<ModulationCurve, 5> sourcePitchCurves {};
+    std::array<float, 5> sourcePitchWeights {};
+    std::array<bool, 5> sourcePitchRouted {};
+};
+
+/**
  * One source configuration. Any thread can copy it without failure.
  * The region array must be valid for the duration of configure. The processor copies the region data.
  * The caller keeps the decoded assets alive and unchanged until the next successful configure or destruction.
@@ -148,6 +160,7 @@ struct SourceProcessorConfig
     bool mpeSlideRelative = true;
     float mpePitchBendRange = 48.0F; // Positive semitone limit.
     MpeSourceModulation mpe;
+    PerformanceSourceModulation performance;
 
     // Control thread. Returns false if this source requires an asset and has no usable asset.
     // Reads borrowed data without allocation. It cannot fail.
@@ -215,6 +228,7 @@ struct MidiEvent
         ControlChange,
         ChannelPressure,
         AllNotesOff,
+        AllSoundOff,
         Reset
     };
 
@@ -303,6 +317,7 @@ public:
         std::array<float*, 3> left,
         std::array<float*, 3> right,
         const SourceOutputModulation& modulation,
+        const std::array<float, 5>& performance,
         std::size_t sampleCount,
         const MidiEvent* events,
         std::size_t eventCount) noexcept;

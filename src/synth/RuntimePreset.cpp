@@ -14,8 +14,22 @@ namespace
 {
 constexpr std::array<std::string_view, 5> busNames {"Filter 1", "Filter 2", "FX 1", "FX 2", "Dry"};
 constexpr std::size_t outputStart = 2;
+constexpr std::size_t performanceControlCount = 5;
 
 using Parameters = std::unordered_map<std::string_view, std::string_view>;
+
+std::optional<std::size_t> macroSourceIndex (const std::string_view source)
+{
+    constexpr std::string_view prefix {"Macro:"};
+    if (source.size() != prefix.size() + 1
+        || source.substr (0, prefix.size()) != prefix)
+        return std::nullopt;
+    const auto index = static_cast<std::size_t> (
+        source.back() - '0');
+    return index < performanceControlCount
+        ? std::optional<std::size_t> {index}
+        : std::nullopt;
+}
 
 std::optional<double> parsedNumber (std::string_view token)
 {
@@ -664,6 +678,8 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
     }
     std::array<bool, 3> ampOutputs {};
     std::array<bool, 6> glideSources {};
+    std::array<std::array<bool, 6>, performanceControlCount>
+        macroSources {};
     bool strikeAmpEnvelope = false;
     for (std::size_t route = 0;
          route < document.connections().size() && route < runtime.modulationRoutes.size();
@@ -702,6 +718,21 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
                 continue;
             }
             source = RuntimeModulationSource::Glide;
+            destination = RuntimeModulationDestination::SourceCoarse;
+            target = *targetSource;
+        }
+        else if (const auto macro = macroSourceIndex (connection.source))
+        {
+            const auto targetSource =
+                sourceCoarseDestination (connection.destination);
+            if (! targetSource)
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
+                continue;
+            }
+            source = static_cast<RuntimeModulationSource> (
+                static_cast<int> (RuntimeModulationSource::Macro1) + *macro);
             destination = RuntimeModulationDestination::SourceCoarse;
             target = *targetSource;
         }
@@ -773,6 +804,14 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
         {
             duplicate = glideSources[target];
             glideSources[target] = true;
+        }
+        else if (source >= RuntimeModulationSource::Macro1
+                 && source <= RuntimeModulationSource::Macro5)
+        {
+            const auto macro = static_cast<std::size_t> (source)
+                - static_cast<std::size_t> (RuntimeModulationSource::Macro1);
+            duplicate = macroSources[macro][target];
+            macroSources[macro][target] = true;
         }
         if (duplicate)
             result.diagnostics.push_back ({
@@ -864,6 +903,22 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                     config.mpe.glidePitchWeight = modulation.weight;
                     config.mpe.glidePitchRouted = true;
                 }
+                else if (modulation.source >= RuntimeModulationSource::Macro1
+                         && modulation.source <= RuntimeModulationSource::Macro5
+                         && modulation.destination
+                             == RuntimeModulationDestination::SourceCoarse
+                         && modulation.target == i)
+                {
+                    const auto macro = static_cast<std::size_t> (
+                        modulation.source)
+                        - static_cast<std::size_t> (
+                            RuntimeModulationSource::Macro1);
+                    config.performance.sourcePitchCurves[macro] =
+                        modulation.curve;
+                    config.performance.sourcePitchWeights[macro] =
+                        modulation.weight;
+                    config.performance.sourcePitchRouted[macro] = true;
+                }
             }
             sources[i].configure (config);
             sources[i].prepare (sampleRate);
@@ -886,7 +941,26 @@ void PresetProcessor::processBlock (StereoBlock& output, const MidiEvent* events
                                     std::size_t eventCount,
                                     std::size_t frameCount) noexcept
 {
+    processBlock (output, events, eventCount, frameCount, {});
+}
+
+void PresetProcessor::processBlock (
+    StereoBlock& output, const MidiEvent* events,
+    std::size_t eventCount, std::size_t frameCount,
+    const PerformanceSnapshot& performance) noexcept
+{
     frameCount = std::min (frameCount, StereoBlock::frames);
+    const std::array<float, 5> performanceValues {
+        std::isfinite (performance.macro1)
+            ? std::clamp (performance.macro1, 0.0F, 1.0F) : 0.0F,
+        std::isfinite (performance.macro2)
+            ? std::clamp (performance.macro2, 0.0F, 1.0F) : 0.0F,
+        std::isfinite (performance.macro3)
+            ? std::clamp (performance.macro3, 0.0F, 1.0F) : 0.0F,
+        std::isfinite (performance.x)
+            ? std::clamp (performance.x, 0.0F, 1.0F) : 0.0F,
+        std::isfinite (performance.y)
+            ? std::clamp (performance.y, 0.0F, 1.0F) : 0.0F};
     for (auto& bus : outputBuses)
         bus = {};
     for (auto& filter : filterBuses)
@@ -907,7 +981,7 @@ void PresetProcessor::processBlock (StereoBlock& output, const MidiEvent* events
             right[destination] = buffers[destination].right.data();
         }
         sources[i].processBlockWithModulation (
-            left, right, outputModulation,
+            left, right, outputModulation, performanceValues,
             frameCount, events, eventCount);
         for (std::size_t filter = 0; filter < filters.size(); ++filter)
             for (std::size_t destination = 0; destination < buffers.size(); ++destination)
@@ -936,5 +1010,13 @@ void PresetProcessor::processBlock (StereoBlock& output, const MidiEvent* events
     output = outputBuses[0];
     mix (output, outputBuses[1], 1.0F, frameCount);
     mix (output, outputBuses[2], 1.0F, frameCount);
+    const auto master = std::isfinite (performance.master)
+        ? std::clamp (performance.master, 0.0F, 1.0F)
+        : 1.0F;
+    for (std::size_t frame = 0; frame < frameCount; ++frame)
+    {
+        output.left[frame] *= master;
+        output.right[frame] *= master;
+    }
 }
 } // namespace solstice::synth

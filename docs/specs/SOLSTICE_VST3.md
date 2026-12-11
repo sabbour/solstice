@@ -28,11 +28,13 @@ The plug-in uses the same base and Soundpack catalogs as the desktop application
 
 The DAW sends note-on, note-off, pitch bend, CC74, channel pressure, and reset events. The processor splits variable-size blocks into chunks of at most 512 frames. It rebases each event offset inside its chunk. A note-off retains its velocity for the Lift expression curve.
 
-The plug-in follows the MPE layout stored in its state. The editor offers Lower, Upper, and Standard modes plus the member-channel count. Solstice starts from the desktop lower-zone defaults. Lower, upper, and standard MIDI layouts share one event path. A second note on another member channel keeps its own gesture values and voice state.
+The plug-in follows the MPE layout stored in its state. The editor offers Lower, Upper, and Standard modes plus the member-channel count. Solstice starts from the desktop lower-zone defaults. Lower and Upper modes accept notes only on their member channels. Lower mode uses channel 1 as the master channel. Upper mode uses channel 16 as the master channel. Standard mode accepts all 16 channels as independent note channels. A second note on another member channel keeps its own gesture values and voice state.
+
+An All Notes Off message releases the active notes on one channel. An All Sound Off message stops the active notes on one channel. A master-channel pitch bend, All Notes Off, or All Sound Off message applies to every member channel in its MPE zone.
 
 ### Automate performance controls
 
-The plug-in exposes stable normalized parameters for Macro 1, Macro 2, Macro 3, X, Y, and Master. The host names and automates these controls. A parameter change reaches the next audio-block boundary without a preset recompile and without a file edit.
+The plug-in exposes stable normalized parameters for Macro 1, Macro 2, Macro 3, X, Y, and Master. Each value uses the range 0 to 1. A new instance starts Macro 1, Macro 2, Macro 3, X, and Y at 0. Master starts at 1. The host names and automates these controls. A preset load maps the exact `Macro 1` to `Macro 5` fields to the first five parameters. X uses `Macro 4`, and Y uses `Macro 5`. Master stays separate from preset bytes. A parameter change reaches the next audio-block boundary without a preset recompile and without a file edit.
 
 The DAW state stores each performance value. A parameter change and preset load use independent revisions, so a delayed load cannot replace a newer automation value.
 

@@ -304,7 +304,7 @@ TEST_CASE("native live engine allocates no memory in the audio callback")
     CHECK(allocationCount == 0);
 }
 
-TEST_CASE("native live engine releases CC123 but resets CC120")
+TEST_CASE("native live engine releases CC123 and clears CC120 by channel")
 {
     auto released = compileNoise();
     auto reset = compileNoise();
@@ -326,13 +326,15 @@ TEST_CASE("native live engine releases CC123 but resets CC120")
     resetMidi.addEvent (
         juce::MidiMessage::noteOn (1, 60, 100.0F), 0);
     resetMidi.addEvent (
+        juce::MidiMessage::noteOn (2, 62, 100.0F), 0);
+    resetMidi.addEvent (
         juce::MidiMessage::allSoundOff (1), 128);
     reset.engine->processBlock (resetBuffer, resetMidi);
 
     CHECK(releasedBuffer.getRMSLevel (0, 0, 128) > 0.001);
     CHECK(releasedBuffer.getRMSLevel (0, 129, 382) > 0.001);
-    CHECK(resetBuffer.getRMSLevel (0, 129, 382) == 0.0F);
-    CHECK(resetBuffer.getRMSLevel (1, 129, 382) == 0.0F);
+    CHECK(resetBuffer.getRMSLevel (0, 129, 382) > 0.001);
+    CHECK(resetBuffer.getRMSLevel (1, 129, 382) > 0.001);
 }
 
 TEST_CASE("native live engine scales JUCE float velocity")

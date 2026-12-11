@@ -144,6 +144,8 @@ public:
     EngineProcessor engineProcessor {*this};
     PlayerCallback playerCallback {*this};
     LiveAudioEngineHandoff handoff;
+    std::array<float, 5> performanceMacros {};
+    float performanceMaster = 1.0F;
     std::atomic<std::uint64_t> resetRequested {0};
     std::atomic<double> currentSampleRate {HostSession::sampleRate};
     std::atomic<int> currentMaximumBlockSize {HostSession::blockSize};
@@ -382,6 +384,8 @@ HostResult LiveAudio::openEngine (
             return {"No audio output device is available."};
         }
 
+        engine->setPerformance (
+            impl->performanceMacros, impl->performanceMaster);
         if (session != nullptr)
             session->setLive (true);
         impl->handoff.start (std::move (engine), 1);
@@ -445,6 +449,8 @@ HostResult LiveAudio::publish (
     {
         try
         {
+            engine->setPerformance (
+                impl->performanceMacros, impl->performanceMaster);
             engine->prepare (
                 impl->currentSampleRate.load (std::memory_order_acquire),
                 impl->currentMaximumBlockSize.load (std::memory_order_acquire));
@@ -476,6 +482,21 @@ HostResult LiveAudio::publish (
     {
         return {"Live audio candidate failed."};
     }
+}
+
+void LiveAudio::setPerformance (
+    const std::array<float, 5>& macros, const float master) noexcept
+{
+    for (std::size_t index = 0; index < macros.size(); ++index)
+        impl->performanceMacros[index] = std::isfinite (macros[index])
+            ? std::clamp (macros[index], 0.0F, 1.0F)
+            : 0.0F;
+    impl->performanceMaster = std::isfinite (master)
+        ? std::clamp (master, 0.0F, 1.0F)
+        : 1.0F;
+    if (auto* active = impl->handoff.active())
+        active->setPerformance (
+            impl->performanceMacros, impl->performanceMaster);
 }
 
 HostResult LiveAudio::refresh()

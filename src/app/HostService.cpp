@@ -525,6 +525,7 @@ void HostService::publishCompiledEngine(
         audioEnginePhase_ = AudioEnginePhase::Ready;
         audioEngineError_.clear();
         pianoReady_ = true;
+        updateNativePerformance();
         showStatus(ui::HostState::Ready, "Solstice Ready");
         return;
     }
@@ -566,6 +567,7 @@ void HostService::completeEngineSwap()
     const auto adoptedEngine = engineSwapTarget_;
     const auto latestRequest = requestedAudioEngine_;
     activeAudioEngine_ = adoptedEngine;
+    updateNativePerformance();
     engineSwapGeneration_ = 0;
     if (latestRequest == adoptedEngine)
     {
@@ -612,11 +614,9 @@ host::HostResult HostService::setMacroValue(
         || ! std::isfinite(value)
         || value < 0.0 || value > 1.0)
         return {"The live macro value is invalid."};
-    if (! performanceParameters_.has_value() && ! hasRoliCandidate())
+    if (activeAudioEngine_ != AudioEngine::Solstice
+        && ! performanceParameters_.has_value() && ! hasRoliCandidate())
         return {"The host is not ready for live macros."};
-    if (activeAudioEngine_ == AudioEngine::Solstice
-        && ! hasRoliCandidate())
-        return {"The active engine has no live macros."};
 
     const auto normalized = static_cast<float>(value);
     if (hasRoliCandidate())
@@ -643,6 +643,7 @@ host::HostResult HostService::setMacroValue(
     if (activeAudioEngine_ == AudioEngine::Solstice)
     {
         liveMacroValues_[static_cast<std::size_t>(macro)] = value;
+        updateNativePerformance();
         return {};
     }
     liveMacroValues_[static_cast<std::size_t>(macro)] = value;
@@ -685,9 +686,6 @@ host::HostResult HostService::setOutputLevel(const double value)
 {
     if (! std::isfinite(value) || value < 0.0 || value > 1.0)
         return {"The output level is invalid."};
-    if (activeAudioEngine_ == AudioEngine::Solstice
-        && ! hasRoliCandidate())
-        return {"The active engine has no output parameter."};
     if (hasRoliCandidate())
     {
         const auto result = writeCandidateParameter(
@@ -704,6 +702,7 @@ host::HostResult HostService::setOutputLevel(const double value)
             return result;
     }
     outputLevel_ = value;
+    updateNativePerformance();
     if (auto* file = userSettings(settings_))
     {
         file->setValue(outputLevelKey, value);
@@ -743,6 +742,12 @@ std::function<juce::String(double)> HostService::outputLevelFormat() const
 
 host::HostResult HostService::applyOutputLevel()
 {
+    if (activeAudioEngine_ == AudioEngine::Solstice)
+    {
+        outputLevel_ = outputLevel().value_or (1.0);
+        updateNativePerformance();
+        return {};
+    }
     if (! performanceParameters_.has_value() && ! hasRoliCandidate())
         return {"The host performance parameters are unavailable."};
     // A stored level goes to the plugin. Without one, the plugin value becomes the shown level.
@@ -919,8 +924,9 @@ ui::LiveMacros HostService::liveMacros() const
     ui::LiveMacros result;
     result.values = liveMacroValues_;
     result.available =
-        activeAudioEngine_ == AudioEngine::RoliStudioPlayer
-        && performanceParameters_.has_value() && hasSession();
+        (activeAudioEngine_ == AudioEngine::RoliStudioPlayer
+         && performanceParameters_.has_value() && hasSession())
+        || (activeAudioEngine_ == AudioEngine::Solstice && audioOpen_);
     return result;
 }
 
@@ -1714,6 +1720,18 @@ host::HostResult HostService::readMacroValues()
         liveMacroValues_[index] = result.value;
     }
     return {};
+}
+
+void HostService::updateNativePerformance() noexcept
+{
+    if (activeAudioEngine_ != AudioEngine::Solstice || ! audioOpen_)
+        return;
+    std::array<float, ui::liveMacroCount> macros {};
+    for (std::size_t index = 0; index < macros.size(); ++index)
+        macros[index] = static_cast<float> (liveMacroValues_[index]);
+    liveAudio_->setPerformance (
+        macros,
+        static_cast<float> (outputLevel_.value_or (1.0)));
 }
 
 host::ParameterResult HostService::listParameters()
