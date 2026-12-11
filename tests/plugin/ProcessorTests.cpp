@@ -307,15 +307,32 @@ TEST_CASE("plugin keeps accepted audio after a blocked preset")
     processor.processBlock (before, beforeMidi);
     REQUIRE(rms (before) > 0.000001);
 
-    CHECK(processor.loadPresetBytes ("not a preset"));
+    juce::MemoryBlock stateBytes;
+    processor.getStateInformation (stateBytes);
+    const auto state = solstice::plugin::decodePluginState (
+        stateBytes.getData(), stateBytes.getSize());
+    REQUIRE(state.valid());
+    const auto parsed = solstice::preset::parse (state.state.requestedPreset);
+    REQUIRE(parsed.valid());
+    const auto plan = solstice::preset::planModMatrixAdd (
+        *parsed.document, "LFO 1:0", "Source 1:1");
+    REQUIRE(plan.valid());
+    const auto blocked = solstice::preset::apply (*parsed.document, plan.plan);
+    REQUIRE(blocked.valid());
+
+    CHECK(processor.loadPresetBytes (*blocked.document->bytes()));
     waitForCandidate (processor);
     const auto editor = processor.editorState();
-    CHECK_FALSE(editor.error.empty());
-    processor.reset();
-
+    CHECK(editor.error
+        == "Modulation route 1 (LFO 1:0 to Source 1:1) is unsupported.");
+    processor.getStateInformation (stateBytes);
+    const auto saved = solstice::plugin::decodePluginState (
+        stateBytes.getData(), stateBytes.getSize());
+    REQUIRE(saved.valid());
+    CHECK(saved.state.requestedPreset == *blocked.document->bytes());
+    CHECK(saved.state.acceptedPreset == state.state.acceptedPreset);
     juce::AudioBuffer<float> after (2, 512);
     juce::MidiBuffer afterMidi;
-    addMidi (afterMidi, 0, 512);
     processor.processBlock (after, afterMidi);
     CHECK(rms (after) > 0.000001);
 }

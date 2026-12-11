@@ -166,13 +166,15 @@ enum class RuntimePresetError
     UnsupportedEnvelopeRule,
     UnsupportedCurveShape,
     UnsupportedRoute,
+    DuplicateRoute,
+    RouteLimitExceeded,
     MissingAsset
 };
 
 /**
  * The compile result owns its diagnostics and, on success, its runtime preset.
- * A diagnostic names a one-based source or effect slot.
- * A zero slot identifies a document or graph rule error.
+ * A diagnostic gives a one-based source, effect slot, or MODMATRIX route.
+ * Zero means the location does not apply.
  * The asset ID is empty if the preset has no reference. Copying can throw std::bad_alloc.
  */
 struct RuntimePresetResult
@@ -188,6 +190,10 @@ struct RuntimePresetResult
 
     std::optional<RuntimePreset> preset;
     std::vector<Diagnostic> diagnostics;
+
+    // Control thread. Formats the first diagnostic or a generic failure message.
+    // Borrows the compiled document for route IDs. Allocation failures propagate.
+    [[nodiscard]] std::string errorMessage (const preset::PresetDocument& document) const;
 };
 
 /**

@@ -258,25 +258,6 @@ private:
 
 namespace
 {
-std::string compileError (
-    const synth::RuntimePresetResult& result)
-{
-    if (result.diagnostics.empty())
-        return {};
-    const auto& first = result.diagnostics.front();
-    std::string message = "The Solstice preset cannot compile";
-    if (first.source != 0)
-        message += " for source " + std::to_string (first.source);
-    else if (first.effectSlot != 0)
-        message += " for effect " + std::to_string (first.effectSlot);
-    else if (first.route != 0)
-        message += " for route " + std::to_string (first.route);
-    message += ".";
-    if (first.error == synth::RuntimePresetError::MissingAsset)
-        message += " The asset " + first.assetId + " is unavailable.";
-    return message;
-}
-
 class PresetProcessorEngine final : public LiveAudioEngine
 {
 public:
@@ -350,7 +331,7 @@ LiveAudioEngineResult compileWithResolver (
     {
         const auto compiled = synth::compileRuntimePreset (document, *resolver);
         if (! compiled.preset)
-            return {nullptr, compileError (compiled)};
+            return {nullptr, compiled.errorMessage (document)};
         auto processor = std::make_unique<synth::PresetProcessor> (
             *compiled.preset, sampleRate);
         return {

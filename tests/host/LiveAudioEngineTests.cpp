@@ -188,6 +188,30 @@ void appendNoteEvents (juce::MidiBuffer& midi, int start, int end)
 }
 } // namespace
 
+TEST_CASE("desktop engine names the rejected modulation route")
+{
+    const auto document = noiseDocument();
+    const auto glide = solstice::preset::planModMatrixAdd (
+        *document, "Glidetracking:0", "Source 1:1");
+    REQUIRE(glide.valid());
+    const auto supported = solstice::preset::apply (*document, glide.plan);
+    REQUIRE(supported.valid());
+    REQUIRE(solstice::host::compilePresetEngine (
+        *supported.document, 48000.0, {}, {}).engine);
+    const auto lfo = solstice::preset::planModMatrixAdd (
+        *supported.document, "LFO 1:0", "Source 1:1");
+    REQUIRE(lfo.valid());
+    const auto rejected = solstice::preset::apply (*supported.document, lfo.plan);
+    REQUIRE(rejected.valid());
+
+    const auto compiled = solstice::host::compilePresetEngine (
+        *rejected.document, 48000.0, {}, {});
+
+    CHECK_FALSE(compiled.engine);
+    CHECK(compiled.error
+        == "Modulation route 2 (LFO 1:0 to Source 1:1) is unsupported.");
+}
+
 TEST_CASE("engine handoff adopts one candidate at block entry")
 {
     int destructions = 0;

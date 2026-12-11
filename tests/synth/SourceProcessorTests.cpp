@@ -1442,13 +1442,8 @@ TEST_CASE("the compiler reports unsupported route curves and route rules")
     REQUIRE(curved.valid());
     const auto curveResult = compileRuntimePreset (*curved.document, assets);
     REQUIRE_FALSE(curveResult.preset);
-    REQUIRE(std::any_of (
-        curveResult.diagnostics.begin(), curveResult.diagnostics.end(),
-        [] (const auto& diagnostic)
-        {
-            return diagnostic.error == RuntimePresetError::UnsupportedCurveShape
-                && diagnostic.route == 1;
-        }));
+    CHECK(curveResult.errorMessage (*curved.document)
+        == "Modulation route 1 (Amp Envelope:0 to Output Mixer Gain:0) has an unsupported curve or amount.");
 
     bytes = *graphDocument()->bytes();
     const auto close = bytes.find ("</MODMATRIX>");
@@ -1460,6 +1455,32 @@ TEST_CASE("the compiler reports unsupported route curves and route rules")
     REQUIRE_FALSE(routeResult.preset);
     REQUIRE(routeResult.diagnostics.size() == 1);
     CHECK(routeResult.diagnostics.front().error == RuntimePresetError::UnsupportedRoute);
+}
+
+TEST_CASE("the compiler distinguishes duplicate routes from the route limit")
+{
+    const GeneratedAssets assets;
+    auto bytes = *graphDocument()->bytes();
+    const auto close = bytes.find ("</MODMATRIX>");
+    REQUIRE(close != std::string::npos);
+    const auto route = connection ("Amp Envelope:0", "Output Mixer Gain:2");
+    bytes.insert (close, route + route);
+    const auto duplicate = preset::parse (bytes);
+    REQUIRE(duplicate.valid());
+    const auto duplicateResult = compileRuntimePreset (*duplicate.document, assets);
+    REQUIRE_FALSE(duplicateResult.preset);
+    CHECK(duplicateResult.errorMessage (*duplicate.document)
+        == "Modulation route 2 (Amp Envelope:0 to Output Mixer Gain:2) duplicates an earlier route.");
+
+    for (std::size_t count = 2; count < solstice::synth::maxRuntimeRoutes; ++count)
+        bytes.insert (close, route);
+    bytes.insert (bytes.find ("</MODMATRIX>"), connection ("LFO 1:0", "Source 1:1"));
+    const auto overLimit = preset::parse (std::move (bytes));
+    REQUIRE(overLimit.valid());
+    const auto limitResult = compileRuntimePreset (*overLimit.document, assets);
+    REQUIRE_FALSE(limitResult.preset);
+    CHECK(limitResult.errorMessage (*overLimit.document)
+        == "Modulation route 129 (LFO 1:0 to Source 1:1) exceeds the limit of 128 routes.");
 }
 
 TEST_CASE("the compiler keeps five MPE curve families and proven route rules")
