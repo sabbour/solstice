@@ -71,6 +71,36 @@ struct SampleRegion
 };
 
 /**
+ * Five families of four stored MPE transfer curves.
+ * The processor owns copied curve points and evaluates them only on the audio thread.
+ * Empty curves use identity transfer. Invalid curves fail runtime compilation.
+ */
+struct MpeTransferCurves
+{
+    std::array<ModulationCurve, 4> strike;
+    std::array<ModulationCurve, 4> glide;
+    std::array<ModulationCurve, 4> slide;
+    std::array<ModulationCurve, 4> press;
+    std::array<ModulationCurve, 4> lift;
+};
+
+/**
+ * One compiled MPE route pair for one source processor.
+ * The control thread copies curves and weights. The audio thread reads them without allocation.
+ * Empty curves and zero weights produce no destination change.
+ */
+struct MpeSourceModulation
+{
+    MpeTransferCurves curves;
+    ModulationCurve strikeAmpEnvelope;
+    float strikeAmpEnvelopeWeight = 0.0F;
+    bool strikeAmpEnvelopeRouted = false;
+    ModulationCurve glidePitch;
+    float glidePitchWeight = 0.0F;
+    bool glidePitchRouted = false;
+};
+
+/**
  * One source configuration. Any thread can copy it without failure.
  * The region array must be valid for the duration of configure. The processor copies the region data.
  * The caller keeps the decoded assets alive and unchanged until the next successful configure or destruction.
@@ -115,10 +145,44 @@ struct SourceProcessorConfig
     float wavetableDetune = 0.1F; // From no detune to 30 cents from center (0 to 1).
     float wavetableStereoSpread = 0.0F; // From mono to full stereo spread (0 to 1).
     float grainStartRandomDepth = 0.0F; // Start position variation (0 to 1).
+    bool mpeSlideRelative = true;
+    float mpePitchBendRange = 48.0F; // Positive semitone limit.
+    MpeSourceModulation mpe;
 
     // Control thread. Returns false if this source requires an asset and has no usable asset.
     // Reads borrowed data without allocation. It cannot fail.
     [[nodiscard]] bool hasUsableAsset() const noexcept;
+};
+
+/**
+ * The five normalized MPE values of one voice.
+ * Strike, Press, and Lift run from 0 to 1. Glide runs from -1 to 1.
+ * Slide runs from 0 to 1 in Absolute mode and from -1 to 1 in Relative mode.
+ * Any thread can copy these values without failure.
+ */
+struct MpeVoiceValues
+{
+    float strike = 0.0F;
+    float glide = 0.0F;
+    float slide = 0.0F;
+    float press = 0.0F;
+    float lift = 0.0F;
+};
+
+/** The fixed MPE voice capacity. Any thread can read it without failure. */
+inline constexpr std::size_t mpeVoiceCount = 16;
+
+/**
+ * One fixed-voice MPE state snapshot.
+ * The processor writes no external state and owns no storage.
+ * The caller can copy it from the audio thread without failure.
+ */
+struct MpeVoiceSnapshot
+{
+    bool active = false;
+    int channel = 0;
+    int note = 0;
+    MpeVoiceValues values;
 };
 
 /**
@@ -135,22 +199,31 @@ struct SourceOutputModulation
 };
 
 /**
- * One MIDI event for one process block. The event owns no message storage.
- * Events enter processBlock in sample-offset order. Invalid types, notes, and
- * velocities are ignored. A NoteOn velocity of zero acts as a note-off.
+ * One channel MIDI event for one process block. The event owns no message storage.
+ * Events enter processBlock in sample-offset order. The default channel is MIDI channel 1.
+ * NoteOn and NoteOff use note and velocity. ControlChange uses controller and value.
+ * PitchBend and ChannelPressure use value. Pitch bend runs from 0 to 16383.
+ * Invalid values are ignored. NoteOn velocity zero acts as NoteOff.
  */
 struct MidiEvent
 {
     enum class Type
     {
         NoteOn,
-        NoteOff
+        NoteOff,
+        PitchBend,
+        ControlChange,
+        ChannelPressure,
+        Reset
     };
 
     Type type = Type::NoteOn;
     std::size_t sampleOffset = 0;
     int note = 60;
     int velocity = 100;
+    int channel = 1;
+    int controller = 0;
+    int value = 0;
 };
 
 /**
@@ -232,6 +305,10 @@ public:
         std::size_t sampleCount,
         const MidiEvent* events,
         std::size_t eventCount) noexcept;
+
+    // Audio thread. Copies one voice state without allocation. Returns false for an invalid voice index.
+    [[nodiscard]] bool voiceSnapshot (
+        std::size_t voice, MpeVoiceSnapshot& output) const noexcept;
 
 private:
     class Impl;

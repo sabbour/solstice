@@ -66,6 +66,7 @@ using solstice::synth::DecodedAudio;
 using solstice::synth::DecodedWavetable;
 using solstice::synth::GrainDirection;
 using solstice::synth::MidiEvent;
+using solstice::synth::MpeVoiceSnapshot;
 using solstice::synth::Processor;
 using solstice::synth::SampleRegion;
 using solstice::synth::SourceProcessor;
@@ -437,6 +438,178 @@ TEST_CASE("negative MIDI velocity cannot release a voice")
         { return sample == 0.0F; }));
 }
 
+TEST_CASE("MPE events update independent note and channel voice values")
+{
+    SourceProcessor processor;
+    processor.prepare (48000.0);
+    SourceProcessorConfig config;
+    config.source = SourceType::Saw;
+    config.releaseSeconds = 1.0F;
+    processor.configure (config);
+
+    std::array<float, 16> left {}, right {};
+    const std::array<MidiEvent, 5> starts {{
+        {MidiEvent::Type::NoteOn, 0, 60, 64, 2},
+        {MidiEvent::Type::NoteOn, 1, 62, 100, 3},
+        {MidiEvent::Type::ChannelPressure, 2, 60, 100, 2, 0, 96},
+        {MidiEvent::Type::ControlChange, 3, 60, 100, 2, 74, 32},
+        {MidiEvent::Type::PitchBend, 4, 60, 100, 3, 0, 12288},
+    }};
+    processor.processBlock (
+        left.data(), right.data(), left.size(), starts.data(), starts.size());
+
+    MpeVoiceSnapshot first, second;
+    REQUIRE(processor.voiceSnapshot (0, first));
+    REQUIRE(processor.voiceSnapshot (1, second));
+    CHECK(first.active);
+    CHECK(first.channel == 2);
+    CHECK(first.note == 60);
+    CHECK(first.values.strike == doctest::Approx (64.0 / 127.0));
+    CHECK(first.values.press == doctest::Approx (96.0 / 127.0));
+    CHECK(first.values.slide == doctest::Approx (-0.5));
+    CHECK(first.values.glide == 0.0F);
+    CHECK(second.active);
+    CHECK(second.channel == 3);
+    CHECK(second.note == 62);
+    CHECK(second.values.strike == doctest::Approx (100.0 / 127.0));
+    CHECK(second.values.glide == doctest::Approx (0.5));
+
+    const std::array<MidiEvent, 1> release {{
+        MidiEvent::Type::NoteOff, 0, 60, 48, 2
+    }};
+    processor.processBlock (
+        left.data(), right.data(), left.size(), release.data(), release.size());
+    REQUIRE(processor.voiceSnapshot (0, first));
+    CHECK(first.active);
+    CHECK(first.values.lift == doctest::Approx (48.0 / 127.0));
+    REQUIRE(processor.voiceSnapshot (1, second));
+    CHECK(second.active);
+    CHECK(second.values.lift == 0.0F);
+
+    const std::array<MidiEvent, 1> reset {{
+        MidiEvent::Type::Reset, 0
+    }};
+    processor.processBlock (
+        left.data(), right.data(), left.size(), reset.data(), reset.size());
+    for (std::size_t voice = 0; voice < solstice::synth::mpeVoiceCount; ++voice)
+    {
+        REQUIRE(processor.voiceSnapshot (voice, first));
+        CHECK_FALSE(first.active);
+    }
+}
+
+TEST_CASE("proven MPE routes change Glide pitch and Strike output")
+{
+    const std::array<solstice::synth::ModulationCurveInput, 2> points {{
+        {0.0F, 0.0F, 0.0F},
+        {1.0F, 1.0F, 0.0F}
+    }};
+    const std::array<solstice::synth::ModulationCurveInput, 2> bipolar {{
+        {-1.0F, -1.0F, 0.0F},
+        {1.0F, 1.0F, 0.0F}
+    }};
+    const auto route = solstice::synth::compileModulationCurve (
+        points.data(), points.size());
+    const auto glide = solstice::synth::compileModulationCurve (
+        bipolar.data(), bipolar.size(), -1.0F, 1.0F);
+    REQUIRE(route.valid());
+    REQUIRE(glide.valid());
+
+    SourceProcessorConfig config;
+    config.source = SourceType::Sine;
+    config.level = 1.0F;
+    config.envelopeLevel = 1.0F;
+    config.mpePitchBendRange = 12.0F;
+    config.mpe.curves.glide[0] = glide.curve;
+    config.mpe.glidePitch = route.curve;
+    config.mpe.glidePitchWeight = 1.0F;
+    config.mpe.glidePitchRouted = true;
+
+    constexpr std::array pitchEvents {
+        MidiEvent {MidiEvent::Type::NoteOn, 0, 60, 127, 1},
+        MidiEvent {MidiEvent::Type::PitchBend, 512, 60, 127, 1, 0, 16383}
+    };
+    const auto pitchRender = render (config, std::vector<MidiEvent> (
+        pitchEvents.begin(), pitchEvents.end()), 1024);
+    CHECK(positiveCrossings (pitchRender.left.data() + 512, 512)
+        > positiveCrossings (pitchRender.left.data(), 512));
+
+    config.envelopeLevel = 0.0F;
+    config.mpe.curves.strike[0] = route.curve;
+    config.mpe.strikeAmpEnvelope = route.curve;
+    config.mpe.strikeAmpEnvelopeWeight = 1.0F;
+    config.mpe.strikeAmpEnvelopeRouted = true;
+    const auto soft = render (
+        config, {{MidiEvent::Type::NoteOn, 0, 60, 64}}, 256);
+    const auto hard = render (
+        config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 256);
+    REQUIRE(std::abs (hard.left[127]) > 0.001F);
+    const auto velocityRatio = 64.0F / 127.0F;
+    CHECK(soft.left[127]
+        == doctest::Approx (hard.left[127] * velocityRatio).epsilon (0.00001));
+}
+
+TEST_CASE("continuous MPE events do not change a releasing voice")
+{
+    SourceProcessor processor;
+    processor.prepare (48000.0);
+    SourceProcessorConfig config;
+    config.source = SourceType::Saw;
+    config.releaseSeconds = 1.0F;
+    processor.configure (config);
+
+    std::array<float, 8> left {}, right {};
+    const std::array<MidiEvent, 1> oldNote {{
+        MidiEvent {MidiEvent::Type::NoteOn, 0, 60, 64, 2}
+    }};
+    processor.processBlock (
+        left.data(), right.data(), left.size(), oldNote.data(), oldNote.size());
+    const std::array<MidiEvent, 4> replaceAndMove {{
+        MidiEvent {MidiEvent::Type::NoteOff, 0, 60, 48, 2},
+        MidiEvent {MidiEvent::Type::NoteOn, 1, 62, 96, 2},
+        MidiEvent {MidiEvent::Type::PitchBend, 2, 60, 127, 2, 0, 12288},
+        MidiEvent {MidiEvent::Type::ChannelPressure, 3, 60, 127, 2, 0, 96},
+    }};
+    processor.processBlock (
+        left.data(), right.data(), left.size(),
+        replaceAndMove.data(), replaceAndMove.size());
+
+    MpeVoiceSnapshot voice;
+    REQUIRE(processor.voiceSnapshot (0, voice));
+    CHECK(voice.note == 60);
+    CHECK(voice.values.glide == 0.0F);
+    CHECK(voice.values.press == 0.0F);
+    REQUIRE(processor.voiceSnapshot (1, voice));
+    CHECK(voice.note == 62);
+    CHECK(voice.values.glide == doctest::Approx (0.5));
+    CHECK(voice.values.press == doctest::Approx (96.0 / 127.0));
+}
+
+TEST_CASE("the source keeps 16 simultaneous notes before voice stealing")
+{
+    SourceProcessor processor;
+    processor.prepare (48000.0);
+    SourceProcessorConfig config;
+    config.source = SourceType::Sine;
+    processor.configure (config);
+
+    std::array<float, 32> left {}, right {};
+    std::array<MidiEvent, 16> notes {};
+    for (std::size_t index = 0; index < notes.size(); ++index)
+        notes[index] = MidiEvent {
+            MidiEvent::Type::NoteOn, index, 60 + static_cast<int> (index), 100,
+            static_cast<int> (index % 16) + 1};
+    processor.processBlock (
+        left.data(), right.data(), left.size(), notes.data(), notes.size());
+
+    for (std::size_t index = 0; index < notes.size(); ++index)
+    {
+        MpeVoiceSnapshot voice;
+        REQUIRE(processor.voiceSnapshot (index, voice));
+        CHECK(voice.active);
+    }
+}
+
 TEST_CASE("decoded wavetable interpolates adjacent cycles and wraps phase")
 {
     const auto table = twoCycleTable();
@@ -778,6 +951,57 @@ TEST_CASE("decoded source callbacks allocate no memory")
         countAllocations = false;
         CHECK(allocationCount == 0);
     }
+}
+
+TEST_CASE("MPE processing is deterministic and allocates no memory")
+{
+    const std::array<solstice::synth::ModulationCurveInput, 2> unipolar {{
+        {0.0F, 0.0F, 0.0F},
+        {1.0F, 1.0F, 0.0F}
+    }};
+    const std::array<solstice::synth::ModulationCurveInput, 2> bipolar {{
+        {-1.0F, -1.0F, 0.0F},
+        {1.0F, 1.0F, 0.0F}
+    }};
+    const auto route = solstice::synth::compileModulationCurve (
+        unipolar.data(), unipolar.size());
+    const auto expression = solstice::synth::compileModulationCurve (
+        bipolar.data(), bipolar.size(), -1.0F, 1.0F);
+    REQUIRE(route.valid());
+    REQUIRE(expression.valid());
+
+    SourceProcessorConfig config;
+    config.source = SourceType::Sine;
+    config.level = 0.5F;
+    config.mpe.curves.glide[0] = expression.curve;
+    config.mpe.glidePitch = route.curve;
+    config.mpe.glidePitchWeight = 0.5F;
+    config.mpe.glidePitchRouted = true;
+    const std::array<MidiEvent, 6> events {{
+        {MidiEvent::Type::NoteOn, 0, 60, 100, 2},
+        {MidiEvent::Type::PitchBend, 4, 60, 100, 2, 0, 12288},
+        {MidiEvent::Type::ControlChange, 8, 60, 100, 2, 74, 96},
+        {MidiEvent::Type::ChannelPressure, 12, 60, 100, 2, 0, 127},
+        {MidiEvent::Type::NoteOff, 16, 60, 80, 2},
+        {MidiEvent::Type::Reset, 20}
+    }};
+    const auto first = render (config, std::vector<MidiEvent> (
+        events.begin(), events.end()), 128);
+    const auto second = render (config, std::vector<MidiEvent> (
+        events.begin(), events.end()), 128);
+    CHECK(first.left == second.left);
+    CHECK(first.right == second.right);
+
+    SourceProcessor processor;
+    processor.prepare (48000.0);
+    processor.configure (config);
+    std::array<float, 128> left {}, right {};
+    allocationCount = 0;
+    countAllocations = true;
+    processor.processBlock (
+        left.data(), right.data(), left.size(), events.data(), events.size());
+    countAllocations = false;
+    CHECK(allocationCount == 0);
 }
 
 namespace
@@ -1170,13 +1394,90 @@ TEST_CASE("the compiler reports unsupported route curves and route rules")
     bytes = *graphDocument()->bytes();
     const auto close = bytes.find ("</MODMATRIX>");
     REQUIRE(close != std::string::npos);
-    bytes.insert (close, connection ("Strike 1:0", "Amp Envelope:4"));
+    bytes.insert (close, connection ("Strike 1:0", "Amp Envelope:5"));
     const auto invalidRoute = preset::parse (std::move (bytes));
     REQUIRE(invalidRoute.valid());
     const auto routeResult = compileRuntimePreset (*invalidRoute.document, assets);
     REQUIRE_FALSE(routeResult.preset);
     REQUIRE(routeResult.diagnostics.size() == 1);
     CHECK(routeResult.diagnostics.front().error == RuntimePresetError::UnsupportedRoute);
+}
+
+TEST_CASE("the compiler keeps five MPE curve families and proven route rules")
+{
+    const GeneratedAssets assets;
+    const auto plain = compileRuntimePreset (*graphDocument(), assets);
+    REQUIRE(plain.preset);
+    CHECK(plain.preset->mpeCurves.strike[0].pointCount == 2);
+    CHECK(plain.preset->mpeCurves.glide[0].points[0].x == -1.0F);
+    CHECK(plain.preset->mpeCurves.slide[0].points[0].x == -1.0F);
+    CHECK(plain.preset->mpeCurves.press[0].pointCount == 2);
+    CHECK(plain.preset->mpeCurves.lift[0].pointCount == 2);
+
+    auto bytes = *graphDocument (0x02U)->bytes();
+    const auto close = bytes.find ("</MODMATRIX>");
+    REQUIRE(close != std::string::npos);
+    bytes.insert (close,
+        connection ("Strike 1:0", "Amp Envelope:4", "0.75")
+        + connection ("Glidetracking:0", "Source 2:1", "0.5"));
+    const auto proven = preset::parse (std::move (bytes));
+    REQUIRE(proven.valid());
+    const auto routed = compileRuntimePreset (*proven.document, assets);
+    REQUIRE(routed.preset);
+    REQUIRE(routed.preset->modulationRouteCount == 2);
+    CHECK(routed.preset->modulationRoutes[0].source
+        == solstice::synth::RuntimeModulationSource::Strike);
+    CHECK(routed.preset->modulationRoutes[0].destination
+        == solstice::synth::RuntimeModulationDestination::AmpEnvelopeLevel);
+    CHECK(routed.preset->modulationRoutes[1].source
+        == solstice::synth::RuntimeModulationSource::Glide);
+    CHECK(routed.preset->modulationRoutes[1].destination
+        == solstice::synth::RuntimeModulationDestination::SourceCoarse);
+    CHECK(routed.preset->modulationRoutes[1].target == 1);
+
+    bytes = *graphDocument()->bytes();
+    const auto secondClose = bytes.find ("</MODMATRIX>");
+    REQUIRE(secondClose != std::string::npos);
+    bytes.insert (secondClose,
+        connection ("Slide 1:0", "Amp Envelope:4"));
+    const auto slide = preset::parse (std::move (bytes));
+    REQUIRE(slide.valid());
+    const auto unproven = compileRuntimePreset (*slide.document, assets);
+    REQUIRE_FALSE(unproven.preset);
+    CHECK(unproven.diagnostics.front().error
+        == RuntimePresetError::UnsupportedRoute);
+}
+
+TEST_CASE("the runtime converts stored Slide curves to the preset mode")
+{
+    const GeneratedAssets assets;
+    const auto relative = compileRuntimePreset (*graphDocument(), assets);
+    REQUIRE(relative.preset);
+    CHECK(relative.preset->mpeCurves.slide[0].points[0].x == -1.0F);
+
+    const auto absoluteDocument = graphEdit (
+        *graphDocument(), "Slide Absolute To Relative Mode Enabled", "0");
+    const auto absolute = compileRuntimePreset (*absoluteDocument, assets);
+    REQUIRE(absolute.preset);
+    CHECK(absolute.preset->mpeCurves.slide[0].points[0].x == 0.0F);
+    CHECK(absolute.preset->mpeCurves.slide[0].points[2].x == 1.0F);
+
+    auto bytes = *graphDocument()->bytes();
+    const auto block = bytes.find ("<SLIDE0>");
+    REQUIRE(block != std::string::npos);
+    const auto point = bytes.find ("x=\"-1.0\"", block);
+    REQUIRE(point != std::string::npos);
+    bytes.replace (point, 8, "x=\"-0.5\"");
+    const auto unsupported = preset::parse (std::move (bytes));
+    REQUIRE(unsupported.valid());
+    const auto result = compileRuntimePreset (*unsupported.document, assets);
+    CHECK_FALSE(result.preset);
+    CHECK(std::any_of (
+        result.diagnostics.begin(), result.diagnostics.end(),
+        [] (const auto& diagnostic)
+        {
+            return diagnostic.error == RuntimePresetError::UnsupportedCurveShape;
+        }));
 }
 
 TEST_CASE("compiled Amp Envelope routes retain endpoints and change rendered output")
@@ -1258,6 +1559,40 @@ TEST_CASE("compiled Amp Envelope routes retain endpoints and change rendered out
         CHECK_FALSE(hasAudio (render.left));
         CHECK_FALSE(hasAudio (render.right));
     }
+}
+
+TEST_CASE("Strike reachability keeps a zero-base output source active")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x02U, "0", "0", "1", {
+        {"Source 2 to Dry Mixer Gain", "1"},
+        {"Output to FX 1 Mixer Gain", "0"},
+        {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"},
+        {"Amp Envelope Level", "0"},
+        {"Amp Envelope Attack", "0"},
+        {"Amp Envelope Decay", "0"},
+        {"Amp Envelope Sustain", "1"}
+    });
+    auto bytes = *base->bytes();
+    const auto close = bytes.find ("</MODMATRIX>");
+    REQUIRE(close != std::string::npos);
+    auto strikeRoute = connection ("Strike 1:0", "Amp Envelope:4");
+    strikeRoute = replaceOnce (
+        strikeRoute,
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n",
+        "        <NODE x=\"0.5\" y=\"1.0\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"0.0\" coef=\"0.0\"/>\r\n");
+    bytes.insert (close,
+        strikeRoute
+        + connection ("Amp Envelope:0", "Output Mixer Gain:2"));
+    const auto document = preset::parse (std::move (bytes));
+    REQUIRE(document.valid());
+    const auto compiled = compileRuntimePreset (*document.document, assets);
+    REQUIRE(compiled.preset);
+    constexpr MidiEvent peakStrike {MidiEvent::Type::NoteOn, 16, 60, 64};
+    REQUIRE(hasAudio (renderGraph (
+        *compiled.preset, &peakStrike, 1).left));
 }
 
 TEST_CASE("Amp Envelope output routes keep held and releasing voice envelopes separate")

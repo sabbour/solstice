@@ -78,18 +78,25 @@ struct RuntimeAmpEnvelope
 
 inline constexpr std::size_t maxRuntimeRoutes = 128;
 
-/** The route sources evaluated by this first runtime slice. */
+/** The route sources accepted by the runtime compiler. */
 enum class RuntimeModulationSource
 {
-    AmpEnvelope
+    AmpEnvelope,
+    Strike,
+    Glide,
+    Slide,
+    Press,
+    Lift
 };
 
-/** The route outputs evaluated by this first runtime slice. */
+/** The route outputs accepted by the runtime compiler. */
 enum class RuntimeModulationDestination
 {
     OutputFx1,
     OutputFx2,
-    OutputDry
+    OutputDry,
+    AmpEnvelopeLevel,
+    SourceCoarse
 };
 
 /**
@@ -100,6 +107,7 @@ struct RuntimeModulationRoute
 {
     RuntimeModulationSource source = RuntimeModulationSource::AmpEnvelope;
     RuntimeModulationDestination destination = RuntimeModulationDestination::OutputFx1;
+    std::size_t target = 0;
     float weight = 0.0F;
     ModulationCurve curve;
 };
@@ -119,6 +127,9 @@ struct RuntimePreset
     std::array<std::array<float, 3>, 2> filterSends {};
     std::array<float, 3> outputGains {};
     RuntimeAmpEnvelope ampEnvelope;
+    MpeTransferCurves mpeCurves;
+    bool mpeSlideRelative = true;
+    float mpePitchBendRange = 48.0F;
     std::array<RuntimeModulationRoute, maxRuntimeRoutes> modulationRoutes;
     std::size_t modulationRouteCount = 0;
     EffectRackConfig effects;

@@ -11,9 +11,15 @@ bool ModulationCurveResult::valid() const noexcept
 }
 
 ModulationCurveResult compileModulationCurve (
-    const ModulationCurveInput* points, const std::size_t pointCount) noexcept
+    const ModulationCurveInput* points, const std::size_t pointCount,
+    const float minimum, const float maximum) noexcept
 {
     ModulationCurveResult result;
+    if (! std::isfinite (minimum) || ! std::isfinite (maximum) || minimum >= maximum)
+    {
+        result.error = ModulationCurveError::InvalidCoordinate;
+        return result;
+    }
     if (pointCount < 2)
     {
         result.error = ModulationCurveError::TooFewPoints;
@@ -34,8 +40,8 @@ ModulationCurveResult compileModulationCurve (
     {
         const auto& point = points[index];
         if (! std::isfinite (point.x) || ! std::isfinite (point.y)
-            || point.x < 0.0F || point.x > 1.0F
-            || point.y < 0.0F || point.y > 1.0F
+            || point.x < minimum || point.x > maximum
+            || point.y < minimum || point.y > maximum
             || ! std::isfinite (point.coefficient))
         {
             result.error = ModulationCurveError::InvalidCoordinate;
@@ -62,8 +68,7 @@ float evaluateModulationCurve (
 {
     if (curve.pointCount == 0)
         return 0.0F;
-    const auto value = std::isfinite (requested)
-        ? std::clamp (requested, 0.0F, 1.0F) : 0.0F;
+    const auto value = std::isfinite (requested) ? requested : curve.points[0].x;
     if (value <= curve.points[0].x)
         return curve.points[0].y;
     for (std::size_t index = 1; index < curve.pointCount; ++index)

@@ -49,16 +49,52 @@ bool hasSend (const RuntimePreset& preset, const RuntimeSource& source, bool sol
     if (! source.enabled || source.muted || (soloActive && ! source.solo)
         || source.config.level <= 0.0F)
         return false;
-    const auto outputCanSound = [&preset] (std::size_t output)
+    auto maximumAmpEnvelope = source.config.envelopeLevel;
+    for (std::size_t route = 0; route < preset.modulationRouteCount; ++route)
+    {
+        const auto& modulation = preset.modulationRoutes[route];
+        if (modulation.source != RuntimeModulationSource::Strike
+            || modulation.destination != RuntimeModulationDestination::AmpEnvelopeLevel)
+            continue;
+        auto routeMaximum = 0.0F;
+        for (std::size_t point = 0; point < modulation.curve.pointCount; ++point)
+            routeMaximum = std::max (
+                routeMaximum,
+                modulation.weight * modulation.curve.points[point].y);
+        maximumAmpEnvelope = std::max (
+            maximumAmpEnvelope,
+            std::clamp (
+                source.config.envelopeLevel + routeMaximum, 0.0F, 1.0F));
+        const auto& curve = preset.mpeCurves.strike[0];
+        const auto addStrike = [&] (float strike)
+        {
+            const auto expression = std::clamp (
+                evaluateModulationCurve (curve, strike), 0.0F, 1.0F);
+            maximumAmpEnvelope = std::max (
+                maximumAmpEnvelope,
+                std::clamp (source.config.envelopeLevel
+                    + evaluateModulationRoute (
+                        modulation.curve,
+                        modulation.weight,
+                        expression),
+                    0.0F, 1.0F));
+        };
+        addStrike (0.0F);
+        addStrike (1.0F);
+        for (std::size_t point = 0; point < curve.pointCount; ++point)
+            addStrike (curve.points[point].x);
+    }
+    const auto outputCanSound = [&preset, maximumAmpEnvelope] (std::size_t output)
     {
         if (preset.outputGains[output] > 0.0F)
             return true;
         for (std::size_t route = 0; route < preset.modulationRouteCount; ++route)
         {
             const auto& modulation = preset.modulationRoutes[route];
-            if (static_cast<std::size_t> (modulation.destination) != output)
+            if (modulation.source != RuntimeModulationSource::AmpEnvelope
+                || modulation.destination != static_cast<RuntimeModulationDestination> (output))
                 continue;
-            const auto maximumInput = preset.ampEnvelope.level;
+            const auto maximumInput = maximumAmpEnvelope;
             if (evaluateModulationRoute (modulation.curve, modulation.weight, maximumInput) > 0.0F)
                 return true;
             for (const auto& point : modulation.curve.points)
@@ -197,6 +233,159 @@ std::optional<RuntimeModulationDestination> outputDestination (
     if (destination == "Output Mixer Gain:2")
         return RuntimeModulationDestination::OutputDry;
     return std::nullopt;
+}
+
+std::optional<std::size_t> sourceCoarseDestination (
+    std::string_view destination) noexcept
+{
+    constexpr std::string_view prefix {"Source "};
+    constexpr std::string_view suffix {":1"};
+    if (destination.size() <= prefix.size() + suffix.size()
+        || destination.substr (0, prefix.size()) != prefix
+        || destination.substr (destination.size() - suffix.size()) != suffix)
+        return std::nullopt;
+    const auto numberText = destination.substr (
+        prefix.size(), destination.size() - prefix.size() - suffix.size());
+    if (numberText.size() != 1
+        || numberText[0] < '1' || numberText[0] > '6')
+        return std::nullopt;
+    return static_cast<std::size_t> (numberText[0] - '1');
+}
+
+void compileMpeCurves (
+    const preset::PresetDocument& document, RuntimePreset& runtime,
+    RuntimePresetResult& result)
+{
+    struct Family
+    {
+        std::string_view prefix;
+        std::array<ModulationCurve, 4>* curves;
+        float minimum;
+        float maximum;
+    };
+    const std::array<Family, 5> families {{
+        {"STRIKE", &runtime.mpeCurves.strike, 0.0F, 1.0F},
+        {"GLIDE", &runtime.mpeCurves.glide, -1.0F, 1.0F},
+        {"SLIDE", &runtime.mpeCurves.slide,
+            runtime.mpeSlideRelative ? -1.0F : 0.0F,
+            1.0F},
+        {"PRESS", &runtime.mpeCurves.press, 0.0F, 1.0F},
+        {"LIFT", &runtime.mpeCurves.lift, 0.0F, 1.0F},
+    }};
+
+    for (const auto& expression : document.expressionCurves())
+    {
+        const auto family = std::find_if (
+            families.begin(), families.end(), [&expression] (const Family& candidate)
+            {
+                return expression.name.size() == candidate.prefix.size() + 1
+                    && std::string_view (expression.name).substr (
+                        0, candidate.prefix.size()) == candidate.prefix;
+            });
+        if (family == families.end()
+            || expression.name.back() < '0' || expression.name.back() > '3')
+        {
+            result.diagnostics.push_back ({
+                RuntimePresetError::UnsupportedCurveShape, 0, {}});
+            continue;
+        }
+
+        const auto instance =
+            static_cast<std::size_t> (expression.name.back() - '0');
+        if (expression.points.empty())
+        {
+            const std::array<ModulationCurveInput, 2> identity {{
+                {family->minimum, family->minimum, 0.0F},
+                {family->maximum, family->maximum, 0.0F}
+            }};
+            const auto curve = compileModulationCurve (
+                identity.data(), identity.size(),
+                family->minimum, family->maximum);
+            if (! curve.valid())
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedCurveShape, 0, {}});
+                continue;
+            }
+            (*family->curves)[instance] = curve.curve;
+            continue;
+        }
+        std::array<ModulationCurveInput, maxCurvePoints> points {};
+        if (expression.points.size() > points.size())
+        {
+            result.diagnostics.push_back ({
+                RuntimePresetError::UnsupportedCurveShape, 0, {}});
+            continue;
+        }
+        bool parsed = true;
+        bool convertSlide = false;
+        if (family->prefix == "SLIDE")
+        {
+            const auto first = parsedNumber (expression.points.front().x.value);
+            if (! first)
+                parsed = false;
+            else if (runtime.mpeSlideRelative && *first == 0.0)
+                convertSlide = true;
+            else if (! runtime.mpeSlideRelative && *first == -1.0)
+                convertSlide = true;
+            else if (*first != (runtime.mpeSlideRelative ? -1.0 : 0.0))
+                parsed = false;
+        }
+        for (std::size_t point = 0; parsed && point < expression.points.size(); ++point)
+        {
+            const auto& node = expression.points[point];
+            auto x = parsedNumber (node.x.value);
+            auto y = parsedNumber (node.y.value);
+            auto coefficient = node.coef
+                ? parsedNumber (node.coef->value)
+                : std::optional<double> {0.0};
+            if (! x || ! y || ! coefficient)
+            {
+                parsed = false;
+                break;
+            }
+            if (convertSlide)
+            {
+                if (runtime.mpeSlideRelative)
+                {
+                    *x = 2.0 * *x - 1.0;
+                    *y = 2.0 * *y - 1.0;
+                }
+                else
+                {
+                    *x = (*x + 1.0) * 0.5;
+                    *y = (*y + 1.0) * 0.5;
+                }
+            }
+            if (*x < -std::numeric_limits<float>::max()
+                || *x > std::numeric_limits<float>::max()
+                || *y < -std::numeric_limits<float>::max()
+                || *y > std::numeric_limits<float>::max()
+                || *coefficient < -std::numeric_limits<float>::max()
+                || *coefficient > std::numeric_limits<float>::max())
+            {
+                parsed = false;
+                break;
+            }
+            points[point] = {
+                static_cast<float> (*x),
+                static_cast<float> (*y),
+                static_cast<float> (*coefficient)
+            };
+        }
+        const auto curve = parsed
+            ? compileModulationCurve (
+                points.data(), expression.points.size(),
+                family->minimum, family->maximum)
+            : ModulationCurveResult { {}, ModulationCurveError::InvalidCoordinate};
+        if (! curve.valid())
+        {
+            result.diagnostics.push_back ({
+                RuntimePresetError::UnsupportedCurveShape, 0, {}});
+            continue;
+        }
+        (*family->curves)[instance] = curve.curve;
+    }
 }
 
 std::optional<RuntimeAmpEnvelope> compileAmpEnvelope (const Parameters& parameters)
@@ -430,6 +619,9 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
     if (number (parameters, "Filter Routing Type") != 1.0)
         result.diagnostics.push_back ({RuntimePresetError::UnsupportedFilterRouting, 0, {}});
     compileEffects (runtime.effects, parameters, result);
+    runtime.mpeSlideRelative =
+        number (parameters, "Slide Absolute To Relative Mode Enabled", 1.0) > 0.5;
+    compileMpeCurves (document, runtime, result);
 
     const auto ampEnvelope = compileAmpEnvelope (parameters);
     if (! ampEnvelope)
@@ -468,13 +660,49 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
             RuntimePresetError::UnsupportedRoute, 0, {}, 0, runtime.modulationRoutes.size() + 1});
     }
     std::array<bool, 3> ampOutputs {};
+    std::array<bool, 6> glideSources {};
+    bool strikeAmpEnvelope = false;
     for (std::size_t route = 0;
          route < document.connections().size() && route < runtime.modulationRoutes.size();
          ++route)
     {
         const auto& connection = document.connections()[route];
-        const auto destination = outputDestination (connection.destination);
-        if (connection.source != "Amp Envelope:0" || ! destination)
+        RuntimeModulationSource source;
+        RuntimeModulationDestination destination;
+        std::size_t target = 0;
+        if (connection.source == "Amp Envelope:0")
+        {
+            const auto output = outputDestination (connection.destination);
+            if (! output)
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
+                continue;
+            }
+            source = RuntimeModulationSource::AmpEnvelope;
+            destination = *output;
+        }
+        else if (connection.source == "Strike 1:0"
+                 && connection.destination == "Amp Envelope:4")
+        {
+            source = RuntimeModulationSource::Strike;
+            destination = RuntimeModulationDestination::AmpEnvelopeLevel;
+        }
+        else if (connection.source == "Glidetracking:0")
+        {
+            const auto targetSource =
+                sourceCoarseDestination (connection.destination);
+            if (! targetSource)
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
+                continue;
+            }
+            source = RuntimeModulationSource::Glide;
+            destination = RuntimeModulationDestination::SourceCoarse;
+            target = *targetSource;
+        }
+        else
         {
             result.diagnostics.push_back ({
                 RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
@@ -524,13 +752,28 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
             continue;
         }
         runtime.modulationRoutes[runtime.modulationRouteCount++] = {
-            RuntimeModulationSource::AmpEnvelope, *destination,
+            source, destination, target,
             static_cast<float> (*weight), curve.curve};
-        const auto output = static_cast<std::size_t> (*destination);
-        if (ampOutputs[output])
+        bool duplicate = false;
+        if (source == RuntimeModulationSource::AmpEnvelope)
+        {
+            const auto output = static_cast<std::size_t> (destination);
+            duplicate = ampOutputs[output];
+            ampOutputs[output] = true;
+        }
+        else if (source == RuntimeModulationSource::Strike)
+        {
+            duplicate = strikeAmpEnvelope;
+            strikeAmpEnvelope = true;
+        }
+        else if (source == RuntimeModulationSource::Glide)
+        {
+            duplicate = glideSources[target];
+            glideSources[target] = true;
+        }
+        if (duplicate)
             result.diagnostics.push_back ({
                 RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
-        ampOutputs[output] = true;
     }
     if (! result.diagnostics.empty())
         return result;
@@ -577,10 +820,14 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     for (std::size_t route = 0; route < preset.modulationRouteCount; ++route)
     {
         const auto& modulation = preset.modulationRoutes[route];
-        const auto destination = static_cast<std::size_t> (modulation.destination);
-        outputModulation.routed[destination] = true;
-        outputModulation.curves[destination] = modulation.curve;
-        outputModulation.weights[destination] = modulation.weight;
+        if (modulation.source == RuntimeModulationSource::AmpEnvelope
+            && static_cast<std::size_t> (modulation.destination) < outputModulation.routed.size())
+        {
+            const auto destination = static_cast<std::size_t> (modulation.destination);
+            outputModulation.routed[destination] = true;
+            outputModulation.curves[destination] = modulation.curve;
+            outputModulation.weights[destination] = modulation.weight;
+        }
     }
     const bool soloActive = hasSolo (preset);
     for (std::size_t i = 0; i < sources.size(); ++i)
@@ -588,7 +835,34 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         const auto& source = preset.sources[i];
         if (hasSend (preset, source, soloActive))
         {
-            sources[i].configure (source.config);
+            auto config = source.config;
+            config.mpeSlideRelative = preset.mpeSlideRelative;
+            config.mpePitchBendRange = preset.mpePitchBendRange;
+            config.mpe.curves = preset.mpeCurves;
+            for (std::size_t route = 0;
+                 route < preset.modulationRouteCount;
+                 ++route)
+            {
+                const auto& modulation = preset.modulationRoutes[route];
+                if (modulation.source == RuntimeModulationSource::Strike
+                    && modulation.destination
+                        == RuntimeModulationDestination::AmpEnvelopeLevel)
+                {
+                    config.mpe.strikeAmpEnvelope = modulation.curve;
+                    config.mpe.strikeAmpEnvelopeWeight = modulation.weight;
+                    config.mpe.strikeAmpEnvelopeRouted = true;
+                }
+                else if (modulation.source == RuntimeModulationSource::Glide
+                         && modulation.destination
+                             == RuntimeModulationDestination::SourceCoarse
+                         && modulation.target == i)
+                {
+                    config.mpe.glidePitch = modulation.curve;
+                    config.mpe.glidePitchWeight = modulation.weight;
+                    config.mpe.glidePitchRouted = true;
+                }
+            }
+            sources[i].configure (config);
             sources[i].prepare (sampleRate);
             sourceSends[i] = source.sends;
         }
