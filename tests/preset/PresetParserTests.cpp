@@ -1313,17 +1313,37 @@ TEST_CASE("planSourceType writes proven Wavetable and Noise defaults")
         CHECK(document->bytes()->find(wavetable) != std::string::npos);
         CHECK(document->bytes()->find(sampler) != std::string::npos);
     }
+}
 
-    for (const auto target : {
-        solstice::preset::SourceType::Sampler,
-        solstice::preset::SourceType::Granular,
-    })
+TEST_CASE("source type plans match every Equator2 transition between the four types")
+{
+    // Each step is one Equator2 source type gesture on Source 1. The chain covers each ordered pair of types.
+    const char* wavetable = "mpe-init-sources/s02-source1-noise-to-wavetable.equatorpreset";
+    const char* sampler = "mpe-init-sources/t01-source1-wavetable-to-sampler.equatorpreset";
+    const char* noise = "mpe-init-sources/t02-source1-sampler-to-noise.equatorpreset";
+    const char* granular = "mpe-init-sources/t03-source1-noise-to-granular.equatorpreset";
+    using solstice::preset::SourceType;
+    const std::vector<std::pair<SourceType, const char*>> chain = {
+        {SourceType::Sampler, sampler}, {SourceType::Noise, noise}, {SourceType::Granular, granular},
+        {SourceType::Wavetable, wavetable}, {SourceType::Granular, granular}, {SourceType::Sampler, sampler},
+        {SourceType::Granular, granular}, {SourceType::Noise, noise}, {SourceType::Sampler, sampler},
+        {SourceType::Wavetable, wavetable},
+    };
+
+    auto parsed = solstice::preset::parse(readEvidence(wavetable));
+    REQUIRE(parsed.valid());
+    auto document = parsed.document;
+    for (const auto& [type, expected] : chain)
     {
-        const auto blocked = solstice::preset::planSourceType(*parsed.document, 1, target);
-        CHECK_FALSE(blocked.valid());
-        REQUIRE_FALSE(blocked.diagnostics.empty());
-        CHECK(blocked.diagnostics[0].message
-            == "Sampler and Granular source transitions need controlled fixtures before planning.");
+        CAPTURE(expected);
+        const auto plan = solstice::preset::planSourceType(*document, 1, type);
+        REQUIRE(plan.valid());
+        REQUIRE(plan.warnings.size() == 1);
+        CHECK(plan.warnings[0].code == "settings-reset");
+        const auto changed = applyPlan(document, plan);
+        REQUIRE(changed.valid());
+        document = changed.document;
+        CHECK(*document->bytes() == readEvidence(expected));
     }
 }
 
@@ -1337,11 +1357,15 @@ TEST_CASE("source dangling-route warnings follow target type indexes")
 
     const auto sampler = solstice::preset::planSourceType(
         *withRoute.document, 1, solstice::preset::SourceType::Sampler);
-    CHECK_FALSE(sampler.valid());
+    REQUIRE(sampler.valid());
+    CHECK(sampler.warnings.size() == 1);
 
     const auto granular = solstice::preset::planSourceType(
         *withRoute.document, 1, solstice::preset::SourceType::Granular);
-    CHECK_FALSE(granular.valid());
+    REQUIRE(granular.valid());
+    REQUIRE(granular.warnings.size() == 2);
+    CHECK(granular.warnings[1].code == "missing-destination");
+    CHECK(granular.warnings[1].fields == std::vector<std::string>{"LFO 1:0 -> Source 1:26"});
 }
 
 TEST_CASE("source type plans reuse target records and require sample instruments")

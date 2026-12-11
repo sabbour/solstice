@@ -6,7 +6,7 @@ Issue: [#108](https://github.com/sabbour/solstice/issues/108). Spec: [Preset edi
 
 Today Solstice can change the values in a preset, but it cannot change what the preset contains. After this phase, you can put an effect in any of the 12 effect slots, change its settings, and move it to another slot. You can add and remove modulation routes, for example a route that makes LFO 1 move the filter cutoff. You can switch a source between Wavetable and Noise and choose its wavetable, which includes the wavetables from your installed Soundpacks. You can also add, move, and remove points on the Keytracking curves.
 
-Each of these edits plays in the audition when you release the control. Each edit is one undo step, and undo gives back the exact bytes of the file before the edit. **Save** writes the same native format that Equator2 writes, so Equator2 and Studio Player open the result. Sampler and Granular sources stay outside this phase, and Solstice keeps their data as it is. Values that the plugin changes when it loads a preset stay read-only unless an Equator2 save-back proves them, as for Wavetable Unison ([#120](https://github.com/sabbour/solstice/issues/120)).
+Each of these edits plays in the audition when you release the control. Each edit is one undo step, and undo gives back the exact bytes of the file before the edit. **Save** writes the same native format that Equator2 writes, so Equator2 and Studio Player open the result. Solstice keeps the data of Sampler and Granular sources as it is. Issue [#232](https://github.com/sabbour/solstice/issues/232) adds the switches to and from these types. Values that the plugin changes when it loads a preset stay read-only unless an Equator2 save-back proves them, as for Wavetable Unison ([#120](https://github.com/sabbour/solstice/issues/120)).
 
 ## Starting point
 
@@ -86,7 +86,7 @@ Each of the six sources has a `Source N Type` record, which selects Wavetable, S
 
 Equator2 does not keep the inactive type settings. The plan removes all 13 Wavetable settings when the source changes to Noise. A change back removes the Noise settings and adds the Wavetable settings at their native defaults. The plan returns a `settings-reset` warning that lists each removed or newly defaulted setting. The editor shows that warning before it applies the change.
 
-The plan leaves common fields, content references, and routes in place. A route to an old type setting gets the `missing-destination` warning. Sampler and Granular bytes stay unchanged.
+The plan leaves common fields, content references, and routes in place. A route to an old type setting gets the `missing-destination` warning. The `SAMPLER` block stays unchanged. Issue [#232](https://github.com/sabbour/solstice/issues/232) uses the same plan for Sampler and Granular with the defaults that its fixtures show.
 
 ### Choose a wavetable
 
@@ -271,6 +271,6 @@ Tests:
 
 ## Not in this phase
 
-- Sampler and Granular edits and external audio assets stay outside V1.
+- External audio assets stay outside V1. Issue [#232](https://github.com/sabbour/solstice/issues/232) owns the Sampler and Granular switches.
 - Import and export of effect presets and chain presets are separate from the edit of a full `.equatorpreset`.
 - Filter topology changes and point inserts in other modulation curves are not part of this phase.

@@ -29,7 +29,7 @@ A structural fixture is a pair of exports, one before and one after a single Equ
 | [mpe-init-effect-defaults](mpe-init-effect-defaults/README.md) | `init MPE` | All 16 effect types in two saves, with no knob change | 2 |
 | [mpe-init-effect-types](mpe-init-effect-types/README.md) | `init MPE` | Each of the 16 effect types, a type change, a change to Empty, and a slot selection | 22 |
 | [mpe-init-effect-moves](mpe-init-effect-moves/README.md) | `mpe-init-effect-types/x01-select-slot3` | Route add and remove, a move to an empty slot, and a swap between lanes | 13 |
-| [mpe-init-sources](mpe-init-sources/README.md) | `mpe-init-effect-moves/m13-route-remove-lfo1-bitcrusher-drive` | Wavetable choice, Wavetable to Noise, and Noise to Wavetable | 3 |
+| [mpe-init-sources](mpe-init-sources/README.md) | `mpe-init-effect-moves/m13-route-remove-lfo1-bitcrusher-drive` | Wavetable choice and each transition among Wavetable, Sampler, Noise, and Granular | 6 |
 | [mpe-init-keytracking](mpe-init-keytracking/README.md) | `mpe-init-sources/s02-source1-noise-to-wavetable` | Add and move a Keytracking point | 2 |
 | [mpe-init-dangling-routes](mpe-init-dangling-routes/README.md) | `init MPE` | Routes to settings that a type change, a change to Empty, or a source switch removes | 5 |
 

@@ -117,7 +117,7 @@ Solstice targets Windows 10 or 11 (x64). When published, each release provides a
   <div class="sol-spec"><dt>Sound engine</dt><dd>ROLI Studio Player 1.4.1, EXE and VST3</dd></div>
   <div class="sol-spec"><dt>Editable presets</dt><dd>Preset format 2.0.11</dd></div>
   <div class="sol-spec"><dt>Older presets</dt><dd>Play with read-only controls</dd></div>
-  <div class="sol-spec"><dt>Sources</dt><dd>Wavetable and Noise edit. Sampler and Granular show read-only.</dd></div>
+  <div class="sol-spec"><dt>Sources</dt><dd>Switch each source among Wavetable, Sampler, Noise, and Granular.</dd></div>
   <div class="sol-spec"><dt>Input</dt><dd>On-screen MPE piano or any MIDI and MPE controller</dd></div>
   <div class="sol-spec"><dt>Minimum display</dt><dd>1280 × 720 px or higher, scales with window</dd></div>
   <div class="sol-spec"><dt>License</dt><dd>MIT source. Binaries link JUCE under the AGPLv3.</dd></div>
