@@ -47,8 +47,28 @@ bool hasSolo (const RuntimePreset& preset) noexcept
 bool hasSend (const RuntimePreset& preset, const RuntimeSource& source, bool soloActive) noexcept
 {
     if (! source.enabled || source.muted || (soloActive && ! source.solo)
-        || source.config.level <= 0.0F || source.config.envelopeLevel <= 0.0F)
+        || source.config.level <= 0.0F)
         return false;
+    const auto outputCanSound = [&preset] (std::size_t output)
+    {
+        if (preset.outputGains[output] > 0.0F)
+            return true;
+        for (std::size_t route = 0; route < preset.modulationRouteCount; ++route)
+        {
+            const auto& modulation = preset.modulationRoutes[route];
+            if (static_cast<std::size_t> (modulation.destination) != output)
+                continue;
+            const auto maximumInput = preset.ampEnvelope.level;
+            if (evaluateModulationRoute (modulation.curve, modulation.weight, maximumInput) > 0.0F)
+                return true;
+            for (const auto& point : modulation.curve.points)
+                if (point.x <= maximumInput
+                    && evaluateModulationRoute (
+                           modulation.curve, modulation.weight, std::max (0.0F, point.x)) > 0.0F)
+                    return true;
+        }
+        return false;
+    };
     const auto effectLaneGain = [&preset] (std::size_t lane)
     {
         if (preset.effects.bypass)
@@ -61,19 +81,18 @@ bool hasSend (const RuntimePreset& preset, const RuntimeSource& source, bool sol
                 gain *= preset.effects.slots[slot].utilityGain;
         return gain;
     };
-    const auto outputReachable = [&preset, &effectLaneGain] (std::size_t input, std::size_t output)
+    const auto outputReachable = [&preset, &effectLaneGain, &outputCanSound] (
+        std::size_t input, std::size_t output)
     {
-        if (preset.outputGains[output] <= 0.0F)
-            return false;
         if (output == 2)
-            return input == 2;
+            return input == 2 && outputCanSound (output);
         if (input == 2)
             return false;
         if (input == output)
-            return effectLaneGain (input) > 0.0F;
+            return outputCanSound (output) && effectLaneGain (input) > 0.0F;
         return input == 0 && output == 1 && ! preset.effects.bypass
             && preset.effects.routing == EffectRouting::Mixed
-            && preset.outputGains[0] > 0.0F
+            && outputCanSound (0)
             && effectLaneGain (0) > 0.0F && effectLaneGain (1) > 0.0F;
     };
     for (std::size_t i = 0; i < preset.filterSends.size(); ++i)
@@ -388,7 +407,7 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
     if (document.connections().size() > runtime.modulationRoutes.size())
     {
         result.diagnostics.push_back ({
-            RuntimePresetError::UnsupportedRoute, 0, {}, runtime.modulationRoutes.size() + 1});
+            RuntimePresetError::UnsupportedRoute, 0, {}, 0, runtime.modulationRoutes.size() + 1});
     }
     std::array<bool, 3> ampOutputs {};
     for (std::size_t route = 0;
@@ -400,7 +419,7 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
         if (connection.source != "Amp Envelope:0" || ! destination)
         {
             result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedRoute, 0, {}, route + 1});
+                RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
             continue;
         }
 
@@ -408,7 +427,7 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
         if (connection.nodes.size() > points.size())
         {
             result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedCurveShape, 0, {}, route + 1});
+                RuntimePresetError::UnsupportedCurveShape, 0, {}, 0, route + 1});
             continue;
         }
         bool parsed = true;
@@ -443,7 +462,7 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
             || ! std::isfinite (static_cast<float> (*weight)))
         {
             result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedCurveShape, 0, {}, route + 1});
+                RuntimePresetError::UnsupportedCurveShape, 0, {}, 0, route + 1});
             continue;
         }
         runtime.modulationRoutes[runtime.modulationRouteCount++] = {
@@ -452,7 +471,7 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
         const auto output = static_cast<std::size_t> (*destination);
         if (ampOutputs[output])
             result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedRoute, 0, {}, route + 1});
+                RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
         ampOutputs[output] = true;
     }
     if (! result.diagnostics.empty())

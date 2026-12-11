@@ -1280,6 +1280,12 @@ TEST_CASE("Amp Envelope output routes keep held and releasing voice envelopes se
     REQUIRE(routedDocument.valid());
     const auto compiled = compileRuntimePreset (*routedDocument.document, assets);
     REQUIRE(compiled.preset);
+    REQUIRE(compiled.preset->sources[0].enabled);
+    CHECK(compiled.preset->sources[0].sends[4] == doctest::Approx (1.0F));
+    REQUIRE(compiled.preset->modulationRouteCount == 1);
+    CHECK(compiled.preset->modulationRoutes[0].destination
+          == solstice::synth::RuntimeModulationDestination::OutputDry);
+    CHECK(compiled.preset->outputGains[2] == 0.0F);
 
     constexpr MidiEvent heldOn {MidiEvent::Type::NoteOn, 0, 62, 100};
     constexpr MidiEvent releaseOn {MidiEvent::Type::NoteOn, 0, 60, 100};
