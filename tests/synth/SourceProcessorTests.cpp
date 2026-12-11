@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "AssetDecoder.h"
+#include "LocalAssetResolver.h"
 #include "Preset.h"
 #include "RuntimePreset.h"
 #include "SourceProcessor.h"
@@ -10,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <filesystem>
 #include <initializer_list>
 #include <malloc.h>
 #include <new>
@@ -531,6 +533,58 @@ TEST_CASE("sampler interpolates across the loop seam and releases on note-off")
     CHECK(oneShot.left[8] > looped.left[8]);
 }
 
+TEST_CASE("sample region tuning level and pan change sampler playback")
+{
+    const auto audio = rampSample();
+    SampleRegion region {&audio};
+    SourceProcessorConfig config;
+    config.source = SourceType::Sampler;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    config.level = 1.0F;
+    config.pan = -1.0F;
+    const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    const auto original = render(config, on, 8).left;
+
+    region.tune = 1200;
+    const auto tuned = render(config, on, 8).left;
+    CHECK(tuned[1] == doctest::Approx(original[2]));
+    region.tune = 0;
+    region.transpose = 12;
+    CHECK(render(config, on, 8).left == tuned);
+
+    region.transpose = 0;
+    region.volume = -6.0F;
+    const auto quieter = render(config, on, 8).left;
+    CHECK(quieter[1] == doctest::Approx(original[1] * std::pow(10.0F, -6.0F / 20.0F)));
+
+    config.pan = 0.0F;
+    region.volume = 0.0F;
+    region.pan = 100.0F;
+    const auto panned = render(config, on, 8);
+    CHECK(panned.left[1] == 0.0F);
+    CHECK(panned.right[1] > 0.0F);
+}
+
+TEST_CASE("sample processor rejects unsupported region tuning values")
+{
+    const auto audio = rampSample();
+    auto region = SampleRegion {&audio};
+    SourceProcessorConfig config;
+    config.source = SourceType::Sampler;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    region.volume = -145.0F;
+    SourceProcessor processor;
+    processor.prepare(48000.0);
+    processor.configure(config);
+    std::array<float, 1> left {};
+    std::array<float, 1> right {};
+    const std::array<MidiEvent, 1> on {{{MidiEvent::Type::NoteOn, 0, 60, 127}}};
+    processor.processBlock(left.data(), right.data(), 1, on.data(), 1);
+    CHECK(left[0] == 0.0F);
+}
+
 TEST_CASE("granular position and window controls change the rendered grains")
 {
     const auto audio = rampSample (1000.0);
@@ -954,6 +1008,15 @@ TEST_CASE("the compiler reports all missing active assets and leaves inactive re
     const auto silent = renderGraph (*compiled.preset);
     CHECK(silent.left == StereoBlock {}.left);
     CHECK(silent.right == StereoBlock {}.right);
+}
+
+TEST_CASE("the compiler leaves missing local assets nonblocking when no path reaches the output")
+{
+    const solstice::synth::LocalAssetResolver assets(
+        std::vector<std::filesystem::path> {}, std::vector<std::filesystem::path> {});
+    const auto compiled = compileRuntimePreset(*graphDocument(0x02U), assets);
+    REQUIRE(compiled.preset);
+    CHECK(hasAudio(renderGraph(*compiled.preset).left));
 }
 
 TEST_CASE("mute and solo exclude sources from asset resolution and the mix")

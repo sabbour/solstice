@@ -73,6 +73,9 @@ struct PreparedRegion
     std::size_t end;
     std::size_t loopStart;
     std::size_t loopEnd;
+    double pitchSemitones;
+    float leftGain;
+    float rightGain;
 };
 
 std::optional<PreparedRegion> prepareRegion (const SampleRegion& region) noexcept
@@ -83,7 +86,11 @@ std::optional<PreparedRegion> prepareRegion (const SampleRegion& region) noexcep
         || region.rootNote < 0 || region.rootNote > 127
         || region.lowNote < 0 || region.highNote > 127 || region.lowNote > region.highNote
         || region.lowVelocity < 0 || region.highVelocity > 127
-        || region.lowVelocity > region.highVelocity)
+        || region.lowVelocity > region.highVelocity
+        || region.tune < -10'000 || region.tune > 10'000
+        || region.transpose < -127 || region.transpose > 127
+        || ! std::isfinite (region.volume) || region.volume < -144.0F || region.volume > 48.0F
+        || ! std::isfinite (region.pan) || region.pan < -100.0F || region.pan > 100.0F)
         return std::nullopt;
 
     const auto frames = static_cast<std::size_t> (audio->frameCount());
@@ -108,7 +115,12 @@ std::optional<PreparedRegion> prepareRegion (const SampleRegion& region) noexcep
         region.startFrame,
         end,
         canLoop ? static_cast<std::size_t> (loopStart) : 0,
-        canLoop ? static_cast<std::size_t> (loopEnd) : 0
+        canLoop ? static_cast<std::size_t> (loopEnd) : 0,
+        static_cast<double> (region.transpose) + 0.01 * static_cast<double> (region.tune),
+        static_cast<float> (std::pow (10.0, static_cast<double> (region.volume) / 20.0))
+            * (region.pan <= 0.0F ? 1.0F : 1.0F - region.pan / 100.0F),
+        static_cast<float> (std::pow (10.0, static_cast<double> (region.volume) / 20.0))
+            * (region.pan >= 0.0F ? 1.0F : 1.0F + region.pan / 100.0F)
     };
 }
 
@@ -136,8 +148,8 @@ StereoFrame readFrames (const PreparedRegion& region, double position, bool loop
                             ? region.loopStart
                             : std::min (first + 1, region.end - 1);
     const auto fraction = static_cast<float> (position - static_cast<double> (first));
-    return {interpolate (region.left[first], region.left[second], fraction),
-            interpolate (region.right[first], region.right[second], fraction)};
+    return {interpolate (region.left[first], region.left[second], fraction) * region.leftGain,
+            interpolate (region.right[first], region.right[second], fraction) * region.rightGain};
 }
 
 float noiseSample (std::uint32_t& state) noexcept
@@ -413,7 +425,8 @@ private:
         if (voice.sample != nullptr)
         {
             const auto keyOffset = config.pitchKeytracking ? voice.note - voice.sample->rootNote : 0;
-            const auto semitones = keyOffset + static_cast<double> (config.pitchSemitones);
+            const auto semitones = keyOffset + static_cast<double> (config.pitchSemitones)
+                + voice.sample->pitchSemitones;
             voice.sampleStep = (voice.sample->sampleRate / sampleRate) * std::exp2 (semitones / 12.0);
         }
     }

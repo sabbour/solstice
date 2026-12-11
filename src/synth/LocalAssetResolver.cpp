@@ -1,0 +1,362 @@
+#include "LocalAssetResolver.h"
+
+#include "AssetDecoder.h"
+#include "Win.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <fstream>
+#include <iterator>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <utility>
+
+namespace solstice::synth
+{
+namespace
+{
+enum class AssetKind
+{
+    Wavetable,
+    Instrument
+};
+
+struct IndexedFile
+{
+    std::filesystem::path file;
+    std::filesystem::path root;
+};
+
+struct InstalledRoots
+{
+    std::vector<std::filesystem::path> wavetable;
+    std::vector<std::filesystem::path> instrument;
+};
+
+std::optional<std::pair<std::uint32_t, std::string>> readIdentity(
+    const std::filesystem::path& file)
+{
+    std::ifstream input(file, std::ios::binary);
+    if (!input)
+        return std::nullopt;
+
+    std::array<char, 136> bytes {};
+    input.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    const auto size = static_cast<std::size_t>(input.gcount());
+    if (size < 10U || std::string_view(bytes.data(), 4) != "ROLI")
+        return std::nullopt;
+
+    std::uint32_t version = 0;
+    for (std::uint32_t shift = 0; shift < 32U; shift += 8U)
+        version |= static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[4U + shift / 8U])) << shift;
+
+    const auto begin = bytes.begin() + 8;
+    const auto end = bytes.begin() + static_cast<std::ptrdiff_t>(size);
+    const auto terminator = std::find(begin, end, '\0');
+    if (terminator == end || terminator == begin || std::distance(begin, terminator) > 64)
+        return std::nullopt;
+    return std::pair<std::uint32_t, std::string> {
+        version, std::string(begin, terminator)
+    };
+}
+
+bool validHexUuid(std::string_view id)
+{
+    return id.size() == 32U && std::all_of(id.begin(), id.end(), [](const char value)
+    {
+        return (value >= '0' && value <= '9')
+            || (value >= 'a' && value <= 'f')
+            || (value >= 'A' && value <= 'F');
+    });
+}
+
+std::string hyphenateUuid(std::string_view id)
+{
+    return std::string(id.substr(0, 8)) + "-" + std::string(id.substr(8, 4)) + "-"
+        + std::string(id.substr(12, 4)) + "-" + std::string(id.substr(16, 4)) + "-"
+        + std::string(id.substr(20));
+}
+
+std::optional<std::string> indexedId(const std::filesystem::path& file, AssetKind kind)
+{
+    const auto identity = readIdentity(file);
+    if (!identity || !validHexUuid(identity->second))
+        return std::nullopt;
+    if (kind == AssetKind::Wavetable)
+        return identity->first == 1U ? std::optional<std::string>(identity->second) : std::nullopt;
+    if (identity->first != 1U && identity->first != 2U)
+        return std::nullopt;
+    return hyphenateUuid(identity->second);
+}
+
+std::string lowercaseExtension(const std::filesystem::path& file)
+{
+    auto extension = file.extension().u8string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+        [](const unsigned char value)
+        {
+            return static_cast<char>(std::tolower(value));
+        });
+    return extension;
+}
+
+bool hasNoReparsePoint(const std::filesystem::path& path)
+{
+    const auto reparse = solstice::win::hasReparsePoint(path);
+    return reparse.status.ok && !reparse.present;
+}
+
+bool confined(const std::filesystem::path& file, const std::filesystem::path& root)
+{
+    const auto relative = file.lexically_relative(root);
+    return !relative.empty() && !relative.is_absolute()
+        && (relative == "." || *relative.begin() != "..");
+}
+
+std::optional<std::filesystem::path> canonicalRoot(const std::filesystem::path& root)
+{
+    if (root.empty())
+        return std::nullopt;
+    std::error_code error;
+    if (!std::filesystem::is_directory(root, error) || error || !hasNoReparsePoint(root))
+        return std::nullopt;
+    auto result = std::filesystem::weakly_canonical(root, error);
+    if (error || result.empty() || !result.is_absolute())
+        return std::nullopt;
+    return result;
+}
+
+std::vector<std::filesystem::path> filesUnder(
+    const std::filesystem::path& root, std::string_view extension)
+{
+    std::vector<std::filesystem::path> files;
+    std::error_code error;
+    constexpr auto options = std::filesystem::directory_options::skip_permission_denied;
+    std::filesystem::recursive_directory_iterator iterator(root, options, error);
+    const std::filesystem::recursive_directory_iterator end;
+    while (iterator != end)
+    {
+        const auto path = iterator->path();
+        std::error_code typeError;
+        const auto directory = iterator->is_directory(typeError);
+        const auto regular = iterator->is_regular_file(typeError);
+        if (!typeError && !hasNoReparsePoint(path))
+        {
+            if (directory)
+                iterator.disable_recursion_pending();
+        }
+        else if (!typeError && regular && lowercaseExtension(path) == extension)
+        {
+            files.push_back(path);
+        }
+
+        iterator.increment(error);
+        if (error)
+            error.clear();
+    }
+    std::sort(files.begin(), files.end(), [](const auto& left, const auto& right)
+    {
+        return left.generic_u8string() < right.generic_u8string();
+    });
+    return files;
+}
+
+void indexRoots(
+    const std::vector<std::filesystem::path>& roots,
+    AssetKind kind,
+    std::unordered_map<std::string, IndexedFile>& index)
+{
+    const std::string_view extension = kind == AssetKind::Wavetable
+        ? ".equatorwavetable" : ".roliinstrument";
+    for (const auto& requestedRoot : roots)
+    {
+        const auto root = canonicalRoot(requestedRoot);
+        if (!root)
+            continue;
+        for (const auto& file : filesUnder(*root, extension))
+        {
+            std::error_code error;
+            const auto canonical = std::filesystem::weakly_canonical(file, error);
+            if (error || !confined(canonical, *root) || !hasNoReparsePoint(file))
+                continue;
+            if (auto id = indexedId(canonical, kind))
+                index.try_emplace(std::move(*id), IndexedFile {canonical, *root});
+        }
+    }
+}
+
+std::optional<IndexedFile> usableIndexEntry(
+    const std::unordered_map<std::string, IndexedFile>& index,
+    std::string_view id)
+{
+    const auto entry = index.find(std::string(id));
+    if (entry == index.end() || !hasNoReparsePoint(entry->second.file))
+        return std::nullopt;
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(entry->second.file, error) || error)
+        return std::nullopt;
+    const auto canonical = std::filesystem::weakly_canonical(entry->second.file, error);
+    if (error || !confined(canonical, entry->second.root) || canonical != entry->second.file)
+        return std::nullopt;
+    return entry->second;
+}
+
+InstalledRoots installedRoots()
+{
+    const auto documents = solstice::win::knownFolder(
+        solstice::win::KnownFolder::PublicDocuments);
+    if (!documents.status.ok)
+        return {};
+
+    const auto roli = documents.path / "ROLI";
+    const auto factory = roli / "Equator2" / "Factory Library";
+    const auto soundpacks = roli / "Soundpacks";
+    return {
+        {factory / "Wavetables", soundpacks},
+        {factory / "Samples", soundpacks}
+    };
+}
+
+std::optional<std::filesystem::path> confinedSampleFile(
+    const IndexedFile& instrument,
+    const InstrumentRegion& region)
+{
+    const auto raw = instrument.file.parent_path() / region.sampleName;
+    if (!hasNoReparsePoint(raw))
+        return std::nullopt;
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(raw, error) || error)
+        return std::nullopt;
+    const auto canonical = std::filesystem::weakly_canonical(raw, error);
+    if (error || canonical != region.sampleFile
+        || !confined(canonical, instrument.file.parent_path())
+        || !confined(canonical, instrument.root))
+    {
+        return std::nullopt;
+    }
+    return canonical;
+}
+} // namespace
+
+struct LocalAssetResolver::Impl
+{
+    struct LoadedInstrument
+    {
+        std::vector<std::unique_ptr<DecodedAudio>> audio;
+        std::vector<SampleRegion> regions;
+    };
+
+    std::unordered_map<std::string, IndexedFile> wavetableFiles;
+    std::unordered_map<std::string, IndexedFile> instrumentFiles;
+    mutable std::unordered_map<std::string, std::unique_ptr<DecodedWavetable>> wavetables;
+    mutable std::unordered_map<std::string, std::unique_ptr<LoadedInstrument>> instruments;
+};
+
+LocalAssetResolver::LocalAssetResolver()
+    : impl_(std::make_unique<Impl>())
+{
+    const auto roots = installedRoots();
+    indexRoots(roots.wavetable, AssetKind::Wavetable, impl_->wavetableFiles);
+    indexRoots(roots.instrument, AssetKind::Instrument, impl_->instrumentFiles);
+}
+
+LocalAssetResolver::LocalAssetResolver(
+    std::vector<std::filesystem::path> wavetableRoots,
+    std::vector<std::filesystem::path> instrumentRoots)
+    : impl_(std::make_unique<Impl>())
+{
+    indexRoots(wavetableRoots, AssetKind::Wavetable, impl_->wavetableFiles);
+    indexRoots(instrumentRoots, AssetKind::Instrument, impl_->instrumentFiles);
+}
+
+LocalAssetResolver::~LocalAssetResolver() = default;
+
+const DecodedWavetable* LocalAssetResolver::resolveWavetable(std::string_view id) const
+{
+    const std::string key(id);
+    const auto cached = impl_->wavetables.find(key);
+    if (cached != impl_->wavetables.end())
+        return cached->second.get();
+
+    const auto file = usableIndexEntry(impl_->wavetableFiles, id);
+    if (!file)
+        return nullptr;
+    auto decoded = decodeEquatorWavetable(file->file);
+    if (!decoded.ok() || decoded.value.id != id)
+        return nullptr;
+
+    auto owned = std::make_unique<DecodedWavetable>(std::move(decoded.value));
+    const auto* result = owned.get();
+    impl_->wavetables.emplace(key, std::move(owned));
+    return result;
+}
+
+ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
+{
+    const std::string key(id);
+    const auto cached = impl_->instruments.find(key);
+    if (cached != impl_->instruments.end())
+    {
+        return {
+            nullptr,
+            cached->second->regions.data(),
+            cached->second->regions.size()
+        };
+    }
+
+    const auto file = usableIndexEntry(impl_->instrumentFiles, id);
+    if (!file)
+        return {};
+    auto decoded = decodeRoliInstrument(file->file);
+    if (!decoded.ok() || hyphenateUuid(decoded.value.uuid) != id)
+        return {};
+
+    auto owned = std::make_unique<Impl::LoadedInstrument>();
+    owned->audio.reserve(decoded.value.regions.size());
+    owned->regions.reserve(decoded.value.regions.size());
+    std::unordered_map<std::string, DecodedAudio*> decodedFiles;
+    for (const auto& sourceRegion : decoded.value.regions)
+    {
+        const auto sampleFile = confinedSampleFile(*file, sourceRegion);
+        if (!sampleFile)
+            return {};
+        const auto pathKey = sampleFile->generic_u8string();
+        auto audio = decodedFiles.find(pathKey);
+        if (audio == decodedFiles.end())
+        {
+            auto sample = decodeRoliAudio(*sampleFile);
+            if (!sample.ok())
+                return {};
+            auto sampleOwner = std::make_unique<DecodedAudio>(std::move(sample.value));
+            audio = decodedFiles.emplace(pathKey, sampleOwner.get()).first;
+            owned->audio.push_back(std::move(sampleOwner));
+        }
+
+        SampleRegion region;
+        region.audio = audio->second;
+        region.rootNote = sourceRegion.pitchKeyCenter;
+        region.lowNote = sourceRegion.lowKey;
+        region.highNote = sourceRegion.highKey;
+        region.lowVelocity = sourceRegion.lowVelocity;
+        region.highVelocity = sourceRegion.highVelocity;
+        region.startFrame = static_cast<std::size_t>(sourceRegion.offset);
+        region.endFrame = static_cast<std::size_t>(sourceRegion.end);
+        region.loop = sourceRegion.loopMode != 0;
+        region.loopStart = static_cast<std::size_t>(sourceRegion.loopStart);
+        region.loopEnd = static_cast<std::size_t>(sourceRegion.loopEnd);
+        region.tune = sourceRegion.tune;
+        region.transpose = sourceRegion.transpose;
+        region.volume = static_cast<float>(sourceRegion.volume);
+        region.pan = static_cast<float>(sourceRegion.pan);
+        owned->regions.push_back(region);
+    }
+
+    const auto result = ResolvedSample {
+        nullptr, owned->regions.data(), owned->regions.size()
+    };
+    impl_->instruments.emplace(key, std::move(owned));
+    return result;
+}
+} // namespace solstice::synth
