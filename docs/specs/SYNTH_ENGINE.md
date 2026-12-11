@@ -61,6 +61,12 @@ The engine honors the preset voice mode, polyphony, portamento, and pitch rules.
 
 The effect chain accepts the effect types that the preset schema defines. It uses the stored slot order, power state, settings, and routes. An unsupported effect returns a compile error instead of a silent omission.
 
+Slots 1 to 6 process FX 1, and slots 7 to 12 process FX 2. Empty slots and powered-off slots pass audio unchanged. The output VCAs apply to FX 1, FX 2, and Dry before the lanes. Dry bypasses the effect rack.
+
+The first runtime effect is Utility Gain. It uses the stored gain mapping to change the lane level. A Utility Gain slot with a non-default Pan, Width, Phase Shift, or Output Config value returns a compile error until those controls have exact render proof.
+
+Mixed adds the processed FX 1 signal to the FX 2 input before slots 7 to 12. Parallel keeps the lane inputs separate. The two feedback configurations return a compile error because the feedback timing has no exact native test yet.
+
 ### Show source playback
 
 The selected source display shows a static shape for the current asset while no note plays. During playback, the display moves a playhead or phase trace at a bounded UI rate. The display uses audio feedback snapshots. It does not read the preset or the audio buffer on the message-thread paint path.

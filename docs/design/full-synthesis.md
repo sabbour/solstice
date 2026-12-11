@@ -157,7 +157,7 @@ Branch `synth/routing-modulation`. Add filters, source and FX routing, LFOs, env
 
 ### Slice G: effects
 
-Branch `synth/effects`. Add the 12-slot effect chain, one family at a time, with compile failures for unsupported types.
+Branch `synth/effects`. Add the 12-slot effect chain, one family at a time, with compile failures for unsupported types. The first slice implements Utility Gain level, Mixed and Parallel lane routing, output VCAs, and Dry bypass. Pan, Width, phase, output configuration, and both feedback modes stay blocked until exact native tests prove their sound.
 
 ### Slice H: source and modulation feedback
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EffectRack.h"
 #include "FilterProcessor.h"
 #include "SourceProcessor.h"
 
@@ -64,6 +65,8 @@ struct RuntimeSource
  * The control thread owns these compiled values. The preset does not retain the document or resolver.
  * The filters and their sends use the order Filter 1, then Filter 2.
  * Each filter sends its output to FX 1, FX 2, and Dry in that order.
+ * Effects use slots 1 to 6 for FX 1 and slots 7 to 12 for FX 2.
+ * The output gains use FX 1, FX 2, and Dry in that order.
  * Copying the preset can throw std::bad_alloc. Copies borrow the same assets.
  */
 struct RuntimePreset
@@ -71,6 +74,8 @@ struct RuntimePreset
     std::array<RuntimeSource, 6> sources;
     std::array<FilterConfig, 2> filters;
     std::array<std::array<float, 3>, 2> filterSends {};
+    EffectRackConfig effects;
+    std::array<float, 3> outputGains {};
 };
 
 /** Identifies a compile error. Any thread can copy this value without failure. */
@@ -79,13 +84,16 @@ enum class RuntimePresetError
     InvalidDocument,
     UnsupportedSourceType,
     UnsupportedFilterRouting,
+    UnsupportedEffectType,
+    UnsupportedEffectRouting,
+    UnsupportedEffectSetting,
     MissingAsset
 };
 
 /**
  * The compile result owns its diagnostics and, on success, its runtime preset.
- * A diagnostic names a one-based source slot. Zero identifies a document error
- * or an unsupported graph rule.
+ * A diagnostic names a one-based source or effect slot.
+ * A zero slot identifies a document or graph rule error.
  * The asset ID is empty if the preset has no reference. Copying can throw std::bad_alloc.
  */
 struct RuntimePresetResult
@@ -95,6 +103,7 @@ struct RuntimePresetResult
         RuntimePresetError error;
         std::size_t source;
         std::string assetId;
+        std::size_t effectSlot = 0;
     };
 
     std::optional<RuntimePreset> preset;
@@ -147,7 +156,9 @@ private:
     std::array<FilterProcessor, 2> filters;
     std::array<StereoBlock, 6> sourceBuffers;
     std::array<StereoBlock, 5> buses;
+    EffectRack effects;
     std::array<std::array<float, 5>, 6> sourceSends {};
     std::array<std::array<float, 3>, 2> filterSends;
+    std::array<float, 3> outputGains;
 };
 } // namespace solstice::synth
