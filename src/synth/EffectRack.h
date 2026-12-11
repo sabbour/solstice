@@ -1,7 +1,10 @@
 #pragma once
 
+#include "FilterProcessor.h"
+
 #include <array>
 #include <cstddef>
+#include <memory>
 
 namespace solstice::synth
 {
@@ -35,8 +38,73 @@ enum class EffectRouting
     Parallel
 };
 
+/** One compiled Bitcrusher setting group. Any thread can copy it without failure. */
+struct BitcrusherConfig
+{
+    float drive = 0.0F;
+    float crush = 0.0F;
+    float reduce = 0.0F;
+    float tone = 1.0F;
+    float dryWet = 1.0F;
+    float level = 1.0F;
+};
+
+/** One compiled Simple Distortion setting group. Any thread can copy it without failure. */
+struct SimpleDistortionConfig
+{
+    float drive = 0.2F;
+    float bass = 0.5F;
+    float tone = 1.0F;
+    float fuzz = 0.75F;
+    float bite = 0.2F;
+    float dryWet = 1.0F;
+    float level = 0.4F;
+};
+
+/** Supported five-band EQ responses. Any thread can copy the value without failure. */
+enum class EqualizerBandType
+{
+    Peak = 0,
+    LowShelf = 1,
+    HighShelf = 2
+};
+
 /**
- * One compiled effect slot. The slot owns no resources and has no state.
+ * One compiled EQ band. Frequency stays normalized until the processor prepares the sample rate.
+ * Any thread can copy it without failure.
+ */
+struct EqualizerBandConfig
+{
+    float frequency = 0.5F;
+    float gain = 0.0F;
+    float q = 0.2F;
+    EqualizerBandType type = EqualizerBandType::Peak;
+};
+
+/** One compiled five-band EQ. Bands keep file order, and any thread can copy the value without failure. */
+struct EqualizerConfig
+{
+    std::array<EqualizerBandConfig, 5> bands {{
+        {1.0F / 6.0F, 0.0F, 0.2F, EqualizerBandType::Peak},
+        {1.0F / 3.0F, 0.0F, 0.2F, EqualizerBandType::Peak},
+        {0.5F, 0.0F, 0.2F, EqualizerBandType::Peak},
+        {2.0F / 3.0F, 0.0F, 0.2F, EqualizerBandType::Peak},
+        {5.0F / 6.0F, 0.0F, 0.2F, EqualizerBandType::Peak}
+    }};
+};
+
+/**
+ * One compiled Effect Filter. It owns copied settings and no audio state.
+ * Any thread can copy it without failure.
+ */
+struct EffectFilterConfig
+{
+    FilterConfig filter;
+    float dryWet = 1.0F;
+};
+
+/**
+ * One compiled effect slot. The slot owns copied values and has no state.
  * Any thread can copy it without failure.
  */
 struct EffectSlotConfig
@@ -44,6 +112,10 @@ struct EffectSlotConfig
     EffectType type = EffectType::Empty;
     bool enabled = false;
     float utilityGain = 1.0F;
+    BitcrusherConfig bitcrusher;
+    SimpleDistortionConfig simpleDistortion;
+    EqualizerConfig equalizer;
+    EffectFilterConfig filter;
 };
 
 /**
@@ -65,8 +137,12 @@ struct EffectRackConfig
 class EffectRack
 {
 public:
-    // Control thread. Copies the settings and does not retain external data.
-    explicit EffectRack (const EffectRackConfig& config) noexcept;
+    // Control thread. Copies the settings and prepares fixed state. Construction can allocate.
+    explicit EffectRack (const EffectRackConfig& config, double sampleRate = 48000.0);
+    ~EffectRack();
+
+    // Control thread. Clears every stateful effect. It cannot fail or allocate.
+    void reset() noexcept;
 
     // Audio thread. Overwrites four distinct buffers of at least frames samples.
     // Empty, disabled, and bypassed effects leave the input samples unchanged.
@@ -74,8 +150,7 @@ public:
                        std::size_t frames) noexcept;
 
 private:
-    std::array<float, 12> utilityGains {};
-    bool bypass = false;
-    EffectRouting routing = EffectRouting::Mixed;
+    struct State;
+    std::unique_ptr<State> state;
 };
 } // namespace solstice::synth

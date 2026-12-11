@@ -223,9 +223,10 @@ std::optional<RuntimeAmpEnvelope> compileAmpEnvelope (const Parameters& paramete
     };
 }
 
-FilterConfig compileFilter (const Parameters& parameters, std::size_t index)
+FilterConfig compileFilter (const Parameters& parameters, const std::string& prefix,
+                            double defaultType = 0.0, double defaultCutoff = 55.0 / 93.0,
+                            double defaultResonance = 0.1)
 {
-    const auto prefix = "Filter " + std::to_string (index + 1) + " ";
     const auto raw = [&] (const char* field, double fallback = 0.0)
     {
         return number (parameters, prefix + field, fallback);
@@ -236,15 +237,15 @@ FilterConfig compileFilter (const Parameters& parameters, std::size_t index)
     };
 
     FilterConfig filter;
-    const auto type = raw ("Type");
+    const auto type = raw ("Type", defaultType);
     if (type >= static_cast<int> (FilterType::LP12) && type <= static_cast<int> (FilterType::Wavefolder)
         && type == std::floor (type))
     {
         filter.type = static_cast<FilterType> (static_cast<int> (type));
         filter.enabled = raw ("Enabled") > 0.5;
     }
-    filter.cutoffHz = 20.0 * std::pow (750.0, unit ("Cutoff", 55.0 / 93.0));
-    filter.resonance = unit ("Resonance", 0.1);
+    filter.cutoffHz = 20.0 * std::pow (750.0, unit ("Cutoff", defaultCutoff));
+    filter.resonance = unit ("Resonance", defaultResonance);
     filter.drive = unit ("Drive");
     // The native comb uses 0.5 to 50 ms. The preset format does not give a time conversion.
     filter.combDelaySeconds = 0.0005 * std::pow (100.0, unit ("Comb Delay", 0.5));
@@ -301,20 +302,76 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
 
         if (slot.type == EffectType::Empty || ! slot.enabled)
             continue;
-        if (slot.type != EffectType::UtilityGain)
+        const auto raw = [&] (const std::string& field, double fallback = 0.0)
         {
-            result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedEffectType, 0, {}, i + 1});
-            continue;
+            return number (parameters, prefix + field, fallback);
+        };
+        const auto unit = [&] (const std::string& field, double fallback)
+        {
+            return static_cast<float> (std::clamp (raw (field, fallback), 0.0, 1.0));
+        };
+        bool supportedSettings = true;
+        switch (slot.type)
+        {
+            case EffectType::Bitcrusher:
+                slot.bitcrusher = {
+                    unit ("Bitcrusher Drive", 0.0), unit ("Bitcrusher Crush", 0.0),
+                    unit ("Bitcrusher Reduce", 0.0), unit ("Bitcrusher Tone", 1.0),
+                    unit ("Bitcrusher Dry / Wet", 1.0), unit ("Bitcrusher Level", 1.0)};
+                break;
+            case EffectType::SimpleDistortion:
+                slot.simpleDistortion = {
+                    unit ("Simple Distortion Drive", 0.2),
+                    unit ("Simple Distortion Bass", 0.5),
+                    unit ("Simple Distortion Tone", 1.0),
+                    unit ("Simple Distortion Fuzz", 0.75),
+                    unit ("Simple Distortion Bite", 0.2),
+                    unit ("Simple Distortion Dry / Wet", 1.0),
+                    unit ("Simple Distortion Level", 0.4)};
+                break;
+            case EffectType::Equalizer:
+                for (std::size_t band = 0; band < slot.equalizer.bands.size(); ++band)
+                {
+                    const auto numberText = std::to_string (band + 1);
+                    const double frequencyDefault = (static_cast<double> (band) + 1.0) / 6.0;
+                    const auto typeValue = raw ("EQ Type " + numberText, 0.0);
+                    if (typeValue < 0.0 || typeValue > 2.0 || typeValue != std::floor (typeValue))
+                        supportedSettings = false;
+                    auto& compiled = slot.equalizer.bands[band];
+                    compiled.frequency = unit ("EQ Frequency " + numberText, frequencyDefault);
+                    compiled.gain = static_cast<float> (std::clamp (
+                        raw ("EQ Gain " + numberText), -1.0, 1.0));
+                    compiled.q = unit ("EQ Q " + numberText, 0.2);
+                    compiled.type = typeValue == 1.0 ? EqualizerBandType::LowShelf
+                        : typeValue == 2.0 ? EqualizerBandType::HighShelf
+                                           : EqualizerBandType::Peak;
+                }
+                break;
+            case EffectType::Filter:
+            {
+                const auto typeValue = raw ("Filter Type", 7.0);
+                if (typeValue < 0.0 || typeValue > 14.0 || typeValue != std::floor (typeValue))
+                    supportedSettings = false;
+                slot.filter.filter = compileFilter (
+                    parameters, prefix + "Filter ", 7.0, 1.0, 0.0);
+                slot.filter.filter.enabled = true;
+                slot.filter.dryWet = unit ("Filter Dry / Wet", 1.0);
+                break;
+            }
+            case EffectType::UtilityGain:
+                slot.utilityGain = utilityGain (raw ("Utility Gain", 0.5));
+                supportedSettings =
+                       neutralEffectSetting (parameters, prefix + "Utility Pan", 0.0)
+                    && neutralEffectSetting (parameters, prefix + "Utility Width", 0.5)
+                    && neutralEffectSetting (parameters, prefix + "Utility Phase Shift L", 0.0)
+                    && neutralEffectSetting (parameters, prefix + "Utility Phase Shift R", 0.0)
+                    && neutralEffectSetting (parameters, prefix + "Utility Output Config", 0.0);
+                break;
+            default:
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedEffectType, 0, {}, i + 1});
+                continue;
         }
-
-        slot.utilityGain = utilityGain (number (parameters, prefix + "Utility Gain", 0.5));
-        const bool supportedSettings =
-               neutralEffectSetting (parameters, prefix + "Utility Pan", 0.0)
-            && neutralEffectSetting (parameters, prefix + "Utility Width", 0.5)
-            && neutralEffectSetting (parameters, prefix + "Utility Phase Shift L", 0.0)
-            && neutralEffectSetting (parameters, prefix + "Utility Phase Shift R", 0.0)
-            && neutralEffectSetting (parameters, prefix + "Utility Output Config", 0.0);
         if (! supportedSettings)
             result.diagnostics.push_back ({
                 RuntimePresetError::UnsupportedEffectSetting, 0, {}, i + 1});
@@ -359,7 +416,8 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
 
     for (std::size_t i = 0; i < runtime.filterSends.size(); ++i)
     {
-        runtime.filters[i] = compileFilter (parameters, i);
+        runtime.filters[i] = compileFilter (
+            parameters, "Filter " + std::to_string (i + 1) + " ");
         for (std::size_t output = 0; output < runtime.filterSends[i].size(); ++output)
             runtime.filterSends[i][output] = mixerGain (number (parameters, "Input "
                 + std::to_string (i + 1) + " to " + std::string (busNames[outputStart + output]) + " Mixer Gain"));
@@ -508,7 +566,7 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
 }
 
 PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate)
-    : effects (preset.effects), filterSends (preset.filterSends)
+    : effects (preset.effects, sampleRate), filterSends (preset.filterSends)
 {
     if (! std::isfinite (sampleRate) || sampleRate < 1.0 || sampleRate > 384000.0)
         sampleRate = 48000.0;
@@ -544,6 +602,7 @@ void PresetProcessor::reset() noexcept
     for (auto& outputs : filters)
         for (auto& filter : outputs)
             filter->reset();
+    effects.reset();
 }
 
 void PresetProcessor::processBlock (StereoBlock& output, const MidiEvent* events, std::size_t eventCount) noexcept

@@ -67,7 +67,9 @@ The effect chain accepts the effect types that the preset schema defines. It use
 
 Slots 1 to 6 process FX 1, and slots 7 to 12 process FX 2. Empty slots and powered-off slots pass audio unchanged. The output VCAs apply to FX 1, FX 2, and Dry before the lanes. Dry bypasses the effect rack.
 
-The first runtime effect is Utility Gain. It uses the stored gain mapping to change the lane level. A Utility Gain slot with a non-default Pan, Width, Phase Shift, or Output Config value returns a compile error until those controls have exact render proof.
+The runtime effect rack processes Bitcrusher, Simple Distortion, five-band EQ, Filter, and Utility Gain. Bitcrusher uses Drive, Reduce, Crush, Tone, Level, and Dry / Wet. Simple Distortion uses Drive, Bass, Tone, Fuzz, Bite, Level, and Dry / Wet. The EQ uses the documented frequency, Q, and gain mappings for its five bands. Filter applies the shared filter responses and its Dry / Wet value. Each active slot uses stored settings and the native defaults for records that the preset omits.
+
+Utility Gain uses the stored gain mapping to change the lane level. A Utility Gain slot with a non-default Pan, Width, Phase Shift, or Output Config value returns a compile error. Those controls need exact render proof. Every other active effect type returns a compile error.
 
 Mixed adds the processed FX 1 signal to the FX 2 input before slots 7 to 12. Parallel keeps the lane inputs separate. The two feedback configurations return a compile error because the feedback timing has no exact native test yet.
 
