@@ -303,7 +303,8 @@ HelpNotice connectionNotice(juce::String reason)
 
 HelpNotice storedCurveNotice()
 {
-    return unsupported("Solstice keeps the stored curve points of this preset.", "Play the piano to hear the curve.");
+    return unsupported("This preset is read-only, so its curve points cannot change.",
+                       "Use SAVE AS to make an editable copy, then edit the curve points.");
 }
 
 HelpNotice liveMacroNotice()

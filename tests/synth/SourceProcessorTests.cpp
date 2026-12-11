@@ -1675,6 +1675,52 @@ TEST_CASE("Strike reachability keeps a zero-base output source active")
         *compiled.preset, &peakStrike, 1).left));
 }
 
+TEST_CASE("a planned STRIKE0 point edit changes the Strike route output")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x02U, "0", "0", "1", {
+        {"Source 2 to Dry Mixer Gain", "1"},
+        {"Output to FX 1 Mixer Gain", "0"},
+        {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"},
+        {"Amp Envelope Level", "0"},
+        {"Amp Envelope Attack", "0"},
+        {"Amp Envelope Decay", "0"},
+        {"Amp Envelope Sustain", "1"}
+    });
+    auto bytes = *base->bytes();
+    const auto close = bytes.find ("</MODMATRIX>");
+    REQUIRE(close != std::string::npos);
+    bytes.insert (close,
+        connection ("Strike 1:0", "Amp Envelope:4")
+        + connection ("Amp Envelope:0", "Output Mixer Gain:2"));
+    const auto linear = preset::parse (std::move (bytes));
+    REQUIRE(linear.valid());
+
+    // STRIKE0 is empty, so the add writes (0, 0), (0.5, 1), and (1, 1).
+    const auto plan = preset::planExpressionPointAdd (*linear.document, "STRIKE0", "0.5", "1.0");
+    REQUIRE(plan.valid());
+    const auto edited = preset::apply (*linear.document, plan.plan);
+    REQUIRE(edited.valid());
+
+    const auto peak = [&assets] (const preset::PresetDocument& document)
+    {
+        const auto compiled = compileRuntimePreset (document, assets);
+        REQUIRE(compiled.preset);
+        constexpr MidiEvent halfStrike {MidiEvent::Type::NoteOn, 16, 60, 64};
+        const auto output = renderGraph (*compiled.preset, &halfStrike, 1);
+        float result = 0.0F;
+        for (const auto sample : output.left)
+            result = std::max (result, std::abs (sample));
+        return result;
+    };
+    const auto linearPeak = peak (*linear.document);
+    const auto editedPeak = peak (*edited.document);
+    REQUIRE(linearPeak > 0.001F);
+    // Velocity 64 maps to about 0.5 on the linear curve and to 1 on the edited curve.
+    CHECK(editedPeak > linearPeak * 1.5F);
+}
+
 TEST_CASE("Amp Envelope output routes keep held and releasing voice envelopes separate")
 {
     const GeneratedAssets assets;

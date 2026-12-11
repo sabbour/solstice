@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
+#include <functional>
+#include <optional>
 #include <system_error>
 #include <utility>
 
@@ -120,6 +123,77 @@ bool isReadbackField(const std::string& fieldId)
                 == weightSuffix);
 }
 
+// The Expression curve name of a point edit, for example "SLIDE0" from "SLIDE0.point.2.x".
+std::optional<std::string> expressionPointCurve(std::string_view fieldId)
+{
+    const auto dot = fieldId.find(".point.");
+    if (dot == std::string_view::npos || dot < 2)
+        return std::nullopt;
+    const auto name = fieldId.substr(0, dot);
+    const auto prefix = name.substr(0, name.size() - 1);
+    if (name.back() < '0' || name.back() > '3'
+        || (prefix != "STRIKE" && prefix != "GLIDE" && prefix != "SLIDE"
+            && prefix != "PRESS" && prefix != "LIFT"))
+        return std::nullopt;
+    return std::string(name);
+}
+
+double parsedNumber(const std::string& text, double fallback)
+{
+    char* end = nullptr;
+    const auto value = std::strtod(text.c_str(), &end);
+    return end == text.c_str() + text.size() && std::isfinite(value) ? value : fallback;
+}
+
+// Adds the node count and each stored point of one Expression curve. On load, Equator2 converts a SLIDE curve whose
+// first x does not agree with the Slide mode flag (PRESET_FORMAT.md, Load-time changes). The expected values include
+// that conversion.
+void appendExpressionReadback(
+    const preset::PresetDocument& document,
+    const std::string& name,
+    std::vector<host::PresetReadbackField>& fields)
+{
+    const auto& curves = document.expressionCurves();
+    const auto curve = std::find_if(curves.begin(), curves.end(),
+        [&name](const preset::ExpressionCurve& candidate) { return candidate.name == name; });
+    if (curve == curves.end())
+        return;
+
+    std::function<double(double)> convert;
+    if (name.rfind("SLIDE", 0) == 0 && ! curve->points.empty())
+    {
+        const auto& parameters = document.parameters();
+        const auto flag = std::find_if(parameters.begin(), parameters.end(),
+            [](const preset::ParameterRecord& parameter)
+            {
+                return parameter.id == "Slide Absolute To Relative Mode Enabled";
+            });
+        const auto first = parsedNumber(curve->points.front().x.value, 0.5);
+        const auto mode = flag == parameters.end() ? -1.0 : parsedNumber(flag->value.value, -1.0);
+        if (mode == 0.0 && first == -1.0)
+            convert = [](double value) { return (value + 1.0) / 2.0; };
+        else if (mode == 1.0 && first == 0.0)
+            convert = [](double value) { return 2.0 * value - 1.0; };
+    }
+    const auto expected = [&convert](const preset::AttributeValue& value)
+    {
+        if (! convert)
+            return value.value;
+        return juce::String(convert(parsedNumber(value.value, 0.0)), 12).toStdString();
+    };
+
+    fields.push_back({ name + ".node.count", std::to_string(curve->points.size()), 1.0 });
+    for (std::size_t index = 0; index < curve->points.size(); ++index)
+    {
+        const auto& point = curve->points[index];
+        const auto prefix = name + ".node." + std::to_string(index);
+        fields.push_back({ prefix + ".x", expected(point.x), 1.0 });
+        fields.push_back({ prefix + ".y", expected(point.y), 1.0 });
+        if (point.coef)
+            fields.push_back({ prefix + ".coef", point.coef->value, 1.0 });
+    }
+}
+
 std::string feedbackKey(const host::HostMidiFeedbackNote& note)
 {
     const auto source = std::string(note.sourceId.data());
@@ -178,6 +252,7 @@ std::vector<host::PresetReadbackField> presetReadbackFields(
     const preset::PlanResult& plan)
 {
     std::vector<host::PresetReadbackField> fields;
+    std::vector<std::string> curves;
     for (const auto& edit : plan.plan.edits)
     {
         if (isReadbackField(edit.fieldId))
@@ -186,7 +261,12 @@ std::vector<host::PresetReadbackField> presetReadbackFields(
                 edit.replacement,
                 readbackScale(document, edit.fieldId)
             });
+        else if (const auto curve = expressionPointCurve(edit.fieldId);
+                 curve && std::find(curves.begin(), curves.end(), *curve) == curves.end())
+            curves.push_back(*curve);
     }
+    for (const auto& curve : curves)
+        appendExpressionReadback(document, curve, fields);
     return fields;
 }
 

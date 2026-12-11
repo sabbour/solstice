@@ -320,6 +320,27 @@ void readPresetFields (const juce::ValueTree& preset,
                     node.getProperty ("amount").toString().toStdString();
         }
     }
+
+    for (const auto* dimension : {"STRIKE", "GLIDE", "SLIDE", "PRESS", "LIFT"})
+        for (int instance = 0; instance < 4; ++instance)
+        {
+            const auto name = dimension + std::to_string (instance);
+            const auto block = preset.getChildWithName (juce::Identifier (name));
+            if (! block.isValid())
+                continue;
+            // An empty <CURVE_STATE/> and a missing CURVE_STATE both read back as zero nodes.
+            const auto curve = block.getChildWithName ("CURVE_STATE");
+            values[name + ".node.count"] = std::to_string (curve.getNumChildren());
+            for (int nodeIndex = 0; nodeIndex < curve.getNumChildren(); ++nodeIndex)
+            {
+                const auto node = curve.getChild (nodeIndex);
+                for (const auto* field : {"x", "y", "coef"})
+                    if (node.hasProperty (field))
+                        values[name + ".node." + std::to_string (nodeIndex)
+                               + "." + field] =
+                            node.getProperty (field).toString().toStdString();
+            }
+        }
 }
 } // namespace
 

@@ -78,7 +78,9 @@ In MPE, the global channel carries messages that apply to the whole zone. `NUMBE
 
 Route amounts are **Editable** in `MOD MATRIX` and the destination pop-up. Envelope time, level, slope, mode, and sync controls are **Editable**, as are the LFO controls. Math mode, input amounts, `Scale Factor`, and `Lag Amount` are **Editable**. Random polarity and supported Multi-mod playback controls, including `Sustain` and `Loop End`, are also **Editable**.
 
-Route sources, destinations, and curves are **Read-only**. Math `Quantise Resolution`, `FLIP FLOP` polarity, Multi-mod `Loop Start` and nodes, expression curves, and `KEYTRACKING` curves are also **Read-only**. Route creation, route deletion, and the selectors in `NOTE CONFIGURATION` are **Disabled**.
+Route sources, destinations, and curves are **Read-only**. Math `Quantise Resolution`, `FLIP FLOP` polarity, Multi-mod `Loop Start` and nodes, and `KEYTRACKING` curves are also **Read-only**. Route creation, route deletion, and the selectors in `NOTE CONFIGURATION` are **Disabled**.
+
+The points of the `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, and `LIFT` curves are **Editable** in an editable preset. Drag an inner point to move it. Double-click the graph to add a point, and press Delete to remove the selected inner point. The first and last points stay in place. A factory preset shows its curves as **Read-only**. Use `SAVE AS` to make an editable copy.
 
 Macros and the [Keytracking piano](/guide/play-and-audition) are **Live**. They affect playback and leave the preset file unchanged. A piano click sends a fixed Strike, a mouse hold increases Press, and pointer speed at release sets Lift.
 

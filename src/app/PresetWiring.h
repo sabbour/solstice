@@ -64,7 +64,10 @@ std::string presetWarningText(const std::vector<preset::PlanResult::Warning>& wa
 /**
  * Returns the expected host readback for one applied edit plan.
  * The function borrows the document and plan. Any thread can call it.
- * Unknown field IDs use exact readback. Allocation can throw an exception.
+ * Parameter values and route weights use the schema read scale. An Expression
+ * point edit adds the node count and every point of its curve, with the Slide
+ * load-time conversion. Unknown field IDs use exact readback. Allocation can
+ * throw an exception.
  */
 std::vector<host::PresetReadbackField> presetReadbackFields(
     const preset::PresetDocument& document,
