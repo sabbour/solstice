@@ -177,6 +177,30 @@ public:
         externalExpressionCount =
             static_cast<std::size_t> (first - externalExpressions.begin());
     }
+
+    void clearExternalState (
+        const std::string_view sourceId, const int channel = 0)
+    {
+        auto notesEnd = std::remove_if (
+            notes.begin(), notes.begin() + noteCount,
+            [sourceId, channel] (const HostMidiFeedbackNote& note)
+            {
+                return ! note.local
+                    && (channel == 0 || note.channel == channel)
+                    && sourceMatches (note.sourceId, sourceId);
+            });
+        noteCount = static_cast<std::size_t> (notesEnd - notes.begin());
+        auto expressionsEnd = std::remove_if (
+            externalExpressions.begin(),
+            externalExpressions.begin() + externalExpressionCount,
+            [sourceId, channel] (const ExternalExpression& expression)
+            {
+                return (channel == 0 || expression.channel == channel)
+                    && sourceMatches (expression.sourceId, sourceId);
+            });
+        externalExpressionCount = static_cast<std::size_t> (
+            expressionsEnd - externalExpressions.begin());
+    }
 };
 
 HostMidiRouter::HostMidiRouter()
@@ -355,6 +379,18 @@ void HostMidiRouter::receiveExternal (
 {
     const auto channel = message.getChannel();
     const std::lock_guard<std::mutex> guard (impl->lock);
+    if (message.getRawDataSize() == 1
+        && message.getRawData()[0] == 0xFFU)
+    {
+        impl->clearExternalState (sourceId);
+        return;
+    }
+    if (message.isControllerOfType (120)
+        || message.isControllerOfType (123))
+    {
+        impl->clearExternalState (sourceId, channel);
+        return;
+    }
     const auto masterChannel =
         impl->layout.upperZone ? mpeLastMemberChannel
                                : mpeMasterChannel;
@@ -378,8 +414,8 @@ void HostMidiRouter::receiveExternal (
         setSourceId (feedback.sourceId, sourceId);
         feedback.channel = channel;
         feedback.note = message.getNoteNumber();
-        feedback.strikeVelocity =
-            static_cast<int> (message.getVelocity());
+        feedback.strikeVelocity = static_cast<int> (
+            std::round (message.getFloatVelocity() * 127.0F));
         feedback.active = true;
         if (expression
             != impl->externalExpressions.data()
@@ -403,8 +439,8 @@ void HostMidiRouter::receiveExternal (
             && note != impl->notes.data() + impl->noteCount)
         {
             note->active = false;
-            note->liftVelocity =
-                static_cast<int> (message.getVelocity());
+            note->liftVelocity = static_cast<int> (
+                std::round (message.getFloatVelocity() * 127.0F));
         }
         return;
     }

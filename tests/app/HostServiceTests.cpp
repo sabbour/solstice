@@ -116,6 +116,20 @@ app::HostService::LoadStep countLoads(int& count)
     { ++count; };
 }
 
+class TestAudioEngine final : public solstice::host::LiveAudioEngine
+{
+public:
+    void prepare(double, int) override {}
+    void processBlock(juce::AudioBuffer<float>& buffer,
+                      juce::MidiBuffer& midi) noexcept override
+    {
+        buffer.clear();
+        midi.clear();
+    }
+    void reset() noexcept override {}
+    void release() override {}
+};
+
 // The load hook runs on the message thread in the same message as the hash
 // result. When the count changes, the service has handled all of that result.
 void pumpUntilLoaded(const int& loadCount, const int expected)
@@ -680,6 +694,7 @@ TEST_CASE("failed reload leaves the edited document available to save")
     auto currentState = playerState();
     int loadCount = 0;
     bool failReload = false;
+    int openAudioCount = 0;
     std::vector<solstice::ui::HostStatusModel> statuses;
 
     app::HostService::TestHooks hooks;
@@ -704,7 +719,11 @@ TEST_CASE("failed reload leaves the edited document available to save")
     hooks.setParameter =
         [](const solstice::host::PerformanceParameter&, float)
         { return solstice::host::HostResult {}; };
-    hooks.openAudio = [] { return solstice::host::HostResult {}; };
+    hooks.openAudio = [&openAudioCount]
+    {
+        ++openAudioCount;
+        return solstice::host::HostResult {};
+    };
 
     app::HostService service(testSettings.get(), std::move(hooks));
     service.setStatusCallback(
@@ -747,6 +766,8 @@ TEST_CASE("failed reload leaves the edited document available to save")
     const auto saved = directory.path() / "failed-reload.equatorpreset";
     CHECK(session.save(saved, false).ok);
     CHECK_FALSE(std::filesystem::file_size(saved) == 0);
+    CHECK(openAudioCount == 1);
+    CHECK(service.pianoReady());
 }
 
 TEST_CASE("a pending reload failure keeps its error")
@@ -914,19 +935,19 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
     app::PresetSession session;
     REQUIRE(service.reloadDocument(
         session.document(), {}, true).ok());
-    CHECK_FALSE(service.pianoReady());
+    CHECK(service.pianoReady());
     CHECK(commands.size() == 6);
-    CHECK_FALSE(service.pianoGesture({
+    CHECK(service.pianoGesture({
         "Keytracking Piano",
         solstice::ui::PianoGesturePhase::Update,
         2, 62, 100, 127, 24.0, 127, 64
     }).accepted);
-    CHECK_FALSE(service.pianoGesture({
+    CHECK(service.pianoGesture({
         "Keytracking Piano",
         solstice::ui::PianoGesturePhase::End,
         2, 62, 100, 127, 24.0, 127, 64
     }).accepted);
-    CHECK(commands.size() == 6);
+    CHECK(commands.size() == 10);
 
     CHECK_FALSE(service.pianoGesture({
         "Keytracking Piano",
@@ -943,7 +964,7 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
         solstice::ui::PianoGesturePhase::End,
         1, 61, 100, 127, 24.0, 127, 64
     }).accepted);
-    CHECK(commands.size() == 6);
+    CHECK(commands.size() == 10);
 }
 
 TEST_CASE("the output level text comes from the plugin Volume parameter")
@@ -1127,7 +1148,7 @@ TEST_CASE("single-field edit keeps piano ready and logs reload mismatches withou
         CHECK(refreshCount == 1);
         REQUIRE(service.reloadDocument(
             session.document(), {}, false).ok());
-        CHECK_FALSE(service.pianoReady());
+        CHECK(service.pianoReady());
         service.reloadActionForTesting(
             service.generation(),
             { solstice::host::PresetReloadAction::Kind::Done,
@@ -1459,4 +1480,706 @@ TEST_CASE("debounced edit after queued replacement does not inherit prior active
     REQUIRE_FALSE(statuses.empty());
     CHECK(statuses.back().state == solstice::ui::HostState::Ready);
     CHECK(statuses.back().detail == juce::String("C:\\Current.vst3"));
+}
+
+TEST_CASE("engine compile failure keeps the accepted audio engine")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    int loadCount = 0;
+    int openAudioCount = 0;
+    int publishCount = 0;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [] (const std::filesystem::path&)
+    { return std::string(); };
+    hooks.load = countLoads(loadCount);
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState = [&currentState](
+        const solstice::host::PluginStateBlob& state)
+    {
+        currentState = state;
+        return solstice::host::HostResult {};
+    };
+    hooks.readParameter =
+        [] (const solstice::host::PerformanceParameter&)
+        {
+            return solstice::host::ParameterValueResult {{}, 0.0F};
+        };
+    hooks.setParameter =
+        [] (const solstice::host::PerformanceParameter&, float)
+        { return solstice::host::HostResult {}; };
+    hooks.openAudio = [&openAudioCount]
+    {
+        ++openAudioCount;
+        return solstice::host::HostResult {};
+    };
+    hooks.compileEngine =
+        [] (const solstice::preset::PresetDocument&, double)
+        {
+            return solstice::host::LiveAudioEngineResult {
+                nullptr, "The requested asset is unavailable."
+            };
+        };
+    hooks.publishEngine =
+        [&publishCount] (std::unique_ptr<solstice::host::LiveAudioEngine>,
+                         std::uint64_t)
+        {
+            ++publishCount;
+            return solstice::host::HostResult {};
+        };
+
+    app::PresetSession presetSession;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.loadBundle("C:\\Current.vst3", false);
+    pumpUntilLoaded(loadCount, 1);
+    service.reloadActionForTesting(
+        service.generation(),
+        { solstice::host::PresetReloadAction::Kind::Done,
+          service.generation(), currentState, {} });
+    const auto ready = service.audioEngineStatus();
+    REQUIRE(ready.phase == app::AudioEnginePhase::Ready);
+    REQUIRE(service.selectAudioEngine(app::AudioEngine::Solstice).ok());
+    pumpUntil(
+        [&service]
+        {
+            return service.audioEngineStatus().phase
+                == app::AudioEnginePhase::Error;
+        },
+        "engine compile failure");
+
+    const auto failed = service.audioEngineStatus();
+    CHECK(failed.activeEngine == app::AudioEngine::RoliStudioPlayer);
+    CHECK(failed.generation == ready.generation);
+    CHECK(failed.error == "The requested asset is unavailable.");
+    CHECK(publishCount == 0);
+    CHECK(openAudioCount == 1);
+    CHECK(service.pianoReady());
+}
+
+TEST_CASE("engine candidate swaps once after callback adoption")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    int loadCount = 0;
+    int publishCount = 0;
+    std::uint64_t publishedGeneration = 0;
+    bool adopted = false;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [] (const std::filesystem::path&)
+    { return std::string(); };
+    hooks.load = countLoads(loadCount);
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState = [&currentState](
+        const solstice::host::PluginStateBlob& state)
+    {
+        currentState = state;
+        return solstice::host::HostResult {};
+    };
+    hooks.readParameter =
+        [] (const solstice::host::PerformanceParameter&)
+        { return solstice::host::ParameterValueResult {{}, 0.0F}; };
+    hooks.setParameter =
+        [] (const solstice::host::PerformanceParameter&, float)
+        { return solstice::host::HostResult {}; };
+    hooks.openAudio = [] { return solstice::host::HostResult {}; };
+    hooks.compileEngine =
+        [] (const solstice::preset::PresetDocument&, double)
+        {
+            return solstice::host::LiveAudioEngineResult {
+                std::make_unique<TestAudioEngine>(), {}
+            };
+        };
+    hooks.publishEngine =
+        [&publishCount, &publishedGeneration](
+            std::unique_ptr<solstice::host::LiveAudioEngine>,
+            const std::uint64_t generation)
+        {
+            ++publishCount;
+            publishedGeneration = generation;
+            return solstice::host::HostResult {};
+        };
+    hooks.acceptEngine =
+        [&adopted] (const std::uint64_t)
+        { return adopted; };
+
+    app::PresetSession presetSession;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.loadBundle("C:\\Current.vst3", false);
+    pumpUntilLoaded(loadCount, 1);
+    service.reloadActionForTesting(
+        service.generation(),
+        { solstice::host::PresetReloadAction::Kind::Done,
+          service.generation(), currentState, {} });
+    REQUIRE(service.selectAudioEngine(app::AudioEngine::Solstice).ok());
+    pumpUntil([&publishCount] { return publishCount == 1; },
+              "published native engine");
+    CHECK(service.audioEngineStatus().phase
+          == app::AudioEnginePhase::Loading);
+    service.engineSwapStepForTesting();
+    CHECK(service.audioEngineStatus().activeEngine
+          == app::AudioEngine::RoliStudioPlayer);
+
+    adopted = true;
+    service.engineSwapStepForTesting();
+    const auto status = service.audioEngineStatus();
+    CHECK(status.phase == app::AudioEnginePhase::Ready);
+    CHECK(status.activeEngine == app::AudioEngine::Solstice);
+    CHECK(status.generation == publishedGeneration);
+    CHECK(publishCount == 1);
+}
+
+TEST_CASE("native engine starts without a ROLI session")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    int hashCount = 0;
+    int openCount = 0;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [&hashCount](const std::filesystem::path&)
+    {
+        ++hashCount;
+        return std::string();
+    };
+    hooks.compileEngine =
+        [] (const solstice::preset::PresetDocument&, double)
+        {
+            return solstice::host::LiveAudioEngineResult {
+                std::make_unique<TestAudioEngine>(), {}
+            };
+        };
+    hooks.openEngine =
+        [&openCount](std::unique_ptr<solstice::host::LiveAudioEngine> engine)
+        {
+            ++openCount;
+            CHECK(engine != nullptr);
+            return solstice::host::HostResult {};
+        };
+
+    app::PresetSession presetSession;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.start("C:\\Missing.vst3");
+    pumpUntil(
+        [&service]
+        {
+            return service.audioEngineStatus().phase
+                == app::AudioEnginePhase::Ready;
+        },
+        "native engine start");
+
+    const auto status = service.audioEngineStatus();
+    CHECK(status.activeEngine == app::AudioEngine::Solstice);
+    CHECK(status.requestedEngine == app::AudioEngine::Solstice);
+    CHECK(status.generation == 1);
+    CHECK(hashCount == 0);
+    CHECK(openCount == 1);
+    CHECK(service.pianoReady());
+}
+
+TEST_CASE("superseded engine candidate records its own engine")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    int loadCount = 0;
+    int publishCount = 0;
+    bool adopted = false;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [] (const std::filesystem::path&)
+    { return std::string(); };
+    hooks.load = countLoads(loadCount);
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState = [&currentState](
+        const solstice::host::PluginStateBlob& state)
+    {
+        currentState = state;
+        return solstice::host::HostResult {};
+    };
+    hooks.readParameter =
+        [] (const solstice::host::PerformanceParameter&)
+        { return solstice::host::ParameterValueResult {{}, 0.0F}; };
+    hooks.setParameter =
+        [] (const solstice::host::PerformanceParameter&, float)
+        { return solstice::host::HostResult {}; };
+    hooks.openAudio = [] { return solstice::host::HostResult {}; };
+    hooks.compileEngine =
+        [] (const solstice::preset::PresetDocument&, double)
+        {
+            return solstice::host::LiveAudioEngineResult {
+                std::make_unique<TestAudioEngine>(), {}
+            };
+        };
+    hooks.publishEngine =
+        [&publishCount](std::unique_ptr<solstice::host::LiveAudioEngine>,
+                        std::uint64_t)
+        {
+            ++publishCount;
+            return solstice::host::HostResult {};
+        };
+    hooks.acceptEngine =
+        [&adopted](std::uint64_t) { return adopted; };
+    hooks.rejectEngine = [](std::uint64_t) { return false; };
+
+    app::PresetSession presetSession;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.loadBundle("C:\\Current.vst3", false);
+    pumpUntilLoaded(loadCount, 1);
+    service.reloadActionForTesting(
+        service.generation(),
+        { solstice::host::PresetReloadAction::Kind::Done,
+          service.generation(), currentState, {} });
+    REQUIRE(service.selectAudioEngine(app::AudioEngine::Solstice).ok());
+    pumpUntil([&publishCount] { return publishCount == 1; },
+              "published superseded engine");
+    REQUIRE(service.selectAudioEngine(
+                app::AudioEngine::RoliStudioPlayer).ok());
+
+    adopted = true;
+    service.engineSwapStepForTesting();
+    const auto status = service.audioEngineStatus();
+    CHECK(status.activeEngine == app::AudioEngine::Solstice);
+    CHECK(status.requestedEngine == app::AudioEngine::RoliStudioPlayer);
+    CHECK(status.phase == app::AudioEnginePhase::Loading);
+}
+
+TEST_CASE("engine compile cannot publish a stale document revision")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    int loadCount = 0;
+    int publishCount = 0;
+    std::atomic<bool> compileStarted {false};
+    std::atomic<bool> continueCompile {false};
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [] (const std::filesystem::path&)
+    { return std::string(); };
+    hooks.load = countLoads(loadCount);
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState = [&currentState](
+        const solstice::host::PluginStateBlob& state)
+    {
+        currentState = state;
+        return solstice::host::HostResult {};
+    };
+    hooks.readParameter =
+        [] (const solstice::host::PerformanceParameter&)
+        { return solstice::host::ParameterValueResult {{}, 0.0F}; };
+    hooks.setParameter =
+        [] (const solstice::host::PerformanceParameter&, float)
+        { return solstice::host::HostResult {}; };
+    hooks.openAudio = [] { return solstice::host::HostResult {}; };
+    hooks.compileEngine =
+        [&compileStarted, &continueCompile](
+            const solstice::preset::PresetDocument&, double)
+        {
+            compileStarted.store(true);
+            while (! continueCompile.load())
+                std::this_thread::yield();
+            return solstice::host::LiveAudioEngineResult {
+                std::make_unique<TestAudioEngine>(), {}
+            };
+        };
+    hooks.publishEngine =
+        [&publishCount](std::unique_ptr<solstice::host::LiveAudioEngine>,
+                        std::uint64_t)
+        {
+            ++publishCount;
+            return solstice::host::HostResult {};
+        };
+
+    app::PresetSession presetSession;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.loadBundle("C:\\Current.vst3", false);
+    pumpUntilLoaded(loadCount, 1);
+    service.reloadActionForTesting(
+        service.generation(),
+        { solstice::host::PresetReloadAction::Kind::Done,
+          service.generation(), currentState, {} });
+    REQUIRE(service.selectAudioEngine(app::AudioEngine::Solstice).ok());
+    waitUntil(compileStarted, "native engine compile");
+
+    const auto edit = preset::planParamValue(
+        *presetSession.document(), "Source 1 Level",
+        "0.2500000000000000");
+    REQUIRE(presetSession.applyEdit(
+                presetSession.revision(), edit).ok);
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    continueCompile.store(true);
+    pumpUntil(
+        [&service]
+        {
+            return service.audioEngineStatus().phase
+                == app::AudioEnginePhase::Error;
+        },
+        "stale document rejection");
+
+    CHECK(publishCount == 0);
+    CHECK(service.audioEngineStatus().error
+          == "The preset changed before the engine candidate was ready.");
+}
+
+TEST_CASE("live macro updates the pending ROLI candidate")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    int activeWrites = 0;
+    int candidateWrites = 0;
+    float activeValue = 0.0F;
+    float candidateValue = 0.0F;
+    int loadCount = 0;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [] (const std::filesystem::path&)
+    { return std::string(); };
+    hooks.load = countLoads(loadCount);
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [] { return playerState(); };
+    hooks.setState =
+        [] (const solstice::host::PluginStateBlob&)
+        { return solstice::host::HostResult {}; };
+    hooks.readParameter =
+        [] (const solstice::host::PerformanceParameter&)
+        { return solstice::host::ParameterValueResult {{}, 0.0F}; };
+    hooks.setParameter =
+        [&activeWrites, &activeValue](
+            const solstice::host::PerformanceParameter&, const float value)
+        {
+            ++activeWrites;
+            activeValue = value;
+            return solstice::host::HostResult {};
+        };
+    hooks.setCandidateParameter =
+        [&candidateWrites, &candidateValue](
+            const solstice::host::PerformanceParameter&, const float value)
+        {
+            ++candidateWrites;
+            candidateValue = value;
+            return solstice::host::HostResult {};
+        };
+    hooks.openAudio = []
+    {
+        return solstice::host::HostResult {};
+    };
+
+    app::HostService service(testSettings.get(), std::move(hooks));
+    service.loadBundle("C:\\Current.vst3", false);
+    pumpUntil(
+        [&service]
+        { return service.performanceParameters().has_value(); },
+        "performance parameter discovery");
+    service.reloadActionForTesting(
+        service.generation(),
+        {solstice::host::PresetReloadAction::Kind::Done,
+         service.generation(), playerState(), {}});
+    REQUIRE(service.audioDevices() != nullptr);
+    service.loadBundle("C:\\Candidate.vst3", false);
+    pumpUntilLoaded(loadCount, 2);
+
+    REQUIRE(service.setMacroValue(0, 0.75).ok());
+    CHECK(activeWrites == 1);
+    CHECK(candidateWrites == 1);
+    CHECK(activeValue == doctest::Approx(0.75F));
+    CHECK(candidateValue == activeValue);
+    CHECK(service.liveMacros().values[0] == doctest::Approx(0.75));
+}
+
+TEST_CASE("native compile callback survives service shutdown")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    std::atomic<bool> compileStarted {false};
+    std::atomic<bool> releaseCompile {false};
+    std::atomic<bool> compileFinished {false};
+
+    app::HostService::TestHooks hooks;
+    hooks.compileEngine =
+        [&compileStarted, &releaseCompile, &compileFinished](
+            const solstice::preset::PresetDocument&, double)
+        {
+            compileStarted.store(true);
+            while (! releaseCompile.load())
+                std::this_thread::yield();
+            compileFinished.store(true);
+            return solstice::host::LiveAudioEngineResult {
+                std::make_unique<TestAudioEngine>(), {}
+            };
+        };
+
+    app::PresetSession presetSession;
+    auto service = std::make_unique<app::HostService>(
+        testSettings.get(), std::move(hooks));
+    REQUIRE(service->setDocument(presetSession.document()).ok());
+    service->start("C:\\Missing.vst3");
+    waitUntil(compileStarted, "native compile start");
+
+    std::thread release([&releaseCompile]
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        releaseCompile.store(true);
+    });
+    service.reset();
+    release.join();
+
+    CHECK(compileFinished.load());
+}
+
+TEST_CASE("a ROLI bundle load keeps accepted live audio open")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    int loadCount = 0;
+    int hashCount = 0;
+    int openAudioCount = 0;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash =
+        [&hashCount](const std::filesystem::path&)
+        {
+            ++hashCount;
+            return hashCount == 1
+                ? std::string()
+                : "candidate load failed";
+        };
+    hooks.load = countLoads(loadCount);
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState = [&currentState](
+        const solstice::host::PluginStateBlob& state)
+    {
+        currentState = state;
+        return solstice::host::HostResult {};
+    };
+    hooks.readParameter =
+        [] (const solstice::host::PerformanceParameter&)
+        { return solstice::host::ParameterValueResult {{}, 0.0F}; };
+    hooks.setParameter =
+        [] (const solstice::host::PerformanceParameter&, float)
+        { return solstice::host::HostResult {}; };
+    hooks.openAudio = [&openAudioCount]
+    {
+        ++openAudioCount;
+        return solstice::host::HostResult {};
+    };
+
+    app::PresetSession presetSession;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.loadBundle("C:\\First.vst3", false);
+    pumpUntilLoaded(loadCount, 1);
+    service.reloadActionForTesting(
+        service.generation(),
+        { solstice::host::PresetReloadAction::Kind::Done,
+          service.generation(), currentState, {} });
+    REQUIRE(service.pianoReady());
+    REQUIRE(service.audioDevices() != nullptr);
+
+    service.loadBundle("C:\\Candidate.vst3", false);
+    CHECK(service.audioDevices() != nullptr);
+    CHECK(service.pianoReady());
+    pumpUntil(
+        [&service]
+        {
+            return service.audioEngineStatus().phase
+                == app::AudioEnginePhase::Error;
+        },
+        "candidate load error");
+    CHECK(service.audioDevices() != nullptr);
+    CHECK(service.pianoReady());
+    CHECK(openAudioCount == 1);
+}
+
+TEST_CASE("active Solstice disables inactive ROLI performance writes")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    int loadCount = 0;
+    int parameterWrites = 0;
+    int publishCount = 0;
+    bool adopted = false;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [] (const std::filesystem::path&)
+    { return std::string(); };
+    hooks.load = countLoads(loadCount);
+    hooks.parameterList = [] { return performanceParameterList(); };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState = [&currentState](
+        const solstice::host::PluginStateBlob& state)
+    {
+        currentState = state;
+        return solstice::host::HostResult {};
+    };
+    hooks.readParameter =
+        [] (const solstice::host::PerformanceParameter&)
+        { return solstice::host::ParameterValueResult {{}, 0.0F}; };
+    hooks.setParameter =
+        [&parameterWrites](
+            const solstice::host::PerformanceParameter&, float)
+        {
+            ++parameterWrites;
+            return solstice::host::HostResult {};
+        };
+    hooks.openAudio = [] { return solstice::host::HostResult {}; };
+    hooks.compileEngine =
+        [] (const solstice::preset::PresetDocument&, double)
+        {
+            return solstice::host::LiveAudioEngineResult {
+                std::make_unique<TestAudioEngine>(), {}
+            };
+        };
+    hooks.publishEngine =
+        [&publishCount](std::unique_ptr<solstice::host::LiveAudioEngine>,
+                        std::uint64_t)
+        {
+            ++publishCount;
+            return solstice::host::HostResult {};
+        };
+    hooks.acceptEngine =
+        [&adopted](std::uint64_t) { return adopted; };
+
+    app::PresetSession presetSession;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.loadBundle("C:\\Current.vst3", false);
+    pumpUntilLoaded(loadCount, 1);
+    service.reloadActionForTesting(
+        service.generation(),
+        { solstice::host::PresetReloadAction::Kind::Done,
+          service.generation(), currentState, {} });
+    REQUIRE(service.selectAudioEngine(app::AudioEngine::Solstice).ok());
+    pumpUntil([&publishCount] { return publishCount == 1; },
+              "native engine publication");
+    adopted = true;
+    service.engineSwapStepForTesting();
+    REQUIRE(service.audioEngineStatus().activeEngine
+            == app::AudioEngine::Solstice);
+    parameterWrites = 0;
+
+    CHECK_FALSE(service.liveMacros().available);
+    CHECK_FALSE(service.setMacroValue(0, 0.5).ok());
+    CHECK_FALSE(service.setOutputLevel(0.5).ok());
+    CHECK(parameterWrites == 0);
+}
+
+TEST_CASE("ROLI candidate parameters stay separate until acceptance")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    auto currentState = playerState();
+    int loadCount = 0;
+    int parameterLists = 0;
+    std::vector<std::pair<std::int64_t, float>> activeWrites;
+    std::vector<std::pair<std::int64_t, float>> candidateWrites;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [] (const std::filesystem::path&)
+    { return std::string(); };
+    hooks.load = countLoads(loadCount);
+    hooks.parameterList = [&parameterLists]
+    {
+        auto result = performanceParameterList();
+        result.parameters.push_back(
+            {66, 2062236232, "MPE Zone Type", 0.0F});
+        result.parameters.push_back(
+            {67, 1338910258, "MPE Number of Channels", 1.0F});
+        result.parameters.push_back(
+            {68, 630827508, "MIDI First Channel", 0.0F});
+        result.parameters.push_back(
+            {69, 959611820, "MIDI Last Channel", 0.0F});
+        result.parameters.push_back(
+            {70, 1616155071, "MPE Enabled", 1.0F});
+        if (++parameterLists > 1)
+            for (auto& parameter : result.parameters)
+                ++parameter.id;
+        return result;
+    };
+    hooks.state = [&currentState] { return currentState; };
+    hooks.setState = [&currentState](
+        const solstice::host::PluginStateBlob& state)
+    {
+        currentState = state;
+        return solstice::host::HostResult {};
+    };
+    hooks.readParameter =
+        [] (const solstice::host::PerformanceParameter&)
+        { return solstice::host::ParameterValueResult {{}, 0.0F}; };
+    hooks.setParameter =
+        [&activeWrites](
+            const solstice::host::PerformanceParameter& parameter,
+            const float value)
+        {
+            activeWrites.emplace_back(parameter.id, value);
+            return solstice::host::HostResult {};
+        };
+    hooks.setCandidateParameter =
+        [&candidateWrites](
+            const solstice::host::PerformanceParameter& parameter,
+            const float value)
+        {
+            candidateWrites.emplace_back(parameter.id, value);
+            return solstice::host::HostResult {};
+        };
+    hooks.openAudio = [] { return solstice::host::HostResult {}; };
+
+    app::PresetSession presetSession;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.loadBundle("C:\\Accepted.vst3", false);
+    pumpUntilLoaded(loadCount, 1);
+    service.reloadActionForTesting(
+        service.generation(),
+        { solstice::host::PresetReloadAction::Kind::Done,
+          service.generation(), currentState, {} });
+    REQUIRE(service.performanceParameters().has_value());
+    REQUIRE(service.performanceParameters()->level.id == 1335647034);
+    REQUIRE(service.acceptedPluginBundleForTesting()
+            == std::filesystem::path("C:\\Accepted.vst3"));
+
+    service.loadBundle("C:\\Candidate.vst3", false);
+    pumpUntilLoaded(loadCount, 2);
+    CHECK(service.performanceParameters()->level.id == 1335647034);
+    CHECK(service.acceptedPluginBundleForTesting()
+          == std::filesystem::path("C:\\Accepted.vst3"));
+    CHECK(service.currentPluginBundleForTesting()
+          == std::filesystem::path("C:\\Candidate.vst3"));
+
+    activeWrites.clear();
+    candidateWrites.clear();
+    REQUIRE(service.setOutputLevel(0.4).ok());
+    REQUIRE(service.setMpeLayout({true, true, 8}).ok());
+    REQUIRE(activeWrites.size() == 6);
+    REQUIRE(candidateWrites.size() == 6);
+    CHECK(activeWrites[0].first == 1335647034);
+    CHECK(candidateWrites[0].first == 1335647035);
+    for (std::size_t index = 1; index < activeWrites.size(); ++index)
+        CHECK(candidateWrites[index].first
+              == activeWrites[index].first + 1);
+
+    service.reloadActionForTesting(
+        service.generation(),
+        { solstice::host::PresetReloadAction::Kind::Failed,
+          service.generation(), {}, "Candidate failed." });
+    CHECK(service.performanceParameters()->level.id == 1335647034);
+    CHECK(service.acceptedPluginBundleForTesting()
+          == std::filesystem::path("C:\\Accepted.vst3"));
+    CHECK(service.currentPluginBundleForTesting()
+          == std::filesystem::path("C:\\Accepted.vst3"));
 }

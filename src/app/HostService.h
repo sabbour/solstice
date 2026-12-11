@@ -51,6 +51,35 @@ struct HostPresetContext
     std::string version;
     std::string access;
 };
+
+/** Selects one prepared audio implementation. */
+enum class AudioEngine
+{
+    RoliStudioPlayer,
+    Solstice
+};
+
+/** Reports lifecycle state without changing the active sound. */
+enum class AudioEnginePhase
+{
+    Idle,
+    Loading,
+    Ready,
+    Error
+};
+
+/**
+ * One backend-only engine status. The message thread owns each copy. A failed
+ * candidate keeps activeEngine and generation unchanged and writes error.
+ */
+struct AudioEngineStatus
+{
+    AudioEngine activeEngine = AudioEngine::RoliStudioPlayer;
+    AudioEngine requestedEngine = AudioEngine::RoliStudioPlayer;
+    AudioEnginePhase phase = AudioEnginePhase::Idle;
+    std::uint64_t generation = 0;
+    std::string error;
+};
 /**
  * Resolves one configured bundle without I/O. Any thread can call it. The
  * caller owns the returned path. It returns an empty path when no source exists.
@@ -125,12 +154,20 @@ public:
     using ParameterValueStep =
         std::function<host::HostResult(
             const host::PerformanceParameter&, float)>;
+    /** Replaces one candidate parameter write in app tests. */
+    using CandidateParameterValueStep =
+        std::function<host::HostResult(
+            const host::PerformanceParameter&, float)>;
     /** Replaces one live parameter read. The message thread calls it. */
     using ParameterReadStep =
         std::function<host::ParameterValueResult(
             const host::PerformanceParameter&)>;
     /** Replaces live audio opening. The message thread calls it. */
     using OpenAudioStep = std::function<host::HostResult()>;
+    /** Replaces native live audio opening and takes the engine. */
+    using OpenEngineStep =
+        std::function<host::HostResult(
+            std::unique_ptr<host::LiveAudioEngine>)>;
     /** Replaces live audio refresh after a full-state update. */
     using RefreshAudioStep = std::function<host::HostResult()>;
     /** Replaces local MIDI delivery. The message thread calls it. */
@@ -143,6 +180,21 @@ public:
     /** Replaces the live output read. The message thread calls it. No value: no output. */
     using OutputStep =
         std::function<std::optional<host::LiveOutputSnapshot>()>;
+    /** Compiles one native engine on the worker thread. */
+    using CompileEngineStep =
+        std::function<host::LiveAudioEngineResult(
+            const solstice::preset::PresetDocument&, double)>;
+    /** Publishes one engine on the message thread. */
+    using PublishEngineStep =
+        std::function<host::HostResult(
+            std::unique_ptr<host::LiveAudioEngine>,
+            std::uint64_t)>;
+    /** Reports that the audio callback adopted one generation. */
+    using AcceptEngineStep =
+        std::function<bool(std::uint64_t)>;
+    /** Releases one published candidate that was not adopted. */
+    using RejectEngineStep =
+        std::function<bool(std::uint64_t)>;
     /** Replaces one parameter text read. The message thread calls it. */
     using ParameterTextStep =
         std::function<host::ParameterTextResult(
@@ -161,6 +213,7 @@ public:
         StateStep state;
         SetStateStep setState;
         ParameterValueStep setParameter;
+        CandidateParameterValueStep setCandidateParameter;
         ParameterReadStep readParameter;
         OpenAudioStep openAudio;
         RefreshAudioStep refreshAudio;
@@ -168,6 +221,11 @@ public:
         FeedbackStep feedback;
         ParameterTextStep parameterText;
         OutputStep output;
+        CompileEngineStep compileEngine;
+        PublishEngineStep publishEngine;
+        AcceptEngineStep acceptEngine;
+        OpenEngineStep openEngine;
+        RejectEngineStep rejectEngine;
     };
 
     /** Borrows settings. Construction performs no I/O and cannot report a failure. */
@@ -192,7 +250,7 @@ public:
     HostService(const HostService&) = delete;
     HostService& operator=(const HostService&) = delete;
 
-    /** Starts the configured host once. The message thread calls it. */
+    /** Starts the native engine once. The message thread calls it. */
     void start(const std::filesystem::path& setupVst3Target);
     /** Opens the VST3 selector. The message thread calls it. */
     void selectPlugin();
@@ -234,6 +292,15 @@ public:
         std::shared_ptr<const solstice::preset::PresetDocument> document,
         std::vector<host::PresetReadbackField> expectedFields = {},
         bool preserveLiveValues = true);
+    /**
+     * Starts one engine candidate without closing the active output. The
+     * message thread calls it. The request keeps the active engine on compile,
+     * prepare, load, or stale-candidate failure. It returns the request error
+     * for invalid input only.
+     */
+    [[nodiscard]] host::HostResult selectAudioEngine(AudioEngine engine);
+    /** Returns the backend engine lifecycle state. It cannot fail. */
+    [[nodiscard]] AudioEngineStatus audioEngineStatus() const noexcept;
     /**
      * Sends one normalized macro value to its discovered live parameter.
      * The message thread calls it. Unavailable host state returns an error.
@@ -345,6 +412,14 @@ public:
      */
     void reloadActionForTesting(std::uint64_t revision,
                                 const host::PresetReloadAction& action);
+    /** Runs one published-engine adoption check in a test. */
+    void engineSwapStepForTesting();
+    /** Returns the bundle owned by the accepted ROLI session. */
+    [[nodiscard]] const std::filesystem::path&
+        acceptedPluginBundleForTesting() const noexcept;
+    /** Returns the bundle used by the current accepted or loading operation. */
+    [[nodiscard]] const std::filesystem::path&
+        currentPluginBundleForTesting() const noexcept;
 
 private:
     void beginLoad(const std::filesystem::path& selectedBundle, bool saveSelection);
@@ -362,8 +437,15 @@ private:
     void timerCallback() override;
     void stepTimer(std::uint64_t revision);
     void onDebounceTimer();
+    void publishCompiledEngine(
+        std::uint64_t requestRevision,
+        AudioEngine engine,
+        std::uint64_t documentRevision,
+        host::LiveAudioEngineResult result);
+    void pollEngineSwap();
+    void completeEngineSwap();
     void clearDebounce();
-    void stopAndClose();
+    void stopAndClose(bool keepLiveAudio = false);
     void startReload(
         std::shared_ptr<const solstice::preset::PresetDocument> document,
         std::vector<host::PresetReadbackField> expectedFields,
@@ -371,6 +453,11 @@ private:
         int settlePolls,
         bool isReplacement);
     void finishReload();
+    void finishAcceptedReload(
+        const std::filesystem::path& bundle,
+        bool saveSelection,
+        const std::vector<host::PresetFieldMismatch>& mismatches);
+    void pollRoliSwap();
     [[nodiscard]] host::HostResult writeMacroValues();
     [[nodiscard]] host::HostResult readMacroValues();
     [[nodiscard]] host::HostResult applyOutputLevel();
@@ -385,7 +472,18 @@ private:
     [[nodiscard]] host::HostResult writeState(const host::PluginStateBlob& state);
     [[nodiscard]] host::HostResult openAudio();
     [[nodiscard]] host::HostResult refreshAudio();
+    [[nodiscard]] host::HostResult writeActiveParameter(
+        const host::PerformanceParameter& parameter, double value);
+    [[nodiscard]] host::HostResult writeCandidateParameter(
+        const host::PerformanceParameter& parameter, double value);
     [[nodiscard]] bool hasSession() const noexcept;
+    [[nodiscard]] bool hasRoliCandidate() const noexcept;
+    [[nodiscard]] const std::optional<host::PerformanceParameters>&
+        reloadPerformanceParameters() const noexcept;
+    [[nodiscard]] const host::MpeParameters&
+        reloadMpeParameters() const noexcept;
+    void acceptCandidateMetadata();
+    void discardCandidateMetadata();
     [[nodiscard]] std::vector<std::pair<std::string, std::string>> logFields(
         const HostPresetContext& context) const;
     void logHostCall(const char* step,
@@ -405,23 +503,34 @@ private:
     OpenAudioStep openAudioStep_;
     RefreshAudioStep refreshAudioStep_;
     ParameterValueStep parameterValueStep_;
+    CandidateParameterValueStep candidateParameterValueStep_;
     ParameterReadStep parameterReadStep_;
     MidiStep midiStep_;
     FeedbackStep feedbackStep_;
     ParameterTextStep parameterTextStep_;
     OutputStep outputStep_;
+    CompileEngineStep compileEngineStep_;
+    PublishEngineStep publishEngineStep_;
+    AcceptEngineStep acceptEngineStep_;
+    OpenEngineStep openEngineStep_;
+    RejectEngineStep rejectEngineStep_;
     RevisionGuard revisions_;
     std::uint64_t timerRevision_ = 0;
     bool started_ = false;
     bool saveSelection_ = false;
+    bool activeSaveSelection_ = false;
     std::filesystem::path loadingBundle_;
-    std::unique_ptr<host::HostSession> session_;
+    std::filesystem::path activeBundle_;
+    std::shared_ptr<host::HostSession> session_;
+    std::shared_ptr<host::HostSession> candidateSession_;
     bool testSessionLoaded_ = false;
     std::unique_ptr<host::PresetReload> reload_;
     std::unique_ptr<host::LiveAudio> liveAudio_;
     std::unique_ptr<juce::FileChooser> chooser_;
     std::function<void(const ui::HostStatusModel&)> statusCallback_;
     std::optional<host::PerformanceParameters> performanceParameters_;
+    std::optional<host::PerformanceParameters>
+        candidatePerformanceParameters_;
     std::shared_ptr<const solstice::preset::PresetDocument> document_;
     std::vector<host::PresetReadbackField> activeExpectedFields_;
     std::vector<host::PresetReadbackField> pendingExpectedFields_;
@@ -431,12 +540,24 @@ private:
     std::set<std::uint64_t> ignoredPianoVoices_;
     bool reloadActive_ = false;
     bool audioOpen_ = false;
+    bool preserveAudioOnLoadError_ = false;
     bool pianoReady_ = false;
     bool activePreservesLiveValues_ = false;
     bool pendingPreservesLiveValues_ = true;
     bool pendingIsReplacement_ = false;
+    bool roliSwapPending_ = false;
+    std::vector<host::PresetFieldMismatch> roliSwapMismatches_;
+    std::uint64_t roliSwapGeneration_ = 0;
     std::uint64_t nextReloadOperation_ = 0;
     std::uint64_t activeReloadOperation_ = 0;
+    std::uint64_t engineRequestRevision_ = 0;
+    std::uint64_t engineSwapGeneration_ = 0;
+    std::uint64_t stateGeneration_ = 0;
+    AudioEngine engineSwapTarget_ = AudioEngine::Solstice;
+    AudioEngine activeAudioEngine_ = AudioEngine::RoliStudioPlayer;
+    AudioEngine requestedAudioEngine_ = AudioEngine::RoliStudioPlayer;
+    AudioEnginePhase audioEnginePhase_ = AudioEnginePhase::Idle;
+    std::string audioEngineError_;
     HostPresetContext nextPresetContext_;
     HostPresetContext activePresetContext_;
     HostPresetContext pendingPresetContext_;
@@ -461,12 +582,25 @@ private:
 
     std::optional<double> outputLevel_;
     host::MpeParameters mpeParameters_;
+    host::MpeParameters candidateMpeParameters_;
     bool debouncePending_ = false;
     std::shared_ptr<const solstice::preset::PresetDocument> debouncedDocument_;
     std::vector<host::PresetReadbackField> debouncedExpectedFields_;
     bool debouncedPreservesLiveValues_ = true;
     HostPresetContext debouncedPresetContext_;
     DebounceTimer debounceTimer_ { *this };
+    class EngineSwapTimer final : private juce::Timer
+    {
+    public:
+        explicit EngineSwapTimer(HostService& owner) : owner_(owner) {}
+        void schedule() { startTimer(10); }
+        void cancel() { stopTimer(); }
+
+    private:
+        void timerCallback() override { owner_.pollEngineSwap(); }
+        HostService& owner_;
+    };
+    EngineSwapTimer engineSwapTimer_ { *this };
     std::shared_ptr<int> lifetime_ { std::make_shared<int>(0) };
 };
 } // namespace solstice::app

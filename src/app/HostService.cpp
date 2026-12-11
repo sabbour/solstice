@@ -225,11 +225,18 @@ HostService::HostService(
       openAudioStep_(std::move(hooks.openAudio)),
       refreshAudioStep_(std::move(hooks.refreshAudio)),
       parameterValueStep_(std::move(hooks.setParameter)),
+      candidateParameterValueStep_(
+          std::move(hooks.setCandidateParameter)),
       parameterReadStep_(std::move(hooks.readParameter)),
       midiStep_(std::move(hooks.midi)),
       feedbackStep_(std::move(hooks.feedback)),
       parameterTextStep_(std::move(hooks.parameterText)),
       outputStep_(std::move(hooks.output)),
+      compileEngineStep_(std::move(hooks.compileEngine)),
+      publishEngineStep_(std::move(hooks.publishEngine)),
+      acceptEngineStep_(std::move(hooks.acceptEngine)),
+      openEngineStep_(std::move(hooks.openEngine)),
+      rejectEngineStep_(std::move(hooks.rejectEngine)),
       reload_(std::make_unique<host::PresetReload>()),
       liveAudio_(std::make_unique<host::LiveAudio>())
 {
@@ -248,11 +255,23 @@ void HostService::start(const std::filesystem::path& setupVst3Target)
     if (started_)
         return;
     started_ = true;
-
-    beginLoad(
-        pluginBundleFromSelection(
-            resolvePluginPath(settingPath(settings_), setupVst3Target)),
-        false);
+    static_cast<void>(setupVst3Target);
+    if (document_ == nullptr)
+    {
+        const auto parsed = solstice::preset::parse(
+            solstice::preset::emitCanonical(
+                solstice::preset::baseline(),
+                solstice::preset::newPresetUuid()));
+        if (! parsed.valid())
+        {
+            showError(firstDiagnostic(parsed.diagnostics()).toStdString());
+            return;
+        }
+        document_ = parsed.document;
+    }
+    const auto result = selectAudioEngine(AudioEngine::Solstice);
+    if (! result.ok())
+        showError(result.error);
 }
 
 void HostService::selectPlugin()
@@ -324,10 +343,31 @@ host::HostResult HostService::reloadDocument(
     const auto result = setDocument(std::move(document));
     if (! result.ok())
         return result;
-    if (! hasSession())
+    const bool nativeEngine =
+        activeAudioEngine_ == AudioEngine::Solstice
+        || (requestedAudioEngine_ == AudioEngine::Solstice
+            && audioEnginePhase_ == AudioEnginePhase::Loading);
+    if (! hasSession() && ! nativeEngine)
         return {};
-
     const bool isReplacement = expectedFields.empty();
+    if (nativeEngine && isReplacement)
+    {
+        clearDebounce();
+        return selectAudioEngine(AudioEngine::Solstice);
+    }
+    if (nativeEngine)
+    {
+        mergeFields(debouncedExpectedFields_, expectedFields);
+        debouncedDocument_ = document_;
+        debouncedPresetContext_ = nextPresetContext_;
+        debouncedPreservesLiveValues_ = debouncePending_
+            ? (debouncedPreservesLiveValues_ && preserveLiveValues)
+            : preserveLiveValues;
+        debouncePending_ = true;
+        debounceTimer_.schedule(singleFieldReloadDebounceMilliseconds);
+        return {};
+    }
+
     if (isReplacement)
     {
         clearDebounce();
@@ -360,6 +400,210 @@ host::HostResult HostService::reloadDocument(
     return {};
 }
 
+host::HostResult HostService::selectAudioEngine(const AudioEngine engine)
+{
+    if (document_ == nullptr)
+        return {"No preset is ready for an engine change."};
+    if (engine == AudioEngine::RoliStudioPlayer
+        && (! audioOpen_ || ! hasSession()))
+        return {"The ROLI Studio Player engine is not loaded."};
+
+    const auto requestRevision = ++engineRequestRevision_;
+    requestedAudioEngine_ = engine;
+    audioEnginePhase_ = AudioEnginePhase::Loading;
+    audioEngineError_.clear();
+
+    if (engineSwapGeneration_ != 0)
+    {
+        const bool rejected = rejectEngineStep_
+            ? rejectEngineStep_(engineSwapGeneration_)
+            : liveAudio_->rejectPublishedState(
+                engineSwapGeneration_);
+        if (rejected)
+        {
+            engineSwapTimer_.cancel();
+            engineSwapGeneration_ = 0;
+        }
+        else if (acceptEngineStep_
+            ? acceptEngineStep_(engineSwapGeneration_)
+            : liveAudio_->acceptPublishedState(
+                engineSwapGeneration_))
+        {
+            completeEngineSwap();
+        }
+    }
+
+    if (engine == AudioEngine::RoliStudioPlayer)
+    {
+        if (! hasSession() || activeBundle_.empty())
+            return {"The ROLI Studio Player engine is not loaded."};
+        if (activeAudioEngine_ == AudioEngine::RoliStudioPlayer)
+        {
+            audioEnginePhase_ = AudioEnginePhase::Ready;
+            audioEngineError_.clear();
+            return {};
+        }
+        if (reloadActive_)
+            return {};
+        loadingBundle_ = activeBundle_;
+        startReload(document_, {}, true, 1, true);
+        return {};
+    }
+
+    const auto document = document_;
+    const auto documentRevision = document->revision();
+    const auto sampleRate = liveAudio_->sampleRate();
+    const auto weakLifetime = std::weak_ptr<int>(lifetime_);
+    const auto compile = compileEngineStep_;
+    worker_.addJob(
+        [this, weakLifetime, requestRevision, engine,
+         documentRevision, document, sampleRate, compile]
+        {
+            auto result = compile
+                ? compile(*document, sampleRate)
+                : host::compilePresetEngine(*document, sampleRate);
+            juce::MessageManager::callAsync(
+                [this, weakLifetime, requestRevision, engine, documentRevision,
+                 result = std::move(result)]() mutable
+                {
+                    if (weakLifetime.expired())
+                        return;
+                    publishCompiledEngine(
+                        requestRevision, engine, documentRevision,
+                        std::move(result));
+                });
+        });
+    return {};
+}
+
+AudioEngineStatus HostService::audioEngineStatus() const noexcept
+{
+    return {activeAudioEngine_, requestedAudioEngine_,
+            audioEnginePhase_, stateGeneration_, audioEngineError_};
+}
+
+void HostService::publishCompiledEngine(
+    const std::uint64_t requestRevision,
+    const AudioEngine engine,
+    const std::uint64_t documentRevision,
+    host::LiveAudioEngineResult result)
+{
+    if (requestRevision != engineRequestRevision_)
+        return;
+    if (document_ == nullptr
+        || document_->revision() != documentRevision)
+    {
+        audioEnginePhase_ = AudioEnginePhase::Error;
+        audioEngineError_ =
+            "The preset changed before the engine candidate was ready.";
+        return;
+    }
+    if (! result.ok())
+    {
+        audioEnginePhase_ = AudioEnginePhase::Error;
+        audioEngineError_ = std::move(result.error);
+        return;
+    }
+
+    const auto generation = stateGeneration_ + 1;
+    if (! audioOpen_)
+    {
+        const auto opened = openEngineStep_
+            ? openEngineStep_(std::move(result.engine))
+            : liveAudio_->open(
+                std::move(result.engine), audioSettings());
+        if (! opened.ok())
+        {
+            audioEnginePhase_ = AudioEnginePhase::Error;
+            audioEngineError_ = opened.error;
+            return;
+        }
+        audioOpen_ = true;
+        stateGeneration_ = generation;
+        activeAudioEngine_ = engine;
+        requestedAudioEngine_ = engine;
+        audioEnginePhase_ = AudioEnginePhase::Ready;
+        audioEngineError_.clear();
+        pianoReady_ = true;
+        showStatus(ui::HostState::Ready, "Solstice Ready");
+        return;
+    }
+
+    const auto published = publishEngineStep_
+        ? publishEngineStep_(std::move(result.engine), generation)
+        : liveAudio_->publish(std::move(result.engine), generation);
+    if (! published.ok())
+    {
+        audioEnginePhase_ = AudioEnginePhase::Error;
+        audioEngineError_ = published.error;
+        return;
+    }
+    engineSwapGeneration_ = generation;
+    engineSwapTarget_ = engine;
+    requestedAudioEngine_ = engine;
+    engineSwapTimer_.schedule();
+}
+
+void HostService::pollEngineSwap()
+{
+    if (engineSwapGeneration_ == 0)
+    {
+        engineSwapTimer_.cancel();
+        return;
+    }
+    const bool accepted = acceptEngineStep_
+        ? acceptEngineStep_(engineSwapGeneration_)
+        : liveAudio_->acceptPublishedState(engineSwapGeneration_);
+    if (! accepted)
+        return;
+    completeEngineSwap();
+}
+
+void HostService::completeEngineSwap()
+{
+    engineSwapTimer_.cancel();
+    stateGeneration_ = engineSwapGeneration_;
+    const auto adoptedEngine = engineSwapTarget_;
+    const auto latestRequest = requestedAudioEngine_;
+    activeAudioEngine_ = adoptedEngine;
+    engineSwapGeneration_ = 0;
+    if (latestRequest == adoptedEngine)
+    {
+        audioEnginePhase_ = AudioEnginePhase::Ready;
+        audioEngineError_.clear();
+    }
+    else
+    {
+        audioEnginePhase_ = AudioEnginePhase::Loading;
+        if (latestRequest == AudioEngine::RoliStudioPlayer
+            && hasSession() && ! activeBundle_.empty())
+        {
+            loadingBundle_ = activeBundle_;
+            startReload(document_, {}, true, 1, true);
+        }
+    }
+}
+
+void HostService::pollRoliSwap()
+{
+    if (! roliSwapPending_ || candidateSession_ == nullptr)
+        return;
+    if (! liveAudio_->acceptPublishedState(roliSwapGeneration_))
+    {
+        startTimer(10);
+        return;
+    }
+    stopTimer();
+    roliSwapPending_ = false;
+    session_ = std::move(candidateSession_);
+    stateGeneration_ = roliSwapGeneration_;
+    roliSwapGeneration_ = 0;
+    auto mismatches = std::move(roliSwapMismatches_);
+    roliSwapMismatches_.clear();
+    acceptCandidateMetadata();
+    finishAcceptedReload(loadingBundle_, saveSelection_, mismatches);
+}
+
 host::HostResult HostService::setMacroValue(
     const int macro,
     const double value)
@@ -368,27 +612,49 @@ host::HostResult HostService::setMacroValue(
         || ! std::isfinite(value)
         || value < 0.0 || value > 1.0)
         return {"The live macro value is invalid."};
-    if (! performanceParameters_.has_value() || ! hasSession())
+    if (! performanceParameters_.has_value() && ! hasRoliCandidate())
         return {"The host is not ready for live macros."};
+    if (activeAudioEngine_ == AudioEngine::Solstice
+        && ! hasRoliCandidate())
+        return {"The active engine has no live macros."};
 
-    const auto parameter =
-        macroParameters(*performanceParameters_)
-            [static_cast<std::size_t>(macro)];
-    const auto result = parameterValueStep_
-        ? parameterValueStep_(*parameter, static_cast<float>(value))
-        : session_ != nullptr
-            ? session_->setParameterValue(
-                *parameter, static_cast<float>(value))
-            : host::HostResult {"The host session is not loaded."};
-    if (result.ok())
+    const auto normalized = static_cast<float>(value);
+    if (hasRoliCandidate())
+    {
+        const auto& candidateParameters =
+            reloadPerformanceParameters();
+        const auto candidate = writeCandidateParameter(
+            *macroParameters(*candidateParameters)
+                [static_cast<std::size_t>(macro)],
+            normalized);
+        if (! candidate.ok())
+            return candidate;
+    }
+    if (activeAudioEngine_ == AudioEngine::RoliStudioPlayer
+        && audioOpen_ && performanceParameters_.has_value())
+    {
+        const auto active = writeActiveParameter(
+            *macroParameters(*performanceParameters_)
+                [static_cast<std::size_t>(macro)],
+            normalized);
+        if (! active.ok())
+            return active;
+    }
+    if (activeAudioEngine_ == AudioEngine::Solstice)
+    {
         liveMacroValues_[static_cast<std::size_t>(macro)] = value;
-    return result;
+        return {};
+    }
+    liveMacroValues_[static_cast<std::size_t>(macro)] = value;
+    return {};
 }
 
-host::HostResult HostService::writeParameter(
+host::HostResult HostService::writeActiveParameter(
     const host::PerformanceParameter& parameter,
     const double value)
 {
+    if (! audioOpen_ || activeAudioEngine_ != AudioEngine::RoliStudioPlayer)
+        return {};
     return parameterValueStep_
         ? parameterValueStep_(parameter, static_cast<float>(value))
         : session_ != nullptr
@@ -396,13 +662,44 @@ host::HostResult HostService::writeParameter(
             : host::HostResult {"The host session is not loaded."};
 }
 
+host::HostResult HostService::writeCandidateParameter(
+    const host::PerformanceParameter& parameter,
+    const double value)
+{
+    const auto normalized = static_cast<float>(value);
+    if (candidateParameterValueStep_)
+        return candidateParameterValueStep_(parameter, normalized);
+    if (candidateSession_ != nullptr)
+        return candidateSession_->setParameterValue(
+            parameter, normalized);
+    if (! audioOpen_)
+        return parameterValueStep_
+            ? parameterValueStep_(parameter, normalized)
+            : session_ != nullptr
+                ? session_->setParameterValue(parameter, normalized)
+                : host::HostResult {"The host session is not loaded."};
+    return {};
+}
+
 host::HostResult HostService::setOutputLevel(const double value)
 {
     if (! std::isfinite(value) || value < 0.0 || value > 1.0)
         return {"The output level is invalid."};
-    if (performanceParameters_.has_value() && hasSession())
+    if (activeAudioEngine_ == AudioEngine::Solstice
+        && ! hasRoliCandidate())
+        return {"The active engine has no output parameter."};
+    if (hasRoliCandidate())
     {
-        const auto result = writeParameter(performanceParameters_->level, value);
+        const auto result = writeCandidateParameter(
+            reloadPerformanceParameters()->level, value);
+        if (! result.ok())
+            return result;
+    }
+    if (activeAudioEngine_ == AudioEngine::RoliStudioPlayer
+        && audioOpen_ && performanceParameters_.has_value())
+    {
+        const auto result = writeActiveParameter(
+            performanceParameters_->level, value);
         if (! result.ok())
             return result;
     }
@@ -430,6 +727,8 @@ std::function<juce::String(double)> HostService::outputLevelFormat() const
     return [this, lifetime = std::weak_ptr<int>(lifetime_)](double value)
     {
         if (lifetime.expired() || ! performanceParameters_.has_value() || ! hasSession()
+            || (activeAudioEngine_ == AudioEngine::Solstice
+                && ! hasRoliCandidate())
             || ! std::isfinite(value) || value < 0.0 || value > 1.0)
             return juce::String();
         const auto& parameter = performanceParameters_->level;
@@ -444,18 +743,32 @@ std::function<juce::String(double)> HostService::outputLevelFormat() const
 
 host::HostResult HostService::applyOutputLevel()
 {
-    if (! performanceParameters_.has_value())
+    if (! performanceParameters_.has_value() && ! hasRoliCandidate())
         return {"The host performance parameters are unavailable."};
     // A stored level goes to the plugin. Without one, the plugin value becomes the shown level.
     if (const auto level = outputLevel())
     {
         outputLevel_ = level;
-        return writeParameter(performanceParameters_->level, *level);
+        const auto candidate = hasRoliCandidate()
+            ? writeCandidateParameter(
+                reloadPerformanceParameters()->level, *level)
+            : host::HostResult {};
+        if (! candidate.ok())
+            return candidate;
+        if (activeAudioEngine_ == AudioEngine::RoliStudioPlayer
+            && audioOpen_)
+            return writeActiveParameter(
+                performanceParameters_->level, *level);
+        return {};
     }
+    const auto& parameters = reloadPerformanceParameters();
     const auto result = parameterReadStep_
-        ? parameterReadStep_(performanceParameters_->level)
+        ? parameterReadStep_(parameters->level)
+        : candidateSession_ != nullptr
+            ? candidateSession_->readParameterValue(
+                parameters->level)
         : session_ != nullptr
-            ? session_->readParameterValue(performanceParameters_->level)
+            ? session_->readParameterValue(parameters->level)
             : host::ParameterValueResult {{"The host session is not loaded."}, 0.0F};
     if (result.ok())
         outputLevel_ = result.value;
@@ -473,7 +786,7 @@ void HostService::resetMidi()
 
 juce::AudioDeviceManager* HostService::audioDevices() noexcept
 {
-    return audioOpen_ && session_ != nullptr ? &liveAudio_->devices() : nullptr;
+    return audioOpen_ ? &liveAudio_->devices() : nullptr;
 }
 
 host::MpeLayout HostService::mpeLayout() const
@@ -501,21 +814,39 @@ host::HostResult HostService::setMpeLayout(const host::MpeLayout& layout)
     ignoredPianoVoices_.insert(activePianoVoices_.begin(), activePianoVoices_.end());
     activePianoVoices_.clear();
     liveAudio_->setMpeLayout(mpeLayout());
-    return performanceParameters_.has_value() && hasSession() ? applyMpeLayout() : host::HostResult {};
+    const bool hasRoli =
+        activeAudioEngine_ == AudioEngine::RoliStudioPlayer
+        || hasRoliCandidate();
+    return performanceParameters_.has_value() && hasSession() && hasRoli
+        ? applyMpeLayout() : host::HostResult {};
 }
 
 host::HostResult HostService::applyMpeLayout()
 {
     // A plugin without the MPE parameters keeps its own settings. The MPE Configuration Message still applies.
-    if (! mpeParameters_.found)
+    const auto& candidate = reloadMpeParameters();
+    if (! candidate.found && ! mpeParameters_.found)
         return {};
     const auto values = host::mpeParameterValues(mpeLayout());
-    const std::array<const host::PerformanceParameter*, 5> parameters {
+    const std::array<const host::PerformanceParameter*, 5> activeParameters {
         &mpeParameters_.enabled, &mpeParameters_.zoneType, &mpeParameters_.channels,
         &mpeParameters_.firstChannel, &mpeParameters_.lastChannel };
-    for (std::size_t index = 0; index < parameters.size(); ++index)
-        if (const auto result = writeParameter(*parameters[index], values[index]); ! result.ok())
-            return result;
+    const std::array<const host::PerformanceParameter*, 5> candidateParameters {
+        &candidate.enabled, &candidate.zoneType, &candidate.channels,
+        &candidate.firstChannel, &candidate.lastChannel };
+    if (candidate.found && hasRoliCandidate())
+        for (std::size_t index = 0;
+             index < candidateParameters.size(); ++index)
+            if (const auto result = writeCandidateParameter(
+                    *candidateParameters[index], values[index]); ! result.ok())
+                return result;
+    if (activeAudioEngine_ == AudioEngine::RoliStudioPlayer
+        && audioOpen_ && mpeParameters_.found)
+        for (std::size_t index = 0;
+             index < activeParameters.size(); ++index)
+            if (const auto result = writeActiveParameter(
+                    *activeParameters[index], values[index]); ! result.ok())
+                return result;
     return {};
 }
 
@@ -588,7 +919,8 @@ ui::LiveMacros HostService::liveMacros() const
     ui::LiveMacros result;
     result.values = liveMacroValues_;
     result.available =
-        performanceParameters_.has_value() && hasSession();
+        activeAudioEngine_ == AudioEngine::RoliStudioPlayer
+        && performanceParameters_.has_value() && hasSession();
     return result;
 }
 
@@ -731,6 +1063,23 @@ void HostService::reloadActionForTesting(
     runReloadAction(revision, loadingBundle_, saveSelection_, action);
 }
 
+void HostService::engineSwapStepForTesting()
+{
+    pollEngineSwap();
+}
+
+const std::filesystem::path&
+HostService::acceptedPluginBundleForTesting() const noexcept
+{
+    return activeBundle_;
+}
+
+const std::filesystem::path&
+HostService::currentPluginBundleForTesting() const noexcept
+{
+    return loadingBundle_;
+}
+
 void HostService::beginLoad(
     const std::filesystem::path& selectedBundle,
     const bool saveSelection)
@@ -745,15 +1094,16 @@ void HostService::beginLoad(
     timerRevision_ = revision;
     loadingBundle_ = selectedBundle;
     saveSelection_ = saveSelection;
-    performanceParameters_.reset();
-    reloadActive_ = false;
-    pendingDocument_.reset();
-    pendingIsReplacement_ = false;
-    activeExpectedFields_.clear();
-    pendingExpectedFields_.clear();
-    liveMacroValues_.fill(0.0);
+    preserveAudioOnLoadError_ = audioOpen_;
+    if (! audioOpen_)
+    {
+        performanceParameters_.reset();
+        mpeParameters_ = {};
+        liveMacroValues_.fill(0.0);
+    }
+    discardCandidateMetadata();
     showStatus(ui::HostState::Loading, "VST3 Loading");
-    stopAndClose();
+    stopAndClose(audioOpen_);
 
     const auto weakLifetime = std::weak_ptr<int>(lifetime_);
     worker_.addJob(
@@ -849,7 +1199,10 @@ void HostService::loadPlugin(
         showError(std::move(loaded.error));
         return;
     }
-    session_ = std::move(loaded.session);
+    if (audioOpen_)
+        candidateSession_ = std::move(loaded.session);
+    else
+        session_ = std::move(loaded.session);
     finishPluginLoad(revision, bundle, saveSelection);
 }
 
@@ -874,8 +1227,13 @@ void HostService::finishPluginLoad(
         showError(performance.error);
         return;
     }
-    performanceParameters_ = performance;
-    mpeParameters_ = host::findMpeParameters(parameters);
+    candidatePerformanceParameters_ = performance;
+    candidateMpeParameters_ = host::findMpeParameters(parameters);
+    if (! audioOpen_)
+    {
+        performanceParameters_ = performance;
+        mpeParameters_ = candidateMpeParameters_;
+    }
 
     if (document_ == nullptr)
     {
@@ -933,7 +1291,8 @@ void HostService::runReloadAction(
     case host::PresetReloadAction::Kind::Done:
     {
         stopTimer();
-        if (audioOpen_)
+        if (audioOpen_
+            && (loadStep_ != nullptr || candidateSession_ == nullptr))
         {
             const auto refreshed = refreshAudio();
             if (! refreshed.ok())
@@ -985,47 +1344,25 @@ void HostService::runReloadAction(
             return;
         }
 
-        finishReload();
-        if (reloadActive_ || ! hasSession())
-            return;
-
-        if (! audioOpen_)
+        if (candidateSession_ != nullptr && audioOpen_)
         {
-            const auto opened = openAudio();
-            if (! opened.ok())
+            const auto generation = stateGeneration_ + 1;
+            const auto published = liveAudio_->publish (
+                host::makeHostSessionEngine (candidateSession_),
+                generation);
+            if (! published.ok())
             {
-                showError(opened.error);
+                showError(published.error);
                 return;
             }
-            audioOpen_ = true;
-        }
-        pianoReady_ = true;
-
-        if (saveSelection)
-        {
-            auto* file = settings_.getUserSettings();
-            file->setValue("host.pluginPath",
-                           juce::String(bundle.wstring().c_str()));
-            file->saveIfNeeded();
-        }
-        if (debouncePending_)
+            roliSwapPending_ = true;
+            roliSwapGeneration_ = generation;
+            roliSwapMismatches_ = action.mismatches;
+            startTimer (10);
             return;
-        if (! action.mismatches.empty())
-        {
-            const auto& first = action.mismatches.front();
-            showStatus(
-                ui::HostState::Ready,
-                "VST3 Ready",
-                juce::String("The plugin did not keep field ")
-                    + juce::String(first.id)
-                    + ". Expected " + juce::String(first.expected)
-                    + ", got " + juce::String(first.readback) + ".");
         }
-        else
-        {
-            showStatus(ui::HostState::Ready, "VST3 Ready",
-                       juce::String(bundle.wstring().c_str()));
-        }
+
+        finishAcceptedReload(bundle, saveSelection, action.mismatches);
         break;
     }
     case host::PresetReloadAction::Kind::Failed:
@@ -1052,6 +1389,67 @@ void HostService::runReloadAction(
     }
 }
 
+void HostService::finishAcceptedReload(
+    const std::filesystem::path& bundle,
+    const bool saveSelection,
+    const std::vector<host::PresetFieldMismatch>& mismatches)
+{
+        finishReload();
+        if (audioEnginePhase_ == AudioEnginePhase::Error
+            || reloadActive_ || ! hasSession())
+            return;
+
+        if (! audioOpen_)
+        {
+            const auto opened = openAudio();
+            if (! opened.ok())
+            {
+                showError(opened.error);
+                return;
+            }
+            audioOpen_ = true;
+        }
+        if (stateGeneration_ == 0)
+        {
+            stateGeneration_ = liveAudio_->stateGeneration();
+            if (stateGeneration_ == 0)
+                stateGeneration_ = 1;
+        }
+        acceptCandidateMetadata();
+        activeAudioEngine_ = AudioEngine::RoliStudioPlayer;
+        requestedAudioEngine_ = AudioEngine::RoliStudioPlayer;
+        audioEnginePhase_ = AudioEnginePhase::Ready;
+        audioEngineError_.clear();
+        pianoReady_ = true;
+        preserveAudioOnLoadError_ = false;
+
+        if (saveSelection)
+        {
+            auto* file = settings_.getUserSettings();
+            file->setValue("host.pluginPath",
+                           juce::String(bundle.wstring().c_str()));
+            file->saveIfNeeded();
+        }
+        if (debouncePending_)
+            return;
+        if (! mismatches.empty())
+        {
+            const auto& first = mismatches.front();
+            showStatus(
+                ui::HostState::Ready,
+                "VST3 Ready",
+                juce::String("The plugin did not keep field ")
+                    + juce::String(first.id)
+                    + ". Expected " + juce::String(first.expected)
+                    + ", got " + juce::String(first.readback) + ".");
+        }
+        else
+        {
+            showStatus(ui::HostState::Ready, "VST3 Ready",
+                       juce::String(bundle.wstring().c_str()));
+        }
+}
+
 void HostService::timerCallback()
 {
     stepTimer(timerRevision_);
@@ -1061,6 +1459,11 @@ void HostService::stepTimer(const std::uint64_t revision)
 {
     if (! revisions_.accepts(revision) || ! hasSession())
         return;
+    if (roliSwapPending_)
+    {
+        pollRoliSwap();
+        return;
+    }
 
     try
     {
@@ -1087,7 +1490,12 @@ void HostService::stepTimer(const std::uint64_t revision)
 
 void HostService::onDebounceTimer()
 {
-    if (! debouncePending_ || ! hasSession())
+    const bool nativeEngine =
+        activeAudioEngine_ == AudioEngine::Solstice
+        || (requestedAudioEngine_ == AudioEngine::Solstice
+            && audioEnginePhase_ == AudioEnginePhase::Loading);
+    if (! debouncePending_
+        || (! hasSession() && ! nativeEngine))
     {
         clearDebounce();
         return;
@@ -1101,7 +1509,11 @@ void HostService::onDebounceTimer()
     nextPresetContext_ = std::move(debouncedPresetContext_);
     clearDebounce();
 
-    startReload(std::move(document), std::move(fields), preserve, 0, false);
+    if (nativeEngine)
+        static_cast<void>(selectAudioEngine(AudioEngine::Solstice));
+    else
+        startReload(
+            std::move(document), std::move(fields), preserve, 0, false);
 }
 
 void HostService::clearDebounce()
@@ -1114,29 +1526,51 @@ void HostService::clearDebounce()
     debouncedPresetContext_ = {};
 }
 
-void HostService::stopAndClose()
+void HostService::stopAndClose(const bool keepLiveAudio)
 {
     stopTimer();
     clearDebounce();
-    ignoredPianoVoices_.insert(
-        activePianoVoices_.begin(),
-        activePianoVoices_.end());
-    activePianoVoices_.clear();
-    liveAudio_->close();
-    session_.reset();
-    testSessionLoaded_ = false;
+    engineSwapTimer_.cancel();
+    ++engineRequestRevision_;
+    if (engineSwapGeneration_ != 0)
+        static_cast<void>(liveAudio_->rejectPublishedState(
+            engineSwapGeneration_));
+    engineSwapGeneration_ = 0;
+    if (roliSwapGeneration_ != 0)
+        static_cast<void>(liveAudio_->rejectPublishedState(
+            roliSwapGeneration_));
+    if (! keepLiveAudio)
+        stateGeneration_ = 0;
+    if (! keepLiveAudio)
+    {
+        ignoredPianoVoices_.insert(
+            activePianoVoices_.begin(),
+            activePianoVoices_.end());
+        activePianoVoices_.clear();
+    }
+    if (! keepLiveAudio)
+    {
+        liveAudio_->close();
+        session_.reset();
+        testSessionLoaded_ = false;
+        audioOpen_ = false;
+        pianoReady_ = false;
+        performanceParameters_.reset();
+        mpeParameters_ = {};
+        preserveAudioOnLoadError_ = false;
+    }
+    candidateSession_.reset();
     reloadActive_ = false;
     activeReloadOperation_ = 0;
+    roliSwapPending_ = false;
+    roliSwapGeneration_ = 0;
+    roliSwapMismatches_.clear();
     activePresetContext_ = {};
     pendingDocument_.reset();
     pendingIsReplacement_ = false;
     pendingPresetContext_ = {};
     activeExpectedFields_.clear();
     pendingExpectedFields_.clear();
-    performanceParameters_.reset();
-    mpeParameters_ = {};
-    audioOpen_ = false;
-    pianoReady_ = false;
 }
 
 void HostService::startReload(
@@ -1156,7 +1590,7 @@ void HostService::startReload(
         activePresetContext_.version = document->version().value;
     logHostCall("reload", "start", activePresetContext_);
 
-    if (isReplacement)
+    if (isReplacement && ! audioOpen_)
     {
         ignoredPianoVoices_.insert(
             activePianoVoices_.begin(),
@@ -1165,15 +1599,26 @@ void HostService::startReload(
         pianoReady_ = false;
         liveAudio_->releaseLocalNotes();
     }
+    reloadActive_ = true;
+    activePreservesLiveValues_ = preserveLiveValues;
+    activeExpectedFields_ = expectedFields;
+    if (audioOpen_ && ! loadStep_ && session_ != nullptr
+        && candidateSession_ == nullptr)
+    {
+        auto loaded = host::HostSession::load(loadingBundle_);
+        if (! loaded.ok())
+        {
+            showError(std::move(loaded.error));
+            return;
+        }
+        candidateSession_ = std::move(loaded.session);
+    }
     const auto currentState = readState();
     if (! currentState.ok())
     {
         showError(currentState.error);
         return;
     }
-    reloadActive_ = true;
-    activePreservesLiveValues_ = preserveLiveValues;
-    activeExpectedFields_ = expectedFields;
     const auto effectiveSettlePolls =
         audioOpen_ ? std::max (settlePolls, 1) : settlePolls;
     const auto action = reload_->start(
@@ -1216,35 +1661,50 @@ void HostService::finishReload()
 
 host::HostResult HostService::writeMacroValues()
 {
-    if (! performanceParameters_.has_value())
+    if (! performanceParameters_.has_value() && ! hasRoliCandidate())
         return {"The host performance parameters are unavailable."};
-    const auto parameters = macroParameters(*performanceParameters_);
-    for (std::size_t index = 0; index < parameters.size(); ++index)
+    if (hasRoliCandidate())
     {
-        const auto value =
-            static_cast<float>(liveMacroValues_[index]);
-        const auto result = parameterValueStep_
-            ? parameterValueStep_(*parameters[index], value)
-            : session_ != nullptr
-                ? session_->setParameterValue(
-                    *parameters[index], value)
-                : host::HostResult {
-                    "The host session is not loaded." };
-        if (! result.ok())
-            return result;
+        const auto parameters =
+            macroParameters(*reloadPerformanceParameters());
+        for (std::size_t index = 0; index < parameters.size(); ++index)
+        {
+            const auto result = writeCandidateParameter(
+                *parameters[index],
+                static_cast<float>(liveMacroValues_[index]));
+            if (! result.ok())
+                return result;
+        }
+    }
+    if (activeAudioEngine_ == AudioEngine::RoliStudioPlayer
+        && audioOpen_ && performanceParameters_.has_value())
+    {
+        const auto parameters = macroParameters(*performanceParameters_);
+        for (std::size_t index = 0; index < parameters.size(); ++index)
+        {
+            const auto result = writeActiveParameter(
+                *parameters[index],
+                static_cast<float>(liveMacroValues_[index]));
+            if (! result.ok())
+                return result;
+        }
     }
     return {};
 }
 
 host::HostResult HostService::readMacroValues()
 {
-    if (! performanceParameters_.has_value())
+    const auto& performance = reloadPerformanceParameters();
+    if (! performance.has_value())
         return {"The host performance parameters are unavailable."};
-    const auto parameters = macroParameters(*performanceParameters_);
+    const auto parameters = macroParameters(*performance);
     for (std::size_t index = 0; index < parameters.size(); ++index)
     {
         const auto result = parameterReadStep_
             ? parameterReadStep_(*parameters[index])
+            : candidateSession_ != nullptr
+                ? candidateSession_->readParameterValue(
+                    *parameters[index])
             : session_ != nullptr
                 ? session_->readParameterValue(*parameters[index])
                 : host::ParameterValueResult {
@@ -1260,6 +1720,8 @@ host::ParameterResult HostService::listParameters()
 {
     if (loadStep_ && parameterListStep_)
         return parameterListStep_();
+    if (candidateSession_ != nullptr)
+        return candidateSession_->listParameters();
     if (session_ != nullptr)
         return session_->listParameters();
     return {{"Host session is not loaded."}, {}};
@@ -1272,6 +1734,8 @@ host::PluginStateBlob HostService::readState()
     host::PluginStateBlob result;
     if (loadStep_ && stateStep_)
         result = stateStep_();
+    else if (candidateSession_ != nullptr)
+        result = candidateSession_->getState();
     else if (session_ != nullptr)
         result = session_->getState();
     else
@@ -1292,6 +1756,8 @@ host::HostResult HostService::writeState(
     if (loadStep_)
         result = setStateStep_ ? setStateStep_(state)
                              : host::HostResult {"Host session is not loaded."};
+    else if (candidateSession_ != nullptr)
+        result = candidateSession_->setState(state);
     else if (session_ != nullptr)
         result = session_->setState(state);
     else
@@ -1324,14 +1790,83 @@ host::HostResult HostService::refreshAudio()
 
 bool HostService::hasSession() const noexcept
 {
-    return session_ != nullptr || testSessionLoaded_;
+    return session_ != nullptr || candidateSession_ != nullptr
+        || testSessionLoaded_;
+}
+
+bool HostService::hasRoliCandidate() const noexcept
+{
+    return candidatePerformanceParameters_.has_value()
+        || candidateSession_ != nullptr;
+}
+
+const std::optional<host::PerformanceParameters>&
+HostService::reloadPerformanceParameters() const noexcept
+{
+    return candidatePerformanceParameters_.has_value()
+        ? candidatePerformanceParameters_
+        : performanceParameters_;
+}
+
+const host::MpeParameters&
+HostService::reloadMpeParameters() const noexcept
+{
+    return candidatePerformanceParameters_.has_value()
+        ? candidateMpeParameters_
+        : mpeParameters_;
+}
+
+void HostService::acceptCandidateMetadata()
+{
+    activeBundle_ = loadingBundle_;
+    activeSaveSelection_ = saveSelection_;
+    if (candidatePerformanceParameters_.has_value())
+    {
+        performanceParameters_ =
+            std::move(candidatePerformanceParameters_);
+        mpeParameters_ = candidateMpeParameters_;
+    }
+    discardCandidateMetadata();
+}
+
+void HostService::discardCandidateMetadata()
+{
+    candidatePerformanceParameters_.reset();
+    candidateMpeParameters_ = {};
 }
 
 void HostService::showError(std::string detail)
 {
     if (reloadActive_)
         logHostCall("reload", "error", activePresetContext_);
-    stopAndClose();
+    const bool keepLive =
+        audioOpen_ && (reloadActive_ || preserveAudioOnLoadError_);
+    audioEnginePhase_ = AudioEnginePhase::Error;
+    audioEngineError_ = detail;
+    if (keepLive)
+    {
+        reloadActive_ = false;
+        if (roliSwapGeneration_ != 0)
+            static_cast<void>(liveAudio_->rejectPublishedState(
+                roliSwapGeneration_));
+        candidateSession_.reset();
+        roliSwapPending_ = false;
+        roliSwapGeneration_ = 0;
+        roliSwapMismatches_.clear();
+        pendingDocument_.reset();
+        pendingExpectedFields_.clear();
+        clearDebounce();
+        stopTimer();
+        preserveAudioOnLoadError_ = false;
+        loadingBundle_ = activeBundle_;
+        saveSelection_ = activeSaveSelection_;
+        discardCandidateMetadata();
+    }
+    else
+    {
+        discardCandidateMetadata();
+        stopAndClose();
+    }
     showStatus(ui::HostState::Error, "VST3 Error",
                juce::String(std::move(detail)));
 }

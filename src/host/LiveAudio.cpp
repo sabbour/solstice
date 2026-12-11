@@ -16,6 +16,76 @@ namespace solstice::host
 class LiveAudio::Impl : private juce::Timer
 {
 public:
+    class EngineProcessor final : public juce::AudioProcessor
+    {
+    public:
+        explicit EngineProcessor (Impl& ownerIn)
+            : AudioProcessor (
+                  BusesProperties().withOutput (
+                      "Output", juce::AudioChannelSet::stereo(), true)),
+              owner (ownerIn)
+        {
+        }
+
+        const juce::String getName() const override
+        {
+            return "Solstice live engine";
+        }
+
+        void prepareToPlay (
+            const double sampleRate, const int maximumBlockSize) override
+        {
+            owner.currentSampleRate.store (sampleRate);
+            owner.currentMaximumBlockSize.store (maximumBlockSize);
+            if (auto* engine = owner.handoff.active())
+                engine->prepare (sampleRate, maximumBlockSize);
+        }
+
+        void releaseResources() override
+        {
+            if (auto* engine = owner.handoff.active())
+                engine->release();
+        }
+
+        void processBlock (
+            juce::AudioBuffer<float>& buffer,
+            juce::MidiBuffer& midi) noexcept override
+        {
+            auto* engine = owner.handoff.blockEntry();
+            if (const auto reset =
+                    owner.resetRequested.exchange (
+                        0, std::memory_order_acq_rel))
+            {
+                if (owner.handoff.recordReset (reset)
+                    && engine != nullptr)
+                    engine->reset();
+            }
+            if (engine != nullptr)
+                engine->processBlock (buffer, midi);
+            else
+            {
+                buffer.clear();
+                midi.clear();
+            }
+        }
+
+        double getTailLengthSeconds() const override { return 0.0; }
+        bool acceptsMidi() const override { return true; }
+        bool producesMidi() const override { return false; }
+        juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+        bool hasEditor() const override { return false; }
+        int getNumPrograms() override { return 1; }
+        int getCurrentProgram() override { return 0; }
+        void setCurrentProgram (int) override {}
+        const juce::String getProgramName (int) override { return {}; }
+        void changeProgramName (int, const juce::String&) override {}
+        void getStateInformation (juce::MemoryBlock&) override {}
+        void setStateInformation (const void*, int) override {}
+
+    private:
+        Impl& owner;
+    };
+
     class PlayerCallback final : public juce::AudioIODeviceCallback
     {
     public:
@@ -71,8 +141,12 @@ public:
 
     juce::AudioDeviceManager deviceManager;
     juce::AudioProcessorPlayer player;
+    EngineProcessor engineProcessor {*this};
     PlayerCallback playerCallback {*this};
-    HostSession* session = nullptr;
+    LiveAudioEngineHandoff handoff;
+    std::atomic<std::uint64_t> resetRequested {0};
+    std::atomic<double> currentSampleRate {HostSession::sampleRate};
+    std::atomic<int> currentMaximumBlockSize {HostSession::blockSize};
     std::vector<juce::String> midiInputs;
     HostMidiRouter router;
     std::mutex inputLock;
@@ -82,6 +156,7 @@ public:
     std::atomic<float> outputPeak {0.0F};
     LiveOutputCapture output;
     std::uint64_t replayAfterBlock = 0;
+    std::uint64_t replayGeneration = 0;
     bool configurationQueued = false;
 
     void queueConfiguration()
@@ -141,8 +216,10 @@ public:
             player.getMidiMessageCollector());
     }
 
-    void scheduleCurrentMidi()
+    void scheduleCurrentMidi(const std::uint64_t stateGeneration = 0)
     {
+        replayGeneration =
+            stateGeneration == 0 ? handoff.generation() : stateGeneration;
         replayAfterBlock =
             audioBlocks.load(std::memory_order_acquire) + 1;
         configurationQueued = false;
@@ -218,13 +295,19 @@ public:
 private:
     void timerCallback() override
     {
+        if (handoff.generation() != replayGeneration
+            && replayGeneration != 0)
+        {
+            startTimer (10);
+            return;
+        }
         if (audioBlocks.load(std::memory_order_acquire)
             < replayAfterBlock)
         {
             startTimer (10);
             return;
         }
-        if (session != nullptr)
+        if (handoff.generation() != 0)
         {
             if (! configurationQueued)
             {
@@ -260,12 +343,25 @@ LiveAudio::~LiveAudio()
 
 HostResult LiveAudio::open (HostSession& session, const LiveAudioSettings& settings)
 {
+    return openEngine (
+        makeHostSessionEngine (session), &session, settings);
+}
+
+HostResult LiveAudio::open (
+    std::unique_ptr<LiveAudioEngine> engine,
+    const LiveAudioSettings& settings)
+{
+    return openEngine (std::move (engine), nullptr, settings);
+}
+
+HostResult LiveAudio::openEngine (
+    std::unique_ptr<LiveAudioEngine> engine,
+    HostSession* session,
+    const LiveAudioSettings& settings)
+{
+    if (engine == nullptr)
+        return {"Live audio engine is not ready."};
     close();
-
-    auto* processor = session.audioProcessor();
-    if (processor == nullptr)
-        return {"Host session is not loaded."};
-
     try
     {
         auto deviceError = juce::String();
@@ -286,11 +382,10 @@ HostResult LiveAudio::open (HostSession& session, const LiveAudioSettings& setti
             return {"No audio output device is available."};
         }
 
-        impl->session = &session;
-        session.setLive (true);
-        // Live preparation replaces the fixed offline preparation.
-        processor->releaseResources();
-        impl->player.setProcessor (processor);
+        if (session != nullptr)
+            session->setLive (true);
+        impl->handoff.start (std::move (engine), 1);
+        impl->player.setProcessor (&impl->engineProcessor);
 
         const auto midiDevices = juce::MidiInput::getAvailableDevices();
         impl->midiInputs.reserve (
@@ -338,32 +433,95 @@ HostResult LiveAudio::open (HostSession& session, const LiveAudioSettings& setti
     }
 }
 
-HostResult LiveAudio::refresh()
+HostResult LiveAudio::publish (
+    std::unique_ptr<LiveAudioEngine> engine,
+    const std::uint64_t stateGeneration)
 {
-    if (impl->session == nullptr)
+    if (impl->handoff.generation() == 0)
         return {"Live audio is not open."};
-    auto* processor = impl->session->audioProcessor();
-    if (processor == nullptr)
-        return {"Host session is not loaded."};
-
+    if (engine == nullptr || stateGeneration == 0)
+        return {"The live audio candidate is invalid."};
     try
     {
-        // A full state update can replace the plugin graph. AudioProcessorPlayer
-        // prepares the processor again when the same pointer is attached.
-        impl->player.setProcessor (nullptr);
-        impl->player.setProcessor (processor);
-        impl->scheduleCurrentMidi();
+        try
+        {
+            engine->prepare (
+                impl->currentSampleRate.load (std::memory_order_acquire),
+                impl->currentMaximumBlockSize.load (std::memory_order_acquire));
+        }
+        catch (...)
+        {
+            try
+            {
+                engine->release();
+            }
+            catch (...)
+            {
+            }
+            throw;
+        }
+        const auto error = impl->handoff.publish (
+            std::move (engine), stateGeneration);
+        if (! error.empty())
+            return {error};
+        impl->scheduleCurrentMidi(stateGeneration);
         return {};
     }
     catch (const std::exception& exception)
     {
-        return {std::string ("Live audio refresh failed: ")
+        return {std::string ("Live audio candidate failed: ")
                 + exception.what()};
     }
     catch (...)
     {
-        return {"Live audio refresh failed."};
+        return {"Live audio candidate failed."};
     }
+}
+
+HostResult LiveAudio::refresh()
+{
+    if (impl->handoff.generation() == 0)
+        return {"Live audio is not open."};
+    impl->scheduleCurrentMidi();
+    return {};
+}
+
+bool LiveAudio::acceptPublishedState (
+    const std::uint64_t stateGeneration)
+{
+    return impl->handoff.accept (stateGeneration);
+}
+
+bool LiveAudio::rejectPublishedState (
+    const std::uint64_t stateGeneration)
+{
+    const auto rejected = impl->handoff.reject (stateGeneration);
+    if (rejected)
+        impl->stopCurrentMidiTimer();
+    return rejected;
+}
+
+std::uint64_t LiveAudio::stateGeneration() const noexcept
+{
+    return impl->handoff.generation();
+}
+
+double LiveAudio::sampleRate() const noexcept
+{
+    return impl->currentSampleRate.load (std::memory_order_acquire);
+}
+
+HostResult LiveAudio::reset (const std::uint64_t stateGeneration)
+{
+    if (impl->handoff.generation() == 0)
+        return {"Live audio is not open."};
+    if (stateGeneration == 0
+        || stateGeneration
+               <= impl->handoff.generation())
+        return {"The live audio state generation is invalid."};
+    impl->resetRequested.store (
+        stateGeneration, std::memory_order_release);
+    return {};
 }
 
 void LiveAudio::close()
@@ -384,58 +542,24 @@ void LiveAudio::close()
 
     auto releases = impl->router.releaseLocalNotes();
     impl->deviceManager.removeAudioCallback (&impl->playerCallback);
-    if (impl->session != nullptr && ! releases.isEmpty())
+    if (impl->handoff.generation() != 0 && ! releases.isEmpty())
     {
-        auto* processor = impl->session->audioProcessor();
-        if (processor != nullptr)
-        {
-            juce::AudioBuffer<float> buffer (
-                std::max (1,
-                          std::max (
-                              processor->getTotalNumInputChannels(),
-                              processor->getTotalNumOutputChannels())),
-                HostSession::blockSize);
-            buffer.clear();
-            try
-            {
-                const juce::ScopedLock callbackLock (
-                    processor->getCallbackLock());
-                processor->processBlock (buffer, releases);
-            }
-            catch (...)
-            {
-            }
-        }
+        juce::AudioBuffer<float> buffer (2, HostSession::blockSize);
+        if (auto* engine = impl->handoff.active())
+            engine->processBlock (buffer, releases);
     }
-    // The direct block sends note-off before the collector is cleared.
     impl->player.setProcessor (nullptr);
     impl->deviceManager.closeAudioDevice();
 
-    if (impl->session != nullptr)
-    {
-        auto* processor = impl->session->audioProcessor();
-        if (processor != nullptr)
-        {
-            try
-            {
-                processor->prepareToPlay (
-                    HostSession::sampleRate, HostSession::blockSize);
-            }
-            catch (...)
-            {
-                // A primary refresh error still has to reach the status callback.
-            }
-        }
-        impl->session->setLive (false);
-        impl->session = nullptr;
-    }
+    impl->handoff.clear();
+    impl->resetRequested.store (0, std::memory_order_release);
     impl->router.clear();
 }
 
 HostMidiCommandResult LiveAudio::sendLocalMidi (
     const HostMidiCommand& command)
 {
-    if (impl->session == nullptr)
+    if (impl->handoff.generation() == 0)
         return {{}, false, "Live audio is not open."};
     auto result = impl->router.send (command);
     if (! result.accepted)
@@ -478,7 +602,7 @@ std::uint64_t LiveAudio::midiReplayCount() const noexcept
 
 void LiveAudio::releaseLocalNotes()
 {
-    if (impl->session == nullptr)
+    if (impl->handoff.generation() == 0)
     {
         static_cast<void>(impl->router.releaseLocalNotes());
         return;
@@ -499,7 +623,7 @@ juce::AudioDeviceManager& LiveAudio::devices() noexcept
 void LiveAudio::setMidiInputEnabled (const juce::String& identifier,
                                      const bool enabled)
 {
-    if (impl->session == nullptr)
+    if (impl->handoff.generation() == 0)
         return;
     if (enabled)
         impl->enableMidiInput (identifier);
@@ -511,7 +635,7 @@ void LiveAudio::setMpeLayout (const MpeLayout& layout)
 {
     releaseLocalNotes();
     impl->router.setLayout (layout);
-    if (impl->session == nullptr)
+    if (impl->handoff.generation() == 0)
         return;
     const auto now = juce::Time::getMillisecondCounterHiRes() * 0.001;
     for (const auto event : impl->router.configurationMessages())
@@ -525,7 +649,7 @@ void LiveAudio::setMpeLayout (const MpeLayout& layout)
 void LiveAudio::resetMidi()
 {
     releaseLocalNotes();
-    if (impl->session == nullptr)
+    if (impl->handoff.generation() == 0)
     {
         impl->router.clear();
         return;

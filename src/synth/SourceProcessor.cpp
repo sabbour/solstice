@@ -669,6 +669,9 @@ private:
             if (event.value >= 0 && event.value <= 127)
                 pressure (event.channel, event.value);
             return;
+        case MidiEvent::Type::AllNotesOff:
+            noteOffChannel (event.channel, event.velocity);
+            return;
         case MidiEvent::Type::Reset:
             return;
         }
@@ -688,6 +691,18 @@ private:
             if (match == regions.end())
                 return;
             sample = &*match;
+        }
+
+        void noteOffChannel (const int channel, const int velocity) noexcept
+        {
+            std::array<int, mpeVoiceCount> notes {};
+            std::size_t count = 0;
+            for (const auto& voice : voices)
+                if (voice.active && voice.envelopeStage != EnvelopeStage::Release
+                    && voice.channel == channel)
+                    notes[count++] = voice.note;
+            for (std::size_t index = 0; index < count; ++index)
+                noteOff (channel, notes[index], std::clamp (velocity, 0, 127));
         }
 
         Voice* selected = nullptr;

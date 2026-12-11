@@ -332,6 +332,60 @@ TEST_CASE("MIDI reset clears external notes and their resume values")
     CHECK(liveAudio.feedback().noteCount == 0);
 }
 
+TEST_CASE("external reset messages clear notes and expression")
+{
+    HostMidiRouter router;
+    router.receiveExternal (
+        "seaboard", juce::MidiMessage::pitchWheel (2, 11000));
+    router.receiveExternal (
+        "seaboard", juce::MidiMessage::channelPressureChange (2, 91));
+    router.receiveExternal (
+        "seaboard",
+        juce::MidiMessage::noteOn (
+            2, 64, static_cast<juce::uint8> (90)));
+    router.receiveExternal (
+        "keyboard",
+        juce::MidiMessage::noteOn (
+            3, 67, static_cast<juce::uint8> (80)));
+
+    router.receiveExternal (
+        "seaboard", juce::MidiMessage::allNotesOff (2));
+    auto feedback = router.feedback();
+    REQUIRE(feedback.noteCount == 1);
+    CHECK(std::string (feedback.notes[0].sourceId.data()) == "keyboard");
+
+    router.receiveExternal (
+        "seaboard",
+        juce::MidiMessage::noteOn (
+            2, 65, static_cast<juce::uint8> (70)));
+    feedback = router.feedback();
+    const auto restored = std::find_if (
+        feedback.notes.begin(),
+        feedback.notes.begin() + feedback.noteCount,
+        [] (const auto& note)
+        {
+            return note.note == 65;
+        });
+    REQUIRE(restored != feedback.notes.begin() + feedback.noteCount);
+    CHECK(restored->pressure == 0);
+    CHECK(restored->pitchBend == 8192);
+
+    router.receiveExternal (
+        "seaboard", juce::MidiMessage::allSoundOff (2));
+    feedback = router.feedback();
+    CHECK(std::none_of (
+        feedback.notes.begin(),
+        feedback.notes.begin() + feedback.noteCount,
+        [] (const auto& note)
+        {
+            return std::string_view (note.sourceId.data()) == "seaboard";
+        }));
+
+    router.receiveExternal (
+        "keyboard", juce::MidiMessage (0xFF));
+    CHECK(router.feedback().noteCount == 0);
+}
+
 TEST_CASE("a disabled MIDI input releases only its own sounding notes")
 {
     HostMidiRouter router;
@@ -385,6 +439,22 @@ TEST_CASE("external MIDI feedback keeps each active note on one channel")
         "seaboard", juce::MidiMessage::noteOff (2, 64));
     CHECK(router.feedback().noteCount == 2);
     CHECK(router.feedback().noteCount == 1);
+}
+
+TEST_CASE("external MIDI feedback keeps normalized velocities")
+{
+    HostMidiRouter router;
+    router.receiveExternal (
+        "seaboard", juce::MidiMessage::noteOn (2, 60, 0.25F));
+    auto feedback = router.feedback();
+    REQUIRE(feedback.noteCount == 1);
+    CHECK(feedback.notes[0].strikeVelocity == 32);
+
+    router.receiveExternal (
+        "seaboard", juce::MidiMessage::noteOff (2, 60, 0.5F));
+    feedback = router.feedback();
+    REQUIRE(feedback.noteCount == 1);
+    CHECK(feedback.notes[0].liftVelocity == 64);
 }
 
 TEST_CASE("local MIDI plays nothing when all member channels are busy")

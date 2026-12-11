@@ -1,0 +1,156 @@
+#pragma once
+
+#include <juce_audio_basics/juce_audio_basics.h>
+
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace solstice::preset
+{
+class PresetDocument;
+}
+
+namespace solstice::host
+{
+class HostSession;
+
+/**
+ * One prepared live audio engine. The owner calls prepare, release, and reset
+ * on the control thread. The audio callback calls processBlock only. The
+ * owner destroys the engine after callbacks stop using it. Engine calls
+ * propagate preparation and release failures through exceptions.
+ */
+class LiveAudioEngine
+{
+public:
+    virtual ~LiveAudioEngine() = default;
+
+    /** Control thread. Prepares all audio state. */
+    virtual void prepare (double sampleRate, int maximumBlockSize) = 0;
+
+    /** Audio thread. Produces one output block without allocation. */
+    virtual void processBlock (
+        juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) noexcept = 0;
+
+    /** Control thread. Clears voices and effect state. */
+    virtual void reset() noexcept = 0;
+
+    /** Control thread. Releases prepared audio resources after callbacks stop. */
+    virtual void release() = 0;
+};
+
+/**
+ * One worker-thread compile result. A success owns the resolver, assets, and
+ * processor in one engine. A failure owns no engine and returns one message.
+ */
+struct LiveAudioEngineResult
+{
+    std::unique_ptr<LiveAudioEngine> engine;
+    std::string error;
+
+    /** Any thread. Returns true when one engine is ready. */
+    [[nodiscard]] bool ok() const noexcept
+    {
+        return engine != nullptr && error.empty();
+    }
+};
+
+/**
+ * Owns the bounded active and candidate engine pair. The control thread calls
+ * publish, accept, and clear. The audio callback calls blockEntry. The old
+ * engine is destroyed on the control thread after the candidate is observed.
+ * Calls allocate only when the control thread owns a new candidate.
+ */
+class LiveAudioEngineHandoff
+{
+public:
+    LiveAudioEngineHandoff() = default;
+    ~LiveAudioEngineHandoff();
+
+    LiveAudioEngineHandoff(const LiveAudioEngineHandoff&) = delete;
+    LiveAudioEngineHandoff& operator=(
+        const LiveAudioEngineHandoff&) = delete;
+
+    /** Control thread. Installs the first engine at generation. */
+    void start(std::unique_ptr<LiveAudioEngine> engine,
+               std::uint64_t generation);
+    /**
+     * Control thread. Returns an error for a missing, stale, or second
+     * candidate. One candidate can wait at a time.
+     */
+    [[nodiscard]] std::string publish(
+        std::unique_ptr<LiveAudioEngine> engine,
+        std::uint64_t generation);
+    /**
+     * Audio thread. Adopts the candidate before the block and returns the
+     * active pointer. It never allocates.
+     */
+    [[nodiscard]] LiveAudioEngine* blockEntry() noexcept;
+    /**
+     * Control thread. Returns true after blockEntry adopted generation and
+     * retires the old engine. It does not allocate.
+     */
+    [[nodiscard]] bool accept(std::uint64_t generation) noexcept;
+    /**
+     * Control thread. Releases generation while it is still waiting to swap.
+     * It returns false after the callback adopts it.
+     */
+    [[nodiscard]] bool reject(std::uint64_t generation) noexcept;
+    /** Any thread. Returns the active callback generation. */
+    [[nodiscard]] std::uint64_t generation() const noexcept;
+    /** Audio thread. Records a current reset generation and ignores stale ones. */
+    [[nodiscard]] bool recordReset(std::uint64_t generation) noexcept;
+    /** Any thread. Returns the current active engine pointer. */
+    [[nodiscard]] LiveAudioEngine* active() const noexcept;
+    /** Control thread. Destroys owners after callbacks stop. */
+    void clear() noexcept;
+
+private:
+    std::unique_ptr<LiveAudioEngine> activeOwner_;
+    std::unique_ptr<LiveAudioEngine> candidateOwner_;
+    std::atomic<LiveAudioEngine*> active_ {nullptr};
+    std::atomic<LiveAudioEngine*> candidate_ {nullptr};
+    std::atomic<std::uint64_t> generation_ {0};
+    std::atomic<std::uint64_t> candidateGeneration_ {0};
+};
+
+/**
+ * Adapts one prepared ROLI session without owning it. The session must outlive
+ * the adapter and all audio callbacks. The control thread creates the adapter.
+ * ROLI processing runs on the audio thread.
+ */
+[[nodiscard]] std::unique_ptr<LiveAudioEngine> makeHostSessionEngine (
+    HostSession& session);
+
+/**
+ * Adapts one prepared ROLI session and shares its ownership. The engine and
+ * the service keep the session alive through the callback generation.
+ * The control thread creates the adapter. ROLI processing runs on the audio thread.
+ */
+[[nodiscard]] std::unique_ptr<LiveAudioEngine> makeHostSessionEngine (
+    std::shared_ptr<HostSession> session);
+
+/**
+ * Compiles one native engine and resolves local assets on a worker thread.
+ * The result owns the resolver for the processor lifetime. A missing asset or
+ * unsupported rule returns an error. Allocation and resolver exceptions become
+ * the same error result.
+ */
+[[nodiscard]] LiveAudioEngineResult compilePresetEngine (
+    const preset::PresetDocument& document, double sampleRate);
+
+/**
+ * Compiles one native engine with explicit catalog roots. Tests call this
+ * function on a worker thread. It follows the same failure contract as
+ * compilePresetEngine.
+ */
+[[nodiscard]] LiveAudioEngineResult compilePresetEngine (
+    const preset::PresetDocument& document,
+    double sampleRate,
+    std::vector<std::filesystem::path> wavetableRoots,
+    std::vector<std::filesystem::path> instrumentRoots);
+} // namespace solstice::host

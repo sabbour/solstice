@@ -14,13 +14,13 @@ Binary analysis gives format and parameter facts for the ROLI software. Controll
 
 ### Select an engine
 
-The audio settings show `Sound engine`. The user can select `Solstice` or `ROLI Studio Player VST3`. **Done** saves the choice and starts a candidate for that engine. The active engine keeps playing until the candidate is ready. Solstice then swaps processors at an audio-block boundary. The top bar identifies the active engine.
+The backend can select `Solstice` or `ROLI Studio Player VST3`. It starts a candidate for that engine. The active engine keeps playing until the candidate is ready. Solstice then swaps processors at an audio-block boundary and replays held notes and MPE expression into the new state generation.
 
 Both engines accept the same `.equatorpreset` document and the same MPE layout. The VST3 path keeps its plugin selection, hash check, and state readback. The Solstice path keeps no plugin state and needs no ROLI VST3 patch for its own DSP.
 
 ### Load a preset
 
-The Solstice engine compiles the immutable preset document before audio starts. The compiler resolves the six source types, each source asset, the route graph, filters, modulation curves, MPE configuration, and effect chain.
+The Solstice engine compiles the immutable preset document before audio starts. The worker-thread compiler uses `LocalAssetResolver` for the six source types, each source asset, the route graph, filters, modulation curves, MPE configuration, and effect chain.
 
 The compiler reports a blocked preset when it cannot resolve a required asset or a required sound rule. The active audio engine keeps the last sound until a new compiled preset is ready. The application then swaps the completed runtime state at a safe audio boundary.
 
@@ -85,7 +85,7 @@ The Solstice audio callback writes fixed-size, allocation-free snapshots with th
 
 ## Rules
 
-The audio callback must not parse a preset, open a file, allocate memory, or read a VST3 state blob. The compiler and asset loader run before processing.
+The audio callback must not parse a preset, open a file, allocate memory, or read a VST3 state blob. The compiler and asset loader run before processing. The native adapter splits each host block into 512-frame chunks and keeps every MIDI event at its original sample offset.
 
 The application preserves the last compiled sound until the next compile completes. A failed compile, rejected VST3 state, missing asset, or engine switch must not tear down the active audio output.
 

@@ -214,6 +214,7 @@ struct MidiEvent
         PitchBend,
         ControlChange,
         ChannelPressure,
+        AllNotesOff,
         Reset
     };
 
