@@ -10,9 +10,11 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <initializer_list>
 #include <malloc.h>
 #include <new>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -729,6 +731,7 @@ namespace
 namespace preset = solstice::preset;
 using solstice::synth::AssetResolver;
 using solstice::synth::compileRuntimePreset;
+using solstice::synth::FilterType;
 using solstice::synth::PresetProcessor;
 using solstice::synth::ResolvedSample;
 using solstice::synth::RuntimePresetError;
@@ -772,7 +775,7 @@ struct GeneratedAssets final : AssetResolver
 
 std::shared_ptr<const preset::PresetDocument> graphDocument (
     unsigned enabled = 0x3FU, std::string filter1Dry = "1", std::string filter2Fx = "1",
-    std::string source2Dry = "0")
+    std::string source2Dry = "0", std::initializer_list<std::pair<const char*, const char*>> edits = {})
 {
     auto base = preset::baseline();
     const auto set = [&] (const std::string& id, const std::string& value)
@@ -816,12 +819,15 @@ std::shared_ptr<const preset::PresetDocument> graphDocument (
     set ("Source 6 Noise Type", "2");
     set ("Source 6 Noise Width", "1");
     set ("Source 6 Noise Density", "0.75");
+    set ("Filter Routing Type", "1");
     set ("Input 1 to FX 1 Mixer Gain", "0");
     set ("Input 1 to FX 2 Mixer Gain", "0");
     set ("Input 1 to Dry Mixer Gain", filter1Dry);
     set ("Input 2 to FX 1 Mixer Gain", "0");
     set ("Input 2 to FX 2 Mixer Gain", filter2Fx);
     set ("Input 2 to Dry Mixer Gain", "0");
+    for (const auto& edit : edits)
+        set (edit.first, edit.second);
     auto document = preset::parse (preset::emitCanonical (base, "00000000000000000000000000000001"));
     REQUIRE(document.valid());
     const auto apply = [&] (preset::PlanResult plan)
@@ -1151,10 +1157,107 @@ TEST_CASE("a direct send bypasses a filter and its output sends")
     }
 }
 
+TEST_CASE("both compiled filter lanes process their sends without changing the direct path")
+{
+    const GeneratedAssets assets;
+    const auto document = graphDocument (0x02U, "0", "1", "1", {
+        {"Source 2 to Filter 1 Mixer Gain", "1"},
+        {"Input 1 to FX 1 Mixer Gain", "0.5"},
+        {"Filter 1 Enabled", "1"}, {"Filter 1 Type", "14"},
+        {"Filter 1 Drive", "0.75"}, {"Filter 1 Waveshaper Bias", "0.25"},
+        {"Filter 1 Waveshaper Level", "0.5"}, {"Filter 1 Tone Enabled", "1"},
+        {"Filter 1 Tone Post Mode Enabled", "1"}, {"Filter 1 Tone HPF", "0.25"},
+        {"Filter 1 Tone LPF", "0.75"},
+        {"Filter 2 Enabled", "1"}, {"Filter 2 Type", "6"},
+        {"Filter 2 Comb Delay", "0.5"}, {"Filter 2 Comb Mix", "1"},
+        {"Filter 2 Comb Feedback", "-0.5"}, {"Filter 2 Cutoff", "0.5"},
+        {"Filter 2 Resonance", "0.75"}
+    });
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    const auto& config = *compiled.preset;
+    const auto& wavefolder = config.filters[0];
+    CHECK(wavefolder.enabled);
+    CHECK(wavefolder.type == FilterType::Wavefolder);
+    CHECK(wavefolder.drive == 0.75);
+    CHECK(wavefolder.waveshaperBias == 0.25);
+    CHECK(wavefolder.waveshaperLevel == 0.5);
+    CHECK(wavefolder.toneEnabled);
+    CHECK(wavefolder.tonePost);
+    CHECK(wavefolder.toneHighpassHz == doctest::Approx (62.2332977));
+    CHECK(wavefolder.toneLowpassHz == doctest::Approx (2410.28526));
+    const auto& comb = config.filters[1];
+    CHECK(comb.type == FilterType::Comb);
+    CHECK(comb.combMix == 1.0);
+    CHECK(comb.combFeedback == -0.5);
+    CHECK(comb.cutoffHz == doctest::Approx (547.7225575));
+    CHECK(comb.resonance == 0.75);
+
+    auto branch = config;
+    branch.filterSends = {};
+    const auto direct = renderGraph (branch);
+    REQUIRE(hasAudio (direct.left));
+    branch.sources[1].sends.back() = 0.0F;
+    branch.filterSends[0][0] = 1.0F;
+    const auto shaped = renderGraph (branch);
+    REQUIRE(hasAudio (shaped.left));
+    CHECK(shaped.left != direct.left);
+    branch.filterSends[0][0] = 0.0F;
+    branch.filterSends[1][1] = 1.0F;
+    const auto delayed = renderGraph (branch);
+    CHECK(delayed.left[graphNote.sampleOffset] == 0.0F);
+    CHECK(delayed.left[graphNote.sampleOffset + 240] == direct.left[graphNote.sampleOffset]);
+
+    const auto mixed = renderGraph (config);
+    constexpr float sendGain = 0.33387048F;
+    for (std::size_t i = 0; i < StereoBlock::frames; ++i)
+    {
+        CHECK(std::abs (mixed.left[i] - (direct.left[i] + sendGain * shaped.left[i] + delayed.left[i])) < 0.00001F);
+        CHECK(std::abs (mixed.right[i] - (direct.right[i] + sendGain * shaped.right[i] + delayed.right[i])) < 0.00001F);
+    }
+}
+
+TEST_CASE("an unknown stored filter type leaves its output sends intact")
+{
+    const GeneratedAssets assets;
+    const auto bypass = compileRuntimePreset (*graphDocument (0x02U), assets);
+    const auto unknown = compileRuntimePreset (*graphDocument (0x02U, "1", "1", "0", {
+        {"Filter 2 Enabled", "1"}, {"Filter 2 Type", "6.5"}
+    }), assets);
+    REQUIRE(bypass.preset);
+    REQUIRE(unknown.preset);
+    const auto expected = renderGraph (*bypass.preset);
+    const auto actual = renderGraph (*unknown.preset);
+    REQUIRE(hasAudio (expected.left));
+    CHECK(actual.left == expected.left);
+    CHECK(actual.right == expected.right);
+}
+
+TEST_CASE("the compiler rejects unimplemented filter routing instead of using a parallel path")
+{
+    const GeneratedAssets assets;
+    for (const auto routing : {"0", "2", "3", "1.5"})
+    {
+        CAPTURE(routing);
+        const auto compiled = compileRuntimePreset (*graphDocument (0x3FU, "1", "1", "0", {
+            {"Filter Routing Type", routing}
+        }), assets);
+        CHECK_FALSE(compiled.preset);
+        REQUIRE(compiled.diagnostics.size() == 1);
+        CHECK(compiled.diagnostics.front().error == RuntimePresetError::UnsupportedFilterRouting);
+        CHECK(compiled.diagnostics.front().source == 0);
+    }
+}
+
 TEST_CASE("the graph owns its configuration and repeats fixed blocks without allocation")
 {
     GeneratedAssets assets;
-    auto compiled = compileRuntimePreset (*graphDocument(), assets);
+    const auto document = graphDocument (0x3FU, "1", "1", "0", {
+        {"Filter 1 Enabled", "1"}, {"Filter 1 Type", "10"},
+        {"Filter 2 Enabled", "1"}, {"Filter 2 Type", "6"},
+        {"Filter 2 Comb Feedback", "0.75"}
+    });
+    auto compiled = compileRuntimePreset (*document, assets);
     REQUIRE(compiled.preset);
     const auto expected = renderGraph (*compiled.preset);
     PresetProcessor processor (*compiled.preset, 48000.0);
