@@ -1,4 +1,4 @@
-solstice_add_test(synth SOURCES AssetDecoderTests.cpp FilterProcessorTests.cpp SourceProcessorTests.cpp)
+solstice_add_test(synth SOURCES AssetDecoderTests.cpp FilterProcessorTests.cpp LocalAssetResolverTests.cpp SourceProcessorTests.cpp)
 target_link_libraries(solstice_tests_synth
     PRIVATE
         solstice_preset

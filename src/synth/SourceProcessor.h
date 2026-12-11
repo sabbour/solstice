@@ -46,6 +46,7 @@ enum class NoiseType
  * The first valid matching region wins. Invalid regions do not produce sound.
  * The caller owns the audio. Any thread can copy the region without failure.
  * The source duplicates mono or uses the first two channels.
+ * Tune uses cents. Transpose uses semitones. Volume uses dB. Pan runs from -100 to 100.
  */
 struct SampleRegion
 {
@@ -60,6 +61,10 @@ struct SampleRegion
     bool loop = true; // Sampler repeats a valid loop when playback starts before loopEnd.
     std::size_t loopStart = 0;
     std::size_t loopEnd = 0; // Exclusive. Zero uses both decoded loop markers.
+    int tune = 0;
+    int transpose = 0;
+    float volume = 0.0F;
+    float pan = 0.0F;
 };
 
 /**

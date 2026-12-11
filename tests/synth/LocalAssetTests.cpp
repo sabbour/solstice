@@ -1,4 +1,5 @@
 #include "AssetDecoder.h"
+#include "LocalAssetResolver.h"
 
 #include "Win.h"
 
@@ -7,8 +8,10 @@
 #include <cstdlib>
 #include <cmath>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 
 namespace
 {
@@ -52,6 +55,13 @@ std::optional<std::filesystem::path> firstFile(
     }
     return std::nullopt;
 }
+
+std::string hyphenateUuid(std::string_view id)
+{
+    return std::string(id.substr(0, 8)) + "-" + std::string(id.substr(8, 4)) + "-"
+        + std::string(id.substr(12, 4)) + "-" + std::string(id.substr(16, 4)) + "-"
+        + std::string(id.substr(20));
+}
 } // namespace
 
 TEST_CASE("local ROLI assets decode")
@@ -84,4 +94,19 @@ TEST_CASE("local ROLI assets decode")
     const auto decodedInstrument = synth::decodeRoliInstrument(*instrument);
     REQUIRE(decodedInstrument.ok());
     CHECK(!decodedInstrument.value.regions.empty());
+
+    std::unique_ptr<synth::LocalAssetResolver> resolver;
+    auto worker = std::thread([&] {
+        resolver = std::make_unique<synth::LocalAssetResolver>();
+    });
+    worker.join();
+    const auto* resolvedWavetable = resolver->resolveWavetable(
+        decodedWavetable.value.id);
+    REQUIRE(resolvedWavetable != nullptr);
+    CHECK(resolvedWavetable->waveformCount() > 0);
+    const auto resolvedSample = resolver->resolveSample(
+        hyphenateUuid(decodedInstrument.value.uuid));
+    REQUIRE(resolvedSample.regions != nullptr);
+    REQUIRE(resolvedSample.regionCount > 0);
+    CHECK(resolvedSample.regions[0].audio != nullptr);
 }

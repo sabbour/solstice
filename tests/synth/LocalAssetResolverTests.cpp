@@ -1,0 +1,305 @@
+#include "AssetDecoder.h"
+#include "LocalAssetResolver.h"
+
+#include <doctest/doctest.h>
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstring>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace
+{
+namespace synth = solstice::synth;
+
+constexpr auto wavetableId = "11111111111111111111111111111111";
+constexpr auto instrumentId = "22222222-2222-2222-2222-222222222222";
+constexpr auto instrumentHeaderId = "22222222222222222222222222222222";
+constexpr auto escapingInstrumentId = "33333333-3333-3333-3333-333333333333";
+constexpr std::array<std::uint32_t, 8> maskTable {
+    0x4B6146D4U, 0x9261F82EU, 0x36D44E00U, 0xB08618EAU,
+    0x95E7150CU, 0x6BA02406U, 0x6D817EF8U, 0x51868082U
+};
+
+class TempRoot final
+{
+public:
+    TempRoot()
+        : path_(std::filesystem::temp_directory_path()
+                / ("solstice-local-assets-"
+                   + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())
+                   + "-"
+                   + std::to_string(sequence_.fetch_add(1, std::memory_order_relaxed))))
+    {
+        std::filesystem::create_directories(path_);
+    }
+
+    ~TempRoot()
+    {
+        std::error_code error;
+        std::filesystem::remove_all(path_, error);
+    }
+
+    const std::filesystem::path& path() const noexcept { return path_; }
+
+private:
+    inline static std::atomic<unsigned> sequence_ { 0 };
+    std::filesystem::path path_;
+};
+
+void append(std::vector<std::uint8_t>& bytes, std::string_view text)
+{
+    bytes.insert(bytes.end(), text.begin(), text.end());
+}
+
+void appendU16(std::vector<std::uint8_t>& bytes, std::uint16_t value)
+{
+    bytes.push_back(static_cast<std::uint8_t>(value));
+    bytes.push_back(static_cast<std::uint8_t>(value >> 8U));
+}
+
+void appendU32(std::vector<std::uint8_t>& bytes, std::uint32_t value)
+{
+    for (std::uint32_t shift = 0; shift < 32U; shift += 8U)
+        bytes.push_back(static_cast<std::uint8_t>(value >> shift));
+}
+
+void appendU64(std::vector<std::uint8_t>& bytes, std::uint64_t value)
+{
+    for (std::uint32_t shift = 0; shift < 64U; shift += 8U)
+        bytes.push_back(static_cast<std::uint8_t>(value >> shift));
+}
+
+void writeBytes(const std::filesystem::path& file, const std::vector<std::uint8_t>& bytes)
+{
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream output(file, std::ios::binary);
+    REQUIRE(output.good());
+    output.write(
+        reinterpret_cast<const char*>(bytes.data()),
+        static_cast<std::streamsize>(bytes.size()));
+    REQUIRE(output.good());
+}
+
+std::uint16_t mask(std::uint32_t frame)
+{
+    const auto scaled = frame * 0x727AC02DU;
+    return static_cast<std::uint16_t>((scaled ^ maskTable[frame & 7U]) >> 16U);
+}
+
+std::uint32_t installedMask(std::uint32_t frame)
+{
+    const auto scaled = frame * 0x727AC02DU;
+    return scaled ^ maskTable[scaled & 7U];
+}
+
+void writeAudio(const std::filesystem::path& file)
+{
+    std::vector<std::uint8_t> bytes;
+    append(bytes, "ROLI");
+    appendU32(bytes, 1);
+    appendU32(bytes, 1);
+    appendU32(bytes, 16);
+    appendU32(bytes, 48'000);
+    appendU64(bytes, 4);
+    appendU32(bytes, 1);
+    appendU32(bytes, 4);
+    const std::array<std::int16_t, 4> samples {1000, 2000, 3000, 4000};
+    for (std::size_t index = 0; index < samples.size(); ++index)
+    {
+        std::uint16_t value = 0;
+        const auto sample = samples[index];
+        std::memcpy(&value, &sample, sizeof(value));
+        appendU16(bytes, value ^ mask(static_cast<std::uint32_t>(index)));
+    }
+    writeBytes(file, bytes);
+}
+
+void writeWavetable(const std::filesystem::path& file, std::string_view id)
+{
+    std::vector<std::uint8_t> bytes;
+    append(bytes, "ROLI");
+    appendU32(bytes, 1);
+    append(bytes, id);
+    bytes.push_back(0);
+    appendU32(bytes, 1);
+    append(bytes, "Synthetic");
+    bytes.push_back(0);
+    appendU32(bytes, 4);
+    append(bytes, "ROLI");
+    appendU32(bytes, 1);
+    appendU32(bytes, 1);
+    appendU32(bytes, 16);
+    appendU32(bytes, 44'100);
+    appendU32(bytes, 4);
+    appendU32(bytes, 0);
+    appendU32(bytes, 0);
+    appendU32(bytes, 0);
+    for (std::uint32_t frame = 0; frame < 4; ++frame)
+        appendU16(bytes, static_cast<std::uint16_t>(frame * 4000) ^ static_cast<std::uint16_t>(installedMask(frame) >> 16U));
+    writeBytes(file, bytes);
+}
+
+void appendProperty(
+    std::vector<std::uint8_t>& bytes,
+    std::string_view name,
+    std::string_view value)
+{
+    append(bytes, name);
+    bytes.push_back(0);
+    bytes.push_back(1);
+    bytes.push_back(static_cast<std::uint8_t>(value.size() + 2U));
+    bytes.push_back(5);
+    append(bytes, value);
+    bytes.push_back(0);
+}
+
+void appendProperty(
+    std::vector<std::uint8_t>& bytes,
+    std::string_view name,
+    std::int32_t value)
+{
+    append(bytes, name);
+    bytes.push_back(0);
+    bytes.push_back(1);
+    bytes.push_back(5);
+    bytes.push_back(1);
+    appendU32(bytes, static_cast<std::uint32_t>(value));
+}
+
+void appendProperty(
+    std::vector<std::uint8_t>& bytes,
+    std::string_view name,
+    double value)
+{
+    append(bytes, name);
+    bytes.push_back(0);
+    bytes.push_back(1);
+    bytes.push_back(9);
+    bytes.push_back(4);
+    std::uint64_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+    appendU64(bytes, bits);
+}
+
+void appendRegion(
+    std::vector<std::uint8_t>& bytes,
+    std::string_view sample,
+    std::int32_t lowKey,
+    std::int32_t highKey)
+{
+    appendU32(bytes, 4);
+    append(bytes, "Region");
+    bytes.push_back(0);
+    bytes.push_back(1);
+    bytes.push_back(15);
+    appendProperty(bytes, "sample", sample);
+    appendProperty(bytes, "lokey", lowKey);
+    appendProperty(bytes, "hikey", highKey);
+    appendProperty(bytes, "lovel", 10);
+    appendProperty(bytes, "hivel", 110);
+    appendProperty(bytes, "pitch_keycenter", 60);
+    appendProperty(bytes, "offset", 1);
+    appendProperty(bytes, "loop_mode", 1);
+    appendProperty(bytes, "loop_start", 1);
+    appendProperty(bytes, "loop_end", 4);
+    appendProperty(bytes, "end", 4);
+    appendProperty(bytes, "tune", 17);
+    appendProperty(bytes, "transpose", 2);
+    appendProperty(bytes, "volume", -6.0);
+    appendProperty(bytes, "pan", 25.0);
+    bytes.push_back(0);
+}
+
+void writeInstrument(
+    const std::filesystem::path& file,
+    std::string_view id,
+    std::string_view sample)
+{
+    std::vector<std::uint8_t> bytes;
+    append(bytes, "ROLI");
+    appendU32(bytes, 1);
+    append(bytes, id);
+    bytes.push_back(0);
+    appendRegion(bytes, sample, 24, 59);
+    appendRegion(bytes, sample, 60, 96);
+    writeBytes(file, bytes);
+}
+} // namespace
+
+TEST_CASE("local resolver owns exact wavetables and complete sample region maps")
+{
+    TempRoot root;
+    const auto wavetables = root.path() / "Wavetables";
+    const auto instruments = root.path() / "Samples";
+    const auto tableFile = wavetables / "Synthetic.equatorwavetable";
+    const auto instrumentFile = instruments / "Voice" / "Voice.roliinstrument";
+    writeWavetable(tableFile, wavetableId);
+    writeAudio(instrumentFile.parent_path() / "voice.roliaudio");
+    writeInstrument(instrumentFile, instrumentHeaderId, "voice.roliaudio");
+
+    synth::LocalAssetResolver resolver({wavetables}, {instruments});
+    const auto* table = resolver.resolveWavetable(wavetableId);
+    REQUIRE(table != nullptr);
+    CHECK(table->id == wavetableId);
+    CHECK(table->waveformCount() == 1);
+    CHECK(resolver.resolveWavetable("ffffffffffffffffffffffffffffffff") == nullptr);
+
+    const auto sample = resolver.resolveSample(instrumentId);
+    REQUIRE(sample.regions != nullptr);
+    REQUIRE(sample.regionCount == 2);
+    CHECK(sample.audio == nullptr);
+    CHECK(sample.regions[0].audio == sample.regions[1].audio);
+    CHECK(sample.regions[0].audio->frameCount() == 4);
+    CHECK(sample.regions[0].lowNote == 24);
+    CHECK(sample.regions[0].highNote == 59);
+    CHECK(sample.regions[1].lowNote == 60);
+    CHECK(sample.regions[1].highNote == 96);
+    CHECK(sample.regions[0].lowVelocity == 10);
+    CHECK(sample.regions[0].highVelocity == 110);
+    CHECK(sample.regions[0].startFrame == 1);
+    CHECK(sample.regions[0].endFrame == 4);
+    CHECK(sample.regions[0].loop);
+    CHECK(sample.regions[0].loopStart == 1);
+    CHECK(sample.regions[0].loopEnd == 4);
+    CHECK(sample.regions[0].tune == 17);
+    CHECK(sample.regions[0].transpose == 2);
+    CHECK(sample.regions[0].volume == doctest::Approx(-6.0F));
+    CHECK(sample.regions[0].pan == doctest::Approx(25.0F));
+    CHECK(resolver.resolveSample(instrumentHeaderId).regionCount == 0);
+    CHECK(resolver.resolveWavetable(wavetableId) == table);
+}
+
+TEST_CASE("local resolver rejects changed identities and escaping sample references")
+{
+    TempRoot root;
+    const auto wavetables = root.path() / "Wavetables";
+    const auto instruments = root.path() / "Samples";
+    const auto tableFile = wavetables / "Synthetic.equatorwavetable";
+    const auto instrumentFile = instruments / "Valid" / "Voice.roliinstrument";
+    writeWavetable(tableFile, wavetableId);
+    writeAudio(instrumentFile.parent_path() / "voice.roliaudio");
+    writeInstrument(instrumentFile, instrumentHeaderId, "voice.roliaudio");
+    writeInstrument(
+        instruments / "Escaping" / "Voice.roliinstrument",
+        "33333333333333333333333333333333",
+        "../outside.roliaudio");
+    synth::LocalAssetResolver resolver({wavetables}, {instruments});
+    CHECK(resolver.resolveSample(escapingInstrumentId).regionCount == 0);
+
+    writeWavetable(
+        tableFile,
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    CHECK(resolver.resolveWavetable(wavetableId) == nullptr);
+    writeInstrument(
+        instrumentFile,
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "voice.roliaudio");
+    CHECK(resolver.resolveSample(instrumentId).regionCount == 0);
+}
