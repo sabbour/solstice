@@ -50,7 +50,11 @@ The preset parser exposes each Keytracking mode and point list. It also exposes 
 
 The first modulation runtime slice uses one shared Amp Envelope across the six source slots. The compiler reads its level, Attack, Decay, Sustain, and Release values. It accepts `Amp Envelope:0` routes to `Output Mixer Gain:0`, `Output Mixer Gain:1`, and `Output Mixer Gain:2`. The compiler keeps each route curve, amount, and destination. The processor evaluates the curve on the shared per-sample envelope. It adds the result to that output bus's base gain, then clamps the gain to 0 to 1. One route can use a positive or negative amount. Duplicate destinations and other source or destination IDs stop compilation. The slice accepts the `ADS-R` repeat type, an unsynced envelope, and linear envelope slopes. Other repeat, sync, slope, or curve rules stop compilation. Audio processing uses fixed voice state. It does not parse preset data or allocate memory.
 
-The five MPE curves use the native `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, and `LIFT` blocks. Each curve keeps the point order from the preset. The engine applies the observed Slide absolute or relative coordinate mode before the modulation calculation.
+The five MPE curve families use the native `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, and `LIFT` blocks. Each family stores four ordered curves in fixed runtime storage. An empty stored curve gives the identity transfer. The engine applies the observed Slide absolute or relative coordinate mode before the modulation calculation.
+
+The processor accepts channel-aware Note-on, Note-off, Pitch Bend, CC 74, Channel Pressure, and Reset events with sample offsets. Each voice keeps Strike, Glide, Slide, Press, and Lift values. Note-on and Note-off keep the note velocity. Glide, Slide, and Press messages update only voices on the message channel.
+
+The MPE runtime slice wires `Glidetracking:0` to `Source N:1` and `Strike 1:0` to `Amp Envelope:4`. Glide bends the pitch of each source by the proven 48-semitone MPE range. Strike changes the level of the shared Amp Envelope output route. The compiler rejects every other MPE source and destination.
 
 ### Process voices and effects
 

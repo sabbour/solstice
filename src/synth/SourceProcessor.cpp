@@ -13,7 +13,7 @@ namespace solstice::synth
 {
 namespace
 {
-inline constexpr std::size_t voiceCount = 8;
+inline constexpr std::size_t voiceCount = mpeVoiceCount;
 inline constexpr std::size_t grainsPerVoice = 8;
 inline constexpr int maxUnison = 10;
 inline constexpr int middleC = 60;
@@ -36,6 +36,11 @@ float bounded (float value, float low, float high, float fallback = 0.0F) noexce
 bool usesSampleRegions (SourceType source) noexcept
 {
     return source == SourceType::Sampler || source == SourceType::Granular;
+}
+
+float transferCurveValue (const ModulationCurve& curve, float value) noexcept
+{
+    return curve.pointCount == 0 ? value : evaluateModulationCurve (curve, value);
 }
 
 double noteFrequency (int note) noexcept
@@ -220,7 +225,9 @@ public:
         bool active = false;
         EnvelopeStage envelopeStage = EnvelopeStage::Sustain;
         int note = 0;
+        int channel = 1;
         float velocity = 0.0F;
+        MpeVoiceValues mpe;
         std::array<double, maxUnison> phases {};
         double phaseStep = 0.0;
         double envelope = 0.0;
@@ -315,6 +322,11 @@ public:
         config.grainReverseChance = bounded (config.grainReverseChance, 0.0F, 1.0F, 0.5F);
         config.noiseWidth = bounded (config.noiseWidth, 0.0F, 1.0F);
         config.noiseDensity = bounded (config.noiseDensity, 0.0F, 1.0F, 1.0F);
+        config.mpePitchBendRange = bounded (config.mpePitchBendRange, 0.0F, 48.0F);
+        if (! std::isfinite (config.mpe.glidePitchWeight))
+            config.mpe.glidePitchWeight = 0.0F;
+        if (! std::isfinite (config.mpe.strikeAmpEnvelopeWeight))
+            config.mpe.strikeAmpEnvelopeWeight = 0.0F;
         prepareWavetable (config.source == SourceType::WavetableAsset ? config.wavetable : nullptr);
         updatePreparedState (true);
     }
@@ -357,8 +369,11 @@ public:
 
                 const double envelope = advanceEnvelope (voice);
                 const auto frame = renderVoice (voice, envelope > 0.0);
-                leftOutput += frame.left * voice.velocity * envelope;
-                rightOutput += frame.right * voice.velocity * envelope;
+                const double voiceLevel = ampEnvelopeLevel (voice);
+                const auto velocity = config.mpe.strikeAmpEnvelopeRouted
+                    ? 1.0F : voice.velocity;
+                leftOutput += frame.left * velocity * envelope * voiceLevel;
+                rightOutput += frame.right * velocity * envelope * voiceLevel;
             }
 
             left[sample] =
@@ -406,7 +421,7 @@ public:
 
                 const double envelope = advanceEnvelope (voice);
                 const float sourceEnvelope = static_cast<float> (
-                    envelope * config.envelopeLevel);
+                    envelope * ampEnvelopeLevel (voice));
                 const auto frame = renderVoice (voice, envelope > 0.0);
                 for (std::size_t destination = 0; destination < leftOutput.size(); ++destination)
                 {
@@ -426,10 +441,12 @@ public:
                         gain = mixerGain (modulation.bases[destination]);
                     else
                         gain = mixerGain (modulation.bases[destination]) * sourceEnvelope;
+                    const auto velocity = config.mpe.strikeAmpEnvelopeRouted
+                        ? 1.0F : voice.velocity;
                     leftOutput[destination] += static_cast<float> (
-                        frame.left * voice.velocity * gain);
+                        frame.left * velocity * gain);
                     rightOutput[destination] += static_cast<float> (
-                        frame.right * voice.velocity * gain);
+                        frame.right * velocity * gain);
                 }
             }
             for (std::size_t destination = 0; destination < left.size(); ++destination)
@@ -440,6 +457,24 @@ public:
                     rightOutput[destination] * rightBaseGain;
             }
         }
+    }
+
+    [[nodiscard]] bool voiceSnapshot (
+        const std::size_t index, MpeVoiceSnapshot& output) const noexcept
+    {
+        if (index >= voices.size())
+        {
+            output = {};
+            return false;
+        }
+        const auto& voice = voices[index];
+        output = {
+            voice.active,
+            voice.channel,
+            voice.note,
+            voice.mpe
+        };
+        return true;
     }
 
 private:
@@ -497,8 +532,8 @@ private:
             ? 3.9810717F : 1.0F);
         leftBaseGain = level * static_cast<float> (std::cos (panAngle));
         rightBaseGain = level * static_cast<float> (std::sin (panAngle));
-        leftGain = leftBaseGain * config.envelopeLevel;
-        rightGain = rightBaseGain * config.envelopeLevel;
+        leftGain = leftBaseGain;
+        rightGain = rightBaseGain;
 
         if (updateVoices)
         {
@@ -509,12 +544,28 @@ private:
 
     void updateVoicePitch (Voice& voice) const noexcept
     {
-        voice.phaseStep = phaseSteps[static_cast<std::size_t> (config.pitchKeytracking ? voice.note : middleC)];
+        double pitchBend = 0.0;
+        if (config.mpe.glidePitchRouted)
+        {
+            const auto expression = std::clamp (
+                transferCurveValue (config.mpe.curves.glide[0], voice.mpe.glide),
+                -1.0F, 1.0F);
+            const auto routeValue = evaluateModulationCurve (
+                config.mpe.glidePitch, 0.5F + 0.5F * expression);
+            pitchBend = static_cast<double> (config.mpePitchBendRange)
+                * static_cast<double> (config.mpe.glidePitchWeight)
+                * static_cast<double> (2.0F * routeValue - 1.0F);
+        }
+        const auto pitch = std::exp2 (
+            (static_cast<double> (config.pitchSemitones) + pitchBend) / 12.0);
+        voice.phaseStep =
+            noteFrequency (config.pitchKeytracking ? voice.note : middleC)
+            * pitch / sampleRate;
         if (voice.sample != nullptr)
         {
             const auto keyOffset = config.pitchKeytracking ? voice.note - voice.sample->rootNote : 0;
             const auto semitones = keyOffset + static_cast<double> (config.pitchSemitones)
-                + voice.sample->pitchSemitones;
+                + voice.sample->pitchSemitones + pitchBend;
             voice.sampleStep = (voice.sample->sampleRate / sampleRate) * std::exp2 (semitones / 12.0);
         }
     }
@@ -580,29 +631,50 @@ private:
 
     void processEvent (const MidiEvent& event) noexcept
     {
-        if (event.note < 0
-            || event.note > 127
-            || event.velocity < 0
-            || event.velocity > 127)
+        if (event.type == MidiEvent::Type::Reset)
+        {
+            reset();
+            return;
+        }
+        if (event.channel < 1 || event.channel > 16)
             return;
 
         switch (event.type)
         {
         case MidiEvent::Type::NoteOff:
-            noteOff (event.note);
+            if (event.note >= 0 && event.note <= 127
+                && event.velocity >= 0 && event.velocity <= 127)
+                noteOff (event.channel, event.note, event.velocity);
             return;
         case MidiEvent::Type::NoteOn:
+            if (event.note < 0 || event.note > 127
+                || event.velocity < 0 || event.velocity > 127)
+                return;
             if (event.velocity == 0)
             {
-                noteOff (event.note);
+                noteOff (event.channel, event.note, event.velocity);
                 return;
             }
-            noteOn (event.note, event.velocity);
+            noteOn (event.channel, event.note, event.velocity);
+            return;
+        case MidiEvent::Type::PitchBend:
+            if (event.value >= 0 && event.value <= 16383)
+                pitchBend (event.channel, event.value);
+            return;
+        case MidiEvent::Type::ControlChange:
+            if (event.controller == 74 && event.value >= 0 && event.value <= 127)
+                slide (event.channel, event.value);
+            return;
+        case MidiEvent::Type::ChannelPressure:
+            if (event.value >= 0 && event.value <= 127)
+                pressure (event.channel, event.value);
+            return;
+        case MidiEvent::Type::Reset:
             return;
         }
     }
 
-    void noteOn (const int note, const int velocity) noexcept
+    void noteOn (const int channel, const int note, const int velocity) noexcept
     {
         const PreparedRegion* sample = nullptr;
         if (usesSampleRegions (config.source))
@@ -623,7 +695,7 @@ private:
         {
             if (voice.active
                 && voice.envelopeStage != EnvelopeStage::Release
-                && voice.note == note)
+                && voice.channel == channel && voice.note == note)
             {
                 selected = &voice;
                 break;
@@ -652,7 +724,11 @@ private:
         *selected = {};
         selected->active = true;
         selected->note = note;
+        selected->channel = channel;
         selected->velocity = static_cast<float> (velocity) / 127.0F;
+        selected->mpe.strike = selected->velocity;
+        selected->mpe.slide =
+            config.mpeSlideRelative ? 0.0F : 64.0F / 127.0F;
         selected->sample = sample;
         updateVoicePitch (*selected);
         if (config.source == SourceType::WavetableAsset)
@@ -692,13 +768,15 @@ private:
         selected->serial = serial;
     }
 
-    void noteOff (const int note) noexcept
+    void noteOff (const int channel, const int note, const int velocity) noexcept
     {
         for (auto& voice : voices)
         {
-            if (! voice.active || voice.envelopeStage == EnvelopeStage::Release || voice.note != note)
+            if (! voice.active || voice.envelopeStage == EnvelopeStage::Release
+                || voice.channel != channel || voice.note != note)
                 continue;
 
+            voice.mpe.lift = static_cast<float> (velocity) / 127.0F;
             voice.releaseSamples =
                 static_cast<double> (config.releaseSeconds)
                 * sampleRate;
@@ -712,6 +790,54 @@ private:
             voice.releasePosition = 0.0;
             voice.releaseStartEnvelope = voice.envelope;
         }
+    }
+
+    void pitchBend (const int channel, const int value) noexcept
+    {
+        const auto bend = static_cast<float> (value - 8192) / 8192.0F;
+        for (auto& voice : voices)
+            if (voice.active && voice.envelopeStage != EnvelopeStage::Release
+                && voice.channel == channel)
+            {
+                voice.mpe.glide = bend;
+                updateVoicePitch (voice);
+            }
+    }
+
+    void slide (const int channel, const int value) noexcept
+    {
+        const auto position = config.mpeSlideRelative
+            ? static_cast<float> (value - 64) / 64.0F
+            : static_cast<float> (value) / 127.0F;
+        for (auto& voice : voices)
+            if (voice.active && voice.envelopeStage != EnvelopeStage::Release
+                && voice.channel == channel)
+                voice.mpe.slide = std::clamp (position, -1.0F, 1.0F);
+    }
+
+    void pressure (const int channel, const int value) noexcept
+    {
+        const auto amount = static_cast<float> (value) / 127.0F;
+        for (auto& voice : voices)
+            if (voice.active && voice.envelopeStage != EnvelopeStage::Release
+                && voice.channel == channel)
+                voice.mpe.press = amount;
+    }
+
+    [[nodiscard]] float ampEnvelopeLevel (const Voice& voice) const noexcept
+    {
+        auto level = config.envelopeLevel;
+        if (config.mpe.strikeAmpEnvelopeRouted)
+        {
+            const auto expression = std::clamp (
+                transferCurveValue (
+                    config.mpe.curves.strike[0], voice.mpe.strike),
+                0.0F, 1.0F);
+            level += evaluateModulationCurve (
+                config.mpe.strikeAmpEnvelope, expression)
+                * config.mpe.strikeAmpEnvelopeWeight;
+        }
+        return std::clamp (level, 0.0F, 1.0F);
     }
 
     [[nodiscard]] static double advanceEnvelope (Voice& voice) noexcept
@@ -1023,6 +1149,12 @@ void SourceProcessor::processBlockWithModulation (
         sampleCount,
         events,
         eventCount);
+}
+
+bool SourceProcessor::voiceSnapshot (
+    const std::size_t voice, MpeVoiceSnapshot& output) const noexcept
+{
+    return impl->voiceSnapshot (voice, output);
 }
 
 } // namespace solstice::synth

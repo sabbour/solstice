@@ -53,10 +53,12 @@ struct ModulationCurveResult
 /**
  * Compiles proven linear points into fixed runtime storage.
  * The caller keeps the input array alive only for this call. No function in this contract allocates.
- * Nonzero coefficients, too many points, nonfinite coordinates, and unordered X values return an error.
+ * The coordinate range defaults to 0 to 1. MPE Glide and relative Slide curves use -1 to 1.
+ * Nonzero coefficients, coordinates outside the range, and unordered X values return an error.
  */
 [[nodiscard]] ModulationCurveResult compileModulationCurve (
-    const ModulationCurveInput* points, std::size_t pointCount) noexcept;
+    const ModulationCurveInput* points, std::size_t pointCount,
+    float minimum = 0.0F, float maximum = 1.0F) noexcept;
 
 /**
  * Evaluates one compiled curve with linear interpolation.
