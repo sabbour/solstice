@@ -120,6 +120,39 @@ TEST_CASE("parser reads exact preset structure")
     CHECK(result.document->blocks()[0].name == "MODMATRIX");
 }
 
+TEST_CASE("parser exposes Keytracking and Multi-mod data without changing bytes")
+{
+    const auto fixture = readFixture();
+    const auto parsed = solstice::preset::parse(fixture);
+    REQUIRE(parsed.valid());
+    REQUIRE(parsed.document->keytrackingCurves().size() == 4);
+
+    const auto keytracking = [&] (std::size_t curve) -> const solstice::preset::KeytrackingCurve&
+    {
+        const auto found = std::find_if(
+            parsed.document->keytrackingCurves().begin(),
+            parsed.document->keytrackingCurves().end(),
+            [curve] (const auto& item) { return item.curve == curve; });
+        REQUIRE(found != parsed.document->keytrackingCurves().end());
+        return *found;
+    };
+    CHECK(keytracking(1).mode.value == "0");
+    CHECK(keytracking(2).mode.value == "2");
+    CHECK(keytracking(1).points.size() == 2);
+    CHECK(keytracking(1).points[1].amount.value == "1.0");
+    CHECK(keytracking(1).span.end > keytracking(1).span.start);
+
+    REQUIRE(parsed.document->multiModCurves().size() == 2);
+    CHECK(parsed.document->multiModCurves()[0].instance == 1);
+    REQUIRE(parsed.document->multiModCurves()[0].points.size() == 3);
+    CHECK(parsed.document->multiModCurves()[0].points[1].x.value == "0.5");
+    CHECK(parsed.document->multiModCurves()[0].points[2].coef == std::nullopt);
+    REQUIRE(parsed.document->multiModReferences().size() == 2);
+    CHECK(parsed.document->multiModReferences()[1].instance == 2);
+    CHECK(parsed.document->multiModReferences()[1].modified.value == "0");
+    CHECK(*parsed.document->bytes() == fixture);
+}
+
 TEST_CASE("wavetable slots come from direct children of the top-level wavetable block")
 {
     using namespace solstice::preset;

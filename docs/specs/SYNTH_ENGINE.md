@@ -46,6 +46,10 @@ The shared filters accept all 15 types in the [filter table](FIELD_VALUES.md#fil
 
 A modulation connection has an amount and an ordered transfer curve. The current source value moves through that curve. The amount moves the destination around its base value by the proven range for that destination. A destination knob shows its base value, the active movement span, and the current modulated value.
 
+The preset parser exposes each Keytracking mode and point list. It also exposes both Multi-mod point lists and both `MULTI_MOD` references. Open and save preserve these blocks byte for byte. The runtime compiler copies each proven modulation curve into fixed storage. It uses linear interpolation and applies the stored route amount. A nonzero coefficient stops compilation. The compiler also stops when a curve has fewer than two points, more than 16 points, or an unordered X axis. An unproven route destination stops compilation.
+
+The first modulation runtime slice uses one shared Amp Envelope across the six source slots. The compiler reads its level, Attack, Decay, Sustain, and Release values. It accepts `Amp Envelope:0` routes to `Output Mixer Gain:0`, `Output Mixer Gain:1`, and `Output Mixer Gain:2`. The compiler keeps each route curve, amount, and destination. The processor evaluates the curve on the shared per-sample envelope. It adds the result to that output bus's base gain, then clamps the gain to 0 to 1. One route can use a positive or negative amount. Duplicate destinations and other source or destination IDs stop compilation. The slice accepts the `ADS-R` repeat type, an unsynced envelope, and linear envelope slopes. Other repeat, sync, slope, or curve rules stop compilation. Audio processing uses fixed voice state. It does not parse preset data or allocate memory.
+
 The five MPE curves use the native `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, and `LIFT` blocks. Each curve keeps the point order from the preset. The engine applies the observed Slide absolute or relative coordinate mode before the modulation calculation.
 
 ### Process voices and effects

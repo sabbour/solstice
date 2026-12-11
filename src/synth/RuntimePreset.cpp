@@ -17,32 +17,23 @@ constexpr std::size_t outputStart = 2;
 
 using Parameters = std::unordered_map<std::string_view, std::string_view>;
 
+std::optional<double> parsedNumber (std::string_view token)
+{
+    const auto end = token.data() + token.size();
+    double value = 0.0;
+    const auto result = std::from_chars (token.data(), end, value, std::chars_format::fixed);
+    if (result.ec == std::errc {} && result.ptr == end && std::isfinite (value))
+        return value;
+    return std::nullopt;
+}
+
 double number (const Parameters& parameters, const std::string& name, double fallback = 0.0)
 {
     const auto entry = parameters.find (name);
     if (entry == parameters.end())
         return fallback;
     const auto token = entry->second;
-    const auto end = token.data() + token.size();
-    double value = 0.0;
-    const auto result = std::from_chars (token.data(), end, value, std::chars_format::fixed);
-    return result.ec == std::errc {} && result.ptr == end && std::isfinite (value) ? value : fallback;
-}
-
-float mixerGain (double raw)
-{
-    constexpr int lastIndex = 127;
-    const auto position = std::clamp (raw, 0.0, 1.0) * lastIndex;
-    const auto index = static_cast<int> (position);
-    const auto gain = [] (int index)
-    {
-        const double minGain = std::pow (10.0, -0.6);
-        return (std::pow (10.0, -0.6 * (1.0 - static_cast<double> (index) / lastIndex)) - minGain)
-             / (1.0 - minGain);
-    };
-    const auto lower = gain (index);
-    const auto upper = gain (std::min (index + 1, lastIndex));
-    return static_cast<float> (lower + (upper - lower) * (position - index));
+    return parsedNumber (token).value_or (fallback);
 }
 
 bool hasSolo (const RuntimePreset& preset) noexcept
@@ -55,7 +46,8 @@ bool hasSolo (const RuntimePreset& preset) noexcept
 
 bool hasSend (const RuntimePreset& preset, const RuntimeSource& source, bool soloActive) noexcept
 {
-    if (! source.enabled || source.muted || (soloActive && ! source.solo) || source.config.level <= 0.0F)
+    if (! source.enabled || source.muted || (soloActive && ! source.solo)
+        || source.config.level <= 0.0F || source.config.envelopeLevel <= 0.0F)
         return false;
     const auto effectLaneGain = [&preset] (std::size_t lane)
     {
@@ -174,6 +166,42 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
     else
         return false;
     return true;
+}
+
+std::optional<RuntimeModulationDestination> outputDestination (
+    std::string_view destination) noexcept
+{
+    if (destination == "Output Mixer Gain:0")
+        return RuntimeModulationDestination::OutputFx1;
+    if (destination == "Output Mixer Gain:1")
+        return RuntimeModulationDestination::OutputFx2;
+    if (destination == "Output Mixer Gain:2")
+        return RuntimeModulationDestination::OutputDry;
+    return std::nullopt;
+}
+
+std::optional<RuntimeAmpEnvelope> compileAmpEnvelope (const Parameters& parameters)
+{
+    if (number (parameters, "Amp Envelope Repeat Type") != 0.0
+        || number (parameters, "Amp Envelope BPM Sync Enabled") != 0.0)
+        return std::nullopt;
+    if (number (parameters, "Amp Envelope Attack Slope") != 0.0
+        || number (parameters, "Amp Envelope Decay Slope") != 0.0
+        || number (parameters, "Amp Envelope Release Slope") != 0.0)
+        return std::nullopt;
+
+    const auto time = [&] (const std::string& field, double offset)
+    {
+        const auto raw = std::clamp (number (parameters, field), 0.0, 1.0);
+        return static_cast<float> (offset + (32.0 - offset) * raw * raw);
+    };
+    return RuntimeAmpEnvelope {
+        static_cast<float> (std::clamp (number (parameters, "Amp Envelope Level", 1.0), 0.0, 1.0)),
+        time ("Amp Envelope Attack", 0.0001),
+        time ("Amp Envelope Decay", 0.0001),
+        static_cast<float> (std::clamp (number (parameters, "Amp Envelope Sustain", 1.0), 0.0, 1.0)),
+        time ("Amp Envelope Release", 0.005),
+    };
 }
 
 FilterConfig compileFilter (const Parameters& parameters, std::size_t index)
@@ -325,9 +353,108 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
     if (number (parameters, "Filter Routing Type") != 1.0)
         result.diagnostics.push_back ({RuntimePresetError::UnsupportedFilterRouting, 0, {}});
     compileEffects (runtime.effects, parameters, result);
-    for (std::size_t i = 0; i < runtime.outputGains.size(); ++i)
-        runtime.outputGains[i] = mixerGain (number (parameters,
-            "Output to " + std::string (busNames[outputStart + i]) + " Mixer Gain"));
+
+    const auto ampEnvelope = compileAmpEnvelope (parameters);
+    if (! ampEnvelope)
+    {
+        const bool unsupportedShape =
+            number (parameters, "Amp Envelope Attack Slope") != 0.0
+            || number (parameters, "Amp Envelope Decay Slope") != 0.0
+            || number (parameters, "Amp Envelope Release Slope") != 0.0;
+        result.diagnostics.push_back ({
+            unsupportedShape ? RuntimePresetError::UnsupportedCurveShape
+                             : RuntimePresetError::UnsupportedEnvelopeRule,
+            0, {}});
+    }
+    else
+    {
+        runtime.ampEnvelope = *ampEnvelope;
+        for (auto& source : runtime.sources)
+        {
+            source.config.envelopeLevel = runtime.ampEnvelope.level;
+            source.config.attackSeconds = runtime.ampEnvelope.attackSeconds;
+            source.config.decaySeconds = runtime.ampEnvelope.decaySeconds;
+            source.config.sustainLevel = runtime.ampEnvelope.sustainLevel;
+            source.config.releaseSeconds = runtime.ampEnvelope.releaseSeconds;
+        }
+    }
+    runtime.outputGains[0] = static_cast<float> (std::clamp (
+        number (parameters, "Output to FX 1 Mixer Gain"), 0.0, 1.0));
+    runtime.outputGains[1] = static_cast<float> (std::clamp (
+        number (parameters, "Output to FX 2 Mixer Gain"), 0.0, 1.0));
+    runtime.outputGains[2] = static_cast<float> (std::clamp (
+        number (parameters, "Output to Dry Mixer Gain"), 0.0, 1.0));
+
+    if (document.connections().size() > runtime.modulationRoutes.size())
+    {
+        result.diagnostics.push_back ({
+            RuntimePresetError::UnsupportedRoute, 0, {}, runtime.modulationRoutes.size() + 1});
+    }
+    std::array<bool, 3> ampOutputs {};
+    for (std::size_t route = 0;
+         route < document.connections().size() && route < runtime.modulationRoutes.size();
+         ++route)
+    {
+        const auto& connection = document.connections()[route];
+        const auto destination = outputDestination (connection.destination);
+        if (connection.source != "Amp Envelope:0" || ! destination)
+        {
+            result.diagnostics.push_back ({
+                RuntimePresetError::UnsupportedRoute, 0, {}, route + 1});
+            continue;
+        }
+
+        std::array<ModulationCurveInput, maxCurvePoints> points {};
+        if (connection.nodes.size() > points.size())
+        {
+            result.diagnostics.push_back ({
+                RuntimePresetError::UnsupportedCurveShape, 0, {}, route + 1});
+            continue;
+        }
+        bool parsed = true;
+        for (std::size_t node = 0; node < connection.nodes.size(); ++node)
+        {
+            const auto& input = connection.nodes[node];
+            const auto x = parsedNumber (input.x.value);
+            const auto y = parsedNumber (input.y.value);
+            const auto coefficient = input.coef ? parsedNumber (input.coef->value) : std::optional<double> {0.0};
+            if (! x || ! y || ! coefficient
+                || *x < -std::numeric_limits<float>::max()
+                || *x > std::numeric_limits<float>::max()
+                || *y < -std::numeric_limits<float>::max()
+                || *y > std::numeric_limits<float>::max()
+                || *coefficient < -std::numeric_limits<float>::max()
+                || *coefficient > std::numeric_limits<float>::max())
+            {
+                parsed = false;
+                break;
+            }
+            points[node] = {
+                static_cast<float> (*x),
+                static_cast<float> (*y),
+                static_cast<float> (*coefficient),
+            };
+        }
+        const auto weight = parsedNumber (connection.weight.value);
+        const auto curve = compileModulationCurve (points.data(), connection.nodes.size());
+        if (! parsed || ! weight || ! curve.valid()
+            || *weight < -std::numeric_limits<float>::max()
+            || *weight > std::numeric_limits<float>::max()
+            || ! std::isfinite (static_cast<float> (*weight)))
+        {
+            result.diagnostics.push_back ({
+                RuntimePresetError::UnsupportedCurveShape, 0, {}, route + 1});
+            continue;
+        }
+        runtime.modulationRoutes[runtime.modulationRouteCount++] = {
+            RuntimeModulationSource::AmpEnvelope, *destination,
+            static_cast<float> (*weight), curve.curve};
+        const auto output = static_cast<std::size_t> (*destination);
+        if (ampOutputs[output])
+            result.diagnostics.push_back ({
+                RuntimePresetError::UnsupportedRoute, 0, {}, route + 1});
+        ampOutputs[output] = true;
+    }
     if (! result.diagnostics.empty())
         return result;
 
@@ -362,11 +489,22 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
 }
 
 PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate)
-    : filters {FilterProcessor (preset.filters[0], sampleRate), FilterProcessor (preset.filters[1], sampleRate)},
-      effects (preset.effects), filterSends (preset.filterSends), outputGains (preset.outputGains)
+    : effects (preset.effects), filterSends (preset.filterSends)
 {
     if (! std::isfinite (sampleRate) || sampleRate < 1.0 || sampleRate > 384000.0)
         sampleRate = 48000.0;
+    for (std::size_t filter = 0; filter < filters.size(); ++filter)
+        for (auto& output : filters[filter])
+            output = std::make_unique<FilterProcessor> (preset.filters[filter], sampleRate);
+    outputModulation.bases = preset.outputGains;
+    for (std::size_t route = 0; route < preset.modulationRouteCount; ++route)
+    {
+        const auto& modulation = preset.modulationRoutes[route];
+        const auto destination = static_cast<std::size_t> (modulation.destination);
+        outputModulation.routed[destination] = true;
+        outputModulation.curves[destination] = modulation.curve;
+        outputModulation.weights[destination] = modulation.weight;
+    }
     const bool soloActive = hasSolo (preset);
     for (std::size_t i = 0; i < sources.size(); ++i)
     {
@@ -384,40 +522,58 @@ void PresetProcessor::reset() noexcept
 {
     for (auto& source : sources)
         source.reset();
-    for (auto& filter : filters)
-        filter.reset();
+    for (auto& outputs : filters)
+        for (auto& filter : outputs)
+            filter->reset();
 }
 
 void PresetProcessor::processBlock (StereoBlock& output, const MidiEvent* events, std::size_t eventCount) noexcept
 {
-    for (auto& bus : buses)
+    for (auto& bus : outputBuses)
         bus = {};
+    for (auto& filter : filterBuses)
+        for (auto& bus : filter)
+            bus = {};
 
     for (std::size_t i = 0; i < sources.size(); ++i)
     {
         const auto& sends = sourceSends[i];
         if (std::none_of (sends.begin(), sends.end(), [] (float gain) { return gain > 0.0F; }))
             continue;
-        auto& buffer = sourceBuffers[i];
-        sources[i].processBlock (buffer.left.data(), buffer.right.data(), StereoBlock::frames, events, eventCount);
-        for (std::size_t bus = 0; bus < buses.size(); ++bus)
-            mix (buses[bus], buffer, sends[bus]);
+        auto& buffers = sourceBuffers[i];
+        std::array<float*, 3> left {};
+        std::array<float*, 3> right {};
+        for (std::size_t destination = 0; destination < buffers.size(); ++destination)
+        {
+            left[destination] = buffers[destination].left.data();
+            right[destination] = buffers[destination].right.data();
+        }
+        sources[i].processBlockWithModulation (
+            left, right, outputModulation,
+            StereoBlock::frames, events, eventCount);
+        for (std::size_t filter = 0; filter < filters.size(); ++filter)
+            for (std::size_t destination = 0; destination < buffers.size(); ++destination)
+                mix (filterBuses[filter][destination], buffers[destination], sends[filter]);
+        for (std::size_t destination = 0; destination < buffers.size(); ++destination)
+            mix (outputBuses[destination], buffers[destination], sends[outputStart + destination]);
     }
 
     for (std::size_t filter = 0; filter < filters.size(); ++filter)
     {
-        filters[filter].processBlock (buses[filter].left.data(), buses[filter].right.data(), StereoBlock::frames);
-        for (std::size_t bus = 0; bus < filterSends[filter].size(); ++bus)
-            mix (buses[outputStart + bus], buses[filter], filterSends[filter][bus]);
+        for (std::size_t destination = 0; destination < outputBuses.size(); ++destination)
+        {
+            auto& bus = filterBuses[filter][destination];
+            filters[filter][destination]->processBlock (
+                bus.left.data(), bus.right.data(), StereoBlock::frames);
+            mix (outputBuses[destination], bus, filterSends[filter][destination]);
+        }
     }
 
-    for (std::size_t bus = 0; bus < outputGains.size(); ++bus)
-        mix (buses[outputStart + bus], buses[outputStart + bus], outputGains[bus] - 1.0F);
-    effects.processBlock (buses[2].left.data(), buses[2].right.data(),
-                          buses[3].left.data(), buses[3].right.data(), StereoBlock::frames);
+    effects.processBlock (outputBuses[0].left.data(), outputBuses[0].right.data(),
+                          outputBuses[1].left.data(), outputBuses[1].right.data(), StereoBlock::frames);
 
-    output = buses[outputStart];
-    for (std::size_t bus = outputStart + 1; bus < buses.size(); ++bus)
-        mix (output, buses[bus], 1.0F);
+    output = outputBuses[0];
+    mix (output, outputBuses[1], 1.0F);
+    mix (output, outputBuses[2], 1.0F);
 }
 } // namespace solstice::synth

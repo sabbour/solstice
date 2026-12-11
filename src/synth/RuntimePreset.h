@@ -2,6 +2,7 @@
 
 #include "EffectRack.h"
 #include "FilterProcessor.h"
+#include "Modulation.h"
 #include "SourceProcessor.h"
 
 #include <array>
@@ -62,6 +63,48 @@ struct RuntimeSource
 };
 
 /**
+ * The shared Amp Envelope timing and output level from one preset.
+ * The control thread owns the copied values. Audio code reads them through source configurations.
+ * Values are finite and clamped before the compiler returns a runtime preset.
+ */
+struct RuntimeAmpEnvelope
+{
+    float level = 1.0F;
+    float attackSeconds = 0.0F;
+    float decaySeconds = 0.0F;
+    float sustainLevel = 1.0F;
+    float releaseSeconds = 0.0F;
+};
+
+inline constexpr std::size_t maxRuntimeRoutes = 128;
+
+/** The route sources evaluated by this first runtime slice. */
+enum class RuntimeModulationSource
+{
+    AmpEnvelope
+};
+
+/** The route outputs evaluated by this first runtime slice. */
+enum class RuntimeModulationDestination
+{
+    OutputFx1,
+    OutputFx2,
+    OutputDry
+};
+
+/**
+ * One compiled modulation route in fixed storage.
+ * The control thread compiles route order from the document. The audio thread can evaluate it without allocation.
+ */
+struct RuntimeModulationRoute
+{
+    RuntimeModulationSource source = RuntimeModulationSource::AmpEnvelope;
+    RuntimeModulationDestination destination = RuntimeModulationDestination::OutputFx1;
+    float weight = 0.0F;
+    ModulationCurve curve;
+};
+
+/**
  * The control thread owns these compiled values. The preset does not retain the document or resolver.
  * The filters and their sends use the order Filter 1, then Filter 2.
  * Each filter sends its output to FX 1, FX 2, and Dry in that order.
@@ -74,8 +117,11 @@ struct RuntimePreset
     std::array<RuntimeSource, 6> sources;
     std::array<FilterConfig, 2> filters;
     std::array<std::array<float, 3>, 2> filterSends {};
-    EffectRackConfig effects;
     std::array<float, 3> outputGains {};
+    RuntimeAmpEnvelope ampEnvelope;
+    std::array<RuntimeModulationRoute, maxRuntimeRoutes> modulationRoutes;
+    std::size_t modulationRouteCount = 0;
+    EffectRackConfig effects;
 };
 
 /** Identifies a compile error. Any thread can copy this value without failure. */
@@ -87,6 +133,9 @@ enum class RuntimePresetError
     UnsupportedEffectType,
     UnsupportedEffectRouting,
     UnsupportedEffectSetting,
+    UnsupportedEnvelopeRule,
+    UnsupportedCurveShape,
+    UnsupportedRoute,
     MissingAsset
 };
 
@@ -104,6 +153,7 @@ struct RuntimePresetResult
         std::size_t source;
         std::string assetId;
         std::size_t effectSlot = 0;
+        std::size_t route = 0;
     };
 
     std::optional<RuntimePreset> preset;
@@ -153,12 +203,13 @@ public:
 
 private:
     std::array<SourceProcessor, 6> sources;
-    std::array<FilterProcessor, 2> filters;
-    std::array<StereoBlock, 6> sourceBuffers;
-    std::array<StereoBlock, 5> buses;
     EffectRack effects;
+    std::array<std::array<std::unique_ptr<FilterProcessor>, 3>, 2> filters;
+    std::array<std::array<StereoBlock, 3>, 6> sourceBuffers;
+    std::array<std::array<StereoBlock, 3>, 2> filterBuses;
+    std::array<StereoBlock, 3> outputBuses;
     std::array<std::array<float, 5>, 6> sourceSends {};
     std::array<std::array<float, 3>, 2> filterSends;
-    std::array<float, 3> outputGains;
+    SourceOutputModulation outputModulation;
 };
 } // namespace solstice::synth

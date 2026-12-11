@@ -28,7 +28,10 @@ struct PresetDocument::Data
     std::vector<EffectSlot> effectSlots;
     std::optional<EffectChain> effectChain;
     std::vector<KeytrackingPoint> keytrackingPoints;
+    std::vector<KeytrackingCurve> keytrackingCurves;
     std::vector<ExpressionCurve> expressionCurves;
+    std::vector<MultiModCurve> multiModCurves;
+    std::vector<MultiModReference> multiModReferences;
     std::vector<WavetableSlot> wavetableSlots;
     std::vector<SamplerInstrument> samplerInstruments;
     std::vector<Diagnostic> diagnostics;
@@ -99,9 +102,24 @@ const std::vector<KeytrackingPoint>& PresetDocument::keytrackingPoints() const
     return data_->keytrackingPoints;
 }
 
+const std::vector<KeytrackingCurve>& PresetDocument::keytrackingCurves() const
+{
+    return data_->keytrackingCurves;
+}
+
 const std::vector<ExpressionCurve>& PresetDocument::expressionCurves() const
 {
     return data_->expressionCurves;
+}
+
+const std::vector<MultiModCurve>& PresetDocument::multiModCurves() const
+{
+    return data_->multiModCurves;
+}
+
+const std::vector<MultiModReference>& PresetDocument::multiModReferences() const
+{
+    return data_->multiModReferences;
 }
 
 const std::vector<WavetableSlot>& PresetDocument::wavetableSlots() const
@@ -202,6 +220,7 @@ struct StackEntry
     std::optional<std::size_t> connectionIndex;
     std::optional<std::size_t> keytrackingCurve;
     std::optional<std::size_t> expressionCurve;
+    std::optional<std::size_t> multiModCurve;
     std::optional<std::size_t> samplerModule;
 };
 
@@ -473,6 +492,26 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                 else if (entry.name == data->expressionCurves[*entry.expressionCurve].name)
                     data->expressionCurves[*entry.expressionCurve].span.end = tag.end;
             }
+            if (entry.multiModCurve)
+            {
+                if (tag.name == "CURVE_STATE"
+                    && data->multiModCurves[*entry.multiModCurve].curveStateSpan.start
+                        == entry.start)
+                    data->multiModCurves[*entry.multiModCurve].curveStateSpan.end = tag.end;
+                else if (entry.name
+                         == "MM_INSTANCE" + std::to_string(
+                             data->multiModCurves[*entry.multiModCurve].instance))
+                    data->multiModCurves[*entry.multiModCurve].span.end = tag.end;
+            }
+            if (entry.keytrackingCurve)
+            {
+                const auto curve = std::find_if(
+                    data->keytrackingCurves.begin(), data->keytrackingCurves.end(),
+                    [&entry](const KeytrackingCurve& item)
+                    { return item.span.start == entry.start; });
+                if (curve != data->keytrackingCurves.end())
+                    curve->span.end = tag.end;
+            }
             if (tag.name == "EQUATOR_PRESET")
                 rootClosed = true;
             continue;
@@ -571,6 +610,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
         }
 
         std::optional<std::size_t> expressionCurveIndex;
+        std::optional<std::size_t> multiModCurveIndex;
         if (expressionBlock(tag.name) && isTopLevel)
         {
             expressionCurveIndex = data->expressionCurves.size();
@@ -588,6 +628,27 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             && stack.back().name == "CURVE_STATE")
         {
             expressionCurveIndex = stack[1].expressionCurve;
+        }
+        if (const auto instance = namedIndex(tag.name, "MM_INSTANCE"))
+        {
+            if (isTopLevel)
+            {
+                multiModCurveIndex = data->multiModCurves.size();
+                data->multiModCurves.push_back({
+                    *instance, {}, {tag.start, tag.end}, {},
+                });
+            }
+        }
+        else if (tag.name == "CURVE_STATE" && stack.size() == 2
+            && stack.back().multiModCurve.has_value())
+        {
+            multiModCurveIndex = stack.back().multiModCurve;
+        }
+        else if (tag.name == "NODE" && stack.size() == 3
+            && stack[1].multiModCurve.has_value()
+            && stack.back().name == "CURVE_STATE")
+        {
+            multiModCurveIndex = stack[1].multiModCurve;
         }
 
         std::optional<std::size_t> samplerModule;
@@ -628,9 +689,20 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
         }
         else if (const auto curve = namedIndex(tag.name, "KEYTRACKING"))
         {
+            const AttributeValue* mode = findAttribute(tag, "mode");
+            if (!mode)
+                addDiagnostic(*data, "invalid-keytracking-curve",
+                    "KEYTRACKING requires a mode attribute.", tag.start);
+            else
+            {
+                data->keytrackingCurves.push_back({
+                    *curve, *mode, {}, {tag.start, tag.end},
+                });
+                validateAttributeNumber(*data, *mode, "Keytracking mode");
+            }
             if (!tag.selfClosing)
                 stack.push_back({tag.name, tag.start, topLevelIndex, std::nullopt, curve,
-                    std::nullopt, std::nullopt});
+                    std::nullopt, std::nullopt, std::nullopt});
             continue;
         }
         else if (tag.name == "NODE" && !insideModMatrix(stack))
@@ -646,10 +718,20 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                     addDiagnostic(*data, "invalid-keytracking-node",
                         "KEYTRACKING NODE requires pitch and amount.", tag.start);
                 else
-                    data->keytrackingPoints.push_back({
+                {
+                    const KeytrackingPoint point {
                         *keytracking->keytrackingCurve, *pitch, *amount,
                         lineSpan(*data->bytes, tag.start, tag.end),
-                    });
+                    };
+                    data->keytrackingPoints.push_back(point);
+                    const auto matchingCurve = std::find_if(
+                        data->keytrackingCurves.begin(), data->keytrackingCurves.end(),
+                        [&point](const KeytrackingCurve& item) { return item.curve == point.curve; });
+                    if (matchingCurve != data->keytrackingCurves.end())
+                        matchingCurve->points.push_back(point);
+                    validateAttributeNumber(*data, *pitch, "Keytracking pitch");
+                    validateAttributeNumber(*data, *amount, "Keytracking amount");
+                }
             }
             if (expressionCurveIndex && tag.selfClosing && stack.size() == 3
                 && stack[1].expressionCurve.has_value()
@@ -672,6 +754,48 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                     validateAttributeNumber(*data, *y, "Expression node y");
                     if (coef)
                         validateAttributeNumber(*data, *coef, "Expression node coef");
+                }
+            }
+            if (multiModCurveIndex && tag.selfClosing && stack.size() == 3
+                && stack[1].multiModCurve.has_value()
+                && stack.back().name == "CURVE_STATE")
+            {
+                const AttributeValue* x = findAttribute(tag, "x");
+                const AttributeValue* y = findAttribute(tag, "y");
+                const AttributeValue* coef = findAttribute(tag, "coef");
+                if (!x || !y)
+                    addDiagnostic(*data, "invalid-multi-mod-node",
+                        "Multi-mod NODE requires x and y attributes.", tag.start);
+                else
+                {
+                    data->multiModCurves[*multiModCurveIndex].points.push_back({
+                        *x, *y,
+                        coef ? std::optional<AttributeValue>(*coef) : std::nullopt,
+                        lineSpan(*data->bytes, tag.start, tag.end),
+                    });
+                    validateAttributeNumber(*data, *x, "Multi-mod node x");
+                    validateAttributeNumber(*data, *y, "Multi-mod node y");
+                    if (coef)
+                        validateAttributeNumber(*data, *coef, "Multi-mod node coef");
+                }
+            }
+        }
+        else if (const auto instance = namedIndex(tag.name, "MM_INSTANCE"))
+        {
+            if (stack.size() == 2 && stack.front().name == "EQUATOR_PRESET"
+                && stack.back().name == "MULTI_MOD" && stack.back().topLevelIndex)
+            {
+                const AttributeValue* uuid = findAttribute(tag, "uuid");
+                const AttributeValue* modified = findAttribute(tag, "modified");
+                if (!uuid || !modified)
+                    addDiagnostic(*data, "invalid-multi-mod-reference",
+                        "Multi-mod references require uuid and modified attributes.", tag.start);
+                else
+                {
+                    data->multiModReferences.push_back({
+                        *instance, *uuid, *modified, lineSpan(*data->bytes, tag.start, tag.end),
+                    });
+                    validateAttributeNumber(*data, *modified, "Multi-mod modified");
                 }
             }
         }
@@ -711,11 +835,14 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             && stack.size() == 2
             && stack.back().name == data->expressionCurves[*expressionCurveIndex].name)
             data->expressionCurves[*expressionCurveIndex].curveStateSpan = {tag.start, tag.end};
+        if (tag.name == "CURVE_STATE" && multiModCurveIndex
+            && stack.size() == 2 && stack.back().multiModCurve.has_value())
+            data->multiModCurves[*multiModCurveIndex].curveStateSpan = {tag.start, tag.end};
 
         if (!tag.selfClosing)
         {
             stack.push_back({tag.name, tag.start, topLevelIndex, connectionIndex,
-                std::nullopt, expressionCurveIndex, samplerModule});
+                std::nullopt, expressionCurveIndex, multiModCurveIndex, samplerModule});
         }
     }
 

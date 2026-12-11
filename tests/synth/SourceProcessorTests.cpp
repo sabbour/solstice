@@ -786,10 +786,15 @@ namespace preset = solstice::preset;
 using solstice::synth::AssetResolver;
 using solstice::synth::compileRuntimePreset;
 using solstice::synth::FilterType;
+using solstice::synth::ModulationCurveError;
+using solstice::synth::ModulationCurveInput;
+using solstice::synth::mixerGain;
 using solstice::synth::PresetProcessor;
 using solstice::synth::ResolvedSample;
 using solstice::synth::RuntimePresetError;
 using solstice::synth::StereoBlock;
+using solstice::synth::compileModulationCurve;
+using solstice::synth::evaluateModulationRoute;
 
 constexpr auto granularId = "11111111-1111-1111-1111-111111111111";
 constexpr auto samplerId = "22222222-2222-2222-2222-222222222222";
@@ -874,6 +879,10 @@ std::shared_ptr<const preset::PresetDocument> graphDocument (
     set ("Source 6 Noise Width", "1");
     set ("Source 6 Noise Density", "0.75");
     set ("Filter Routing Type", "1");
+    set ("Amp Envelope Level", "1");
+    set ("Output to FX 1 Mixer Gain", "1");
+    set ("Output to FX 2 Mixer Gain", "1");
+    set ("Output to Dry Mixer Gain", "1");
     set ("Input 1 to FX 1 Mixer Gain", "0");
     set ("Input 1 to FX 2 Mixer Gain", "0");
     set ("Input 1 to Dry Mixer Gain", filter1Dry);
@@ -885,7 +894,14 @@ std::shared_ptr<const preset::PresetDocument> graphDocument (
     set ("Output to Dry Mixer Gain", "1");
     for (const auto& edit : edits)
         set (edit.first, edit.second);
-    auto document = preset::parse (preset::emitCanonical (base, "00000000000000000000000000000001"));
+    auto bytes = preset::emitCanonical (base, "00000000000000000000000000000001");
+    const auto matrix = bytes.find ("<MODMATRIX>");
+    const auto matrixEnd = bytes.find ("</MODMATRIX>", matrix);
+    REQUIRE(matrix != std::string::npos);
+    REQUIRE(matrixEnd != std::string::npos);
+    bytes.replace (matrix + std::string_view {"<MODMATRIX>"}.size(),
+        matrixEnd - matrix - std::string_view {"<MODMATRIX>"}.size(), "\r\n");
+    auto document = preset::parse (std::move (bytes));
     REQUIRE(document.valid());
     const auto apply = [&] (preset::PlanResult plan)
     {
@@ -921,6 +937,48 @@ std::shared_ptr<const preset::PresetDocument> graphEffect (
     return edited.document;
 }
 
+std::string replaceOnce (std::string text, const std::string& before, const std::string& after)
+{
+    const auto offset = text.find (before);
+    REQUIRE(offset != std::string::npos);
+    text.replace (offset, before.size(), after);
+    return text;
+}
+
+std::string connection (std::string_view source, std::string_view destination,
+    std::string_view weight = "1.0")
+{
+    return "    <CONNECTION source=\"" + std::string (source)
+        + "\" dest=\"" + std::string (destination) + "\" weight=\"" + std::string (weight) + "\">\r\n"
+        + "      <CURVE_STATE>\r\n"
+        + "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+        + "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n"
+        + "      </CURVE_STATE>\r\n"
+        + "    </CONNECTION>\r\n";
+}
+
+std::string withAmpEnvelopeRoutes (std::string bytes, std::string_view weight = "1.0")
+{
+    std::string routes;
+    for (std::size_t output = 0; output < 3; ++output)
+        routes += connection (
+            "Amp Envelope:0", "Output Mixer Gain:" + std::to_string (output), weight);
+    const auto close = bytes.find ("</MODMATRIX>");
+    REQUIRE(close != std::string::npos);
+    bytes.insert (close, routes);
+    return bytes;
+}
+
+std::string withAmpEnvelopeRoute (
+    std::string bytes, std::size_t destination, std::string_view weight)
+{
+    const auto close = bytes.find ("</MODMATRIX>");
+    REQUIRE(close != std::string::npos);
+    bytes.insert (close, connection (
+        "Amp Envelope:0", "Output Mixer Gain:" + std::to_string (destination), weight));
+    return bytes;
+}
+
 constexpr MidiEvent graphNote {MidiEvent::Type::NoteOn, 16, 60, 127};
 
 StereoBlock renderGraph (const solstice::synth::RuntimePreset& preset)
@@ -928,6 +986,17 @@ StereoBlock renderGraph (const solstice::synth::RuntimePreset& preset)
     PresetProcessor processor (preset, 48000.0);
     StereoBlock output;
     processor.processBlock (output, &graphNote, 1);
+    return output;
+}
+
+StereoBlock renderGraph (
+    const solstice::synth::RuntimePreset& preset,
+    const MidiEvent* events,
+    std::size_t eventCount)
+{
+    PresetProcessor processor (preset, 48000.0);
+    StereoBlock output;
+    processor.processBlock (output, events, eventCount);
     return output;
 }
 
@@ -969,6 +1038,7 @@ TEST_CASE("the compiler configures six source slots that each reach the mix")
     CHECK(sources[5].config.noiseType == solstice::synth::NoiseType::Crackle);
     CHECK(sources[5].config.noiseWidth == 1.0F);
     CHECK(sources[5].config.noiseDensity == 0.75F);
+    CHECK(compiled.preset->modulationRouteCount == 0);
 
     constexpr std::array types {SourceType::WavetableAsset, SourceType::Noise, SourceType::Granular,
                                 SourceType::Sampler, SourceType::Sampler, SourceType::Noise};
@@ -996,6 +1066,318 @@ TEST_CASE("the compiler configures six source slots that each reach the mix")
         CHECK(std::abs (mix.left[sample] - sum.left[sample]) < 0.00001F);
         CHECK(std::abs (mix.right[sample] - sum.right[sample]) < 0.00001F);
     }
+}
+
+TEST_CASE("the compiler applies the shared Amp Envelope to all six sources")
+{
+    const GeneratedAssets assets;
+    const auto document = graphDocument (0x3FU, "1", "1", "0", {
+        {"Amp Envelope Level", "0.2"},
+        {"Amp Envelope Attack", "0.5"},
+        {"Amp Envelope Decay", "0.25"},
+        {"Amp Envelope Sustain", "0.4"},
+        {"Amp Envelope Release", "0.75"}
+    });
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    CHECK(compiled.preset->ampEnvelope.level == doctest::Approx (0.2));
+    CHECK(compiled.preset->ampEnvelope.attackSeconds == doctest::Approx (8.000075));
+    CHECK(compiled.preset->ampEnvelope.decaySeconds == doctest::Approx (2.00009375));
+    CHECK(compiled.preset->ampEnvelope.sustainLevel == doctest::Approx (0.4));
+    CHECK(compiled.preset->ampEnvelope.releaseSeconds == doctest::Approx (18.0021875));
+    for (const auto& source : compiled.preset->sources)
+    {
+        CHECK(source.config.envelopeLevel == doctest::Approx (0.2));
+        CHECK(source.config.attackSeconds == doctest::Approx (8.000075));
+        CHECK(source.config.decaySeconds == doctest::Approx (2.00009375));
+        CHECK(source.config.sustainLevel == doctest::Approx (0.4));
+        CHECK(source.config.releaseSeconds == doctest::Approx (18.0021875));
+    }
+}
+
+TEST_CASE("a shared ADSR envelope controls a sample source")
+{
+    DecodedAudio audio;
+    audio.sampleRate = 1000.0;
+    audio.channels = {std::vector<float> (100, 1.0F)};
+    const SampleRegion region {&audio};
+    SourceProcessorConfig config;
+    config.source = SourceType::Sampler;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    config.level = 1.0F;
+    config.pan = -1.0F;
+    config.envelopeLevel = 0.8F;
+    config.attackSeconds = 0.01F;
+    config.decaySeconds = 0.01F;
+    config.sustainLevel = 0.25F;
+    config.releaseSeconds = 0.01F;
+    const std::vector<MidiEvent> events {
+        {MidiEvent::Type::NoteOn, 0, 60, 127},
+        {MidiEvent::Type::NoteOff, 30, 60, 0}
+    };
+    const auto output = render (config, events, 50, 1000.0);
+
+    CHECK(output.left[0] == 0.0F);
+    CHECK(output.left[1] == doctest::Approx (0.08));
+    CHECK(output.left[10] == doctest::Approx (0.8));
+    CHECK(output.left[11] == doctest::Approx (0.74));
+    CHECK(output.left[20] == doctest::Approx (0.2));
+    CHECK(output.left[30] == doctest::Approx (0.2));
+    CHECK(output.left[39] == doctest::Approx (0.02));
+    CHECK(std::all_of (output.left.begin() + 40, output.left.end(),
+        [] (float sample) { return sample == 0.0F; }));
+}
+
+TEST_CASE("route curves evaluate in fixed storage and report unsupported shapes")
+{
+    const std::array<ModulationCurveInput, 3> points {{
+        {0.0F, 0.0F, 0.0F},
+        {0.5F, 1.0F, 0.0F},
+        {1.0F, 0.0F, 0.0F},
+    }};
+    const auto curve = compileModulationCurve (points.data(), points.size());
+    REQUIRE(curve.valid());
+    CHECK(evaluateModulationRoute (curve.curve, 0.5F, 0.25F) == doctest::Approx (0.25));
+    CHECK(evaluateModulationRoute (curve.curve, 0.5F, 0.75F) == doctest::Approx (0.25));
+    CHECK(evaluateModulationRoute (curve.curve, 0.5F, -1.0F) == 0.0F);
+    CHECK(evaluateModulationRoute (curve.curve, 0.5F, 2.0F) == 0.0F);
+
+    auto curved = points;
+    curved[1].coefficient = 0.1F;
+    CHECK(compileModulationCurve (curved.data(), curved.size()).error
+        == ModulationCurveError::UnsupportedCoefficient);
+}
+
+TEST_CASE("the compiler reports unsupported route curves and route rules")
+{
+    const GeneratedAssets assets;
+    auto bytes = withAmpEnvelopeRoutes (*graphDocument()->bytes());
+    bytes = replaceOnce (
+        bytes, "coef=\"0.0\"", "coef=\"0.5\"");
+    const auto curved = preset::parse (std::move (bytes));
+    REQUIRE(curved.valid());
+    const auto curveResult = compileRuntimePreset (*curved.document, assets);
+    REQUIRE_FALSE(curveResult.preset);
+    REQUIRE(std::any_of (
+        curveResult.diagnostics.begin(), curveResult.diagnostics.end(),
+        [] (const auto& diagnostic)
+        {
+            return diagnostic.error == RuntimePresetError::UnsupportedCurveShape
+                && diagnostic.route == 1;
+        }));
+
+    bytes = *graphDocument()->bytes();
+    const auto close = bytes.find ("</MODMATRIX>");
+    REQUIRE(close != std::string::npos);
+    bytes.insert (close, connection ("Strike 1:0", "Amp Envelope:4"));
+    const auto invalidRoute = preset::parse (std::move (bytes));
+    REQUIRE(invalidRoute.valid());
+    const auto routeResult = compileRuntimePreset (*invalidRoute.document, assets);
+    REQUIRE_FALSE(routeResult.preset);
+    REQUIRE(routeResult.diagnostics.size() == 1);
+    CHECK(routeResult.diagnostics.front().error == RuntimePresetError::UnsupportedRoute);
+}
+
+TEST_CASE("compiled Amp Envelope routes retain endpoints and change rendered output")
+{
+    const GeneratedAssets assets;
+    const auto compile = [&] (const char* base, std::size_t destination, const char* weight)
+    {
+        const auto baseDocument = graphDocument (0x02U, "0", "0", "1", {
+            {"Source 2 to Filter 2 Mixer Gain", "0"},
+            {"Output to FX 1 Mixer Gain", "0"},
+            {"Output to FX 2 Mixer Gain", "0"},
+            {"Output to Dry Mixer Gain", base},
+            {"Amp Envelope Attack", "0"},
+            {"Amp Envelope Decay", "0"},
+            {"Amp Envelope Sustain", "1"}
+        });
+        const auto document = preset::parse (withAmpEnvelopeRoute (
+            *baseDocument->bytes(), destination, weight));
+        REQUIRE(document.valid());
+        auto result = compileRuntimePreset (*document.document, assets);
+        REQUIRE(result.preset);
+        REQUIRE(result.preset->modulationRouteCount == 1);
+        return result;
+    };
+
+    const auto base = compileRuntimePreset (*graphDocument (0x02U, "0", "0", "1", {
+        {"Source 2 to Filter 2 Mixer Gain", "0"},
+        {"Output to FX 1 Mixer Gain", "0"},
+        {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0.5"},
+        {"Amp Envelope Attack", "0"},
+        {"Amp Envelope Decay", "0"},
+        {"Amp Envelope Sustain", "1"}
+    }), assets);
+    REQUIRE(base.preset);
+    const auto baseRender = renderGraph (*base.preset);
+    REQUIRE(hasAudio (baseRender.left));
+    constexpr std::size_t sustainedSample = 64;
+    REQUIRE(std::abs (baseRender.left[sustainedSample]) > 0.0001F);
+
+    SUBCASE("a positive route adds to the base gain")
+    {
+        const auto positive = compile ("0.5", 2, "0.25");
+        CHECK(positive.preset->modulationRoutes[0].source
+            == solstice::synth::RuntimeModulationSource::AmpEnvelope);
+        CHECK(positive.preset->modulationRoutes[0].destination
+            == solstice::synth::RuntimeModulationDestination::OutputDry);
+        const auto render = renderGraph (*positive.preset);
+        const auto baseGain = positive.preset->outputGains[2];
+        const auto ratio = mixerGain (std::clamp (
+            baseGain + 0.25F, 0.0F, 1.0F)) / mixerGain (baseGain);
+        CHECK(render.left[sustainedSample]
+            == doctest::Approx (baseRender.left[sustainedSample] * ratio).epsilon (0.0001));
+    }
+
+    SUBCASE("a negative route subtracts from the base gain")
+    {
+        const auto negative = compile ("0.5", 2, "-0.25");
+        const auto render = renderGraph (*negative.preset);
+        const auto ratio = mixerGain (std::max (
+            negative.preset->outputGains[2] - 0.25F, 0.0F))
+            / mixerGain (negative.preset->outputGains[2]);
+        CHECK(render.left[sustainedSample]
+            == doctest::Approx (baseRender.left[sustainedSample] * ratio).epsilon (0.0001));
+    }
+
+    SUBCASE("negative gain clamps before the output mix")
+    {
+        const auto negative = compile ("0.25", 2, "-1.0");
+        const auto render = renderGraph (*negative.preset);
+        CHECK(render.left[sustainedSample] == 0.0F);
+        CHECK(render.right[sustainedSample] == 0.0F);
+    }
+
+    SUBCASE("a route only changes its named destination bus")
+    {
+        const auto other = compile ("0.0", 0, "1.0");
+        const auto render = renderGraph (*other.preset);
+        CHECK_FALSE(hasAudio (render.left));
+        CHECK_FALSE(hasAudio (render.right));
+    }
+}
+
+TEST_CASE("Amp Envelope output routes keep held and releasing voice envelopes separate")
+{
+    const GeneratedAssets assets;
+    const auto sourceDocument = graphDocument (0x01U, "0", "0", "0", {
+        {"Source 1 to Filter 1 Mixer Gain", "0"},
+        {"Source 1 to Dry Mixer Gain", "1"},
+        {"Output to FX 1 Mixer Gain", "0"},
+        {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"},
+        {"Amp Envelope Attack", "0"},
+        {"Amp Envelope Decay", "0"},
+        {"Amp Envelope Sustain", "1"},
+        {"Amp Envelope Release", "0.1"}
+    });
+    const auto routedBytes = withAmpEnvelopeRoute (
+        *sourceDocument->bytes(), 2, "1.0");
+    const auto routedDocument = preset::parse (routedBytes);
+    REQUIRE(routedDocument.valid());
+    const auto compiled = compileRuntimePreset (*routedDocument.document, assets);
+    REQUIRE(compiled.preset);
+
+    constexpr MidiEvent heldOn {MidiEvent::Type::NoteOn, 0, 62, 100};
+    constexpr MidiEvent releaseOn {MidiEvent::Type::NoteOn, 0, 60, 100};
+    constexpr MidiEvent releaseOff {MidiEvent::Type::NoteOff, 100, 60, 0};
+    constexpr std::array combined {heldOn, releaseOn, releaseOff};
+    constexpr std::array held {heldOn};
+    constexpr std::array releasing {releaseOn, releaseOff};
+    const auto mixed = renderGraph (*compiled.preset, combined.data(), combined.size());
+    const auto heldRender = renderGraph (*compiled.preset, held.data(), held.size());
+    const auto releaseRender = renderGraph (
+        *compiled.preset, releasing.data(), releasing.size());
+    REQUIRE(hasAudio (mixed.left));
+    REQUIRE(hasAudio (heldRender.left));
+    REQUIRE(hasAudio (releaseRender.left));
+    for (std::size_t sample = 120; sample < StereoBlock::frames; ++sample)
+    {
+        CHECK(mixed.left[sample]
+            == doctest::Approx (heldRender.left[sample] + releaseRender.left[sample])
+                .epsilon (0.0002));
+        CHECK(mixed.right[sample]
+            == doctest::Approx (heldRender.right[sample] + releaseRender.right[sample])
+                .epsilon (0.0002));
+    }
+}
+
+TEST_CASE("the compiler reports unsupported Amp Envelope rules and slopes")
+{
+    const GeneratedAssets assets;
+    const auto synced = compileRuntimePreset (
+        *graphDocument (0x3FU, "1", "1", "0", {
+            {"Amp Envelope BPM Sync Enabled", "1"}
+        }), assets);
+    REQUIRE_FALSE(synced.preset);
+    REQUIRE(synced.diagnostics.size() == 1);
+    CHECK(synced.diagnostics.front().error == RuntimePresetError::UnsupportedEnvelopeRule);
+
+    const auto sloped = compileRuntimePreset (
+        *graphDocument (0x3FU, "1", "1", "0", {
+            {"Amp Envelope Attack Slope", "0.5"}
+        }), assets);
+    REQUIRE_FALSE(sloped.preset);
+    REQUIRE(sloped.diagnostics.size() == 1);
+    CHECK(sloped.diagnostics.front().error == RuntimePresetError::UnsupportedCurveShape);
+}
+
+TEST_CASE("the shared envelope graph repeats after reset without audio allocations")
+{
+    GeneratedAssets assets;
+    const auto document = graphDocument (0x02U, "1", "1", "0", {
+        {"Amp Envelope Attack", "0.1"},
+        {"Amp Envelope Decay", "0.15"},
+        {"Amp Envelope Sustain", "0.4"},
+        {"Amp Envelope Release", "0.1"}
+    });
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    PresetProcessor processor (*compiled.preset, 48000.0);
+    constexpr MidiEvent off {MidiEvent::Type::NoteOff, 80, 60, 0};
+    const auto run = [&]
+    {
+        std::array<StereoBlock, 4> blocks;
+        allocationCount = 0;
+        countAllocations = true;
+        processor.processBlock (blocks[0], &graphNote, 1);
+        for (std::size_t block = 1; block < blocks.size(); ++block)
+            processor.processBlock (blocks[block], block == 1 ? &off : nullptr,
+                block == 1 ? 1 : 0);
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+        return blocks;
+    };
+    const auto first = run();
+    processor.reset();
+    const auto second = run();
+    for (std::size_t block = 0; block < first.size(); ++block)
+    {
+        CHECK(second[block].left == first[block].left);
+        CHECK(second[block].right == first[block].right);
+    }
+}
+
+TEST_CASE("curve evaluation allocates no memory")
+{
+    const std::array<ModulationCurveInput, 2> points {{
+        {0.0F, 0.0F, 0.0F},
+        {1.0F, 1.0F, 0.0F},
+    }};
+    const auto curve = compileModulationCurve (points.data(), points.size());
+    REQUIRE(curve.valid());
+    allocationCount = 0;
+    countAllocations = true;
+    float value = 0.0F;
+    for (std::size_t sample = 0; sample < 1024; ++sample)
+        value = evaluateModulationRoute (
+            curve.curve, 0.25F, static_cast<float> (sample) / 1024.0F);
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+    CHECK(value > 0.24F);
 }
 
 TEST_CASE("the compiler reports all missing active assets and leaves inactive references unresolved")
