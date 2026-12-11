@@ -1,5 +1,6 @@
 #pragma once
 
+#include "FilterProcessor.h"
 #include "SourceProcessor.h"
 
 #include <array>
@@ -61,12 +62,14 @@ struct RuntimeSource
 
 /**
  * The control thread owns these compiled values. The preset does not retain the document or resolver.
- * Filter sends use Filter 1 then Filter 2, each with gains for FX 1, FX 2, and Dry.
+ * The filters and their sends use the order Filter 1, then Filter 2.
+ * Each filter sends its output to FX 1, FX 2, and Dry in that order.
  * Copying the preset can throw std::bad_alloc. Copies borrow the same assets.
  */
 struct RuntimePreset
 {
     std::array<RuntimeSource, 6> sources;
+    std::array<FilterConfig, 2> filters;
     std::array<std::array<float, 3>, 2> filterSends {};
 };
 
@@ -75,12 +78,14 @@ enum class RuntimePresetError
 {
     InvalidDocument,
     UnsupportedSourceType,
+    UnsupportedFilterRouting,
     MissingAsset
 };
 
 /**
  * The compile result owns its diagnostics and, on success, its runtime preset.
- * A diagnostic names a one-based source slot. Zero identifies a document error.
+ * A diagnostic names a one-based source slot. Zero identifies a document error
+ * or an unsupported graph rule.
  * The asset ID is empty if the preset has no reference. Copying can throw std::bad_alloc.
  */
 struct RuntimePresetResult
@@ -117,18 +122,19 @@ struct StereoBlock
 };
 
 /**
- * Six source processors and five pass-through buses. This object owns the copied
- * configuration, voices, and buffers. The caller owns the immutable decoded assets.
+ * Six source processors, two shared filter lanes, and three output buses.
+ * This object owns the copied configuration, voices, filter state, and buffers.
+ * The caller owns the immutable decoded assets.
  * The caller must stop callbacks before reset or destruction.
  */
 class PresetProcessor
 {
 public:
-    // Control thread. Copies the runtime configuration and prepares the sources at sampleRate.
-    // Rates below 1 Hz or nonfinite rates use 48 kHz. Construction can throw std::bad_alloc.
+    // Control thread. Copies the runtime configuration and prepares the sources and filters at sampleRate.
+    // Rates outside 1 to 384,000 Hz use 48 kHz. Construction can throw std::bad_alloc.
     explicit PresetProcessor (const RuntimePreset& preset, double sampleRate);
 
-    // Control thread. Clears the voices and their random state. It cannot fail.
+    // Control thread. Clears the voices, their random state, and the filter history. It cannot fail.
     void reset() noexcept;
 
     // Audio thread. Overwrites the block. It borrows sorted MIDI events for this call.
@@ -138,6 +144,7 @@ public:
 
 private:
     std::array<SourceProcessor, 6> sources;
+    std::array<FilterProcessor, 2> filters;
     std::array<StereoBlock, 6> sourceBuffers;
     std::array<StereoBlock, 5> buses;
     std::array<std::array<float, 5>, 6> sourceSends {};

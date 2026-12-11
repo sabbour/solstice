@@ -1,0 +1,250 @@
+#include <doctest/doctest.h>
+
+#include "FilterProcessor.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+
+namespace
+{
+using solstice::synth::FilterConfig;
+using solstice::synth::FilterProcessor;
+using solstice::synth::FilterType;
+
+constexpr auto sampleRate = 48000.0;
+constexpr auto pi = 3.14159265358979323846;
+
+FilterConfig enabled (FilterType type)
+{
+    FilterConfig config;
+    config.enabled = true;
+    config.type = type;
+    return config;
+}
+
+double response (const FilterConfig& config, double inputHz, double outputHz, double inputLevel = 0.25)
+{
+    constexpr std::size_t window = 4800;
+    std::array<float, 2 * window> left {}, right {};
+    for (std::size_t i = 0; i < left.size(); ++i)
+        left[i] = static_cast<float> (inputLevel * std::sin (2.0 * pi * inputHz * static_cast<double> (i) / sampleRate));
+    FilterProcessor filter (config, sampleRate);
+    filter.processBlock (left.data(), right.data(), left.size());
+    double sine = 0.0, cosine = 0.0;
+    for (std::size_t i = window; i < left.size(); ++i)
+    {
+        const double phase = 2.0 * pi * outputHz * static_cast<double> (i) / sampleRate;
+        sine += left[i] * std::sin (phase);
+        cosine += left[i] * std::cos (phase);
+    }
+    return 2.0 * std::hypot (sine, cosine) / (window * inputLevel);
+}
+
+double response (const FilterConfig& config, double hz)
+{
+    return response (config, hz, hz);
+}
+} // namespace
+
+TEST_CASE("linear filter types have the expected pass bands and slopes")
+{
+    enum class Band { Low, Middle, High, Notch };
+    struct Case { FilterType type; Band band; bool steep; };
+    constexpr Case cases[] {
+        {FilterType::LP12, Band::Low, false}, {FilterType::LP24, Band::Low, true},
+        {FilterType::BP, Band::Middle, false}, {FilterType::Notch, Band::Notch, false},
+        {FilterType::HP12, Band::High, false}, {FilterType::HP24, Band::High, true},
+        {FilterType::SvLP12, Band::Low, false}, {FilterType::SvLP24, Band::Low, true},
+        {FilterType::SvBP12, Band::Middle, false}, {FilterType::SvBP24, Band::Middle, true},
+        {FilterType::SvHP12, Band::High, false}, {FilterType::SvHP24, Band::High, true}
+    };
+    for (const auto& item : cases)
+    {
+        CAPTURE(static_cast<int> (item.type));
+        auto config = enabled (item.type);
+        config.resonance = 0.0;
+        const double low = response (config, 250.0);
+        const double middle = response (config, 1000.0);
+        const double high = response (config, 4000.0);
+        const auto cutoff = item.steep ? 0.5 : std::sqrt (0.5);
+        if (item.band == Band::Low || item.band == Band::High)
+        {
+            const double pass = item.band == Band::Low ? low : high;
+            const double stop = item.band == Band::Low ? high : low;
+            CHECK(pass > 0.98);
+            CHECK(middle == doctest::Approx (cutoff).epsilon (0.001));
+            CHECK(stop < (item.steep ? 0.005 : 0.07));
+            CHECK(stop > (item.steep ? 0.002 : 0.05));
+        }
+        else if (item.band == Band::Middle)
+        {
+            CHECK(middle == doctest::Approx (1.0).epsilon (0.001));
+            CHECK(low < (item.steep ? 0.15 : 0.4));
+            CHECK(high < (item.steep ? 0.15 : 0.4));
+        }
+        else
+        {
+            CHECK(low > 0.93);
+            CHECK(middle < 0.00001);
+            CHECK(high > 0.93);
+        }
+    }
+}
+
+TEST_CASE("cutoff and resonance move the pass band and drive adds harmonics")
+{
+    auto config = enabled (FilterType::LP12);
+    config.resonance = 0.0;
+    const double below = response (config, 2000.0);
+    const double flatCutoff = response (config, 1000.0);
+    config.resonance = 1.0;
+    CHECK(response (config, 1000.0) > 4.0 * flatCutoff);
+    config.cutoffHz = 4000.0;
+    CHECK(response (config, 2000.0) > 3.0 * below);
+    CHECK(response (config, 300.0, 900.0) < 0.00001);
+    config.drive = 0.75;
+    CHECK(response (config, 300.0, 900.0) > 0.1);
+}
+
+TEST_CASE("comb mixes a fractional stereo delay and signed feedback")
+{
+    auto config = enabled (FilterType::Comb);
+    config.combFeedback = -0.5;
+    FilterProcessor filter (config, sampleRate);
+    std::array<float, 721> left {}, right {};
+    left[0] = 1.0F;
+    filter.processBlock (left.data(), right.data(), 300);
+    filter.processBlock (left.data() + 300, right.data() + 300, left.size() - 300);
+    CHECK(left[0] == 0.5F);
+    CHECK(left[239] == 0.0F);
+    CHECK(left[240] == 0.5F);
+    CHECK(left[480] == -0.25F);
+    CHECK(left[720] == 0.125F);
+    CHECK(std::none_of (right.begin(), right.end(), [] (float value) { return value != 0.0F; }));
+
+    for (const auto mix : {-1.0, 0.0, 1.0})
+    {
+        CAPTURE(mix);
+        config.combMix = mix;
+        config.combFeedback = 0.0;
+        FilterProcessor fractional (config, 2100.0);
+        left = {};
+        left[0] = 1.0F;
+        fractional.processBlock (left.data(), right.data(), 12);
+        CHECK(left[0] == (1.0 - mix) / 2.0);
+        CHECK(left[9] == 0.0F);
+        CHECK(left[10] == (1.0 + mix) / 4.0);
+        CHECK(left[11] == left[10]);
+    }
+}
+
+TEST_CASE("saturation compresses and wavefolder folds with independent bias and level")
+{
+    auto saturation = enabled (FilterType::Saturation);
+    auto wavefolder = enabled (FilterType::Wavefolder);
+    for (auto* config : {&saturation, &wavefolder})
+    {
+        CAPTURE(static_cast<int> (config->type));
+        config->drive = 0.5;
+        FilterProcessor filter (*config, sampleRate);
+        std::array<float, 3> left {0.0F, 0.25F, 0.375F}, right {};
+        filter.processBlock (left.data(), right.data(), left.size());
+        CHECK(left[0] == 0.0F);
+        CHECK(left[1] > 0.65F);
+        if (config->type == FilterType::Saturation)
+        {
+            CHECK(left[2] > left[1]);
+            CHECK(left[2] < 1.1F * left[1] + 0.08F);
+        }
+        else
+            CHECK(left[2] < 0.6F * left[1]);
+        CHECK(response (*config, 1000.0, 2000.0, 0.5) < 0.00001);
+        config->waveshaperBias = 0.8;
+        const auto biased = response (*config, 1000.0, 2000.0, 0.5);
+        CHECK(biased > 0.05);
+        config->waveshaperLevel = 0.25;
+        CHECK(response (*config, 1000.0, 2000.0, 0.5) == doctest::Approx (0.25 * biased));
+    }
+}
+
+TEST_CASE("tone removes lows and highs and POST removes harmonics made by the shaper")
+{
+    auto config = enabled (FilterType::Wavefolder);
+    config.toneHighpassHz = 500.0;
+    config.toneLowpassHz = 1800.0;
+    CHECK(response (config, 100.0) == doctest::Approx (1.0));
+    config.toneEnabled = true;
+    CHECK(response (config, 100.0) < 0.05);
+    CHECK(response (config, 1000.0) > 0.9);
+    CHECK(response (config, 8000.0) < 0.07);
+
+    config.type = FilterType::Saturation;
+    config.drive = 0.75;
+    const auto pre = response (config, 1000.0, 3000.0, 0.7);
+    REQUIRE(pre > 0.2);
+    config.tonePost = true;
+    CHECK(response (config, 1000.0, 3000.0, 0.7) < 0.5 * pre);
+}
+
+TEST_CASE("a disabled or unrecognized filter bypasses tone and the main stage")
+{
+    auto config = enabled (FilterType::Saturation);
+    config.enabled = false;
+    config.toneEnabled = true;
+    config.drive = 1.0;
+    CHECK(response (config, 4000.0) == doctest::Approx (1.0));
+    config.enabled = true;
+    config.type = static_cast<FilterType> (99);
+    CHECK(response (config, 4000.0) == doctest::Approx (1.0));
+}
+
+TEST_CASE("filters treat invalid samples as silence and remain stable at extreme settings")
+{
+    constexpr auto nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr auto infinity = std::numeric_limits<float>::infinity();
+    for (int index = 0; index <= static_cast<int> (FilterType::Wavefolder); ++index)
+    {
+        CAPTURE(index);
+        auto config = enabled (static_cast<FilterType> (index));
+        config.cutoffHz = 1.0e100;
+        config.resonance = 1.0;
+        config.drive = nan;
+        config.combDelaySeconds = infinity;
+        config.combFeedback = -1.0;
+        config.waveshaperBias = nan;
+        config.waveshaperLevel = infinity;
+        config.toneEnabled = true;
+        config.tonePost = true;
+        config.toneHighpassHz = nan;
+        config.toneLowpassHz = infinity;
+
+        FilterProcessor normal (config, sampleRate), invalid (config, nan);
+        std::array<float, 512> baseline {}, corrupted {}, right {};
+        baseline[10] = 1.0F;
+        corrupted = baseline;
+        corrupted[0] = nan;
+        corrupted[1] = infinity;
+        corrupted[2] = -infinity;
+        corrupted[11] = std::numeric_limits<float>::denorm_min();
+        normal.processBlock (baseline.data(), right.data(), baseline.size());
+        invalid.processBlock (corrupted.data(), right.data(), corrupted.size());
+        CHECK(corrupted == baseline);
+
+        FilterProcessor nearNyquist (config, 16000.0);
+        for (int block = 0; block < 64; ++block)
+        {
+            corrupted.fill (block < 32 ? 1.0F : 0.0F);
+            nearNyquist.processBlock (corrupted.data(), right.data(), corrupted.size());
+            REQUIRE(std::all_of (corrupted.begin(), corrupted.end(), [] (float value)
+            {
+                return std::isfinite (value) && std::abs (value) < 4.0F;
+            }));
+        }
+        nearNyquist.reset();
+        corrupted = {};
+        nearNyquist.processBlock (corrupted.data(), right.data(), corrupted.size());
+        CHECK(corrupted == right);
+    }
+}

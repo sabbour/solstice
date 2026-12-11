@@ -40,6 +40,10 @@ The engine resolves each asset on an active signal path before it prepares voice
 
 The engine applies the same source sends, filter sends, FX sends, Dry sends, and feedback values as the preset routing graph. The amp envelope and the five LFO sources, Multi-mod, Math, Random, macros, MPE Expression, and Keytracking can drive the proven destinations in the route matrix. A stored route with an inactive destination stays in the preset and produces no runtime write.
 
+In the Parallel configuration, each shared filter processes the stereo mix of its source sends. Its output sends feed FX 1, FX 2, and Dry. Direct source sends bypass both filters. When a filter is off, audio passes through it unchanged. The compiler blocks Serial, Summed, and Mixed routing until the engine implements those paths. This rule prevents a supported preset from playing with a different filter graph.
+
+The shared filters accept all 15 types in the [filter table](FIELD_VALUES.md#filters-and-keytracking). Cutoff and Tone use the frequency ranges in that table. Tone applies its high-pass and low-pass filters before or after the main filter, as set by PRE or POST. Comb uses a delay of 0.5 to 50 ms in the Solstice engine.
+
 A modulation connection has an amount and an ordered transfer curve. The current source value moves through that curve. The amount moves the destination around its base value by the proven range for that destination. A destination knob shows its base value, the active movement span, and the current modulated value.
 
 The five MPE curves use the native `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, and `LIFT` blocks. Each curve keeps the point order from the preset. The engine applies the observed Slide absolute or relative coordinate mode before the modulation calculation.

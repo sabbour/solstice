@@ -1,0 +1,57 @@
+#pragma once
+
+#include <cstddef>
+#include <memory>
+
+namespace solstice::synth
+{
+/** Filter type indexes from the preset schema. Any thread can copy them without failure. */
+enum class FilterType
+{
+    LP12, LP24, BP, Notch, HP12, HP24, Comb,
+    SvLP12, SvBP12, SvHP12, SvLP24, SvBP24, SvHP24, Saturation, Wavefolder
+};
+
+/** Settings for one filter lane. They own no resources. Any thread can copy them without failure. */
+struct FilterConfig
+{
+    FilterType type = FilterType::LP12;
+    bool enabled = false;
+    double cutoffHz = 1000.0;
+    double resonance = 0.1;
+    double drive = 0.0;
+    double combDelaySeconds = 0.005;
+    double combMix = 0.0;
+    double combFeedback = 0.0;
+    double waveshaperBias = 0.0;
+    double waveshaperLevel = 1.0;
+    bool toneEnabled = false;
+    bool tonePost = false;
+    double toneHighpassHz = 10.0;
+    double toneLowpassHz = 15000.0;
+};
+
+/**
+ * One stereo lane. The processor owns its settings, filter history, and delay memory.
+ * Stop audio callbacks before reset or destruction.
+ */
+class FilterProcessor
+{
+public:
+    // Control thread. Copies the settings. Nonfinite values use defaults and other values stay within range.
+    // Rates outside 1 to 384,000 Hz use 48 kHz. Disabled or unknown types bypass. Allocation can throw.
+    FilterProcessor (const FilterConfig& config, double sampleRate);
+    ~FilterProcessor();
+
+    // Control thread. Clears both channels and the delay. It cannot fail or allocate.
+    void reset() noexcept;
+
+    // Audio thread. Borrows and overwrites two distinct arrays of at least frames samples.
+    // A disabled lane leaves them unchanged. It cannot fail or allocate.
+    void processBlock (float* left, float* right, std::size_t frames) noexcept;
+
+private:
+    struct State;
+    std::unique_ptr<State> state;
+};
+} // namespace solstice::synth
