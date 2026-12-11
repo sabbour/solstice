@@ -738,6 +738,72 @@ TEST_CASE("Expression curve nodes map graph space to the stored range and write 
     CHECK(reloads == 4);
 }
 
+TEST_CASE("Expression point edits read back the whole curve and keep exact bytes through undo, redo, and save")
+{
+    TestDirectory directory;
+    app::PresetSession session;
+    app::PresetHistory history;
+    history.observe(session);
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macros = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(session, editor, testHost(reloads, macros, generation, fields, preserve));
+    const auto field = [&fields](const std::string& id)
+    {
+        const auto found = std::find_if(fields.begin(), fields.end(), [&id](const auto& item) { return item.id == id; });
+        REQUIRE(found != fields.end());
+        return found->rawValue;
+    };
+
+    const auto empty = *session.document()->bytes();
+    ui::NodeEvent node { "expression.STRIKE0", -1, ui::ControlGesture::Commit, { 0.5, 0.25 }, ui::NodeChange::Add };
+    REQUIRE(wiring.synth(node).changed);
+    history.observe(session);
+    CHECK(field("STRIKE0.node.count") == "3");
+    CHECK(field("STRIKE0.node.0.x") == "0.0");
+    CHECK(field("STRIKE0.node.1.x") == "0.5");
+    CHECK(field("STRIKE0.node.1.y") == "0.25");
+    CHECK(field("STRIKE0.node.2.y") == "1.0");
+
+    node = { "expression.STRIKE0", 1, ui::ControlGesture::Commit, { 0.75, 0.5 }, ui::NodeChange::Move };
+    REQUIRE(wiring.synth(node).changed);
+    history.observe(session);
+    CHECK(field("STRIKE0.node.1.x") == "0.75");
+    CHECK(field("STRIKE0.node.1.y") == "0.5");
+    const auto moved = *session.document()->bytes();
+
+    node = { "expression.STRIKE0", 1, ui::ControlGesture::Commit, {}, ui::NodeChange::Remove };
+    REQUIRE(wiring.synth(node).changed);
+    history.observe(session);
+    CHECK(field("STRIKE0.node.count") == "2");
+    CHECK(reloads == 3);
+
+    REQUIRE(history.undo(session).ok);
+    CHECK(*session.document()->bytes() == moved);
+    REQUIRE(history.undo(session).ok);
+    REQUIRE(history.undo(session).ok);
+    CHECK(*session.document()->bytes() == empty);
+    REQUIRE(history.redo(session).ok);
+    REQUIRE(history.redo(session).ok);
+    CHECK(*session.document()->bytes() == moved);
+
+    const auto file = directory.path() / "strike.equatorpreset";
+    REQUIRE(session.saveAs(file, false).ok);
+    const auto saved = *session.document()->bytes();
+    app::PresetSession reopened;
+    REQUIRE(reopened.open(file).ok);
+    CHECK(*reopened.document()->bytes() == saved);
+    const auto& curves = reopened.document()->expressionCurves();
+    const auto strike = std::find_if(curves.begin(), curves.end(), [](const auto& curve) { return curve.name == "STRIKE0"; });
+    REQUIRE(strike != curves.end());
+    REQUIRE(strike->points.size() == 3);
+    CHECK(strike->points[1].x.value == "0.75");
+    CHECK(strike->points[1].y.value == "0.5");
+}
+
 TEST_CASE("Slide curves read their range from the first stored end point and a move keeps unchanged tokens")
 {
     TestDirectory directory;
@@ -803,6 +869,18 @@ TEST_CASE("Slide curves read their range from the first stored end point and a m
     REQUIRE(wiring.synth(node).changed);
     CHECK(points("SLIDE0")[1].x.value == "-0.5");
     CHECK(points("SLIDE0")[1].y.value == "0.1234567");
+    // With the Absolute flag, Equator2 converts the stored Relative points on load, so the readback expects (v + 1) / 2.
+    const auto readback = [&fields](const std::string& id)
+    {
+        const auto found = std::find_if(fields.begin(), fields.end(), [&id](const auto& item) { return item.id == id; });
+        REQUIRE(found != fields.end());
+        return std::stod(found->rawValue);
+    };
+    CHECK(readback("SLIDE0.node.count") == 3);
+    CHECK(readback("SLIDE0.node.0.x") == doctest::Approx(0.0));
+    CHECK(readback("SLIDE0.node.1.x") == doctest::Approx(0.25));
+    CHECK(readback("SLIDE0.node.1.y") == doctest::Approx(0.56172835));
+    CHECK(readback("SLIDE0.node.2.y") == doctest::Approx(1.0));
 
     // The empty SLIDE1 uses the Absolute range 0 to 1 of the Slide mode.
     node = { "expression.SLIDE1", -1, ui::ControlGesture::Commit, { 0.5, 0.25 }, ui::NodeChange::Add };

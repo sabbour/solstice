@@ -1661,6 +1661,93 @@ TEST_CASE("real host proves structural edits")
         REQUIRE(renderRemoved.ok());
         CHECK(differenceRms (renderKeyBase, renderRemoved) < 0.0001);
     }
+
+    // 6. Expression point edits. The fixed render uses full velocity, which the locked end point maps to 1.
+    // A half velocity reads the inner part of the Strike curve.
+    {
+        const std::vector<solstice::host::MidiRenderEvent> halfStrike {
+            {0, juce::MidiMessage::noteOn (1, 60, static_cast<juce::uint8> (64))},
+            {48000U, juce::MidiMessage::noteOff (1, 60)}};
+        auto strikeBase = setParam (base, "Filter 1 Enabled", "1.0");
+        strikeBase = setParam (strikeBase, "Filter 1 Cutoff", "0.0");
+        strikeBase = applyChecked (
+            strikeBase,
+            solstice::preset::planModMatrixAdd (*strikeBase, "Strike 1:0", "Filter 1:0"));
+        strikeBase = applyChecked (
+            strikeBase,
+            solstice::preset::planModMatrixWeight (
+                *strikeBase, strikeBase->connections().size() - 1, "1.0"));
+        strikeBase = withUuid (strikeBase, "66666666666666666666666666666601");
+
+        const auto loadedStrikeBase =
+            solstice::host::reloadBlocking (*loaded.session, *strikeBase, 0);
+        REQUIRE_MESSAGE(loadedStrikeBase.ok(), loadedStrikeBase.error);
+        const auto readStrikeBase =
+            solstice::host::PresetStateAdapter::readLoadedPreset (loadedStrikeBase.state);
+        REQUIRE(readStrikeBase.error.empty());
+        CHECK(readStrikeBase.values.at ("STRIKE0.node.count") == "0");
+        const auto renderStrikeBase = loaded.session->renderMidi (halfStrike);
+        REQUIRE(renderStrikeBase.ok());
+
+        auto added = applyChecked (
+            strikeBase,
+            solstice::preset::planExpressionPointAdd (*strikeBase, "STRIKE0", "0.5", "0.2"));
+        const auto move =
+            solstice::preset::planExpressionPointMove (*added, "STRIKE0", 1, "0.5", "0.95");
+        auto edited = withUuid (applyChecked (added, move), "66666666666666666666666666666602");
+
+        // The app readback fields for the move cover the whole curve, so the reload proves each stored point.
+        const auto moveFields = solstice::app::presetReadbackFields (*edited, move);
+        REQUIRE(moveFields.size() >= 7);
+        const auto loadedEdited =
+            solstice::host::reloadBlocking (*loaded.session, *edited, 0, moveFields);
+        REQUIRE_MESSAGE(loadedEdited.ok(), loadedEdited.error);
+        const auto readEdited =
+            solstice::host::PresetStateAdapter::readLoadedPreset (loadedEdited.state);
+        REQUIRE(readEdited.error.empty());
+        CHECK(readEdited.values.at ("STRIKE0.node.count") == "3");
+        CHECK(std::stod (readEdited.values.at ("STRIKE0.node.1.x"))
+              == doctest::Approx (0.5).epsilon (1e-6));
+        CHECK(std::stod (readEdited.values.at ("STRIKE0.node.1.y"))
+              == doctest::Approx (0.95).epsilon (1e-6));
+        const auto renderEdited = loaded.session->renderMidi (halfStrike);
+        REQUIRE(renderEdited.ok());
+        CHECK(differenceRms (renderStrikeBase, renderEdited) > 0.001);
+
+        const auto remove =
+            solstice::preset::planExpressionPointRemove (*edited, "STRIKE0", 1);
+        auto removed = withUuid (applyChecked (edited, remove), "66666666666666666666666666666603");
+        const auto loadedRemoved = solstice::host::reloadBlocking (
+            *loaded.session, *removed, 0,
+            solstice::app::presetReadbackFields (*removed, remove));
+        REQUIRE_MESSAGE(loadedRemoved.ok(), loadedRemoved.error);
+        const auto readRemoved =
+            solstice::host::PresetStateAdapter::readLoadedPreset (loadedRemoved.state);
+        REQUIRE(readRemoved.error.empty());
+        CHECK(readRemoved.values.at ("STRIKE0.node.count") == "2");
+        const auto renderRemoved = loaded.session->renderMidi (halfStrike);
+        REQUIRE(renderRemoved.ok());
+        CHECK(differenceRms (renderStrikeBase, renderRemoved) < 0.0001);
+
+        // With the Absolute flag, the host converts the stored Relative SLIDE0 points on load. The app readback
+        // fields expect the converted values, so the reload passes.
+        auto absolute = setParam (base, "Slide Absolute To Relative Mode Enabled", "0.0");
+        const auto slideMove =
+            solstice::preset::planExpressionPointMove (*absolute, "SLIDE0", 1, "-0.5", "0.2");
+        auto slid = withUuid (applyChecked (absolute, slideMove), "66666666666666666666666666666604");
+        const auto loadedSlide = solstice::host::reloadBlocking (
+            *loaded.session, *slid, 0,
+            solstice::app::presetReadbackFields (*slid, slideMove));
+        REQUIRE_MESSAGE(loadedSlide.ok(), loadedSlide.error);
+        const auto readSlide =
+            solstice::host::PresetStateAdapter::readLoadedPreset (loadedSlide.state);
+        REQUIRE(readSlide.error.empty());
+        CHECK(readSlide.values.at ("SLIDE0.node.count") == "3");
+        CHECK(std::stod (readSlide.values.at ("SLIDE0.node.0.x")) == doctest::Approx (0.0));
+        CHECK(std::stod (readSlide.values.at ("SLIDE0.node.1.x")) == doctest::Approx (0.25));
+        CHECK(std::stod (readSlide.values.at ("SLIDE0.node.1.y")) == doctest::Approx (0.6));
+        CHECK(std::stod (readSlide.values.at ("SLIDE0.node.2.y")) == doctest::Approx (1.0));
+    }
 }
 
 namespace

@@ -278,6 +278,8 @@ The 20 MPE Expression blocks follow the same ordered `CURVE_STATE` shape as the 
 
 An empty `<CURVE_STATE/>` shows the native linear curve in the graph. The first add expands the wrapper to the two linear end points and the new interior point. An MPE Expression curve protects its first and last points, so a host cannot reinterpret a new first point as a different Slide coordinate mode. A remove plan accepts only an interior node that has the proven two- or three-attribute line form. If the line contains an unknown attribute or another byte, the plan rejects the remove and preserves the preset.
 
+The VST3 state keeps each Expression block with its `CURVE_STATE` nodes in file order. The readback names a node `<CURVE>.node.<i>.x`, `.y`, or `.coef`, and `<CURVE>.node.count` gives the number of nodes. An empty `<CURVE_STATE/>` reads back as zero nodes. After a point edit, Solstice expects the count and each point of the edited curve. A Slide curve expects the values after the load-time conversion. The [real-host test](../../tests/host/RealHost.cpp) proves an add, a move, and a remove on `STRIKE0`, and a converted `SLIDE0` move.
+
 ## Host-Proof Boundary
 
 Lexical and schema tests tell us whether the document follows the format. For generated files, compatibility also means that the supported hosts accept the document and preserve the expected state. The proof uses black-box host behavior in fresh processes. Each host shows compatibility in a different way:

@@ -552,6 +552,20 @@ TEST_CASE("An Expression square shows its stored instance, and a structural edit
     CHECK(remove->id == "expression.STRIKE2");
     CHECK(remove->change == ui::NodeChange::Remove);
 
+    // A double click away from each point adds a point to the shown curve.
+    const auto area = graph->getLocalBounds().toFloat();
+    const juce::Point<float> empty { area.getX() + area.getWidth() * 0.3F, area.getY() + area.getHeight() * 0.3F };
+    graph->mouseDoubleClick(mouseEvent(*graph, empty, empty, juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier), 2));
+    REQUIRE(fixture->edits().size() == 3);
+    const auto* add = std::get_if<ui::NodeEvent>(&fixture->edits().back());
+    REQUIRE(add != nullptr);
+    CHECK(add->id == "expression.STRIKE2");
+    CHECK(add->node == -1);
+    CHECK(add->change == ui::NodeChange::Add);
+    CHECK(add->position.x > 0.0);
+    CHECK(add->position.x < 0.5);
+    CHECK(add->position.y > 0.5);
+
     // A read-only preset blocks each curve edit.
     model.structure.modulation.readOnly = true;
     workspace.setModel(model);
@@ -559,7 +573,8 @@ TEST_CASE("An Expression square shows its stored instance, and a structural edit
     graph->selectNode(1);
     CHECK_FALSE(graph->nodeAcceptsInput(1));
     graph->moveSelected(0.0, -0.1);
-    CHECK(fixture->edits().size() == 2);
+    graph->mouseDoubleClick(mouseEvent(*graph, empty, empty, juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier), 2));
+    CHECK(fixture->edits().size() == 3);
 }
 TEST_CASE("CP15 a page change keeps the workspace selections, choices, and place")
 {
@@ -1381,8 +1396,8 @@ TEST_CASE("The Info panel scrolls long help with a notice, so no line clips at t
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
     auto help = ui::catalogHelp(std::string_view("workspace.expression.graph"), std::nullopt,
-                                { { ui::HelpNoticeKind::Unsupported, "Solstice keeps the stored curve points of this preset.",
-                                    "Play the piano to hear the curve." } });
+                                { { ui::HelpNoticeKind::Unsupported, "This preset is read-only, so its curve points cannot change.",
+                                    "Use SAVE AS to make an editable copy, then edit the curve points." } });
     REQUIRE(help.has_value());
 
     ui::HelpView view;
