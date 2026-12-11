@@ -140,6 +140,9 @@ public:
     /** Replaces the live MIDI feedback read. The message thread calls it. */
     using FeedbackStep =
         std::function<host::HostMidiFeedbackSnapshot()>;
+    /** Replaces the live output read. The message thread calls it. No value: no output. */
+    using OutputStep =
+        std::function<std::optional<host::LiveOutputSnapshot>()>;
     /** Replaces one parameter text read. The message thread calls it. */
     using ParameterTextStep =
         std::function<host::ParameterTextResult(
@@ -164,6 +167,7 @@ public:
         MidiStep midi;
         FeedbackStep feedback;
         ParameterTextStep parameterText;
+        OutputStep output;
     };
 
     /** Borrows settings. Construction performs no I/O and cannot report a failure. */
@@ -311,6 +315,12 @@ public:
     /** Returns an independent copy of current host MIDI feedback. It cannot fail. */
     [[nodiscard]] host::HostMidiFeedbackSnapshot feedback() const;
     /**
+     * Returns a copy of the latest live output snapshot. Closed live audio,
+     * or open audio before its first published block, gives no value. The
+     * message thread calls it. It cannot fail.
+     */
+    [[nodiscard]] std::optional<host::LiveOutputSnapshot> outputSnapshot();
+    /**
      * Records synthetic external MIDI through the LiveAudio input path.
      * The call runs on the message thread. Allocation can throw an exception.
      */
@@ -399,6 +409,7 @@ private:
     MidiStep midiStep_;
     FeedbackStep feedbackStep_;
     ParameterTextStep parameterTextStep_;
+    OutputStep outputStep_;
     RevisionGuard revisions_;
     std::uint64_t timerRevision_ = 0;
     bool started_ = false;

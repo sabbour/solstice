@@ -176,13 +176,21 @@ public:
             shown.enabled = enabled;
             return shown;
         };
-        waveform_.setModel(model("Analyzer Waveform", "WAVEFORM", snapshot.waveform, false));
-        auto spectrum = model("Analyzer Spectrum", "SPECTRUM", snapshot.spectrum, true);
-        for (const auto decibels : { 0, -24, -48, -72 })
-            spectrum.yLabels.push_back({ 1.0 - decibels / spectrumFloorDecibels, juce::String(decibels) });
-        for (const auto& [hertz, text] : { std::pair { 100.0, "100 Hz" }, { 1000.0, "1 kHz" }, { 10000.0, "10 kHz" } })
-            spectrum.xLabels.push_back({ spectrumX(hertz), text });
-        spectrum_.setModel(std::move(spectrum));
+        if (waveform_.model().id.isEmpty() || waveform_.model().enabled != enabled)
+        {
+            waveform_.setModel(model("Analyzer Waveform", "WAVEFORM", snapshot.waveform, false));
+            auto spectrum = model("Analyzer Spectrum", "SPECTRUM", snapshot.spectrum, true);
+            for (const auto decibels : { 0, -24, -48, -72 })
+                spectrum.yLabels.push_back({ 1.0 - decibels / spectrumFloorDecibels, juce::String(decibels) });
+            for (const auto& [hertz, text] : { std::pair { 100.0, "100 Hz" }, { 1000.0, "1 kHz" }, { 10000.0, "10 kHz" } })
+                spectrum.xLabels.push_back({ spectrumX(hertz), text });
+            spectrum_.setModel(std::move(spectrum));
+        }
+        else
+        {
+            waveform_.setTrace(snapshot.waveform);
+            spectrum_.setTrace(snapshot.spectrum);
+        }
         repaint();
     }
 
@@ -326,6 +334,26 @@ void SynthPage::setSelectedSource(std::optional<int> source)
     updateComposites();
 }
 
+void SynthPage::setLiveOutput(AnalyzerSnapshot live)
+{
+    if (live == live_)
+        return;
+
+    live_ = std::move(live);
+    if (!selected_)
+        analyzer_->setSnapshot(shownAnalyzer(), model_.enabled);
+}
+
+bool SynthPage::playing() const noexcept
+{
+    return model_.enabled && !live_.waveform.empty();
+}
+
+const AnalyzerSnapshot& SynthPage::shownAnalyzer() const noexcept
+{
+    return playing() ? live_ : model_.analyzer;
+}
+
 int SynthPage::contentIndex(int source) const
 {
     if (source < 0 || source >= static_cast<int>(sources_.size()))
@@ -444,7 +472,7 @@ void SynthPage::updateComposites()
         panels_[index]->setVisible(card.selected);
     }
 
-    analyzer_->setSnapshot(model_.analyzer, model_.enabled);
+    analyzer_->setSnapshot(shownAnalyzer(), model_.enabled);
     analyzer_->setVisible(!selected_.has_value());
 
     for (auto& strip : filters_)

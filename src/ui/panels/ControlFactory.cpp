@@ -127,6 +127,7 @@ ControlModel valueModel(const ControlSpec& spec, const FieldValue& field)
     model.invalid = field.error.isNotEmpty();
     model.errorText = field.error;
     model.note = text(spec.studioPlayerNote);
+    model.modulation = field.modulation;
 
     // A known stored choice shows its label in each state. The label does not make the field editable.
     // A stored token that is not a number, for example "abc", or a value with no choice shows the stored token.

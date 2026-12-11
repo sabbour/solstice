@@ -22,6 +22,17 @@ namespace solstice::ui
  * - One wheel notch moves wheelStep of the model, with or without Shift or Ctrl.
  * - A right-click or Shift+F10 sends a context request and keeps the value.
  *
+ * A model with a modulation value shows the movement of the routes on the
+ * dial. The span is a lane on the inner edge of the track, from the value
+ * plus minimum to the value plus maximum. The knob limits each end to its
+ * travel. A span with no width draws no lane. A tick across the track marks
+ * the base value. If current has a value, a marker shows the moved value.
+ * A named dimension uses its hue. No dimension uses the ink that is not the
+ * value fill. A read-only model uses the secondary ink. A disabled or busy
+ * model uses the disabled ink. The value fill, the pointer, and the focus
+ * ring keep their normal appearance. The accessible description names the
+ * limited end values.
+ *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. It sends Preview during a drag and one Commit on release. Escape
  * during a drag sends Cancel. Alt+click or Delete sends Reset. The arrow keys
@@ -93,6 +104,8 @@ private:
 
     int diameter() const;
     void requestContext(ContextSource source);
+    // Writes the modulation span of the model to the slider properties that drawRotarySlider reads.
+    void showModulation();
 
     ValueControl control_;
     ControlContextCallback context_;

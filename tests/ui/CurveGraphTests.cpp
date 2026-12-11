@@ -246,6 +246,22 @@ TEST_CASE("A disabled or read-only graph sends no node event")
     }
 }
 
+TEST_CASE("A live trace update keeps the accessible graph value unchanged")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    CurveGraph graph;
+    graph.setModel(threeNodes());
+    graph.selectNode(1);
+    const auto before = graph.selectedNodeText();
+    const auto* handler = graph.getAccessibilityHandler();
+
+    graph.setTrace({ { 0.0, 0.2 }, { 0.5, 0.9 }, { 1.0, 0.2 } });
+
+    CHECK(graph.selectedNodeText() == before);
+    CHECK(graph.model().nodes[1].position == GraphPoint { 0.5, 0.5 });
+    CHECK(graph.getAccessibilityHandler() == handler);
+}
+
 TEST_CASE("An envelope node moves its stage values and the next nodes follow")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

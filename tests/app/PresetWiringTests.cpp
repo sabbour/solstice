@@ -195,6 +195,94 @@ TEST_CASE("a Unison route weight sends the Studio Player read scale")
     CHECK(fields.front().scale == doctest::Approx(4.0 / 9.0));
 }
 
+TEST_CASE("route spans add each amount times its curve range on the destination field")
+{
+    app::PresetSession session;
+    auto bytes = *session.document()->bytes();
+    for (const auto& connection : session.document()->connections())
+        REQUIRE((connection.destination != "Source 1:3" && connection.destination != "Source 2:3"
+                 && connection.destination != "Source 3:3"));
+    const auto endMatrix = bytes.find("</MODMATRIX>");
+    REQUIRE(endMatrix != std::string::npos);
+    bytes.insert(
+        endMatrix,
+        "    <CONNECTION source=\"LFO 1:0\" dest=\"Source 1:3\" weight=\"0.5\">\n"
+        "      <CURVE_STATE>\n"
+        "        <NODE x=\"0.0\" y=\"0.2\" coef=\"0.0\"/>\n"
+        "        <NODE x=\"0.5\" y=\"0.9\" coef=\"0.3\"/>\n"
+        "        <NODE x=\"1.0\" y=\"0.6\" coef=\"0.0\"/>\n"
+        "      </CURVE_STATE>\n"
+        "    </CONNECTION>\n"
+        "    <CONNECTION source=\"Strike 1:0\" dest=\"Source 1:3\" weight=\"-2.0\"/>\n"
+        "    <CONNECTION source=\"Strike 1:0\" dest=\"Source 2:3\" weight=\"0.3\">\n"
+        "      <CURVE_STATE>\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\n"
+        "      </CURVE_STATE>\n"
+        "    </CONNECTION>\n");
+    const auto parsed = preset::parse(bytes);
+    REQUIRE(parsed.valid());
+    const auto first = preset::routeDestinationField("Source 1:3");
+    const auto second = preset::routeDestinationField("Source 2:3");
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    const auto amount = [](double weight, double scale) { return std::clamp(weight * scale, -1.0, 1.0); };
+
+    ui::SynthStructure structure;
+    auto values = ui::documentControlValues(*parsed.document);
+    REQUIRE(values.count(juce::String(first->field)) == 1);
+    REQUIRE(values.count(juce::String(second->field)) == 1);
+    REQUIRE(values.count("Source 3 Pan") == 1);
+    (void) app::projectStructure(*parsed.document, {}, {}, true, structure, values);
+
+    // The LFO curve moves from 0.2 to 0.9. The Strike route has no nodes, so it is linear from 0 to 1.
+    const auto lfo = amount(0.5, first->amountScale);
+    const auto strike = -2.0 * first->amountScale;
+    const auto& mixed = values.at(juce::String(first->field)).modulation;
+    REQUIRE(mixed.has_value());
+    CHECK(mixed->minimum == doctest::Approx(0.2 * lfo + strike));
+    CHECK(mixed->maximum == doctest::Approx(0.9 * lfo));
+    CHECK(mixed->dimension == ui::MpeDimension::None);
+    CHECK_FALSE(mixed->current.has_value());
+
+    const auto& gesture = values.at(juce::String(second->field)).modulation;
+    REQUIRE(gesture.has_value());
+    CHECK(gesture->minimum == doctest::Approx(0.0));
+    CHECK(gesture->maximum == doctest::Approx(amount(0.3, second->amountScale)));
+    CHECK(gesture->dimension == ui::MpeDimension::Strike);
+
+    CHECK_FALSE(values.at("Source 3 Pan").modulation.has_value());
+}
+
+TEST_CASE("route spans use the reachable range set by the modulation source level")
+{
+    app::PresetSession session;
+    auto bytes = *session.document()->bytes();
+    const auto endMatrix = bytes.find("</MODMATRIX>");
+    REQUIRE(endMatrix != std::string::npos);
+    bytes.insert(
+        endMatrix,
+        "    <CONNECTION source=\"LFO 1:0\" dest=\"Source 1:3\" weight=\"1.0\">\n"
+        "      <CURVE_STATE>\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n"
+        "        <NODE x=\"0.5\" y=\"0.5\" coef=\"0.0\"/>\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\n"
+        "      </CURVE_STATE>\n"
+        "    </CONNECTION>\n");
+    const auto parsed = preset::parse(bytes);
+    REQUIRE(parsed.valid());
+    auto values = ui::documentControlValues(*parsed.document);
+    values.at("LFO 1 Level").raw = 0.25;
+    ui::SynthStructure structure;
+
+    (void) app::projectStructure(*parsed.document, {}, {}, true, structure, values);
+
+    const auto& span = values.at("Source 1 Pan").modulation;
+    REQUIRE(span.has_value());
+    CHECK(span->minimum == doctest::Approx(0.0));
+    CHECK(span->maximum == doctest::Approx(0.125));
+}
+
 TEST_CASE("an off-grid knob commit writes the nearest step")
 {
     app::PresetSession session;

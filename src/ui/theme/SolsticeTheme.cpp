@@ -346,6 +346,68 @@ bool isBipolar(const juce::Slider& slider)
     return slider.getMinimum() < 0.0 && slider.getMaximum() > 0.0;
 }
 
+// EDITOR_UI.md: the span of the modulation routes, a base value tick, and the marker of the moving value.
+void drawModulationSpan(juce::Graphics& graphics,
+                        const juce::Slider& slider,
+                        const ControlState& state,
+                        const ControlPalette& palette,
+                        juce::Point<float> centre,
+                        float arcRadius,
+                        float bodyRadius,
+                        float outerRadius,
+                        float position,
+                        float startAngle,
+                        float endAngle)
+{
+    const auto& properties = slider.getProperties();
+    if (!properties.contains(property::modulationMinimum))
+        return;
+
+    const auto angleAt = [&](const juce::var& offset)
+    {
+        const auto proportion = juce::jlimit(0.0f, 1.0f, position + static_cast<float>(static_cast<double>(offset)));
+        return startAngle + proportion * (endAngle - startAngle);
+    };
+    const auto dimension = static_cast<MpeDimension>(static_cast<int>(properties[property::modulationDimension]));
+    // A route with no dimension uses the ink that is not the value fill, so the span shows over the fill.
+    const auto plainInk = palette.fill == colour(tokens::colour::primaryInk) ? colour(tokens::colour::secondaryInk)
+                                                                             : colour(tokens::colour::primaryInk);
+    const auto ink = !state.enabled || state.busy ? colour(tokens::colour::disabledInk)
+                   : state.readOnly               ? colour(tokens::colour::secondaryInk)
+                   : dimension == MpeDimension::None ? plainInk
+                                                     : colour(dimensionColour(dimension));
+    const auto low = angleAt(properties[property::modulationMinimum]);
+    const auto high = angleAt(properties[property::modulationMaximum]);
+
+    // The span is a lane on the inner edge of the track. The value fill stays visible on the outer edge.
+    if (high > low)
+    {
+        const auto laneRadius = arcRadius - (tokens::size::trackWidth - tokens::size::modulationSpanWidth) * 0.5f;
+        juce::Path span;
+        span.addCentredArc(centre.x, centre.y, laneRadius, laneRadius, 0.0f, low, high, true);
+        graphics.setColour(ink);
+        graphics.strokePath(span, { tokens::size::modulationSpanWidth, juce::PathStrokeType::curved,
+                                    juce::PathStrokeType::butt });
+    }
+
+    // The base tick crosses the track and the gap, so the base value shows at each end of the span.
+    const auto baseAngle = startAngle + position * (endAngle - startAngle);
+    graphics.setColour(palette.thumb);
+    graphics.drawLine({ pointOnCircle(centre, bodyRadius, baseAngle), pointOnCircle(centre, outerRadius, baseAngle) },
+                      tokens::size::indicatorWidth);
+
+    if (!properties.contains(property::modulationCurrent))
+        return;
+
+    const auto marker = juce::Rectangle<float>(tokens::size::modulationMarkerDiameter,
+                                               tokens::size::modulationMarkerDiameter)
+                            .withCentre(pointOnCircle(centre, arcRadius, angleAt(properties[property::modulationCurrent])));
+    graphics.setColour(ink);
+    graphics.fillEllipse(marker);
+    graphics.setColour(colour(tokens::colour::chrome));
+    graphics.drawEllipse(marker, tokens::size::hairline);
+}
+
 juce::TextLayout layoutTooltip(const juce::String& text, juce::Colour ink)
 {
     juce::AttributedString attributed;
@@ -404,6 +466,9 @@ void SolsticeLookAndFeel::drawRotarySlider(juce::Graphics& graphics,
     }
 
     const auto bodyRadius = diameter * 0.5f - tokens::size::trackWidth - static_cast<float>(tokens::space::xs) * 0.5f;
+    drawModulationSpan(graphics, slider, state, palette, centre, arcRadius, bodyRadius, diameter * 0.5f, position,
+                       startAngle, endAngle);
+
     const auto body = juce::Rectangle<float>(bodyRadius * 2.0f, bodyRadius * 2.0f).withCentre(centre);
     graphics.setColour(palette.body);
     graphics.fillEllipse(body);

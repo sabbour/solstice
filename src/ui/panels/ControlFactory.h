@@ -46,6 +46,8 @@ struct FieldValue
     // Reasons from the owner of the session state, such as a factory preset or a play-only version. The help shows
     // them before the field reasons.
     std::vector<HelpNotice> notices;
+    // The movement span of the modulation routes that name this field as their destination. No value: no route.
+    std::optional<ModulationVisual> modulation;
 };
 
 /**
@@ -74,6 +76,7 @@ bool fieldEditable(const ControlSpec& spec, const FieldValue& field) noexcept;
  * - A missing field or an out-of-scope field gets the disabled state. The
  *   grid does not show it.
  * - Error text gives the invalid state.
+ * - The modulation span of the field goes to the model, so a Knob draws it.
  *
  * The model gets the help of the catalog topic with the same schema ID. The
  * help has the choice labels, or the display range with the effect at each

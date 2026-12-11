@@ -169,6 +169,8 @@ The analyzer uses the same center panel as the expanded source. It shows two gra
 | `WAVEFORM` | Read-only graph | Shows the output signal over time. |
 | `SPECTRUM` | Read-only graph | Shows signal level in dB and frequency in Hz or kHz. |
 
+The analyzer reads the latest live output at the editor feedback rate. The waveform aligns a steady tone at a rising zero crossing. The spectrum uses a 20 Hz to 20 kHz log axis and a -72 dB to 0 dB level axis. When the output stops, each graph returns to the static analyzer model. A selected source keeps its static shape until an engine supplies source-specific feedback.
+
 The source rows, filters, and lower workspace stay in place while the analyzer is open. A click on a source number badge or on the background of a source row selects that source and closes the analyzer. A 3 px accent line then marks the top of the center panel. A second click on the badge of the selected source clears the selection and shows the analyzer again. A click inside a powered-off source row also turns that source on, as in Equator2. That power change is a preset edit with its own undo step.
 
 #### Source rows

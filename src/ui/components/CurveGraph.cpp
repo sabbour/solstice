@@ -106,6 +106,12 @@ void CurveGraph::setModel(CurveModel model)
     sync();
 }
 
+void CurveGraph::setTrace(std::vector<GraphPoint> trace)
+{
+    model_.trace = std::move(trace);
+    repaint();
+}
+
 void CurveGraph::setEventCallback(NodeEventCallback callback)
 {
     callback_ = std::move(callback);

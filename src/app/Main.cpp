@@ -3,6 +3,7 @@
 #include "EditorViewState.h"
 #include "HostService.h"
 #include "InstrumentCatalog.h"
+#include "LiveOutputView.h"
 #include "MainWindowSetup.h"
 #include "OnboardingState.h"
 #include "PackInstaller.h"
@@ -592,6 +593,7 @@ private:
         else
         {
             stopTimer();
+            synthPage_.setLiveOutput({});
         }
         if (!libraryOpened_)
         {
@@ -776,6 +778,10 @@ private:
                 host::HostMidiRouter::pitchBendRange()));
         if (shell_.hostStatus().state == ui::HostState::Ready)
             workspace_.setLiveMacros(hostService_.liveMacros());
+        // Only the SYNTH page draws the live output. Another page clears it, so SYNTH never shows an old trace.
+        synthPage_.setLiveOutput(shell_.selectedTab() == ui::EditorTab::Synth
+            ? liveOutput_.map(hostService_.outputSnapshot())
+            : ui::AnalyzerSnapshot {});
     }
 
     void showMessage(const std::string& message)
@@ -963,6 +969,7 @@ private:
         }
     };
     app::PianoFeedbackMapper pianoFeedback_;
+    app::LiveOutputMapper liveOutput_;
     app::editor::EditorParts editorParts_ {
         shell_, synthPage_, routingPage_, effectsPage_, workspace_, globalPanel_, unsavedDialog_,
         session_, editorState_, presetWiring_, hostService_, {},

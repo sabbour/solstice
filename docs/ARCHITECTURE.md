@@ -158,9 +158,10 @@ The non-production `solstice-component-gallery` target renders normal, hover, fo
 
 - Main/message thread: UI, host state, plugin scan and load, file-dialog results, current preset reads, parsing, edits, writes, and the preset reload timer. JUCE creates VST3 instances on this thread.
 - `HostService` checks each reload revision on the message thread.
-- A 30 Hz feedback timer runs on the message thread only while an editor page with the lower workspace shows. Each tick sends the piano notes and the live macros to `LowerWorkspace`. A tick with no change does no UI work: it rebuilds no model, does no layout, and requests no repaint. A full page model update takes about 200 milliseconds in a Release build under x64 emulation, so a timer must never send one.
+- A 30 Hz feedback timer runs on the message thread only while an editor page with the lower workspace shows. Each tick sends the piano notes and the live macros to `LowerWorkspace`. On the SYNTH page, each tick also sends the live output traces to `SynthPage`. A tick with no change does no UI work: it rebuilds no model, does no layout, and requests no repaint. A full page model update takes about 200 milliseconds in a Release build under x64 emulation, so a timer must never send one.
+- Live output: the audio callback mixes the output to mono into a fixed ring of 2048 samples. Each 512 samples, it publishes a copy through a lock-free triple buffer. `HostService::outputSnapshot` reads the latest copy on the message thread, and `app/LiveOutputView` turns it into the waveform and spectrum traces there. The audio thread does no analysis.
 - Background jobs: hashing, the preset library folder scan, and Soundpack workspace I/O, validation, staging, install, and recovery. `HostService` hashes the VST3 binary in its one-job pool. `SoundpackController` uses one workspace worker and one install worker.
-- Audio thread: the JUCE player calls plugin processing and MIDI only. Solstice does not allocate, parse, hash, or touch UI from this callback.
+- Audio thread: the JUCE player calls plugin processing and MIDI only. Solstice does not allocate, lock, parse, hash, or touch UI from this callback. It only measures the output peak and copies the live output samples into preallocated buffers.
 - Use revision-tagged asynchronous results. Ignore stale results after navigation or document replacement.
 
 ## Testing and CI

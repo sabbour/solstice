@@ -152,6 +152,12 @@ public:
      * exists is cleared.
      */
     void setModel(CurveModel model);
+    /**
+     * Replaces only the trace of the model and repaints. It keeps the nodes,
+     * the selection, and an active drag. It sends no accessibility event, so
+     * a live trace can call it at the display rate.
+     */
+    void setTrace(std::vector<GraphPoint> trace);
     /** Returns the last model. The reference is valid until the next setModel. */
     const CurveModel& model() const noexcept { return model_; }
     /** Sets the one callback for all node events. An empty callback drops each event. */
