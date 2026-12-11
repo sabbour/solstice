@@ -39,6 +39,14 @@ double rms (const juce::AudioBuffer<float>& buffer)
                       : std::sqrt (sum / static_cast<double> (count));
 }
 
+// JUCE getMagnitude (start, count) reads all channels. A channel number in
+// that call becomes a start sample and reads past the end of the buffer.
+float channelMagnitude (
+    const juce::AudioBuffer<float>& buffer, const int channel)
+{
+    return buffer.getMagnitude (channel, 0, buffer.getNumSamples());
+}
+
 void addMidi (
     juce::MidiBuffer& midi,
     const int start,
@@ -445,8 +453,8 @@ TEST_CASE("plugin failed initial restore keeps bytes and renders silence")
     juce::MidiBuffer midi;
     addMidi (midi, 0, 256);
     restored.processBlock (output, midi);
-    CHECK(output.getMagnitude (0, 256) == 0.0F);
-    CHECK(output.getMagnitude (1, 256) == 0.0F);
+    CHECK(channelMagnitude (output, 0) == 0.0F);
+    CHECK(channelMagnitude (output, 1) == 0.0F);
 }
 
 TEST_CASE("plugin reset clears the processor adopted at block entry")
@@ -474,10 +482,13 @@ TEST_CASE("plugin reset clears the processor adopted at block entry")
     processor.reset();
 
     juce::AudioBuffer<float> tail (2, 512);
+    for (int channel = 0; channel < tail.getNumChannels(); ++channel)
+        juce::FloatVectorOperations::fill (
+            tail.getWritePointer (channel), 1.0F, tail.getNumSamples());
     juce::MidiBuffer noMidi;
     processor.processBlock (tail, noMidi);
-    CHECK(tail.getMagnitude (0, 512) < 0.000001F);
-    CHECK(tail.getMagnitude (1, 512) < 0.000001F);
+    CHECK(channelMagnitude (tail, 0) < 0.000001F);
+    CHECK(channelMagnitude (tail, 1) < 0.000001F);
 }
 
 TEST_CASE("plugin invalid state cancels a compiling candidate")
