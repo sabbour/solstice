@@ -89,6 +89,12 @@ struct StructureChoices
  * wavetable and instrument lists, and the stored content names of structure.
  * It sets structuralEdits to editable. It adds the stored PARAM value of each
  * setting of each loaded effect to values, with the ID "Effect N <setting>".
+ * It sets the modulation span of each field in values that a route modulates.
+ * Each route adds its amount times the lowest and the highest curve output in
+ * the source's reachable range, in knob travel. Level and polarity settings
+ * limit LFO, envelope, and Multi-mod ranges. The span has the dimension of its
+ * gesture sources, or None for a mix of dimensions or a source that is not a
+ * gesture. A field that no route modulates has no span.
  * wavetables and instruments are the local catalogs that the content selector
  * lists. A stored wavetable or instrument that is not in its catalog goes at
  * the end. A stored instrument that is not local is not available.

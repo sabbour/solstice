@@ -88,6 +88,120 @@ double number(const std::string& text)
     return juce::String(text).getDoubleValue();
 }
 
+// The MPE dimension of a route source name, or None for a source that is not a gesture.
+ui::MpeDimension sourceDimension(const juce::String& name)
+{
+    static constexpr std::array<std::pair<const char*, ui::MpeDimension>, 5> dimensions { {
+        { "Strike", ui::MpeDimension::Strike },
+        { "Glide", ui::MpeDimension::Glide },
+        { "Slide", ui::MpeDimension::Slide },
+        { "Press", ui::MpeDimension::Press },
+        { "Lift", ui::MpeDimension::Lift },
+    } };
+    for (const auto& [prefix, dimension] : dimensions)
+        if (name.startsWith(prefix))
+            return dimension;
+    return ui::MpeDimension::None;
+}
+
+std::pair<double, double> sourceInputRange(const juce::String& name, const ui::ControlValues& values)
+{
+    const auto range = [&values](const juce::String& module)
+    {
+        const auto level = values.find(module + " Level");
+        if (level == values.end())
+            return std::pair { 0.0, 1.0 };
+        const auto amount = juce::jlimit(0.0, 1.0, level->second.raw);
+        const auto polarity = values.find(module + " Polarity");
+        if (polarity != values.end() && polarity->second.raw >= 0.5)
+            return std::pair { 0.5 - amount * 0.5, 0.5 + amount * 0.5 };
+        return std::pair { 0.0, amount };
+    };
+
+    if (name == "Amp Envelope" || name.startsWith("Envelope ")
+        || name.startsWith("LFO ") || name.startsWith("Multi-mod "))
+        return range(name);
+    return { 0.0, 1.0 };
+}
+
+double curveValue(const std::vector<ui::GraphPoint>& curve, const double x)
+{
+    if (curve.empty())
+        return x;
+    const auto closest = std::min_element(curve.begin(), curve.end(),
+                                          [x](const auto& a, const auto& b)
+                                          { return std::abs(a.x - x) < std::abs(b.x - x); });
+    auto result = closest->y;
+    for (std::size_t index = 1; index < curve.size(); ++index)
+    {
+        const auto& before = curve[index - 1];
+        const auto& after = curve[index];
+        const auto low = std::min(before.x, after.x);
+        const auto high = std::max(before.x, after.x);
+        if (x >= low && x <= high && high > low)
+        {
+            const auto amount = (x - before.x) / (after.x - before.x);
+            result = before.y + amount * (after.y - before.y);
+            break;
+        }
+    }
+    return result;
+}
+
+std::pair<double, double> reachableCurveRange(const std::vector<ui::GraphPoint>& curve,
+                                              double low, double high)
+{
+    auto first = curveValue(curve, low);
+    auto last = curveValue(curve, high);
+    auto result = std::pair { std::min(first, last), std::max(first, last) };
+    for (const auto& point : curve)
+        if (point.x >= low && point.x <= high)
+        {
+            result.first = std::min(result.first, point.y);
+            result.second = std::max(result.second, point.y);
+        }
+    return result;
+}
+
+// Sets the static movement span of each routed destination field. Each route adds the amount times the lowest and
+// the highest curve output in the source's reachable range. Routes from different dimensions give None.
+void projectSpans(const preset::PresetDocument& document, const ui::SynthStructure& structure,
+                  ui::ControlValues& values)
+{
+    for (auto& [id, value] : values)
+        value.modulation.reset();
+
+    const auto& modulation = structure.modulation;
+    for (std::size_t index = 0; index < modulation.connections.size(); ++index)
+    {
+        const auto& row = modulation.connections[index];
+        if (row.destination < 0 || row.destination >= modulation.destinations.size())
+            continue;
+        const auto found = values.find(modulation.destinations[row.destination]);
+        if (found == values.end())
+            continue;
+
+        const auto dimension = row.source >= 0 && row.source < modulation.sources.size()
+            ? sourceDimension(modulation.sources[row.source])
+            : ui::MpeDimension::None;
+        const auto input = row.source >= 0 && row.source < modulation.sources.size()
+            ? sourceInputRange(modulation.sources[row.source], values)
+            : std::pair { 0.0, 1.0 };
+        const auto [low, high] = reachableCurveRange(row.curve, input.first, input.second);
+        const auto& connection = document.connections()[index];
+        const auto field = preset::routeDestinationField(connection.destination);
+        const auto weight = number(connection.weight.value) * (field ? field->amountScale : 1.0);
+
+        auto& span = found->second.modulation;
+        if (! span.has_value())
+            span = ui::ModulationVisual { 0.0, 0.0, dimension, std::nullopt };
+        else if (span->dimension != dimension)
+            span->dimension = ui::MpeDimension::None;
+        span->minimum += std::min(weight * low, weight * high);
+        span->maximum += std::max(weight * low, weight * high);
+    }
+}
+
 void projectRoutes(const preset::PresetDocument& document, const ui::ControlValues& values, bool editable,
                    ui::SynthStructure& structure, StructureChoices& choices)
 {
@@ -389,6 +503,7 @@ StructureChoices projectStructure(const preset::PresetDocument& document,
     StructureChoices choices;
     projectEffectSettings(document, values);
     projectRoutes(document, values, editable, structure, choices);
+    projectSpans(document, structure, values);
     projectExpression(document, structure, choices);
     projectKeytracking(document, structure);
     projectWavetables(document, wavetables, structure, choices);

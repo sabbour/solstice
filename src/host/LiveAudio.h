@@ -2,9 +2,11 @@
 
 #include "HostSession.h"
 #include "HostMidi.h"
+#include "LiveOutput.h"
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace juce
@@ -95,6 +97,11 @@ public:
     // Any thread. Returns the peak of the latest live output block.
     // The audio callback writes the value without allocation.
     [[nodiscard]] float lastOutputPeak() const noexcept;
+
+    // Message thread. Returns a copy of the latest output snapshot, or no value before the first
+    // published block. The audio callback captures the output without allocation or a lock.
+    // A closed connection keeps its last snapshot. It cannot fail.
+    [[nodiscard]] std::optional<LiveOutputSnapshot> outputSnapshot();
 
     // Any thread. Returns the number of completed held-note replay batches.
     [[nodiscard]] std::uint64_t midiReplayCount() const noexcept;

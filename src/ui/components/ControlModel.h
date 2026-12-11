@@ -1,6 +1,7 @@
 #pragma once
 
 #include "components/HelpModel.h"
+#include "theme/Tokens.h"
 
 #include <juce_core/juce_core.h>
 
@@ -9,6 +10,38 @@
 
 namespace solstice::ui
 {
+/**
+ * The movement that the modulation routes of the preset give one destination
+ * knob. The base value is the knob value. minimum and maximum are offsets
+ * from the base value in knob travel: 1 is the full travel from the lowest to
+ * the highest value. minimum is not more than maximum. The span can exclude
+ * the base value, for example when each route moves the value up. The knob
+ * limits the span to its travel. dimension names the MPE dimension of the
+ * routes, or None when the routes have no dimension or different dimensions.
+ * current is the offset of the selected voice. The VST3 engine has no
+ * per-destination value, so it leaves current empty. Plain data. Any thread
+ * can make or copy it. It cannot fail.
+ */
+struct ModulationVisual
+{
+    double minimum { 0.0 };
+    double maximum { 0.0 };
+    MpeDimension dimension { MpeDimension::None };
+    std::optional<double> current;
+};
+
+/** Returns true if two visuals are equal. Any thread can call it. It cannot fail. */
+inline bool operator==(const ModulationVisual& a, const ModulationVisual& b) noexcept
+{
+    return a.minimum == b.minimum && a.maximum == b.maximum && a.dimension == b.dimension && a.current == b.current;
+}
+
+/** Returns true if two visuals are not equal. Any thread can call it. It cannot fail. */
+inline bool operator!=(const ModulationVisual& a, const ModulationVisual& b) noexcept
+{
+    return !(a == b);
+}
+
 /**
  * View model for one value primitive. The owner makes a copy for each update
  * and sends it with setModel. The primitive keeps its copy until the next
@@ -41,6 +74,9 @@ struct ControlModel
     // current value text. A value from the owner stays, for example a labeled stored value. With no help, the shell
     // shows the tooltip text.
     std::optional<HelpModel> help;
+    // The movement span of the modulation routes to this control. A Knob draws it. Other primitives ignore it. No
+    // value: no route modulates the control.
+    std::optional<ModulationVisual> modulation;
 };
 
 /** Kind of user gesture in a ControlEvent. */

@@ -6,6 +6,7 @@ add_library(solstice_app STATIC
     EditorViewState.cpp
     HostService.cpp
     InstrumentCatalog.cpp
+    LiveOutputView.cpp
     MainWindowSetup.cpp
     OnboardingState.cpp
     PresetCollections.cpp

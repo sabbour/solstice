@@ -45,10 +45,13 @@ public:
                             peak,
                             std::abs (outputChannelData[channel][sample]));
             owner.outputPeak.store(peak, std::memory_order_release);
+            owner.output.push(outputChannelData, numOutputChannels, numSamples);
         }
 
         void audioDeviceAboutToStart(juce::AudioIODevice* device) override
         {
+            if (device != nullptr)
+                owner.output.setSampleRate(device->getCurrentSampleRate());
             owner.player.audioDeviceAboutToStart(device);
         }
 
@@ -77,6 +80,7 @@ public:
     std::atomic<std::uint64_t> audioBlocks {0};
     std::atomic<std::uint64_t> midiReplays {0};
     std::atomic<float> outputPeak {0.0F};
+    LiveOutputCapture output;
     std::uint64_t replayAfterBlock = 0;
     bool configurationQueued = false;
 
@@ -457,6 +461,14 @@ HostMidiFeedbackSnapshot LiveAudio::feedback() const
 float LiveAudio::lastOutputPeak() const noexcept
 {
     return impl->outputPeak.load(std::memory_order_acquire);
+}
+
+std::optional<LiveOutputSnapshot> LiveAudio::outputSnapshot()
+{
+    LiveOutputSnapshot snapshot;
+    if (! impl->output.read(snapshot))
+        return std::nullopt;
+    return snapshot;
 }
 
 std::uint64_t LiveAudio::midiReplayCount() const noexcept

@@ -10,6 +10,7 @@
 #include "components/Toggle.h"
 #include "components/Tooltip.h"
 #include "components/VerticalSlider.h"
+#include "theme/SolsticeTheme.h"
 
 #include <vector>
 
@@ -108,6 +109,20 @@ void dragUp(juce::Slider& slider, std::initializer_list<float> offsets, bool rel
 juce::KeyPress key(int code, juce::ModifierKeys modifiers = {})
 {
     return { code, modifiers, 0 };
+}
+
+int pixelsNear(juce::Image image, juce::Colour expected)
+{
+    auto count = 0;
+    for (auto y = 0; y < image.getHeight(); ++y)
+        for (auto x = 0; x < image.getWidth(); ++x)
+        {
+            const auto pixel = image.getPixelAt(x, y);
+            count += std::abs(pixel.getRed() - expected.getRed()) < 12
+                     && std::abs(pixel.getGreen() - expected.getGreen()) < 12
+                     && std::abs(pixel.getBlue() - expected.getBlue()) < 12;
+        }
+    return count;
 }
 } // namespace
 
@@ -358,6 +373,39 @@ TEST_CASE("Value primitives use the model ID, the label as accessible title, and
     box.setModel(model);
     CHECK(inner<juce::ComboBox>(box).getTitle() == "Type");
     CHECK(box.getTooltip() == "Type: Medium");
+}
+
+TEST_CASE("A read-only modulation lane contrasts with the read-only value fill")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    SolsticeLookAndFeel look;
+    const auto render = [&look](double maximum)
+    {
+        auto model = knobModel();
+        model.readOnly = true;
+        model.modulation = ModulationVisual { 0.0, maximum, MpeDimension::None, std::nullopt };
+        Knob knob;
+        knob.setLookAndFeel(&look);
+        knob.setModel(model);
+        knob.setSize(80, knob.preferredHeight());
+        return knob.createComponentSnapshot(knob.getLocalBounds(), true, 1.0F);
+    };
+
+    const auto withoutLane = pixelsNear(render(0.0), colour(tokens::colour::secondaryInk));
+    const auto withLane = pixelsNear(render(0.75), colour(tokens::colour::secondaryInk));
+    CHECK(withLane > withoutLane + 20);
+}
+
+TEST_CASE("A modulation span exposes its limited endpoints to accessibility")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto model = knobModel();
+    model.format = [](const double value) { return juce::String(value * 100.0, 0) + "%"; };
+    model.modulation = ModulationVisual { -0.2, 0.3, MpeDimension::None, std::nullopt };
+    Knob knob;
+    knob.setModel(model);
+
+    CHECK(inner<juce::Slider>(knob).getDescription() == "Modulation range: 20% to 70%.");
 }
 
 TEST_CASE("Discrete primitives step with the arrow keys and reset with Delete")

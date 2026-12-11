@@ -71,10 +71,54 @@ Knob::Knob()
 
 void Knob::setModel(ControlModel model)
 {
+    const auto previous = control_.model().modulation;
     control_.setModel(std::move(model));
     binding_.sync();
     applyModel(*this, slider_, control_, control_.valueText(binding_.shownValue(), 3));
+    showModulation();
+    if (previous != control_.model().modulation)
+        slider_.repaint();
     resized();
+}
+
+void Knob::showModulation()
+{
+    auto& sliderProperties = slider_.getProperties();
+    const auto& model = control_.model();
+    const auto& modulation = model.modulation;
+    if (!modulation)
+    {
+        for (const auto* name : { property::modulationMinimum, property::modulationMaximum,
+                                  property::modulationDimension, property::modulationCurrent })
+            sliderProperties.remove(name);
+        return;
+    }
+
+    sliderProperties.set(property::modulationMinimum, modulation->minimum);
+    sliderProperties.set(property::modulationMaximum, modulation->maximum);
+    sliderProperties.set(property::modulationDimension, static_cast<int>(modulation->dimension));
+    if (modulation->current)
+        sliderProperties.set(property::modulationCurrent, *modulation->current);
+    else
+        sliderProperties.remove(property::modulationCurrent);
+
+    const auto endpoint = [&model](const double offset)
+    {
+        const auto value = juce::jlimit(model.minimum, model.maximum,
+                                        model.value + offset * (model.maximum - model.minimum));
+        auto text = model.format ? model.format(value) : formatValue(value, 3);
+        if (model.unit.isNotEmpty())
+            text << " " << model.unit;
+        return text;
+    };
+    auto description = slider_.getDescription();
+    if (description.isNotEmpty())
+        description << "\n";
+    description << "Modulation range: " << endpoint(modulation->minimum) << " to "
+                << endpoint(modulation->maximum) << ".";
+    slider_.setDescription(description);
+    if (!model.enabled)
+        setDescription(description);
 }
 
 void Knob::setEventCallback(ControlEventCallback callback)

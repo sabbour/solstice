@@ -229,6 +229,7 @@ HostService::HostService(
       midiStep_(std::move(hooks.midi)),
       feedbackStep_(std::move(hooks.feedback)),
       parameterTextStep_(std::move(hooks.parameterText)),
+      outputStep_(std::move(hooks.output)),
       reload_(std::make_unique<host::PresetReload>()),
       liveAudio_(std::make_unique<host::LiveAudio>())
 {
@@ -683,6 +684,15 @@ host::HostMidiFeedbackSnapshot HostService::feedback() const
     return feedbackStep_
         ? feedbackStep_()
         : liveAudio_->feedback();
+}
+
+std::optional<host::LiveOutputSnapshot> HostService::outputSnapshot()
+{
+    if (outputStep_)
+        return outputStep_();
+    if (! audioOpen_ || liveAudio_ == nullptr)
+        return std::nullopt;
+    return liveAudio_->outputSnapshot();
 }
 
 bool HostService::pianoReady() const noexcept

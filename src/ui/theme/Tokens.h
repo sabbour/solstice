@@ -119,6 +119,10 @@ inline constexpr int compactKnobDiameter { 32 };
 inline constexpr float trackWidth { 4.0f };
 inline constexpr float thumbDiameter { 12.0f };
 inline constexpr float indicatorWidth { 2.0f };
+/** Width of the modulation span on the inner edge of a knob track. The value fill shows on the outer edge. */
+inline constexpr float modulationSpanWidth { 2.0f };
+/** Diameter of the moving modulation marker on a knob track. */
+inline constexpr float modulationMarkerDiameter { 6.0f };
 inline constexpr int switchWidth { 36 };
 inline constexpr int switchHeight { 20 };
 inline constexpr int checkboxSize { 16 };

@@ -26,6 +26,18 @@ struct AnalyzerSnapshot
     std::vector<GraphPoint> spectrum;
 };
 
+/** Returns true if both lists of two snapshots are equal. Any thread can call it. It cannot fail. */
+inline bool operator==(const AnalyzerSnapshot& a, const AnalyzerSnapshot& b) noexcept
+{
+    return a.waveform == b.waveform && a.spectrum == b.spectrum;
+}
+
+/** Returns true if two snapshots are not equal. Any thread can call it. It cannot fail. */
+inline bool operator!=(const AnalyzerSnapshot& a, const AnalyzerSnapshot& b) noexcept
+{
+    return !(a == b);
+}
+
 /**
  * View model for SynthPage. The owner makes a copy for each update. Plain
  * data. Any thread can make or copy it. Allocation can throw an exception.
@@ -88,6 +100,20 @@ public:
     void setModel(SynthPageModel model);
     /** Returns the last model. The reference is valid until the next setModel. */
     const SynthPageModel& model() const noexcept { return model_; }
+    /**
+     * Shows the live output of the engine. The app timer calls it on the
+     * message thread. An empty waveform means idle: each graph shows its
+     * static shape. While the waveform is not empty, the analyzer shows the
+     * live waveform and spectrum in place of model().analyzer. The waveform
+     * is a trigger-aligned window of the output in graph space, with Y from 0
+     * to 1. A selected source keeps its source preview until an engine
+     * supplies source-specific feedback. A value equal to the last one returns
+     * at once and does no UI work. It changes only graph traces and sends no
+     * accessibility event. It cannot fail. Allocation can throw an exception.
+     */
+    void setLiveOutput(AnalyzerSnapshot live);
+    /** Returns the last live output. An empty waveform means idle. */
+    const AnalyzerSnapshot& liveOutput() const noexcept { return live_; }
     /** Sets the one callback for all preset edits. An empty callback drops each edit. */
     void setActionCallback(SynthPageCallback callback);
     /** Sets the callback for source selections. An empty callback makes the page keep its own selection. */
@@ -145,10 +171,13 @@ private:
     class Analyzer;
 
     void updateComposites();
+    bool playing() const noexcept;
+    const AnalyzerSnapshot& shownAnalyzer() const noexcept;
     void send(const SynthPageAction& action);
     void sendPanel(const EditorPanelAction& action);
 
     SynthPageModel model_;
+    AnalyzerSnapshot live_;
     SynthPageCallback callback_;
     EditorPanelCallback panelCallback_;
     std::function<void(const ContentEvent&)> contentCallback_;
