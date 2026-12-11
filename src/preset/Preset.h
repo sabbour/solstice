@@ -396,9 +396,13 @@ struct EffectSetting
 /// Returns the settings of an effect type in native order. Empty gives no settings.
 /// Pure function. Any thread can call it. Allocation can throw an exception.
 std::vector<EffectSetting> effectSettings(EffectType type);
-/// Changes one source between Wavetable and Noise. Routes to removed settings stay in place.
-/// Source numbers are one-based. Sampler and Granular transitions remain blocked until fixture proof exists.
+/// Changes one source between any two of Wavetable, Sampler, Noise, and Granular. The plan removes the
+/// settings of the old type and writes the native defaults of the new type. It keeps the WAVETABlE and
+/// SAMPLER references and the routes to removed settings. Source numbers are one-based.
+/// A transition to or from Sampler or Granular needs a known SAMPLER block that selects one instrument
+/// with a hyphenated UUID for the source. Otherwise the plan is blocked.
 /// Warnings use settings-reset for settings and missing-destination for routes.
+/// Pure function. Any thread can call it. Allocation can throw an exception.
 PlanResult planSourceType(const PresetDocument& document, std::size_t source, SourceType type);
 /// Plans one wavetable ID and optional name change for one source.
 PlanResult planWavetableChoice(const PresetDocument& document, std::size_t source,

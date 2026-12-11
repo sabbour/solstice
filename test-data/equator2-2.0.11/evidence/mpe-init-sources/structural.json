@@ -318,6 +318,936 @@
         "Source 1 Ring Mod Amount": "0.0"
       },
       "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/s02-source1-noise-to-wavetable.equatorpreset",
+        "sha256": "1f77c7cd832754376c231758734b27b4d0615fb910284258011017ca374528c1"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t01-source1-wavetable-to-sampler.equatorpreset",
+        "sha256": "658199f245c89c16215e7ab4411eebe5c0c558410ebf35adf0f6e71da51e64aa"
+      },
+      "kind": "source-type",
+      "gesture": "On SYNTH, click the Source 1 type selector (WAVETABLE). In SELECT ENGINE TYPE, click SAMPLER. Click SAVE.",
+      "changedSpans": [
+        {
+          "span": "replace",
+          "before": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 33217,
+            "end": 33961,
+            "records": [
+              "<PARAM id=\"Source 1 Wavetable Position\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Morph\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Pulse Width\" value=\"0.25\"/>",
+              "<PARAM id=\"Source 1 Wavetable Symmetry\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Unison\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Detune\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Source 1 Wavetable Stereo Spread\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Modulator 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Source Amount 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Modulator 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Source Amount 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Ring Mod Source\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Ring Mod Amount\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 33217,
+            "end": 33341,
+            "records": [
+              "<PARAM id=\"Source 1 Sampler Start Offset\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Sampler Normalisation Gain\" value=\"0.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Source 1 Sampler Start Offset": "0.0",
+        "Source 1 Sampler Normalisation Gain": "0.0"
+      },
+      "removedParams": {
+        "Source 1 Wavetable Position": "0.0",
+        "Source 1 Wavetable Morph": "1.0",
+        "Source 1 Wavetable Pulse Width": "0.25",
+        "Source 1 Wavetable Symmetry": "0.0",
+        "Source 1 Wavetable Unison": "0.0",
+        "Source 1 Wavetable Detune": "0.1000000014901161",
+        "Source 1 Wavetable Stereo Spread": "0.0",
+        "Source 1 FM Modulator 1": "0.0",
+        "Source 1 FM Source Amount 1": "0.0",
+        "Source 1 FM Modulator 2": "0.0",
+        "Source 1 FM Source Amount 2": "0.0",
+        "Source 1 Ring Mod Source": "0.0",
+        "Source 1 Ring Mod Amount": "0.0"
+      },
+      "nativeDefaults": {
+        "Source 1 Sampler Start Offset": "0.0",
+        "Source 1 Sampler Normalisation Gain": "0.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t01-source1-wavetable-to-sampler.equatorpreset",
+        "sha256": "658199f245c89c16215e7ab4411eebe5c0c558410ebf35adf0f6e71da51e64aa"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t02-source1-sampler-to-noise.equatorpreset",
+        "sha256": "ff17a572d0abf7623194a55c282b05ea98eea3be2558481c319cb9395f63e869"
+      },
+      "kind": "source-type",
+      "gesture": "On SYNTH, click the Source 1 type selector (SAMPLER). In SELECT ENGINE TYPE, click NOISE. Click SAVE.",
+      "changedSpans": [
+        {
+          "span": "replace",
+          "before": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"2.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 33217,
+            "end": 33341,
+            "records": [
+              "<PARAM id=\"Source 1 Sampler Start Offset\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Sampler Normalisation Gain\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 33217,
+            "end": 33368,
+            "records": [
+              "<PARAM id=\"Source 1 Noise Type\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Noise Density\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Noise Width\" value=\"0.5\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Source 1 Noise Type": "1.0",
+        "Source 1 Noise Density": "1.0",
+        "Source 1 Noise Width": "0.5"
+      },
+      "removedParams": {
+        "Source 1 Sampler Start Offset": "0.0",
+        "Source 1 Sampler Normalisation Gain": "0.0"
+      },
+      "nativeDefaults": {
+        "Source 1 Noise Type": "1.0",
+        "Source 1 Noise Density": "1.0",
+        "Source 1 Noise Width": "0.5"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t02-source1-sampler-to-noise.equatorpreset",
+        "sha256": "ff17a572d0abf7623194a55c282b05ea98eea3be2558481c319cb9395f63e869"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t03-source1-noise-to-granular.equatorpreset",
+        "sha256": "b915818d8da2ff27dc729ebacdb01bb8c95c3ffe21a8a6521dd539f3c59e8570"
+      },
+      "kind": "source-type",
+      "gesture": "On SYNTH, click the Source 1 type selector (NOISE). In SELECT ENGINE TYPE, click GRANULAR. Click SAVE.",
+      "changedSpans": [
+        {
+          "span": "replace",
+          "before": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"2.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"3.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 33217,
+            "end": 33368,
+            "records": [
+              "<PARAM id=\"Source 1 Noise Type\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Noise Density\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Noise Width\" value=\"0.5\"/>"
+            ]
+          },
+          "after": {
+            "start": 33217,
+            "end": 34134,
+            "records": [
+              "<PARAM id=\"Source 1 Granular BPM Sync Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Rate\" value=\"0.1515151560306549\"/>",
+              "<PARAM id=\"Source 1 Granular Position\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Size\" value=\"0.4968553781509399\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Tilt\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Shape\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Pitch Random Depth\" value=\"0.00416666641831398\"/>",
+              "<PARAM id=\"Source 1 Granular Start Position Random Depth\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Source 1 Granular Stereo Width\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Granular Sampler Index\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Note or Index\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Update Grain Pitch\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Scan Rate\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Direction\" value=\"0.5\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Source 1 Granular BPM Sync Enabled": "0.0",
+        "Source 1 Granular Rate": "0.1515151560306549",
+        "Source 1 Granular Position": "0.0",
+        "Source 1 Granular Grain Size": "0.4968553781509399",
+        "Source 1 Granular Grain Tilt": "0.0",
+        "Source 1 Granular Grain Shape": "0.5",
+        "Source 1 Granular Pitch Random Depth": "0.00416666641831398",
+        "Source 1 Granular Start Position Random Depth": "0.1000000014901161",
+        "Source 1 Granular Stereo Width": "1.0",
+        "Source 1 Granular Sampler Index": "0.5",
+        "Source 1 Granular Note or Index": "0.0",
+        "Source 1 Granular Update Grain Pitch": "0.0",
+        "Source 1 Granular Scan Rate": "0.5",
+        "Source 1 Granular Grain Direction": "0.5"
+      },
+      "removedParams": {
+        "Source 1 Noise Type": "1.0",
+        "Source 1 Noise Density": "1.0",
+        "Source 1 Noise Width": "0.5"
+      },
+      "nativeDefaults": {
+        "Source 1 Granular BPM Sync Enabled": "0.0",
+        "Source 1 Granular Rate": "0.1515151560306549",
+        "Source 1 Granular Position": "0.0",
+        "Source 1 Granular Grain Size": "0.4968553781509399",
+        "Source 1 Granular Grain Tilt": "0.0",
+        "Source 1 Granular Grain Shape": "0.5",
+        "Source 1 Granular Pitch Random Depth": "0.00416666641831398",
+        "Source 1 Granular Start Position Random Depth": "0.1000000014901161",
+        "Source 1 Granular Stereo Width": "1.0",
+        "Source 1 Granular Sampler Index": "0.5",
+        "Source 1 Granular Note or Index": "0.0",
+        "Source 1 Granular Update Grain Pitch": "0.0",
+        "Source 1 Granular Scan Rate": "0.5",
+        "Source 1 Granular Grain Direction": "0.5"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t03-source1-noise-to-granular.equatorpreset",
+        "sha256": "b915818d8da2ff27dc729ebacdb01bb8c95c3ffe21a8a6521dd539f3c59e8570"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/s02-source1-noise-to-wavetable.equatorpreset",
+        "sha256": "1f77c7cd832754376c231758734b27b4d0615fb910284258011017ca374528c1"
+      },
+      "kind": "source-type",
+      "gesture": "On SYNTH, click the Source 1 type selector (GRANULAR). In SELECT ENGINE TYPE, click WAVETABLE. Click SAVE.",
+      "changedSpans": [
+        {
+          "span": "replace",
+          "before": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"3.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"0.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 33217,
+            "end": 34134,
+            "records": [
+              "<PARAM id=\"Source 1 Granular BPM Sync Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Rate\" value=\"0.1515151560306549\"/>",
+              "<PARAM id=\"Source 1 Granular Position\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Size\" value=\"0.4968553781509399\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Tilt\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Shape\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Pitch Random Depth\" value=\"0.00416666641831398\"/>",
+              "<PARAM id=\"Source 1 Granular Start Position Random Depth\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Source 1 Granular Stereo Width\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Granular Sampler Index\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Note or Index\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Update Grain Pitch\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Scan Rate\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Direction\" value=\"0.5\"/>"
+            ]
+          },
+          "after": {
+            "start": 33217,
+            "end": 33961,
+            "records": [
+              "<PARAM id=\"Source 1 Wavetable Position\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Morph\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Pulse Width\" value=\"0.25\"/>",
+              "<PARAM id=\"Source 1 Wavetable Symmetry\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Unison\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Detune\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Source 1 Wavetable Stereo Spread\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Modulator 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Source Amount 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Modulator 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Source Amount 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Ring Mod Source\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Ring Mod Amount\" value=\"0.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Source 1 Wavetable Position": "0.0",
+        "Source 1 Wavetable Morph": "1.0",
+        "Source 1 Wavetable Pulse Width": "0.25",
+        "Source 1 Wavetable Symmetry": "0.0",
+        "Source 1 Wavetable Unison": "0.0",
+        "Source 1 Wavetable Detune": "0.1000000014901161",
+        "Source 1 Wavetable Stereo Spread": "0.0",
+        "Source 1 FM Modulator 1": "0.0",
+        "Source 1 FM Source Amount 1": "0.0",
+        "Source 1 FM Modulator 2": "0.0",
+        "Source 1 FM Source Amount 2": "0.0",
+        "Source 1 Ring Mod Source": "0.0",
+        "Source 1 Ring Mod Amount": "0.0"
+      },
+      "removedParams": {
+        "Source 1 Granular BPM Sync Enabled": "0.0",
+        "Source 1 Granular Rate": "0.1515151560306549",
+        "Source 1 Granular Position": "0.0",
+        "Source 1 Granular Grain Size": "0.4968553781509399",
+        "Source 1 Granular Grain Tilt": "0.0",
+        "Source 1 Granular Grain Shape": "0.5",
+        "Source 1 Granular Pitch Random Depth": "0.00416666641831398",
+        "Source 1 Granular Start Position Random Depth": "0.1000000014901161",
+        "Source 1 Granular Stereo Width": "1.0",
+        "Source 1 Granular Sampler Index": "0.5",
+        "Source 1 Granular Note or Index": "0.0",
+        "Source 1 Granular Update Grain Pitch": "0.0",
+        "Source 1 Granular Scan Rate": "0.5",
+        "Source 1 Granular Grain Direction": "0.5"
+      },
+      "nativeDefaults": {
+        "Source 1 Wavetable Position": "0.0",
+        "Source 1 Wavetable Morph": "1.0",
+        "Source 1 Wavetable Pulse Width": "0.25",
+        "Source 1 Wavetable Symmetry": "0.0",
+        "Source 1 Wavetable Unison": "0.0",
+        "Source 1 Wavetable Detune": "0.1000000014901161",
+        "Source 1 Wavetable Stereo Spread": "0.0",
+        "Source 1 FM Modulator 1": "0.0",
+        "Source 1 FM Source Amount 1": "0.0",
+        "Source 1 FM Modulator 2": "0.0",
+        "Source 1 FM Source Amount 2": "0.0",
+        "Source 1 Ring Mod Source": "0.0",
+        "Source 1 Ring Mod Amount": "0.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/s02-source1-noise-to-wavetable.equatorpreset",
+        "sha256": "1f77c7cd832754376c231758734b27b4d0615fb910284258011017ca374528c1"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t03-source1-noise-to-granular.equatorpreset",
+        "sha256": "b915818d8da2ff27dc729ebacdb01bb8c95c3ffe21a8a6521dd539f3c59e8570"
+      },
+      "kind": "source-type",
+      "gesture": "On SYNTH, click the Source 1 type selector (WAVETABLE). In SELECT ENGINE TYPE, click GRANULAR. Click SAVE.",
+      "changedSpans": [
+        {
+          "span": "replace",
+          "before": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"3.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 33217,
+            "end": 33961,
+            "records": [
+              "<PARAM id=\"Source 1 Wavetable Position\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Morph\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Pulse Width\" value=\"0.25\"/>",
+              "<PARAM id=\"Source 1 Wavetable Symmetry\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Unison\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Detune\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Source 1 Wavetable Stereo Spread\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Modulator 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Source Amount 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Modulator 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Source Amount 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Ring Mod Source\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Ring Mod Amount\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 33217,
+            "end": 34134,
+            "records": [
+              "<PARAM id=\"Source 1 Granular BPM Sync Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Rate\" value=\"0.1515151560306549\"/>",
+              "<PARAM id=\"Source 1 Granular Position\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Size\" value=\"0.4968553781509399\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Tilt\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Shape\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Pitch Random Depth\" value=\"0.00416666641831398\"/>",
+              "<PARAM id=\"Source 1 Granular Start Position Random Depth\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Source 1 Granular Stereo Width\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Granular Sampler Index\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Note or Index\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Update Grain Pitch\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Scan Rate\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Direction\" value=\"0.5\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Source 1 Granular BPM Sync Enabled": "0.0",
+        "Source 1 Granular Rate": "0.1515151560306549",
+        "Source 1 Granular Position": "0.0",
+        "Source 1 Granular Grain Size": "0.4968553781509399",
+        "Source 1 Granular Grain Tilt": "0.0",
+        "Source 1 Granular Grain Shape": "0.5",
+        "Source 1 Granular Pitch Random Depth": "0.00416666641831398",
+        "Source 1 Granular Start Position Random Depth": "0.1000000014901161",
+        "Source 1 Granular Stereo Width": "1.0",
+        "Source 1 Granular Sampler Index": "0.5",
+        "Source 1 Granular Note or Index": "0.0",
+        "Source 1 Granular Update Grain Pitch": "0.0",
+        "Source 1 Granular Scan Rate": "0.5",
+        "Source 1 Granular Grain Direction": "0.5"
+      },
+      "removedParams": {
+        "Source 1 Wavetable Position": "0.0",
+        "Source 1 Wavetable Morph": "1.0",
+        "Source 1 Wavetable Pulse Width": "0.25",
+        "Source 1 Wavetable Symmetry": "0.0",
+        "Source 1 Wavetable Unison": "0.0",
+        "Source 1 Wavetable Detune": "0.1000000014901161",
+        "Source 1 Wavetable Stereo Spread": "0.0",
+        "Source 1 FM Modulator 1": "0.0",
+        "Source 1 FM Source Amount 1": "0.0",
+        "Source 1 FM Modulator 2": "0.0",
+        "Source 1 FM Source Amount 2": "0.0",
+        "Source 1 Ring Mod Source": "0.0",
+        "Source 1 Ring Mod Amount": "0.0"
+      },
+      "nativeDefaults": {
+        "Source 1 Granular BPM Sync Enabled": "0.0",
+        "Source 1 Granular Rate": "0.1515151560306549",
+        "Source 1 Granular Position": "0.0",
+        "Source 1 Granular Grain Size": "0.4968553781509399",
+        "Source 1 Granular Grain Tilt": "0.0",
+        "Source 1 Granular Grain Shape": "0.5",
+        "Source 1 Granular Pitch Random Depth": "0.00416666641831398",
+        "Source 1 Granular Start Position Random Depth": "0.1000000014901161",
+        "Source 1 Granular Stereo Width": "1.0",
+        "Source 1 Granular Sampler Index": "0.5",
+        "Source 1 Granular Note or Index": "0.0",
+        "Source 1 Granular Update Grain Pitch": "0.0",
+        "Source 1 Granular Scan Rate": "0.5",
+        "Source 1 Granular Grain Direction": "0.5"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t03-source1-noise-to-granular.equatorpreset",
+        "sha256": "b915818d8da2ff27dc729ebacdb01bb8c95c3ffe21a8a6521dd539f3c59e8570"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t01-source1-wavetable-to-sampler.equatorpreset",
+        "sha256": "658199f245c89c16215e7ab4411eebe5c0c558410ebf35adf0f6e71da51e64aa"
+      },
+      "kind": "source-type",
+      "gesture": "On SYNTH, click the Source 1 type selector (GRANULAR). In SELECT ENGINE TYPE, click SAMPLER. Click SAVE.",
+      "changedSpans": [
+        {
+          "span": "replace",
+          "before": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"3.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 33217,
+            "end": 34134,
+            "records": [
+              "<PARAM id=\"Source 1 Granular BPM Sync Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Rate\" value=\"0.1515151560306549\"/>",
+              "<PARAM id=\"Source 1 Granular Position\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Size\" value=\"0.4968553781509399\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Tilt\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Shape\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Pitch Random Depth\" value=\"0.00416666641831398\"/>",
+              "<PARAM id=\"Source 1 Granular Start Position Random Depth\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Source 1 Granular Stereo Width\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Granular Sampler Index\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Note or Index\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Update Grain Pitch\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Scan Rate\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Direction\" value=\"0.5\"/>"
+            ]
+          },
+          "after": {
+            "start": 33217,
+            "end": 33341,
+            "records": [
+              "<PARAM id=\"Source 1 Sampler Start Offset\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Sampler Normalisation Gain\" value=\"0.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Source 1 Sampler Start Offset": "0.0",
+        "Source 1 Sampler Normalisation Gain": "0.0"
+      },
+      "removedParams": {
+        "Source 1 Granular BPM Sync Enabled": "0.0",
+        "Source 1 Granular Rate": "0.1515151560306549",
+        "Source 1 Granular Position": "0.0",
+        "Source 1 Granular Grain Size": "0.4968553781509399",
+        "Source 1 Granular Grain Tilt": "0.0",
+        "Source 1 Granular Grain Shape": "0.5",
+        "Source 1 Granular Pitch Random Depth": "0.00416666641831398",
+        "Source 1 Granular Start Position Random Depth": "0.1000000014901161",
+        "Source 1 Granular Stereo Width": "1.0",
+        "Source 1 Granular Sampler Index": "0.5",
+        "Source 1 Granular Note or Index": "0.0",
+        "Source 1 Granular Update Grain Pitch": "0.0",
+        "Source 1 Granular Scan Rate": "0.5",
+        "Source 1 Granular Grain Direction": "0.5"
+      },
+      "nativeDefaults": {
+        "Source 1 Sampler Start Offset": "0.0",
+        "Source 1 Sampler Normalisation Gain": "0.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t01-source1-wavetable-to-sampler.equatorpreset",
+        "sha256": "658199f245c89c16215e7ab4411eebe5c0c558410ebf35adf0f6e71da51e64aa"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t03-source1-noise-to-granular.equatorpreset",
+        "sha256": "b915818d8da2ff27dc729ebacdb01bb8c95c3ffe21a8a6521dd539f3c59e8570"
+      },
+      "kind": "source-type",
+      "gesture": "On SYNTH, click the Source 1 type selector (SAMPLER). In SELECT ENGINE TYPE, click GRANULAR. Click SAVE.",
+      "changedSpans": [
+        {
+          "span": "replace",
+          "before": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"3.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 33217,
+            "end": 33341,
+            "records": [
+              "<PARAM id=\"Source 1 Sampler Start Offset\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Sampler Normalisation Gain\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 33217,
+            "end": 34134,
+            "records": [
+              "<PARAM id=\"Source 1 Granular BPM Sync Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Rate\" value=\"0.1515151560306549\"/>",
+              "<PARAM id=\"Source 1 Granular Position\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Size\" value=\"0.4968553781509399\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Tilt\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Shape\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Pitch Random Depth\" value=\"0.00416666641831398\"/>",
+              "<PARAM id=\"Source 1 Granular Start Position Random Depth\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Source 1 Granular Stereo Width\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Granular Sampler Index\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Note or Index\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Update Grain Pitch\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Scan Rate\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Direction\" value=\"0.5\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Source 1 Granular BPM Sync Enabled": "0.0",
+        "Source 1 Granular Rate": "0.1515151560306549",
+        "Source 1 Granular Position": "0.0",
+        "Source 1 Granular Grain Size": "0.4968553781509399",
+        "Source 1 Granular Grain Tilt": "0.0",
+        "Source 1 Granular Grain Shape": "0.5",
+        "Source 1 Granular Pitch Random Depth": "0.00416666641831398",
+        "Source 1 Granular Start Position Random Depth": "0.1000000014901161",
+        "Source 1 Granular Stereo Width": "1.0",
+        "Source 1 Granular Sampler Index": "0.5",
+        "Source 1 Granular Note or Index": "0.0",
+        "Source 1 Granular Update Grain Pitch": "0.0",
+        "Source 1 Granular Scan Rate": "0.5",
+        "Source 1 Granular Grain Direction": "0.5"
+      },
+      "removedParams": {
+        "Source 1 Sampler Start Offset": "0.0",
+        "Source 1 Sampler Normalisation Gain": "0.0"
+      },
+      "nativeDefaults": {
+        "Source 1 Granular BPM Sync Enabled": "0.0",
+        "Source 1 Granular Rate": "0.1515151560306549",
+        "Source 1 Granular Position": "0.0",
+        "Source 1 Granular Grain Size": "0.4968553781509399",
+        "Source 1 Granular Grain Tilt": "0.0",
+        "Source 1 Granular Grain Shape": "0.5",
+        "Source 1 Granular Pitch Random Depth": "0.00416666641831398",
+        "Source 1 Granular Start Position Random Depth": "0.1000000014901161",
+        "Source 1 Granular Stereo Width": "1.0",
+        "Source 1 Granular Sampler Index": "0.5",
+        "Source 1 Granular Note or Index": "0.0",
+        "Source 1 Granular Update Grain Pitch": "0.0",
+        "Source 1 Granular Scan Rate": "0.5",
+        "Source 1 Granular Grain Direction": "0.5"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t03-source1-noise-to-granular.equatorpreset",
+        "sha256": "b915818d8da2ff27dc729ebacdb01bb8c95c3ffe21a8a6521dd539f3c59e8570"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t02-source1-sampler-to-noise.equatorpreset",
+        "sha256": "ff17a572d0abf7623194a55c282b05ea98eea3be2558481c319cb9395f63e869"
+      },
+      "kind": "source-type",
+      "gesture": "On SYNTH, click the Source 1 type selector (GRANULAR). In SELECT ENGINE TYPE, click NOISE. Click SAVE.",
+      "changedSpans": [
+        {
+          "span": "replace",
+          "before": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"3.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"2.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 33217,
+            "end": 34134,
+            "records": [
+              "<PARAM id=\"Source 1 Granular BPM Sync Enabled\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Rate\" value=\"0.1515151560306549\"/>",
+              "<PARAM id=\"Source 1 Granular Position\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Size\" value=\"0.4968553781509399\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Tilt\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Shape\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Pitch Random Depth\" value=\"0.00416666641831398\"/>",
+              "<PARAM id=\"Source 1 Granular Start Position Random Depth\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Source 1 Granular Stereo Width\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Granular Sampler Index\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Note or Index\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Update Grain Pitch\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Granular Scan Rate\" value=\"0.5\"/>",
+              "<PARAM id=\"Source 1 Granular Grain Direction\" value=\"0.5\"/>"
+            ]
+          },
+          "after": {
+            "start": 33217,
+            "end": 33368,
+            "records": [
+              "<PARAM id=\"Source 1 Noise Type\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Noise Density\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Noise Width\" value=\"0.5\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Source 1 Noise Type": "1.0",
+        "Source 1 Noise Density": "1.0",
+        "Source 1 Noise Width": "0.5"
+      },
+      "removedParams": {
+        "Source 1 Granular BPM Sync Enabled": "0.0",
+        "Source 1 Granular Rate": "0.1515151560306549",
+        "Source 1 Granular Position": "0.0",
+        "Source 1 Granular Grain Size": "0.4968553781509399",
+        "Source 1 Granular Grain Tilt": "0.0",
+        "Source 1 Granular Grain Shape": "0.5",
+        "Source 1 Granular Pitch Random Depth": "0.00416666641831398",
+        "Source 1 Granular Start Position Random Depth": "0.1000000014901161",
+        "Source 1 Granular Stereo Width": "1.0",
+        "Source 1 Granular Sampler Index": "0.5",
+        "Source 1 Granular Note or Index": "0.0",
+        "Source 1 Granular Update Grain Pitch": "0.0",
+        "Source 1 Granular Scan Rate": "0.5",
+        "Source 1 Granular Grain Direction": "0.5"
+      },
+      "nativeDefaults": {
+        "Source 1 Noise Type": "1.0",
+        "Source 1 Noise Density": "1.0",
+        "Source 1 Noise Width": "0.5"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t02-source1-sampler-to-noise.equatorpreset",
+        "sha256": "ff17a572d0abf7623194a55c282b05ea98eea3be2558481c319cb9395f63e869"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t01-source1-wavetable-to-sampler.equatorpreset",
+        "sha256": "658199f245c89c16215e7ab4411eebe5c0c558410ebf35adf0f6e71da51e64aa"
+      },
+      "kind": "source-type",
+      "gesture": "On SYNTH, click the Source 1 type selector (NOISE). In SELECT ENGINE TYPE, click SAMPLER. Click SAVE.",
+      "changedSpans": [
+        {
+          "span": "replace",
+          "before": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"2.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"1.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 33217,
+            "end": 33368,
+            "records": [
+              "<PARAM id=\"Source 1 Noise Type\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Noise Density\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Noise Width\" value=\"0.5\"/>"
+            ]
+          },
+          "after": {
+            "start": 33217,
+            "end": 33341,
+            "records": [
+              "<PARAM id=\"Source 1 Sampler Start Offset\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Sampler Normalisation Gain\" value=\"0.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Source 1 Sampler Start Offset": "0.0",
+        "Source 1 Sampler Normalisation Gain": "0.0"
+      },
+      "removedParams": {
+        "Source 1 Noise Type": "1.0",
+        "Source 1 Noise Density": "1.0",
+        "Source 1 Noise Width": "0.5"
+      },
+      "nativeDefaults": {
+        "Source 1 Sampler Start Offset": "0.0",
+        "Source 1 Sampler Normalisation Gain": "0.0"
+      },
+      "affectedRoutes": []
+    },
+    {
+      "before": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/t01-source1-wavetable-to-sampler.equatorpreset",
+        "sha256": "658199f245c89c16215e7ab4411eebe5c0c558410ebf35adf0f6e71da51e64aa"
+      },
+      "after": {
+        "path": "test-data/equator2-2.0.11/evidence/mpe-init-sources/s02-source1-noise-to-wavetable.equatorpreset",
+        "sha256": "1f77c7cd832754376c231758734b27b4d0615fb910284258011017ca374528c1"
+      },
+      "kind": "source-type",
+      "gesture": "On SYNTH, click the Source 1 type selector (SAMPLER). In SELECT ENGINE TYPE, click WAVETABLE. Click SAVE.",
+      "changedSpans": [
+        {
+          "span": "replace",
+          "before": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"1.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 3920,
+            "end": 3963,
+            "records": [
+              "<PARAM id=\"Source 1 Type\" value=\"0.0\"/>"
+            ]
+          }
+        },
+        {
+          "span": "replace",
+          "before": {
+            "start": 33217,
+            "end": 33341,
+            "records": [
+              "<PARAM id=\"Source 1 Sampler Start Offset\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Sampler Normalisation Gain\" value=\"0.0\"/>"
+            ]
+          },
+          "after": {
+            "start": 33217,
+            "end": 33961,
+            "records": [
+              "<PARAM id=\"Source 1 Wavetable Position\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Morph\" value=\"1.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Pulse Width\" value=\"0.25\"/>",
+              "<PARAM id=\"Source 1 Wavetable Symmetry\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Unison\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Wavetable Detune\" value=\"0.1000000014901161\"/>",
+              "<PARAM id=\"Source 1 Wavetable Stereo Spread\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Modulator 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Source Amount 1\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Modulator 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 FM Source Amount 2\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Ring Mod Source\" value=\"0.0\"/>",
+              "<PARAM id=\"Source 1 Ring Mod Amount\" value=\"0.0\"/>"
+            ]
+          }
+        }
+      ],
+      "addedParams": {
+        "Source 1 Wavetable Position": "0.0",
+        "Source 1 Wavetable Morph": "1.0",
+        "Source 1 Wavetable Pulse Width": "0.25",
+        "Source 1 Wavetable Symmetry": "0.0",
+        "Source 1 Wavetable Unison": "0.0",
+        "Source 1 Wavetable Detune": "0.1000000014901161",
+        "Source 1 Wavetable Stereo Spread": "0.0",
+        "Source 1 FM Modulator 1": "0.0",
+        "Source 1 FM Source Amount 1": "0.0",
+        "Source 1 FM Modulator 2": "0.0",
+        "Source 1 FM Source Amount 2": "0.0",
+        "Source 1 Ring Mod Source": "0.0",
+        "Source 1 Ring Mod Amount": "0.0"
+      },
+      "removedParams": {
+        "Source 1 Sampler Start Offset": "0.0",
+        "Source 1 Sampler Normalisation Gain": "0.0"
+      },
+      "nativeDefaults": {
+        "Source 1 Wavetable Position": "0.0",
+        "Source 1 Wavetable Morph": "1.0",
+        "Source 1 Wavetable Pulse Width": "0.25",
+        "Source 1 Wavetable Symmetry": "0.0",
+        "Source 1 Wavetable Unison": "0.0",
+        "Source 1 Wavetable Detune": "0.1000000014901161",
+        "Source 1 Wavetable Stereo Spread": "0.0",
+        "Source 1 FM Modulator 1": "0.0",
+        "Source 1 FM Source Amount 1": "0.0",
+        "Source 1 FM Modulator 2": "0.0",
+        "Source 1 FM Source Amount 2": "0.0",
+        "Source 1 Ring Mod Source": "0.0",
+        "Source 1 Ring Mod Amount": "0.0"
+      },
+      "affectedRoutes": []
     }
   ]
 }

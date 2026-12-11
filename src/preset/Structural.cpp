@@ -995,9 +995,8 @@ std::pair<const ParameterDefault*, std::size_t> sourceDefaults(SourceType type)
     {
     case SourceType::Wavetable: return {wavetableDefaults, std::size(wavetableDefaults)};
     case SourceType::Noise: return {noiseDefaults, std::size(noiseDefaults)};
-    case SourceType::Sampler:
-    case SourceType::Granular:
-        return {nullptr, 0};
+    case SourceType::Sampler: return {samplerDefaults, std::size(samplerDefaults)};
+    case SourceType::Granular: return {granularDefaults, std::size(granularDefaults)};
     }
     return {nullptr, 0};
 }
@@ -1056,9 +1055,6 @@ PlanResult planSourceType(const PresetDocument& document, std::size_t source, So
     }
     if (current == type)
         return plan(document, {});
-    if (usesSample)
-        return {{}, {blocked(
-            "Sampler and Granular source transitions need controlled fixtures before planning.")}};
     const auto [newDefaults, newCount] = sourceDefaults(type);
     if (!newDefaults)
         return {{}, {blocked("The source type is not supported.")}};

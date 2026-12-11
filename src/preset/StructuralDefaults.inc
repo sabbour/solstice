@@ -196,6 +196,28 @@ static constexpr ParameterDefault noiseDefaults[] = {
     {"Noise Width", "0.5"},
 };
 
+static constexpr ParameterDefault samplerDefaults[] = {
+    {"Sampler Start Offset", "0.0"},
+    {"Sampler Normalisation Gain", "0.0"},
+};
+
+static constexpr ParameterDefault granularDefaults[] = {
+    {"Granular BPM Sync Enabled", "0.0"},
+    {"Granular Rate", "0.1515151560306549"},
+    {"Granular Position", "0.0"},
+    {"Granular Grain Size", "0.4968553781509399"},
+    {"Granular Grain Tilt", "0.0"},
+    {"Granular Grain Shape", "0.5"},
+    {"Granular Pitch Random Depth", "0.00416666641831398"},
+    {"Granular Start Position Random Depth", "0.1000000014901161"},
+    {"Granular Stereo Width", "1.0"},
+    {"Granular Sampler Index", "0.5"},
+    {"Granular Note or Index", "0.0"},
+    {"Granular Update Grain Pitch", "0.0"},
+    {"Granular Scan Rate", "0.5"},
+    {"Granular Grain Direction", "0.5"},
+};
+
 static constexpr ParameterDefault wavetableDefaults[] = {
     {"Wavetable Position", "0.0"},
     {"Wavetable Morph", "1.0"},

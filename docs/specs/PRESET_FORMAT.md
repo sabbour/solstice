@@ -254,7 +254,7 @@ The corpus must include presets that a user created in the Equator2 UI for the t
 
 ### Source type reset
 
-Equator2 does not retain the settings of an inactive source type. Controlled fixtures prove Wavetable and Noise transitions. Their source switch removes the old type settings and adds the target settings at exact native defaults. Sampler and Granular transitions stay blocked until controlled fixtures prove their defaults and removals. Every transition keeps the stored Wavetable and Sampler references.
+Equator2 does not retain the settings of an inactive source type. Controlled fixtures prove every transition among Wavetable, Sampler, Noise, and Granular. A source switch removes the old type settings and adds the target settings at exact native defaults after the last record of the root. Wavetable has 13 settings, Sampler has 2 (`Start Offset` and `Normalisation Gain`, both `0.0`), Noise has 3, and Granular has 14. Every transition keeps the stored `WAVETABlE` and `SAMPLER` blocks byte for byte, so a later switch back finds the same wavetable and instrument. A switch to Sampler or Granular still needs a `SAMPLER` block with a selected module that has a hyphenated UUID.
 
 The source type plan carries a `settings-reset` warning. The warning lists every setting that the plan removes or adds at a default value. The editor must show this warning before it applies the plan. The result keeps the Equator2 behavior, so hidden settings cannot return with old values. A `missing-destination` warning uses the source indexes that the target type owns. Routes to common source controls stay valid.
 

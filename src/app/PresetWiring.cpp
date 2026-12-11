@@ -274,7 +274,6 @@ PresetWiringResult PresetWiring::synth(
     {
         if (! stores(control->gesture))
             return {};
-        // The planner decides which transitions it can write. It blocks each Sampler and Granular transition.
         const auto code = juce::roundToInt(control->value);
         if (code < static_cast<int>(preset::SourceType::Wavetable) || code > static_cast<int>(preset::SourceType::Granular))
             return { false, "The source type is not known." };

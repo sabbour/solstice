@@ -9,6 +9,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -587,7 +588,7 @@ TEST_CASE("LiveAudio lower-zone input maps all five gestures to the piano")
     CHECK(notes[0].lift == 55);
 }
 
-TEST_CASE("synth sends all four source types to the planner, which blocks Sampler and Granular transitions")
+TEST_CASE("synth sends Sampler and Granular source types through the planner and the saved preset reopens")
 {
     app::PresetSession session;
     auto editor = app::makeEditorViewState();
@@ -600,19 +601,38 @@ TEST_CASE("synth sends all four source types to the planner, which blocks Sample
         session, editor,
         testHost(
             reloads, macros, generation, fields, preserve));
-    const auto before = *session.document()->bytes();
+    const auto instruments = session.document()->samplerInstruments().size();
 
     // Source 1 is Wavetable and Source 3 is Granular in the default preset.
-    for (const auto& [id, value] : { std::pair { "Source 1 Type", 1.0 }, std::pair { "Source 1 Type", 3.0 },
-                                     std::pair { "Source 3 Type", 0.0 }, std::pair { "Source 3 Type", 2.0 } })
+    const std::pair<const char*, double> steps[] {
+        { "Source 1 Type", 1.0 }, { "Source 1 Type", 3.0 }, { "Source 3 Type", 0.0 }, { "Source 3 Type", 1.0 }
+    };
+    for (const auto& [id, value] : steps)
     {
         const auto result = wiring.synth(ui::ControlEvent { id, ui::ControlGesture::Commit, value });
-        CHECK_FALSE(result.ok());
-        CHECK(result.error == "Sampler and Granular source transitions need controlled fixtures before planning.");
+        INFO(id << " -> " << value << ": " << result.error);
+        REQUIRE(result.changed);
+        CHECK(std::any_of(result.warnings.begin(), result.warnings.end(),
+                          [](const auto& warning) { return warning.code == "settings-reset"; }));
+        CHECK(parameter(*session.document(), id).rfind(std::to_string(static_cast<int>(value)), 0) == 0);
     }
+    CHECK(reloads == 4);
+    // Each type change keeps the sample set references.
+    CHECK(session.document()->samplerInstruments().size() == instruments);
+
+    TestDirectory directory;
+    const auto file = directory.path() / "sources.equatorpreset";
+    REQUIRE(session.save(file, false).ok);
+    const auto saved = *session.document()->bytes();
+    app::PresetSession reopened;
+    REQUIRE(reopened.open(file).ok);
+    CHECK(parameter(*reopened.document(), "Source 1 Type").rfind("3", 0) == 0);
+    CHECK(parameter(*reopened.document(), "Source 3 Type").rfind("1", 0) == 0);
+    CHECK(*reopened.document()->bytes() == saved);
+
+    const auto before = *session.document()->bytes();
     CHECK_FALSE(wiring.synth(ui::ControlEvent { "Source 1 Type", ui::ControlGesture::Commit, 4.0 }).ok());
     CHECK(*session.document()->bytes() == before);
-    CHECK(reloads == 0);
 }
 
 TEST_CASE("instrument choices list local sample sets and stored references and write through the planner")
@@ -1250,8 +1270,9 @@ TEST_CASE("page events reach the structural plans: effect settings, routes, keyt
     CHECK(*session.document()->bytes() == before);
     CHECK(app::presetWarningText(preview.warnings).find("resets") != std::string::npos);
 
-    // The planner blocks a Sampler transition and changes Wavetable to Noise.
-    CHECK_FALSE(wiring.synth(ui::ControlEvent { "Source 1 Type", ui::ControlGesture::Commit, 1.0 }).ok());
+    // The planner changes Wavetable to Sampler and Sampler to Noise.
+    REQUIRE(wiring.synth(ui::ControlEvent { "Source 1 Type", ui::ControlGesture::Commit, 1.0 }).changed);
+    CHECK(parameter(*session.document(), "Source 1 Type").rfind("1", 0) == 0);
     REQUIRE(wiring.synth(ui::ControlEvent { "Source 1 Type", ui::ControlGesture::Commit, 2.0 }).changed);
     CHECK(parameter(*session.document(), "Source 1 Type").rfind("2", 0) == 0);
 }

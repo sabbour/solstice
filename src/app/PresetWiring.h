@@ -93,7 +93,7 @@ public:
     /**
      * Handles one SYNTH or lower workspace edit. A schema ID goes to control.
      * "Source N Type" sends each of the four source types to the source type
-     * planner, which blocks each Sampler and Granular transition. A "route.N"
+     * planner. A "route.N"
      * ID changes or removes a Mod Matrix connection: ".weight", ".source",
      * ".destination", or ".delete". A "keytracking.N" NodeEvent adds, moves,
      * or removes a Keytracking point. An "expression.<block>" NodeEvent adds,
@@ -223,8 +223,8 @@ public:
         std::size_t connectionIndex, std::uint64_t documentGeneration);
     /**
      * Changes the type of one source through the source type planner and
-     * reloads the host. The planner changes only between Wavetable and Noise
-     * and returns an error for each Sampler and Granular transition.
+     * reloads the host. The planner changes between each pair of Wavetable,
+     * Sampler, Noise, and Granular and keeps the sample set references.
      * Source numbers are one-based. A stale documentGeneration returns an error.
      * Warnings include settings-reset and missing-destination.
      * Call it on the message thread. Allocation can throw an exception.
