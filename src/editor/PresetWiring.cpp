@@ -13,10 +13,43 @@
 #include <system_error>
 #include <utility>
 
-namespace solstice::app
+namespace solstice::editor
 {
 namespace
 {
+class EmptyEditorEngine final : public EditorEngine
+{
+public:
+    EngineStatus status() const override { return {}; }
+    void setStatusCallback(
+        std::function<void(const EngineStatus&)>) override {}
+    CommitResult applyPreset(
+        DocumentCommit,
+        std::vector<std::string>,
+        bool) override { return {}; }
+    void retry() override {}
+    ui::LiveMacros liveMacros() const override { return {}; }
+    CommitResult setPerformance(
+        PerformanceControl, double, GestureEdge) override
+    {
+        return { false, "The engine is not available." };
+    }
+    CommitResult pianoGesture(
+        const ui::PianoGestureAction&) override
+    {
+        return { false, "The engine is not available." };
+    }
+    void resetNotes() override {}
+    EngineFeedback feedback() const override { return {}; }
+    synth::LiveOutputSnapshot output() const override { return {}; }
+    MpeLayout mpe() const override { return {}; }
+    CommitResult setMpe(const MpeLayout&) override
+    {
+        return { false, "The engine is not available." };
+    }
+    std::uint64_t generation() const noexcept override { return 0; }
+};
+
 bool stores(ui::ControlGesture gesture)
 {
     return gesture == ui::ControlGesture::Commit
@@ -49,152 +82,7 @@ bool noOp(const preset::PlanResult& plan)
         });
 }
 
-double readbackScale(std::string_view schemaId)
-{
-    const auto* spec = ui::findSourceControl(schemaId);
-    return spec == nullptr ? 1.0 : spec->studioPlayerReadScale;
-}
-
-double readbackScale(
-    const preset::PresetDocument& document,
-    std::string_view fieldId)
-{
-    constexpr std::string_view prefix { "MODMATRIX.connection." };
-    constexpr std::string_view suffix { ".weight" };
-    if (fieldId.size() < prefix.size() + suffix.size()
-        || fieldId.substr(0, prefix.size()) != prefix
-        || fieldId.substr(fieldId.size() - suffix.size()) != suffix)
-        return 1.0;
-
-    const auto text = fieldId.substr(
-        prefix.size(),
-        fieldId.size() - prefix.size() - suffix.size());
-    std::size_t index = 0;
-    const auto parsed = std::from_chars(
-        text.data(), text.data() + text.size(), index);
-    if (parsed.ec != std::errc {}
-        || parsed.ptr != text.data() + text.size()
-        || index >= document.connections().size())
-        return 1.0;
-
-    const auto destination =
-        std::string_view(document.connections()[index].destination);
-    for (const auto& spec : ui::controlCatalog())
-        if (spec.studioPlayerModulationDestination == destination)
-            return spec.studioPlayerReadScale;
-    return 1.0;
-}
-
-double readbackScale(
-    const preset::PresetDocument& document,
-    const std::string& fieldId)
-{
-    constexpr std::string_view prefix { "PARAM." };
-    constexpr std::string_view suffix { ".value" };
-    if (fieldId.size() >= prefix.size() + suffix.size()
-        && std::string_view(fieldId).substr(0, prefix.size()) == prefix
-        && std::string_view(fieldId).substr(
-               fieldId.size() - suffix.size()) == suffix)
-    {
-        return readbackScale(std::string_view(fieldId).substr(
-            prefix.size(),
-            fieldId.size() - prefix.size() - suffix.size()));
-    }
-    return readbackScale(document, std::string_view(fieldId));
-}
-
-bool isReadbackField(const std::string& fieldId)
-{
-    constexpr std::string_view parameterPrefix { "PARAM." };
-    constexpr std::string_view parameterSuffix { ".value" };
-    constexpr std::string_view connectionPrefix {
-        "MODMATRIX.connection."
-    };
-    constexpr std::string_view weightSuffix { ".weight" };
-    const auto text = std::string_view(fieldId);
-    return (text.size() >= parameterPrefix.size()
-                + parameterSuffix.size()
-            && text.substr(0, parameterPrefix.size()) == parameterPrefix
-            && text.substr(text.size() - parameterSuffix.size())
-                == parameterSuffix)
-        || (text.size() >= connectionPrefix.size() + weightSuffix.size()
-            && text.substr(0, connectionPrefix.size()) == connectionPrefix
-            && text.substr(text.size() - weightSuffix.size())
-                == weightSuffix);
-}
-
-// The Expression curve name of a point edit, for example "SLIDE0" from "SLIDE0.point.2.x".
-std::optional<std::string> expressionPointCurve(std::string_view fieldId)
-{
-    const auto dot = fieldId.find(".point.");
-    if (dot == std::string_view::npos || dot < 2)
-        return std::nullopt;
-    const auto name = fieldId.substr(0, dot);
-    const auto prefix = name.substr(0, name.size() - 1);
-    if (name.back() < '0' || name.back() > '3'
-        || (prefix != "STRIKE" && prefix != "GLIDE" && prefix != "SLIDE"
-            && prefix != "PRESS" && prefix != "LIFT"))
-        return std::nullopt;
-    return std::string(name);
-}
-
-double parsedNumber(const std::string& text, double fallback)
-{
-    char* end = nullptr;
-    const auto value = std::strtod(text.c_str(), &end);
-    return end == text.c_str() + text.size() && std::isfinite(value) ? value : fallback;
-}
-
-// Adds the node count and each stored point of one Expression curve. On load, Equator2 converts a SLIDE curve whose
-// first x does not agree with the Slide mode flag (PRESET_FORMAT.md, Load-time changes). The expected values include
-// that conversion.
-void appendExpressionReadback(
-    const preset::PresetDocument& document,
-    const std::string& name,
-    std::vector<host::PresetReadbackField>& fields)
-{
-    const auto& curves = document.expressionCurves();
-    const auto curve = std::find_if(curves.begin(), curves.end(),
-        [&name](const preset::ExpressionCurve& candidate) { return candidate.name == name; });
-    if (curve == curves.end())
-        return;
-
-    std::function<double(double)> convert;
-    if (name.rfind("SLIDE", 0) == 0 && ! curve->points.empty())
-    {
-        const auto& parameters = document.parameters();
-        const auto flag = std::find_if(parameters.begin(), parameters.end(),
-            [](const preset::ParameterRecord& parameter)
-            {
-                return parameter.id == "Slide Absolute To Relative Mode Enabled";
-            });
-        const auto first = parsedNumber(curve->points.front().x.value, 0.5);
-        const auto mode = flag == parameters.end() ? -1.0 : parsedNumber(flag->value.value, -1.0);
-        if (mode == 0.0 && first == -1.0)
-            convert = [](double value) { return (value + 1.0) / 2.0; };
-        else if (mode == 1.0 && first == 0.0)
-            convert = [](double value) { return 2.0 * value - 1.0; };
-    }
-    const auto expected = [&convert](const preset::AttributeValue& value)
-    {
-        if (! convert)
-            return value.value;
-        return juce::String(convert(parsedNumber(value.value, 0.0)), 12).toStdString();
-    };
-
-    fields.push_back({ name + ".node.count", std::to_string(curve->points.size()), 1.0 });
-    for (std::size_t index = 0; index < curve->points.size(); ++index)
-    {
-        const auto& point = curve->points[index];
-        const auto prefix = name + ".node." + std::to_string(index);
-        fields.push_back({ prefix + ".x", expected(point.x), 1.0 });
-        fields.push_back({ prefix + ".y", expected(point.y), 1.0 });
-        if (point.coef)
-            fields.push_back({ prefix + ".coef", point.coef->value, 1.0 });
-    }
-}
-
-std::string feedbackKey(const host::HostMidiFeedbackNote& note)
+std::string feedbackKey(const EngineFeedbackNote& note)
 {
     const auto source = std::string(note.sourceId.data());
     return source + ":"
@@ -247,36 +135,36 @@ std::string presetWarningText(
     return text;
 }
 
-std::vector<host::PresetReadbackField> presetReadbackFields(
-    const preset::PresetDocument& document,
-    const preset::PlanResult& plan)
+std::vector<std::string> changedFields(const preset::PlanResult& plan)
 {
-    std::vector<host::PresetReadbackField> fields;
-    std::vector<std::string> curves;
+    std::vector<std::string> fields;
     for (const auto& edit : plan.plan.edits)
-    {
-        if (isReadbackField(edit.fieldId))
-            fields.push_back({
-                edit.fieldId,
-                edit.replacement,
-                readbackScale(document, edit.fieldId)
-            });
-        else if (const auto curve = expressionPointCurve(edit.fieldId);
-                 curve && std::find(curves.begin(), curves.end(), *curve) == curves.end())
-            curves.push_back(*curve);
-    }
-    for (const auto& curve : curves)
-        appendExpressionReadback(document, curve, fields);
+        if (std::find(fields.begin(), fields.end(), edit.fieldId) == fields.end())
+            fields.push_back(edit.fieldId);
     return fields;
 }
 
 PresetWiring::PresetWiring(
     PresetSession& session,
     EditorViewState& editorState,
-    PresetWiringHost host)
+    EditorEngine& engine)
     : session_(session),
       editorState_(editorState),
-      host_(std::move(host))
+      engine_(engine)
+{
+    sync();
+}
+
+PresetWiring::PresetWiring(
+    PresetSession& session,
+    EditorViewState& editorState,
+    std::unique_ptr<EditorEngine> engine)
+    : session_(session),
+      editorState_(editorState),
+      ownedEngine_(engine
+          ? std::move(engine)
+          : std::make_unique<EmptyEditorEngine>()),
+      engine_(*ownedEngine_)
 {
     sync();
 }
@@ -330,11 +218,8 @@ PresetWiringResult PresetWiring::control(
         return { false, resultError(result) };
 
     sync();
-    if (host_.reload)
-        host_.reload(
-            session_.document(),
-            presetReadbackFields(*session_.document(), plan),
-            true);
+    if (const auto error = publish(plan, true); !error.empty())
+        return { true, std::move(error) };
     return { true, {} };
 }
 
@@ -506,8 +391,8 @@ PresetWiringResult PresetWiring::effectSetting(
         if (! result.ok)
             return { false, resultError(result) };
         sync();
-        if (host_.reload)
-            host_.reload(session_.document(), presetReadbackFields(*session_.document(), plan), true);
+        if (const auto error = publish(plan, true); !error.empty())
+            return { true, std::move(error) };
         return { true, {} };
     }
     return { false, "The control is not a preset field." };
@@ -661,11 +546,8 @@ PresetWiringResult PresetWiring::connectionWeight(
         return { false, resultError(result) };
 
     sync();
-    if (host_.reload)
-        host_.reload(
-            session_.document(),
-            presetReadbackFields(*session_.document(), plan),
-            true);
+    if (const auto error = publish(plan, true); !error.empty())
+        return { true, std::move(error) };
     return { true, {} };
 }
 
@@ -712,11 +594,8 @@ PresetWiringResult PresetWiring::connectionNode(
         return { false, resultError(result) };
 
     sync();
-    if (host_.reload)
-        host_.reload(
-            session_.document(),
-            presetReadbackFields(*session_.document(), plan),
-            true);
+    if (const auto error = publish(plan, true); !error.empty())
+        return { true, std::move(error) };
     return { true, {} };
 }
 
@@ -746,11 +625,8 @@ PresetWiringResult PresetWiring::applyStructuralPlan(
         return { false, resultError(result), result.warnings };
 
     sync();
-    if (host_.reload)
-        host_.reload(
-            session_.document(),
-            presetReadbackFields(*session_.document(), plan),
-            true);
+    if (const auto error = publish(plan, true); !error.empty())
+        return { true, std::move(error), result.warnings };
     return { true, {}, result.warnings };
 }
 
@@ -898,6 +774,7 @@ PresetWiringResult PresetWiring::macro(
         static_cast<std::size_t>(action.macro);
     const auto terminal =
         action.gesture != ui::ControlGesture::Preview;
+    bool begin = false;
     if (action.gestureId != 0
         && macroBlocked_[index] == action.gestureId)
     {
@@ -909,17 +786,18 @@ PresetWiringResult PresetWiring::macro(
     if (action.gestureId != 0
         && macroActive_[index] != action.gestureId)
     {
+        begin = true;
         macroActive_[index] = action.gestureId;
         macroTags_[index] = {
             session_.revision(),
-            host_.generation ? host_.generation() : 0
+            engine_.generation()
         };
     }
     else if (action.gestureId == 0)
     {
         macroTags_[index] = {
             session_.revision(),
-            host_.generation ? host_.generation() : 0
+            engine_.generation()
         };
     }
     if (! macroTagsCurrent(macroTags_[index]))
@@ -931,11 +809,12 @@ PresetWiringResult PresetWiring::macro(
         return {};
     }
 
-    host::HostResult result;
-    if (host_.macro)
-        result = host_.macro(action.macro, action.value);
-    else
-        result.error = "The host is not available.";
+    const auto control =
+        static_cast<PerformanceControl>(action.macro);
+    const auto edge = begin
+        ? GestureEdge::Begin
+        : terminal ? GestureEdge::End : GestureEdge::Change;
+    const auto result = engine_.setPerformance(control, action.value, edge);
 
     if (terminal && action.gestureId != 0)
         macroActive_[index] = 0;
@@ -952,24 +831,38 @@ void PresetWiring::documentReplaced(const bool preserveLiveValues)
             {
                 macroTags_[index].sessionRevision =
                     session_.revision();
-                macroTags_[index].hostGeneration =
-                    host_.generation ? host_.generation() : 0;
+                macroTags_[index].engineGeneration =
+                    engine_.generation();
             }
     }
     else
         clearMacroGestures();
     sync();
-    if (host_.reload)
-        host_.reload(session_.document(), {}, preserveLiveValues);
+    engine_.applyPreset(
+        { session_.revision(), session_.document(), session_.path(),
+          session_.source(), std::nullopt },
+        {},
+        preserveLiveValues);
+}
+
+std::string PresetWiring::publish(
+    const preset::PlanResult& plan,
+    const bool keepLiveValues)
+{
+    const auto result = engine_.applyPreset(
+        { session_.revision(), session_.document(), session_.path(),
+          session_.source(), std::nullopt },
+        changedFields(plan),
+        keepLiveValues);
+    return result.ok() ? std::string {} : result.error;
 }
 
 bool PresetWiring::macroTagsCurrent(
     const MacroGesture& tags) const
 {
-    const auto generation =
-        host_.generation ? host_.generation() : 0;
+    const auto generation = engine_.generation();
     return tags.sessionRevision == session_.revision()
-        && tags.hostGeneration == generation;
+        && tags.engineGeneration == generation;
 }
 
 void PresetWiring::clearMacroGestures()
@@ -991,7 +884,7 @@ PianoFeedbackMapper::PianoFeedbackMapper(
 
 std::vector<ui::PianoNoteFeedback>
 PianoFeedbackMapper::map(
-    const host::HostMidiFeedbackSnapshot& snapshot,
+    const EngineFeedback& snapshot,
     const int bendRange)
 {
     const auto time = now();
@@ -1050,7 +943,7 @@ PianoFeedbackMapper::map(
         const auto seen = std::any_of(
             snapshot.notes.begin(),
             snapshot.notes.begin() + snapshot.noteCount,
-            [&item](const host::HostMidiFeedbackNote& source)
+            [&item](const EngineFeedbackNote& source)
             {
                 return feedbackKey(source) == item->first;
             });
@@ -1070,7 +963,7 @@ void PianoFeedbackMapper::clear()
 }
 
 void PianoFeedbackMapper::resume(
-    const std::function<host::HostMidiFeedbackSnapshot()>& read)
+    const std::function<EngineFeedback()>& read)
 {
     // The router keeps a released note until one feedback read, so this read drops each note released while hidden.
     (void) read();
@@ -1083,4 +976,4 @@ double PianoFeedbackMapper::now() const
         ? clock_()
         : juce::Time::getMillisecondCounterHiRes();
 }
-} // namespace solstice::app
+} // namespace solstice::editor

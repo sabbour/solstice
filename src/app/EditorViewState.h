@@ -1,7 +1,8 @@
 #pragma once
 
+#include "../editor/EditorViewState.h"
+
 #include "panels/InstallPage.h"
-#include "panels/SynthPage.h"
 
 namespace solstice::app
 {
@@ -19,12 +20,9 @@ namespace solstice::app
  * Plain data. The app owns one copy and changes it on the JUCE message
  * thread. Allocation can throw an exception.
  */
-struct EditorViewState
+struct EditorViewState : solstice::editor::EditorViewState
 {
-    ui::ControlValues values;
-    ui::SynthStructure synth;
     ui::SoundpackWorkspace workspace;
-    bool unsaved { false };
 };
 
 /** Result of one action on the state. */

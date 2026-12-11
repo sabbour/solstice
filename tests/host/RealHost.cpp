@@ -12,6 +12,7 @@
 #include "PresetStateAdapter.h"
 #include "PresetWiring.h"
 #include "Win.h"
+#include "EditorEngine.h"
 #include "schema/ControlCatalog.h"
 
 #include <juce_events/juce_events.h>
@@ -1959,6 +1960,88 @@ TEST_CASE("real host proves all editable fields")
               << " allPass=" << passedAll << '\n';
 }
 
+class RealHostEditorEngine final : public solstice::editor::EditorEngine
+{
+public:
+    RealHostEditorEngine(
+        solstice::host::HostSession& session,
+        bool& firstReload,
+        std::vector<solstice::host::PresetReadbackField>& fields,
+        solstice::host::ReloadResult& reload)
+        : session_(session),
+          firstReload_(firstReload),
+          fields_(fields),
+          reload_(reload)
+    {
+    }
+
+    solstice::editor::EngineStatus status() const override { return {}; }
+    void setStatusCallback(
+        std::function<void(
+            const solstice::editor::EngineStatus&)>) override {}
+    solstice::editor::CommitResult applyPreset(
+        solstice::editor::DocumentCommit commit,
+        std::vector<std::string> changedFields,
+        bool) override
+    {
+        fields_.clear();
+        for (const auto& field : changedFields)
+        {
+            constexpr std::string_view prefix { "PARAM." };
+            constexpr std::string_view suffix { ".value" };
+            const auto view = std::string_view(field);
+            if (view.size() < prefix.size() + suffix.size()
+                || view.substr(0, prefix.size()) != prefix
+                || view.substr(view.size() - suffix.size()) != suffix)
+                continue;
+            const auto id = std::string(view.substr(
+                prefix.size(),
+                view.size() - prefix.size() - suffix.size()));
+            const auto found = std::find_if(
+                commit.document->parameters().begin(),
+                commit.document->parameters().end(),
+                [&id](const solstice::preset::ParameterRecord& value)
+                { return value.id == id; });
+            const auto* spec = solstice::ui::findControl(id);
+            if (found == commit.document->parameters().end()
+                || spec == nullptr)
+                return { false, "The changed field is unavailable." };
+            fields_.push_back({
+                field, found->value.value, spec->studioPlayerReadScale });
+        }
+        reload_ = solstice::host::reloadBlocking(
+            session_,
+            *commit.document,
+            firstReload_
+                ? solstice::host::presetReloadFirstLoadSettlePolls
+                : 0,
+            fields_);
+        firstReload_ = false;
+        return { reload_.ok(), reload_.error };
+    }
+    void retry() override {}
+    solstice::ui::LiveMacros liveMacros() const override { return {}; }
+    solstice::editor::CommitResult setPerformance(
+        solstice::editor::PerformanceControl,
+        double,
+        solstice::editor::GestureEdge) override { return {}; }
+    solstice::editor::CommitResult pianoGesture(
+        const solstice::ui::PianoGestureAction&) override { return {}; }
+    void resetNotes() override {}
+    solstice::editor::EngineFeedback feedback() const override { return {}; }
+    solstice::synth::LiveOutputSnapshot output() const override { return {}; }
+    solstice::editor::MpeLayout mpe() const override { return {}; }
+    solstice::editor::CommitResult setMpe(
+        const solstice::editor::MpeLayout&) override { return {}; }
+    std::uint64_t generation() const noexcept override { return 0; }
+
+private:
+    solstice::host::HostSession& session_;
+    bool& firstReload_;
+    std::vector<solstice::host::PresetReadbackField>& fields_;
+    solstice::host::ReloadResult& reload_;
+};
+
 TEST_CASE("real host wires representative UI controls through PresetWiring")
 {
     juce::ScopedJuceInitialiser_GUI initializer;
@@ -1970,25 +2053,12 @@ TEST_CASE("real host wires representative UI controls through PresetWiring")
     bool firstReload = true;
     std::vector<solstice::host::PresetReadbackField> lastReadback;
     solstice::host::ReloadResult lastReload;
+    RealHostEditorEngine engine(
+        *loaded.session, firstReload, lastReadback, lastReload);
     solstice::app::PresetWiring wiring(
         session,
         editor,
-        {
-            [&](std::shared_ptr<const solstice::preset::PresetDocument> doc,
-                std::vector<solstice::host::PresetReadbackField> fields,
-                const bool)
-            {
-                lastReadback = std::move(fields);
-                lastReload = solstice::host::reloadBlocking(
-                    *loaded.session,
-                    *doc,
-                    firstReload ? solstice::host::presetReloadFirstLoadSettlePolls : 0,
-                    lastReadback);
-                firstReload = false;
-            },
-            {},
-            {}
-        });
+        engine);
 
     struct ControlCase
     {

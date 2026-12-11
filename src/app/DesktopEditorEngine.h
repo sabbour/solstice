@@ -1,0 +1,58 @@
+#pragma once
+
+#include "EditorEngine.h"
+#include "HostService.h"
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace solstice::app
+{
+/**
+ * Adapts the desktop host service to the shared editor engine boundary.
+ *
+ * The owner keeps the host service alive longer than this adapter. The JUCE
+ * message thread calls each function. Normal host failures return in
+ * CommitResult. Allocation errors may propagate.
+ */
+class DesktopEditorEngine final : public solstice::editor::EditorEngine
+{
+public:
+    explicit DesktopEditorEngine(
+        HostService& host,
+        std::function<void(const std::string&)> showMessage = {});
+
+    solstice::editor::EngineStatus status() const override;
+    void setStatusCallback(
+        std::function<void(const solstice::editor::EngineStatus&)> callback) override;
+    solstice::editor::CommitResult applyPreset(
+        solstice::editor::DocumentCommit commit,
+        std::vector<std::string> changedFields,
+        bool keepLiveValues) override;
+    void retry() override;
+    ui::LiveMacros liveMacros() const override;
+    solstice::editor::CommitResult setPerformance(
+        solstice::editor::PerformanceControl control,
+        double value,
+        solstice::editor::GestureEdge edge) override;
+    solstice::editor::CommitResult pianoGesture(
+        const ui::PianoGestureAction& action) override;
+    void resetNotes() override;
+    solstice::editor::EngineFeedback feedback() const override;
+    synth::LiveOutputSnapshot output() const override;
+    solstice::editor::MpeLayout mpe() const override;
+    solstice::editor::CommitResult setMpe(
+        const solstice::editor::MpeLayout& layout) override;
+    std::uint64_t generation() const noexcept override;
+
+private:
+    HostService& host_;
+    std::function<void(const std::string&)> showMessage_;
+    solstice::editor::EngineStatus status_;
+    std::optional<solstice::editor::DocumentCommit> lastCommit_;
+    std::vector<std::string> lastChangedFields_;
+    bool lastKeepLiveValues_ { true };
+};
+} // namespace solstice::app

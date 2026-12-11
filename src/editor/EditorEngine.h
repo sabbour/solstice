@@ -1,0 +1,130 @@
+#pragma once
+
+#include "EditorState.h"
+#include "LiveOutput.h"
+#include "panels/MacroPad.h"
+#include "components/PianoKeyboard.h"
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace solstice::editor
+{
+/** The sound state that the editor shell presents. */
+enum class EngineState
+{
+    Loading,
+    Ready,
+    Error
+};
+
+/** One copyable sound status. Only the message thread writes and reads it. */
+struct EngineStatus
+{
+    EngineState state { EngineState::Loading };
+    std::string text;
+    std::string detail;
+};
+
+/** Performance values that do not edit preset bytes. */
+enum class PerformanceControl
+{
+    Macro1,
+    Macro2,
+    Macro3,
+    X,
+    Y,
+    Master
+};
+
+/** Edge of one host automation gesture. */
+enum class GestureEdge
+{
+    Begin,
+    Change,
+    End
+};
+
+/** One processor-independent MPE layout. */
+struct MpeLayout
+{
+    bool enabled { true };
+    bool upperZone { false };
+    int memberChannels { 15 };
+};
+
+inline constexpr std::size_t engineFeedbackCapacity { 80 };
+
+/** One fixed-size, processor-independent note feedback value. */
+struct EngineFeedbackNote
+{
+    std::array<char, 64> sourceId {};
+    std::uint64_t voiceId { 0 };
+    int channel { 0 };
+    int note { 0 };
+    int strikeVelocity { 0 };
+    int pressure { 0 };
+    int pitchBend { 8192 };
+    int slide { 64 };
+    int liftVelocity { 0 };
+    bool active { false };
+    bool local { false };
+};
+
+/** One processor-independent feedback snapshot. */
+struct EngineFeedback
+{
+    std::array<EngineFeedbackNote, engineFeedbackCapacity> notes {};
+    std::size_t noteCount { 0 };
+};
+
+/**
+ * The message-thread sound boundary for the shared editor.
+ *
+ * The product that owns the engine keeps it alive for the life of the editor.
+ * Every method runs on the JUCE message thread. Implementations report normal
+ * failures in CommitResult or EngineStatus. C++ exceptions may propagate for
+ * allocation errors.
+ */
+class EditorEngine
+{
+public:
+    virtual ~EditorEngine() = default;
+
+    /** Copies the last status. It cannot fail. */
+    virtual EngineStatus status() const = 0;
+    /** Replaces the status callback. The callback must not destroy the engine. */
+    virtual void setStatusCallback(
+        std::function<void(const EngineStatus&)> callback) = 0;
+    /** Sends one complete document commit. A rejected commit returns its reason. */
+    virtual CommitResult applyPreset(
+        DocumentCommit commit,
+        std::vector<std::string> changedFields,
+        bool keepLiveValues) = 0;
+    /** Repeats the latest blocked commit or engine load. It reports failure in status. */
+    virtual void retry() = 0;
+    /** Copies current live macro values. It cannot fail. */
+    virtual ui::LiveMacros liveMacros() const = 0;
+    /** Sets one live control and its automation edge. */
+    virtual CommitResult setPerformance(
+        PerformanceControl control, double value, GestureEdge edge) = 0;
+    /** Sends one piano gesture. An invalid gesture returns a reason. */
+    virtual CommitResult pianoGesture(
+        const ui::PianoGestureAction& action) = 0;
+    /** Stops editor and engine notes. It cannot fail. */
+    virtual void resetNotes() = 0;
+    /** Copies bounded MIDI feedback. It cannot fail. */
+    virtual EngineFeedback feedback() const = 0;
+    /** Copies the latest output snapshot, or an empty snapshot. */
+    virtual synth::LiveOutputSnapshot output() const = 0;
+    /** Copies the active MPE layout. It cannot fail. */
+    virtual MpeLayout mpe() const = 0;
+    /** Stores one MPE layout and returns an engine failure. */
+    virtual CommitResult setMpe(const MpeLayout& layout) = 0;
+    /** Returns the current engine generation. It cannot fail. */
+    virtual std::uint64_t generation() const noexcept = 0;
+};
+} // namespace solstice::editor

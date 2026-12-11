@@ -1,342 +1,78 @@
 #pragma once
 
+#include "../editor/PresetWiring.h"
 #include "EditorViewState.h"
-#include "PresetSession.h"
-
 #include "HostMidi.h"
 #include "HostSession.h"
+#include "PresetSession.h"
 #include "PresetStateAdapter.h"
-#include "InstrumentCatalog.h"
 #include "StructureProjection.h"
-#include "WavetableCatalog.h"
-#include "panels/SynthPage.h"
-
-#include <array>
-#include <cstdint>
-#include <functional>
-#include <map>
-#include <memory>
-#include <string>
-#include <vector>
 
 namespace solstice::app
 {
+using solstice::editor::PresetWiringResult;
+using solstice::editor::WavetableSource;
+using solstice::editor::presetWarningText;
+
+std::vector<host::PresetReadbackField> presetReadbackFields(
+    const preset::PresetDocument& document,
+    const preset::PlanResult& plan);
+std::vector<host::PresetReadbackField> presetReadbackFields(
+    const preset::PresetDocument& document,
+    const std::vector<std::string>& fields);
+
 /**
- * Owns no host or preset resources. The app supplies callbacks to HostService.
- * The caller keeps the session, state, and callback targets alive until this
- * value is destroyed. Every call runs on the JUCE message thread.
+ * Compatibility callbacks for desktop registrations that still own host
+ * setup. New editor products implement EditorEngine.
+ *
+ * The caller owns every callback target for the lifetime of PresetWiring.
+ * Callbacks run on the JUCE message thread. Host failures return through the
+ * existing host result values.
  */
 struct PresetWiringHost
 {
-    using Reload =
-        std::function<void(
-            std::shared_ptr<const preset::PresetDocument>,
-            std::vector<host::PresetReadbackField>,
-            bool preserveLiveValues)>;
-    using Macro =
-        std::function<host::HostResult(int macro, double value)>;
+    using Reload = std::function<void(
+        std::shared_ptr<const preset::PresetDocument>,
+        std::vector<host::PresetReadbackField>,
+        bool preserveLiveValues)>;
+    using Macro = std::function<host::HostResult(int macro, double value)>;
 
     Reload reload;
     Macro macro;
     std::function<std::uint64_t()> generation;
 };
 
-/**
- * Result of one edit request. The value owns its error text and warnings.
- * The caller receives it on the JUCE message thread.
- */
-struct PresetWiringResult
-{
-    bool changed = false;
-    std::string error;
-    std::vector<preset::PlanResult::Warning> warnings;
-
-    [[nodiscard]] bool ok() const noexcept { return error.empty(); }
-};
-
-/**
- * Returns the text that tells the user about plan warnings, one warning on
- * each line. A missing-destination warning names its routes. No warning gives
- * an empty string. Any thread can call it. Allocation can throw an exception.
- */
-std::string presetWarningText(const std::vector<preset::PlanResult::Warning>& warnings);
-
-/**
- * Returns the expected host readback for one applied edit plan.
- * The function borrows the document and plan. Any thread can call it.
- * Parameter values and route weights use the schema read scale. An Expression
- * point edit adds the node count and every point of its curve, with the Slide
- * load-time conversion. Unknown field IDs use exact readback. Allocation can
- * throw an exception.
- */
-std::vector<host::PresetReadbackField> presetReadbackFields(
-    const preset::PresetDocument& document,
-    const preset::PlanResult& plan);
-
-/**
- * Maps editor actions to PresetSession and the host composition callbacks.
- * The app owns this object, PresetSession, and EditorViewState. Calls run on
- * the JUCE message thread. Invalid actions return an error and change no bytes.
- */
-class PresetWiring
+class PresetWiring final : public solstice::editor::PresetWiring
 {
 public:
-    PresetWiring(PresetSession& session,
-                 EditorViewState& editorState,
-                 PresetWiringHost host);
+    using solstice::editor::PresetWiring::PresetWiring;
 
-    /**
-     * Projects the current document into the editor state. If the preset
-     * accepts no edits, each field is locked and gets the play-only notice.
-     * Allocation can throw an exception.
-     */
-    void sync();
-    /** Handles one document control. Preview and Cancel make no edit. */
-    [[nodiscard]] PresetWiringResult control(const ui::ControlEvent& event);
-    /**
-     * Handles one SYNTH or lower workspace edit. A schema ID goes to control.
-     * "Source N Type" sends each of the four source types to the source type
-     * planner. A "route.N"
-     * ID changes or removes a Mod Matrix connection: ".weight", ".source",
-     * ".destination", or ".delete". A "keytracking.N" NodeEvent adds, moves,
-     * or removes a Keytracking point. An "expression.<block>" NodeEvent adds,
-     * moves, or removes an MPE Expression point, with graph space mapped to
-     * the stored range of the curve. A move keeps the stored token of an axis
-     * that it does not change. Preview and Cancel make no edit. A change
-     * of a source or a destination adds the new connection, removes the old
-     * one, and sets the old weight. Each of these steps is one undo step.
-     */
-    [[nodiscard]] PresetWiringResult synth(const ui::SynthPageAction& action);
-    /**
-     * Sets the wavetables that the content selector lists, and projects the
-     * document again. Call it on the message thread. Allocation can throw an
-     * exception.
-     */
-    void setWavetables(std::vector<WavetableEntry> wavetables);
-    /**
-     * Sets the local sample instruments that the content selector lists for a
-     * Sampler or Granular source, and projects the document again. Call it on
-     * the message thread. Allocation can throw an exception.
-     */
-    void setInstruments(std::vector<InstrumentEntry> instruments);
-    /** Returns the document text behind the structural choices of the last projection. */
-    [[nodiscard]] const StructureChoices& structureChoices() const noexcept { return choices_; }
-    /**
-     * Loads the wavetable at a content index into a source. source is 0 for
-     * Source 1. A content index outside the list returns an error. Call it on
-     * the message thread. Allocation can throw an exception.
-     */
-    [[nodiscard]] PresetWiringResult contentChoice(int source, int content);
-    /**
-     * Loads the sample instrument at an instrument index into a source.
-     * source is 0 for Source 1. An index outside the list returns an error.
-     * The stored instrument of the source returns changed false. Another
-     * instrument with no local file returns an error. Call it on the message
-     * thread. Allocation can throw an exception.
-     */
-    [[nodiscard]] PresetWiringResult instrumentChoice(int source, int instrument);
-    /**
-     * Returns the warnings of a source type change without a change to the
-     * document. Source numbers are one-based. A plan that is not valid
-     * returns its error. Call it on the message thread.
-     */
-    [[nodiscard]] PresetWiringResult previewSourceType(std::size_t source, preset::SourceType type) const;
-    /**
-     * Replaces the source and destination of one connection. index is the
-     * connection index in the current document. It adds the new connection,
-     * removes the old one, and sets the old weight on the new one. The same
-     * pair returns changed false. A pair that the preset has returns an
-     * error. Call it on the message thread. Allocation can throw an exception.
-     */
-    [[nodiscard]] PresetWiringResult replaceConnection(std::size_t index, std::string source,
-                                                       std::string destination);
-    /**
-     * Adds a connection or changes the weight of the connection with the same
-     * source and destination. weight is the stored value, -2 to 2. No weight
-     * keeps the native weight of a new connection and leaves an existing one.
-     * An existing pair without a weight returns changed false. Call it on the
-     * message thread. Allocation can throw an exception.
-     */
-    [[nodiscard]] PresetWiringResult setConnection(std::string source, std::string destination,
-                                                   std::optional<double> weight);
-    /** Returns the index of the connection with a source and destination in the current document, or no value. */
-    [[nodiscard]] std::optional<std::size_t> findConnection(const std::string& source,
-                                                            const std::string& destination) const;
-    /**
-     * Sends one live macro action without a document edit. An action from an
-     * old session or host generation returns an error and is not sent.
-     */
-    [[nodiscard]] PresetWiringResult macro(const ui::MacroAction& action);
-    /**
-     * Sets the weight of one modulation matrix connection through
-     * planModMatrixWeight and reloads the host with the new readback field.
-     * index is the connection index in the document. revision is the session
-     * revision that the caller read the index from. weight is the stored value,
-     * -2 to 2. A value outside that range is clamped. The caller converts the
-     * shown amount with preset::routeDestinationField. A different revision returns an error, because the index can
-     * name a different connection. A read-only session or a failed plan
-     * returns an error and keeps the document. Call it on the message thread.
-     * Allocation can throw an exception.
-     */
-    [[nodiscard]] PresetWiringResult connectionWeight(
-        std::size_t index, std::uint64_t revision, double weight);
-    /**
-     * Moves one node of the transfer function of connection index. x and y
-     * are the stored node values. An end node keeps its stored x, so only y
-     * changes. The revision, read-only, and plan rules are the same as
-     * connectionWeight. Call it on the message thread. Allocation can throw
-     * an exception.
-     */
-    [[nodiscard]] PresetWiringResult connectionNode(
-        std::size_t index, std::uint64_t revision, std::size_t node, double x, double y);
-    /**
-     * Returns the current document generation of the session.
-     * Structural edit calls pass this value so stale actions after undo,
-     * redo, or document replacement do nothing. Call it on the message thread.
-     */
-    [[nodiscard]] std::uint64_t documentGeneration() const noexcept;
-    /**
-     * Changes one effect slot type and reloads the host.
-     * Slot numbers are one-based. A stale documentGeneration returns an error.
-     * Warnings include missing-destination when routes point to removed fields.
-     * Call it on the message thread. Allocation can throw an exception.
-     */
-    [[nodiscard]] PresetWiringResult effectType(
-        std::size_t slot, preset::EffectType type, std::uint64_t documentGeneration);
-    /**
-     * Moves an effect to an empty slot or swaps it with an occupied slot.
-     * Slot numbers are one-based. A stale documentGeneration returns an error.
-     * Call it on the message thread. Allocation can throw an exception.
-     */
-    [[nodiscard]] PresetWiringResult effectMove(
-        std::size_t fromSlot, std::size_t toSlot, std::uint64_t documentGeneration);
-    /**
-     * Adds one modulation connection in native destination order and reloads the host.
-     * A duplicate pair returns changed false without reload. A stale documentGeneration
-     * returns an error. Call it on the message thread. Allocation can throw an exception.
-     */
-    [[nodiscard]] PresetWiringResult addConnection(
-        std::string source, std::string destination, std::uint64_t documentGeneration);
-    /**
-     * Removes one modulation connection by index and reloads the host.
-     * A stale documentGeneration returns an error. Call it on the message thread.
-     * Allocation can throw an exception.
-     */
-    [[nodiscard]] PresetWiringResult removeConnection(
-        std::size_t connectionIndex, std::uint64_t documentGeneration);
-    /**
-     * Changes the type of one source through the source type planner and
-     * reloads the host. The planner changes between each pair of Wavetable,
-     * Sampler, Noise, and Granular and keeps the sample set references.
-     * Source numbers are one-based. A stale documentGeneration returns an error.
-     * Warnings include settings-reset and missing-destination.
-     * Call it on the message thread. Allocation can throw an exception.
-     */
-    [[nodiscard]] PresetWiringResult sourceType(
-        std::size_t source, preset::SourceType type, std::uint64_t documentGeneration);
-    /**
-     * Sets the wavetable ID and optional name for one source and reloads the host.
-     * Source numbers are one-based. A stale documentGeneration returns an error.
-     * Call it on the message thread. Allocation can throw an exception.
-     */
-    [[nodiscard]] PresetWiringResult wavetableChoice(
-        std::size_t source, std::string id, std::optional<std::string> name,
-        std::uint64_t documentGeneration);
-    /**
-     * Adds one Keytracking point in pitch order and reloads the host.
-     * Curve numbers are one-based. A stale documentGeneration returns an error.
-     * Call it on the message thread. Allocation can throw an exception.
-     */
-    [[nodiscard]] PresetWiringResult addKeytrackingPoint(
-        std::size_t curve, std::string pitch, std::string amount,
-        std::uint64_t documentGeneration);
-    /**
-     * Moves one interior Keytracking point and reloads the host.
-     * Curve numbers are one-based and point indexes are zero-based.
-     * A stale documentGeneration returns an error.
-     * Call it on the message thread. Allocation can throw an exception.
-     */
-    [[nodiscard]] PresetWiringResult moveKeytrackingPoint(
-        std::size_t curve, std::size_t point, std::string pitch, std::string amount,
-        std::uint64_t documentGeneration);
-    /**
-     * Removes one interior Keytracking point and reloads the host.
-     * Curve numbers are one-based and point indexes are zero-based.
-     * A stale documentGeneration returns an error.
-     * Call it on the message thread. Allocation can throw an exception.
-     */
-    [[nodiscard]] PresetWiringResult removeKeytrackingPoint(
-        std::size_t curve, std::size_t point, std::uint64_t documentGeneration);
-    /**
-     * Publishes a new or opened document. It cancels live gestures and reloads
-     * the host without restoring the old live values.
-     */
-    void documentReplaced(bool preserveLiveValues = false);
+    PresetWiring(
+        PresetSession& session,
+        EditorViewState& state,
+        PresetWiringHost host);
 
 private:
-    struct MacroGesture
-    {
-        std::uint64_t sessionRevision = 0;
-        std::uint64_t hostGeneration = 0;
-    };
-
-    bool macroTagsCurrent(const MacroGesture& tags) const;
-    void clearMacroGestures();
-    PresetWiringResult applyStructuralPlan(
-        std::uint64_t documentGeneration,
-        const preset::PlanResult& plan);
-    PresetWiringResult effectSetting(const ui::ControlEvent& event);
-    PresetWiringResult route(const ui::ControlEvent& event);
-    PresetWiringResult keytracking(const ui::NodeEvent& event);
-    PresetWiringResult expression(const ui::NodeEvent& event);
-    PresetSession& session_;
-    EditorViewState& editorState_;
-    PresetWiringHost host_;
-    std::vector<WavetableEntry> wavetables_;
-    std::vector<InstrumentEntry> instruments_;
-    StructureChoices choices_;
-    std::array<std::uint64_t, ui::liveMacroCount> macroActive_ {};
-    std::array<std::uint64_t, ui::liveMacroCount> macroBlocked_ {};
-    std::array<MacroGesture, ui::liveMacroCount> macroTags_ {};
+    class HostAdapter;
 };
 
 /**
- * Converts a host MIDI snapshot into one per-note piano view model.
- * The owner calls it on the message thread and keeps it after UI creation.
- * It owns no host resource. The mapping keeps Lift marks for 200 ms.
- * Allocation can throw an exception.
+ * Adapts host MIDI feedback to the shared editor piano mapper.
+ *
+ * The caller owns the mapper on the message thread. It keeps the same release
+ * markers and lifetime as the shared mapper. Allocation can throw.
  */
 class PianoFeedbackMapper
 {
 public:
-    /** Uses a caller clock in milliseconds for deterministic tests. */
     explicit PianoFeedbackMapper(std::function<double()> clock = {});
-    /** Maps one host snapshot. The returned list is owned by the caller. */
-    [[nodiscard]] std::vector<ui::PianoNoteFeedback> map(
-        const host::HostMidiFeedbackSnapshot& snapshot,
-        int bendRange);
-    /** Clears retained Lift marks. */
+    std::vector<ui::PianoNoteFeedback> map(
+        const host::HostMidiFeedbackSnapshot& snapshot, int bendRange);
     void clear();
-    /**
-     * Starts the feedback again after the piano was hidden. It calls read
-     * once and discards the snapshot, so the source drops the notes that
-     * ended while the piano was hidden. It also clears the retained Lift
-     * marks. The next map call shows only the notes that are still held.
-     * Call it on the message thread. An exception from read passes to the
-     * caller.
-     */
-    void resume(const std::function<host::HostMidiFeedbackSnapshot()>& read);
+    void resume(
+        const std::function<host::HostMidiFeedbackSnapshot()>& read);
 
 private:
-    struct ReleasedNote
-    {
-        ui::PianoNoteFeedback note;
-        double releasedAt = 0.0;
-    };
-
-    double now() const;
-
-    std::function<double()> clock_;
-    std::map<std::string, ReleasedNote> released_;
+    solstice::editor::PianoFeedbackMapper mapper_;
 };
 } // namespace solstice::app

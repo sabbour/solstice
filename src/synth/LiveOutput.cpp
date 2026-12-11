@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace solstice::host
+namespace solstice::synth
 {
 void LiveOutputCapture::setSampleRate(const double sampleRate) noexcept
 {
@@ -84,4 +84,4 @@ bool LiveOutputCapture::read(LiveOutputSnapshot& out) noexcept
     out = latest;
     return true;
 }
-} // namespace solstice::host
+} // namespace solstice::synth

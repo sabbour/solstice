@@ -13,12 +13,14 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace
 {
 namespace app = solstice::app;
+namespace editor = solstice::editor;
 namespace host = solstice::host;
 namespace preset = solstice::preset;
 namespace ui = solstice::ui;
@@ -61,35 +63,82 @@ std::string parameter(
     return found->value.value;
 }
 
-app::PresetWiringHost testHost(
+class TestEditorEngine final : public editor::EditorEngine
+{
+public:
+    TestEditorEngine(
+        int& reloads,
+        int& macroCalls,
+        std::uint64_t& generation,
+        std::vector<host::PresetReadbackField>& lastFields,
+        bool& preserveLive)
+        : reloads_(reloads),
+          macroCalls_(macroCalls),
+          generation_(generation),
+          fields_(lastFields),
+          preserveLive_(preserveLive)
+    {
+    }
+
+    editor::EngineStatus status() const override { return {}; }
+    void setStatusCallback(
+        std::function<void(const editor::EngineStatus&)>) override {}
+    editor::CommitResult applyPreset(
+        editor::DocumentCommit commit,
+        std::vector<std::string> changedFields,
+        const bool keepLiveValues) override
+    {
+        ++reloads_;
+        fields_ = app::presetReadbackFields(
+            *commit.document, changedFields);
+        preserveLive_ = keepLiveValues;
+        return {};
+    }
+    void retry() override {}
+    ui::LiveMacros liveMacros() const override { return {}; }
+    editor::CommitResult setPerformance(
+        const editor::PerformanceControl,
+        const double value,
+        const editor::GestureEdge) override
+    {
+        ++macroCalls_;
+        return {
+            value >= 0.0 && value <= 1.0,
+            value >= 0.0 && value <= 1.0
+                ? std::string {}
+                : "The live macro value is invalid."
+        };
+    }
+    editor::CommitResult pianoGesture(
+        const ui::PianoGestureAction&) override { return {}; }
+    void resetNotes() override {}
+    editor::EngineFeedback feedback() const override { return {}; }
+    solstice::synth::LiveOutputSnapshot output() const override { return {}; }
+    editor::MpeLayout mpe() const override { return {}; }
+    editor::CommitResult setMpe(
+        const editor::MpeLayout&) override { return {}; }
+    std::uint64_t generation() const noexcept override
+    {
+        return generation_;
+    }
+
+private:
+    int& reloads_;
+    int& macroCalls_;
+    std::uint64_t& generation_;
+    std::vector<host::PresetReadbackField>& fields_;
+    bool& preserveLive_;
+};
+
+std::unique_ptr<editor::EditorEngine> testHost(
     int& reloads,
     int& macroCalls,
     std::uint64_t& generation,
     std::vector<host::PresetReadbackField>& lastFields,
     bool& preserveLive)
 {
-    return {
-        [&](
-            std::shared_ptr<const preset::PresetDocument>,
-            std::vector<host::PresetReadbackField> fields,
-            const bool preserve)
-        {
-            ++reloads;
-            lastFields = std::move(fields);
-            preserveLive = preserve;
-        },
-        [&](const int, const double value)
-        {
-            ++macroCalls;
-            return host::HostResult {
-                value >= 0.0 && value <= 1.0
-                    ? std::string {}
-                    : std::string {
-                        "The live macro value is invalid." }
-            };
-        },
-        [&] { return generation; }
-    };
+    return std::make_unique<TestEditorEngine>(
+        reloads, macroCalls, generation, lastFields, preserveLive);
 }
 
 } // namespace

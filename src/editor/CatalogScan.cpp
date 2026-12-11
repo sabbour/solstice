@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <fstream>
 
-namespace solstice::app::catalog
+namespace solstice::editor::catalog
 {
 namespace
 {
@@ -92,4 +92,4 @@ std::vector<std::filesystem::path> findFiles(const std::filesystem::path& root, 
     }
     return files;
 }
-} // namespace solstice::app::catalog
+} // namespace solstice::editor::catalog

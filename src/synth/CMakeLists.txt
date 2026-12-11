@@ -3,6 +3,7 @@ add_library(solstice_synth STATIC
     EffectRack.cpp
     FilterProcessor.cpp
     LocalAssetResolver.cpp
+    LiveOutput.cpp
     Modulation.cpp
     PresetProcessorAdapter.cpp
     SourceProcessor.cpp

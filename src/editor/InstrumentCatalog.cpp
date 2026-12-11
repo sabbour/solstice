@@ -9,7 +9,7 @@
 #include <tuple>
 #include <utility>
 
-namespace solstice::app
+namespace solstice::editor
 {
 namespace
 {
@@ -93,4 +93,4 @@ std::vector<InstrumentEntry> discoverInstruments()
 {
     return discoverInstruments(defaultBaseInstrumentRoot(), defaultSoundpacksRoot());
 }
-} // namespace solstice::app
+} // namespace solstice::editor

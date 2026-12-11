@@ -1,25 +1,18 @@
 add_library(solstice_app STATIC
     AppDiagnostics.cpp
-    CatalogScan.cpp
     CoverImage.cpp
+    DesktopEditorEngine.cpp
     DefaultCovers.cpp
     EditorViewState.cpp
     HostService.cpp
-    InstrumentCatalog.cpp
     LiveOutputView.cpp
     MainWindowSetup.cpp
     OnboardingState.cpp
     PresetCollections.cpp
-    PresetDocumentModel.cpp
-    PresetHistory.cpp
     PresetLibrary.cpp
-    PresetWiring.cpp
     PresetSave.cpp
     SetupService.cpp
     SoundpackController.cpp
-    PresetSession.cpp
-    StructureProjection.cpp
-    WavetableCatalog.cpp
     editor/PanelStateRegistration.cpp
     editor/TopBarRegistration.cpp
     editor/SynthRegistration.cpp
@@ -36,6 +29,7 @@ add_library(solstice_app STATIC
 target_include_directories(solstice_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(solstice_app
     PUBLIC
+        solstice_editor
         solstice_host
         solstice_preset
         solstice_setup

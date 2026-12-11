@@ -2,7 +2,7 @@
 
 #include <iterator>
 
-namespace solstice::app
+namespace solstice::editor
 {
 namespace
 {
@@ -103,4 +103,4 @@ std::optional<ui::HelpNotice> presetNotice(const PresetSession& session)
         "Open a format 2.0.11 preset to edit."
     };
 }
-} // namespace solstice::app
+} // namespace solstice::editor

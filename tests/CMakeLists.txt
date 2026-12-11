@@ -6,6 +6,7 @@ add_subdirectory(soundpacks)
 add_subdirectory(setup)
 add_subdirectory(host)
 add_subdirectory(ui)
+add_subdirectory(editor)
 add_subdirectory(app)
 
 add_test(NAME solstice_native_version

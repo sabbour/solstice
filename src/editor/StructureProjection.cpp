@@ -7,7 +7,7 @@
 #include <string_view>
 #include <utility>
 
-namespace solstice::app
+namespace solstice::editor
 {
 namespace
 {
@@ -586,4 +586,4 @@ StructureChoices projectStructure(const preset::PresetDocument& document,
     structure.structuralEdits = editable;
     return choices;
 }
-} // namespace solstice::app
+} // namespace solstice::editor
