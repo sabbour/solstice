@@ -1,5 +1,8 @@
 #pragma once
 
+#include "Modulation.h"
+
+#include <array>
 #include <cstddef>
 #include <memory>
 
@@ -78,8 +81,11 @@ struct SourceProcessorConfig
     SourceType source = SourceType::Sine;
     float level = 0.2F; // 0 to 1.
     float pan = 0.0F; // -1 to 1.
-    // Envelope times are 0 to 60 seconds.
+    // Shared envelope values. Times are 0 to 60 seconds.
+    float envelopeLevel = 1.0F; // 0 to 1.
     float attackSeconds = 0.0F;
+    float decaySeconds = 0.0F;
+    float sustainLevel = 1.0F; // 0 to 1.
     float releaseSeconds = 0.1F;
     const DecodedWavetable* wavetable = nullptr;
     const SampleRegion* sampleRegions = nullptr;
@@ -113,6 +119,19 @@ struct SourceProcessorConfig
     // Control thread. Returns false if this source requires an asset and has no usable asset.
     // Reads borrowed data without allocation. It cannot fail.
     [[nodiscard]] bool hasUsableAsset() const noexcept;
+};
+
+/**
+ * Fixed output modulation inputs for one source block.
+ * Bases are normalized mixer values. A routed output uses its curve and weight.
+ * The caller owns this value for one processBlockWithModulation call.
+ */
+struct SourceOutputModulation
+{
+    std::array<float, 3> bases {};
+    std::array<ModulationCurve, 3> curves {};
+    std::array<float, 3> weights {};
+    std::array<bool, 3> routed {};
 };
 
 /**
@@ -201,6 +220,18 @@ public:
         std::size_t sampleCount,
         const MidiEvent* events,
         std::size_t eventCount) noexcept override;
+
+    // Audio thread. Overwrites three output-specific stereo buffers.
+    // Each voice applies the matching route before contributions mix.
+    // The caller owns every buffer and modulation value for this call.
+    // This call never allocates or throws.
+    void processBlockWithModulation (
+        std::array<float*, 3> left,
+        std::array<float*, 3> right,
+        const SourceOutputModulation& modulation,
+        std::size_t sampleCount,
+        const MidiEvent* events,
+        std::size_t eventCount) noexcept;
 
 private:
     class Impl;

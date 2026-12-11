@@ -1,0 +1,109 @@
+#include "Modulation.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace solstice::synth
+{
+bool ModulationCurveResult::valid() const noexcept
+{
+    return error == ModulationCurveError::None;
+}
+
+ModulationCurveResult compileModulationCurve (
+    const ModulationCurveInput* points, const std::size_t pointCount) noexcept
+{
+    ModulationCurveResult result;
+    if (pointCount < 2)
+    {
+        result.error = ModulationCurveError::TooFewPoints;
+        return result;
+    }
+    if (points == nullptr)
+    {
+        result.error = ModulationCurveError::InvalidCoordinate;
+        return result;
+    }
+    if (pointCount > maxCurvePoints)
+    {
+        result.error = ModulationCurveError::TooManyPoints;
+        return result;
+    }
+
+    for (std::size_t index = 0; index < pointCount; ++index)
+    {
+        const auto& point = points[index];
+        if (! std::isfinite (point.x) || ! std::isfinite (point.y)
+            || point.x < 0.0F || point.x > 1.0F
+            || point.y < 0.0F || point.y > 1.0F
+            || ! std::isfinite (point.coefficient))
+        {
+            result.error = ModulationCurveError::InvalidCoordinate;
+            return result;
+        }
+        if (point.coefficient != 0.0F)
+        {
+            result.error = ModulationCurveError::UnsupportedCoefficient;
+            return result;
+        }
+        if (index > 0 && point.x <= points[index - 1].x)
+        {
+            result.error = ModulationCurveError::UnorderedPoints;
+            return result;
+        }
+        result.curve.points[index] = point;
+    }
+    result.curve.pointCount = pointCount;
+    return result;
+}
+
+float evaluateModulationCurve (
+    const ModulationCurve& curve, const float requested) noexcept
+{
+    if (curve.pointCount == 0)
+        return 0.0F;
+    const auto value = std::isfinite (requested)
+        ? std::clamp (requested, 0.0F, 1.0F) : 0.0F;
+    if (value <= curve.points[0].x)
+        return curve.points[0].y;
+    for (std::size_t index = 1; index < curve.pointCount; ++index)
+    {
+        const auto& first = curve.points[index - 1];
+        const auto& second = curve.points[index];
+        if (value <= second.x)
+        {
+            const auto fraction = (value - first.x) / (second.x - first.x);
+            return first.y + fraction * (second.y - first.y);
+        }
+    }
+    return curve.points[curve.pointCount - 1].y;
+}
+
+float evaluateModulationRoute (
+    const ModulationCurve& curve, const float weight, const float value) noexcept
+{
+    const auto result = weight * evaluateModulationCurve (curve, value);
+    return std::isfinite (result) ? result : 0.0F;
+}
+
+float mixerGain (float value) noexcept
+{
+    constexpr int lastIndex = 127;
+    if (! std::isfinite (value))
+        return 0.0F;
+    const auto position = std::clamp (
+        static_cast<double> (value), 0.0, 1.0) * lastIndex;
+    const auto index = static_cast<int> (position);
+    const auto gain = [] (int sample)
+    {
+        const double minGain = std::pow (10.0, -0.6);
+        return (std::pow (
+            10.0, -0.6 * (1.0 - static_cast<double> (sample) / lastIndex))
+            - minGain) / (1.0 - minGain);
+    };
+    const auto lower = gain (index);
+    const auto upper = gain (std::min (index + 1, lastIndex));
+    return static_cast<float> (
+        lower + (upper - lower) * (position - index));
+}
+} // namespace solstice::synth

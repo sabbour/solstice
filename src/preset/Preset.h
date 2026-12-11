@@ -101,6 +101,16 @@ struct KeytrackingPoint
     ByteSpan span;
 };
 
+/// One native KEYTRACKING block and its ordered points.
+/// The values own their text. Spans remain meaningful only with the source document.
+struct KeytrackingCurve
+{
+    std::size_t curve = 0;
+    AttributeValue mode;
+    std::vector<KeytrackingPoint> points;
+    ByteSpan span;
+};
+
 /// One ordered point in an MPE Expression curve.
 /// The values own their text. Spans remain meaningful only with the source document.
 struct CurvePoint
@@ -119,6 +129,26 @@ struct ExpressionCurve
     std::vector<CurvePoint> points;
     ByteSpan span;
     ByteSpan curveStateSpan;
+};
+
+/// One native MM_INSTANCE block and its ordered curve points.
+/// The values own their text. Spans remain meaningful only with the source document.
+struct MultiModCurve
+{
+    std::size_t instance = 0;
+    std::vector<CurvePoint> points;
+    ByteSpan span;
+    ByteSpan curveStateSpan;
+};
+
+/// One Multi-mod instance reference in the MULTI_MOD block.
+/// The values own their text. Spans remain meaningful only with the source document.
+struct MultiModReference
+{
+    std::size_t instance = 0;
+    AttributeValue uuid;
+    AttributeValue modified;
+    ByteSpan span;
 };
 
 /// One source slot in WAVETABlE.
@@ -173,8 +203,14 @@ public:
     const std::optional<EffectChain>& effectChain() const;
     /// Returns all Keytracking points in curve and source order.
     const std::vector<KeytrackingPoint>& keytrackingPoints() const;
+    /// Returns the four native Keytracking curves in source order.
+    const std::vector<KeytrackingCurve>& keytrackingCurves() const;
     /// Returns all 20 MPE Expression curves in source order.
     const std::vector<ExpressionCurve>& expressionCurves() const;
+    /// Returns both native Multi-mod curves in source order.
+    const std::vector<MultiModCurve>& multiModCurves() const;
+    /// Returns both Multi-mod references in source order.
+    const std::vector<MultiModReference>& multiModReferences() const;
     /// Returns all six wavetable slots in source order.
     const std::vector<WavetableSlot>& wavetableSlots() const;
     /// Returns all parsed sampler instruments in document order.

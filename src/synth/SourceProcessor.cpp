@@ -207,10 +207,18 @@ public:
         float right = 1.0F;
     };
 
+    enum class EnvelopeStage
+    {
+        Attack,
+        Decay,
+        Sustain,
+        Release
+    };
+
     struct Voice
     {
         bool active = false;
-        bool releasing = false;
+        EnvelopeStage envelopeStage = EnvelopeStage::Sustain;
         int note = 0;
         float velocity = 0.0F;
         std::array<double, maxUnison> phases {};
@@ -218,6 +226,9 @@ public:
         double envelope = 0.0;
         double attackSamples = 0.0;
         double attackPosition = 0.0;
+        double decaySamples = 0.0;
+        double decayPosition = 0.0;
+        double sustainLevel = 1.0;
         double releaseSamples = 0.0;
         double releasePosition = 0.0;
         double releaseStartEnvelope = 0.0;
@@ -280,7 +291,10 @@ public:
         config.sampleAudio = nullptr;
         config.level = bounded (config.level, 0.0F, 1.0F);
         config.pan = bounded (config.pan, -1.0F, 1.0F);
+        config.envelopeLevel = bounded (config.envelopeLevel, 0.0F, 1.0F, 1.0F);
         config.attackSeconds = bounded (config.attackSeconds, 0.0F, 60.0F);
+        config.decaySeconds = bounded (config.decaySeconds, 0.0F, 60.0F);
+        config.sustainLevel = bounded (config.sustainLevel, 0.0F, 1.0F, 1.0F);
         config.releaseSeconds = bounded (config.releaseSeconds, 0.0F, 60.0F);
         config.pitchSemitones = bounded (config.pitchSemitones, -49.0F, 49.0F);
         config.wavetablePosition = bounded (config.wavetablePosition, 0.0F, 1.0F);
@@ -356,6 +370,78 @@ public:
         }
     }
 
+    void processBlockWithModulation (
+        std::array<float*, 3> left,
+        std::array<float*, 3> right,
+        const SourceOutputModulation& modulation,
+        const std::size_t sampleCount,
+        const MidiEvent* events,
+        const std::size_t eventCount) noexcept
+    {
+        if (std::any_of (
+                left.begin(), left.end(), [] (const float* buffer) { return buffer == nullptr; })
+            || std::any_of (
+                right.begin(), right.end(), [] (const float* buffer) { return buffer == nullptr; }))
+            return;
+
+        const bool hasRoutes = std::any_of (
+            modulation.routed.begin(), modulation.routed.end(), [] (bool routed) { return routed; });
+        std::size_t eventIndex = 0;
+        for (std::size_t sample = 0; sample < sampleCount; ++sample)
+        {
+            while (events != nullptr
+                   && eventIndex < eventCount
+                   && events[eventIndex].sampleOffset <= sample)
+            {
+                processEvent (events[eventIndex]);
+                ++eventIndex;
+            }
+
+            std::array<float, 3> leftOutput {};
+            std::array<float, 3> rightOutput {};
+            for (auto& voice : voices)
+            {
+                if (! voice.active)
+                    continue;
+
+                const double envelope = advanceEnvelope (voice);
+                const float sourceEnvelope = static_cast<float> (
+                    envelope * config.envelopeLevel);
+                const auto frame = renderVoice (voice, envelope > 0.0);
+                for (std::size_t destination = 0; destination < leftOutput.size(); ++destination)
+                {
+                    float gain;
+                    if (modulation.routed[destination])
+                    {
+                        const float normalized = std::clamp (
+                            modulation.bases[destination]
+                                + evaluateModulationRoute (
+                                    modulation.curves[destination],
+                                    modulation.weights[destination],
+                                    sourceEnvelope),
+                            0.0F, 1.0F);
+                        gain = mixerGain (normalized);
+                    }
+                    else if (hasRoutes)
+                        gain = mixerGain (modulation.bases[destination]);
+                    else
+                        gain = mixerGain (modulation.bases[destination]) * sourceEnvelope;
+                    leftOutput[destination] += static_cast<float> (
+                        frame.left * voice.velocity * gain);
+                    rightOutput[destination] += static_cast<float> (
+                        frame.right * voice.velocity * gain);
+                }
+            }
+            for (std::size_t destination = 0; destination < left.size(); ++destination)
+            {
+                left[destination][sample] =
+                    leftOutput[destination] * leftBaseGain;
+                right[destination][sample] =
+                    rightOutput[destination] * rightBaseGain;
+            }
+        }
+    }
+
 private:
     void prepareWavetable (const DecodedWavetable* table) noexcept
     {
@@ -409,8 +495,10 @@ private:
             * 0.25;
         const float level = config.level * (config.source == SourceType::Sampler && config.normalizeSample
             ? 3.9810717F : 1.0F);
-        leftGain = level * static_cast<float> (std::cos (panAngle));
-        rightGain = level * static_cast<float> (std::sin (panAngle));
+        leftBaseGain = level * static_cast<float> (std::cos (panAngle));
+        rightBaseGain = level * static_cast<float> (std::sin (panAngle));
+        leftGain = leftBaseGain * config.envelopeLevel;
+        rightGain = rightBaseGain * config.envelopeLevel;
 
         if (updateVoices)
         {
@@ -437,7 +525,7 @@ private:
             return;
 
         updateVoicePitch (voice);
-        if (voice.releasing)
+        if (voice.envelopeStage == EnvelopeStage::Release)
         {
             const double progress =
                 voice.releaseSamples > 0.0
@@ -461,26 +549,33 @@ private:
             return;
         }
 
-        const double progress =
-            voice.attackSamples > 0.0
-                ? voice.attackPosition / voice.attackSamples
-                : 1.0;
-        voice.attackSamples =
-            static_cast<double> (config.attackSeconds)
-            * sampleRate;
-        if (voice.attackSamples <= 0.0)
+        if (voice.envelopeStage == EnvelopeStage::Attack)
         {
-            voice.attackPosition = 0.0;
-            voice.envelope = 1.0;
+            const double progress =
+                voice.attackSamples > 0.0
+                    ? voice.attackPosition / voice.attackSamples
+                    : 1.0;
+            voice.attackSamples = static_cast<double> (config.attackSeconds) * sampleRate;
+            voice.attackPosition = std::clamp (progress, 0.0, 1.0) * voice.attackSamples;
+            voice.envelope = voice.attackSamples > 0.0
+                ? voice.attackPosition / voice.attackSamples : 1.0;
             return;
         }
-        voice.attackPosition =
-            std::clamp (progress, 0.0, 1.0)
-            * voice.attackSamples;
-        voice.envelope =
-            std::min (
-                1.0,
-                voice.attackPosition / voice.attackSamples);
+        if (voice.envelopeStage == EnvelopeStage::Decay)
+        {
+            const double progress =
+                voice.decaySamples > 0.0
+                    ? voice.decayPosition / voice.decaySamples
+                    : 1.0;
+            voice.decaySamples = static_cast<double> (config.decaySeconds) * sampleRate;
+            voice.decayPosition = std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
+            voice.sustainLevel = config.sustainLevel;
+            voice.envelope = voice.decaySamples > 0.0
+                ? 1.0 + (voice.sustainLevel - 1.0) * voice.decayPosition / voice.decaySamples
+                : voice.sustainLevel;
+        }
+        else
+            voice.envelope = voice.sustainLevel;
     }
 
     void processEvent (const MidiEvent& event) noexcept
@@ -527,7 +622,7 @@ private:
         for (auto& voice : voices)
         {
             if (voice.active
-                && ! voice.releasing
+                && voice.envelopeStage != EnvelopeStage::Release
                 && voice.note == note)
             {
                 selected = &voice;
@@ -572,8 +667,15 @@ private:
         selected->attackSamples =
             static_cast<double> (config.attackSeconds)
             * sampleRate;
-        selected->envelope =
-            selected->attackSamples > 0.0 ? 0.0 : 1.0;
+        selected->decaySamples =
+            static_cast<double> (config.decaySeconds)
+            * sampleRate;
+        selected->sustainLevel = config.sustainLevel;
+        selected->envelopeStage = selected->attackSamples > 0.0
+            ? EnvelopeStage::Attack
+            : selected->decaySamples > 0.0 ? EnvelopeStage::Decay : EnvelopeStage::Sustain;
+        selected->envelope = selected->attackSamples > 0.0 ? 0.0
+            : selected->decaySamples > 0.0 ? 1.0 : selected->sustainLevel;
         selected->noiseState =
             0x9E3779B9U
             ^ static_cast<std::uint32_t> (note) * 0x85EBCA6BU
@@ -594,7 +696,7 @@ private:
     {
         for (auto& voice : voices)
         {
-            if (! voice.active || voice.releasing || voice.note != note)
+            if (! voice.active || voice.envelopeStage == EnvelopeStage::Release || voice.note != note)
                 continue;
 
             voice.releaseSamples =
@@ -606,7 +708,7 @@ private:
                 voice.active = false;
                 continue;
             }
-            voice.releasing = true;
+            voice.envelopeStage = EnvelopeStage::Release;
             voice.releasePosition = 0.0;
             voice.releaseStartEnvelope = voice.envelope;
         }
@@ -615,7 +717,7 @@ private:
     [[nodiscard]] static double advanceEnvelope (Voice& voice) noexcept
     {
         const double output = voice.envelope;
-        if (voice.releasing)
+        if (voice.envelopeStage == EnvelopeStage::Release)
         {
             voice.releasePosition += 1.0;
             if (voice.releasePosition >= voice.releaseSamples)
@@ -632,20 +734,36 @@ private:
                              / voice.releaseSamples);
             }
         }
-        else
+        else if (voice.envelopeStage == EnvelopeStage::Attack)
         {
-            if (voice.attackSamples <= 0.0)
+            voice.attackPosition += 1.0;
+            if (voice.attackPosition >= voice.attackSamples)
             {
                 voice.envelope = 1.0;
+                voice.envelopeStage = voice.decaySamples > 0.0
+                    ? EnvelopeStage::Decay : EnvelopeStage::Sustain;
+                voice.attackPosition = 0.0;
             }
             else
-            {
-                voice.attackPosition += 1.0;
                 voice.envelope = std::min (
                     1.0,
                     voice.attackPosition / voice.attackSamples);
-            }
         }
+        else if (voice.envelopeStage == EnvelopeStage::Decay)
+        {
+            voice.decayPosition += 1.0;
+            if (voice.decayPosition >= voice.decaySamples)
+            {
+                voice.envelope = voice.sustainLevel;
+                voice.envelopeStage = EnvelopeStage::Sustain;
+                voice.decayPosition = 0.0;
+            }
+            else
+                voice.envelope = 1.0 + (voice.sustainLevel - 1.0)
+                    * voice.decayPosition / voice.decaySamples;
+        }
+        else
+            voice.envelope = voice.sustainLevel;
         return output;
     }
 
@@ -729,7 +847,7 @@ private:
             grain.age += 1.0;
         }
 
-        if (! voice.releasing && grainIntervalStep > 0.0)
+        if (voice.envelopeStage != EnvelopeStage::Release && grainIntervalStep > 0.0)
         {
             if (voice.grainClock >= 1.0)
             {
@@ -847,6 +965,8 @@ private:
     std::array<Voice, voiceCount> voices {};
     float leftGain = 0.0F;
     float rightGain = 0.0F;
+    float leftBaseGain = 0.0F;
+    float rightBaseGain = 0.0F;
     std::uint64_t nextVoiceSerial = 0;
 };
 
@@ -883,6 +1003,23 @@ void SourceProcessor::processBlock (
     impl->processBlock (
         left,
         right,
+        sampleCount,
+        events,
+        eventCount);
+}
+
+void SourceProcessor::processBlockWithModulation (
+    std::array<float*, 3> left,
+    std::array<float*, 3> right,
+    const SourceOutputModulation& modulation,
+    const std::size_t sampleCount,
+    const MidiEvent* events,
+    const std::size_t eventCount) noexcept
+{
+    impl->processBlockWithModulation (
+        left,
+        right,
+        modulation,
         sampleCount,
         events,
         eventCount);
