@@ -8,18 +8,65 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <regex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
 
 namespace setup = solstice::setup;
 namespace win = solstice::win;
+
+constexpr std::size_t kCleanupAttempts = 20;
+constexpr auto kCleanupDelay = std::chrono::milliseconds(50);
+
+struct CleanupResult {
+    std::size_t attempts = 0;
+    std::error_code error;
+};
+
+bool isRetryableCleanupError(const std::error_code& error)
+{
+    return error == std::errc::permission_denied
+           || error == std::error_code(ERROR_ACCESS_DENIED, std::system_category())
+           || error == std::error_code(ERROR_SHARING_VIOLATION, std::system_category())
+           || error == std::error_code(ERROR_LOCK_VIOLATION, std::system_category());
+}
+
+template <typename Remove, typename Wait>
+CleanupResult removeAllWithRetry(const std::filesystem::path& path,
+                                 std::size_t attempts,
+                                 Remove remove,
+                                 Wait wait)
+{
+    CleanupResult result;
+    for (std::size_t attempt = 0; attempt < attempts; ++attempt) {
+        result.attempts = attempt + 1;
+        result.error.clear();
+        remove(path, result.error);
+        if (!result.error || !isRetryableCleanupError(result.error) || result.attempts == attempts)
+            return result;
+        wait();
+    }
+    return result;
+}
+
+CleanupResult removeAllWithRetry(const std::filesystem::path& path)
+{
+    return removeAllWithRetry(
+        path,
+        kCleanupAttempts,
+        [](const auto& candidate, auto& error) {
+            std::filesystem::remove_all(candidate, error);
+        },
+        [] { std::this_thread::sleep_for(kCleanupDelay); });
+}
 
 std::filesystem::path temporaryDirectory(const char* name)
 {
@@ -191,7 +238,13 @@ struct Fixture {
                      {{ patch(site.rva, before, vstAfter) }}, 1 };
     }
 
-    ~Fixture() { std::filesystem::remove_all(root); }
+    ~Fixture()
+    {
+        const auto result = removeAllWithRetry(root);
+        CHECK_MESSAGE(!result.error,
+                      "Could not remove fixture directory after "
+                          << result.attempts << " attempts: " << result.error.message());
+    }
 };
 
 void requireNoTempFiles(const std::filesystem::path& root)
@@ -216,6 +269,54 @@ std::vector<std::byte> byteList(std::string_view text)
 }
 
 } // namespace
+
+TEST_CASE("fixture cleanup retries transient file locks and keeps final failure evidence")
+{
+    std::array<std::error_code, 2> transient {{
+        std::error_code(ERROR_ACCESS_DENIED, std::system_category()),
+        std::error_code(ERROR_SHARING_VIOLATION, std::system_category())
+    }};
+
+    for (const auto& error : transient) {
+        const auto path = temporaryDirectory(error.value() == ERROR_ACCESS_DENIED
+                                                 ? "cleanup-access-denied"
+                                                 : "cleanup-sharing-violation");
+        std::size_t attempts = 0;
+        std::size_t waits = 0;
+        const auto result = removeAllWithRetry(
+            path,
+            5,
+            [&attempts, &error](const auto& candidate, auto& current) {
+                ++attempts;
+                current = attempts < 3 ? error : std::error_code {};
+                if (!current)
+                    std::filesystem::remove_all(candidate, current);
+            },
+            [&waits] { ++waits; });
+
+        CHECK(attempts == 3);
+        CHECK(waits == 2);
+        CHECK(result.attempts == 3);
+        CHECK_FALSE(result.error);
+        CHECK_FALSE(std::filesystem::exists(path));
+    }
+
+    const auto path = temporaryDirectory("cleanup-failure");
+    std::size_t waits = 0;
+    const auto expected =
+        std::error_code(ERROR_SHARING_VIOLATION, std::system_category());
+    const auto result = removeAllWithRetry(
+        path,
+        3,
+        [&expected](const auto&, auto& error) { error = expected; },
+        [&waits] { ++waits; });
+
+    CHECK(result.attempts == 3);
+    CHECK(waits == 2);
+    CHECK(result.error == expected);
+    std::error_code ignored;
+    std::filesystem::remove_all(path, ignored);
+}
 
 TEST_CASE("setup detects missing, unsupported, and locked targets")
 {
