@@ -31,7 +31,7 @@ tests/
 - `app` depends on all feature modules. Feature modules do not depend on `app`.
 - `ui` consumes typed view models and emits typed actions. It does not open files, run patch scripts, or call the VST3 directly.
 - `preset` depends only on the C++ standard library and generated schema data. It knows nothing about JUCE, Windows paths, or VST3.
-- `host` depends on JUCE Audio plus small `win` utilities. It never parses editor text.
+- `host` depends on JUCE Audio, `synth`, and small `win` utilities. It never parses editor text.
 - `synth` depends on JUCE Audio, `preset`, and small `win` path utilities. It never writes files. The audio callback never parses the preset or resolves assets.
 - `setup` and `soundpacks` own their own recovery journals. Do not create a generic transaction framework for two different operations.
 - `win` owns filesystem details and never knows Equator2 concepts.
@@ -93,7 +93,9 @@ snapshot() -> SourceFeedback
 
 `app` selects the ROLI Studio Player VST3 engine or the Solstice synth engine. `host/LiveAudio` owns audio devices and MIDI, so both engines use one live processing path. The VST3 adapter keeps `PresetStateAdapter`, plugin state readback, and parameter discovery. `synth` owns the original processor and its runtime compiler.
 
-Compilation, file reads, and asset decoding run off the audio thread. `RuntimePreset` owns copied values and route tables. The processor copies the configuration and owns its voices and buffers. The asset owner keeps the borrowed decoded data alive and unchanged until the processor stops and is destroyed. The audio callback processes MIDI and buffers without allocation or file access. The active engine keeps its current runtime state until the next compile completes. A failed swap leaves that state and the audio output active.
+`host/LiveAudioEngine` gives both engines the same prepare, process, reset, and release boundary. `HostService` compiles native candidates with `LocalAssetResolver` on a worker. ROLI preset reloads use a candidate `HostSession`. The live callback adopts at most one candidate at block entry. The control thread retires the old engine only after the callback acknowledges that generation.
+
+Compilation, file reads, and asset decoding run off the audio thread. `RuntimePreset` owns copied values and route tables. The processor copies the configuration and owns its voices and buffers. The asset owner keeps the borrowed decoded data alive and unchanged until the processor stops and is destroyed. The native adapter splits variable host blocks into chunks of at most 512 frames and rebases each MIDI offset for its chunk. The audio callback processes MIDI and buffers without allocation or file access. The active engine keeps its current runtime state until the next compile completes. A failed compile, load, prepare, or swap leaves that state and the audio output active. After a swap, Solstice replays the held-note and MPE state into the new generation.
 
 The VST3 engine and the Solstice engine share no proprietary implementation. The VST3 state remains opaque compatibility data. The Solstice engine implements the behavior that [Solstice synth engine](specs/SYNTH_ENGINE.md) defines from controlled exports and audio observations.
 

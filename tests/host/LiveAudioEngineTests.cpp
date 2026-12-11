@@ -1,0 +1,377 @@
+#include <doctest/doctest.h>
+
+#include "LiveAudioEngine.h"
+#include "Preset.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <malloc.h>
+#include <memory>
+#include <new>
+#include <string>
+#include <vector>
+
+namespace
+{
+class CountingEngine final : public solstice::host::LiveAudioEngine
+{
+public:
+    explicit CountingEngine(
+        int* destructionCountIn, int* releaseCountIn = nullptr)
+        : destructionCount(destructionCountIn),
+          releaseCount(releaseCountIn)
+    {
+    }
+
+    ~CountingEngine() override
+    {
+        ++*destructionCount;
+    }
+
+    void prepare(double, int) override {}
+    void processBlock(juce::AudioBuffer<float>&,
+                      juce::MidiBuffer&) noexcept override {}
+    void reset() noexcept override {}
+    void release() override
+    {
+        if (releaseCount != nullptr)
+            ++*releaseCount;
+    }
+
+private:
+    int* destructionCount;
+    int* releaseCount;
+};
+
+thread_local bool countAllocations = false;
+thread_local std::size_t allocationCount = 0;
+}
+
+void* operator new (std::size_t size)
+{
+    if (countAllocations)
+        ++allocationCount;
+    if (auto* memory = std::malloc (std::max (size, std::size_t {1})))
+        return memory;
+    throw std::bad_alloc {};
+}
+
+void* operator new[] (std::size_t size)
+{
+    return ::operator new (size);
+}
+
+void operator delete (void* memory) noexcept
+{
+    std::free (memory);
+}
+
+void operator delete[] (void* memory) noexcept
+{
+    ::operator delete (memory);
+}
+
+void operator delete (void* memory, std::size_t) noexcept
+{
+    ::operator delete (memory);
+}
+
+void operator delete[] (void* memory, std::size_t) noexcept
+{
+    ::operator delete (memory);
+}
+
+void* operator new (std::size_t size, std::align_val_t alignment)
+{
+    if (countAllocations)
+        ++allocationCount;
+    if (auto* memory = _aligned_malloc (
+            std::max (size, std::size_t {1}),
+            static_cast<std::size_t> (alignment)))
+        return memory;
+    throw std::bad_alloc {};
+}
+
+void* operator new[] (std::size_t size, std::align_val_t alignment)
+{
+    return ::operator new (size, alignment);
+}
+
+void operator delete (void* memory, std::align_val_t) noexcept
+{
+    _aligned_free (memory);
+}
+
+void operator delete[] (void* memory, std::align_val_t) noexcept
+{
+    _aligned_free (memory);
+}
+
+void operator delete (void* memory, std::size_t, std::align_val_t) noexcept
+{
+    _aligned_free (memory);
+}
+
+void operator delete[] (void* memory, std::size_t, std::align_val_t) noexcept
+{
+    _aligned_free (memory);
+}
+
+namespace
+{
+std::shared_ptr<const solstice::preset::PresetDocument> noiseDocument ()
+{
+    auto baseline = solstice::preset::baseline();
+    const auto set = [&] (const std::string& id, const std::string& value)
+    {
+        const auto parameter = std::find_if (
+            baseline.parameters.begin(), baseline.parameters.end(),
+            [&] (const solstice::preset::BaselineParameter& item)
+            { return item.id == id; });
+        REQUIRE(parameter != baseline.parameters.end());
+        parameter->defaultToken = value;
+    };
+    for (std::size_t slot = 1; slot <= 6; ++slot)
+    {
+        const auto source = "Source " + std::to_string (slot) + " ";
+        set (source + "Enabled", slot == 1 ? "1" : "0");
+        set (source + "Type", "2");
+        set (source + "Level", "1");
+        for (const auto* bus : {
+                 "Filter 1", "Filter 2", "FX 1", "FX 2", "Dry" })
+            set (source + "to " + std::string (bus) + " Mixer Gain",
+                 slot == 1 && std::string_view (bus) == "Dry"
+                     ? "1" : "0");
+    }
+    set ("Filter Routing Type", "1");
+    set ("Output to FX 1 Mixer Gain", "0");
+    set ("Output to FX 2 Mixer Gain", "0");
+    set ("Output to Dry Mixer Gain", "1");
+    set ("Amp Envelope Release", "0.2");
+    auto bytes = solstice::preset::emitCanonical (
+        baseline, "00000000000000000000000000000002");
+    const auto start = bytes.find ("<MODMATRIX>");
+    const auto end = bytes.find ("</MODMATRIX>", start);
+    REQUIRE(start != std::string::npos);
+    REQUIRE(end != std::string::npos);
+    bytes.replace (
+        start + std::string_view {"<MODMATRIX>"}.size(),
+        end - start - std::string_view {"<MODMATRIX>"}.size(),
+        "\r\n");
+    const auto parsed = solstice::preset::parse (std::move (bytes));
+    REQUIRE(parsed.valid());
+    return parsed.document;
+}
+
+solstice::host::LiveAudioEngineResult compileNoise ()
+{
+    return solstice::host::compilePresetEngine (
+        *noiseDocument(), 48000.0, {}, {});
+}
+
+void appendNoteEvents (juce::MidiBuffer& midi, int start, int end)
+{
+    if (start <= 0 && end > 0)
+        midi.addEvent (juce::MidiMessage::noteOn (1, 60, 100.0F), 0 - start);
+    if (start <= 100 && end > 100)
+        midi.addEvent (juce::MidiMessage::pitchWheel (1, 10000), 100 - start);
+    if (start <= 300 && end > 300)
+        midi.addEvent (
+            juce::MidiMessage::channelPressureChange (1, 72), 300 - start);
+    if (start <= 500 && end > 500)
+        midi.addEvent (
+            juce::MidiMessage::controllerEvent (1, 74, 30), 500 - start);
+    if (start <= 700 && end > 700)
+        midi.addEvent (
+            juce::MidiMessage::noteOff (1, 60, 90.0F), 700 - start);
+}
+} // namespace
+
+TEST_CASE("engine handoff adopts one candidate at block entry")
+{
+    int destructions = 0;
+    solstice::host::LiveAudioEngineHandoff handoff;
+    auto first = std::make_unique<CountingEngine>(&destructions);
+    auto* firstPointer = first.get();
+    handoff.start(std::move(first), 1);
+    CHECK(handoff.active() == firstPointer);
+    CHECK(handoff.generation() == 1);
+
+    auto second = std::make_unique<CountingEngine>(&destructions);
+    auto* secondPointer = second.get();
+    CHECK(handoff.publish(std::move(second), 2).empty());
+    CHECK_FALSE(handoff.accept(2));
+    CHECK(handoff.active() == firstPointer);
+
+    auto extra = std::make_unique<CountingEngine>(&destructions);
+    CHECK(handoff.publish(std::move(extra), 3)
+          == "A live audio candidate is already waiting.");
+    CHECK(handoff.blockEntry() == secondPointer);
+    CHECK(handoff.generation() == 2);
+    CHECK(handoff.accept(2));
+    CHECK(handoff.active() == secondPointer);
+    CHECK(destructions == 2);
+
+    handoff.clear();
+    CHECK(destructions == 3);
+}
+
+TEST_CASE("engine handoff releases a rejected candidate")
+{
+    int destructions = 0;
+    int releases = 0;
+    solstice::host::LiveAudioEngineHandoff handoff;
+    auto first = std::make_unique<CountingEngine>(
+        &destructions, &releases);
+    handoff.start(std::move(first), 1);
+    auto second = std::make_unique<CountingEngine>(
+        &destructions, &releases);
+    REQUIRE(handoff.publish(std::move(second), 2).empty());
+
+    CHECK(handoff.reject(2));
+    CHECK(handoff.generation() == 1);
+    CHECK(releases == 1);
+    CHECK(destructions == 1);
+
+    handoff.clear();
+    CHECK(releases == 2);
+    CHECK(destructions == 2);
+}
+
+TEST_CASE("engine handoff ignores a stale reset generation")
+{
+    int destructions = 0;
+    solstice::host::LiveAudioEngineHandoff handoff;
+    handoff.start (std::make_unique<CountingEngine>(&destructions), 2);
+
+    CHECK_FALSE(handoff.recordReset (1));
+    CHECK(handoff.generation() == 2);
+    CHECK(handoff.recordReset (3));
+    CHECK(handoff.generation() == 3);
+}
+
+TEST_CASE("native live engine chunks a variable host block with rebased MIDI")
+{
+    auto single = compileNoise();
+    auto chunked = compileNoise();
+    REQUIRE(single.ok());
+    REQUIRE(chunked.ok());
+    single.engine->prepare (48000.0, 2048);
+    chunked.engine->prepare (48000.0, 2048);
+
+    juce::AudioBuffer<float> expected (2, 2048);
+    juce::MidiBuffer expectedMidi;
+    appendNoteEvents (expectedMidi, 0, 2048);
+    single.engine->processBlock (expected, expectedMidi);
+
+    juce::AudioBuffer<float> actual (2, 2048);
+    const std::array<int, 5> sizes {64, 448, 512, 512, 512};
+    int position = 0;
+    for (const auto size : sizes)
+    {
+        juce::AudioBuffer<float> part (2, size);
+        juce::MidiBuffer midi;
+        appendNoteEvents (midi, position, position + size);
+        chunked.engine->processBlock (part, midi);
+        for (int channel = 0; channel < 2; ++channel)
+            actual.copyFrom (
+                channel, position, part, channel, 0, size);
+        position += size;
+    }
+
+    REQUIRE(position == actual.getNumSamples());
+    CHECK(expected.getRMSLevel (0, 0, actual.getNumSamples()) > 0.001);
+    for (int channel = 0; channel < 2; ++channel)
+        for (int sample = 0; sample < actual.getNumSamples(); ++sample)
+            CHECK(expected.getSample (channel, sample)
+                  == actual.getSample (channel, sample));
+}
+
+TEST_CASE("native live engine allocates no memory in the audio callback")
+{
+    auto compiled = compileNoise();
+    REQUIRE(compiled.ok());
+    compiled.engine->prepare (48000.0, 2048);
+    juce::AudioBuffer<float> buffer (2, 2048);
+    juce::MidiBuffer midi;
+    appendNoteEvents (midi, 0, 2048);
+
+    allocationCount = 0;
+    countAllocations = true;
+    compiled.engine->processBlock (buffer, midi);
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+}
+
+TEST_CASE("native live engine releases CC123 but resets CC120")
+{
+    auto released = compileNoise();
+    auto reset = compileNoise();
+    REQUIRE(released.ok());
+    REQUIRE(reset.ok());
+    released.engine->prepare (48000.0, 512);
+    reset.engine->prepare (48000.0, 512);
+
+    juce::AudioBuffer<float> releasedBuffer (2, 512);
+    juce::MidiBuffer releasedMidi;
+    releasedMidi.addEvent (
+        juce::MidiMessage::noteOn (1, 60, 100.0F), 0);
+    releasedMidi.addEvent (
+        juce::MidiMessage::allNotesOff (1), 128);
+    released.engine->processBlock (releasedBuffer, releasedMidi);
+
+    juce::AudioBuffer<float> resetBuffer (2, 512);
+    juce::MidiBuffer resetMidi;
+    resetMidi.addEvent (
+        juce::MidiMessage::noteOn (1, 60, 100.0F), 0);
+    resetMidi.addEvent (
+        juce::MidiMessage::allSoundOff (1), 128);
+    reset.engine->processBlock (resetBuffer, resetMidi);
+
+    CHECK(releasedBuffer.getRMSLevel (0, 0, 128) > 0.001);
+    CHECK(releasedBuffer.getRMSLevel (0, 129, 382) > 0.001);
+    CHECK(resetBuffer.getRMSLevel (0, 129, 382) == 0.0F);
+    CHECK(resetBuffer.getRMSLevel (1, 129, 382) == 0.0F);
+}
+
+TEST_CASE("native live engine scales JUCE float velocity")
+{
+    auto soft = compileNoise();
+    auto loud = compileNoise();
+    REQUIRE(soft.ok());
+    REQUIRE(loud.ok());
+    soft.engine->prepare (48000.0, 512);
+    loud.engine->prepare (48000.0, 512);
+
+    juce::AudioBuffer<float> softBuffer (2, 512);
+    juce::AudioBuffer<float> loudBuffer (2, 512);
+    juce::MidiBuffer softMidi;
+    juce::MidiBuffer loudMidi;
+    softMidi.addEvent (
+        juce::MidiMessage::noteOn (1, 60, 0.25F), 0);
+    loudMidi.addEvent (
+        juce::MidiMessage::noteOn (1, 60, 1.0F), 0);
+    soft.engine->processBlock (softBuffer, softMidi);
+    loud.engine->processBlock (loudBuffer, loudMidi);
+
+    const auto softRms = softBuffer.getRMSLevel (0, 0, 512);
+    const auto loudRms = loudBuffer.getRMSLevel (0, 0, 512);
+    CHECK(softRms > 0.001);
+    CHECK(softRms < loudRms * 0.5F);
+}
+
+TEST_CASE("native compile reports a missing active asset")
+{
+    const auto plan = solstice::preset::planParamValue (
+        *noiseDocument(), "Source 1 Type", "0");
+    REQUIRE(plan.valid());
+    const auto edited = solstice::preset::apply (
+        *noiseDocument(), plan.plan);
+    REQUIRE(edited.valid());
+
+    const auto result = solstice::host::compilePresetEngine (
+        *edited.document, 48000.0, {}, {});
+    CHECK_FALSE(result.ok());
+    CHECK(result.error.find ("unavailable") != std::string::npos);
+}

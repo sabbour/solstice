@@ -3,6 +3,7 @@
 #include "HostSession.h"
 #include "HostMidi.h"
 #include "LiveOutput.h"
+#include "LiveAudioEngine.h"
 
 #include <cstdint>
 #include <memory>
@@ -55,10 +56,53 @@ public:
     // Stored device state that does not open falls back to the default devices.
     [[nodiscard]] HostResult open (HostSession& session, const LiveAudioSettings& settings = {});
 
-    // Message thread. Re-prepares the current processor after a full-state update.
-    // It keeps the audio device, MIDI inputs, and active note records open.
-    // Processor exceptions return an error. The caller can close the connection.
+    /**
+     * Message thread. Opens live audio with one prepared engine owner. The
+     * instance keeps the engine until close. Device errors return a result and
+     * discard the engine.
+     */
+    [[nodiscard]] HostResult open (
+        std::unique_ptr<LiveAudioEngine> engine,
+        const LiveAudioSettings& settings = {});
+
+    /**
+     * Message thread. Publishes one prepared candidate for the next audio
+     * block. At most one candidate can wait. A duplicate generation or a
+     * pending candidate returns an error and retains the active engine.
+     */
+    [[nodiscard]] HostResult publish (
+        std::unique_ptr<LiveAudioEngine> engine,
+        std::uint64_t stateGeneration);
+
+    /**
+     * Message thread. Replays the active held-note state after an in-place
+     * state load. New production loads publish a candidate instead.
+     */
     [[nodiscard]] HostResult refresh();
+
+    /**
+     * Message thread. Completes ownership retirement after the audio callback
+     * adopts stateGeneration. The function returns false while the swap waits.
+     * It never allocates and it does not process audio.
+     */
+    [[nodiscard]] bool acceptPublishedState (
+        std::uint64_t stateGeneration);
+
+    /**
+     * Message thread. Releases one candidate that the callback did not adopt.
+     * It returns false after adoption or for another generation.
+     */
+    [[nodiscard]] bool rejectPublishedState (
+        std::uint64_t stateGeneration);
+
+    /** Any thread. Returns the generation used by the active audio callback. */
+    [[nodiscard]] std::uint64_t stateGeneration() const noexcept;
+
+    /** Any thread. Returns the current device sample rate, or 48 kHz while closed. */
+    [[nodiscard]] double sampleRate() const noexcept;
+
+    /** Message thread. Resets the active engine at the next live callback. */
+    [[nodiscard]] HostResult reset (std::uint64_t stateGeneration);
 
     // Message thread. Returns the device manager. The instance owns it for its whole life.
     // It has no open device before open or after close.
@@ -115,6 +159,10 @@ public:
 
 private:
     class Impl;
+    [[nodiscard]] HostResult openEngine (
+        std::unique_ptr<LiveAudioEngine> engine,
+        HostSession* session,
+        const LiveAudioSettings& settings);
     std::unique_ptr<Impl> impl;
 };
 } // namespace solstice::host

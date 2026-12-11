@@ -169,6 +169,7 @@ public:
 
 private:
     friend class LiveAudio;
+    friend class HostSessionEngine;
 
     class Impl;
     explicit HostSession (std::unique_ptr<Impl>);

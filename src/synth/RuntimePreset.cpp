@@ -575,11 +575,14 @@ float addSample (float current, float input, float gain) noexcept
     return std::abs (sum) < std::numeric_limits<float>::min() ? 0.0F : sum;
 }
 
-void mix (StereoBlock& target, const StereoBlock& input, float gain) noexcept
+void mix (StereoBlock& target, const StereoBlock& input, float gain,
+          std::size_t frameCount = StereoBlock::frames) noexcept
 {
     if (gain == 0.0F)
         return;
-    for (std::size_t frame = 0; frame < StereoBlock::frames; ++frame)
+    for (std::size_t frame = 0;
+         frame < std::min (frameCount, StereoBlock::frames);
+         ++frame)
     {
         target.left[frame] = addSample (target.left[frame], input.left[frame], gain);
         target.right[frame] = addSample (target.right[frame], input.right[frame], gain);
@@ -879,8 +882,11 @@ void PresetProcessor::reset() noexcept
     effects.reset();
 }
 
-void PresetProcessor::processBlock (StereoBlock& output, const MidiEvent* events, std::size_t eventCount) noexcept
+void PresetProcessor::processBlock (StereoBlock& output, const MidiEvent* events,
+                                    std::size_t eventCount,
+                                    std::size_t frameCount) noexcept
 {
+    frameCount = std::min (frameCount, StereoBlock::frames);
     for (auto& bus : outputBuses)
         bus = {};
     for (auto& filter : filterBuses)
@@ -902,12 +908,14 @@ void PresetProcessor::processBlock (StereoBlock& output, const MidiEvent* events
         }
         sources[i].processBlockWithModulation (
             left, right, outputModulation,
-            StereoBlock::frames, events, eventCount);
+            frameCount, events, eventCount);
         for (std::size_t filter = 0; filter < filters.size(); ++filter)
             for (std::size_t destination = 0; destination < buffers.size(); ++destination)
-                mix (filterBuses[filter][destination], buffers[destination], sends[filter]);
+                mix (filterBuses[filter][destination], buffers[destination],
+                     sends[filter], frameCount);
         for (std::size_t destination = 0; destination < buffers.size(); ++destination)
-            mix (outputBuses[destination], buffers[destination], sends[outputStart + destination]);
+            mix (outputBuses[destination], buffers[destination],
+                 sends[outputStart + destination], frameCount);
     }
 
     for (std::size_t filter = 0; filter < filters.size(); ++filter)
@@ -916,16 +924,17 @@ void PresetProcessor::processBlock (StereoBlock& output, const MidiEvent* events
         {
             auto& bus = filterBuses[filter][destination];
             filters[filter][destination]->processBlock (
-                bus.left.data(), bus.right.data(), StereoBlock::frames);
-            mix (outputBuses[destination], bus, filterSends[filter][destination]);
+                bus.left.data(), bus.right.data(), frameCount);
+            mix (outputBuses[destination], bus,
+                 filterSends[filter][destination], frameCount);
         }
     }
 
     effects.processBlock (outputBuses[0].left.data(), outputBuses[0].right.data(),
-                          outputBuses[1].left.data(), outputBuses[1].right.data(), StereoBlock::frames);
+                          outputBuses[1].left.data(), outputBuses[1].right.data(), frameCount);
 
     output = outputBuses[0];
-    mix (output, outputBuses[1], 1.0F);
-    mix (output, outputBuses[2], 1.0F);
+    mix (output, outputBuses[1], 1.0F, frameCount);
+    mix (output, outputBuses[2], 1.0F, frameCount);
 }
 } // namespace solstice::synth

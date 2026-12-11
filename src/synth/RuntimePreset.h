@@ -207,10 +207,13 @@ public:
     // Control thread. Clears the voices, their random state, and the filter history. It cannot fail.
     void reset() noexcept;
 
-    // Audio thread. Overwrites the block. It borrows sorted MIDI events for this call.
-    // It ignores invalid events and events outside the block. It cannot fail or allocate.
+    // Audio thread. Overwrites one complete or partial block. It borrows sorted
+    // MIDI events for this call. It ignores invalid events and events outside
+    // the requested frames. Frame counts above 512 stop at 512. It cannot fail
+    // or allocate.
     void processBlock (StereoBlock& output, const MidiEvent* events = nullptr,
-                       std::size_t eventCount = 0) noexcept;
+                       std::size_t eventCount = 0,
+                       std::size_t frameCount = StereoBlock::frames) noexcept;
 
 private:
     std::array<SourceProcessor, 6> sources;
