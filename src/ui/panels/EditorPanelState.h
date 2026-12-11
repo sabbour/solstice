@@ -140,6 +140,7 @@ struct EditorPanelState
     int effectSlot { 0 };
     EditorOverlay overlay { EditorOverlay::None };
     juce::String modulationTarget; // the destination of the open modulation pop-up
+    std::optional<ModulationSourceId> modulationSource; // the source of a pop-up that a source tab opens
     std::optional<FocusTarget> focus;
     std::optional<FocusTarget> opener; // the control that gets the focus when the overlay closes
     juce::String pointed;              // the control under the pointer, or empty
@@ -209,10 +210,14 @@ struct ToggleGlobal
 {
 };
 
-/** A context request on a destination control. The target is the control that opens the pop-up. */
+/**
+ * A context request on a destination control or a source tab. The target is the control that opens the pop-up. A
+ * source tab also sets the source, and the pop-up then shows the connections from that source.
+ */
 struct OpenModulation
 {
     FocusTarget target;
+    std::optional<ModulationSourceId> source;
 };
 
 /** Escape, the close button, or a click outside the overlay. */

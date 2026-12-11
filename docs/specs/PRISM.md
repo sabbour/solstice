@@ -64,7 +64,7 @@ Solstice stores downloaded audio, local working copies, stems, and cached result
 
 When you remove a source, Solstice disables **Retry** and cancels its jobs. After those jobs stop, Solstice removes the job records and cached source data. The original local file and saved presets stay intact.
 
-Automatic and manual edits work on a copy. **Save As** follows the [preset editing rules](PRESET_EDITING.md#save-or-make-a-copy) and gives the result a new UUID. This copy needs a path that differs from the starting preset and the preset that was open before PRISM. Solstice never writes factory presets.
+Automatic and manual edits work on a copy. **Save As** follows the [preset editing rules](PRESET_EDITING.md#save-or-make-a-copy) and gives the result a new UUID. This copy needs a path that differs from the starting preset and the preset that was open before PRISM. A PRISM copy never goes into the Factory Library.
 
 ## Acceptance
 

@@ -33,10 +33,12 @@ juce::String kindName(SourceKind kind)
     return "source";
 }
 
+constexpr auto boostCaption { "+12DB BOOST" };
+
 // The stored source types that have their own fields in the catalog.
 constexpr const char* storedTypes[] { "Noise", "Sampler", "Granular" };
 
-// The grid labels drop the source type and the unit words, for example "Start Offset" and "Normalisation".
+// The grid labels drop the source type and the unit words, for example "Rate" for "Granular Rate".
 ControlLabel sampleLabel(const juce::String& type)
 {
     return [type](const ControlSpec& spec)
@@ -163,6 +165,9 @@ SourcePanel::SourcePanel(int source)
         fields_.knob(noise_, id("Noise Width"), "Width");
         fields_.knob(noise_, id("Noise Density"), "Density");
         fields_.selector(readOnly_, id("Type"), "Source type");
+        // Equator2 shows Sampler Normalisation Gain as the +12DB BOOST switch: 0dB is off and +12dB is on.
+        fields_.knob(sampler_, id("Sampler Start Offset"), "Start Offset");
+        fields_.toggle(sampler_, id("Sampler Normalisation Gain"), "+12dB boost");
     }
 
     auto content = std::make_unique<ComboBox>();
@@ -178,23 +183,23 @@ SourcePanel::SourcePanel(int source)
     addChildComponent(readOnlyDisplay_);
     addChildComponent(readOnlyHelp_);
 
-    // The sample group shows the stored fields of the Sampler or the Granular type. sourceTypeControls gives a spec for
-    // each field of Source N. The other leftover fields go to MORE. The mixer sends are on ROUTING.
+    // The sample group shows the stored fields of the Granular type. sourceTypeControls gives a spec for each field of
+    // Source N. The other leftover fields go to MORE. The mixer sends are on ROUTING.
     const auto forward = [this](const ControlEvent& event) { send(event); };
     const auto typeControls = [valid, source](const char* type)
     {
         return valid ? sourceTypeControls(source, type) : std::vector<const ControlSpec*> {};
     };
-    samplerGrid_ = std::make_unique<SchemaControlGrid>(typeControls("Sampler"), forward, sampleLabel("Sampler"));
     granularGrid_ = std::make_unique<SchemaControlGrid>(typeControls("Granular"), forward, sampleLabel("Granular"));
-    samplerView_ = std::make_unique<ScrollPanel>(*samplerGrid_, [this](int width) { return samplerGrid_->heightForWidth(width); });
+
     granularView_ = std::make_unique<ScrollPanel>(*granularGrid_,
                                                   [this](int width) { return granularGrid_->heightForWidth(width); });
     contentLine_.setName("Content name");
     sample_.addAndMakeVisible(contentLine_);
     sample_.addAndMakeVisible(sampleDisplay_);
     sample_.addAndMakeVisible(sampleHelp_);
-    sample_.addChildComponent(*samplerView_);
+    sampler_.setInterceptsMouseClicks(false, true);
+    sample_.addChildComponent(sampler_);
     sample_.addChildComponent(*granularView_);
 
     std::vector<const ControlSpec*> more;
@@ -234,12 +239,22 @@ SourcePanel::SourcePanel(int source)
 
 SourcePanel::~SourcePanel() = default;
 
+void SourcePanel::setLiveTrace(const std::vector<GraphPoint>& trace)
+{
+    if (trace == live_)
+        return;
+    live_ = trace;
+    const auto& shown = live_.empty() || isPoweredOff() ? model_.display : live_;
+    for (auto* display : { &wavetableDisplay_, &noiseDisplay_, &sampleDisplay_, &readOnlyDisplay_ })
+        display->setTrace(shown);
+}
+
 void SourcePanel::setModel(SourcePanelModel model)
 {
     model_ = std::move(model);
     // A powered-off source keeps its controls enabled, so the user can edit it before turning it on.
     fields_.setValues(model_.values, model_.enabled);
-    samplerGrid_->setValues(model_.values, model_.enabled);
+
     granularGrid_->setValues(model_.values, model_.enabled);
     moreGrid_->setValues(model_.values, model_.enabled);
     moreButton_.setEnabled(model_.enabled);
@@ -256,7 +271,7 @@ void SourcePanel::setModel(SourcePanelModel model)
         CurveModel shown;
         shown.id = section_ + " " + suffix;
         shown.label = label;
-        shown.trace = model_.display;
+        shown.trace = live_.empty() || off ? model_.display : live_;
         shown.readOnly = true;
         shown.enabled = model_.enabled && !off;
         graph.setModel(std::move(shown));
@@ -315,7 +330,7 @@ void SourcePanel::updateKind()
     ringMod_.setVisible(wavetable);
     noise_.setVisible(noise);
     sample_.setVisible(sample);
-    samplerView_->setVisible(kind_ == SourceKind::Sampler);
+    sampler_.setVisible(kind_ == SourceKind::Sampler);
     granularView_->setVisible(kind_ == SourceKind::Granular);
     readOnly_.setVisible(unknown);
     readOnlyDisplay_.setVisible(unknown);
@@ -339,8 +354,7 @@ juce::Component* SourcePanel::control(const juce::String& schemaId) const
         return found;
     if (auto* found = filter_.control(schemaId))
         return found;
-    if (auto* found = samplerGrid_->control(schemaId))
-        return found;
+
     if (auto* found = granularGrid_->control(schemaId))
         return found;
     return moreGrid_->control(schemaId);
@@ -444,9 +458,9 @@ void SourcePanel::resized()
     column.removeFromTop(gap * 2);
     placeRow({ { id("Noise Width"), cell }, { id("Noise Density"), cell } }, column.withHeight(knobs), knobs);
 
-    // Sampler and Granular: the title and the content name on the top line. A Sampler source shows its two stored fields
-    // at the right of the display. A Granular source has more fields, so they go under a short display and scroll if
-    // they need more height.
+    // Sampler and Granular: the title and the content name on the top line. A Sampler source shows the display across
+    // the group and its two stored fields in one row under it, as in Equator2. A Granular source has more fields, so
+    // they go under a short display and scroll if they need more height.
     sample_.setBounds(local(canvas::sourceDisplay));
     {
         auto area = sample_.getLocalBounds().reduced(pad);
@@ -459,15 +473,26 @@ void SourcePanel::resized()
             const auto split = local(canvas::granularDisplay).getBottom() - sample_.getY();
             sampleDisplay_.setBounds(area.withBottom(split - pad));
             granularView_->setBounds(area.withTop(split));
-            samplerView_->setBounds({});
+            sampler_.setBounds({});
         }
         else
         {
-            sampleDisplay_.setBounds(area.withWidth(area.getWidth() / 2));
-            samplerView_->setBounds(area.withTrimmedLeft(area.getWidth() / 2 + gap));
+            // The caption of the switch sits above it, so the row is one caption taller than the knob.
+            const auto rowHeight = knobs + tokens::type::caption.lineHeight;
+            sampler_.setBounds(area.removeFromBottom(rowHeight));
+            sampleDisplay_.setBounds(area.withTrimmedBottom(gap));
+            const auto boost = static_cast<int>(std::ceil(textWidth(boostCaption, tokens::type::caption)));
+            const auto offsetWidth = std::max(cell, static_cast<int>(std::ceil(textWidth("Start Offset", tokens::type::caption))));
+            auto samplerRow = sampler_.getLocalBounds().withSizeKeepingCentre(offsetWidth + gap * 4 + boost, rowHeight);
+            if (auto* offset = id("Sampler Start Offset"))
+                offset->setBounds(samplerRow.removeFromLeft(offsetWidth).withTrimmedTop(rowHeight - knobs));
+            samplerRow.removeFromLeft(gap * 4);
+            if (auto* toggle = id("Sampler Normalisation Gain"))
+                toggle->setBounds(samplerRow.withTrimmedTop(tokens::type::caption.lineHeight + tokens::space::xs)
+                                      .withHeight(tokens::size::switchHeight)
+                                      .withSizeKeepingCentre(tokens::size::switchWidth, tokens::size::switchHeight));
             granularView_->setBounds({});
         }
-        samplerView_->relayout();
         granularView_->relayout();
     }
 
@@ -532,6 +557,15 @@ void SourcePanel::paint(juce::Graphics& graphics)
         caption(noise_, "NOISE", 0);
     if (sample_.isVisible())
         caption(sample_, kind_ == SourceKind::Granular ? "GRANULAR" : "SAMPLER", 0);
+    if (const auto* boost = fields_.placed(section_ + " Sampler Normalisation Gain");
+        boost != nullptr && sampler_.isVisible() && boost->isVisible())
+    {
+        const auto area = getLocalArea(&sampler_, boost->getBounds());
+        drawText(graphics, boostCaption,
+                 juce::Rectangle<int>(area.getCentreX() - getWidth() / 2, area.getY() - tokens::space::xs - tokens::type::caption.lineHeight,
+                                      getWidth(), tokens::type::caption.lineHeight),
+                 tokens::type::caption, ink, juce::Justification::centred);
+    }
 
     // The accent line marks the top of the center while a source is expanded.
     graphics.setColour(colour(tokens::colour::primaryInk));

@@ -2,6 +2,8 @@
 
 #include "LiveAudio.h"
 #include "PresetHistory.h"
+#include "StructureProjection.h"
+#include "panels/ModulationPopup.h"
 #include "panels/SchemaControls.h"
 
 #include <doctest/doctest.h>
@@ -90,6 +92,19 @@ app::PresetWiringHost testHost(
 }
 
 } // namespace
+
+TEST_CASE("every advertised modulation source has native preset route text")
+{
+    for (const auto& category : ui::modulationSourceCategories())
+        for (const auto& source : category.instances)
+            CHECK_MESSAGE(app::routeSourceText(source).has_value(),
+                          ui::modulationSourceName(source).toStdString());
+
+    CHECK(app::routeSourceText({ ui::ModulatorKind::Expression, 2 }) == "Slide 1:0");
+    CHECK(app::routeSourceText({ ui::ModulatorKind::Macro, 4 }) == "Macro:4");
+    CHECK(app::routeSourceText({ ui::ModulatorKind::Random, 3 }) == "Note On Randomise 4:0");
+    CHECK(app::routeSourceText({ ui::ModulatorKind::Keytracking, 0 }) == "Keytracking 1:0");
+}
 
 TEST_CASE("previews make one edit and one reload while an unchanged commit reloads nothing")
 {
@@ -281,6 +296,42 @@ TEST_CASE("route spans use the reachable range set by the modulation source leve
     REQUIRE(span.has_value());
     CHECK(span->minimum == doctest::Approx(0.0));
     CHECK(span->maximum == doctest::Approx(0.125));
+}
+
+TEST_CASE("a loaded preset gives its stored macro names to the macro knobs")
+{
+    app::PresetSession session;
+    const auto baseline = *session.document()->bytes();
+    const auto start = baseline.find("<MacroDescriptions");
+    REQUIRE(start != std::string::npos);
+    const auto close = baseline.find("</MacroDescriptions>", start);
+    const auto stop = close != std::string::npos ? close + std::string_view("</MacroDescriptions>").size()
+                                                 : baseline.find("/>", start) + 2;
+    const auto withBlock = [&](const std::string& block)
+    { return baseline.substr(0, start) + block + baseline.substr(stop); };
+
+    const auto parsed = preset::parse(withBlock("<MacroDescriptions>\r\n"
+                                                "    <MacroDescription:0 Value=\"Rhythm Mod\"/>\r\n"
+                                                "    <MacroDescription:4 Value=\"Cutoff &amp; Down\"/>\r\n"
+                                                "  </MacroDescriptions>"));
+    REQUIRE(parsed.valid());
+    auto values = ui::documentControlValues(*parsed.document);
+    ui::SynthStructure structure;
+    structure.macroDescriptions.push_back({ "Macro 2", "Fixture name" });
+
+    (void) app::projectStructure(*parsed.document, {}, {}, true, structure, values);
+
+    REQUIRE(structure.macroDescriptions.size() == 2);
+    CHECK(structure.macroDescriptions[0].schemaId == "Macro 1");
+    CHECK(structure.macroDescriptions[0].text == "Rhythm Mod");
+    CHECK(structure.macroDescriptions[1].schemaId == "Macro 5");
+    CHECK(structure.macroDescriptions[1].text == "Cutoff & Down");
+
+    // A preset with no stored names keeps no name from the previous preset.
+    const auto plain = preset::parse(withBlock("<MacroDescriptions/>"));
+    REQUIRE(plain.valid());
+    (void) app::projectStructure(*plain.document, {}, {}, true, structure, values);
+    CHECK(structure.macroDescriptions.empty());
 }
 
 TEST_CASE("an off-grid knob commit writes the nearest step")
@@ -922,11 +973,12 @@ TEST_CASE("a locked preset gives its lock reason and keeps the real dependency s
         CHECK(ui::fieldValue(editor.values, *cutoff).dependenciesHold);
     };
 
+    // A factory 2.0.11 preset accepts edits, so no field is locked.
     REQUIRE(session.open(factoryFile).ok);
-    REQUIRE_FALSE(session.editable());
+    REQUIRE(session.editable());
     wiring.sync();
-    checkLocked(ui::HelpNoticeKind::FactoryReadOnly,
-                "Use Save As to open an editable copy.");
+    CHECK_FALSE(ui::fieldValue(editor.values, *cutoff).presetLocked);
+    CHECK(ui::makeControlModel(*cutoff, ui::fieldValue(editor.values, *cutoff)).enabled);
 
     REQUIRE(session.open(playOnlyFile).ok);
     REQUIRE_FALSE(session.editable());
@@ -1202,4 +1254,52 @@ TEST_CASE("page events reach the structural plans: effect settings, routes, keyt
     CHECK_FALSE(wiring.synth(ui::ControlEvent { "Source 1 Type", ui::ControlGesture::Commit, 1.0 }).ok());
     REQUIRE(wiring.synth(ui::ControlEvent { "Source 1 Type", ui::ControlGesture::Commit, 2.0 }).changed);
     CHECK(parameter(*session.document(), "Source 1 Type").rfind("2", 0) == 0);
+}
+TEST_CASE("a transfer function node move writes only the node values, and a stale or locked edit keeps the bytes")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macroCalls = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(session, editor, testHost(reloads, macroCalls, generation, fields, preserve));
+
+    REQUIRE(wiring.addConnection("LFO 1:0", "Filter 1:0", wiring.documentGeneration()).changed);
+    const auto index = session.document()->connections().size() - 1;
+    const auto nodes = session.document()->connections()[index].nodes;
+    REQUIRE(nodes.size() >= 2);
+    const auto reloadsBefore = reloads;
+
+    // An end node keeps its stored x. Only the y value bytes change.
+    const auto before = *session.document()->bytes();
+    const auto span = nodes.front().y.valueSpan;
+    const auto moved = wiring.connectionNode(index, session.revision(), 0, 0.75, -0.25);
+    REQUIRE(moved.ok());
+    REQUIRE(moved.changed);
+    CHECK(reloads == reloadsBefore + 1);
+    const auto after = *session.document()->bytes();
+    const auto& node = session.document()->connections()[index].nodes.front();
+    CHECK(node.x.value == nodes.front().x.value);
+    CHECK(node.y.value == "-0.25");
+    CHECK(after.compare(0, span.start, before, 0, span.start) == 0);
+    const auto tail = before.size() - span.end;
+    CHECK(after.compare(after.size() - tail, tail, before, before.size() - tail, tail) == 0);
+
+    // The same values make no edit and no reload.
+    const auto same = wiring.connectionNode(index, session.revision(), 0, 0.75, -0.25);
+    CHECK(same.ok());
+    CHECK_FALSE(same.changed);
+    CHECK(reloads == reloadsBefore + 1);
+
+    // A revision from before the edit can name a different connection, so it is rejected.
+    const auto stale = wiring.connectionNode(index, session.revision() - 1, 0, 0.0, 0.5);
+    CHECK_FALSE(stale.ok());
+    CHECK(*session.document()->bytes() == after);
+
+    // A node that the connection does not have is rejected.
+    CHECK_FALSE(wiring.connectionNode(index, session.revision(), nodes.size(), 0.0, 0.5).ok());
+    CHECK(*session.document()->bytes() == after);
+    CHECK(reloads == reloadsBefore + 1);
 }

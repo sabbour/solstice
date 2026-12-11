@@ -1,5 +1,6 @@
 #include "panels/SynthPage.h"
 
+#include "components/TabButton.h"
 #include "theme/SolsticeTheme.h"
 
 #include <algorithm>
@@ -122,9 +123,12 @@ SynthStructure synthStructureFixture()
                                  { "User", wave(Wave::Sine, 2.0) } };
     structure.sourceContent = { "Digital", "Harmonic Back and Forth", "Granular - Textures", "Nylon Guitar",
                                 "OBXa - Big Unison Stack", "" };
-    structure.macroDescriptions = { { "Macro 1", "Filter Motion" },
-                                    { "Macro 2", "Harmonic Brightness" },
-                                    { "Macro 3", "Spatial Width" } };
+    // The names that the Equator2 Init MPE preset stores.
+    structure.macroDescriptions = { { "Macro 1", "Macro 1" },
+                                    { "Macro 2", "Macro 2" },
+                                    { "Macro 3", "Macro 3" },
+                                    { "Macro 4", "Macro X" },
+                                    { "Macro 5", "Macro Y" } };
     structure.macroPad.id = "Macros XY";
     structure.macroPad.label = "Macro X/Y pad";
     structure.macroPad.xLabel = "X";
@@ -137,7 +141,8 @@ SynthStructure synthStructureFixture()
     return structure;
 }
 
-// The analyzer: a title strip, the WAVEFORM graph, and the SPECTRUM graph with its axis labels.
+// The analyzer: the WAVEFORM and SPECTRUM ANALYZER tabs over one graph well, as in Equator2. The tab choice is view
+// state of the page.
 class SynthPage::Analyzer final : public juce::Component
 {
 public:
@@ -149,19 +154,39 @@ public:
         {
             graph->setWantsKeyboardFocus(false);
             graph->setInterceptsMouseClicks(false, false);
-            addAndMakeVisible(*graph);
+            addChildComponent(*graph);
         }
-        // The analyzer shows when no source is selected, so its graphs give the SYNTH page topic.
+        // The analyzer shows when no source is selected, so its graphs and tabs give the SYNTH page topic.
         for (auto* help : { &waveformHelp_, &spectrumHelp_ })
         {
             addAndMakeVisible(*help);
             help->setHelp(catalogHelp(juce::String("page.synth")));
         }
+        for (std::size_t index = 0; index < tabs_.size(); ++index)
+        {
+            auto& tab = tabs_[index];
+            addAndMakeVisible(tab);
+            attachHelp(tab, catalogHelp(juce::String("page.synth")));
+            tab.setEventCallback([this, index](const ItemEvent&) { setView(static_cast<int>(index)); });
+        }
         setSnapshot({}, true);
+        setView(0);
     }
 
     CurveGraph& graph(int index) noexcept { return index == 0 ? waveform_ : spectrum_; }
     HelpZone& help(int index) noexcept { return index == 0 ? waveformHelp_ : spectrumHelp_; }
+    TabButton& tab(int index) noexcept { return tabs_[static_cast<std::size_t>(index)]; }
+    int view() const noexcept { return view_; }
+
+    // 0 shows the WAVEFORM graph and 1 the SPECTRUM ANALYZER graph. Both graphs keep their traces.
+    void setView(int view)
+    {
+        view_ = juce::jlimit(0, 1, view);
+        waveform_.setVisible(view_ == 0);
+        spectrum_.setVisible(view_ == 1);
+        updateTabs();
+        repaint();
+    }
 
     void setSnapshot(const AnalyzerSnapshot& snapshot, bool enabled)
     {
@@ -178,8 +203,10 @@ public:
         };
         if (waveform_.model().id.isEmpty() || waveform_.model().enabled != enabled)
         {
-            waveform_.setModel(model("Analyzer Waveform", "WAVEFORM", snapshot.waveform, false));
-            auto spectrum = model("Analyzer Spectrum", "SPECTRUM", snapshot.spectrum, true);
+            enabled_ = enabled;
+            updateTabs();
+            waveform_.setModel(model("Analyzer Waveform", "Waveform", snapshot.waveform, false));
+            auto spectrum = model("Analyzer Spectrum", "Spectrum", snapshot.spectrum, true);
             for (const auto decibels : { 0, -24, -48, -72 })
                 spectrum.yLabels.push_back({ 1.0 - decibels / spectrumFloorDecibels, juce::String(decibels) });
             for (const auto& [hertz, text] : { std::pair { 100.0, "100 Hz" }, { 1000.0, "1 kHz" }, { 10000.0, "10 kHz" } })
@@ -197,40 +224,51 @@ public:
     void resized() override
     {
         const auto origin = canvasRectangle(tokens::canvas::synthCenter).getPosition();
-        waveform_.setBounds(canvasRectangle(tokens::canvas::analyzerWaveform) - origin);
-        spectrum_.setBounds(canvasRectangle(tokens::canvas::analyzerSpectrum) - origin);
+        auto strip = canvasRectangle(tokens::canvas::analyzerTabs) - origin;
+        const auto half = strip.getWidth() / 2;
+        tabs_[0].setBounds(strip.removeFromLeft(half));
+        tabs_[1].setBounds(strip);
+        for (auto* graph : { &waveform_, &spectrum_ })
+            graph->setBounds(canvasRectangle(tokens::canvas::analyzerGraph) - origin);
     }
 
     void paint(juce::Graphics& graphics) override
     {
         graphics.fillAll(colour(tokens::colour::window));
-        const auto origin = canvasRectangle(tokens::canvas::synthCenter).getPosition();
-        const auto strip = canvasRectangle(tokens::canvas::analyzerTabs) - origin;
-        drawText(graphics, "WAVEFORM", strip.reduced(tokens::editor::panelPaddingX, 0), tokens::type::sectionTitle);
     }
 
     void paintOverChildren(juce::Graphics& graphics) override
     {
-        const auto& role = tokens::type::caption;
-        const auto ink = colour(tokens::colour::secondaryInk);
-        const auto empty = [&](const CurveGraph& graph)
-        {
-            if (graph.model().trace.empty())
-                drawText(graphics, "No output", graph.getBounds(), role, ink, juce::Justification::centred);
-        };
-        empty(waveform_);
-        empty(spectrum_);
-
-        // The spectrum title sits in the top left corner of its well, right of the dB labels.
-        const auto title = spectrum_.getBounds().withTrimmedLeft(tokens::space::xl).reduced(tokens::editor::panelPaddingX);
-        drawText(graphics, "SPECTRUM", title.withHeight(tokens::type::sectionTitle.lineHeight), tokens::type::sectionTitle);
+        const auto& shown = view_ == 0 ? waveform_ : spectrum_;
+        if (shown.model().trace.empty())
+            drawText(graphics, "No output", shown.getBounds(), tokens::type::caption, colour(tokens::colour::secondaryInk),
+                     juce::Justification::centred);
     }
 
 private:
+    void updateTabs()
+    {
+        const std::array<const char*, 2> ids { "Analyzer Waveform Tab", "Analyzer Spectrum Tab" };
+        const std::array<const char*, 2> labels { "WAVEFORM", "SPECTRUM ANALYZER" };
+        for (std::size_t index = 0; index < tabs_.size(); ++index)
+        {
+            TabModel model;
+            model.id = ids[index];
+            model.label = labels[index];
+            model.selected = static_cast<int>(index) == view_;
+            model.enabled = enabled_;
+            model.compact = true;
+            tabs_[index].setModel(std::move(model));
+        }
+    }
+
     CurveGraph waveform_;
     CurveGraph spectrum_;
     HelpZone waveformHelp_ { waveform_ };
     HelpZone spectrumHelp_ { spectrum_ };
+    std::array<TabButton, 2> tabs_;
+    int view_ { 0 };
+    bool enabled_ { true };
 };
 
 SynthPage::SynthPage()
@@ -302,6 +340,16 @@ HelpZone& SynthPage::analyzerHelp(int index) noexcept
     return analyzer_->help(index);
 }
 
+TabButton& SynthPage::analyzerTab(int index) noexcept
+{
+    return analyzer_->tab(index);
+}
+
+int SynthPage::analyzerView() const noexcept
+{
+    return analyzer_->view();
+}
+
 void SynthPage::setModel(SynthPageModel model)
 {
     model_ = std::move(model);
@@ -342,6 +390,12 @@ void SynthPage::setLiveOutput(AnalyzerSnapshot live)
     live_ = std::move(live);
     if (!selected_)
         analyzer_->setSnapshot(shownAnalyzer(), model_.enabled);
+    const auto& trace = liveTrace();
+    for (std::size_t index = 0; index < sources_.size(); ++index)
+    {
+        sources_[index]->setLiveTrace(trace);
+        panels_[index]->setLiveTrace(trace);
+    }
 }
 
 bool SynthPage::playing() const noexcept
@@ -352,6 +406,12 @@ bool SynthPage::playing() const noexcept
 const AnalyzerSnapshot& SynthPage::shownAnalyzer() const noexcept
 {
     return playing() ? live_ : model_.analyzer;
+}
+
+const std::vector<GraphPoint>& SynthPage::liveTrace() const noexcept
+{
+    static const std::vector<GraphPoint> idle;
+    return playing() ? live_.waveform : idle;
 }
 
 int SynthPage::contentIndex(int source) const
@@ -461,6 +521,7 @@ void SynthPage::updateComposites()
         card.content = contentIndex(source);
         if (!instrument && card.content >= 0)
             card.preview = structure.wavetableSlots[static_cast<std::size_t>(card.content)].preview;
+        sources_[index]->setLiveTrace(liveTrace());
         sources_[index]->setModel(card);
 
         SourcePanelModel panel;
@@ -468,6 +529,7 @@ void SynthPage::updateComposites()
         panel.enabled = model_.enabled;
         panel.display = card.preview;
         panel.contentName = card.contentName;
+        panels_[index]->setLiveTrace(liveTrace());
         panels_[index]->setModel(std::move(panel));
         panels_[index]->setVisible(card.selected);
     }

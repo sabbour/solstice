@@ -21,7 +21,8 @@ namespace solstice::ui
 /**
  * View model for a SourcePanel. The owner makes a copy for each update. The
  * display is a fixture shape in graph space: the wavetable of a Wavetable
- * source, or the signal of another source. It shows no audio. The content
+ * source, or the signal of another source. It shows while the synth is
+ * idle. The content
  * name shows in a Sampler or Granular source. Plain data. Any thread can make
  * or copy it. Allocation can throw an exception.
  */
@@ -44,9 +45,10 @@ struct SourcePanelModel
  *   local filter.
  * - Sampler or Granular: the sample group with the type title, the content
  *   name, the display, and the stored fields of the type from
- *   sourceTypeControls, then the local filter. A Sampler source shows Start
- *   Offset and Normalisation. A Granular source shows its grain fields in a
- *   scroll area. A ReadOnly spec stays read-only, and the preset fields that
+ *   sourceTypeControls, then the local filter. A Sampler source shows the
+ *   display across the group, and the Start Offset knob and the +12DB BOOST
+ *   switch under it, as in Equator2. The switch sets Sampler Normalisation
+ *   Gain. A Granular source shows its grain fields in a scroll area. A ReadOnly spec stays read-only, and the preset fields that
  *   are not present stay hidden.
  * - An unknown type: the type and the content in the read-only state, a
  *   READ-ONLY badge, and the reason.
@@ -54,7 +56,7 @@ struct SourcePanelModel
  * The local filter shows in every state. A powered-off source ("Source N
  * Enabled" stored 0) draws its surfaces, titles, and displays with the
  * disabled tokens. Its controls keep their stored values and still send
- * edits.
+ * edits. A local filter that is off draws dimmed in the same way.
  *
  * Help: each display and each read-only part gives the catalog help of the
  * field that it shows. The Wavetable display gives the WT Pos topic, the
@@ -95,6 +97,14 @@ public:
     const SourcePanelModel& model() const noexcept { return model_; }
     /** Returns the source kind of the last model. */
     SourceKind kind() const noexcept { return kind_; }
+    /**
+     * Shows a live output trace in each display in place of the model
+     * display. An empty trace, or a powered-off source, shows the model
+     * display. The trace stays across setModel until the next call. A trace
+     * equal to the last one does no UI work. Call it on the message thread.
+     * Allocation can throw an exception.
+     */
+    void setLiveTrace(const std::vector<GraphPoint>& trace);
     /** Sets the one callback for all control events. An empty callback drops each event. */
     void setActionCallback(ControlEventCallback callback);
 
@@ -114,11 +124,8 @@ public:
     juce::Component& sampleGroup() noexcept { return sample_; }
     /** Returns the display of the sample group. */
     CurveGraph& sampleDisplay() noexcept { return sampleDisplay_; }
-    /** Returns the stored field grid of a type: "Sampler" or "Granular". Another type gives the Granular grid. */
-    SchemaControlGrid& sampleGrid(const juce::String& type) noexcept
-    {
-        return type == "Sampler" ? *samplerGrid_ : *granularGrid_;
-    }
+    /** Returns the stored field grid of a Granular source. */
+    SchemaControlGrid& granularGrid() noexcept { return *granularGrid_; }
     /** Returns true if the last model stores 0 in "Source N Enabled". The panel then draws dimmed. */
     bool isPoweredOff() const;
     /** Returns the read-only group of an unknown source type. */
@@ -158,6 +165,7 @@ private:
 
     juce::String section_;
     SourcePanelModel model_;
+    std::vector<GraphPoint> live_;
     SourceKind kind_ { SourceKind::Wavetable };
     ControlEventCallback callback_;
     bool moreOpen_ { false };
@@ -167,6 +175,7 @@ private:
     juce::Component ringMod_;
     juce::Component noise_;
     juce::Component sample_;
+    juce::Component sampler_;
     juce::Component readOnly_;
     FieldControls fields_;
     CurveGraph wavetableDisplay_;
@@ -186,9 +195,7 @@ private:
     HelpZone sampleHelp_ { sampleDisplay_ };
     std::array<HelpZone*, 6> helpZones_ { &wavetableHelp_, &noiseHelp_,  &readOnlyHelp_,
                                           &badgeHelp_,     &reasonHelp_, &sampleHelp_ };
-    std::unique_ptr<SchemaControlGrid> samplerGrid_;
     std::unique_ptr<SchemaControlGrid> granularGrid_;
-    std::unique_ptr<ScrollPanel> samplerView_;
     std::unique_ptr<ScrollPanel> granularView_;
     FilterCard filter_;
     ActionButton moreButton_ { "MORE", ActionButton::Variant::Secondary };

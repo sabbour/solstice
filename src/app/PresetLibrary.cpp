@@ -234,14 +234,10 @@ ui::LibraryRootStatus scanRoot(
                             ? ui::PresetKind::Mpe
                             : ui::PresetKind::Standard;
 
-                    const auto source = location == ui::PresetLocation::Factory
-                        ? PresetSource::FactoryLibrary
-                        : PresetSource::UserFile;
-                    const auto access = presetAccess(*parsed.document, source);
+                    const auto access = presetAccess(*parsed.document);
                     switch (access)
                     {
                         case PresetAccess::Editable: row.access = ui::PresetAccess::Editable; break;
-                        case PresetAccess::ReadOnly: row.access = ui::PresetAccess::ReadOnly; break;
                         case PresetAccess::PlayOnly: row.access = ui::PresetAccess::PlayOnly; break;
                         case PresetAccess::Unreadable: row.access = ui::PresetAccess::Unreadable; break;
                     }

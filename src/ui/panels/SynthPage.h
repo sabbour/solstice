@@ -1,6 +1,7 @@
 #pragma once
 
 #include "components/CurveGraph.h"
+#include "components/TabButton.h"
 #include "panels/EditorPanelState.h"
 #include "panels/FilterCard.h"
 #include "panels/SourceCard.h"
@@ -55,7 +56,9 @@ struct SynthPageModel
  * 3 are in the left stack and Sources 4 to 6 in the right stack, one compact
  * SourceCard in each source row. The center shows the SourcePanel of the
  * selected source. With no selected source, the center shows the analyzer:
- * the WAVEFORM and SPECTRUM graphs of the last AnalyzerSnapshot. The two
+ * the WAVEFORM and SPECTRUM ANALYZER tabs over one graph well. The selected
+ * tab shows its graph of the last AnalyzerSnapshot. The tab choice is view
+ * state of the page and starts at WAVEFORM. The two
  * shared FilterCards are in the filter strips under the stacks. The
  * rectangles come from tokens::canvas. The lower workspace is a separate
  * component that AppShell places under the page.
@@ -104,10 +107,12 @@ public:
      * Shows the live output of the engine. The app timer calls it on the
      * message thread. An empty waveform means idle: each graph shows its
      * static shape. While the waveform is not empty, the analyzer shows the
-     * live waveform and spectrum in place of model().analyzer. The waveform
-     * is a trigger-aligned window of the output in graph space, with Y from 0
-     * to 1. A selected source keeps its source preview until an engine
-     * supplies source-specific feedback. A value equal to the last one returns
+     * live waveform and spectrum in place of model().analyzer, and the
+     * waveform of each source row and of the expanded source shows the live
+     * waveform in place of its preview. A powered-off source keeps its
+     * preview. The output is one mono mix, so each source shows the same
+     * trace. The waveform is a trigger-aligned window of the output in graph
+     * space, with Y from 0 to 1. A value equal to the last one returns
      * at once and does no UI work. It changes only graph traces and sends no
      * accessibility event. It cannot fail. Allocation can throw an exception.
      */
@@ -159,6 +164,10 @@ public:
     juce::Component& analyzer() noexcept;
     /** Returns the WAVEFORM graph (0) or the SPECTRUM graph (1) of the analyzer. The page owns it. */
     CurveGraph& analyzerGraph(int index) noexcept;
+    /** Returns the WAVEFORM tab (0) or the SPECTRUM ANALYZER tab (1) of the analyzer. The page owns it. */
+    TabButton& analyzerTab(int index) noexcept;
+    /** Returns the analyzer tab that shows: 0 is WAVEFORM and 1 is SPECTRUM ANALYZER. */
+    int analyzerView() const noexcept;
     /** Returns the help area over the WAVEFORM graph (0) or the SPECTRUM graph (1). The page owns it. */
     HelpZone& analyzerHelp(int index) noexcept;
     /** Returns the strip of Filter 1 (0) or Filter 2 (1). The page owns it. */
@@ -173,6 +182,7 @@ private:
     void updateComposites();
     bool playing() const noexcept;
     const AnalyzerSnapshot& shownAnalyzer() const noexcept;
+    const std::vector<GraphPoint>& liveTrace() const noexcept;
     void send(const SynthPageAction& action);
     void sendPanel(const EditorPanelAction& action);
 

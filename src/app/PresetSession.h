@@ -21,19 +21,19 @@ enum class PresetSource
     FactoryLibrary
 };
 
-/// The operations that the current source and preset format allow.
+/// The operations that the preset format allows.
 /// The value has no ownership state and cannot fail.
 enum class PresetAccess
 {
     Editable,
-    ReadOnly,
     PlayOnly,
     Unreadable
 };
 
-/// Returns the access allowed for one parsed document and its source.
-/// Any thread can call it. It reads immutable state and cannot fail.
-PresetAccess presetAccess(const preset::PresetDocument& document, PresetSource source);
+/// Returns the access allowed for one parsed document. A factory preset and a
+/// user preset get the same access. Any thread can call it. It reads immutable
+/// state and cannot fail.
+PresetAccess presetAccess(const preset::PresetDocument& document);
 
 /// A value-owned result from one session operation.
 /// The message thread can inspect it after the operation returns. A failed
@@ -121,7 +121,7 @@ public:
     const std::optional<std::string>& savedBytes() const;
     /// Returns whether current bytes differ from the saved bytes.
     bool unsaved() const;
-    /// Returns whether the version and source allow document edits.
+    /// Returns whether the preset version allows document edits.
     bool editable() const;
     /// Returns whether Save can write the current document.
     bool canSave() const;
@@ -144,15 +144,17 @@ public:
     PresetSessionResult newFromTemplate(std::shared_ptr<const preset::PresetDocument> document);
     /// Opens one playable preset file. Unreadable bytes leave the session unchanged.
     PresetSessionResult open(const std::filesystem::path& file);
-    /// Saves to the current path. A pathless draft returns need-path. A changed
-    /// file needs explicit replaceChangedFile permission.
+    /// Saves to the current path. A factory preset is saved in place and keeps
+    /// its UUID. A pathless draft returns need-path. A changed file needs
+    /// explicit replaceChangedFile permission.
     PresetSessionResult save(bool replaceChangedFile = false);
     /// Saves a pathless draft to file. Existing files need replaceExisting.
     PresetSessionResult save(
         const std::filesystem::path& file, bool replaceExisting = false,
         bool replaceChangedFile = false);
     /// Writes a copy and makes it current after publication succeeds.
-    /// A copy gets a new UUID. Update at the open path keeps its UUID.
+    /// A copy gets a new UUID. Update at the open path keeps its UUID. A copy
+    /// cannot go into the Factory Library.
     /// A supported older preset upgrades to 2.0.11 as a new copy and cannot replace an existing file.
     /// Changed metadata gets a plan; unchanged metadata keeps its exact bytes.
     PresetSessionResult saveAs(

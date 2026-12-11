@@ -7,6 +7,7 @@
 
 #include "Preset.h"
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -33,7 +34,35 @@ struct Connection
 {
     std::size_t index { 0 };
     double amountScale { 1.0 }; // the shown percent is weight * 100 * amountScale
+    // The stored range of the transfer function. Graph space 0 to 1 maps to low to high on both axes.
+    double low { 0.0 };
+    double high { 1.0 };
 };
+
+double number(const preset::AttributeValue& value)
+{
+    return juce::String(value.value).getDoubleValue();
+}
+
+// The group and the name of a destination in the destination menu, for example "Filter 1" and "Cutoff". A mixer
+// gain shows in the routing group of its owner, the same as the Equator2 menu.
+ui::ModulationDestinationChoice destinationChoice(const std::string& destination, const juce::String& field)
+{
+    auto group = juce::String(destination).upToFirstOccurrenceOf(":", false, false);
+    juce::String name;
+    if (const auto* spec = ui::findControl(field.toStdString()))
+        name = juce::String(spec->label.data(), spec->label.size());
+    if (name.isEmpty())
+        name = field.isNotEmpty() ? field : juce::String(destination);
+    if (group == "FX Routing Gain")
+        group = "FX Routing";
+    else if (group.endsWith(" Mixer Gain"))
+        group = group.dropLastCharacters(juce::String(" Mixer Gain").length()) + " Routing";
+    // A label that repeats the group drops it, so "Filter 1 Cutoff" shows as "Cutoff" in the "Filter 1" group.
+    if (name.startsWith(group + " "))
+        name = name.substring(group.length() + 1);
+    return { group, name, field };
+}
 
 struct PopupState
 {
@@ -43,9 +72,63 @@ struct PopupState
     std::optional<std::size_t> focusConnection; // the document connection whose amount gets the focus next
 };
 
+// Projects the connections from the source of a source tab in document order.
+ui::ModulationPopupModel projectSource(const EditorParts& parts, PopupState& state, const ui::ModulationSourceId& id)
+{
+    ui::ModulationPopupModel model;
+    model.target = parts.panel.modulationTarget;
+    model.source = id;
+    const auto source = routeSourceText(id);
+    model.structural = source.has_value();
+    model.structuralReason = "The app cannot add a connection from this source.";
+    model.structuralAction = "Change the amount of a connection that the preset has.";
+    model.readOnly = !parts.session.editable();
+    state.connections.clear();
+    state.revision = parts.session.revision();
+
+    for (const auto& field : parts.state.synth.modulation.destinations)
+        if (const auto text = routeDestinationText(field.toStdString()))
+            model.destinations.push_back(destinationChoice(*text, field));
+
+    const auto& document = *parts.session.document();
+    for (std::size_t index = 0; source && index < document.connections().size(); ++index)
+    {
+        const auto& connection = document.connections()[index];
+        if (connection.source != *source)
+            continue;
+        const auto field = preset::routeDestinationField(connection.destination);
+        const auto scale = field ? field->amountScale : 1.0;
+        Connection shown { index, scale };
+        if (connection.nodes.size() >= 2)
+        {
+            shown.low = number(connection.nodes.front().x);
+            shown.high = number(connection.nodes.back().x);
+            if (shown.high <= shown.low)
+                shown = { index, scale };
+        }
+        ui::ModulationPopupRow row;
+        row.source = ui::modulationSourceName(id);
+        row.id = id;
+        row.amount = number(connection.weight) * 100.0 * scale;
+        row.destination = field ? juce::String(field->field) : juce::String();
+        row.destinationText = destinationChoice(connection.destination, row.destination).group + " - "
+                            + destinationChoice(connection.destination, row.destination).name;
+        const auto span = shown.high - shown.low;
+        for (const auto& node : connection.nodes)
+            row.curve.push_back({ juce::jlimit(0.0, 1.0, (number(node.x) - shown.low) / span),
+                                  juce::jlimit(0.0, 1.0, (number(node.y) - shown.low) / span) });
+        model.rows.push_back(std::move(row));
+        state.connections.push_back(shown);
+    }
+    return model;
+}
+
 // Projects the document connections to the target in document order.
 ui::ModulationPopupModel project(const EditorParts& parts, PopupState& state)
 {
+    if (parts.panel.modulationSource)
+        return projectSource(parts, state, *parts.panel.modulationSource);
+
     ui::ModulationPopupModel model;
     model.target = parts.panel.modulationTarget;
     model.structural = routeDestinationText(model.target.toStdString()).has_value();
@@ -89,29 +172,71 @@ juce::Component* findKnob(juce::Component& root, const juce::String& id)
     return nullptr;
 }
 
-// Gives each destination knob the context callback that opens its pop-up.
-void connectKnobs(EditorParts& parts, juce::Component& root, ui::FocusArea area)
+// Returns the component of a component ID, for example the workspace tab that opened a source pop-up.
+juce::Component* findById(juce::Component& root, const juce::String& id)
+{
+    if (root.getComponentID() == id && root.isShowing())
+        return &root;
+    for (auto* child : root.getChildren())
+        if (auto* found = findById(*child, id))
+            return found;
+    return nullptr;
+}
+
+// The amount of each connection from the active source, by destination schema ID. No value: no active source.
+using RingAmounts = std::optional<std::map<juce::String, double>>;
+
+RingAmounts ringAmounts(const EditorParts& parts)
+{
+    if (!parts.panel.activeSource || parts.session.document() == nullptr)
+        return std::nullopt;
+    std::map<juce::String, double> result;
+    if (const auto source = routeSourceText(*parts.panel.activeSource))
+        for (const auto& connection : parts.session.document()->connections())
+            if (connection.source == *source)
+                if (const auto field = preset::routeDestinationField(connection.destination))
+                    result[juce::String(field->field)] = number(connection.weight) * 100.0 * field->amountScale;
+    return result;
+}
+
+// Gives each destination knob the context callback that opens its pop-up and the outer ring of the active source.
+void connectKnobs(EditorParts& parts, juce::Component& root, ui::FocusArea area, const RingAmounts& rings)
 {
     if (auto* knob = dynamic_cast<ui::Knob*>(&root))
     {
-        if (ui::findControl(knob->model().id.toStdString()) != nullptr)
-            ui::setControlContextCallback(*knob, [&parts, area](const ui::ControlContextRequest& request)
-            {
-                if (parts.panelAction)
-                    parts.panelAction(ui::OpenModulation { { area, request.id } });
-            });
+        const auto& id = knob->model().id;
+        if (ui::findControl(id.toStdString()) == nullptr)
+            return;
+        ui::setControlContextCallback(*knob, [&parts, area](const ui::ControlContextRequest& request)
+        {
+            if (parts.panelAction)
+                parts.panelAction(ui::OpenModulation { { area, request.id } });
+        });
+        // Only a target with route text can take a ring connection.
+        std::optional<double> ring;
+        if (rings && routeDestinationText(id.toStdString()))
+        {
+            const auto found = rings->find(id);
+            ring = found != rings->end() ? found->second : 0.0;
+        }
+        knob->setRing(ring, [&parts](const ui::KnobRingEvent& event)
+        {
+            if (parts.panelAction)
+                parts.panelAction(ui::RingDrag { event.id, event.amount, event.gesture });
+        });
         return;
     }
     for (auto* child : root.getChildren())
-        connectKnobs(parts, *child, area);
+        connectKnobs(parts, *child, area, rings);
 }
 
 void connectAllKnobs(EditorParts& parts)
 {
-    connectKnobs(parts, parts.synth, ui::FocusArea::Page);
-    connectKnobs(parts, parts.routing, ui::FocusArea::Page);
-    connectKnobs(parts, parts.effects, ui::FocusArea::Page);
-    connectKnobs(parts, parts.workspace, ui::FocusArea::Workspace);
+    const auto rings = ringAmounts(parts);
+    connectKnobs(parts, parts.synth, ui::FocusArea::Page, rings);
+    connectKnobs(parts, parts.routing, ui::FocusArea::Page, rings);
+    connectKnobs(parts, parts.effects, ui::FocusArea::Page, rings);
+    connectKnobs(parts, parts.workspace, ui::FocusArea::Workspace, rings);
 }
 } // namespace
 
@@ -130,10 +255,13 @@ void registerModulationPopup(EditorParts& parts)
         }
         // The pop-up disables the structural requests when the target has no route text.
         const auto& target = parts.panel.modulationTarget;
+        const auto& fromSource = parts.panel.modulationSource;
         if (action.request == ui::ModulationPopupRequest::Add)
         {
-            const auto source = action.source ? routeSourceText(*action.source) : std::nullopt;
-            const auto destination = routeDestinationText(target.toStdString());
+            // A source pop-up adds from its source to the chosen destination.
+            const auto source = fromSource ? routeSourceText(*fromSource)
+                                           : (action.source ? routeSourceText(*action.source) : std::nullopt);
+            const auto destination = routeDestinationText((fromSource ? action.destination : target).toStdString());
             if (!source || !destination)
                 return;
             // A pair that the preset has already gets the focus. The add writes nothing.
@@ -157,6 +285,34 @@ void registerModulationPopup(EditorParts& parts)
         if (action.request == ui::ModulationPopupRequest::Delete)
         {
             finishEdit(parts, parts.wiring.removeConnection(connection.index, parts.wiring.documentGeneration()));
+            return;
+        }
+        if (action.request == ui::ModulationPopupRequest::Destination)
+        {
+            const auto destination = routeDestinationText(action.destination.toStdString());
+            const auto& stored = parts.session.document()->connections()[connection.index];
+            if (!destination || *destination == stored.destination)
+                return;
+            const auto source = stored.source;
+            const auto result = parts.wiring.replaceConnection(connection.index, source, *destination);
+            state->focusConnection = parts.wiring.findConnection(source, *destination);
+            finishEdit(parts, result);
+            return;
+        }
+        if (action.request == ui::ModulationPopupRequest::Curve)
+        {
+            // A node drag shows in the graph. Only the release writes the node.
+            if (action.gesture != ui::ControlGesture::Commit || action.node < 0)
+                return;
+            const auto span = connection.high - connection.low;
+            const auto result = parts.wiring.connectionNode(connection.index, state->revision,
+                                                            static_cast<std::size_t>(action.node),
+                                                            connection.low + action.position.x * span,
+                                                            connection.low + action.position.y * span);
+            if (!result.ok() && parts.showMessage)
+                parts.showMessage(result.error);
+            if (parts.refresh)
+                parts.refresh();
             return;
         }
         if (action.request == ui::ModulationPopupRequest::Source)
@@ -196,10 +352,11 @@ void registerModulationPopup(EditorParts& parts)
             if (parts.shell.modal() != &popup)
             {
                 const auto& target = parts.panel.modulationTarget;
-                auto* opener = findKnob(parts.synth, target);
+                // A source pop-up returns the focus to its workspace tab.
+                auto* opener = parts.panel.modulationSource ? findById(parts.workspace, target) : findKnob(parts.synth, target);
                 for (auto* root : { static_cast<juce::Component*>(&parts.routing), static_cast<juce::Component*>(&parts.effects),
                                     static_cast<juce::Component*>(&parts.workspace) })
-                    if (opener == nullptr)
+                    if (opener == nullptr && !parts.panel.modulationSource)
                         opener = findKnob(*root, target);
                 parts.shell.showModal(&popup, opener);
             }

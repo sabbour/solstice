@@ -4,12 +4,32 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <functional>
+#include <optional>
+
 namespace solstice::ui
 {
 /**
+ * One outer ring drag on a knob. amount is the connection amount from -100 to
+ * 100 percent. The gesture is Preview during the drag and Commit on release.
+ * Plain data. Any thread can copy it. It cannot fail.
+ */
+struct KnobRingEvent
+{
+    juce::String id;
+    double amount { 0.0 };
+    ControlGesture gesture { ControlGesture::Commit };
+};
+
+/** Receives outer ring drags. The knob calls it on the JUCE message thread. */
+using KnobRingCallback = std::function<void(const KnobRingEvent&)>;
+
+/**
  * Rotary value control. It shows a knob, one text line, and the error text.
  * The line shows the label. While the user points at, drags, or focuses the
- * knob, the line shows the value. These are the Equator2 gestures:
+ * knob, the line shows the value. A model with valueLine always shows the
+ * value. A model with capText shows that text in the middle of the dial.
+ * These are the Equator2 gestures:
  *
  * - A click grabs the knob and keeps the value. A double-click, a Ctrl+click,
  *   and a Shift+click also keep the value.
@@ -21,6 +41,10 @@ namespace solstice::ui
  * - Alt+click sends Reset. A drag after the Alt press keeps the default.
  * - One wheel notch moves wheelStep of the model, with or without Shift or Ctrl.
  * - A right-click or Shift+F10 sends a context request and keeps the value.
+ * - With a ring amount, a drag that starts in the outer ring band of the dial
+ *   sends ring events and keeps the value. The pointer is an up-down arrow
+ *   over the band. A drag up raises the amount by knobRingAmountPerPx for
+ *   each canvas px. Without a ring amount, the band acts as the dial.
  *
  * A model with a modulation value shows the movement of the routes on the
  * dial. The span is a lane on the inner edge of the track, from the value
@@ -58,6 +82,15 @@ public:
      * modulation target.
      */
     void setContextCallback(ControlContextCallback callback);
+    /**
+     * Sets the amount of the connection from the active modulation source, or
+     * 0 when the source has no connection to this knob. No value means that no
+     * source is active, so the ring acts as the dial. The callback gets the
+     * ring drags. A disabled, read-only, or busy model sends no ring event.
+     */
+    void setRing(std::optional<double> amount, KnobRingCallback callback);
+    /** Returns the ring amount that setRing gave. */
+    std::optional<double> ringAmount() const noexcept { return ringAmount_; }
     /** Returns the height for the current model. */
     int preferredHeight() const;
     /** Returns true if the text line shows the value in place of the label. */
@@ -96,10 +129,14 @@ private:
         void mouseDown(const juce::MouseEvent&) override;
         void mouseDrag(const juce::MouseEvent&) override;
         void mouseUp(const juce::MouseEvent&) override;
+        void mouseMove(const juce::MouseEvent&) override;
 
     private:
+        bool inRing(juce::Point<float> position) const;
+
         Knob& owner_;
         bool held_ { false };
+        std::optional<double> ringStart_; // the amount at the start of a ring drag
     };
 
     int diameter() const;
@@ -109,6 +146,8 @@ private:
 
     ValueControl control_;
     ControlContextCallback context_;
+    std::optional<double> ringAmount_;
+    KnobRingCallback ring_;
     Dial slider_ { *this };
     SliderBinding binding_ { slider_, control_, *this };
 

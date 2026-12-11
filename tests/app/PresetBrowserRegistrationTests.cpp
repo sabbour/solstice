@@ -1,9 +1,13 @@
 #include "editor/EditorRegistration.h"
 #include "HostTestState.h"
 #include "PresetDocumentModel.h"
+#include "StructureProjection.h"
 #include "Win.h"
 #include "components/ListRow.h"
 #include "components/IconButton.h"
+#include "panels/ControlFactory.h"
+#include "schema/ControlCatalog.h"
+#include "schema/ControlValue.h"
 #include "../ui/DesktopTest.h"
 
 #include <doctest/doctest.h>
@@ -15,6 +19,7 @@
 #include <mutex>
 #include <memory>
 #include <chrono>
+#include <cmath>
 #include <string>
 #include <thread>
 #include <vector>
@@ -814,4 +819,101 @@ TEST_CASE("A host status change updates the audition notices of the open browser
         generation, { host::PresetReloadAction::Kind::Failed, generation, currentState, "Test failure." });
     REQUIRE_FALSE(fixture.hostService.liveMacros().available);
     CHECK(fixture.browser.model().auditionNotices.size() == 1);
+}
+
+TEST_CASE("A browser load shows the values of the loaded preset in each control and keeps no fixture structure")
+{
+    Fixture fixture;
+    app::editor::registerSynth(fixture.parts);
+    app::editor::registerRouting(fixture.parts);
+    app::editor::registerEffects(fixture.parts);
+    app::editor::registerWorkspace(fixture.parts);
+    app::editor::registerGlobal(fixture.parts);
+    // As in the main window, a refresh gives the editor state to each page.
+    fixture.parts.refresh = [&fixture]
+    {
+        fixture.synth.setModel({ fixture.state.values, fixture.state.synth, true });
+        fixture.workspace.setModel({ fixture.state.values, fixture.state.synth, true, {}, false, {} });
+        fixture.routing.setModel({ fixture.state.values, true });
+        fixture.effects.setModel({ fixture.state.values, true, fixture.session.editable() });
+        fixture.global.setModel({ fixture.state.values, true });
+        for (const auto& update : fixture.parts.modelUpdates)
+            update();
+    };
+
+    // Each editable control of the file gets a value that is not its init value.
+    std::string bytes;
+    {
+        std::ifstream input(fixture.file.path(), std::ios::binary);
+        bytes.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    }
+    auto document = preset::parse(bytes).document;
+    std::vector<std::pair<juce::String, double>> changed;
+    for (const auto& spec : ui::controlCatalog())
+    {
+        if (spec.editability != ui::Editability::Editable || !spec.rangeKnown || spec.maximum <= spec.minimum)
+            continue;
+        const auto raw = ui::snapControlRawValue(spec, spec.minimum + (spec.maximum - spec.minimum) * 0.37);
+        const auto plan = ui::planControlRawValue(*document, spec, raw);
+        if (!plan.valid())
+            continue;
+        const auto next = preset::apply(*document, plan.plan);
+        if (!next.valid())
+            continue;
+        document = next.document;
+        changed.emplace_back(ui::specText(spec.schemaId), raw);
+    }
+    REQUIRE(changed.size() > 200);
+    {
+        std::ofstream output(fixture.file.path(), std::ios::binary | std::ios::trunc);
+        output << *document->bytes();
+        REQUIRE(output.good());
+    }
+
+    fixture.parts.openPresetBrowser();
+    fixture.clickRow();
+    fixture.browser.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
+    REQUIRE(*fixture.session.document()->bytes() == *document->bytes());
+
+    CHECK(fixture.state.synth.sourcePreviews.empty());
+    {
+        // The macro names come from the loaded file and not from the layout sample.
+        ui::SynthStructure expected;
+        auto expectedValues = ui::documentControlValues(*document);
+        (void) app::projectStructure(*document, {}, {}, true, expected, expectedValues);
+        REQUIRE(fixture.state.synth.macroDescriptions.size() == expected.macroDescriptions.size());
+        for (std::size_t i = 0; i < expected.macroDescriptions.size(); ++i)
+        {
+            CHECK(fixture.state.synth.macroDescriptions[i].schemaId == expected.macroDescriptions[i].schemaId);
+            CHECK(fixture.state.synth.macroDescriptions[i].text == expected.macroDescriptions[i].text);
+        }
+    }
+    for (const auto& [id, raw] : changed)
+    {
+        CAPTURE(id);
+        const auto found = fixture.state.values.find(id);
+        REQUIRE(found != fixture.state.values.end());
+        CHECK(std::abs(found->second.raw - raw) < 1e-6);
+    }
+    std::size_t checked = 0;
+    for (juce::Component* page : std::initializer_list<juce::Component*> {
+             &fixture.synth, &fixture.routing, &fixture.effects, &fixture.workspace, &fixture.global })
+    {
+        std::vector<juce::Component*> stack { page };
+        while (!stack.empty())
+        {
+            auto* component = stack.back();
+            stack.pop_back();
+            for (auto* child : component->getChildren())
+                stack.push_back(child);
+            const auto* model = ui::controlModel(*component);
+            const auto found = fixture.state.values.find(component->getComponentID());
+            if (model == nullptr || found == fixture.state.values.end() || !found->second.present)
+                continue;
+            CAPTURE(component->getComponentID());
+            CHECK(std::abs(model->value - found->second.raw) < 1e-6);
+            ++checked;
+        }
+    }
+    CHECK(checked > 300);
 }

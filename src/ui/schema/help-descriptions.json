@@ -1431,7 +1431,7 @@
       "id": "workspace.math.tab",
       "title": "MATH",
       "summary": "Shows one of the four Math sources.",
-      "detail": "A Math source combines two modulation sources with one operation. Lag smooths the result, and Quantise moves it in steps. Use the result as a modulation source."
+      "detail": "A Math source combines two modulation sources with one operation. Lag smooths the result, and Quantise moves it in steps. Use the result as a modulation source. Right-click the tab or press Shift+F10 to show the connections of this source and change them."
     },
     {
       "id": "workspace.random",
@@ -1449,7 +1449,7 @@
       "id": "workspace.envelope.tab",
       "title": "Envelope tab",
       "summary": "Shows this envelope. A click on the shown tab makes it the active modulation source.",
-      "detail": "AMP ENV shapes the level of each note. ENV 2 to ENV 5 are modulation sources. With an active source, drag the outer ring of a knob to add a connection."
+      "detail": "AMP ENV shapes the level of each note. ENV 2 to ENV 5 are modulation sources. With an active source, drag the outer ring of a knob to add a connection. Right-click the tab or press Shift+F10 to show the connections of this source and change them."
     },
     {
       "id": "workspace.envelope.dot",
@@ -1479,13 +1479,13 @@
       "id": "workspace.lfo.tab",
       "title": "LFO tab",
       "summary": "Shows this LFO. A click on the shown tab makes it the active modulation source.",
-      "detail": "An LFO repeats one wave shape. With an active source, drag the outer ring of a knob to add a connection."
+      "detail": "An LFO repeats one wave shape. With an active source, drag the outer ring of a knob to add a connection. Right-click the tab or press Shift+F10 to show the connections of this source and change them."
     },
     {
       "id": "workspace.multimod.tab",
       "title": "Multi-mod tab",
       "summary": "Shows this Multi-mod.",
-      "detail": "A Multi-mod plays a curve with loop and sustain points. Use it for modulation that changes in steps or loops over time."
+      "detail": "A Multi-mod plays a curve with loop and sustain points. Use it for modulation that changes in steps or loops over time. Right-click the tab or press Shift+F10 to show the connections of this source and change them."
     },
     {
       "id": "workspace.lfos.all",
@@ -1911,7 +1911,7 @@
       "id": "browser.filter.location",
       "title": "Location filter",
       "summary": "Shows only the presets from this location.",
-      "detail": "Factory presets are read-only. My presets are your own files. Click again to clear the filter."
+      "detail": "Factory presets come from the ROLI installation. My presets are your own files. Click again to clear the filter."
     },
     {
       "id": "browser.filter.source",
@@ -2168,7 +2168,7 @@
     {
       "id": "preset.banner.save-as",
       "title": "Save As",
-      "summary": "Opens SAVE AS to make an editable copy of the preset.",
+      "summary": "Opens SAVE AS to save a copy of the preset in My presets.",
       "detail": "The copy goes to My presets. The original file does not change."
     }
   ]

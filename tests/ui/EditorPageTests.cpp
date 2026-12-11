@@ -529,3 +529,62 @@ TEST_CASE("The active pack and the batch selection are separate on INSTALL")
     CHECK(checked.details.packId == "glass");
     CHECK(checked.target.selectedPackIds == juce::StringArray { "glass", "night" });
 }
+
+TEST_CASE("A right-click or Shift+F10 on a modulation source tab opens the connections of that source")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    LowerWorkspace workspace;
+    workspace.setSize(1461, 400);
+    std::vector<EditorPanelAction> actions;
+    workspace.setPanelCallback([&actions](const EditorPanelAction& action) { actions.push_back(action); });
+    std::map<juce::String, std::vector<juce::Component*>> found;
+    collect(workspace, found);
+
+    const auto right = juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier);
+    const auto now = juce::Time::getCurrentTime();
+    const auto rightClick = [&](juce::Component& tab)
+    {
+        const auto point = tab.getLocalBounds().getCentre().toFloat();
+        const juce::MouseEvent event { juce::Desktop::getInstance().getMainMouseSource(), point, right, 0.0f, 0.0f,
+                                       0.0f, 0.0f, 0.0f, &tab, &tab, now, point, now, 1, false };
+        tab.mouseDown(event);
+        tab.mouseUp(event);
+    };
+    const auto opened = [&actions](const juce::String& id, ModulationSourceId source)
+    {
+        REQUIRE_FALSE(actions.empty());
+        const auto* open = std::get_if<OpenModulation>(&actions.back());
+        REQUIRE(open != nullptr);
+        CHECK(open->target == FocusTarget { FocusArea::Workspace, id });
+        REQUIRE(open->source.has_value());
+        CHECK(*open->source == source);
+    };
+
+    const std::vector<std::pair<juce::String, ModulationSourceId>> tabs {
+        { "workspace.envelope.0", { ModulatorKind::Envelope, 0 } },
+        { "workspace.envelope.3", { ModulatorKind::Envelope, 3 } },
+        { "workspace.lfo.1", { ModulatorKind::Lfo, 1 } },
+        { "workspace.lfo.5", { ModulatorKind::Lfo, 5 } },
+        { "workspace.math.2", { ModulatorKind::Math, 2 } },
+    };
+    for (const auto& [id, source] : tabs)
+    {
+        CAPTURE(id);
+        REQUIRE(found.count(id) == 1);
+        auto& tab = *found[id].front();
+        actions.clear();
+        rightClick(tab);
+        REQUIRE(actions.size() == 1);
+        opened(id, source);
+        actions.clear();
+        CHECK(tab.keyPressed(juce::KeyPress(juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0)));
+        REQUIRE(actions.size() == 1);
+        opened(id, source);
+    }
+
+    // RANDOM has no source pop-up.
+    actions.clear();
+    rightClick(*found["workspace.random"].front());
+    CHECK(std::none_of(actions.begin(), actions.end(), [](const EditorPanelAction& action)
+                       { return std::holds_alternative<OpenModulation>(action); }));
+}

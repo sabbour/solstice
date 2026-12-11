@@ -57,11 +57,13 @@ ui::DocumentModel documentModel(const PresetSession& session, juce::String name)
     if (const auto notice = presetNotice(session))
         model.notices.push_back(*notice);
 
-    switch (presetAccess(*document, session.source()))
+    switch (presetAccess(*document))
     {
-        case PresetAccess::ReadOnly:
+        case PresetAccess::Editable:
+            if (session.source() != PresetSource::FactoryLibrary)
+                break;
             model.bannerText = sourceText(session);
-            model.bannerReason = "Factory preset. The original stays read-only. Use Save As to open an editable copy in My presets.";
+            model.bannerReason = "Factory preset. Save replaces this file. Use Save As to keep the original and save a copy in My presets.";
             model.bannerTone = ui::StatusTone::Information;
             break;
         case PresetAccess::PlayOnly:
@@ -71,7 +73,6 @@ ui::DocumentModel documentModel(const PresetSession& session, juce::String name)
                 : "Play only. Solstice edits version 2.0.11 presets.";
             model.bannerTone = ui::StatusTone::Warning;
             break;
-        case PresetAccess::Editable:
         case PresetAccess::Unreadable: break;
     }
     return model;
@@ -82,15 +83,9 @@ std::optional<ui::HelpNotice> presetNotice(const PresetSession& session)
     const auto document = session.document();
     if (document == nullptr)
         return std::nullopt;
-    switch (presetAccess(*document, session.source()))
+    switch (presetAccess(*document))
     {
         case PresetAccess::Editable: return std::nullopt;
-        case PresetAccess::ReadOnly:
-            return ui::HelpNotice {
-                ui::HelpNoticeKind::FactoryReadOnly,
-                "The original stays read-only.",
-                "Use Save As to open an editable copy."
-            };
         case PresetAccess::PlayOnly:
         case PresetAccess::Unreadable: break;
     }

@@ -222,6 +222,14 @@ SourceCard::~SourceCard()
     sound_.removeMouseListener(clicks_.get());
 }
 
+void SourceCard::setLiveTrace(const std::vector<GraphPoint>& trace)
+{
+    if (trace == live_)
+        return;
+    live_ = trace;
+    waveform_.setTrace(live_.empty() || poweredOff() ? model_.preview : live_);
+}
+
 void SourceCard::setModel(SourceCardModel model)
 {
     model_ = std::move(model);
@@ -353,7 +361,7 @@ void SourceCard::setModel(SourceCardModel model)
     CurveModel wave;
     wave.id = section_ + " Waveform";
     wave.label = "Source waveform";
-    wave.trace = model_.preview;
+    wave.trace = live_.empty() || poweredOff() ? model_.preview : live_;
     wave.readOnly = true;
     wave.enabled = model_.enabled;
     waveform_.setModel(std::move(wave));
@@ -461,8 +469,8 @@ void SourceCard::resized()
     }
     else
     {
-        // A left row has a title line above its header line, as the SYNTH mock does.
-        header_.setBounds(area.removeFromTop(mirrored_ ? line : line * 2 + gap));
+        // Equator2 puts the power switch, type, content, badge, M, and S on one header line on each side.
+        header_.setBounds(area.removeFromTop(line));
         area.removeFromTop(gap);
         sound_.setBounds(area);
     }
@@ -485,15 +493,9 @@ void SourceCard::resized()
     {
         layoutLine({ mute, solo, badge, power, type, content, previous, next, noise }, header);
     }
-    else if (routing)
-    {
-        layoutLine({ power, type, content, previous, next, noise, badge, mute, solo }, header);
-    }
     else
     {
-        layoutLine({ power }, header.removeFromTop(line));
-        header.removeFromTop(gap);
-        layoutLine({ type, content, previous, next, noise, badge, mute, solo }, header);
+        layoutLine({ power, type, content, previous, next, noise, badge, mute, solo }, header);
     }
 
     if (routing)
@@ -545,22 +547,24 @@ void SourceCard::paint(juce::Graphics& graphics)
     graphics.drawRoundedRectangle(area.reduced(tokens::size::hairline * 0.5f), tokens::size::tileRadius,
                                   tokens::size::hairline);
 
-    // The title of a left SYNTH row follows its power switch. A powered-off or disabled row dims it.
-    if (!mirrored_ && style_ == Style::Synth)
-    {
-        const auto title = header_.getBounds()
-                               .removeFromTop(tokens::editor::compactControlHeight)
-                               .withTrimmedLeft(tokens::size::switchWidth + tokens::space::sm);
-        const auto ink = model_.enabled && !poweredOff() ? tokens::colour::primaryInk : tokens::colour::secondaryInk;
-        drawText(graphics, section_.toUpperCase(), title, tokens::type::sectionTitle, colour(ink));
-    }
-
     // The expanded SYNTH source has an accent on its left edge. On ROUTING the badge shows the selection.
     if (model_.selected && style_ == Style::Synth)
     {
         graphics.setColour(colour(tokens::colour::primaryInk));
         graphics.fillRect(area.removeFromLeft(static_cast<float>(tokens::editor::selectionAccent)));
     }
+}
+
+void SourceCard::paintOverChildren(juce::Graphics& graphics)
+{
+    // A powered-off source makes no sound, so the row is dimmed as in Equator2. The power switch stays bright, and each
+    // control under the veil still takes a click.
+    if (!poweredOff())
+        return;
+    if (const auto* power = fields_.placed(section_ + " Enabled"))
+        graphics.excludeClipRegion(getLocalArea(power->getParentComponent(), power->getBounds()));
+    graphics.setColour(colour(tokens::colour::inactiveVeil));
+    graphics.fillRoundedRectangle(getLocalBounds().toFloat(), tokens::size::tileRadius);
 }
 
 void SourceCard::mouseDown(const juce::MouseEvent& event)

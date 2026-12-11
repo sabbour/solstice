@@ -197,6 +197,36 @@ TEST_CASE("A filter card draws the response from its Cutoff value")
     CHECK(actions[0].id == "Filter 1 Cutoff");
 }
 
+TEST_CASE("A source filter that is off is dimmed, and it still sends edits")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    FilterCard card(FilterCard::Style::Source, 1);
+    std::vector<ControlEvent> actions;
+    card.setActionCallback([&actions](const ControlEvent& event) { actions.push_back(event); });
+    card.setSize(tokens::canvas::synthCenter.width, 200);
+
+    const auto brightness = [&card](double enabled)
+    {
+        FilterCardModel model;
+        model.values["Source 1 Filter Enabled"] = enabled;
+        card.setModel(model);
+        const auto image = card.createComponentSnapshot(card.getLocalBounds(), true, 1.0f);
+        auto sum = 0.0f;
+        for (int y = 0; y < image.getHeight(); y += 4)
+            for (int x = 0; x < image.getWidth(); x += 4)
+                sum += image.getPixelAt(x, y).getBrightness();
+        return sum;
+    };
+    const auto on = brightness(1.0);
+    CHECK(brightness(0.0) < on * 0.9f);
+
+    auto* cutoff = card.control("Source 1 Filter Cutoff");
+    REQUIRE(cutoff != nullptr);
+    CHECK(cutoff->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].id == "Source 1 Filter Cutoff");
+}
+
 TEST_CASE("Each source row and its expanded panel make one control for each visible spec of the source")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -267,6 +297,43 @@ TEST_CASE("A source row sends control events, content steps, and source clicks")
     row.contentArrow(false).clicked();
     row.mouseDown(mouseEvent(row, { 2.0f, 2.0f }));
     CHECK(actions.size() == 5);
+}
+
+TEST_CASE("A source row has one header line and dims a powered-off row except for its power switch")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SourceCard row(1);
+    SourceCardModel model;
+    model.values = { { "Source 1 Type", 0.0 }, { "Source 1 Enabled", 1.0 } };
+    row.setModel(model);
+    row.setSize(tokens::canvas::sourceRowWidth, tokens::canvas::sourceRowHeight);
+
+    // As in Equator2, the power switch and the type selector share the header line.
+    CHECK(row.header().getHeight() == tokens::editor::compactControlHeight);
+    auto* power = row.control("Source 1 Enabled");
+    auto* type = row.control("Source 1 Type");
+    REQUIRE(power != nullptr);
+    REQUIRE(type != nullptr);
+    CHECK(power->getBounds().getCentreY() == type->getBounds().getCentreY());
+    CHECK(power->getRight() <= type->getX());
+
+    const auto brightness = [&row](juce::Component& control)
+    {
+        const auto area = row.getLocalArea(control.getParentComponent(), control.getBounds());
+        const auto image = row.createComponentSnapshot(area, false, 1.0f);
+        double total = 0.0;
+        for (int y = 0; y < image.getHeight(); ++y)
+            for (int x = 0; x < image.getWidth(); ++x)
+                total += image.getPixelAt(x, y).getBrightness();
+        return total / std::max(1, image.getWidth() * image.getHeight());
+    };
+    auto* level = row.control("Source 1 Level");
+    REQUIRE(level != nullptr);
+    const auto onLevel = brightness(*level);
+
+    model.values["Source 1 Enabled"] = 0.0;
+    row.setModel(model);
+    CHECK(brightness(*level) < onLevel * 0.8);
 }
 
 TEST_CASE("A Noise source row has no content arrows and no pitch controls")
@@ -700,4 +767,20 @@ TEST_CASE("A Sampler or Granular panel edits the per-source fields, and a powere
     CHECK(offset->keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
     REQUIRE(events.size() == 2);
     CHECK(events[1].id == "Source 1 Sampler Start Offset");
+
+    // As in Equator2, Start Offset and the +12DB BOOST switch sit under the full-width display.
+    model.values["Source 1 Enabled"] = 1.0;
+    model.values["Source 1 Sampler Normalisation Gain"] = 0.0;
+    panel.setModel(model);
+    auto* boost = panel.control("Source 1 Sampler Normalisation Gain");
+    REQUIRE(boost != nullptr);
+    CHECK(shows(*boost, panel));
+    const auto display = panel.getLocalArea(&panel.sampleDisplay(), panel.sampleDisplay().getLocalBounds());
+    CHECK(display.getWidth() > panel.getWidth() / 2);
+    for (auto* control : { offset, boost })
+        CHECK(panel.getLocalArea(control, control->getLocalBounds()).getY() >= display.getBottom());
+    CHECK(boost->keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    REQUIRE(events.size() == 3);
+    CHECK(events[2].id == "Source 1 Sampler Normalisation Gain");
+    CHECK(events[2].value == 1.0);
 }

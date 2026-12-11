@@ -97,7 +97,11 @@ struct StructureChoices
  * gesture. A field that no route modulates has no span.
  * wavetables and instruments are the local catalogs that the content selector
  * lists. A stored wavetable or instrument that is not in its catalog goes at
- * the end. A stored instrument that is not local is not available.
+ * the end. A stored instrument that is not local is not available. The
+ * function clears the source previews, because the document does not supply
+ * them. It reads the macro names from the MacroDescriptions block of the
+ * document. A macro with no stored name gets no entry, so its knob shows its
+ * default label.
  *
  * The connection ID of row i is "route.i". The Keytracking curve ID is
  * "keytracking.N" with N one-based. The Expression curve ID is

@@ -253,21 +253,15 @@ TEST_CASE("A play-only preset opens without edit or save access")
     CHECK(read(path) == original);
 }
 
-TEST_CASE("Preset access separates the factory source from the format")
+TEST_CASE("Preset access depends on the format and not on the factory source")
 {
     const auto current = preset::parse(fixture());
     const auto old = preset::parse(playOnlyFixture());
     REQUIRE(current.valid());
     REQUIRE(preset::playable(*old.document));
 
-    CHECK(app::presetAccess(*current.document, app::PresetSource::UserFile)
-          == app::PresetAccess::Editable);
-    CHECK(app::presetAccess(*current.document, app::PresetSource::FactoryLibrary)
-          == app::PresetAccess::ReadOnly);
-    CHECK(app::presetAccess(*old.document, app::PresetSource::UserFile)
-          == app::PresetAccess::PlayOnly);
-    CHECK(app::presetAccess(*old.document, app::PresetSource::FactoryLibrary)
-          == app::PresetAccess::PlayOnly);
+    CHECK(app::presetAccess(*current.document) == app::PresetAccess::Editable);
+    CHECK(app::presetAccess(*old.document) == app::PresetAccess::PlayOnly);
 }
 
 TEST_CASE("A parse error keeps the current document")
@@ -288,7 +282,7 @@ TEST_CASE("A parse error keeps the current document")
     CHECK(read(path) == fixture());
 }
 
-TEST_CASE("Factory Library presets block edits and Save but Save As creates an editable copy")
+TEST_CASE("Save replaces an edited factory preset in place, and only Save As makes a copy")
 {
     TempDirectory directory("factory");
     const auto factoryRoot = directory.path() / "Factory Library";
@@ -297,27 +291,61 @@ TEST_CASE("Factory Library presets block edits and Save but Save As creates an e
     const auto factoryBytes = fixture();
     write(factoryFile, factoryBytes);
     app::PresetSession session(factoryRoot);
+    const auto factoryFiles = [&factoryRoot] {
+        return std::distance(std::filesystem::directory_iterator(factoryRoot), std::filesystem::directory_iterator());
+    };
+
+    REQUIRE(session.open(factoryFile).ok);
+    CHECK(session.source() == app::PresetSource::FactoryLibrary);
+    CHECK(session.editable());
+    CHECK(session.canSave());
+    CHECK(session.canSaveAs());
+    const auto uuid = session.document()->uuid().value;
+
+    // Save writes the edit into the open factory file. It keeps the UUID and adds no file.
+    const auto plan = session.planParamValue(session.revision(), "Preset Level", "0.2");
+    REQUIRE(plan.valid());
+    REQUIRE(session.applyEdit(session.revision(), plan).ok);
+    REQUIRE(session.save().ok);
+    const auto saved = *session.document()->bytes();
+    CHECK(read(factoryFile) == saved);
+    CHECK(saved != factoryBytes);
+    CHECK(session.document()->uuid().value == uuid);
+    CHECK(session.source() == app::PresetSource::FactoryLibrary);
+    CHECK(session.path() == factoryFile);
+    CHECK_FALSE(session.unsaved());
+    CHECK(factoryFiles() == 1);
+
+    // Save As cannot add a file to the Factory Library.
+    CHECK_FALSE(session.saveAs(factoryRoot / "copy.equatorpreset").ok);
+    CHECK(factoryFiles() == 1);
+
+    // Save As to My presets makes a copy with a new UUID and leaves the factory file unchanged.
+    const auto copyPath = directory.path() / "user" / "copy.equatorpreset";
+    REQUIRE(std::filesystem::create_directories(copyPath.parent_path()));
+    REQUIRE(session.saveAs(copyPath).ok);
+    CHECK(session.document()->uuid().value != uuid);
+    CHECK(session.source() == app::PresetSource::UserFile);
+    CHECK(session.path() == copyPath);
+    CHECK(read(copyPath) == *session.document()->bytes());
+    CHECK(read(factoryFile) == saved);
+}
+
+TEST_CASE("An older factory preset stays play-only and Save does not write it")
+{
+    TempDirectory directory("factory-old");
+    const auto factoryRoot = directory.path() / "Factory Library";
+    REQUIRE(std::filesystem::create_directories(factoryRoot));
+    const auto factoryFile = factoryRoot / "old.equatorpreset";
+    write(factoryFile, playOnlyFixture());
+    app::PresetSession session(factoryRoot);
 
     REQUIRE(session.open(factoryFile).ok);
     CHECK(session.source() == app::PresetSource::FactoryLibrary);
     CHECK_FALSE(session.editable());
     CHECK_FALSE(session.canSave());
-    CHECK(session.canSaveAs());
-    CHECK_FALSE(session.planParamValue(
-        session.revision(), "Preset Level", "0.2").valid());
     CHECK_FALSE(session.save().ok);
-
-    const auto oldUuid = session.document()->uuid().value;
-    const auto copyPath = directory.path() / "user" / "copy.equatorpreset";
-    REQUIRE(std::filesystem::create_directories(copyPath.parent_path()));
-    REQUIRE(session.saveAs(copyPath).ok);
-    CHECK(session.document()->uuid().value != oldUuid);
-    CHECK(session.editable());
-    CHECK(session.source() == app::PresetSource::UserFile);
-    const auto copy = read(copyPath);
-    CHECK(copy.substr(session.document()->uuid().valueSpan.start, 32)
-          != factoryBytes.substr(session.document()->uuid().valueSpan.start, 32));
-    CHECK(read(factoryFile) == factoryBytes);
+    CHECK(read(factoryFile) == playOnlyFixture());
 }
 
 TEST_CASE("A directory alias into Factory Library resolves as factory")
@@ -338,7 +366,7 @@ TEST_CASE("A directory alias into Factory Library resolves as factory")
 
     REQUIRE(session.open(alias / factoryFile.filename()).ok);
     CHECK(session.source() == app::PresetSource::FactoryLibrary);
-    CHECK_FALSE(session.editable());
+    CHECK(session.editable());
 }
 
 TEST_CASE("A destination junction into Factory Library is rejected")
@@ -677,7 +705,7 @@ TEST_CASE("An older template stays play-only, and an unreadable template changes
     CHECK(session.revision() == revision);
 }
 
-TEST_CASE("The document model names the source and version and shows the banner only for a read-only preset")
+TEST_CASE("The document model names the source and version and shows the banner for a factory or play-only preset")
 {
     TempDirectory directory("document-model");
     const auto factoryRoot = directory.path() / "Factory Library";
@@ -698,10 +726,11 @@ TEST_CASE("The document model names the source and version and shows the banner 
     auto model = app::documentModel(session, "Init");
     CHECK(model.name == "Init");
     CHECK(model.bannerText == "Equator2 Factory" + dot + "Equator2 Fundamental" + dot + "version 2.0.11");
+    CHECK(model.bannerReason.contains("Save replaces"));
     CHECK(model.bannerReason.contains("Save As"));
     CHECK(model.bannerTone == solstice::ui::StatusTone::Information);
     CHECK(model.canSaveAs);
-    CHECK_FALSE(model.canSave);
+    CHECK(model.canSave);
 
     REQUIRE(session.open(oldFile).ok);
     model = app::documentModel(session, "Old");
@@ -718,7 +747,7 @@ TEST_CASE("The document model names the source and version and shows the banner 
     CHECK(model.canSave);
 }
 
-TEST_CASE("Factory, editable copy, and play-only presets give the help notice that matches Save As")
+TEST_CASE("Factory, copy, and play-only presets give the help notice that matches their edit access")
 {
     TempDirectory directory("help-notice");
     const auto factoryRoot = directory.path() / "Factory Library";
@@ -727,19 +756,15 @@ TEST_CASE("Factory, editable copy, and play-only presets give the help notice th
     write(factoryFile, fixture());
     app::PresetSession session(factoryRoot);
 
-    // A factory 2.0.11 preset accepts Save As, and the notice tells the user to use it.
+    // A factory 2.0.11 preset accepts edits, so it has no notice.
     REQUIRE(session.open(factoryFile).ok);
-    REQUIRE(session.canSaveAs());
-    const auto factory = app::presetNotice(session);
-    REQUIRE(factory.has_value());
-    CHECK(factory->kind == solstice::ui::HelpNoticeKind::FactoryReadOnly);
-    CHECK(factory->nextAction.contains("Save As"));
+    REQUIRE(session.editable());
+    CHECK_FALSE(app::presetNotice(session).has_value());
     const auto factoryModel = app::documentModel(session, "factory");
-    REQUIRE(factoryModel.notices.size() == 1);
-    CHECK(factoryModel.notices.front().reason == factory->reason);
+    CHECK(factoryModel.notices.empty());
     CHECK(factoryModel.canSaveAs);
 
-    // The editable copy accepts edits, so it has no notice.
+    // The copy also accepts edits, so it has no notice.
     const auto copyPath = directory.path() / "user" / "copy.equatorpreset";
     REQUIRE(std::filesystem::create_directories(copyPath.parent_path()));
     REQUIRE(session.saveAs(copyPath).ok);

@@ -405,3 +405,112 @@ TEST_CASE("The app pop-up rejects an amount change in a read-only preset")
     CHECK(fixture.bytes() == bytes);
     CHECK(fixture.reloads == 0);
 }
+
+namespace
+{
+// Chooses a destination by its field ID: the group in the first menu, then the control in the submenu.
+void chooseDestination(ui::ModulationPopup& popup, ui::ComboBox& selector, const juce::String& id)
+{
+    const auto& destinations = popup.model().destinations;
+    const auto found = std::find_if(destinations.begin(), destinations.end(),
+                                    [&id](const auto& choice) { return choice.id == id; });
+    REQUIRE(found != destinations.end());
+    juce::StringArray groups;
+    for (const auto& choice : destinations)
+        groups.addIfNotAlreadyThere(choice.group);
+    auto index = 0;
+    for (auto item = destinations.begin(); item != found; ++item)
+        index += item->group == found->group ? 1 : 0;
+
+    selector.showMenu();
+    auto* menu = selector.openMenu();
+    REQUIRE(menu != nullptr);
+    menu->choice(groups.indexOf(found->group)).onClick();
+    auto* submenu = popup.instanceMenu();
+    REQUIRE(submenu != nullptr);
+    submenu->choice(index).onClick();
+}
+
+std::vector<preset::ModMatrixConnection> fromSource(const preset::PresetDocument& document, const std::string& source)
+{
+    std::vector<preset::ModMatrixConnection> found;
+    std::copy_if(document.connections().begin(), document.connections().end(), std::back_inserter(found),
+                 [&source](const auto& connection) { return connection.source == source; });
+    return found;
+}
+} // namespace
+
+TEST_CASE("A source pop-up edits the routes of its source, and the edits persist through a save and an open")
+{
+    Fixture fixture(true);
+    fixture.shell.setVisible(true);
+    const ui::ModulationSourceId lfo { ui::ModulatorKind::Lfo, 0 };
+    REQUIRE(fromSource(*fixture.session.document(), "LFO 1:0").empty());
+
+    // The right-click on the LFO 1 tab opens the pop-up of the source. It has no route yet.
+    fixture.parts.panelAction(ui::OpenModulation { { ui::FocusArea::Workspace, "workspace.lfo.0" }, lfo });
+    auto* popup = fixture.popup();
+    REQUIRE(popup != nullptr);
+    CHECK(popup->titleText() == "LFO 1");
+    CHECK(popup->model().rows.empty());
+    REQUIRE_FALSE(popup->model().destinations.empty());
+
+    // ADD NEW CONNECTION with a destination adds one route at amount 50.
+    chooseDestination(*popup, popup->addDestinationSelector(), "Filter 1 Cutoff");
+    popup->addButton().onClick();
+    REQUIRE(fixture.messages.empty());
+    auto routes = fromSource(*fixture.session.document(), "LFO 1:0");
+    REQUIRE(routes.size() == 1);
+    REQUIRE(popup->model().rows.size() == 1);
+    CHECK(popup->model().rows[0].destination == "Filter 1 Cutoff");
+    CHECK(popup->model().rows[0].amount == doctest::Approx(ui::newConnectionAmount));
+
+    // A new destination replaces the route and keeps its weight.
+    const auto weight = routes[0].weight.value;
+    chooseDestination(*popup, popup->destinationSelector(0), "Filter 1 Resonance");
+    REQUIRE(fixture.messages.empty());
+    routes = fromSource(*fixture.session.document(), "LFO 1:0");
+    REQUIRE(routes.size() == 1);
+    CHECK(routes[0].weight.value == weight);
+    REQUIRE(popup->model().rows.size() == 1);
+    CHECK(popup->model().rows[0].destination == "Filter 1 Resonance");
+
+    // The amount and one transfer function node.
+    REQUIRE(popup->amountSlider(0).keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    const auto amount = popup->model().rows[0].amount;
+    CHECK(amount > ui::newConnectionAmount);
+    popup->editButton(0).onClick();
+    auto& curve = popup->curveEditor();
+    REQUIRE(curve.model().nodes.size() >= 2);
+    curve.beginDrag(0);
+    curve.dragTo({ 0.0, 0.25 });
+    curve.endDrag();
+    REQUIRE(fixture.messages.empty());
+    REQUIRE(popup->model().rows[0].curve.size() >= 2);
+    CHECK(popup->model().rows[0].curve.front().y == doctest::Approx(0.25).epsilon(0.001));
+    const auto edited = popup->model().rows[0];
+
+    // Save and open the file again. The pop-up shows the same route from the stored bytes.
+    const auto path = std::filesystem::current_path() / "source-popup-routes.equatorpreset";
+    std::filesystem::remove(path);
+    REQUIRE(fixture.session.saveAs(path).ok);
+    REQUIRE(fixture.session.newDocument().ok);
+    REQUIRE(fixture.session.open(path).ok);
+    std::filesystem::remove(path);
+    fixture.parts.refresh();
+    fixture.parts.panelAction(ui::CloseOverlay {});
+    fixture.parts.panelAction(ui::OpenModulation { { ui::FocusArea::Workspace, "workspace.lfo.0" }, lfo });
+    popup = fixture.popup();
+    REQUIRE(popup != nullptr);
+    REQUIRE(popup->model().rows.size() == 1);
+    CHECK(popup->model().rows[0].destination == edited.destination);
+    CHECK(popup->model().rows[0].amount == doctest::Approx(edited.amount));
+    REQUIRE(popup->model().rows[0].curve.size() == edited.curve.size());
+    CHECK(popup->model().rows[0].curve.front().y == doctest::Approx(edited.curve.front().y));
+
+    // DELETE removes the route.
+    popup->deleteButton(0).onClick();
+    CHECK(fixture.messages.empty());
+    CHECK(fromSource(*fixture.session.document(), "LFO 1:0").empty());
+    CHECK(popup->model().rows.empty());
+}

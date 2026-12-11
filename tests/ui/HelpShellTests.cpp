@@ -804,7 +804,7 @@ TEST_CASE("C-controls: an unavailable control gives the reason of its state and 
         const auto* spec = ui::findControl("Filter 1 Cutoff");
         REQUIRE(spec != nullptr);
         ui::FieldValue field { 0.6 };
-        field.notices.push_back({ ui::HelpNoticeKind::FactoryReadOnly, "The original factory preset stays read-only.",
+        field.notices.push_back({ ui::HelpNoticeKind::PlayOnly, "The preset is play-only.",
                                   "Use Save As to open an editable copy." });
         auto model = ui::makeControlModel(*spec, field);
         model.readOnly = true;
@@ -813,9 +813,9 @@ TEST_CASE("C-controls: an unavailable control gives the reason of its state and 
         const auto help = knob.helpModel();
         REQUIRE(help.has_value());
         REQUIRE_FALSE(help->notices.empty());
-        CHECK(help->notices.front().kind == ui::HelpNoticeKind::FactoryReadOnly);
+        CHECK(help->notices.front().kind == ui::HelpNoticeKind::PlayOnly);
         const auto description = sliderOf(knob).getDescription();
-        CHECK(description.contains("The original factory preset stays read-only. Use Save As to open an editable copy."));
+        CHECK(description.contains("The preset is play-only. Use Save As to open an editable copy."));
         CHECK(description.contains(help->summary));
     }
 
@@ -914,13 +914,13 @@ TEST_CASE("C-controls: a locked preset gives the owner reason and no dependency 
     ui::FieldValue field { spec->fixtureValue };
     field.dependenciesHold = false;
     field.presetLocked = true;
-    field.notices.push_back({ ui::HelpNoticeKind::FactoryReadOnly, "The original stays read-only.",
+    field.notices.push_back({ ui::HelpNoticeKind::PlayOnly, "The preset is play-only.",
                               "Use Save As to open an editable copy." });
     const auto model = ui::makeControlModel(*spec, field);
     CHECK_FALSE(model.enabled);
     REQUIRE(model.help.has_value());
     REQUIRE(model.help->notices.size() == 1);
-    CHECK(model.help->notices.front().kind == ui::HelpNoticeKind::FactoryReadOnly);
+    CHECK(model.help->notices.front().kind == ui::HelpNoticeKind::PlayOnly);
     CHECK(findNotice(*model.help, ui::HelpNoticeKind::DisabledDependency) == nullptr);
 
     // The same field in an editable preset gives the dependency reason.
@@ -1264,13 +1264,13 @@ TEST_CASE("C-top-bar: an unavailable control gives the reason and the next actio
     auto model = shell.topBarModel();
     model.canUndo = false;
     model.canRedo = false;
-    model.historyNotice = ui::HelpNotice { ui::HelpNoticeKind::FactoryReadOnly, "Read-only.", "Use SAVE AS." };
+    model.historyNotice = ui::HelpNotice { ui::HelpNoticeKind::PlayOnly, "Read-only.", "Use SAVE AS." };
     model.master.enabled = false;
     shell.setTopBarModel(model);
     for (auto* history : { &shell.undoButton(), &shell.redoButton() })
     {
         const auto& notice = onlyNotice(pointerTopic(shell, *history));
-        CHECK(notice.kind == ui::HelpNoticeKind::FactoryReadOnly);
+        CHECK(notice.kind == ui::HelpNoticeKind::PlayOnly);
         CHECK(notice.reason == "Read-only.");
         CHECK(notice.nextAction == "Use SAVE AS.");
     }
@@ -1422,7 +1422,7 @@ TEST_CASE("C-top-bar: a disabled button gives its notice and its help to the acc
     auto model = shell.topBarModel();
     model.canUndo = false;
     model.canRedo = false;
-    model.historyNotice = ui::HelpNotice { ui::HelpNoticeKind::FactoryReadOnly, "Read-only.", "Use SAVE AS." };
+    model.historyNotice = ui::HelpNotice { ui::HelpNoticeKind::PlayOnly, "Read-only.", "Use SAVE AS." };
     model.master.enabled = false;
     shell.setTopBarModel(model);
     for (auto* button : { &shell.undoButton(), &shell.redoButton(), &shell.previousButton(), &shell.nextButton() })
@@ -1434,7 +1434,7 @@ TEST_CASE("C-top-bar: a disabled button gives its notice and its help to the acc
         checkDescription(*button, *topic);
     }
     CHECK(static_cast<juce::Component&>(shell.undoButton()).createAccessibilityHandler()->getDescription().startsWith(
-        "Factory preset. Read-only. Use SAVE AS."));
+        "Play-only. Read-only. Use SAVE AS."));
 
     // An unavailable MASTER knob keeps the focus, so a keyboard user can reach its help.
     auto& master = shell.masterKnob();
@@ -2137,7 +2137,7 @@ TEST_CASE("D: pointing at a row shows its help in the mode box and leaving shows
     }
 }
 
-TEST_CASE("D: factory, play-only, and unreadable rows give their reason and the next action")
+TEST_CASE("D: factory rows are editable, and play-only and unreadable rows give their reason and the next action")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     BrowserShell library("browser");
@@ -2145,10 +2145,10 @@ TEST_CASE("D: factory, play-only, and unreadable rows give their reason and the 
     REQUIRE(editable.has_value());
     CHECK(editable->notices.empty());
 
-    const auto factoryTopic = pointerTopic(library.shell, library.row(8));
-    const auto& factory = onlyNotice(factoryTopic);
-    CHECK(factory.kind == ui::HelpNoticeKind::FactoryReadOnly);
-    CHECK(factory.nextAction.contains("Save As"));
+    // A factory preset is editable in place, so its row has no notice.
+    const auto factory = pointerTopic(library.shell, library.row(8));
+    REQUIRE(factory.has_value());
+    CHECK(factory->notices.empty());
     const auto playOnlyTopic = pointerTopic(library.shell, library.row(9));
     const auto& playOnly = onlyNotice(playOnlyTopic);
     CHECK(playOnly.kind == ui::HelpNoticeKind::PlayOnly);
@@ -2278,11 +2278,11 @@ TEST_CASE("D: both Save As buttons give the notice of a factory or play-only doc
     TopBarFixture fixture(TopBarView::Editor, 1.0);
     auto& shell = fixture.shell();
 
-    const ui::HelpNotice factory { ui::HelpNoticeKind::FactoryReadOnly, "The original stays read-only.",
-                                   "Use Save As to open an editable copy." };
+    const ui::HelpNotice unreadable { ui::HelpNoticeKind::InvalidInput, "The file did not open.",
+                                      "Fix or replace the file." };
     const ui::HelpNotice playOnly { ui::HelpNoticeKind::PlayOnly, "The preset is play-only.",
                                     "Open a format 2.0.11 preset to edit." };
-    for (const auto& expected : { factory, playOnly })
+    for (const auto& expected : { unreadable, playOnly })
     {
         CAPTURE(expected.reason);
         ui::DocumentModel document;

@@ -72,6 +72,8 @@ inline constexpr const char* visualState { "solstice.visualState" };
  * read-only, busy, or invalid uses the bright ink. The default arc is grey.
  */
 inline constexpr const char* brightArc { "solstice.brightArc" };
+/** Short text in the middle of a rotary slider. The pointer then starts outside the text. */
+inline constexpr const char* capText { "solstice.capText" };
 /**
  * Modulation span of a rotary slider. modulationMinimum and modulationMaximum
  * are double offsets from the slider value in slider travel. 1 is the full

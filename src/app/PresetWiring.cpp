@@ -565,17 +565,63 @@ PresetWiringResult PresetWiring::connectionWeight(
     if (! session_.editable())
         return { false, "This preset is read-only." };
 
-    // The planner accepts a plain decimal: no plus sign and no exponent. The preset survey observed weights
-    // from -1 to 2. A half-scale destination stores 2 for an amount of 100%.
-    auto text = juce::String(juce::jlimit(-2.0, 2.0, weight), 4)
-                    .trimCharactersAtEnd("0")
-                    .trimCharactersAtEnd(".");
-    if (text.isEmpty() || text == "-" || text == "-0")
-        text = "0";
+    // The preset survey observed weights from -1 to 2. A half-scale destination stores 2 for an amount of 100%.
+    const auto text = decimalToken(juce::jlimit(-2.0, 2.0, weight));
     const auto plan = preset::planModMatrixWeight(
-        *session_.document(), index, text.toStdString());
+        *session_.document(), index, text);
     if (! plan.valid())
         return { false, planError(plan) };
+    if (noOp(plan))
+    {
+        sync();
+        return {};
+    }
+
+    const auto result = session_.applyEdit(revision, plan);
+    if (! result.ok)
+        return { false, resultError(result) };
+
+    sync();
+    if (host_.reload)
+        host_.reload(
+            session_.document(),
+            presetReadbackFields(*session_.document(), plan),
+            true);
+    return { true, {} };
+}
+
+PresetWiringResult PresetWiring::connectionNode(
+    const std::size_t index,
+    const std::uint64_t revision,
+    const std::size_t node,
+    const double x,
+    const double y)
+{
+    if (revision != session_.revision())
+        return { false, "The preset changed. Open the pop-up again." };
+    if (! session_.editable())
+        return { false, "This preset is read-only." };
+    const auto& document = *session_.document();
+    if (index >= document.connections().size() || node >= document.connections()[index].nodes.size())
+        return { false, "The preset has no such transfer function node." };
+
+    auto plan = preset::planModMatrixNodeY(
+        document, index, node, decimalToken(juce::jlimit(-1.0, 1.0, y)));
+    if (! plan.valid())
+        return { false, planError(plan) };
+    const auto last = document.connections()[index].nodes.size() - 1;
+    if (node > 0 && node < last)
+    {
+        auto moveX = preset::planModMatrixNodeX(
+            document, index, node, decimalToken(juce::jlimit(-1.0, 1.0, x)));
+        if (! moveX.valid())
+            return { false, planError(moveX) };
+        // X comes before Y in the node bytes. The applied edits keep byte order.
+        moveX.plan.edits.insert(moveX.plan.edits.end(), plan.plan.edits.begin(), plan.plan.edits.end());
+        std::sort(moveX.plan.edits.begin(), moveX.plan.edits.end(),
+                  [](const preset::Edit& a, const preset::Edit& b) { return a.start < b.start; });
+        plan = std::move(moveX);
+    }
     if (noOp(plan))
     {
         sync();

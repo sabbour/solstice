@@ -41,7 +41,7 @@ Help identifies the reason a control is read-only or disabled and gives the next
 
 | State | What help tells you |
 | --- | --- |
-| Factory preset in preset format 2.0.11 | The original stays read-only. Use **Save As** to open an editable copy. |
+| Factory preset in preset format 2.0.11 | The preset is editable. **Save** replaces the factory file. Use **Save As** to keep the original and save a copy in My presets. |
 | Preset in another format | The preset is play-only. Open a format 2.0.11 preset to edit. |
 | Field that Solstice does not edit yet | Solstice keeps the stored setting. You can still edit the supported fields in an editable preset. |
 | Disabled control | The text names the condition that blocks it. For example, wait for `VST3 Ready` to use a live macro during loading. |

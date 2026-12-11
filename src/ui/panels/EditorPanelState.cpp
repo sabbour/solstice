@@ -82,7 +82,8 @@ EditorPanelResult apply(EditorPanelState& state, const SelectPage& action)
     return { true, {} };
 }
 
-EditorPanelResult openOverlay(EditorPanelState& state, EditorOverlay overlay, FocusTarget opener, juce::String target)
+EditorPanelResult openOverlay(EditorPanelState& state, EditorOverlay overlay, FocusTarget opener, juce::String target,
+                              std::optional<ModulationSourceId> source = std::nullopt)
 {
     if (state.overlay != EditorOverlay::None)
         return {};
@@ -90,6 +91,7 @@ EditorPanelResult openOverlay(EditorPanelState& state, EditorOverlay overlay, Fo
     state.overlay = overlay;
     state.opener = std::move(opener);
     state.modulationTarget = std::move(target);
+    state.modulationSource = source;
     state.focus = FocusTarget { FocusArea::Overlay, overlay == EditorOverlay::Global ? "GLOBAL" : state.modulationTarget };
     return { true, {} };
 }
@@ -101,6 +103,7 @@ EditorPanelResult closeOverlay(EditorPanelState& state)
 
     state.overlay = EditorOverlay::None;
     state.modulationTarget.clear();
+    state.modulationSource.reset();
     state.focus = state.opener;
     state.opener.reset();
     return { true, {} };
@@ -141,7 +144,8 @@ bool operator==(const EditorPanelState& left, const EditorPanelState& right) noe
         && left.lfo == right.lfo && left.curve == right.curve && left.math == right.math
         && left.activeSource == right.activeSource && left.expansion == right.expansion
         && left.effectSlot == right.effectSlot && left.overlay == right.overlay
-        && left.modulationTarget == right.modulationTarget && left.focus == right.focus
+        && left.modulationTarget == right.modulationTarget && left.modulationSource == right.modulationSource
+        && left.focus == right.focus
         && left.opener == right.opener && left.pointed == right.pointed;
 }
 
@@ -189,7 +193,7 @@ EditorPanelResult applyPanelAction(EditorPanelState& state, const EditorPanelAct
             {
                 return value.target.id.isEmpty()
                          ? EditorPanelResult {}
-                         : openOverlay(state, EditorOverlay::Modulation, value.target, value.target.id);
+                         : openOverlay(state, EditorOverlay::Modulation, value.target, value.target.id, value.source);
             }
             else if constexpr (std::is_same_v<Action, CloseOverlay>)
             {
