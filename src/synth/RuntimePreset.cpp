@@ -57,12 +57,47 @@ bool hasSend (const RuntimePreset& preset, const RuntimeSource& source, bool sol
 {
     if (! source.enabled || source.muted || (soloActive && ! source.solo) || source.config.level <= 0.0F)
         return false;
-    const auto audible = [] (float gain) { return gain > 0.0F; };
+    const auto effectLaneGain = [&preset] (std::size_t lane)
+    {
+        if (preset.effects.bypass)
+            return 1.0F;
+        auto gain = 1.0F;
+        const auto first = lane * 6;
+        for (std::size_t slot = first; slot < first + 6; ++slot)
+            if (preset.effects.slots[slot].enabled
+                && preset.effects.slots[slot].type == EffectType::UtilityGain)
+                gain *= preset.effects.slots[slot].utilityGain;
+        return gain;
+    };
+    const auto outputReachable = [&preset, &effectLaneGain] (std::size_t input, std::size_t output)
+    {
+        if (preset.outputGains[output] <= 0.0F)
+            return false;
+        if (output == 2)
+            return input == 2;
+        if (input == 2)
+            return false;
+        if (input == output)
+            return effectLaneGain (input) > 0.0F;
+        return input == 0 && output == 1 && ! preset.effects.bypass
+            && preset.effects.routing == EffectRouting::Mixed
+            && preset.outputGains[0] > 0.0F
+            && effectLaneGain (0) > 0.0F && effectLaneGain (1) > 0.0F;
+    };
     for (std::size_t i = 0; i < preset.filterSends.size(); ++i)
-        if (source.sends[i] > 0.0F
-            && std::any_of (preset.filterSends[i].begin(), preset.filterSends[i].end(), audible))
-            return true;
-    return std::any_of (source.sends.begin() + outputStart, source.sends.end(), audible);
+    {
+        if (source.sends[i] <= 0.0F)
+            continue;
+        for (std::size_t input = 0; input < preset.filterSends[i].size(); ++input)
+            for (std::size_t output = 0; output < preset.outputGains.size(); ++output)
+                if (preset.filterSends[i][input] > 0.0F && outputReachable (input, output))
+                    return true;
+    }
+    for (std::size_t input = 0; input < preset.outputGains.size(); ++input)
+        for (std::size_t output = 0; output < preset.outputGains.size(); ++output)
+            if (source.sends[outputStart + input] > 0.0F && outputReachable (input, output))
+                return true;
+    return false;
 }
 
 bool compileSource (RuntimeSource& source, const Parameters& parameters, std::size_t index)
@@ -177,6 +212,68 @@ FilterConfig compileFilter (const Parameters& parameters, std::size_t index)
     return filter;
 }
 
+float utilityGain (double raw)
+{
+    if (raw <= 0.0)
+        return 0.0F;
+    const double decibels = -100.0 + 136.0 * std::pow (std::clamp (raw, 0.0, 1.0),
+                                                        1.0 / 2.254249);
+    return static_cast<float> (std::pow (10.0, decibels / 20.0));
+}
+
+bool neutralEffectSetting (const Parameters& parameters, const std::string& id, double neutral)
+{
+    return std::abs (number (parameters, id, neutral) - neutral) < 1.0e-7;
+}
+
+void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
+                     RuntimePresetResult& result)
+{
+    effects.bypass = number (parameters, "Effects Bypass") > 0.5;
+    if (effects.bypass)
+        return;
+    const auto routing = number (parameters, "Effect Routing Type");
+    if (routing == 0.0)
+        effects.routing = EffectRouting::Mixed;
+    else if (routing == 1.0)
+        effects.routing = EffectRouting::Parallel;
+    else
+        result.diagnostics.push_back ({RuntimePresetError::UnsupportedEffectRouting, 0, {}});
+
+    for (std::size_t i = 0; i < effects.slots.size(); ++i)
+    {
+        auto& slot = effects.slots[i];
+        const auto prefix = "Effect " + std::to_string (i + 1) + " ";
+        const auto type = number (parameters, prefix + "Type");
+        slot.enabled = number (parameters, prefix + "Enabled") > 0.5;
+        if (type >= static_cast<int> (EffectType::Empty)
+            && type <= static_cast<int> (EffectType::UtilityGain) && type == std::floor (type))
+            slot.type = static_cast<EffectType> (static_cast<int> (type));
+        else
+            slot.type = EffectType::Unknown;
+
+        if (slot.type == EffectType::Empty || ! slot.enabled)
+            continue;
+        if (slot.type != EffectType::UtilityGain)
+        {
+            result.diagnostics.push_back ({
+                RuntimePresetError::UnsupportedEffectType, 0, {}, i + 1});
+            continue;
+        }
+
+        slot.utilityGain = utilityGain (number (parameters, prefix + "Utility Gain", 0.5));
+        const bool supportedSettings =
+               neutralEffectSetting (parameters, prefix + "Utility Pan", 0.0)
+            && neutralEffectSetting (parameters, prefix + "Utility Width", 0.5)
+            && neutralEffectSetting (parameters, prefix + "Utility Phase Shift L", 0.0)
+            && neutralEffectSetting (parameters, prefix + "Utility Phase Shift R", 0.0)
+            && neutralEffectSetting (parameters, prefix + "Utility Output Config", 0.0);
+        if (! supportedSettings)
+            result.diagnostics.push_back ({
+                RuntimePresetError::UnsupportedEffectSetting, 0, {}, i + 1});
+    }
+}
+
 float addSample (float current, float input, float gain) noexcept
 {
     const float sum = current + gain * input;
@@ -227,6 +324,10 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
             result.diagnostics.push_back ({RuntimePresetError::UnsupportedSourceType, i + 1, {}});
     if (number (parameters, "Filter Routing Type") != 1.0)
         result.diagnostics.push_back ({RuntimePresetError::UnsupportedFilterRouting, 0, {}});
+    compileEffects (runtime.effects, parameters, result);
+    for (std::size_t i = 0; i < runtime.outputGains.size(); ++i)
+        runtime.outputGains[i] = mixerGain (number (parameters,
+            "Output to " + std::string (busNames[outputStart + i]) + " Mixer Gain"));
     if (! result.diagnostics.empty())
         return result;
 
@@ -262,7 +363,7 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
 
 PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate)
     : filters {FilterProcessor (preset.filters[0], sampleRate), FilterProcessor (preset.filters[1], sampleRate)},
-      filterSends (preset.filterSends)
+      effects (preset.effects), filterSends (preset.filterSends), outputGains (preset.outputGains)
 {
     if (! std::isfinite (sampleRate) || sampleRate < 1.0 || sampleRate > 384000.0)
         sampleRate = 48000.0;
@@ -309,6 +410,11 @@ void PresetProcessor::processBlock (StereoBlock& output, const MidiEvent* events
         for (std::size_t bus = 0; bus < filterSends[filter].size(); ++bus)
             mix (buses[outputStart + bus], buses[filter], filterSends[filter][bus]);
     }
+
+    for (std::size_t bus = 0; bus < outputGains.size(); ++bus)
+        mix (buses[outputStart + bus], buses[outputStart + bus], outputGains[bus] - 1.0F);
+    effects.processBlock (buses[2].left.data(), buses[2].right.data(),
+                          buses[3].left.data(), buses[3].right.data(), StereoBlock::frames);
 
     output = buses[outputStart];
     for (std::size_t bus = outputStart + 1; bus < buses.size(); ++bus)

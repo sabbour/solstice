@@ -880,6 +880,9 @@ std::shared_ptr<const preset::PresetDocument> graphDocument (
     set ("Input 2 to FX 1 Mixer Gain", "0");
     set ("Input 2 to FX 2 Mixer Gain", filter2Fx);
     set ("Input 2 to Dry Mixer Gain", "0");
+    set ("Output to FX 1 Mixer Gain", "1");
+    set ("Output to FX 2 Mixer Gain", "1");
+    set ("Output to Dry Mixer Gain", "1");
     for (const auto& edit : edits)
         set (edit.first, edit.second);
     auto document = preset::parse (preset::emitCanonical (base, "00000000000000000000000000000001"));
@@ -904,6 +907,16 @@ std::shared_ptr<const preset::PresetDocument> graphEdit (const preset::PresetDoc
     const auto plan = preset::planParamValue (document, id, value);
     REQUIRE(plan.valid());
     auto edited = preset::apply (document, plan.plan);
+    REQUIRE(edited.valid());
+    return edited.document;
+}
+
+std::shared_ptr<const preset::PresetDocument> graphEffect (
+    const preset::PresetDocument& document, std::size_t slot, preset::EffectType type)
+{
+    auto plan = preset::planEffectType (document, slot, type);
+    REQUIRE(plan.valid());
+    auto edited = preset::apply (document, std::move (plan.plan));
     REQUIRE(edited.valid());
     return edited.document;
 }
@@ -1312,13 +1325,199 @@ TEST_CASE("the compiler rejects unimplemented filter routing instead of using a 
     }
 }
 
+TEST_CASE("the compiler creates typed metadata for active and bypassed effect slots")
+{
+    const GeneratedAssets assets;
+    auto document = graphDocument();
+    for (std::size_t slot = 1; slot <= 12; ++slot)
+        document = graphEffect (*document, slot, preset::EffectType::UtilityGain);
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    REQUIRE(compiled.diagnostics.empty());
+    for (std::size_t slot = 0; slot < compiled.preset->effects.slots.size(); ++slot)
+    {
+        CAPTURE(slot);
+        CHECK(compiled.preset->effects.slots[slot].type == solstice::synth::EffectType::UtilityGain);
+        CHECK(compiled.preset->effects.slots[slot].enabled);
+        CHECK(compiled.preset->effects.slots[slot].utilityGain == doctest::Approx (1.0F));
+    }
+
+    const auto poweredOff = compileRuntimePreset (*graphDocument (0x3FU, "1", "1", "0", {
+        {"Effect 1 Type", "1"}, {"Effect 1 Enabled", "0"},
+        {"Effect 2 Type", "0"}, {"Effect 2 Enabled", "1"}
+    }), assets);
+    REQUIRE(poweredOff.preset);
+    CHECK(poweredOff.preset->effects.slots[0].type == solstice::synth::EffectType::Bitcrusher);
+    CHECK_FALSE(poweredOff.preset->effects.slots[0].enabled);
+    CHECK(poweredOff.preset->effects.slots[1].type == solstice::synth::EffectType::Empty);
+    CHECK(poweredOff.preset->effects.slots[1].enabled);
+}
+
+TEST_CASE("the compiler reports every unsupported active effect type and setting")
+{
+    const GeneratedAssets assets;
+    const auto unsupported = graphDocument (0x3FU, "1", "1", "0", {
+        {"Effect 1 Type", "1"}, {"Effect 1 Enabled", "1"},
+        {"Effect 6 Type", "17"}, {"Effect 6 Enabled", "1"},
+        {"Effect 12 Type", "15"}, {"Effect 12 Enabled", "1"}
+    });
+    const auto compiled = compileRuntimePreset (*unsupported, assets);
+    CHECK_FALSE(compiled.preset);
+    REQUIRE(compiled.diagnostics.size() == 3);
+    for (std::size_t i = 0; i < compiled.diagnostics.size(); ++i)
+    {
+        CHECK(compiled.diagnostics[i].error == RuntimePresetError::UnsupportedEffectType);
+        CHECK(compiled.diagnostics[i].source == 0);
+        CHECK(compiled.diagnostics[i].effectSlot == std::array<std::size_t, 3> {1, 6, 12}[i]);
+    }
+
+    auto utility = graphEffect (*graphDocument(), 4, preset::EffectType::UtilityGain);
+    utility = graphEdit (*utility, "Effect 4 Utility Pan", "0.5");
+    const auto setting = compileRuntimePreset (*utility, assets);
+    CHECK_FALSE(setting.preset);
+    REQUIRE(setting.diagnostics.size() == 1);
+    CHECK(setting.diagnostics.front().error == RuntimePresetError::UnsupportedEffectSetting);
+    CHECK(setting.diagnostics.front().effectSlot == 4);
+}
+
+TEST_CASE("a bypassed effect rack ignores unsupported effect settings and routing")
+{
+    const GeneratedAssets assets;
+    auto document = graphDocument (0x3FU, "1", "1", "0", {
+        {"Effects Bypass", "1"},
+        {"Effect Routing Type", "3"},
+        {"Effect 1 Type", "15"}, {"Effect 1 Enabled", "1"}
+    });
+    document = graphEffect (*document, 1, preset::EffectType::UtilityGain);
+    document = graphEdit (*document, "Effect 1 Utility Pan", "0.5");
+    const auto bypassed = compileRuntimePreset (*document, assets);
+    REQUIRE(bypassed.preset);
+    CHECK(bypassed.diagnostics.empty());
+    CHECK(bypassed.preset->effects.bypass);
+}
+
+TEST_CASE("a silent Utility Gain lane does not require its source asset")
+{
+    GeneratedAssets assets;
+    assets.available = false;
+    auto document = graphDocument (0x01U, "0", "0", "0", {
+        {"Source 1 to Filter 1 Mixer Gain", "0"},
+        {"Source 1 to FX 1 Mixer Gain", "1"},
+        {"Output to FX 1 Mixer Gain", "1"},
+        {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"},
+        {"Effect Routing Type", "1"}
+    });
+    document = graphEffect (*document, 1, preset::EffectType::UtilityGain);
+    document = graphEdit (*document, "Effect 1 Utility Gain", "0");
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    CHECK(compiled.diagnostics.empty());
+    CHECK(assets.requests == 0);
+}
+
+TEST_CASE("a bypassed or zero FX 1 VCA cannot feed FX 2 during Mixed asset reachability")
+{
+    for (const bool bypass : {false, true})
+    {
+        CAPTURE(bypass);
+        GeneratedAssets assets;
+        assets.available = false;
+        const auto compiled = compileRuntimePreset (*graphDocument (0x01U, "0", "0", "0", {
+            {"Source 1 to Filter 1 Mixer Gain", "0"},
+            {"Source 1 to FX 1 Mixer Gain", "1"},
+            {"Output to FX 1 Mixer Gain", "0"},
+            {"Output to FX 2 Mixer Gain", "1"},
+            {"Output to Dry Mixer Gain", "0"},
+            {"Effect Routing Type", "0"},
+            {"Effects Bypass", bypass ? "1" : "0"}
+        }), assets);
+        REQUIRE(compiled.preset);
+        CHECK(compiled.diagnostics.empty());
+        CHECK(assets.requests == 0);
+    }
+}
+
+TEST_CASE("the compiler accepts Mixed and Parallel but blocks feedback effect routing")
+{
+    const GeneratedAssets assets;
+    for (const auto routing : {"0", "1"})
+    {
+        CAPTURE(routing);
+        const auto compiled = compileRuntimePreset (*graphDocument (0x3FU, "1", "1", "0", {
+            {"Effect Routing Type", routing}
+        }), assets);
+        REQUIRE(compiled.preset);
+        CHECK(compiled.preset->effects.routing
+              == (routing == std::string_view {"0"} ? solstice::synth::EffectRouting::Mixed
+                                                    : solstice::synth::EffectRouting::Parallel));
+    }
+    for (const auto routing : {"2", "3", "1.5"})
+    {
+        CAPTURE(routing);
+        const auto compiled = compileRuntimePreset (*graphDocument (0x3FU, "1", "1", "0", {
+            {"Effect Routing Type", routing}
+        }), assets);
+        CHECK_FALSE(compiled.preset);
+        REQUIRE(compiled.diagnostics.size() == 1);
+        CHECK(compiled.diagnostics.front().error == RuntimePresetError::UnsupportedEffectRouting);
+        CHECK(compiled.diagnostics.front().effectSlot == 0);
+    }
+}
+
+TEST_CASE("Utility Gain and output VCAs change output by the stored mappings")
+{
+    const GeneratedAssets assets;
+    auto neutral = graphEffect (*graphDocument (0x02U), 7, preset::EffectType::UtilityGain);
+    const auto neutralRender = compileRuntimePreset (*neutral, assets);
+    REQUIRE(neutralRender.preset);
+    const auto unity = renderGraph (*neutralRender.preset);
+
+    neutral = graphEdit (*neutral, "Effect 7 Utility Gain", "0.25");
+    const auto quieter = compileRuntimePreset (*neutral, assets);
+    REQUIRE(quieter.preset);
+    const auto changed = renderGraph (*quieter.preset);
+    const auto expected = std::pow (10.0, (-100.0 + 136.0
+                                           * std::pow (0.25, 1.0 / 2.254249)) / 20.0);
+    REQUIRE(hasAudio (unity.left));
+    for (std::size_t sample = 0; sample < StereoBlock::frames; ++sample)
+        CHECK(changed.left[sample] == doctest::Approx (expected * unity.left[sample]).epsilon (0.0001));
+
+    const auto outputGain = compileRuntimePreset (*graphDocument (0x02U, "1", "0.5"), assets);
+    REQUIRE(outputGain.preset);
+    const auto vca = renderGraph (*outputGain.preset);
+    CHECK(vca.left[graphNote.sampleOffset]
+          == doctest::Approx (0.33387048 * unity.left[graphNote.sampleOffset]).epsilon (0.0001));
+}
+
+TEST_CASE("Dry output bypasses the effect rack")
+{
+    const GeneratedAssets assets;
+    const auto reference = graphDocument (0x02U, "1", "0", "1");
+    auto dry = graphEffect (*reference, 1, preset::EffectType::UtilityGain);
+    dry = graphEdit (*dry, "Effect 1 Utility Gain", "0");
+    const auto bypassed = compileRuntimePreset (*dry, assets);
+    REQUIRE(bypassed.preset);
+    REQUIRE(bypassed.preset->effects.slots[0].enabled);
+    const auto output = renderGraph (*bypassed.preset);
+    const auto dryReference = compileRuntimePreset (*reference, assets);
+    REQUIRE(dryReference.preset);
+    CHECK(output.left == renderGraph (*dryReference.preset).left);
+
+    auto withFx = graphEdit (*dry, "Source 2 to FX 1 Mixer Gain", "1");
+    const auto affected = compileRuntimePreset (*withFx, assets);
+    REQUIRE(affected.preset);
+    CHECK(renderGraph (*affected.preset).left == output.left);
+}
+
 TEST_CASE("the graph owns its configuration and repeats fixed blocks without allocation")
 {
     GeneratedAssets assets;
     const auto document = graphDocument (0x3FU, "1", "1", "0", {
         {"Filter 1 Enabled", "1"}, {"Filter 1 Type", "10"},
         {"Filter 2 Enabled", "1"}, {"Filter 2 Type", "6"},
-        {"Filter 2 Comb Feedback", "0.75"}
+        {"Filter 2 Comb Feedback", "0.75"},
+        {"Effect 7 Type", "16"}, {"Effect 7 Enabled", "1"}
     });
     auto compiled = compileRuntimePreset (*document, assets);
     REQUIRE(compiled.preset);
