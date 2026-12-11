@@ -8,7 +8,9 @@ Solstice is one Windows JUCE 8 desktop application. It keeps the preset format, 
 
 ```text
 src/
-  app/         composition root, startup, navigation, sessions, background jobs
+  app/         desktop composition root, startup, onboarding, install, desktop devices
+  editor/      shared editor controller, preset session, library, registrations, EditorView
+  plugin/      Solstice VST3 processor, state codec, plug-in editor window
   ui/          views, theme, generated controls, component gallery
   preset/      exact preset format 2.0.11 parser, schema, edit plans, canonical emitter
   host/        audio devices, MIDI, VST3 adapter, and state reload
@@ -29,6 +31,8 @@ tests/
 ## Dependency rules
 
 - `app` depends on all feature modules. Feature modules do not depend on `app`.
+- `editor` depends on `ui`, `preset`, `synth`, and `win`. The desktop application and the Solstice VST3 both compose it, so the two products show one editor. It reaches the sound through `EditorEngine` and the window and files through `EditorPlatform`. [Solstice VST3 design](design/solstice-vst3.md#share-one-editor) defines both.
+- `plugin` depends on `editor`, `ui`, `synth`, `preset`, and `win`. It never links `app`, `host`, `setup`, or `soundpacks`.
 - `ui` consumes typed view models and emits typed actions. It does not open files, run patch scripts, or call the VST3 directly.
 - `preset` depends only on the C++ standard library and generated schema data. It knows nothing about JUCE, Windows paths, or VST3.
 - `host` depends on JUCE Audio, `synth`, and small `win` utilities. It never parses editor text.

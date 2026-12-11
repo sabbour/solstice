@@ -2635,6 +2635,98 @@
         "VST3 Ready"
       ],
       "spec": "../../docs/specs/EDITOR_UI.md#top-bar"
+    },
+    {
+      "id": "plugin-shell",
+      "title": "VST3 plug-in shell",
+      "file": "60-plugin-shell.png",
+      "issue": 262,
+      "mode": "states",
+      "goal": "See the engine status in the plug-in window and retry when the engine fails.",
+      "regions": [
+        "top bar",
+        "empty INSTALL slot",
+        "status badge",
+        "Retry",
+        "ENGINE LOADING strip",
+        "ENGINE ERROR strip"
+      ],
+      "states": [
+        "Engine Ready",
+        "Engine Loading",
+        "Engine Error with Retry"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "Engine Ready"
+      ],
+      "specs": [
+        "../../docs/specs/SOLSTICE_VST3.md#what-the-daw-owns",
+        "../../docs/specs/EDITOR_UI.md#shell-and-shell-overlays"
+      ],
+      "spec": "../../docs/specs/SOLSTICE_VST3.md#what-the-daw-owns"
+    },
+    {
+      "id": "plugin-midi-settings",
+      "title": "VST3 plug-in MIDI settings",
+      "file": "61-plugin-midi-settings.png",
+      "issue": 262,
+      "mode": "operate",
+      "goal": "Set the MPE layout of the plug-in instance. The DAW routes MIDI to the instance.",
+      "regions": [
+        "top bar",
+        "MIDI SETTINGS",
+        "MPE",
+        "Zone",
+        "Member channels",
+        "Reset to Defaults",
+        "Done"
+      ],
+      "states": [
+        "modal open",
+        "MPE on",
+        "Lower zone",
+        "15 member channels"
+      ],
+      "sharedHeader": [
+        "SOLSTICE",
+        "SYNTH",
+        "ROUTING",
+        "EFFECTS",
+        "GLOBAL",
+        "<",
+        ">",
+        "preset type icon and name",
+        "SAVE AS",
+        "NEW",
+        "undo",
+        "redo",
+        "waveform",
+        "MASTER",
+        "MIDI reset",
+        "menu",
+        "Engine Ready"
+      ],
+      "specs": [
+        "../../docs/specs/SOLSTICE_VST3.md#what-the-daw-owns",
+        "../../docs/specs/EDITOR_UI.md#shell-and-shell-overlays"
+      ],
+      "spec": "../../docs/specs/SOLSTICE_VST3.md#what-the-daw-owns"
     }
   ]
 }

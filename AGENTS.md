@@ -4,7 +4,7 @@ Read `docs/ARCHITECTURE.md`, `docs/specs/README.md` and the feature spec that yo
 
 - Start new features with the `New feature` steps in `CONTRIBUTING.md`: specs in `docs/specs/`, design in `docs/design/`, then one worktree and branch for each pull request.
 - Put product behavior in `docs/specs/`, phase build plans in `docs/design/`, and long-lived decisions in the document that owns them. Do not create ADR files.
-- Preserve module direction: `app` composes feature modules. `ui`, `preset`, `host`, `setup`, `soundpacks`, and `win` do not depend on `app`.
+- Preserve module direction: `app` composes feature modules. `ui`, `editor`, `plugin`, `preset`, `host`, `setup`, `soundpacks`, and `win` do not depend on `app`.
 - Keep `preset` pure C++ over bytes. No JUCE, VST3, or Windows path types.
 - Keep UI components service-free. They consume typed view models and emit typed actions.
 - Put every screen in `AppShell` as a page. Components and panels use only the values in `src/ui/theme/Tokens.h`. Do not use raw colors or sizes.

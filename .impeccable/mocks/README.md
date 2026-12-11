@@ -685,3 +685,29 @@ The sheet shows the two states of the expanded LFO and Multi-mod panel, one abov
 - **States:** waveform toggle on, no source expanded, frequency and level axes
 
 The waveform toggle in the top bar is on, so the center of the `SYNTH` top panel shows the analyzer and not an expanded source. No source row has the accent. The `WAVEFORM` well shows the output trace. The `SPECTRUM` well shows the level from `20 Hz` to `20 kHz` and from `0 dB` to `-72 dB`. Click a source number badge to expand that source in the center again.
+
+<a id="plugin-shell"></a>
+## VST3 plug-in shell
+
+![VST3 plug-in shell](60-plugin-shell.png)
+
+- **Goal:** See the engine status in the plug-in window and retry when the engine fails.
+- **Issue:** #262
+- **Specs:** [SOLSTICE_VST3.md](../../docs/specs/SOLSTICE_VST3.md#what-the-daw-owns), [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#shell-and-shell-overlays)
+- **Regions:** top bar, empty INSTALL slot, status badge, Retry, ENGINE LOADING strip, ENGINE ERROR strip
+- **States:** Engine Ready, Engine Loading, Engine Error with Retry
+
+The main canvas shows the `SYNTH` page in the plug-in window. The top bar ends with the `Engine Ready` badge. The plug-in does not show `INSTALL`. Its slot stays empty, so no other top bar item moves. The card over the right source column is part of the sheet, not part of the editor. It shows the right group of the top bar in the two other states. `ENGINE LOADING` shows the `Engine Loading` badge with a dot in the caption color, as the status badge in the code does. Mock 24 shows a spinner for the loading state, which the plug-in does not use. `ENGINE ERROR` shows the `Engine Error` badge and the `Retry` button.
+
+<a id="plugin-midi-settings"></a>
+## VST3 plug-in MIDI settings
+
+![VST3 plug-in MIDI settings](61-plugin-midi-settings.png)
+
+- **Goal:** Set the MPE layout of the plug-in instance. The DAW routes MIDI to the instance.
+- **Issue:** #262
+- **Specs:** [SOLSTICE_VST3.md](../../docs/specs/SOLSTICE_VST3.md#what-the-daw-owns), [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#shell-and-shell-overlays)
+- **Regions:** top bar, MIDI SETTINGS, MPE, Zone, Member channels, Reset to Defaults, Done
+- **States:** modal open, MPE on, Lower zone, 15 member channels
+
+`MIDI Settings…` in the plug-in app menu opens this modal over the dimmed editor. It takes the place of the audio and MIDI settings of the application. The DAW selects the audio device, sample rate, buffer size, and MIDI inputs, so the modal has no selector for them. The `MPE` toggle is on, `Zone` is `Lower`, and `Member channels` is `15`, which are the defaults. `Reset to Defaults` sets these values again. `Done` closes the modal.

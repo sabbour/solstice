@@ -38,7 +38,7 @@ At the smallest window size that the display allows, all editor controls remain 
 | Diamond icon | Button | Send a MIDI reset to stop held notes. |
 | Menu icon | Button | Open app commands for audio and MIDI settings, the manual, support, and animation. Solstice also keeps an `Open` command for a file outside the library. |
 
-The preset name gains a trailing `*` after a preset edit. Playback, live macro moves, and a change to `MASTER` do not add the marker. Solstice keeps its `INSTALL` entry and the VST3 status and recovery action separate from the reference controls. They come after the menu icon at the right end of the bar. `INSTALL` is a button, and it shows the selected state while the `INSTALL` page shows.
+The preset name gains a trailing `*` after a preset edit. Playback, live macro moves, and a change to `MASTER` do not add the marker. Solstice keeps its `INSTALL` entry and the VST3 status and recovery action separate from the reference controls. They come after the menu icon at the right end of the bar. `INSTALL` is a button, and it shows the selected state while the `INSTALL` page shows. The [Solstice VST3](SOLSTICE_VST3.md#what-the-daw-owns) plug-in shows the same top bar with the plug-in profile. It hides `INSTALL` and keeps its slot empty. Its badge reads `Engine Loading`, `Engine Ready`, or `Engine Error`, `Retry` takes the place of `Select VST3`, and the menu item is `MIDI Settings…`.
 
 The bar has three groups with the measured rectangles of the reference: the wordmark, the tabs, and `GLOBAL` at the left, the preset controls in the center, and the history, monitor, and app controls at the right. The Solstice mark stands before the `SOLSTICE` letters. `SAVE` keeps its place while it hides, so an edit moves no control. A long preset name shortens inside its own slot, and the `*` marker stays visible. Tab moves through the left group, the preset banner, the page, the lower workspace, the center group, and the right group.
 
@@ -695,6 +695,13 @@ Each row gives the controls of one effect type in reading order. A position is t
 | Filter type panel | Tiles | `114 × 74` at x 159, 277, and 397 and y 421, 500, 579, 658, and 737 | Bounds |
 | Filter type panel | Filter 2 card | `(860, 371, 412, 470)`: the Filter 1 card at the same offset from the Filter 2 strip | Derived |
 | Modulation pop-up with one connection | Card, connection row, amount slider, `DELETE`, new source row | `(329, 425, 800, 122)`, `(329, 481, 800, 36)`, `(816, 490, 175, 18)`, `(1043, 489, 72, 20)`, `(333, 522, 229, 22)` | Bounds |
+| Plug-in shell | Right group of the top bar, menu icon | `(968, 0, 493, 30)`, `(1185, 3, 24, 24)` | Image |
+| Plug-in shell, Engine Ready | Empty `INSTALL` slot, status badge | `(1308, 3, 57, 24)`, `(1373, 7, 80, 16)` | Derived |
+| Plug-in shell, Engine Loading | Empty `INSTALL` slot, status badge | `(1299, 3, 57, 24)`, `(1364, 7, 89, 16)` | Derived |
+| Plug-in shell, Engine Error | Empty `INSTALL` slot, status badge, `Retry` | `(1264, 3, 57, 24)`, `(1329, 7, 74, 16)`, `(1411, 3, 42, 24)` | Derived |
+| Plug-in MIDI settings | Card, title row | `(490, 410, 480, 152)`, `(506, 426, 448, 16)` | Derived |
+| Plug-in MIDI settings | `MPE` toggle, `Zone` selector, `Member channels` selector | `(506, 476, 36, 20)`, `(659, 474, 141, 24)`, `(812, 474, 142, 24)` | Derived |
+| Plug-in MIDI settings | Hairline, `Reset to Defaults`, `Done` | Hairline at y 510; `(506, 522, 103, 24)`, `(858, 522, 96, 24)` | Derived |
 
 ## Layout contract
 
@@ -708,32 +715,36 @@ Text in backticks gives the visible label with exact case. For a control without
 
 ### Shell and shell overlays
 
-The shell reads in table order at every scale. `Dirty` shows `SAVE` for a preset that supports Save. `Host error` shows `Select VST3`.
+The shell reads in table order at every scale. `Dirty` shows `SAVE` for a preset that supports Save. `Host error` shows `Select VST3`. `Plug-in shell` is the shell in the plug-in profile of [Solstice VST3](SOLSTICE_VST3.md#what-the-daw-owns). It has no `INSTALL`, and its empty slot keeps the other controls in place. Its badge names the engine, and `Host error` shows `Retry`. `MIDI settings` is the plug-in settings modal. [60-plugin-shell.png](../../.impeccable/mocks/60-plugin-shell.png) and [61-plugin-midi-settings.png](../../.impeccable/mocks/61-plugin-midi-settings.png) show both.
 
 | Page | State | Region | Side | Occurrence | Label | Type |
 | --- | --- | --- | --- | --- | --- | --- |
-| Shell | All | Wordmark | Left | — | `SOLSTICE` | Button |
-| Shell | All | Editor tabs | Left | — | `SYNTH` | Icon tab |
-| Shell | All | Editor tabs | Left | — | `ROUTING` | Icon tab |
-| Shell | All | Editor tabs | Left | — | `EFFECTS` | Icon tab |
-| Shell | All | Global | Left | — | `GLOBAL` | Button |
-| Shell | All | Preset navigation | Center | — | Previous preset | Icon button |
-| Shell | All | Preset navigation | Center | — | Next preset | Icon button |
-| Shell | All | Preset navigation | Center | — | Preset name | Button |
-| Shell | Dirty | File actions | Center | — | `SAVE` | Button |
-| Shell | All | File actions | Center | — | `SAVE AS` | Button |
-| Shell | All | File actions | Center | — | `NEW` | Button |
-| Shell | All | History | Right | — | Undo | Icon button |
-| Shell | All | History | Right | — | Redo | Icon button |
-| Shell | All | Monitor | Right | — | Waveform analyzer | Icon toggle |
-| Shell | All | Monitor | Right | — | `MASTER` | Knob |
-| Shell | All | Monitor | Right | — | MIDI reset | Icon button |
-| Shell | All | App menu | Right | — | Menu | Icon button |
+| Shell + Plug-in shell | All | Wordmark | Left | — | `SOLSTICE` | Button |
+| Shell + Plug-in shell | All | Editor tabs | Left | — | `SYNTH` | Icon tab |
+| Shell + Plug-in shell | All | Editor tabs | Left | — | `ROUTING` | Icon tab |
+| Shell + Plug-in shell | All | Editor tabs | Left | — | `EFFECTS` | Icon tab |
+| Shell + Plug-in shell | All | Global | Left | — | `GLOBAL` | Button |
+| Shell + Plug-in shell | All | Preset navigation | Center | — | Previous preset | Icon button |
+| Shell + Plug-in shell | All | Preset navigation | Center | — | Next preset | Icon button |
+| Shell + Plug-in shell | All | Preset navigation | Center | — | Preset name | Button |
+| Shell + Plug-in shell | Dirty | File actions | Center | — | `SAVE` | Button |
+| Shell + Plug-in shell | All | File actions | Center | — | `SAVE AS` | Button |
+| Shell + Plug-in shell | All | File actions | Center | — | `NEW` | Button |
+| Shell + Plug-in shell | All | History | Right | — | Undo | Icon button |
+| Shell + Plug-in shell | All | History | Right | — | Redo | Icon button |
+| Shell + Plug-in shell | All | Monitor | Right | — | Waveform analyzer | Icon toggle |
+| Shell + Plug-in shell | All | Monitor | Right | — | `MASTER` | Knob |
+| Shell + Plug-in shell | All | Monitor | Right | — | MIDI reset | Icon button |
+| Shell + Plug-in shell | All | App menu | Right | — | Menu | Icon button |
 | Shell | All | Install and host | Right | — | `INSTALL` | Button |
 | Shell | Host loading | Install and host | Right | — | `VST3 Loading` | Status badge |
 | Shell | Host ready | Install and host | Right | — | `VST3 Ready` | Status badge |
 | Shell | Host error | Install and host | Right | — | `VST3 Error` | Status badge |
 | Shell | Host error | Host recovery | Right | — | `Select VST3` | Button |
+| Plug-in shell | Host loading | Engine | Right | — | `Engine Loading` | Status badge |
+| Plug-in shell | Host ready | Engine | Right | — | `Engine Ready` | Status badge |
+| Plug-in shell | Host error | Engine | Right | — | `Engine Error` | Status badge |
+| Plug-in shell | Host error | Engine recovery | Right | — | `Retry` | Button |
 | About | All | Banner | Center | — | Solstice banner | Image |
 | About | All | Banner | Right | — | `Close` | Icon button |
 | About | All | Version | Center | — | Version | Read-only text |
@@ -743,11 +754,12 @@ The shell reads in table order at every scale. `Dirty` shows `SAVE` for a preset
 | About | All | Feedback | Center | — | Feedback | Read-only text |
 | About | All | Feedback | Center | — | `GitHub Issues` | Link |
 | About | All | Trademarks | Center | — | Trademark note | Read-only text |
-| App menu | All | Commands | Right | — | `Open…` | Menu item |
+| App menu + Plug-in app menu | All | Commands | Right | — | `Open…` | Menu item |
 | App menu | All | Commands | Right | — | `Audio and MIDI Settings…` | Menu item |
-| App menu | All | Commands | Right | — | `Animation` | Toggle |
-| App menu | All | Commands | Right | — | `Manual` | Menu item |
-| App menu | All | Commands | Right | — | `Support` | Menu item |
+| Plug-in app menu | All | Commands | Right | — | `MIDI Settings…` | Menu item |
+| App menu + Plug-in app menu | All | Commands | Right | — | `Animation` | Toggle |
+| App menu + Plug-in app menu | All | Commands | Right | — | `Manual` | Menu item |
+| App menu + Plug-in app menu | All | Commands | Right | — | `Support` | Menu item |
 | Audio and MIDI settings | All | Audio output | Center | — | Driver type | Selector |
 | Audio and MIDI settings | All | Audio output | Center | — | Output device | Selector |
 | Audio and MIDI settings | All | Audio output | Center | — | Sample rate | Selector |
@@ -760,6 +772,11 @@ The shell reads in table order at every scale. `Dirty` shows `SAVE` for a preset
 | Audio and MIDI settings | All | MIDI inputs | Center | Each input | Enable MIDI input | Checkbox |
 | Audio and MIDI settings | All | Actions | Center | — | `Reset to Defaults` | Button |
 | Audio and MIDI settings | All | Actions | Center | — | `Done` | Button |
+| MIDI settings | All | MPE | Center | — | `MPE` | Toggle |
+| MIDI settings | All | MPE | Center | — | `Zone` | Selector |
+| MIDI settings | All | MPE | Center | — | `Member channels` | Selector |
+| MIDI settings | All | Actions | Center | — | `Reset to Defaults` | Button |
+| MIDI settings | All | Actions | Center | — | `Done` | Button |
 | New preset | All | Preset type | Center | — | `Blank preset` | Selectable row |
 | New preset | All | Templates | Center | Each template | Template name and type | Selectable row |
 | New preset | Dirty | Actions | Center | — | Unsaved changes note | Read-only text |
