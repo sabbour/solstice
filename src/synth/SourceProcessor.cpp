@@ -677,6 +677,18 @@ private:
         }
     }
 
+    void noteOffChannel (const int channel, const int velocity) noexcept
+    {
+        std::array<int, mpeVoiceCount> notes {};
+        std::size_t count = 0;
+        for (const auto& voice : voices)
+            if (voice.active && voice.envelopeStage != EnvelopeStage::Release
+                && voice.channel == channel)
+                notes[count++] = voice.note;
+        for (std::size_t index = 0; index < count; ++index)
+            noteOff (channel, notes[index], std::clamp (velocity, 0, 127));
+    }
+
     void noteOn (const int channel, const int note, const int velocity) noexcept
     {
         const PreparedRegion* sample = nullptr;
@@ -691,18 +703,6 @@ private:
             if (match == regions.end())
                 return;
             sample = &*match;
-        }
-
-        void noteOffChannel (const int channel, const int velocity) noexcept
-        {
-            std::array<int, mpeVoiceCount> notes {};
-            std::size_t count = 0;
-            for (const auto& voice : voices)
-                if (voice.active && voice.envelopeStage != EnvelopeStage::Release
-                    && voice.channel == channel)
-                    notes[count++] = voice.note;
-            for (std::size_t index = 0; index < count; ++index)
-                noteOff (channel, notes[index], std::clamp (velocity, 0, 127));
         }
 
         Voice* selected = nullptr;
