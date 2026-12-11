@@ -96,7 +96,6 @@ std::string accessName(const app::PresetAccess access)
     switch (access)
     {
     case app::PresetAccess::Editable: return "editable";
-    case app::PresetAccess::ReadOnly: return "read-only";
     case app::PresetAccess::PlayOnly: return "play-only";
     case app::PresetAccess::Unreadable: return "unreadable";
     }
@@ -111,7 +110,7 @@ app::HostPresetContext hostPresetContext(const app::PresetSession& session)
     context.basename = context.basename.empty() ? "new" : context.basename;
     const auto& document = session.document();
     context.version = document->version().value;
-    context.access = accessName(app::presetAccess(*document, session.source()));
+    context.access = accessName(app::presetAccess(*document));
     return context;
 }
 

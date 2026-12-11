@@ -4,6 +4,7 @@
 #include "components/ComboBox.h"
 #include "components/SegmentedSelector.h"
 #include "components/StatusBadge.h"
+#include "components/TabButton.h"
 #include "components/TextLine.h"
 #include "editor/SynthFixture.h"
 #include "panels/ControlFactory.h"
@@ -103,6 +104,8 @@ void read(const juce::Component& component, std::vector<Row>& rows, bool readOnl
         }
         else if (const auto* graph = dynamic_cast<const ui::CurveGraph*>(child))
             rows.push_back({ text(graph->model().label), "Read-only graph" });
+        else if (const auto* tab = dynamic_cast<const ui::TabButton*>(child))
+            rows.push_back({ text(tab->model().label), "Tab" });
         else if (const auto* badge = dynamic_cast<const ui::StatusBadge*>(child))
             rows.push_back({ text(badge->text()), "Status badge" });
         else if (dynamic_cast<const ui::TextLine*>(child) != nullptr)
@@ -284,7 +287,7 @@ TEST_CASE("Each SYNTH center state matches the layout contract")
         checkRegion(panel.filter(), expected("Expanded source/Filter", "Center", noSide, state));
         // The stored Sampler fields show beside the display as editable controls.
         for (const auto& [id, label] : { std::pair { "Source 4 Sampler Start Offset", "Start Offset" },
-                                         std::pair { "Source 4 Sampler Normalisation Gain", "Normalisation" } })
+                                         std::pair { "Source 4 Sampler Normalisation Gain", "+12dB boost" } })
         {
             CAPTURE(id);
             auto* control = panel.control(id);
@@ -404,9 +407,11 @@ TEST_CASE("The SYNTH rows, the expanded Wavetable groups, the analyzer, and Filt
         const auto filterBefore = synth.filter(0).getScreenBounds();
         synth.setSelectedSource(std::nullopt);
         checkBounds(shell, synth.analyzer(), measured("Analyzer", "Center", "1"));
-        const auto analyzer = "Analyzer tabs, upper graph, lower graph";
-        checkBounds(shell, synth.analyzerGraph(0), measured("Analyzer", analyzer, "2"));
-        checkBounds(shell, synth.analyzerGraph(1), measured("Analyzer", analyzer, "3"));
+        const auto analyzer = "Analyzer tabs, WAVEFORM tab, SPECTRUM ANALYZER tab, graph well";
+        checkBounds(shell, synth.analyzerTab(0), measured("Analyzer", analyzer, "2"));
+        checkBounds(shell, synth.analyzerTab(1), measured("Analyzer", analyzer, "3"));
+        checkBounds(shell, synth.analyzerGraph(0), measured("Analyzer", analyzer, "4"));
+        checkBounds(shell, synth.analyzerGraph(1), measured("Analyzer", analyzer, "4"));
         CHECK(synth.source(2).getScreenBounds() == rowBefore);
         CHECK(synth.filter(0).getScreenBounds() == filterBefore);
     }
@@ -471,8 +476,8 @@ TEST_CASE("CP02: the analyzer replaces the expanded source, and a source selecti
     CHECK(synth.analyzer().getBounds() == synth.center().getLocalBounds());
     CHECK(synth.center().getBounds() == center);
     CHECK_FALSE(synth.source(0).model().selected);
-    CHECK(synth.analyzerGraph(0).model().label == "WAVEFORM");
-    CHECK(synth.analyzerGraph(1).model().label == "SPECTRUM");
+    CHECK(synth.analyzerGraph(0).model().label == "Waveform");
+    CHECK(synth.analyzerGraph(1).model().label == "Spectrum");
     CHECK_FALSE(synth.analyzerGraph(0).model().trace.empty());
 
     // Without an output snapshot the graphs show no trace.
@@ -485,6 +490,72 @@ TEST_CASE("CP02: the analyzer replaces the expanded source, and a source selecti
     CHECK(synth.selectedSource() == 4);
     CHECK_FALSE(synth.analyzer().isVisible());
     CHECK(synth.expanded(4).isVisible());
+}
+
+TEST_CASE("The analyzer tabs show one graph at a time, and the tab choice stays after a source visit")
+{
+    SynthCanvas canvas(1.0, SynthState::Analyzer);
+    auto& synth = canvas.synth;
+    REQUIRE(synth.analyzer().isVisible());
+    CHECK(synth.analyzerView() == 0);
+    CHECK(synth.analyzerTab(0).model().selected);
+    CHECK_FALSE(synth.analyzerTab(1).model().selected);
+    CHECK(synth.analyzerGraph(0).isVisible());
+    CHECK_FALSE(synth.analyzerGraph(1).isVisible());
+
+    synth.analyzerTab(1).select();
+    CHECK(synth.analyzerView() == 1);
+    CHECK(synth.analyzerTab(1).model().selected);
+    CHECK_FALSE(synth.analyzerTab(0).model().selected);
+    CHECK_FALSE(synth.analyzerGraph(0).isVisible());
+    CHECK(synth.analyzerGraph(1).isVisible());
+    CHECK(synth.analyzerGraph(1).getBounds() == synth.analyzerGraph(0).getBounds());
+    CHECK(canvas.edits.empty());
+
+    synth.source(0).badge().onClick();
+    synth.source(0).badge().onClick();
+    REQUIRE(synth.analyzer().isVisible());
+    CHECK(synth.analyzerView() == 1);
+
+    // The Left key moves to WAVEFORM.
+    synth.analyzerTab(1).keyPressed(juce::KeyPress(juce::KeyPress::leftKey));
+    CHECK(synth.analyzerView() == 0);
+}
+
+TEST_CASE("While the synth plays, the analyzer and the waveform of each powered-on source follow the live output")
+{
+    SynthCanvas canvas;
+    auto& synth = canvas.synth;
+    // Sources 2 and 3 are off in the fixture.
+    REQUIRE(synth.selectedSource() == 0);
+    const auto preview = synth.source(0).waveform().model().trace;
+    const auto display = synth.expanded(0).wavetableDisplay().model().trace;
+    const auto offPreview = synth.source(2).waveform().model().trace;
+
+    ui::AnalyzerSnapshot live;
+    live.waveform = { { 0.0, 0.5 }, { 0.25, 0.9 }, { 0.5, 0.5 }, { 0.75, 0.1 }, { 1.0, 0.5 } };
+    live.spectrum = { { 0.0, 0.2 }, { 1.0, 0.6 } };
+    synth.setLiveOutput(live);
+    CHECK(synth.source(0).waveform().model().trace == live.waveform);
+    CHECK(synth.expanded(0).wavetableDisplay().model().trace == live.waveform);
+    CHECK(synth.source(2).waveform().model().trace == offPreview);
+
+    // A new model keeps the live trace until the next feedback tick.
+    synth.setModel(synth.model());
+    CHECK(synth.source(0).waveform().model().trace == live.waveform);
+    CHECK(synth.expanded(0).wavetableDisplay().model().trace == live.waveform);
+
+    // The analyzer shows the live waveform and spectrum.
+    synth.source(0).badge().onClick();
+    REQUIRE(synth.analyzer().isVisible());
+    CHECK(synth.analyzerGraph(0).model().trace == live.waveform);
+    CHECK(synth.analyzerGraph(1).model().trace == live.spectrum);
+
+    // Idle output restores the static shapes.
+    synth.setLiveOutput({});
+    CHECK(synth.source(0).waveform().model().trace == preview);
+    CHECK(synth.expanded(0).wavetableDisplay().model().trace == display);
+    CHECK(synth.analyzerGraph(0).model().trace == synth.model().analyzer.waveform);
 }
 
 TEST_CASE("CP03: a filter type change updates its response and keeps the expanded source in the center")
@@ -901,7 +972,7 @@ TEST_CASE("HELP-SYNTH: the tone arrows keep the preset lock notice and add the f
     REQUIRE(ui::findControl(power.toStdString()) != nullptr);
     auto field = model.values[tone];
     field.presetLocked = true;
-    field.notices.push_back({ ui::HelpNoticeKind::FactoryReadOnly, "The original factory preset stays read-only.",
+    field.notices.push_back({ ui::HelpNoticeKind::PlayOnly, "The preset is play-only.",
                               "Use Save As to edit a copy." });
     model.values[tone] = field;
     model.values[power] = ui::FieldValue { ui::findControl(power.toStdString())->minimum };
@@ -914,7 +985,7 @@ TEST_CASE("HELP-SYNTH: the tone arrows keep the preset lock notice and add the f
         const auto help = helpAt(canvas, arrow);
         CHECK(help.id == tone);
         REQUIRE(help.notices.size() >= 2);
-        CHECK(help.notices.front().kind == ui::HelpNoticeKind::FactoryReadOnly);
+        CHECK(help.notices.front().kind == ui::HelpNoticeKind::PlayOnly);
         CHECK(hasNotice(help, ui::HelpNoticeKind::DisabledDependency));
         CHECK(std::any_of(help.notices.begin(), help.notices.end(), [](const ui::HelpNotice& notice)
                           { return notice.reason.contains("filter is off"); }));

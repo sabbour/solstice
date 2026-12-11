@@ -2,6 +2,7 @@
 
 #include "components/ActionButton.h"
 #include "components/ComboBox.h"
+#include "components/CurveGraph.h"
 #include "components/HelpModel.h"
 #include "components/HorizontalSlider.h"
 #include "components/IconButton.h"
@@ -49,18 +50,44 @@ juce::String modulationSourceName(const ModulationSourceId& source);
  */
 juce::String modulationPopupTitle(const juce::String& target);
 
-/** One connection row of the pop-up. Plain data. Copy can throw an allocation exception. */
+/**
+ * One destination that a connection of a source can move, in the source
+ * mode of the pop-up. group is the first menu level, for example "Filter 1"
+ * or "Output Routing". name is the submenu entry, for example "Cutoff" or
+ * "Dry". id is the destination schema ID. Plain data. Copy can throw an
+ * allocation exception.
+ */
+struct ModulationDestinationChoice
+{
+    juce::String group;
+    juce::String name;
+    juce::String id;
+};
+
+/**
+ * One connection row of the pop-up. In the destination mode, source and id
+ * name the source of the row. In the source mode, destination and
+ * destinationText name the destination of the row, and curve gives its
+ * transfer function nodes in graph space, 0 to 1 on each axis, from left to
+ * right. Plain data. Copy can throw an allocation exception.
+ */
 struct ModulationPopupRow
 {
     juce::String source;                    // the shown source name
     std::optional<ModulationSourceId> id;   // the source in the catalog, or no value for a source that it does not name
     double amount { 0.0 };                  // percent, -100 to 100
+    juce::String destination;               // source mode: the destination schema ID, or empty for an unknown destination
+    juce::String destinationText;           // source mode: the shown destination, for example "Filter 1 - Cutoff"
+    std::vector<GraphPoint> curve;          // source mode: the transfer function nodes
 };
 
 /**
- * The view model of the pop-up. target is the destination schema ID. rows
- * are the connections to the target, in the order of the shared connection
- * list. structural false disables each SOURCE selector, ADD NEW CONNECTION,
+ * The view model of the pop-up. The pop-up has two modes. In the destination
+ * mode, source has no value, target is the destination schema ID, and rows
+ * are the connections to the target. In the source mode, source names the
+ * modulator, rows are the connections from it, and destinations are the
+ * choices of each DESTINATION selector. Rows are in the order of the shared
+ * connection list. structural false disables each SOURCE selector, ADD NEW CONNECTION,
  * and each DELETE. Their help then gives an Unsupported notice with
  * structuralReason and structuralAction. enabled false or readOnly true also
  * stops the amount sliders. notices are the reasons of the owner for
@@ -71,6 +98,8 @@ struct ModulationPopupRow
 struct ModulationPopupModel
 {
     juce::String target;
+    std::optional<ModulationSourceId> source;
+    std::vector<ModulationDestinationChoice> destinations;
     std::vector<ModulationPopupRow> rows;
     bool structural { true };
     juce::String structuralReason;
@@ -83,18 +112,22 @@ struct ModulationPopupModel
 /** The kind of a pop-up request. */
 enum class ModulationPopupRequest
 {
-    Add,    // add a connection from source to the target with amount 50
-    Amount, // set the amount of the connection in row
-    Source, // replace the source of the connection in row
-    Delete, // remove the connection in row
-    Close   // X, Escape, or a click outside the card
+    Add,         // add a connection with amount 50: from source to the target, or from the source of the model to destination
+    Amount,      // set the amount of the connection in row
+    Source,      // replace the source of the connection in row
+    Destination, // source mode: replace the destination of the connection in row
+    Curve,       // source mode: move node of the transfer function of the connection in row to position
+    Delete,      // remove the connection in row
+    Close        // X, Escape, or a click outside the card
 };
 
 /**
  * One typed request from the pop-up. row is the index of the connection row,
- * or -1 for Add and Close. source is set for Add and Source. amount is in
- * percent for Add and Amount. gesture is the slider gesture of an Amount
- * request. The pop-up sends it on the JUCE message thread. The value is a
+ * or -1 for Add and Close. source is set for Add and Source in the
+ * destination mode. destination is the schema ID for Add and Destination in
+ * the source mode. amount is in percent for Add and Amount. node and
+ * position give the moved transfer function node of a Curve request, in
+ * graph space. gesture is the gesture of an Amount or a Curve request. The pop-up sends it on the JUCE message thread. The value is a
  * copy. The receiver can keep it.
  */
 struct ModulationPopupAction
@@ -104,6 +137,9 @@ struct ModulationPopupAction
     std::optional<ModulationSourceId> source;
     double amount { 0.0 };
     ControlGesture gesture { ControlGesture::Commit };
+    juce::String destination;
+    int node { -1 };
+    GraphPoint position;
 };
 
 /** Receives each pop-up request. The callback can send a new model. It must not delete the pop-up. */
@@ -144,6 +180,17 @@ inline constexpr double newConnectionAmount { 50.0 };
  * pointer, keyboard, and screen reader users can read its help. The frame
  * accepts no action. Reading the help sends no request.
  *
+ * Source mode: the title is the source name, for example "Amp Envelope". The
+ * column header is TRANSFER FUNCTION, DESTINATION, and AMOUNT. Each row shows
+ * its transfer function, Edit, a DESTINATION selector, the amount, and
+ * DELETE. The DESTINATION selector opens a group menu, and a group opens a
+ * submenu of its destinations. A destination sends a Destination request.
+ * Edit opens the transfer function editor of that row under the add row, and
+ * a second Edit closes it. Each node move in the editor sends a Curve
+ * request. The first and the last node move only up and down. An inner node
+ * stays between its neighbors. The add row has the "No Destination"
+ * selector and ADD NEW CONNECTION.
+ *
  * Its owner keeps it alive while the shell shows it. The pop-up owns its
  * controls and its open submenu. It keeps the row controls when a model has
  * fewer rows and hides them, so a request can come from a control that the
@@ -172,6 +219,10 @@ public:
     juce::String titleText() const;
     /** Returns the instance that the add row holds, or no value. */
     const std::optional<ModulationSourceId>& pendingSource() const noexcept { return pending_; }
+    /** Returns the destination schema ID that the add row holds in the source mode, or an empty string. */
+    const juce::String& pendingDestination() const noexcept { return pendingDestination_; }
+    /** Returns the row whose transfer function editor is open, or no value. */
+    std::optional<int> editedCurve() const noexcept { return editing_; }
     /** Returns the card bounds in local coordinates. */
     juce::Rectangle<int> cardBounds() const;
     /** Returns the close icon. */
@@ -184,11 +235,19 @@ public:
     HorizontalSlider& amountSlider(int row);
     /** Returns the DELETE button of a connection row. The row must be less than the model row count. */
     ActionButton& deleteButton(int row);
+    /** Source mode: returns the DESTINATION selector of a connection row. The row must be less than the model row count. */
+    ComboBox& destinationSelector(int row);
+    /** Source mode: returns Edit of a connection row. The row must be less than the model row count. */
+    ActionButton& editButton(int row);
+    /** Source mode: returns the DESTINATION selector of the add row. */
+    ComboBox& addDestinationSelector();
+    /** Source mode: returns the transfer function editor. It shows only while editedCurve has a value. */
+    CurveGraph& curveEditor() noexcept { return curve_; }
     /** Returns the SOURCE selector of the add row. */
     ComboBox& addSourceSelector();
     /** Returns ADD NEW CONNECTION. */
     ActionButton& addButton();
-    /** Returns the open instance submenu, or nullptr. */
+    /** Returns the open instance or destination submenu, or nullptr. */
     ChoiceMenu* instanceMenu() const noexcept;
 
     /** Returns the pop-up topic for the target. Called on the JUCE message thread. It sends no request. */
@@ -209,6 +268,10 @@ private:
 
     void send(ModulationPopupAction action);
     void openInstances(ComboBox& opener, int category, std::function<void(const ModulationSourceId&)> chosen);
+    void openDestinations(ComboBox& opener, int group, std::function<void(const juce::String&)> chosen);
+    void openMenu(ComboBox& opener, const juce::StringArray& labels, std::function<void(int)> chosen);
+    juce::StringArray destinationGroups() const;
+    bool sourceMode() const noexcept { return model_.source.has_value(); }
     void sync();
     // The notices of the model and, while structural edits are off, the structural notice.
     std::vector<HelpNotice> structuralNotices() const;
@@ -216,11 +279,14 @@ private:
 
     ModulationPopupModel model_;
     std::optional<ModulationSourceId> pending_;
+    juce::String pendingDestination_;
+    std::optional<int> editing_;
     std::optional<int> focusAfterDelete_;
     ModulationPopupCallback callback_;
     IconButton close_;
     std::vector<std::unique_ptr<Row>> rows_;
     std::unique_ptr<AddRow> addRow_;
+    CurveGraph curve_;
     std::unique_ptr<SelectorPopup> instances_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ModulationPopup)

@@ -78,6 +78,8 @@ No surveyed preset repeats a source and destination pair. Thus a request to add 
 
 To remove a route, the planner finds the connection by its position in the current revision. It does not search the file for matching text. The user selected one connection, and its position in that revision names exactly that connection. The other connections stay byte-identical and in their order. If the connection has attributes or children that Solstice does not know, the planner keeps it and returns an error.
 
+A new destination for a route uses the same writers as a new source: the app adds the new pair, removes the old connection, and writes the old weight on the new one. The new connection starts with the default curve of the fixture. A transfer function node move is a value edit, not a structural edit. The source connections pop-up writes the `y` value of the node through `planModMatrixNodeY`, and for an inner node also its `x` value through `planModMatrixNodeX`. The end nodes keep their stored `x`, because Equator2 fixes the curve range at the ends. The app joins the two replacements in byte order into one plan, so the release of one drag is one undo step and one audition reload. A node that the connection does not have, a stale revision, or a read-only preset returns an error and keeps the bytes.
+
 ### Switch the source type
 
 Each of the six sources has a `Source N Type` record, which selects Wavetable, Sampler, Noise, or Granular. A switch between Wavetable and Noise replaces that one value. The new type can need settings that the preset does not have. If the fixture shows those settings, the plan adds them with their defaults.

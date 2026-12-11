@@ -28,6 +28,11 @@ inline constexpr std::uint32_t secondaryInk { 0xffb8b8b4 };
 inline constexpr std::uint32_t caption { 0xff8c8c88 };
 /** Chrome at 80% opacity. It covers the window behind a modal panel. */
 inline constexpr std::uint32_t scrim { 0xcc0e0e10 };
+/**
+ * Window at 60% opacity. It covers a section that makes no sound, such as a powered-off source or a filter path that
+ * the routing does not use. Equator2 dims these sections in the same way. The controls under it stay usable.
+ */
+inline constexpr std::uint32_t inactiveVeil { 0x99131315 };
 /** Black at 7% and at 70% opacity. Studio Player and Equator2 shade a pack card from top to bottom with these values. */
 inline constexpr std::uint32_t coverShadeTop { 0x12000000 };
 inline constexpr std::uint32_t coverShadeBottom { 0xb3000000 };
@@ -186,6 +191,10 @@ inline constexpr int workflowNarrowWidth { 960 };
 inline constexpr int workflowWideWidth { 1440 };
 /** Vertical drag that moves a knob through its full range, in canvas px. */
 inline constexpr int knobDragTravel { 110 };
+/** Width of the outer ring band of a knob dial. With an active source, a drag in the band sets a connection amount. */
+inline constexpr float knobRingBand { 3.0f };
+/** Connection amount, in percent, for each canvas px of vertical travel on the outer ring. */
+inline constexpr double knobRingAmountPerPx { 0.9 };
 /** Part of the range that one wheel notch moves a knob. Equator2 moves 3.5% for each notch. */
 inline constexpr double knobWheelStep { 0.035 };
 /** Maximum width of a modal panel, for example GLOBAL. */
@@ -285,10 +294,9 @@ inline constexpr Bounds synthCenter { 493, 30, 474, 338 };
 inline constexpr Bounds filter1 { 0, 369, 730, 114 };
 inline constexpr Bounds filter2 { 731, 369, 730, 113 };
 
-/** The analyzer in the SYNTH center: the title strip, the waveform graph, and the spectrum graph. */
+/** The analyzer in the SYNTH center: the WAVEFORM and SPECTRUM ANALYZER tabs, one half each, and the graph well. */
 inline constexpr Bounds analyzerTabs { 493, 30, 474, 22 };
-inline constexpr Bounds analyzerWaveform { 493, 56, 474, 140 };
-inline constexpr Bounds analyzerSpectrum { 493, 196, 474, 142 };
+inline constexpr Bounds analyzerGraph { 493, 56, 474, 282 };
 /** The groups of an expanded Wavetable source in the SYNTH center. */
 inline constexpr Bounds wavetableGroup { 493, 33, 473, 121 };
 inline constexpr Bounds wavetableDisplay { 497, 37, 219, 113 };
@@ -369,6 +377,8 @@ inline constexpr Bounds chainSave { 905, 60, 20, 20 };
 inline constexpr Bounds inputRail { 12, 111, 86, 359 };
 /** FX 1, FX 2, and DRY. */
 inline constexpr std::array<Bounds, 3> gainGroups { { { 12, 119, 86, 117 }, { 12, 236, 86, 117 }, { 12, 353, 86, 117 } } };
+/** The name of each gain group, above its dial. The value shows under the dial. */
+inline constexpr std::array<Bounds, 3> gainTitles { { { 12, 131, 86, 16 }, { 12, 248, 86, 16 }, { 12, 365, 86, 16 } } };
 /** The dial of each gain knob. The knob text line is under it. */
 inline constexpr std::array<Bounds, 3> gainKnobs { { { 12, 156, 86, 46 }, { 12, 273, 86, 46 }, { 12, 390, 86, 46 } } };
 
@@ -377,14 +387,23 @@ inline constexpr std::array<Bounds, 2> lanes { { { 185, 126, 926, 124 }, { 185, 
 inline constexpr std::array<int, 6> cardX { 191, 344, 497, 651, 804, 957 };
 inline constexpr std::array<int, 6> cardWidth { 147, 147, 148, 147, 147, 148 };
 inline constexpr int cardHeight { 124 };
-/** The slot toggle of an empty slot. Its y is from the card top. */
-inline constexpr std::array<int, 6> slotToggleX { 253, 407, 561, 713, 867, 1021 };
-inline constexpr int slotToggleY { 108 };
-inline constexpr int slotToggleWidth { 20 };
-inline constexpr int slotToggleHeight { 16 };
-/** The card header of a loaded slot. */
+/** The slot number badge at the bottom of each card. Its y is from the card top. It lights on the selected slot. */
+inline constexpr std::array<int, 6> slotBadgeX { 253, 407, 561, 713, 867, 1021 };
+inline constexpr int slotBadgeY { 108 };
+inline constexpr int slotBadgeWidth { 20 };
+inline constexpr int slotBadgeHeight { 16 };
+/** The card header: the slot power toggle, then the effect name or EMPTY and the chevron. */
 inline constexpr Bounds loadedPower { 0, 1, 20, 20 }; // offset
 inline constexpr Bounds loadedType { 20, 0, 127, 22 }; // offset
+/**
+ * The signal paths around the lanes. Each path leaves the rail at the middle of its dial. The left and right columns
+ * carry the paths between the rail, the lanes, and the output. The FX 1 path wraps back to FX 2 between the lanes. The
+ * DRY path and the output run along the bottom.
+ */
+inline constexpr int flowLeftX { 150 };
+inline constexpr int flowRightX { 1125 };
+inline constexpr int flowWrapY { 266 };
+inline constexpr int flowBottomY { 444 };
 /** The effect icon of a loaded slot card, in the middle of the card. */
 inline constexpr Bounds cardIcon { 62, 51, 24, 24 }; // offset
 
@@ -586,7 +605,8 @@ inline constexpr std::array<Bounds, 2> actions { { { 877, 799, 95, 20 }, { 981, 
  */
 namespace canvas::lower
 {
-inline constexpr Bounds macrosTitle { 32, 486, 120, 28 };
+/** Equator2 centers the MACROS title in the panel header. */
+inline constexpr Bounds macrosTitle { 119, 486, 120, 28 };
 inline constexpr Bounds macroReset { 10, 490, 20, 20 };
 inline constexpr Bounds macroLayout { 330, 490, 20, 20 };
 /** Macro 1, Macro 2, Macro 3, Macro X, and Macro Y in the dial layout. */
@@ -802,6 +822,15 @@ inline constexpr Bounds amount { 487, 9, 175, 18 };      // offset from a connec
 inline constexpr Bounds remove { 714, 8, 72, 20 };       // offset from a connection row
 inline constexpr Bounds addSource { 4, 5, 229, 22 };     // offset from the add row
 inline constexpr Bounds add { 241, 6, 160, 20 };         // offset from the add row
+/** The source mode: the transfer function column replaces the SOURCE column. */
+inline constexpr Bounds transferPreview { 4, 7, 30, 22 };  // offset from a connection row
+inline constexpr Bounds transferEdit { 38, 7, 195, 22 };   // offset from a connection row
+inline constexpr Bounds addDestination { 241, 5, 238, 22 }; // offset from the add row
+inline constexpr Bounds addInAmount { 487, 6, 175, 20 };    // ADD NEW CONNECTION, offset from the add row
+/** The transfer function editor under the add row. */
+inline constexpr int curveEditorHeight { 180 };
+inline constexpr Bounds curveCaption { 12, 6, 700, 18 };  // offset from the editor
+inline constexpr Bounds curveGraph { 12, 28, 776, 144 };  // offset from the editor
 } // namespace canvas::modulation
 } // namespace solstice::ui::tokens
 

@@ -376,6 +376,29 @@ public:
     bool isSelected() const noexcept { return selected_; }
     bool isActiveSource() const noexcept { return active_; }
 
+    // A right click or Shift+F10 on a source tab opens the connections of its source.
+    std::function<void()> onContext;
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isPopupMenu() && onContext)
+        {
+            onContext();
+            return;
+        }
+        juce::Button::mouseDown(event);
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        if (onContext && key == juce::KeyPress(juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0))
+        {
+            onContext();
+            return true;
+        }
+        return juce::Button::keyPressed(key);
+    }
+
     void setHue(juce::Colour hue)
     {
         hue_ = hue;
@@ -1689,7 +1712,7 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     // MACROS: reset, the five macros as dials or faders, the X/Y pad between Macro X and Macro Y, and the layout icon.
     root.addAndMakeVisible(macros);
     root.place(macros, rect(tokens::canvas::macros));
-    macros.caption("MACROS", rect(geometry::macrosTitle), tokens::type::sectionTitle);
+    macros.caption("MACROS", rect(geometry::macrosTitle), tokens::type::sectionTitle, juce::Justification::centred);
     macroRegion.setRegion("Macros", "Left");
     // A preset stores a start value for each macro in Macro 1 to Macro 5. The dials, faders, and pad reset to it.
     macroRegion.getProperties().set(fieldsKey, fieldList({ "Macro 1", "Macro 2", "Macro 3", "Macro 4", "Macro 5" }));
@@ -1836,6 +1859,9 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
             }
             workspace.sendPanel(SelectMathTab { isRandom ? MathTab::Random : MathTab::Math });
         };
+        if (!isRandom)
+            button->onContext = [&workspace, index, id = button->getComponentID()]
+            { workspace.sendPanel(OpenModulation { { FocusArea::Workspace, id }, ModulationSourceId { ModulatorKind::Math, index } }); };
         mathTabs.addAndMakeVisible(*button);
         mathTabs.place(*button, repeat(geometry::mathTab, index, geometry::mathTabStep));
         mathTabButtons[static_cast<std::size_t>(index)] = std::move(button);
@@ -1862,6 +1888,8 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
         auto button = std::make_unique<WorkspaceButton>(WorkspaceButton::Style::SourceTab,
                                                         "workspace.envelope." + juce::String(index), envelopeName(index));
         button->onClick = [panel, index] { panel(SelectModulator { { ModulatorKind::Envelope, index } }); };
+        button->onContext = [panel, index, id = button->getComponentID()]
+        { panel(OpenModulation { { FocusArea::Workspace, id }, ModulationSourceId { ModulatorKind::Envelope, index } }); };
         envelopeTabs.addAndMakeVisible(*button);
         envelopeTabButtons[static_cast<std::size_t>(index)] = std::move(button);
     }
@@ -1889,6 +1917,8 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
         auto button = std::make_unique<WorkspaceButton>(WorkspaceButton::Style::SourceTab,
                                                         "workspace.lfo." + juce::String(index), lfoName(index));
         button->onClick = [panel, index] { panel(SelectModulator { { ModulatorKind::Lfo, index } }); };
+        button->onContext = [panel, index, id = button->getComponentID()]
+        { panel(OpenModulation { { FocusArea::Workspace, id }, ModulationSourceId { ModulatorKind::Lfo, index } }); };
         lfoTabs.addAndMakeVisible(*button);
         lfoTabButtons[static_cast<std::size_t>(index)] = std::move(button);
     }
@@ -1906,11 +1936,19 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
             panel(SelectModulator { { ModulatorKind::Lfo, 0 } });
     };
     for (int index = 0; index < multiModCount; ++index)
-        (index == 0 ? multiModTab1 : multiModTab2).onClick = [&workspace, panel, index]
+    {
+        auto& tab = index == 0 ? multiModTab1 : multiModTab2;
+        tab.onClick = [&workspace, panel, index]
         {
             if (workspace.state_.lfo != lfoCount + index)
                 panel(SelectModulator { { ModulatorKind::Lfo, lfoCount + index } });
         };
+        tab.onContext = [panel, index, id = tab.getComponentID()]
+        {
+            panel(OpenModulation { { FocusArea::Workspace, id },
+                                   ModulationSourceId { ModulatorKind::Lfo, lfoCount + index } });
+        };
+    }
     setChildren(lfoExpandedTabs, { &lfosTab, &multiModTab1, &multiModTab2, &collapseLfos });
     for (int index = 0; index < lfoCount; ++index)
     {
@@ -2222,11 +2260,18 @@ void LowerWorkspace::Parts::showMacros(const LowerWorkspaceModel& model, const s
         ControlModel control;
         control.id = liveMacroId(macro);
         control.label = liveMacroLabel(macro);
+        // The preset names each macro, as Equator2 shows it. A macro without a name keeps its default label.
+        for (const auto& description : model.structure.macroDescriptions)
+            if (description.schemaId == "Macro " + juce::String(macro + 1) && description.text.isNotEmpty())
+                control.label = description.text;
         control.value = values[static_cast<std::size_t>(macro)];
         control.valueText = percentText(control.value);
         control.format = percentText;
         control.defaultValue = savedMacro(model.values, macro);
         control.enabled = available;
+        // Equator2 shows the macro number or axis in the middle of each macro dial.
+        static const std::array<const char*, liveMacroCount> caps { "1", "2", "3", "X", "Y" };
+        control.capText = caps[static_cast<std::size_t>(macro)];
         control.help = workspaceHelp(helpIds[static_cast<std::size_t>(macro)], notices);
         dials[static_cast<std::size_t>(macro)].setModel(control);
         faders[static_cast<std::size_t>(macro)].setModel(std::move(control));

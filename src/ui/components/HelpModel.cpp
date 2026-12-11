@@ -106,7 +106,6 @@ juce::String noticeName(HelpNoticeKind kind)
 {
     switch (kind)
     {
-        case HelpNoticeKind::FactoryReadOnly: return "Factory preset";
         case HelpNoticeKind::PlayOnly: return "Play-only";
         case HelpNoticeKind::Unsupported: return "Not editable";
         case HelpNoticeKind::DisabledDependency: return "Unavailable";

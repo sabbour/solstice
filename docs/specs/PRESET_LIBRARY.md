@@ -1,6 +1,6 @@
 # Preset library
 
-The preset library lets you find and play Equator2 presets without leaving Solstice. It shows the Equator2 factory presets and your own presets in one list. When you select a preset, Solstice loads it into the hosted plugin, so you hear it at once. You can edit and save your own presets. The factory presets stay as ROLI installed them.
+The preset library lets you find and play Equator2 presets without leaving Solstice. It shows the Equator2 factory presets and your own presets in one list. When you select a preset, Solstice loads it into the hosted plugin, so you hear it at once. You can edit and save your own presets and the factory presets in preset format 2.0.11. **Save** replaces the open file, and **Save As** makes a copy only when you ask for one.
 
 ## Background
 
@@ -33,7 +33,7 @@ Solstice reads the two folders in a background job when the editor opens. The li
 
 ### Play a preset
 
-When you select a row, Solstice loads that preset into the hosted plugin and shows its values in the editor. The status in the top bar shows `VST3 Loading` until the plugin plays the new preset. Then it shows `VST3 Ready`. You can then play the preset from your MIDI input or the [Keytracking piano](MPE_PIANO.md).
+When you select a row, Solstice loads that preset into the hosted plugin and shows its values in the editor. Each control, source, and graph shows the loaded preset. No value or preview from the previous preset or from the layout sample stays. The status in the top bar shows `VST3 Loading` until the plugin plays the new preset. Then it shows `VST3 Ready`. You can then play the preset from your MIDI input or the [Keytracking piano](MPE_PIANO.md).
 
 You can also audition presets from the keyboard while you play. With focus in the list, Up and Down load the previous or next preset in the filtered list, as in Equator2. The highlight always marks the loaded preset. Enter does nothing, and Escape closes the browser and keeps the loaded preset. The [preset browser](EDITOR_UI.md#preset-browser) rules give the full key behavior.
 
@@ -48,11 +48,11 @@ What you can do with a preset depends on where it is and on its version:
 | Preset | Controls | **Save** | **Save As** |
 | --- | --- | --- | --- |
 | Preset format 2.0.11 in My presets or in another folder that you open | Editable | Writes the same file | Writes a copy in My presets |
-| Preset format 2.0.11 in the Equator2 Factory Library | Read-only | Not available | Writes a copy in My presets and opens the copy |
+| Preset format 2.0.11 in the Equator2 Factory Library | Editable | Writes the same factory file | Writes a copy in My presets and opens the copy |
 | A playable older preset with a supported upgrade | Read-only | Not available | Writes an upgraded `2.0.11` copy in My presets and opens the copy |
 | Other playable formats and unsupported older presets | Read-only | Not available | Not available |
 
-A factory preset belongs to the ROLI installation, so its controls are read-only. To change a preset format 2.0.11 factory preset, use **Save As**. Solstice writes a copy in My presets and opens that copy, and you then edit the copy.
+You can edit a preset format 2.0.11 factory preset in place. **Save** writes your changes into the open factory file and keeps its UUID, so its favorites and playlist entries stay correct. The banner above the editor tells you that **Save** replaces the factory file. To keep the original, use **Save As**. Solstice writes a copy in My presets and opens that copy. **Save As** never writes a new file into the Factory Library folder. An older factory preset stays play-only, and **Save** does not write it.
 
 The library row shows the source format. For a supported upgrade, **Save As** tells you that the copy uses `2.0.11` and the original stays unchanged. The upgrade covers supported structures in formats `1.9.0` through `2.0.10`. The same rule applies to a file that you open from outside the library.
 
@@ -89,7 +89,7 @@ The file name of a playlist is its name with the `.rolicollection` extension. A 
 
 ## Rules
 
-Solstice never writes into the Factory Library folder. The ROLI installer owns those files.
+Solstice writes into the Factory Library folder only when you use **Save** on an open preset format 2.0.11 factory preset. It then replaces only that file. It never adds, renames, moves, or deletes a file in that folder. A ROLI reinstall can replace the edited factory file.
 
 The library scan only reads files. It never changes, moves, or deletes a preset.
 
@@ -103,7 +103,7 @@ The library must meet these results with the Factory Library and a My presets fo
 
 1. The library lists every `.equatorpreset` file under both folders. With the `Factory` location chip, the count equals the file count of the Factory Library. With the `User` chip, it equals the file count of My presets.
 2. For each distinct `EQUATOR_PRESET` version in the Factory Library, select one preset of that version. The plugin readback holds its uuid, and a fixed-MIDI render is not silent.
-3. Select a factory preset. Its controls are read-only, and **Save** is not available. After the test, the SHA-256 of each file in the Factory Library folder stays the same.
+3. Select a preset format 2.0.11 factory preset, change a control, and use **Save**. The factory file holds the change and keeps its UUID, and the Factory Library folder holds no new file. Then change a control and use **Save As**. The copy is in My presets with a new UUID, and the factory file has the same SHA-256 as before **Save As**. Select an older factory preset. Its controls are read-only, **Save** is not available, and its file keeps its SHA-256.
 4. Select a format 2.0.11 preset in My presets and use **Save As**. The copy opens with editable controls and a new UUID.
 5. Select a playable preset without a supported upgrade. The library shows its format and read-only controls. **Save** and **Save As** are not available.
 6. Open an older preset with a supported upgrade from another folder. **Save** is not available. **Save As** opens a `2.0.11` copy with editable controls and a new UUID. The SHA-256 of the source stays the same.

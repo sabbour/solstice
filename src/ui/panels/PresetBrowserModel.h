@@ -34,7 +34,6 @@ enum class PresetEngine
 enum class PresetAccess
 {
     Editable,
-    ReadOnly,
     PlayOnly,
     Unreadable
 };

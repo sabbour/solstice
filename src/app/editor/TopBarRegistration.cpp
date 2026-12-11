@@ -23,8 +23,6 @@ namespace
 const juce::String manualUrl { "https://github.com/sabbour/solstice#readme" };
 const juce::String stepReason { "The preset library adds the previous and next presets." };
 const juce::String stepAction { "Click the preset name to open the preset browser and choose a preset." };
-const juce::String factoryHistoryReason { "A Factory Library preset is read-only, so it has no edit history." };
-const juce::String factoryHistoryAction { "Use SAVE AS to make an editable copy." };
 const juce::String playOnlyHistoryReason { "This preset format is play-only, so it has no edit history." };
 const juce::String playOnlyHistoryAction { "Open or make a preset in a supported format to edit it." };
 const juce::String animationReason { "Solstice has no interface motion to turn off." };
@@ -177,10 +175,8 @@ private:
         const auto document = parts_.session.document();
         if (document == nullptr || parts_.session.editable())
             return std::nullopt;
-        switch (presetAccess(*document, parts_.session.source()))
+        switch (presetAccess(*document))
         {
-            case PresetAccess::ReadOnly:
-                return ui::HelpNotice { ui::HelpNoticeKind::FactoryReadOnly, factoryHistoryReason, factoryHistoryAction };
             case PresetAccess::PlayOnly:
             case PresetAccess::Unreadable:
                 return ui::HelpNotice { ui::HelpNoticeKind::PlayOnly, playOnlyHistoryReason, playOnlyHistoryAction };

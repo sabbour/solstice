@@ -659,6 +659,69 @@ TEST_CASE("A right-click or Shift+F10 on a knob sends a typed context request an
     CHECK(requests.size() == 2);
 }
 
+TEST_CASE("A drag on the outer ring of a knob with an active source sends the connection amount and keeps the value")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Knob knob;
+    Recorder recorder;
+    std::vector<KnobRingEvent> rings;
+    knob.setModel(knobModel());
+    knob.setEventCallback(recorder.callback());
+    knob.setSize(80, knob.preferredHeight());
+    auto& slider = inner<juce::Slider>(knob);
+    const auto centre = slider.getLocalBounds().getCentre().toFloat();
+    // A point in the outer ring band, straight above the centre.
+    const auto ring = centre.translated(0.0f, -(static_cast<float>(slider.getWidth()) * 0.5f - 1.0f));
+    const auto drag = [&slider, &ring](float travel)
+    {
+        slider.mouseDown(mouseEvent(slider, ring, ring, 1, false));
+        slider.mouseDrag(mouseEvent(slider, ring.translated(0.0f, -travel), ring, 1, true));
+        slider.mouseUp(mouseEvent(slider, ring.translated(0.0f, -travel), ring, 1, true));
+    };
+    const auto record = [&rings](const KnobRingEvent& event) { rings.push_back(event); };
+
+    // Without an active source the ring acts as the dial.
+    knob.setRing(std::nullopt, record);
+    drag(20.0f);
+    CHECK(rings.empty());
+    CHECK_FALSE(recorder.events.empty());
+    recorder.events.clear();
+    knob.setModel(knobModel());
+
+    // With an active source, 20 px up adds 18 to the amount. The value stays.
+    knob.setRing(0.0, record);
+    drag(20.0f);
+    REQUIRE(rings.size() == 2);
+    CHECK(rings[0].gesture == ControlGesture::Preview);
+    CHECK(rings[1].gesture == ControlGesture::Commit);
+    CHECK(rings[1].id == "Filter 1 Cutoff");
+    CHECK(rings[1].amount == doctest::Approx(18.0));
+    CHECK(recorder.events.empty());
+    CHECK(slider.getValue() == doctest::Approx(0.4));
+
+    // An existing amount changes from its value, and the amount stops at 100.
+    rings.clear();
+    knob.setRing(90.0, record);
+    drag(40.0f);
+    REQUIRE_FALSE(rings.empty());
+    CHECK(rings.back().amount == doctest::Approx(100.0));
+
+    // A drag in the centre of the dial still changes the value.
+    rings.clear();
+    slider.mouseDown(mouseEvent(slider, centre, centre, 1, false));
+    slider.mouseDrag(mouseEvent(slider, centre.translated(0.0f, -11.0f), centre, 1, true));
+    slider.mouseUp(mouseEvent(slider, centre.translated(0.0f, -11.0f), centre, 1, true));
+    CHECK(rings.empty());
+    CHECK_FALSE(recorder.events.empty());
+
+    // A read-only knob sends no ring event.
+    auto readOnly = knobModel();
+    readOnly.readOnly = true;
+    knob.setModel(readOnly);
+    drag(20.0f);
+    CHECK(rings.empty());
+}
+
 TEST_CASE("A selector shows known and unknown choice text and steps to the ends without a menu")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

@@ -374,6 +374,26 @@ TEST_CASE("Editor pages match the committed snapshots on the full canvas and at 
         popupShell.showModal(&popup, nullptr);
         checkSnapshot(popupShell, juce::String("modulation-popup-") + suffix, update);
         popupShell.closeModal();
+
+        ui::ModulationPopupModel sourcePopupModel;
+        sourcePopupModel.target = "LFO 1";
+        sourcePopupModel.source = ui::ModulationSourceId { ui::ModulatorKind::Lfo, 0 };
+        sourcePopupModel.destinations = {
+            { "Filter 1", "Cutoff", "Filter 1 Cutoff" },
+            { "Output Routing", "Dry", "Output to Dry Mixer Gain" }
+        };
+        ui::ModulationPopupRow sourceRow;
+        sourceRow.source = "LFO 1";
+        sourceRow.id = *sourcePopupModel.source;
+        sourceRow.amount = 55.0;
+        sourceRow.destination = "Filter 1 Cutoff";
+        sourceRow.destinationText = "Filter 1 - Cutoff";
+        sourceRow.curve = { { 0.0, 0.0 }, { 0.45, 0.25 }, { 1.0, 1.0 } };
+        sourcePopupModel.rows.push_back(std::move(sourceRow));
+        popup.setModel(std::move(sourcePopupModel));
+        popupShell.showModal(&popup, nullptr);
+        checkSnapshot(popupShell, juce::String("modulation-source-popup-") + suffix, update);
+        popupShell.closeModal();
         popupShell.setPage(nullptr, {});
 
         // The preset browser replaces the top panel and the lower workspace, as in mocks 08 and 43 to 46.

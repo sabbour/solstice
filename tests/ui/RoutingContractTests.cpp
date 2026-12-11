@@ -426,6 +426,8 @@ TEST_CASE("In Serial, the sends to Filter 2 show the disabled state and send no 
     // A mid value lets an arrow key move each Filter 2 send, so a missing event shows the block.
     canvas.set("Source 1 to Filter 2 Mixer Gain", 0.5);
     canvas.set("Ring Mod to Filter 2 Mixer Gain", 0.5);
+    // Filter 2 is on, so only Serial can dim its outputs.
+    canvas.set("Filter 2 Enabled", 1.0);
     canvas.set("Filter Routing Type", 0.0);
 
     // The Equator2 manual: in Serial, Filter 1 feeds Filter 2, and all sends to Filter 2 are disabled.
@@ -433,6 +435,14 @@ TEST_CASE("In Serial, the sends to Filter 2 show the disabled state and send no 
     {
         CHECK(sendKnob(source.sendCell(1)).model().enabled != serial);
         CHECK(sendKnob(routing.ringModCell(1)).model().enabled != serial);
+        // Filter 2 gets no input in Serial, so its FILTER 2 outputs are dimmed too. FILTER 1 and VCAS stay live.
+        for (int index = 0; index < 3; ++index)
+        {
+            CAPTURE(index);
+            CHECK(sendKnob(routing.outputCell(2, index)).model().enabled != serial);
+            CHECK(sendKnob(routing.outputCell(0, index)).model().enabled);
+            CHECK(sendKnob(routing.outputCell(1, index)).model().enabled);
+        }
         for (const auto send : { 0, 2, 3, 4 })
         {
             CAPTURE(send);
@@ -443,6 +453,7 @@ TEST_CASE("In Serial, the sends to Filter 2 show the disabled state and send no 
     check(true);
     sendKnob(source.sendCell(1)).keyPressed(juce::KeyPress(juce::KeyPress::upKey));
     sendKnob(routing.ringModCell(1)).keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    sendKnob(routing.outputCell(2, 0)).keyPressed(juce::KeyPress(juce::KeyPress::upKey));
     CHECK(canvas.edits.empty());
 
     // A new model at another value keeps the state, because the page reads it from the model.
@@ -966,7 +977,7 @@ ui::RoutingPageModel lockedModel(ui::RoutingPageModel model)
     {
         auto field = ui::fieldValue(model.values, spec);
         field.presetLocked = true;
-        field.notices.push_back({ ui::HelpNoticeKind::FactoryReadOnly, "This is a factory preset.", "Save a copy to edit it." });
+        field.notices.push_back({ ui::HelpNoticeKind::PlayOnly, "The preset is play-only.", "Save a copy to edit it." });
         model.values[juce::String(std::string(spec.schemaId))] = std::move(field);
     }
     return model;
@@ -1013,7 +1024,7 @@ TEST_CASE("C-routing: a locked preset or a page with no edits keeps tile help an
             CHECK(help->id == knob->model().id);
             for (const auto& notice : help->notices)
                 CHECK(notice.kind != ui::HelpNoticeKind::DisabledDependency);
-            CHECK((findNotice(*help, "This is a factory preset.") != nullptr) == locked);
+            CHECK((findNotice(*help, "The preset is play-only.") != nullptr) == locked);
         }
 
         // A real pointer move and a real keyboard focus reach the tile.

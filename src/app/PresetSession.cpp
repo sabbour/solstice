@@ -26,7 +26,6 @@ std::string accessName(const PresetAccess access)
     switch (access)
     {
     case PresetAccess::Editable: return "editable";
-    case PresetAccess::ReadOnly: return "read-only";
     case PresetAccess::PlayOnly: return "play-only";
     case PresetAccess::Unreadable: return "unreadable";
     }
@@ -45,7 +44,6 @@ void logFileResult(
     const char* event,
     const std::filesystem::path& file,
     const std::shared_ptr<const preset::PresetDocument>& document,
-    const PresetSource source,
     const std::string& outcome)
 {
     if (log == nullptr)
@@ -54,7 +52,7 @@ void logFileResult(
     if (document != nullptr)
     {
         fields.emplace_back("version", document->version().value);
-        fields.emplace_back("access", accessName(presetAccess(*document, source)));
+        fields.emplace_back("access", accessName(presetAccess(*document)));
     }
     log->write(event, fields);
 }
@@ -170,7 +168,9 @@ struct WritableDestination
 };
 
 WritableDestination resolveDestination(
-    const std::filesystem::path& destination, const std::filesystem::path& factoryRoot)
+    const std::filesystem::path& destination,
+    const std::filesystem::path& factoryRoot,
+    const std::optional<std::filesystem::path>& openFactoryFile = std::nullopt)
 {
     std::error_code error;
     const auto absolute = std::filesystem::absolute(destination, error);
@@ -181,8 +181,11 @@ WritableDestination resolveDestination(
     if (parent.empty())
         return { {}, failure("The destination folder did not resolve.") };
     const auto finalPath = parent / absolute.filename();
-    if (within(resolvedFactoryRoot(factoryRoot), finalPath))
-        return { {}, failure("The Factory Library is read-only.") };
+    // Save can replace the open factory preset. No operation adds a file to the Factory Library.
+    const bool replacesOpenFactoryFile = openFactoryFile
+        && soundpacks::detail::sameSoundpackPath(finalPath, *openFactoryFile);
+    if (within(resolvedFactoryRoot(factoryRoot), finalPath) && !replacesOpenFactoryFile)
+        return { {}, failure("Solstice does not add files to the Factory Library.") };
     return { finalPath, { true, {}, {} } };
 }
 
@@ -287,15 +290,13 @@ std::vector<PresetTemplate> findPresetTemplates(const std::filesystem::path& fac
     return result;
 }
 
-PresetAccess presetAccess(const preset::PresetDocument& document, const PresetSource source)
+PresetAccess presetAccess(const preset::PresetDocument& document)
 {
     if (! preset::playable(document))
         return PresetAccess::Unreadable;
     if (! document.valid())
         return PresetAccess::PlayOnly;
-    return source == PresetSource::FactoryLibrary
-        ? PresetAccess::ReadOnly
-        : PresetAccess::Editable;
+    return PresetAccess::Editable;
 }
 
 PresetSession::PresetSession()
@@ -378,7 +379,7 @@ bool PresetSession::unsaved() const
 
 bool PresetSession::editable() const
 {
-    return presetAccess(*document_, source_) == PresetAccess::Editable;
+    return presetAccess(*document_) == PresetAccess::Editable;
 }
 
 bool PresetSession::canSave() const
@@ -388,8 +389,8 @@ bool PresetSession::canSave() const
 
 bool PresetSession::canSaveAs() const
 {
-    const auto access = presetAccess(*document_, source_);
-    if (access == PresetAccess::Editable || access == PresetAccess::ReadOnly)
+    const auto access = presetAccess(*document_);
+    if (access == PresetAccess::Editable)
         return true;
     return access == PresetAccess::PlayOnly && preset::canUpgradeTo2011(*document_);
 }
@@ -425,7 +426,7 @@ PresetTemplateResult PresetSession::readTemplate(const std::filesystem::path& fi
         return { failure("The template file did not open."), nullptr };
 
     const auto parsed = preset::parse(std::move(bytes));
-    const auto access = presetAccess(*parsed.document, PresetSource::Draft);
+    const auto access = presetAccess(*parsed.document);
     if (access == PresetAccess::Unreadable)
         return { diagnosticsFailure(parsed.diagnostics()), nullptr };
 
@@ -464,13 +465,13 @@ PresetSessionResult PresetSession::open(const std::filesystem::path& file)
     std::ifstream input(file, std::ios::binary);
     if (!input)
     {
-        logFileResult(log_, "preset_open", file, nullptr, PresetSource::UserFile, "file-open-error");
+        logFileResult(log_, "preset_open", file, nullptr, "file-open-error");
         return failure("The preset file did not open.");
     }
     std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
     if (input.bad())
     {
-        logFileResult(log_, "preset_open", file, nullptr, PresetSource::UserFile, "file-read-error");
+        logFileResult(log_, "preset_open", file, nullptr, "file-read-error");
         return failure("The preset file did not read.");
     }
 
@@ -479,9 +480,9 @@ PresetSessionResult PresetSession::open(const std::filesystem::path& file)
     const auto source = within(resolvedFactoryRoot(factoryRoot_), finalPath)
         ? PresetSource::FactoryLibrary
         : PresetSource::UserFile;
-    if (presetAccess(*parsed.document, source) == PresetAccess::Unreadable)
+    if (presetAccess(*parsed.document) == PresetAccess::Unreadable)
     {
-        logFileResult(log_, "preset_open", file, parsed.document, source, "unreadable");
+        logFileResult(log_, "preset_open", file, parsed.document, "unreadable");
         return diagnosticsFailure(parsed.diagnostics());
     }
 
@@ -491,7 +492,7 @@ PresetSessionResult PresetSession::open(const std::filesystem::path& file)
     savedBytes_ = *document_->bytes();
     ++revision_;
     ++documentGeneration_;
-    logFileResult(log_, "preset_open", file, document_, source, "success");
+    logFileResult(log_, "preset_open", file, document_, "success");
     return { true, {}, {} };
 }
 
@@ -514,14 +515,17 @@ PresetSessionResult PresetSession::save(
     if (log_ != nullptr)
         log_->write("preset_save", fileFields(file, "start"));
     const auto failed = [this, &file](PresetSessionResult result) {
-        logFileResult(log_, "preset_save", file, document_, source_, "error");
+        logFileResult(log_, "preset_save", file, document_, "error");
         return result;
     };
     if (!canSave())
         return failed(failure("The current preset is read-only."));
     if (path_ && file != *path_)
         return failed(failure("Save keeps the current path."));
-    const auto destination = resolveDestination(file, factoryRoot_);
+    const auto openFactoryFile = source_ == PresetSource::FactoryLibrary
+        ? path_
+        : std::optional<std::filesystem::path> {};
+    const auto destination = resolveDestination(file, factoryRoot_, openFactoryFile);
     if (!destination.error.ok)
         return failed(destination.error);
 
@@ -550,9 +554,10 @@ PresetSessionResult PresetSession::save(
     if (!result.ok)
         return failed(result);
     path_ = destination.path;
-    source_ = PresetSource::UserFile;
+    if (source_ != PresetSource::FactoryLibrary)
+        source_ = PresetSource::UserFile;
     savedBytes_ = *document_->bytes();
-    logFileResult(log_, "preset_save", destination.path, document_, source_, "success");
+    logFileResult(log_, "preset_save", destination.path, document_, "success");
     return result;
 }
 
@@ -564,7 +569,7 @@ PresetSessionResult PresetSession::saveAs(
     if (log_ != nullptr)
         log_->write("preset_save_as", fileFields(file, "start"));
     const auto failed = [this, &file](PresetSessionResult result) {
-        logFileResult(log_, "preset_save_as", file, document_, source_, "error");
+        logFileResult(log_, "preset_save_as", file, document_, "error");
         return result;
     };
     if (!canSaveAs())
@@ -612,7 +617,7 @@ PresetSessionResult PresetSession::saveAs(
     savedBytes_ = *document_->bytes();
     ++revision_;
     ++documentGeneration_;
-    logFileResult(log_, "preset_save_as", destination.path, document_, source_, "success");
+    logFileResult(log_, "preset_save_as", destination.path, document_, "success");
     return result;
 }
 

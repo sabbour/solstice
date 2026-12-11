@@ -18,7 +18,7 @@ namespace solstice::ui
 /**
  * View model for a SourceCard. The owner makes a copy for each update and
  * sends it with setModel. The preview is a fixture shape in graph space. It
- * shows no audio. An empty preview draws a flat line.
+ * shows while the synth is idle. An empty preview draws a flat line.
  *
  * A Wavetable source lists the contents and shows the one at the content
  * index. A Sampler or Granular source lists the instruments in contents and
@@ -77,14 +77,13 @@ using SourceCardCallback = std::function<void(const SourceCardAction&)>;
  * The compact row of one SYNTH source. Sources 1 to 3 read from left to
  * right. Sources 4 to 6 mirror the order. The header holds the power switch,
  * the source type, the content selector and its arrows, the number badge, M,
- * and S. A left row shows the power switch and the source title on a line of
- * their own, as the SYNTH mock does. The sound row holds Coarse, Fine, the
+ * and S on one line, as in Equator2. A powered-off row is dimmed except for its
+ * power switch, and its controls stay usable. The sound row holds Coarse, Fine, the
  * pitch icons, the source waveform, Pan, and Level. A Noise source shows the
  * noise type in place of the content and Width and Density in place of the
  * pitch controls. The EDITOR_UI.md source row table gives the order.
  *
- * The Routing style is the ROUTING row. It keeps the same header, on one line
- * on each side and with no title, because the number badge names the row.
+ * The Routing style is the ROUTING row. It keeps the same header line.
  * The badge is read-only and shows the selected SYNTH source. A send group
  * replaces the sound row. It holds the Filter 1, Filter 2, FX 1, FX 2, and Dry
  * send knobs in five equal SendCell columns. A send of a powered-off source
@@ -152,6 +151,14 @@ public:
     const SourceCardModel& model() const noexcept { return model_; }
     /** Returns the source kind of the last model. */
     SourceKind kind() const noexcept { return kind_; }
+    /**
+     * Shows a live output trace in the source waveform in place of the
+     * preview. An empty trace, or a powered-off source, shows the preview.
+     * The trace stays across setModel until the next call. A trace equal to
+     * the last one does no UI work. Call it on the message thread.
+     * Allocation can throw an exception.
+     */
+    void setLiveTrace(const std::vector<GraphPoint>& trace);
     /** Sets the one callback for all actions. An empty callback drops each action. */
     void setActionCallback(SourceCardCallback callback);
 
@@ -180,8 +187,10 @@ public:
 
     /** JUCE calls this method on the message thread for layout. It cannot fail. */
     void resized() override;
-    /** Draws the row surface, the title of a left row, and the selection accent. JUCE calls it on the message thread. */
+    /** Draws the row surface and the selection accent. JUCE calls it on the message thread. */
     void paint(juce::Graphics&) override;
+    /** Dims a powered-off row except for its power switch. JUCE calls it on the message thread. */
+    void paintOverChildren(juce::Graphics&) override;
     /** Sends the click on the row background. JUCE calls it on the message thread. */
     void mouseDown(const juce::MouseEvent&) override;
 
@@ -201,6 +210,7 @@ private:
     bool mirrored_;
     Style style_;
     SourceCardModel model_;
+    std::vector<GraphPoint> live_;
     SourceKind kind_ { SourceKind::Wavetable };
     SourceCardCallback callback_;
 

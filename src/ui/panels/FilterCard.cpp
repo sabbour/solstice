@@ -182,9 +182,7 @@ void FilterCard::setModel(FilterCardModel model)
 
     // While the filter is off, its graph and its tone arrows tell how to turn it on.
     std::vector<HelpNotice> off;
-    if (const auto* power = findControl(field("Enabled").toStdString());
-        power != nullptr && fieldValue(model_.values, *power).present
-        && controlValue(model_.values, *power) < (power->minimum + power->maximum) * 0.5)
+    if (poweredOff())
         off.push_back({ HelpNoticeKind::DisabledDependency, "The filter is off, so it does not change the sound.",
                         "Turn on the filter with its Power switch." });
 
@@ -249,6 +247,13 @@ juce::Rectangle<int> FilterCard::typePanelBounds() const
 juce::Component* FilterCard::control(const juce::String& schemaId) const
 {
     return fields_.placed(schemaId);
+}
+
+bool FilterCard::poweredOff() const
+{
+    const auto* power = findControl(field("Enabled").toStdString());
+    return power != nullptr && fieldValue(model_.values, *power).present
+        && controlValue(model_.values, *power) < (power->minimum + power->maximum) * 0.5;
 }
 
 void FilterCard::send(const ControlEvent& event)
@@ -354,5 +359,16 @@ void FilterCard::paint(juce::Graphics& graphics)
 
     // The tone stage sits in its own inset.
     drawInsetFrame(graphics, tone_.getBounds().toFloat());
+}
+
+void FilterCard::paintOverChildren(juce::Graphics& graphics)
+{
+    // A source filter that is off is dimmed as in Equator2. The shared strips keep their look.
+    if (style_ != Style::Source || !poweredOff())
+        return;
+    if (const auto* power = fields_.placed(field("Enabled")))
+        graphics.excludeClipRegion(getLocalArea(power->getParentComponent(), power->getBounds()));
+    graphics.setColour(colour(tokens::colour::inactiveVeil));
+    graphics.fillRoundedRectangle(getLocalBounds().toFloat(), tokens::size::tileRadius);
 }
 } // namespace solstice::ui

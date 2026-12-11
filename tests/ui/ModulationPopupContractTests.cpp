@@ -467,7 +467,7 @@ TEST_CASE("C-mod-popup: an unavailable control gives the reason of its state and
     CHECK(pointerTopic(shell, popup.amountSlider(0))->notices.empty());
 
     // A locked preset gives the owner reason first on each editing control and on the pop-up topic.
-    const ui::HelpNotice locked { ui::HelpNoticeKind::FactoryReadOnly, "The original stays read-only.",
+    const ui::HelpNotice locked { ui::HelpNoticeKind::PlayOnly, "The preset is play-only.",
                                   "Use Save As to open an editable copy." };
     model.readOnly = true;
     model.notices = { locked };
@@ -570,4 +570,155 @@ TEST_CASE("C-mod-popup: reading the help and the accessible description of each 
     }
     shell.setPointerTarget(nullptr);
     CHECK(actions.empty());
+}
+
+namespace
+{
+ui::ModulationPopupModel ampEnvelopeConnections()
+{
+    ui::ModulationPopupModel model;
+    model.target = "workspace.envelope.0";
+    model.source = ui::ModulationSourceId { ui::ModulatorKind::Envelope, 0 };
+    model.destinations = { { "Filter 1", "Cutoff", "Filter 1 Cutoff" },
+                           { "Filter 1", "Resonance", "Filter 1 Resonance" },
+                           { "Output Routing", "Source 1", "Source 1 Output Gain" } };
+    ui::ModulationPopupRow row;
+    row.source = "Amp Envelope";
+    row.id = model.source;
+    row.amount = 40.0;
+    row.destination = "Filter 1 Cutoff";
+    row.destinationText = "Filter 1 - Cutoff";
+    row.curve = { { 0.0, 0.0 }, { 0.5, 0.7 }, { 1.0, 1.0 } };
+    model.rows.push_back(row);
+    return model;
+}
+
+// True when the component and each parent up to the pop-up are visible. The test shell has no window.
+bool shownIn(const juce::Component& popup, const juce::Component& component)
+{
+    for (const auto* item = &component; item != nullptr; item = item->getParentComponent())
+    {
+        if (!item->isVisible())
+            return false;
+        if (item == &popup)
+            return true;
+    }
+    return false;
+}
+
+void chooseDestination(ui::ModulationPopup& popup, ui::ComboBox& selector, int group, int name)
+{
+    selector.showMenu();
+    auto* menu = selector.openMenu();
+    REQUIRE(menu != nullptr);
+    menu->choice(group).onClick();
+    auto* submenu = popup.instanceMenu();
+    REQUIRE(submenu != nullptr);
+    submenu->choice(name).onClick();
+}
+} // namespace
+
+TEST_CASE("C-mod-popup: a source pop-up lists the connections from its source with the transfer function, destination, and amount")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& popup = fixture.popup;
+    fixture.shell.setVisible(true);
+    std::vector<ui::ModulationPopupAction> actions;
+    popup.setActionCallback([&actions](const ui::ModulationPopupAction& action) { actions.push_back(action); });
+    popup.setModel(ampEnvelopeConnections());
+
+    CHECK(popup.titleText() == "Amp Envelope");
+    CHECK_FALSE(shownIn(popup, popup.sourceSelector(0)));
+    CHECK(shownIn(popup, popup.destinationSelector(0)));
+    CHECK(popup.destinationSelector(0).shownText() == "Filter 1 - Cutoff");
+    CHECK(shownIn(popup, popup.editButton(0)));
+    CHECK(shownIn(popup, popup.amountSlider(0)));
+    CHECK_FALSE(shownIn(popup, popup.addSourceSelector()));
+    CHECK(popup.addDestinationSelector().shownText() == "No Destination");
+    CHECK_FALSE(popup.addButton().isEnabled());
+
+    // A new destination: the group menu, then the control in the submenu.
+    chooseDestination(popup, popup.destinationSelector(0), 0, 1);
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].request == ui::ModulationPopupRequest::Destination);
+    CHECK(actions[0].row == 0);
+    CHECK(actions[0].destination == "Filter 1 Resonance");
+
+    // ADD NEW CONNECTION waits for a destination, then adds from the source with amount 50.
+    chooseDestination(popup, popup.addDestinationSelector(), 1, 0);
+    CHECK(popup.pendingDestination() == "Source 1 Output Gain");
+    CHECK(popup.addDestinationSelector().shownText() == "Output Routing - Source 1");
+    REQUIRE(popup.addButton().isEnabled());
+    popup.addButton().onClick();
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[1].request == ui::ModulationPopupRequest::Add);
+    CHECK(actions[1].destination == "Source 1 Output Gain");
+    CHECK(actions[1].amount == doctest::Approx(ui::newConnectionAmount));
+    CHECK(popup.pendingDestination().isEmpty());
+
+    // DELETE removes the row.
+    popup.deleteButton(0).onClick();
+    REQUIRE(actions.size() == 3);
+    CHECK(actions[2].request == ui::ModulationPopupRequest::Delete);
+    CHECK(actions[2].row == 0);
+}
+
+TEST_CASE("C-mod-popup: Edit opens the transfer function of a row, and a node release sends the node position")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& popup = fixture.popup;
+    fixture.shell.setVisible(true);
+    std::vector<ui::ModulationPopupAction> actions;
+    popup.setActionCallback([&actions](const ui::ModulationPopupAction& action) { actions.push_back(action); });
+    popup.setModel(ampEnvelopeConnections());
+    const auto closedHeight = popup.cardBounds().getHeight();
+
+    CHECK_FALSE(shownIn(popup, popup.curveEditor()));
+    popup.editButton(0).onClick();
+    REQUIRE(popup.editedCurve() == 0);
+    auto& curve = popup.curveEditor();
+    CHECK(shownIn(popup, curve));
+    CHECK(popup.cardBounds().getHeight() > closedHeight);
+    REQUIRE(curve.model().nodes.size() == 3);
+    CHECK_FALSE(curve.model().nodes[0].movesX);
+    CHECK(curve.model().nodes[1].movesX);
+    CHECK(curve.model().nodes[1].minimum.x == doctest::Approx(0.0));
+    CHECK(curve.model().nodes[1].maximum.x == doctest::Approx(1.0));
+
+    curve.beginDrag(1);
+    curve.dragTo({ 0.25, 0.9 });
+    curve.endDrag();
+    const auto commit = std::find_if(actions.begin(), actions.end(), [](const ui::ModulationPopupAction& action)
+                                     { return action.gesture == ui::ControlGesture::Commit; });
+    REQUIRE(commit != actions.end());
+    CHECK(commit->request == ui::ModulationPopupRequest::Curve);
+    CHECK(commit->row == 0);
+    CHECK(commit->node == 1);
+    CHECK(commit->position.x == doctest::Approx(0.25));
+    CHECK(commit->position.y == doctest::Approx(0.9));
+
+    // A second click on Edit closes the editor.
+    popup.editButton(0).onClick();
+    CHECK_FALSE(popup.editedCurve().has_value());
+    CHECK_FALSE(shownIn(popup, popup.curveEditor()));
+    CHECK(popup.cardBounds().getHeight() == closedHeight);
+}
+
+TEST_CASE("C-mod-popup: a read-only preset disables each edit in a source pop-up")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& popup = fixture.popup;
+    auto model = ampEnvelopeConnections();
+    model.readOnly = true;
+    popup.setModel(model);
+
+    CHECK_FALSE(popup.destinationSelector(0).model().enabled);
+    CHECK_FALSE(popup.editButton(0).isEnabled());
+    CHECK(popup.amountSlider(0).model().readOnly);
+    CHECK_FALSE(popup.deleteButton(0).isEnabled());
+    CHECK_FALSE(popup.addDestinationSelector().model().enabled);
+    CHECK_FALSE(popup.addButton().isEnabled());
 }

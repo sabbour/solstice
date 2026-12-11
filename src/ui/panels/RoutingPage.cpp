@@ -66,7 +66,8 @@ juce::String filterPower(int filter)
 
 constexpr auto filterRouting { "Filter Routing Type" };
 
-// The Equator2 manual: in Serial, Filter 1 feeds Filter 2, and all sends to Filter 2 are disabled.
+// The Equator2 manual: in Serial, Filter 1 feeds Filter 2, and all sends to Filter 2 are disabled. Equator2 also
+// dims the FILTER 2 outputs in Serial.
 juce::StringArray serialUnavailable(const ControlValues& values)
 {
     const auto* spec = findControl(filterRouting);
@@ -80,6 +81,8 @@ juce::StringArray serialUnavailable(const ControlValues& values)
             for (int source = 1; source <= 6; ++source)
                 ids.add("Source " + juce::String(source) + " to Filter 2 Mixer Gain");
             ids.add("Ring Mod to Filter 2 Mixer Gain");
+            for (int index = 0; index < 3; ++index)
+                ids.add(outputField(2, index));
             return ids;
         }
     return {};
@@ -104,6 +107,12 @@ HelpNotice serialNotice()
     return { HelpNoticeKind::DisabledDependency,
              "In the Serial configuration, Filter 1 feeds Filter 2, so the sends to Filter 2 are off.",
              "Use the send to Filter 1. Filter 1 then feeds Filter 2." };
+}
+
+HelpNotice serialOutputNotice()
+{
+    return { HelpNoticeKind::DisabledDependency, "In the Serial configuration, the FILTER 2 outputs are off.",
+             "Use the FILTER 1 outputs, or select another filter configuration." };
 }
 
 HelpNotice sourceOffNotice(int source)
@@ -323,8 +332,9 @@ void ConfigurationTile::paintButton(juce::Graphics& graphics, bool, bool)
     // The diagram uses fractions of its area, so it keeps its shape at each tile size.
     const auto box = content.toFloat();
     const auto at = [box](float x, float y) { return juce::Point<float>(box.getX() + x * box.getWidth(), box.getY() + y * box.getHeight()); };
-    const auto boxWidth = static_cast<float>(tokens::editor::headerButton + tokens::space::sm);
-    const auto boxHeight = static_cast<float>(tokens::editor::compactControlHeight);
+    const auto& pillRole = tokens::type::caption;
+    const auto boxWidth = std::ceil(textWidth("FILTER 1", pillRole)) + static_cast<float>(tokens::space::sm * 2);
+    const auto boxHeight = static_cast<float>(pillRole.lineHeight + tokens::space::xs);
     const auto arrow = static_cast<float>(tokens::space::xs);
     graphics.setColour(ink);
 
@@ -339,30 +349,48 @@ void ConfigurationTile::paintButton(juce::Graphics& graphics, bool, bool)
                         to - juce::Point<float>(std::cos(angle + 0.5f), std::sin(angle + 0.5f)) * arrow);
         graphics.fillPath(tip);
     };
-    // Draws a filter box at a centre point and returns its left and right edge points.
+    // Draws a FILTER pill at a centre point and returns its left and right edge points. As in Equator2, the stored
+    // configuration fills its pills and the other tiles show outlines.
     const auto filter = [&](juce::Point<float> centre, const juce::String& label)
     {
         const auto frame = juce::Rectangle<float>(boxWidth, boxHeight).withCentre(centre);
-        graphics.drawRoundedRectangle(frame, tokens::size::controlRadius, tokens::size::hairline);
-        drawText(graphics, label, frame.toNearestInt(), tokens::type::caption, ink, juce::Justification::centred);
+        const auto radius = boxHeight * 0.5f;
+        if (on)
+        {
+            graphics.setColour(colour(enabled ? tokens::colour::primaryInk : tokens::colour::disabledInk));
+            graphics.fillRoundedRectangle(frame, radius);
+        }
+        else
+        {
+            graphics.setColour(ink);
+            graphics.drawRoundedRectangle(frame, radius, tokens::size::hairline);
+        }
+        drawText(graphics, label, frame.toNearestInt(), pillRole, on ? colour(tokens::colour::window) : ink,
+                 juce::Justification::centred);
+        graphics.setColour(ink);
         return std::pair { frame.getCentre().withX(frame.getX()), frame.getCentre().withX(frame.getRight()) };
     };
 
+    // Each diagram puts FILTER 1 above FILTER 2, as in Equator2.
     switch (diagram_)
     {
         case Diagram::Serial:
         {
-            const auto [in1, out1] = filter(at(0.3f, 0.5f), "F1");
-            const auto [in2, out2] = filter(at(0.7f, 0.5f), "F2");
-            line(at(0.0f, 0.5f), in1, true);
-            line(out1, in2, true);
-            line(out2, at(1.0f, 0.5f), true);
+            const auto [in1, out1] = filter(at(0.5f, 0.3f), "FILTER 1");
+            const auto [in2, out2] = filter(at(0.5f, 0.7f), "FILTER 2");
+            line(at(0.0f, 0.3f), in1, true);
+            line(out1, at(0.9f, 0.3f), false);
+            line(at(0.9f, 0.3f), at(0.9f, 0.5f), false);
+            line(at(0.9f, 0.5f), at(0.1f, 0.5f), false);
+            line(at(0.1f, 0.5f), at(0.1f, 0.7f), false);
+            line(at(0.1f, 0.7f), in2, true);
+            line(out2, at(1.0f, 0.7f), true);
             break;
         }
         case Diagram::Parallel:
         {
-            const auto [in1, out1] = filter(at(0.5f, 0.3f), "F1");
-            const auto [in2, out2] = filter(at(0.5f, 0.7f), "F2");
+            const auto [in1, out1] = filter(at(0.5f, 0.3f), "FILTER 1");
+            const auto [in2, out2] = filter(at(0.5f, 0.7f), "FILTER 2");
             line(at(0.0f, 0.5f), at(0.15f, 0.5f), false);
             line(at(0.15f, 0.3f), at(0.15f, 0.7f), false);
             line(at(0.15f, 0.3f), in1, true);
@@ -375,8 +403,8 @@ void ConfigurationTile::paintButton(juce::Graphics& graphics, bool, bool)
         }
         case Diagram::Summed:
         {
-            const auto [in1, out1] = filter(at(0.38f, 0.3f), "F1");
-            const auto [in2, out2] = filter(at(0.38f, 0.7f), "F2");
+            const auto [in1, out1] = filter(at(0.38f, 0.3f), "FILTER 1");
+            const auto [in2, out2] = filter(at(0.38f, 0.7f), "FILTER 2");
             line(at(0.0f, 0.3f), in1, true);
             line(at(0.0f, 0.7f), in2, true);
             const auto sum = at(0.78f, 0.5f);
@@ -391,8 +419,8 @@ void ConfigurationTile::paintButton(juce::Graphics& graphics, bool, bool)
         }
         case Diagram::Mixed:
         {
-            const auto [in1, out1] = filter(at(0.38f, 0.3f), "F1");
-            const auto [in2, out2] = filter(at(0.38f, 0.7f), "F2");
+            const auto [in1, out1] = filter(at(0.38f, 0.3f), "FILTER 1");
+            const auto [in2, out2] = filter(at(0.38f, 0.7f), "FILTER 2");
             line(at(0.0f, 0.3f), in1, true);
             line(at(0.0f, 0.7f), in2, true);
             line(out1, at(1.0f, 0.7f), true);
@@ -676,13 +704,20 @@ void RoutingPage::updatePanels()
         // A filter that is off passes no signal, so its outputs show the disabled state.
         const auto filter = group == 0 ? 1 : 2;
         const auto on = group == 1 || fieldOn(values, filterPower(filter));
+        const auto unused = serial.contains(outputField(group, 0));
         auto& fields = *outputFields_[static_cast<std::size_t>(group)];
-        fields.setValues(values, enabled && on);
-        outputs_[static_cast<std::size_t>(group)]->setDimmed(!enabled || !on);
-        if (!on)
-            for (int index = 0; index < 3; ++index)
-                if (pageNotice(outputField(group, index)))
-                    addNotice(fields.placed(outputField(group, index)), filterOffNotice(filter));
+        fields.setValues(values, enabled && on, serial);
+        outputs_[static_cast<std::size_t>(group)]->setDimmed(!enabled || !on || unused);
+        for (int index = 0; index < 3; ++index)
+        {
+            const auto id = outputField(group, index);
+            if (!pageNotice(id))
+                continue;
+            if (!on)
+                addNotice(fields.placed(id), filterOffNotice(filter));
+            if (unused)
+                addNotice(fields.placed(id), serialOutputNotice());
+        }
     }
 }
 

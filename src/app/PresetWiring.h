@@ -84,8 +84,8 @@ public:
 
     /**
      * Projects the current document into the editor state. If the preset
-     * accepts no edits, each field is locked and gets the factory read-only
-     * or play-only notice. Allocation can throw an exception.
+     * accepts no edits, each field is locked and gets the play-only notice.
+     * Allocation can throw an exception.
      */
     void sync();
     /** Handles one document control. Preview and Cancel make no edit. */
@@ -177,6 +177,15 @@ public:
      */
     [[nodiscard]] PresetWiringResult connectionWeight(
         std::size_t index, std::uint64_t revision, double weight);
+    /**
+     * Moves one node of the transfer function of connection index. x and y
+     * are the stored node values. An end node keeps its stored x, so only y
+     * changes. The revision, read-only, and plan rules are the same as
+     * connectionWeight. Call it on the message thread. Allocation can throw
+     * an exception.
+     */
+    [[nodiscard]] PresetWiringResult connectionNode(
+        std::size_t index, std::uint64_t revision, std::size_t node, double x, double y);
     /**
      * Returns the current document generation of the session.
      * Structural edit calls pass this value so stale actions after undo,

@@ -31,7 +31,6 @@ struct HelpChoices
 /** The state that a help notice explains. */
 enum class HelpNoticeKind
 {
-    FactoryReadOnly,
     PlayOnly,
     Unsupported,
     DisabledDependency,

@@ -68,6 +68,10 @@ struct ControlModel
     bool invalid { false };
     bool busy { false };
     bool compact { false };
+    // Short text in the middle of a Knob dial, for example the number of a macro. Other primitives ignore it.
+    juce::String capText;
+    // If true, the Knob text line always shows the value. The owner shows the name. Other primitives ignore it.
+    bool valueLine { false };
     juce::String note;
     juce::String errorText;
     // The help of the control. The primitive is the help target. If the help has no value, the primitive adds its

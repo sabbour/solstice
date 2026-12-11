@@ -179,7 +179,7 @@ juce::Component& byId(juce::Component& root, const juce::String& id)
 
 constexpr std::array<int, 6> cardX { 191, 344, 497, 651, 804, 957 };
 constexpr std::array<int, 6> cardWidth { 147, 147, 148, 147, 147, 148 };
-constexpr std::array<int, 6> toggleX { 253, 407, 561, 713, 867, 1021 };
+constexpr std::array<int, 6> badgeX { 253, 407, 561, 713, 867, 1021 };
 
 juce::Rectangle<int> cardBounds(int slot)
 {
@@ -254,8 +254,8 @@ TEST_CASE("EFFECTS shows six slot cards in each lane at the measured bounds at b
             const auto card = cardBounds(slot);
             checkBounds(shell, empty.slot(slot), card);
             checkBounds(shell, empty.card(slot), card);
-            checkBounds(shell, *empty.slotPower(slot).getParentComponent(),
-                        { toggleX[static_cast<std::size_t>(slot % 6)], card.getY() + 108, 20, 16 });
+            // Every slot has its power toggle in the card header. The measured box under the card is the number badge.
+            checkBounds(shell, *empty.slotPower(slot).getParentComponent(), { card.getX(), card.getY() + 1, 20, 20 });
         }
 
         checkBounds(shell, empty.inspector(), expectedBounds(measured(state, "Inspector and inspector header", "1")));
@@ -282,6 +282,41 @@ TEST_CASE("EFFECTS shows six slot cards in each lane at the measured bounds at b
                     expectedBounds(measured("Loaded slot", "Inspector body", "1")));
         shell.setPage(nullptr, {});
     }
+}
+
+TEST_CASE("A slot card lights its number badge when selected, and the input rail always shows its gain")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    ui::EffectsPage page;
+    page.setVisible(true);
+    page.setSize(1461, 452);
+    page.setModel({ gallery::editor::effectsLoadedValues(), true });
+    REQUIRE(page.selectedSlot() == 0);
+
+    // The sample point is inside the measured badge box under each card, left of the slot number.
+    const auto badgeBrightness = [&page](int slot)
+    {
+        auto& card = page.card(slot);
+        const auto image = card.createComponentSnapshot(card.getLocalBounds(), true, 1.0f);
+        const auto column = static_cast<std::size_t>(slot % 6);
+        return image.getPixelAt(badgeX[column] - cardX[column] + 3, 116).getBrightness();
+    };
+    CHECK(badgeBrightness(0) > badgeBrightness(1) + 0.3f);
+    page.card(1).onClick();
+    REQUIRE(page.selectedSlot() == 1);
+    CHECK(badgeBrightness(1) > badgeBrightness(0) + 0.3f);
+
+    // As in Equator2, the FX 1, FX 2, and DRY gains show their value under the dial without a pointer.
+    auto values = gallery::editor::effectsLoadedValues();
+    values["Output to FX 1 Mixer Gain"] = 0.0;
+    page.setModel({ values, true });
+    for (int index = 0; index < 3; ++index)
+    {
+        CAPTURE(index);
+        CHECK(page.gainKnob(index).model().valueLine);
+        CHECK(page.gainKnob(index).showsValue());
+    }
+    CHECK(page.gainKnob(0).model().valueText == "-INF dB");
 }
 
 TEST_CASE("EFFECTS regions match the layout contract with empty slots and with a Bitcrusher")
@@ -658,7 +693,7 @@ TEST_CASE("C-effects: a locked preset gives its owner notice on the EFFECTS cont
     auto values = gallery::editor::effectsLoadedValues();
     values["Effects Bypass"] = ui::FieldValue { 0.0 };
     values["Effect 1 Bitcrusher Drive"] = ui::FieldValue { 0.42 };
-    const ui::HelpNotice locked { ui::HelpNoticeKind::FactoryReadOnly, "This is a factory preset.",
+    const ui::HelpNotice locked { ui::HelpNoticeKind::PlayOnly, "The preset is play-only.",
                                   "Save a copy to edit it." };
     for (auto& entry : values)
     {
@@ -674,7 +709,7 @@ TEST_CASE("C-effects: a locked preset gives its owner notice on the EFFECTS cont
         CAPTURE(text(target->getComponentID()));
         const auto help = nearestHelp(*target, page);
         REQUIRE(help.has_value());
-        const auto* notice = findNotice(*help, ui::HelpNoticeKind::FactoryReadOnly);
+        const auto* notice = findNotice(*help, ui::HelpNoticeKind::PlayOnly);
         REQUIRE(notice != nullptr);
         CHECK(notice->reason == locked.reason);
         CHECK(notice->nextAction == locked.nextAction);

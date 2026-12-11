@@ -13,15 +13,39 @@ const tokens::TypeRole& labelRole(const ControlModel& model)
 }
 } // namespace
 
+bool Knob::Dial::inRing(juce::Point<float> position) const
+{
+    if (!owner_.ringAmount_ || !owner_.ring_ || !owner_.control_.acceptsInput())
+        return false;
+    const auto radius = static_cast<float>(juce::jmin(getWidth(), getHeight())) * 0.5f;
+    const auto distance = position.getDistanceFrom(getLocalBounds().toFloat().getCentre());
+    return distance >= radius - tokens::size::knobRingBand && distance <= radius + tokens::size::hairline;
+}
+
+void Knob::Dial::mouseMove(const juce::MouseEvent& event)
+{
+    setMouseCursor(inRing(event.position) ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor);
+    juce::Slider::mouseMove(event);
+}
+
 void Knob::Dial::mouseDown(const juce::MouseEvent& event)
 {
     held_ = false;
+    ringStart_.reset();
 
     // A right-click asks for the context action. juce::Slider would start a drag with it.
     if (event.mods.isPopupMenu())
     {
         held_ = true;
         owner_.requestContext(ContextSource::Pointer);
+        return;
+    }
+
+    // EDITOR_UI.md: with an active source, a drag on the outer ring sets the connection amount and keeps the value.
+    if (inRing(event.position))
+    {
+        held_ = true;
+        ringStart_ = owner_.ringAmount_;
         return;
     }
 
@@ -38,12 +62,29 @@ void Knob::Dial::mouseDown(const juce::MouseEvent& event)
 
 void Knob::Dial::mouseDrag(const juce::MouseEvent& event)
 {
+    if (ringStart_ && owner_.ring_)
+    {
+        const auto amount = juce::jlimit(-100.0, 100.0,
+                                         *ringStart_ - event.getDistanceFromDragStartY() * tokens::size::knobRingAmountPerPx);
+        owner_.ring_({ owner_.model().id, amount, ControlGesture::Preview });
+        return;
+    }
     if (!held_)
         juce::Slider::mouseDrag(event);
 }
 
 void Knob::Dial::mouseUp(const juce::MouseEvent& event)
 {
+    if (const auto start = std::exchange(ringStart_, std::nullopt); start && owner_.ring_)
+    {
+        held_ = false;
+        const auto amount = juce::jlimit(-100.0, 100.0,
+                                         *start - event.getDistanceFromDragStartY() * tokens::size::knobRingAmountPerPx);
+        // A click without travel changes nothing.
+        if (amount != *start)
+            owner_.ring_({ owner_.model().id, amount, ControlGesture::Commit });
+        return;
+    }
     if (std::exchange(held_, false))
         return;
 
@@ -75,6 +116,11 @@ void Knob::setModel(ControlModel model)
     control_.setModel(std::move(model));
     binding_.sync();
     applyModel(*this, slider_, control_, control_.valueText(binding_.shownValue(), 3));
+    if (slider_.getProperties()[property::capText].toString() != control_.model().capText)
+    {
+        slider_.getProperties().set(property::capText, control_.model().capText);
+        slider_.repaint();
+    }
     showModulation();
     if (previous != control_.model().modulation)
         slider_.repaint();
@@ -131,6 +177,12 @@ void Knob::setContextCallback(ControlContextCallback callback)
     context_ = std::move(callback);
 }
 
+void Knob::setRing(std::optional<double> amount, KnobRingCallback callback)
+{
+    ringAmount_ = amount;
+    ring_ = std::move(callback);
+}
+
 void Knob::requestContext(ContextSource source)
 {
     if (context_ && control_.acceptsInput() && !control_.gestureActive())
@@ -149,7 +201,8 @@ int Knob::preferredHeight() const
 
 bool Knob::showsValue() const
 {
-    return control_.gestureActive() || slider_.hasKeyboardFocus(false) || primitiveState(*this, slider_).hover;
+    return model().valueLine || control_.gestureActive() || slider_.hasKeyboardFocus(false)
+        || primitiveState(*this, slider_).hover;
 }
 
 void Knob::paint(juce::Graphics& graphics)

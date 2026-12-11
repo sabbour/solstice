@@ -497,14 +497,11 @@ std::size_t activeFilters(const PresetQuery& query)
          + query.instruments.size() + query.articulations.size() + query.timbres.size() + query.collections.size();
 }
 
-// The reason why a row is read-only, play-only, or unreadable. An editable row has no notice.
+// The reason why a row is play-only or unreadable. An editable row has no notice.
 std::vector<HelpNotice> rowNotices(const PresetRowModel& row)
 {
     switch (row.access)
     {
-    case PresetAccess::ReadOnly:
-        return { { HelpNoticeKind::FactoryReadOnly, "The original stays read-only.",
-                   "Load it, then use Save As to open an editable copy." } };
     case PresetAccess::PlayOnly:
         return { { HelpNoticeKind::PlayOnly, "The preset is play-only. Solstice edits format 2.0.11 presets.",
                    "Load it to play it. Open a format 2.0.11 preset to edit." } };

@@ -303,7 +303,7 @@ ui::GlobalPanelModel lockedModel(ui::GlobalPanelModel model)
     {
         auto field = ui::fieldValue(model.values, spec);
         field.presetLocked = true;
-        field.notices.push_back({ ui::HelpNoticeKind::FactoryReadOnly, "This is a factory preset.", "Save a copy to edit it." });
+        field.notices.push_back({ ui::HelpNoticeKind::PlayOnly, "The preset is play-only.", "Save a copy to edit it." });
         model.values[juce::String(std::string(spec.schemaId))] = std::move(field);
     }
     return model;
@@ -661,7 +661,7 @@ TEST_CASE("C-global: an unavailable GLOBAL control gives the reason and the next
         const auto help = helpAt(*control);
         REQUIRE(help.has_value());
         checkCatalogHelp(*help, id);
-        const auto* owner = findNotice(*help, ui::HelpNoticeKind::FactoryReadOnly);
+        const auto* owner = findNotice(*help, ui::HelpNoticeKind::PlayOnly);
         REQUIRE(owner != nullptr);
         CHECK(owner->nextAction.isNotEmpty());
         CHECK(findNotice(*help, ui::HelpNoticeKind::DisabledDependency) == nullptr);
@@ -673,7 +673,7 @@ TEST_CASE("C-global: an unavailable GLOBAL control gives the reason and the next
         CHECK(arrow.isEnabled());
         CHECK(arrow.getWantsKeyboardFocus());
         CHECK_FALSE(pressable(arrow));
-        CHECK(arrow.getDescription().contains("This is a factory preset."));
+        CHECK(arrow.getDescription().contains("The preset is play-only."));
     }
     CHECK(events.empty());
 }

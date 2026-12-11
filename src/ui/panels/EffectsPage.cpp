@@ -484,9 +484,11 @@ public:
 };
 
 /**
- * The selectable card of one effect slot. It shows the effect name or EMPTY
- * and a chevron. A loaded slot has the name in its header and the effect icon
- * in the middle. A bypassed slot shows the name in the disabled ink. A click,
+ * The selectable card of one effect slot. Its header shows the effect name or
+ * EMPTY in the middle and a down chevron at the right. The slot power toggle
+ * sits at the left of the header. A loaded slot has the effect icon in the
+ * middle. The slot number is in a badge at the bottom, and the badge lights
+ * on the selected slot. A bypassed slot shows the name in the disabled ink. A click,
  * Return, or Space selects the slot. A movable card sends a drop at the
  * pointer and Ctrl+Left or Ctrl+Right as a move to the next slot.
  */
@@ -568,16 +570,33 @@ public:
         }
 
         const auto ink = colour(loaded_ && on_ ? tokens::colour::primaryInk : tokens::colour::disabledInk);
-        auto header = loaded_ ? rect(geometry::loadedType) : getLocalBounds().withSizeKeepingCentre(
-                                                                 getWidth(), tokens::editor::controlHeight);
+        auto header = rect(geometry::loadedType).withWidth(getWidth() - geometry::loadedType.x);
         const auto chevron = header.removeFromRight(tokens::size::icon + tokens::space::xs)
-                                 .withSizeKeepingCentre(tokens::size::icon, tokens::size::icon);
+                                 .withSizeKeepingCentre(tokens::size::icon, tokens::size::icon)
+                                 .toFloat();
         const auto shownName = loaded_ ? name_.toUpperCase() : juce::String("EMPTY");
-        drawText(graphics, shownName, header.withTrimmedLeft(tokens::space::xs), tokens::type::compactButton, ink,
-                 loaded_ ? juce::Justification::centredLeft : juce::Justification::centredRight);
-        drawIcon(graphics, Icon::Chevron, chevron.toFloat(), ink);
+        drawText(graphics, shownName, header, tokens::type::compactButton, ink, juce::Justification::centred);
+        {
+            // The chevron icon points right. The card opens its type menu downward, so the chevron turns down.
+            juce::Graphics::ScopedSaveState state(graphics);
+            graphics.addTransform(juce::AffineTransform::rotation(juce::MathConstants<float>::halfPi,
+                                                                  chevron.getCentreX(), chevron.getCentreY()));
+            drawIcon(graphics, Icon::Chevron, chevron, ink);
+        }
         if (const auto icon = effectIcon(type_))
             drawIcon(graphics, *icon, rect(geometry::cardIcon).toFloat(), ink);
+
+        const auto column = static_cast<std::size_t>(slot_ % 6);
+        const juce::Rectangle<float> badge {
+            static_cast<float>(geometry::slotBadgeX[column] - geometry::cardX[column]),
+            static_cast<float>(geometry::slotBadgeY), static_cast<float>(geometry::slotBadgeWidth),
+            static_cast<float>(geometry::slotBadgeHeight)
+        };
+        const auto selected = getToggleState();
+        graphics.setColour(colour(selected ? tokens::colour::primaryInk : tokens::colour::controlWell));
+        graphics.fillRoundedRectangle(badge, tokens::size::insetRadius);
+        drawText(graphics, juce::String(slot_ + 1), badge.toNearestInt(), tokens::type::compactButton,
+                 selected ? colour(tokens::colour::window) : ink, juce::Justification::centred);
 
         if (hasKeyboardFocus(false))
             drawFocusRing(graphics, area, false);
@@ -592,6 +611,105 @@ private:
     bool movable_ { false };
     bool dragging_ { false };
     std::optional<HelpModel> help_;
+};
+
+/**
+ * The signal paths from the input rail through the lanes to the output, as Equator2 draws them. In Mixed, the FX 1
+ * lane feeds the FX 2 lane. In Parallel, each lane goes to the output. DRY goes to the output past the lanes. The
+ * lanes and the rail paint over the paths.
+ */
+class SignalFlow final : public juce::Component
+{
+public:
+    SignalFlow() { setInterceptsMouseClicks(false, false); }
+
+    void show(bool parallel)
+    {
+        if (std::exchange(parallel_, parallel) != parallel)
+            repaint();
+    }
+
+    bool parallel() const noexcept { return parallel_; }
+
+    void paint(juce::Graphics& graphics) override
+    {
+        const auto origin = rect(geometry::chainAndLanes).getPosition().toFloat();
+        const auto point = [origin](int x, int y) { return juce::Point<float>(static_cast<float>(x), static_cast<float>(y)) - origin; };
+        const auto dialY = [](std::size_t index)
+        { return geometry::gainKnobs[index].y + geometry::gainKnobs[index].height / 2; };
+        const auto laneY = [](std::size_t index) { return geometry::lanes[index].y + geometry::lanes[index].height / 2; };
+        const auto railX = geometry::inputRail.x + geometry::inputRail.width;
+        const auto laneLeft = geometry::lanes[0].x;
+        const auto laneRight = geometry::lanes[0].x + geometry::lanes[0].width;
+        const auto outputX = geometry::chainAndLanes.x + geometry::chainAndLanes.width - tokens::space::xs;
+        const auto left = geometry::flowLeftX;
+        const auto right = geometry::flowRightX;
+        const auto bottom = geometry::flowBottomY;
+
+        const auto path = [&](std::initializer_list<juce::Point<int>> corners, juce::Colour ink)
+        {
+            juce::Path line;
+            auto first = true;
+            for (const auto corner : corners)
+            {
+                const auto at = point(corner.x, corner.y);
+                if (std::exchange(first, false))
+                    line.startNewSubPath(at);
+                else
+                    line.lineTo(at);
+            }
+            graphics.setColour(ink);
+            graphics.strokePath(line, juce::PathStrokeType(tokens::size::hairline));
+        };
+        const auto arrow = [&](juce::Point<int> tip, float angle, juce::Colour ink)
+        {
+            const auto size = static_cast<float>(tokens::space::xs);
+            juce::Path head;
+            head.addTriangle(0.0f, 0.0f, -size, -size * 0.75f, -size, size * 0.75f);
+            const auto at = point(tip.x, tip.y);
+            graphics.setColour(ink);
+            graphics.fillPath(head, juce::AffineTransform::rotation(angle).translated(at.x, at.y));
+        };
+
+        const auto fx = colour(tokens::colour::secondaryInk);
+        const auto dry = colour(tokens::colour::caption);
+        constexpr auto rightward { 0.0f };
+        constexpr auto leftward { juce::MathConstants<float>::pi };
+        constexpr auto downward { juce::MathConstants<float>::halfPi };
+        const auto middle = [](int from, int to) { return (from + to) / 2; };
+
+        // FX 1 into the first lane.
+        path({ { railX, dialY(0) }, { left, dialY(0) }, { left, laneY(0) }, { laneLeft, laneY(0) } }, fx);
+        arrow({ middle(railX, left), dialY(0) }, rightward, fx);
+        arrow({ middle(left, laneLeft), laneY(0) }, rightward, fx);
+        // FX 2 into the second lane. In Mixed, the first lane joins it.
+        path({ { railX, dialY(1) }, { left, dialY(1) }, { left, laneY(1) }, { laneLeft, laneY(1) } }, fx);
+        arrow({ middle(railX, left), dialY(1) }, rightward, fx);
+        arrow({ middle(left, laneLeft), laneY(1) }, rightward, fx);
+        if (parallel_)
+            path({ { laneRight, laneY(0) }, { right, laneY(0) }, { right, bottom } }, fx);
+        else
+        {
+            path({ { laneRight, laneY(0) }, { right, laneY(0) }, { right, geometry::flowWrapY },
+                   { left, geometry::flowWrapY }, { left, dialY(1) } }, fx);
+            arrow({ middle(left, right), geometry::flowWrapY }, leftward, fx);
+        }
+        path({ { laneRight, laneY(1) }, { right, laneY(1) }, { right, bottom } }, fx);
+        arrow({ right, middle(laneY(1), bottom) }, downward, fx);
+        // DRY past the lanes, then the output.
+        path({ { railX, dialY(2) }, { left, dialY(2) }, { left, bottom }, { outputX, bottom } }, dry);
+        arrow({ middle(railX, left), dialY(2) }, rightward, dry);
+        arrow({ middle(left, right), bottom }, rightward, dry);
+        arrow({ outputX, bottom }, rightward, dry);
+    }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return createIgnoredAccessibilityHandler(*this);
+    }
+
+private:
+    bool parallel_ { false };
 };
 
 /** The icon and the name of the effect in the selected slot, at the top of the inspector body. */
@@ -639,6 +757,7 @@ private:
 struct EffectsPage::Parts
 {
     Area chain { Area::Fill::Tile };
+    SignalFlow flow;
     Area header;
     Area rail;
     std::array<Area, gainCount> groups { Area { Area::Fill::Well }, Area { Area::Fill::Well }, Area { Area::Fill::Well } };
@@ -692,6 +811,10 @@ EffectsPage::EffectsPage() : parts_(std::make_unique<Parts>())
     {
         auto& knob = parts.gains[static_cast<std::size_t>(index)];
         knob.setEventCallback(forward);
+        // Equator2 puts the name above the dial and the value under it.
+        parts.groups[static_cast<std::size_t>(index)].caption(gainLabels[static_cast<std::size_t>(index)],
+                                                              rect(geometry::gainTitles[static_cast<std::size_t>(index)]),
+                                                              juce::Justification::centred);
         parts.groups[static_cast<std::size_t>(index)].addAndMakeVisible(knob);
         parts.rail.addAndMakeVisible(parts.groups[static_cast<std::size_t>(index)]);
     }
@@ -717,6 +840,7 @@ EffectsPage::EffectsPage() : parts_(std::make_unique<Parts>())
         parts.lanes[static_cast<std::size_t>(lane)].addAndMakeVisible(area);
     }
 
+    parts.chain.addAndMakeVisible(parts.flow);
     parts.chain.addAndMakeVisible(parts.header);
     parts.chain.addAndMakeVisible(parts.rail);
     for (auto& lane : parts.lanes)
@@ -922,6 +1046,9 @@ void EffectsPage::update()
     auto configuration = fieldModel(values, configurationField, "CONFIGURATION", enabled);
     configuration.id = configurationId;
     parts.configuration.control.setComponentID(configurationId);
+    // Parallel and Parallel with Feedback send each lane to the output. The other choices chain FX 1 into FX 2.
+    const auto routing = juce::roundToInt(configuration.value);
+    parts.flow.show(routing == 1 || routing == 3);
     parts.configuration.control.setModel(std::move(configuration));
 
     for (int index = 0; index < gainCount; ++index)
@@ -930,6 +1057,7 @@ void EffectsPage::update()
                                gainLabels[static_cast<std::size_t>(index)], enabled);
         gain.id = gainIds[static_cast<std::size_t>(index)];
         gain.compact = false;
+        gain.valueLine = true;
         parts.gains[static_cast<std::size_t>(index)].setComponentID(gain.id);
         parts.gains[static_cast<std::size_t>(index)].setModel(std::move(gain));
     }
@@ -1051,6 +1179,7 @@ void EffectsPage::resized()
         child.setBounds(rect(bounds) - origin);
     };
     place(parts.chain, &parts.chain, geometry::chainAndLanes);
+    parts.chain.place(parts.flow, rect(geometry::chainAndLanes));
     place(parts.inspector, &parts.inspector, geometry::inspector);
 
     parts.chain.place(parts.header, rect(geometry::chainHeader));
@@ -1081,13 +1210,7 @@ void EffectsPage::resized()
         parts.lanes[static_cast<std::size_t>(lane)].place(area, card);
         area.place(*parts.cards[static_cast<std::size_t>(slot)], card);
 
-        // A loaded slot has its power toggle in the card header. An empty slot has it at the bottom of the card.
-        const auto loaded = effectType(model_.values, slot) != 0;
-        const auto power = loaded ? rect(geometry::loadedPower) + card.getPosition()
-                                  : juce::Rectangle<int> { geometry::slotToggleX[column],
-                                                           card.getY() + geometry::slotToggleY,
-                                                           geometry::slotToggleWidth, geometry::slotToggleHeight };
-        area.place(parts.powers[static_cast<std::size_t>(slot)], power);
+        area.place(parts.powers[static_cast<std::size_t>(slot)], rect(geometry::loadedPower) + card.getPosition());
     }
 
     parts.inspector.place(parts.inspectorHeader, rect(geometry::inspectorHeader));

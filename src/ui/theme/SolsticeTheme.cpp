@@ -476,7 +476,12 @@ void SolsticeLookAndFeel::drawRotarySlider(juce::Graphics& graphics,
     graphics.drawEllipse(body.reduced(tokens::size::hairline * 0.5f), tokens::size::hairline);
 
     // The pointer starts away from the centre so the body reads as a dial, not a clock hand.
-    const auto inner = pointOnCircle(centre, bodyRadius * 0.35f, valueAngle);
+    // With text in the middle, as on the Equator2 macro dials, the pointer starts outside the text.
+    const auto cap = slider.getProperties()[property::capText].toString();
+    if (cap.isNotEmpty())
+        drawText(graphics, cap, body.toNearestInt(), tokens::type::compactButton, palette.thumb,
+                 juce::Justification::centred);
+    const auto inner = pointOnCircle(centre, bodyRadius * (cap.isEmpty() ? 0.35f : 0.65f), valueAngle);
     const auto outer = pointOnCircle(centre, bodyRadius - static_cast<float>(tokens::space::xs), valueAngle);
     graphics.setColour(palette.thumb);
     graphics.drawLine({ inner, outer }, tokens::size::indicatorWidth);

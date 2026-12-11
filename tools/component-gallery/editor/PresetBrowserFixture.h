@@ -55,7 +55,7 @@ inline ui::PresetBrowserModel presetBrowserLibrary()
         library.rows.push_back(presetBrowserRow(name, PresetLocation::User, PresetAccess::Editable));
     library.rows[1].favorite = true;
     library.rows[4].favorite = true;
-    library.rows.push_back(presetBrowserRow("Init MPE", PresetLocation::Factory, PresetAccess::ReadOnly));
+    library.rows.push_back(presetBrowserRow("Init MPE", PresetLocation::Factory, PresetAccess::Editable));
     library.rows.push_back(presetBrowserRow("Old Format Keys", PresetLocation::User, PresetAccess::PlayOnly, "1.5.0"));
     library.status.fileCount = library.rows.size();
     library.status.readableCount = library.rows.size();

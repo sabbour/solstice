@@ -20,6 +20,7 @@ const juce::Identifier pageKey { "solstice.page" };
 const juce::Identifier controlKey { "solstice.control" };
 
 const juce::String noModulation { "No Modulation" };
+const juce::String noDestination { "No Destination" };
 
 juce::String dash()
 {
@@ -51,7 +52,8 @@ bool sameRows(const std::vector<ModulationPopupRow>& a, const std::vector<Modula
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const auto& left, const auto& right)
     {
         return left.source == right.source && left.amount == right.amount && left.id.has_value() == right.id.has_value()
-            && (!left.id || same(*left.id, *right.id));
+            && (!left.id || same(*left.id, *right.id)) && left.destination == right.destination
+            && left.destinationText == right.destinationText && left.curve == right.curve;
     });
 }
 
@@ -176,6 +178,51 @@ HelpModel addHelp(std::vector<HelpNotice> notices)
                      std::move(notices));
 }
 
+HelpModel addFromSourceHelp(std::vector<HelpNotice> notices)
+{
+    return popupHelp("modulation.add", "ADD NEW CONNECTION",
+                     "Adds a connection from this source to the new destination.",
+                     "The new connection starts at amount " + juce::String(juce::roundToInt(newConnectionAmount))
+                         + ". Select the destination in the selector to the left first.",
+                     std::move(notices));
+}
+
+HelpModel destinationSelectorHelp(int row, std::vector<HelpNotice> notices)
+{
+    return popupHelp("modulation.destination." + juce::String(row + 1), "Destination",
+                     "Selects the control that this connection moves.",
+                     "Select a group, then select a control in the submenu. The new destination replaces the old "
+                     "destination, and the connection keeps its amount.",
+                     std::move(notices));
+}
+
+HelpModel newDestinationHelp(std::vector<HelpNotice> notices)
+{
+    return popupHelp("modulation.destination.new", "New destination",
+                     "Selects the control of a new connection from this source.",
+                     "Select a group, then select a control in the submenu. Then select ADD NEW CONNECTION to add "
+                     "the connection.",
+                     std::move(notices));
+}
+
+HelpModel editHelp(int row, std::vector<HelpNotice> notices)
+{
+    return popupHelp("modulation.transfer." + juce::String(row + 1), "Transfer function",
+                     "Opens the transfer function of this connection.",
+                     "The transfer function changes how the source value moves the destination. The editor opens "
+                     "under the connections. Select Edit again to close it.",
+                     std::move(notices));
+}
+
+HelpModel curveHelp(std::vector<HelpNotice> notices)
+{
+    return popupHelp("modulation.curve", "Transfer function",
+                     "Changes how the source value moves the destination.",
+                     "Drag a node to move it. The first and the last node move only up and down. An inner node "
+                     "stays between its neighbors.",
+                     std::move(notices));
+}
+
 HelpModel closeHelp()
 {
     return popupHelp("modulation.close", "Close", "Closes the modulation pop-up.",
@@ -248,14 +295,15 @@ public:
     Destination() : TextLine(tokens::type::controlValue) { setInterceptsMouseClicks(true, false); }
 };
 
-ControlModel sourceModel(const juce::String& id, const juce::String& text, bool enabled, HelpModel help)
+ControlModel menuModel(const juce::String& id, const juce::String& label, const juce::String& text, int choices,
+                       bool enabled, HelpModel help)
 {
     ControlModel model;
     model.id = id;
-    model.label = "Modulation source";
-    // No category has the value -1, so the box shows the instance name in valueText.
+    model.label = label;
+    // No choice has the value -1, so the box shows the chosen entry in valueText.
     model.minimum = -1.0;
-    model.maximum = static_cast<double>(modulationSourceCategories().size()) - 1.0;
+    model.maximum = juce::jmax(0.0, static_cast<double>(choices) - 1.0);
     model.defaultValue = -1.0;
     model.value = -1.0;
     model.step = 1.0;
@@ -264,6 +312,20 @@ ControlModel sourceModel(const juce::String& id, const juce::String& text, bool 
     model.compact = true;
     model.help = std::move(help);
     return model;
+}
+
+ControlModel sourceModel(const juce::String& id, const juce::String& text, bool enabled, HelpModel help)
+{
+    return menuModel(id, "Modulation source", text, static_cast<int>(modulationSourceCategories().size()), enabled,
+                     std::move(help));
+}
+
+std::vector<SelectorChoice> choicesOf(const juce::StringArray& labels)
+{
+    std::vector<SelectorChoice> result;
+    for (int index = 0; index < labels.size(); ++index)
+        result.push_back({ labels[index], static_cast<double>(index) });
+    return result;
 }
 
 std::vector<SelectorChoice> categoryChoices()
@@ -330,22 +392,74 @@ public:
         source.control.setChoices(categoryChoices());
         destination.setTitle("Destination");
         destination.getProperties().set(controlKey, "Read-only value");
-        for (auto* child : std::initializer_list<juce::Component*> { &source, &destination, &amount, &remove })
+        // The tree order is the reading order of both modes.
+        for (auto* child : std::initializer_list<juce::Component*> { &source, &edit, &destination, &target, &amount, &remove })
             addAndMakeVisible(child);
+    }
+
+    // Shows the source column and the destination text, or the transfer function and the DESTINATION selector.
+    void setTransfer(bool shown)
+    {
+        transfer = shown;
+        source.setVisible(!shown);
+        destination.setVisible(!shown);
+        edit.setVisible(shown);
+        target.setVisible(shown);
+        repaint();
+    }
+
+    void setPreview(std::vector<GraphPoint> points)
+    {
+        if (preview != points)
+        {
+            preview = std::move(points);
+            repaint();
+        }
     }
 
     void resized() override
     {
         source.setBounds(rect(layout::source));
         destination.setBounds(rect(layout::destination));
+        edit.setBounds(rect(layout::transferEdit));
+        target.setBounds(rect(layout::destination));
         amount.setBounds(rect(layout::amount));
         remove.setBounds(rect(layout::remove));
     }
 
+    void paint(juce::Graphics& graphics) override
+    {
+        if (!transfer)
+            return;
+        // The small transfer function preview left of Edit.
+        const auto area = rect(layout::transferPreview).toFloat();
+        graphics.setColour(colour(tokens::colour::controlWell));
+        graphics.fillRoundedRectangle(area, tokens::size::controlRadius);
+        if (preview.size() < 2)
+            return;
+        const auto plot = area.reduced(tokens::space::xs);
+        juce::Path path;
+        for (std::size_t index = 0; index < preview.size(); ++index)
+        {
+            const juce::Point<float> point { plot.getX() + static_cast<float>(preview[index].x) * plot.getWidth(),
+                                             plot.getBottom() - static_cast<float>(preview[index].y) * plot.getHeight() };
+            if (index == 0)
+                path.startNewSubPath(point);
+            else
+                path.lineTo(point);
+        }
+        graphics.setColour(colour(isEnabled() ? tokens::colour::primaryInk : tokens::colour::disabledInk));
+        graphics.strokePath(path, juce::PathStrokeType(tokens::size::hairline));
+    }
+
     Bare<ComboBox> source;
+    ButtonFrame edit { "Edit" };
     Destination destination;
+    Bare<ComboBox> target;
     Bare<HorizontalSlider> amount;
     ButtonFrame remove { "DELETE" };
+    bool transfer { false };
+    std::vector<GraphPoint> preview;
 };
 
 class ModulationPopup::AddRow final : public juce::Component
@@ -357,17 +471,29 @@ public:
         setRegion(*this, "Add connection", "Center", dash());
         source.control.setChoices(categoryChoices());
         addAndMakeVisible(source);
+        addChildComponent(destination);
         addAndMakeVisible(add);
+    }
+
+    void setTransfer(bool shown)
+    {
+        transfer = shown;
+        source.setVisible(!shown);
+        destination.setVisible(shown);
+        resized();
     }
 
     void resized() override
     {
         source.setBounds(rect(layout::addSource));
-        add.setBounds(rect(layout::add));
+        destination.setBounds(rect(layout::addDestination));
+        add.setBounds(rect(transfer ? layout::addInAmount : layout::add));
     }
 
     Bare<ComboBox> source;
+    Bare<ComboBox> destination;
     ButtonFrame add { "ADD NEW CONNECTION" };
+    bool transfer { false };
 };
 
 ModulationPopup::ModulationPopup() : addRow_(std::make_unique<AddRow>())
@@ -401,8 +527,29 @@ ModulationPopup::ModulationPopup() : addRow_(std::make_unique<AddRow>())
         });
         sync();
     });
+    addRow_->destination.control.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture != ControlGesture::Commit)
+            return;
+        openDestinations(addRow_->destination.control, juce::roundToInt(event.value), [this](const juce::String& id)
+        {
+            pendingDestination_ = id;
+            sync();
+        });
+        sync();
+    });
     addRow_->add.button.onClick = [this]
     {
+        if (sourceMode())
+        {
+            if (pendingDestination_.isEmpty())
+                return;
+            ModulationPopupAction action { ModulationPopupRequest::Add, -1, std::nullopt, newConnectionAmount };
+            action.destination = std::exchange(pendingDestination_, {});
+            sync();
+            send(std::move(action));
+            return;
+        }
         if (!pending_)
             return;
         auto action = ModulationPopupAction { ModulationPopupRequest::Add, -1, pending_, newConnectionAmount };
@@ -411,6 +558,20 @@ ModulationPopup::ModulationPopup() : addRow_(std::make_unique<AddRow>())
         send(std::move(action));
     };
     addAndMakeVisible(*addRow_);
+
+    curve_.setComponentID("modulation.curve");
+    setRegion(curve_, "Transfer function", "Center", dash());
+    curve_.setEventCallback([this](const NodeEvent& event)
+    {
+        if (!editing_ || event.change != NodeChange::Move)
+            return;
+        ModulationPopupAction action { ModulationPopupRequest::Curve, *editing_ };
+        action.node = event.node;
+        action.position = event.position;
+        action.gesture = event.gesture;
+        send(std::move(action));
+    });
+    addChildComponent(curve_);
     sync();
 }
 
@@ -421,8 +582,16 @@ ModulationPopup::~ModulationPopup()
 
 void ModulationPopup::setModel(ModulationPopupModel model)
 {
-    if (model.target != model_.target || !sameRows(model.rows, model_.rows))
+    const auto sameOwner = model.target == model_.target && model.source.has_value() == model_.source.has_value()
+                        && (!model.source || same(*model.source, *model_.source));
+    if (!sameOwner || !sameRows(model.rows, model_.rows))
+    {
         pending_.reset();
+        pendingDestination_.clear();
+    }
+    // The open transfer function editor stays on its row while the row exists.
+    if (!sameOwner || (editing_ && *editing_ >= static_cast<int>(model.rows.size())))
+        editing_.reset();
     model_ = std::move(model);
     sync();
     resized();
@@ -430,7 +599,9 @@ void ModulationPopup::setModel(ModulationPopupModel model)
 
     if (const auto row = std::exchange(focusAfterDelete_, std::nullopt))
     {
-        auto& next = *row < static_cast<int>(model_.rows.size()) ? sourceSelector(*row) : addSourceSelector();
+        const auto inRows = *row < static_cast<int>(model_.rows.size());
+        auto& next = sourceMode() ? (inRows ? destinationSelector(*row) : addDestinationSelector())
+                                  : (inRows ? sourceSelector(*row) : addSourceSelector());
         if (next.isShowing())
             next.grabKeyboardFocus();
     }
@@ -456,12 +627,13 @@ void ModulationPopup::send(ModulationPopupAction action)
 
 juce::String ModulationPopup::titleText() const
 {
-    return modulationPopupTitle(model_.target);
+    return sourceMode() ? modulationSourceName(*model_.source) : modulationPopupTitle(model_.target);
 }
 
 int ModulationPopup::cardHeight() const
 {
-    return layout::rowsTop + static_cast<int>(model_.rows.size()) * layout::rowHeight + layout::addRowHeight;
+    return layout::rowsTop + static_cast<int>(model_.rows.size()) * layout::rowHeight + layout::addRowHeight
+         + (editing_ ? layout::curveEditorHeight : 0);
 }
 
 juce::Rectangle<int> ModulationPopup::cardBounds() const
@@ -498,6 +670,21 @@ ComboBox& ModulationPopup::addSourceSelector()
     return addRow_->source.control;
 }
 
+ComboBox& ModulationPopup::destinationSelector(int row)
+{
+    return rows_.at(static_cast<std::size_t>(row))->target.control;
+}
+
+ActionButton& ModulationPopup::editButton(int row)
+{
+    return rows_.at(static_cast<std::size_t>(row))->edit.button;
+}
+
+ComboBox& ModulationPopup::addDestinationSelector()
+{
+    return addRow_->destination.control;
+}
+
 ActionButton& ModulationPopup::addButton()
 {
     return addRow_->add.button;
@@ -519,7 +706,43 @@ void ModulationPopup::openInstances(ComboBox& opener, int category,
     juce::StringArray labels;
     for (const auto& source : choices)
         labels.add(modulationSourceName(source));
+    openMenu(opener, labels, [choices, chosen = std::move(chosen)](int index)
+    {
+        if (index >= 0 && index < static_cast<int>(choices.size()))
+            chosen(choices[static_cast<std::size_t>(index)]);
+    });
+}
 
+juce::StringArray ModulationPopup::destinationGroups() const
+{
+    juce::StringArray groups;
+    for (const auto& choice : model_.destinations)
+        groups.addIfNotAlreadyThere(choice.group);
+    return groups;
+}
+
+void ModulationPopup::openDestinations(ComboBox& opener, int group, std::function<void(const juce::String&)> chosen)
+{
+    const auto groups = destinationGroups();
+    if (group < 0 || group >= groups.size())
+        return;
+    juce::StringArray labels;
+    juce::StringArray ids;
+    for (const auto& choice : model_.destinations)
+        if (choice.group == groups[group])
+        {
+            labels.add(choice.name);
+            ids.add(choice.id);
+        }
+    openMenu(opener, labels, [ids, chosen = std::move(chosen)](int index)
+    {
+        if (index >= 0 && index < ids.size())
+            chosen(ids[index]);
+    });
+}
+
+void ModulationPopup::openMenu(ComboBox& opener, const juce::StringArray& labels, std::function<void(int)> chosen)
+{
     instances_.reset();
     auto menu = std::make_unique<ChoiceMenu>(SelectorMenuStyle::List, labels, 0);
     // The submenu choices give the help of the selector that opened them.
@@ -528,12 +751,11 @@ void ModulationPopup::openInstances(ComboBox& opener, int category,
     for (auto index = 0; help.has_value() && index < menu->choiceCount(); ++index)
         menu->choice(index).setDescription(descriptionText(*help));
     // The callback closes the submenu but keeps it, because a menu callback must not delete the menu.
-    menu->setChooseCallback([this, choices, chosen = std::move(chosen)](int index)
+    menu->setChooseCallback([this, chosen = std::move(chosen)](int index)
     {
         if (instances_ != nullptr)
             instances_->close();
-        if (index >= 0 && index < static_cast<int>(choices.size()))
-            chosen(choices[static_cast<std::size_t>(index)]);
+        chosen(index);
     });
     instances_ = std::make_unique<SelectorPopup>(opener, std::move(menu));
     if (instances_->isOpen())
@@ -545,6 +767,7 @@ void ModulationPopup::sync()
     const auto structural = model_.structural && model_.enabled && !model_.readOnly;
     const auto blocked = structuralNotices();
     const auto destination = titleText();
+    const auto groups = destinationGroups();
 
     while (rows_.size() < model_.rows.size())
     {
@@ -566,6 +789,25 @@ void ModulationPopup::sync()
             const auto gesture = event.gesture == ControlGesture::Reset ? ControlGesture::Commit : event.gesture;
             send({ ModulationPopupRequest::Amount, index, std::nullopt, event.value, gesture });
         });
+        row->target.control.setEventCallback([this, index](const ControlEvent& event)
+        {
+            if (event.gesture != ControlGesture::Commit)
+                return;
+            openDestinations(destinationSelector(index), juce::roundToInt(event.value), [this, index](const juce::String& id)
+            {
+                ModulationPopupAction action { ModulationPopupRequest::Destination, index };
+                action.destination = id;
+                send(std::move(action));
+            });
+            sync();
+        });
+        row->edit.button.onClick = [this, index]
+        {
+            editing_ = editing_ == index ? std::nullopt : std::optional<int> { index };
+            sync();
+            resized();
+            repaint();
+        };
         row->remove.button.onClick = [this, index]
         {
             focusAfterDelete_ = index;
@@ -587,6 +829,18 @@ void ModulationPopup::sync()
 
         const auto& data = model_.rows[index];
         const auto number = static_cast<int>(index);
+        row.setTransfer(sourceMode());
+        row.setPreview(data.curve);
+        const auto shownDestination = sourceMode() ? data.destinationText : destination;
+        if (sourceMode())
+        {
+            row.target.control.setChoices(choicesOf(groups));
+            row.target.control.setModel(menuModel("modulation.destination." + juce::String(number + 1), "Destination",
+                                                  data.destinationText, groups.size(), structural,
+                                                  destinationSelectorHelp(number, blocked)));
+            row.edit.show(model_.enabled && !model_.readOnly && data.curve.size() >= 2,
+                          editHelp(number, model_.notices));
+        }
         const auto id = "modulation.source." + juce::String(number + 1);
         row.source.control.setModel(sourceModel(id, data.source, structural, sourceHelp(number, blocked)));
         row.destination.setText(destination);
@@ -609,21 +863,77 @@ void ModulationPopup::sync()
         amount.enabled = model_.enabled;
         amount.readOnly = model_.readOnly;
         amount.compact = true;
-        amount.help = amountHelp(number, destination, model_.notices);
+        amount.help = amountHelp(number, shownDestination, model_.notices);
         row.amount.control.setModel(std::move(amount));
         row.remove.show(structural, deleteHelp(number, blocked));
     }
 
-    addRow_->source.control.setModel(sourceModel("modulation.source.new",
-                                                 pending_ ? modulationSourceName(*pending_) : noModulation, structural,
-                                                 newSourceHelp(blocked)));
-    // Without a source, ADD NEW CONNECTION waits for the choice in the add row.
-    const auto waiting = structural && !pending_.has_value();
-    addRow_->add.show(structural && pending_.has_value(),
-                      addHelp(waiting ? std::vector<HelpNotice> { { HelpNoticeKind::DisabledDependency,
-                                                                    "No source is selected for the new connection.",
-                                                                    "Select a source in the selector to the left." } }
-                                      : blocked));
+    addRow_->setTransfer(sourceMode());
+    if (sourceMode())
+    {
+        juce::String pendingText = noDestination;
+        for (const auto& choice : model_.destinations)
+            if (choice.id == pendingDestination_)
+                pendingText = choice.group + " - " + choice.name;
+        addRow_->destination.control.setChoices(choicesOf(groups));
+        addRow_->destination.control.setModel(menuModel("modulation.destination.new", "New destination", pendingText,
+                                                        groups.size(), structural, newDestinationHelp(blocked)));
+        // Without a destination, ADD NEW CONNECTION waits for the choice in the add row.
+        const auto waiting = structural && pendingDestination_.isEmpty();
+        addRow_->add.show(structural && !pendingDestination_.isEmpty(),
+                          addFromSourceHelp(waiting ? std::vector<HelpNotice> {
+                                                          { HelpNoticeKind::DisabledDependency,
+                                                            "No destination is selected for the new connection.",
+                                                            "Select a destination in the selector to the left." } }
+                                                    : blocked));
+    }
+    else
+    {
+        addRow_->source.control.setModel(sourceModel("modulation.source.new",
+                                                     pending_ ? modulationSourceName(*pending_) : noModulation,
+                                                     structural, newSourceHelp(blocked)));
+        // Without a source, ADD NEW CONNECTION waits for the choice in the add row.
+        const auto waiting = structural && !pending_.has_value();
+        addRow_->add.show(structural && pending_.has_value(),
+                          addHelp(waiting ? std::vector<HelpNotice> { { HelpNoticeKind::DisabledDependency,
+                                                                        "No source is selected for the new connection.",
+                                                                        "Select a source in the selector to the left." } }
+                                          : blocked));
+    }
+
+    // The transfer function editor of the edited row.
+    curve_.setVisible(editing_.has_value());
+    if (editing_)
+    {
+        const auto& data = model_.rows[static_cast<std::size_t>(*editing_)];
+        CurveModel curve;
+        curve.id = "modulation.curve";
+        curve.label = "Transfer function, " + data.destinationText;
+        curve.trace = data.curve;
+        curve.enabled = model_.enabled;
+        curve.readOnly = model_.readOnly;
+        const auto last = static_cast<int>(data.curve.size()) - 1;
+        for (int node = 0; node <= last; ++node)
+        {
+            CurveNode item;
+            item.label = "Node " + juce::String(node + 1);
+            item.position = data.curve[static_cast<std::size_t>(node)];
+            // The end nodes keep the input range. An inner node stays between its neighbors.
+            item.movesX = node > 0 && node < last;
+            if (item.movesX)
+            {
+                item.minimum.x = data.curve[static_cast<std::size_t>(node - 1)].x;
+                item.maximum.x = data.curve[static_cast<std::size_t>(node + 1)].x;
+            }
+            else
+            {
+                item.minimum.x = item.maximum.x = item.position.x;
+            }
+            curve.nodes.push_back(std::move(item));
+        }
+        curve_.setModel(std::move(curve));
+        attachHelp(curve_, curveHelp(model_.notices));
+    }
 }
 
 std::vector<HelpNotice> ModulationPopup::structuralNotices() const
@@ -656,15 +966,30 @@ void ModulationPopup::paint(juce::Graphics& graphics)
     drawTileFrame(graphics, card.toFloat());
 
     const auto title = rect(layout::title) + card.getPosition();
-    drawText(graphics, titleText(), title, tokens::type::sectionTitle);
+    // A source pop-up centers its title on the card.
+    if (sourceMode())
+        drawText(graphics, titleText(), title.withX(card.getX()).withWidth(card.getWidth()), tokens::type::sectionTitle,
+                 juce::Justification::centred);
+    else
+        drawText(graphics, titleText(), title, tokens::type::sectionTitle);
 
     const auto header = card.withTrimmedTop(layout::headerTop).withHeight(layout::headerHeight);
     graphics.setColour(colour(tokens::colour::hairline));
     graphics.fillRect(header.withHeight(static_cast<int>(tokens::size::hairline)));
     const auto column = [&header](tokens::canvas::Bounds bounds) { return header.withX(header.getX() + bounds.x).withWidth(bounds.width); };
-    drawText(graphics, "SOURCE", column(layout::source), tokens::type::caption);
+    drawText(graphics, sourceMode() ? "TRANSFER FUNCTION" : "SOURCE", column(layout::source), tokens::type::caption);
     drawText(graphics, "DESTINATION", column(layout::destination), tokens::type::caption);
     drawText(graphics, "AMOUNT", column(layout::amount), tokens::type::caption);
+
+    if (editing_ && *editing_ < static_cast<int>(model_.rows.size()))
+    {
+        const auto editor = juce::Rectangle<int> { card.getX(), card.getBottom() - layout::curveEditorHeight,
+                                                   layout::cardWidth, layout::curveEditorHeight };
+        graphics.setColour(colour(tokens::colour::hairline));
+        graphics.fillRect(editor.withHeight(static_cast<int>(tokens::size::hairline)));
+        drawText(graphics, "TRANSFER FUNCTION - " + model_.rows[static_cast<std::size_t>(*editing_)].destinationText,
+                 rect(layout::curveCaption) + editor.getPosition(), tokens::type::caption);
+    }
 }
 
 void ModulationPopup::resized()
@@ -677,6 +1002,7 @@ void ModulationPopup::resized()
     addRow_->setBounds(card.getX(),
                        card.getY() + layout::rowsTop + static_cast<int>(model_.rows.size()) * layout::rowHeight,
                        layout::cardWidth, layout::addRowHeight);
+    curve_.setBounds(rect(layout::curveGraph) + juce::Point<int> { card.getX(), card.getBottom() - layout::curveEditorHeight });
 }
 
 bool ModulationPopup::keyPressed(const juce::KeyPress& key)

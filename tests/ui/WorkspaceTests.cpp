@@ -1269,6 +1269,35 @@ TEST_CASE("C-workspace unavailable workspace controls give the reason and the ne
     CHECK(workspaceHelpAt(fixture->workspace().macroPad())->notices.empty());
 }
 
+TEST_CASE("Each macro shows the name that the preset stores, and a macro without a name keeps its default label")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture(1.0, "workspace");
+    auto model = fixture->workspace().model();
+    model.structure.macroDescriptions = { { "Macro 1", "Rhythm Mod" }, { "Macro 5", "Cutoff Down for Y" } };
+    fixture->workspace().setModel(model);
+
+    const auto label = [&fixture](int macro)
+    {
+        auto* knob = dynamic_cast<ui::Knob*>(&visibleMacro(*fixture, macro));
+        REQUIRE(knob != nullptr);
+        return knob->model().label;
+    };
+    CHECK(label(0) == "Rhythm Mod");
+    CHECK(label(1) == ui::liveMacroLabel(1));
+    CHECK(label(4) == "Cutoff Down for Y");
+
+    // As in Equator2, each dial cap shows the macro number or axis, also when the preset names the macro.
+    const std::array<const char*, 5> caps { "1", "2", "3", "X", "Y" };
+    for (int macro = 0; macro < 5; ++macro)
+    {
+        CAPTURE(macro);
+        auto* knob = dynamic_cast<ui::Knob*>(&visibleMacro(*fixture, macro));
+        REQUIRE(knob != nullptr);
+        CHECK(knob->model().capText == caps[static_cast<std::size_t>(macro)]);
+    }
+}
+
 TEST_CASE("C-workspace the pointer on the piano shows the piano gesture topic and keeps the Info readout")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;

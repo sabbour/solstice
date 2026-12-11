@@ -41,10 +41,17 @@ using EffectStructureCallback = std::function<void(const EffectStructureAction&)
  *
  * - The chain header: EFFECTS BYPASS, the CONFIGURATION selector, the chain
  *   Load... selector, and the chain save icon.
- * - The input rail on the left: the FX 1, FX 2, and DRY gain knobs.
+ * - The input rail on the left: the FX 1, FX 2, and DRY gain knobs. Each
+ *   group shows its name above the dial and its value, such as -INF dB,
+ *   under the dial.
  * - Two lanes of six slot cards in the center. Slots 1 to 6 are the FX 1
- *   lane, and slots 7 to 12 are the FX 2 and dry lane. Each card shows the
- *   effect name or EMPTY with a chevron, and the slot power toggle.
+ *   lane, and slots 7 to 12 are the FX 2 and dry lane. The header of each
+ *   card has the slot power toggle, the effect name or EMPTY, and a down
+ *   chevron. The slot number is in a badge at the bottom of the card. The
+ *   badge of the selected slot lights.
+ * - The signal paths from the rail through the lanes to the output. In the
+ *   Mixed configurations, the FX 1 lane feeds the FX 2 lane. In the Parallel
+ *   configurations, each lane goes to the output.
  * - The inspector of the selected slot on the right: the power toggle, the
  *   effect type, the effect Load... selector, the effect save icon, and the
  *   controls of the effect type. A Bitcrusher shows its six knobs.
