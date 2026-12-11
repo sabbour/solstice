@@ -604,6 +604,45 @@ void mix (StereoBlock& target, const StereoBlock& input, float gain,
 }
 } // namespace
 
+std::string RuntimePresetResult::errorMessage (const preset::PresetDocument& document) const
+{
+    if (diagnostics.empty())
+        return "The Solstice preset cannot compile.";
+
+    const auto& first = diagnostics.front();
+    if (first.route != 0 && first.route <= document.connections().size())
+    {
+        const auto& connection = document.connections()[first.route - 1];
+        const auto route = "Modulation route " + std::to_string (first.route)
+            + " (" + connection.source + " to " + connection.destination + ")";
+        switch (first.error)
+        {
+            case RuntimePresetError::UnsupportedRoute:
+                return route + " is unsupported.";
+            case RuntimePresetError::DuplicateRoute:
+                return route + " duplicates an earlier route.";
+            case RuntimePresetError::RouteLimitExceeded:
+                return route + " exceeds the limit of " + std::to_string (maxRuntimeRoutes) + " routes.";
+            case RuntimePresetError::UnsupportedCurveShape:
+                return route + " has an unsupported curve or amount.";
+            default:
+                break;
+        }
+    }
+
+    std::string message = "The Solstice preset cannot compile";
+    if (first.source != 0)
+        message += " for source " + std::to_string (first.source);
+    else if (first.effectSlot != 0)
+        message += " for effect " + std::to_string (first.effectSlot);
+    else if (first.route != 0)
+        message += " for route " + std::to_string (first.route);
+    message += ".";
+    if (first.error == RuntimePresetError::MissingAsset)
+        message += " The asset " + first.assetId + " is unavailable.";
+    return message;
+}
+
 RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document, const AssetResolver& assets)
 {
     if (! document.valid())
@@ -674,7 +713,7 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
     if (document.connections().size() > runtime.modulationRoutes.size())
     {
         result.diagnostics.push_back ({
-            RuntimePresetError::UnsupportedRoute, 0, {}, 0, runtime.modulationRoutes.size() + 1});
+            RuntimePresetError::RouteLimitExceeded, 0, {}, 0, runtime.modulationRoutes.size() + 1});
     }
     std::array<bool, 3> ampOutputs {};
     std::array<bool, 6> glideSources {};
@@ -815,7 +854,7 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
         }
         if (duplicate)
             result.diagnostics.push_back ({
-                RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
+                RuntimePresetError::DuplicateRoute, 0, {}, 0, route + 1});
     }
     if (! result.diagnostics.empty())
         return result;

@@ -27,24 +27,6 @@ namespace
 constexpr double initialSampleRate = 48000.0;
 constexpr double conservativeTailSeconds = 60.0;
 
-std::string compileError (const synth::RuntimePresetResult& result)
-{
-    if (result.diagnostics.empty())
-        return "The Solstice preset cannot compile.";
-    const auto& first = result.diagnostics.front();
-    std::string message = "The Solstice preset cannot compile";
-    if (first.source != 0)
-        message += " for source " + std::to_string (first.source);
-    else if (first.effectSlot != 0)
-        message += " for effect " + std::to_string (first.effectSlot);
-    else if (first.route != 0)
-        message += " for route " + std::to_string (first.route);
-    message += ".";
-    if (first.error == synth::RuntimePresetError::MissingAsset)
-        message += " The asset " + first.assetId + " is unavailable.";
-    return message;
-}
-
 std::string baselineNoisePreset()
 {
     auto source = preset::baseline();
@@ -213,7 +195,7 @@ std::unique_ptr<PreparedPreset> compilePreset (
         }
         if (! compiled.preset)
         {
-            error = compileError (compiled);
+            error = compiled.errorMessage (*parsed.document);
             return nullptr;
         }
         const auto uuid = parsed.document->uuid().value;
