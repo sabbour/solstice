@@ -1013,6 +1013,7 @@ using solstice::synth::FilterType;
 using solstice::synth::ModulationCurveError;
 using solstice::synth::ModulationCurveInput;
 using solstice::synth::mixerGain;
+using solstice::synth::PerformanceSnapshot;
 using solstice::synth::PresetProcessor;
 using solstice::synth::ResolvedSample;
 using solstice::synth::RuntimePresetError;
@@ -1224,11 +1225,69 @@ StereoBlock renderGraph (
     return output;
 }
 
+StereoBlock renderGraph (
+    const solstice::synth::RuntimePreset& preset,
+    const PerformanceSnapshot& performance)
+{
+    PresetProcessor processor (preset, 48000.0);
+    StereoBlock output;
+    processor.processBlock (
+        output, &graphNote, 1, StereoBlock::frames, performance);
+    return output;
+}
+
 bool hasAudio (const std::array<float, StereoBlock::frames>& channel)
 {
     return std::any_of (channel.begin(), channel.end(), [] (float value) { return std::abs (value) > 0.001F; });
 }
 } // namespace
+
+TEST_CASE("each live performance control drives a shared pitch route")
+{
+    const GeneratedAssets assets;
+    for (std::size_t macro = 0; macro < 5; ++macro)
+    {
+        const auto base = graphDocument (0x01U);
+        auto bytes = *base->bytes();
+        const auto close = bytes.find ("</MODMATRIX>");
+        REQUIRE(close != std::string::npos);
+        bytes.insert (
+            close,
+            connection (
+                "Macro:" + std::to_string (macro),
+                "Source 1:1",
+                "0.1"));
+        const auto parsed = preset::parse (std::move (bytes));
+        REQUIRE(parsed.valid());
+        const auto compiled =
+            compileRuntimePreset (*parsed.document, assets);
+        CAPTURE(macro);
+        CAPTURE(compiled.diagnostics.size());
+        REQUIRE(compiled.preset.has_value());
+        const auto silent = renderGraph (*compiled.preset);
+        PerformanceSnapshot performance;
+        switch (macro)
+        {
+        case 0: performance.macro1 = 1.0F; break;
+        case 1: performance.macro2 = 1.0F; break;
+        case 2: performance.macro3 = 1.0F; break;
+        case 3: performance.x = 1.0F; break;
+        case 4: performance.y = 1.0F; break;
+        default: FAIL("invalid performance control"); break;
+        }
+        const auto changed = renderGraph (
+            *compiled.preset, performance);
+        bool difference = false;
+        for (std::size_t frame = 0;
+             frame < StereoBlock::frames && ! difference;
+             ++frame)
+            difference = silent.left[frame] != changed.left[frame]
+                || silent.right[frame] != changed.right[frame];
+        CHECK_MESSAGE(
+            difference,
+            "performance control " << macro + 1 << " changed no samples");
+    }
+}
 
 TEST_CASE("the compiler configures six source slots that each reach the mix")
 {

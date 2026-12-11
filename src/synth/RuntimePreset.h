@@ -86,7 +86,12 @@ enum class RuntimeModulationSource
     Glide,
     Slide,
     Press,
-    Lift
+    Lift,
+    Macro1,
+    Macro2,
+    Macro3,
+    Macro4,
+    Macro5
 };
 
 /** The route outputs accepted by the runtime compiler. */
@@ -133,6 +138,20 @@ struct RuntimePreset
     std::array<RuntimeModulationRoute, maxRuntimeRoutes> modulationRoutes;
     std::size_t modulationRouteCount = 0;
     EffectRackConfig effects;
+};
+
+/**
+ * Six normalized values for live performance controls.
+ * The audio thread reads one copied snapshot at block entry. The value owns no state.
+ */
+struct PerformanceSnapshot
+{
+    float macro1 = 0.0F;
+    float macro2 = 0.0F;
+    float macro3 = 0.0F;
+    float x = 0.0F;
+    float y = 0.0F;
+    float master = 1.0F;
 };
 
 /** Identifies a compile error. Any thread can copy this value without failure. */
@@ -214,6 +233,12 @@ public:
     void processBlock (StereoBlock& output, const MidiEvent* events = nullptr,
                        std::size_t eventCount = 0,
                        std::size_t frameCount = StereoBlock::frames) noexcept;
+
+    // Audio thread. Applies the copied performance snapshot to one block.
+    // It never allocates and ignores invalid normalized values.
+    void processBlock (StereoBlock& output, const MidiEvent* events,
+                       std::size_t eventCount, std::size_t frameCount,
+                       const PerformanceSnapshot& performance) noexcept;
 
 private:
     std::array<SourceProcessor, 6> sources;

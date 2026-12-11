@@ -6,6 +6,7 @@
 #include "LiveAudioEngine.h"
 
 #include <cstdint>
+#include <array>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -79,6 +80,13 @@ public:
      * state load. New production loads publish a candidate instead.
      */
     [[nodiscard]] HostResult refresh();
+
+    /**
+     * Message thread. Stores five live native macros and the master value.
+     * The values apply to the active and next native engine. Invalid values clamp.
+     */
+    void setPerformance (
+        const std::array<float, 5>& macros, float master) noexcept;
 
     /**
      * Message thread. Completes ownership retirement after the audio callback

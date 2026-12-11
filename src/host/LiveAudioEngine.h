@@ -3,6 +3,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include <atomic>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -38,6 +39,13 @@ public:
 
     /** Control thread. Clears voices and effect state. */
     virtual void reset() noexcept = 0;
+
+    /**
+     * Control thread. Stores live normalized controls for the next block.
+     * A foreign engine can ignore this call. It cannot throw.
+     */
+    virtual void setPerformance (
+        const std::array<float, 5>& macros, float master) noexcept;
 
     /** Control thread. Releases prepared audio resources after callbacks stop. */
     virtual void release() = 0;

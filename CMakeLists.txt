@@ -209,6 +209,7 @@ enable_testing()
 
 add_subdirectory(src/preset)
 add_subdirectory(src/synth)
+add_subdirectory(src/plugin)
 add_subdirectory(src/win)
 add_subdirectory(src/soundpacks)
 add_subdirectory(src/setup)

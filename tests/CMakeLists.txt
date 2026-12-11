@@ -1,5 +1,6 @@
 add_subdirectory(preset)
 add_subdirectory(synth)
+add_subdirectory(plugin)
 add_subdirectory(win)
 add_subdirectory(soundpacks)
 add_subdirectory(setup)

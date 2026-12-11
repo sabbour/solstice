@@ -460,6 +460,7 @@ private:
     void pollRoliSwap();
     [[nodiscard]] host::HostResult writeMacroValues();
     [[nodiscard]] host::HostResult readMacroValues();
+    void updateNativePerformance() noexcept;
     [[nodiscard]] host::HostResult applyOutputLevel();
     [[nodiscard]] host::HostResult applyMpeLayout();
     [[nodiscard]] host::HostResult writeParameter(const host::PerformanceParameter& parameter, double value);
