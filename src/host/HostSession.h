@@ -130,6 +130,11 @@ public:
     // Message thread. Returns a prepared session or a null session with an error.
     [[nodiscard]] static LoadResult load (const std::filesystem::path& pluginPath);
 
+    // Message thread. Opens Equator2 for offline comparison.
+    // The result owns the prepared session or contains a load error.
+    [[nodiscard]] static LoadResult loadEquator2Reference (
+        const std::filesystem::path& pluginPath);
+
     // Message thread. Returns parameter data or an error with no data.
     [[nodiscard]] ParameterResult listParameters() const;
 
@@ -173,6 +178,8 @@ private:
 
     class Impl;
     explicit HostSession (std::unique_ptr<Impl>);
+    static LoadResult loadInstrument (const std::filesystem::path&,
+                                      std::string_view expectedName);
     juce::AudioProcessor* audioProcessor() const noexcept;
     void setLive (bool live) noexcept;
     std::unique_ptr<Impl> impl;

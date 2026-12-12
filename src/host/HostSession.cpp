@@ -12,11 +12,21 @@
 
 namespace solstice::host
 {
-std::string pluginIdentityError (const std::string_view name)
+namespace
 {
-    return name == "ROLI Studio Player"
+constexpr std::string_view studioPlayerName = "ROLI Studio Player";
+
+std::string instrumentIdentityError (std::string_view name, std::string_view expectedName)
+{
+    return name == expectedName
         ? std::string {}
         : "Unsupported VST3 plugin: " + std::string (name) + ".";
+}
+} // namespace
+
+std::string pluginIdentityError (const std::string_view name)
+{
+    return instrumentIdentityError (name, studioPlayerName);
 }
 
 class HostSession::Impl
@@ -61,6 +71,19 @@ HostSession::~HostSession() = default;
 HostSession::LoadResult HostSession::load (
     const std::filesystem::path& pluginPath)
 {
+    return loadInstrument (pluginPath, studioPlayerName);
+}
+
+HostSession::LoadResult HostSession::loadEquator2Reference (
+    const std::filesystem::path& pluginPath)
+{
+    return loadInstrument (pluginPath, "Equator2");
+}
+
+HostSession::LoadResult HostSession::loadInstrument (
+    const std::filesystem::path& pluginPath,
+    const std::string_view expectedName)
+{
     try
     {
         const juce::File file (juce::String (pluginPath.wstring().c_str()));
@@ -73,10 +96,9 @@ HostSession::LoadResult HostSession::load (
         if (descriptions.isEmpty())
             return {nullptr, "No VST3 instrument was found in: "
                                  + pathText (pluginPath)};
-        const auto identityError =
-            pluginIdentityError (descriptions[0]->name.toStdString());
+        auto identityError = instrumentIdentityError (descriptions[0]->name.toStdString(), expectedName);
         if (! identityError.empty())
-            return {nullptr, identityError};
+            return {nullptr, std::move (identityError)};
 
         juce::String error;
         // The package exposes one instrument description for the supported VST3 path.
@@ -350,6 +372,7 @@ RenderResult HostSession::renderMidi (
 
         // The plugin drops MIDI in the first block after prepare or a state change.
         juce::MidiBuffer noMidi;
+        buffer.clear();
         impl->instance->processBlock (buffer, noMidi);
 
         std::size_t position = 0;

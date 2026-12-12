@@ -85,18 +85,19 @@ The effect stage adds one effect family at a time in slot order. Each effect has
 
 ## Prove sound behavior
 
-`FieldProof` remains the VST3 audit. A new render harness accepts either engine and returns the same scalar metrics. Equator2 cannot run headless in the normal test path, so local acceptance stores controlled renders made from the same preset and MIDI event list.
+`FieldProof` remains the VST3 value audit. The local render diagnostic loads Equator2 directly as a VST3. It checks the preset UUID, scalar settings, modulation routes, and Strike curve in the state readback before it measures audio. The same preset bytes go to the Solstice runtime compiler.
 
-Each case records:
+The harness compares two fresh renders per engine. For each scalar, it calculates the absolute difference between the Equator2 mean and the Solstice mean. The tolerance is the sum of both absolute repeat differences plus the quantization floor. Each spectrum band and envelope window uses this calculation independently. The report shows the component with the largest difference divided by tolerance.
 
-- Source preset hash and UUID
-- Engine, sample rate, block size, MIDI event frames, and local asset IDs
-- Repeat-run RMS noise
-- Output RMS, peak, side RMS, and a short spectrum summary
-- Parameter readback or compiled-value snapshot
-- Difference RMS and allowed tolerance for the edited case
+The first case uses one Pink Noise source on Dry. It needs no local assets. Two middle C notes with different velocities exercise the Strike route to the amp envelope level. The report records the preset and VST3 SHA-256 hashes, the MIDI bytes and frames, and the audio format. It stores metrics rather than audio.
 
-The harness sets each tolerance from the repeat-run noise floor plus the documented quantization floor for that metric. Spectral shape, envelope shape, timing, and modulation response cover phase differences. A sample-by-sample check applies only to two native-engine repeats on the same engine. Each failure names the field, preset, context, engine, and metric.
+The signal metrics use both channels. Output RMS uses all samples. Peak is the largest absolute sample. Mid and side RMS use `(L + R) / 2` and `(L − R) / 2`. Spectrum shape uses the fractions of stereo DFT energy in seven bands. The band edges in bins are `0, 2, 4, 8, 16, 32, 64, 129` in 256-frame Hann windows. Envelope shape uses 256-frame stereo RMS windows divided by the largest window RMS. Onset is the first window at or above 1% of that maximum. The Strike response is `(loud RMS − soft RMS) / max(loud RMS, soft RMS)` from the steady parts of the two notes.
+
+The quantization floor is one step on a 15-bit fractional grid (`1/32768`) in amplitude and ratio metrics. The onset floor is one 256-frame window. Raw repeat-run RMS describes the difference between renders from one engine. Sample equality applies to the two Solstice renders. A pass means that the listed features agree within tolerance for this case.
+
+Build target `solstice_tests_host_differential` with the x64 Release preset. Run `build\x64-release\tests\host\solstice_tests_host_differential.exe` from the repository root. The diagnostic loads the installed Equator2 VST3 and writes `equator2-differential.json` next to the executable. A metric outside tolerance gives a nonzero exit code.
+
+The [first result](../../test-data/equator2-2.0.11/evidence/equator2-differential.json) uses Equator2 2.5.2. The output RMS difference is `0.016194631807302`. The tolerance is `0.000030517578125`.
 
 MPE tests use the same pitch, strike, glide, slide, pressure, and lift event sequence across engines. The graph and the audio test share the same normalized point model. Slide coordinate conversion happens at compile time for the Solstice engine and on load for the VST3 reference.
 

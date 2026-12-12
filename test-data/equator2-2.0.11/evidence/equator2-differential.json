@@ -1,0 +1,122 @@
+{
+  "case": "pink-noise-dry-strike",
+  "presetUuid": "2c1d99b1f8d047889d08e2efb5d5f237",
+  "presetSha256": "68C0BE0BCA26BCE954B297420459A1000255E7773D44654219483DA96AB14163",
+  "equator2Vst3Sha256": "CE44F48D4A9FDE9272E8AF87702786659A3354F55AF9BB3F4F6DF3DAD1233280",
+  "assets": [],
+  "sampleRate": 48000,
+  "blockSize": 512,
+  "frames": 98304,
+  "windowFrames": 256,
+  "softWindowStart": 8192,
+  "softWindowEnd": 16384,
+  "loudWindowStart": 57344,
+  "loudWindowEnd": 65536,
+  "midi": [
+    {
+      "frame": 1024,
+      "bytes": "913c30"
+    },
+    {
+      "frame": 24576,
+      "bytes": "813c40"
+    },
+    {
+      "frame": 50176,
+      "bytes": "913c70"
+    },
+    {
+      "frame": 73728,
+      "bytes": "813c40"
+    }
+  ],
+  "equator2RepeatRms": 0.0,
+  "solsticeRepeatRms": 0.0,
+  "solsticeRepeatExact": true,
+  "firstMismatch": "outputRms",
+  "status": "mismatch",
+  "metrics": {
+    "outputRms": {
+      "equator2": 0.040380893922913,
+      "solstice": 0.056575525730215,
+      "equator2RepeatNoise": 0.0,
+      "solsticeRepeatNoise": 0.0,
+      "quantizationFloor": 0.000030517578125,
+      "difference": 0.016194631807302,
+      "tolerance": 0.000030517578125,
+      "matches": false
+    },
+    "peak": {
+      "equator2": 0.210960313677788,
+      "solstice": 0.334922105073929,
+      "equator2RepeatNoise": 0.0,
+      "solsticeRepeatNoise": 0.0,
+      "quantizationFloor": 0.000030517578125,
+      "difference": 0.123961791396141,
+      "tolerance": 0.000030517578125,
+      "matches": false
+    },
+    "midRms": {
+      "equator2": 0.040380893922913,
+      "solstice": 0.056575525730215,
+      "equator2RepeatNoise": 0.0,
+      "solsticeRepeatNoise": 0.0,
+      "quantizationFloor": 0.000030517578125,
+      "difference": 0.016194631807302,
+      "tolerance": 0.000030517578125,
+      "matches": false
+    },
+    "sideRms": {
+      "equator2": 0.0,
+      "solstice": 0.0,
+      "equator2RepeatNoise": 0.0,
+      "solsticeRepeatNoise": 0.0,
+      "quantizationFloor": 0.000030517578125,
+      "difference": 0.0,
+      "tolerance": 0.000030517578125,
+      "matches": true
+    },
+    "spectrumShape": {
+      "equator2": 0.511532734725295,
+      "solstice": 0.297944059970114,
+      "equator2RepeatNoise": 0.0,
+      "solsticeRepeatNoise": 0.0,
+      "quantizationFloor": 0.000030517578125,
+      "difference": 0.213588674755181,
+      "tolerance": 0.000030517578125,
+      "matches": false,
+      "index": 0
+    },
+    "envelopeShape": {
+      "equator2": 0.449088317161047,
+      "solstice": 1.0,
+      "equator2RepeatNoise": 0.0,
+      "solsticeRepeatNoise": 0.0,
+      "quantizationFloor": 0.000030517578125,
+      "difference": 0.550911682838953,
+      "tolerance": 0.000030517578125,
+      "matches": false,
+      "index": 197
+    },
+    "onsetFrame": {
+      "equator2": 1024.0,
+      "solstice": 1024.0,
+      "equator2RepeatNoise": 0.0,
+      "solsticeRepeatNoise": 0.0,
+      "quantizationFloor": 256.0,
+      "difference": 0.0,
+      "tolerance": 256.0,
+      "matches": true
+    },
+    "strikeResponse": {
+      "equator2": 0.392804803370988,
+      "solstice": 0.443237947842144,
+      "equator2RepeatNoise": 0.0,
+      "solsticeRepeatNoise": 0.0,
+      "quantizationFloor": 0.000030517578125,
+      "difference": 0.050433144471156,
+      "tolerance": 0.000030517578125,
+      "matches": false
+    }
+  }
+}
