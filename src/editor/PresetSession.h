@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace solstice::editor
@@ -112,7 +113,11 @@ public:
     std::uint64_t documentGeneration() const noexcept;
     /// Returns the last saved bytes. The result is empty when New has not been saved.
     const std::optional<std::string>& savedBytes() const;
-    /// Returns whether current bytes differ from the saved bytes.
+    /// Returns the uppercase SHA-256 hex of the last saved bytes, or the
+    /// digest given to restoreDocument. It is empty when no saved copy exists.
+    const std::string& savedDigest() const;
+    /// Returns whether current bytes differ from the saved bytes. After
+    /// restoreDocument without the saved bytes, the digest decides.
     bool unsaved() const;
     /// Returns whether the preset version allows document edits.
     bool editable() const;
@@ -213,18 +218,30 @@ public:
     /// document leaves the session unchanged.
     PresetSessionResult restore(
         std::uint64_t revision, std::shared_ptr<const preset::PresetDocument> document);
+    /// Replaces the session with a document that a host project restored,
+    /// with its path, source, and saved digest. The session does not read the
+    /// path. An empty digest marks the document unsaved. A null or unreadable
+    /// document, or a file source without a path, leaves the session unchanged.
+    PresetSessionResult restoreDocument(
+        std::shared_ptr<const preset::PresetDocument> document,
+        std::optional<std::filesystem::path> path,
+        PresetSource source,
+        std::string savedDigest);
 
 private:
     std::shared_ptr<const preset::PresetDocument> document_;
     std::optional<std::filesystem::path> path_;
     PresetSource source_ = PresetSource::Draft;
     std::optional<std::string> savedBytes_;
+    std::string savedDigest_;
+    mutable std::optional<std::pair<std::uint64_t, bool>> digestCheck_;
     std::filesystem::path factoryRoot_;
     std::uint64_t revision_ = 0;
     std::uint64_t documentGeneration_ = 0;
     solstice::win::RuntimeLog* log_ = nullptr;
 
     void loadInitialDocument();
+    void markSaved(std::optional<std::string> bytes);
 };
 
 } // namespace solstice::editor

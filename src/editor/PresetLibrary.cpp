@@ -13,7 +13,7 @@
 #include <string_view>
 #include <utility>
 
-namespace solstice::app
+namespace solstice::editor
 {
 namespace
 {
@@ -693,4 +693,4 @@ void PresetLibrary::applyScan(const std::uint64_t generation, LibraryScan scan)
         changed_();
 }
 
-} // namespace solstice::app
+} // namespace solstice::editor

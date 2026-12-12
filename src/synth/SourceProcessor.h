@@ -216,7 +216,8 @@ struct SourceOutputModulation
  * Events enter processBlock in sample-offset order. The default channel is MIDI channel 1.
  * NoteOn and NoteOff use note and velocity. ControlChange uses controller and value.
  * PitchBend and ChannelPressure use value. Pitch bend runs from 0 to 16383.
- * Invalid values are ignored. NoteOn velocity zero acts as NoteOff.
+ * local marks a note that the Solstice editor owns. Invalid values are ignored.
+ * NoteOn velocity zero acts as NoteOff for the same owner.
  */
 struct MidiEvent
 {
@@ -239,6 +240,7 @@ struct MidiEvent
     int channel = 1;
     int controller = 0;
     int value = 0;
+    bool local = false;
 };
 
 /**

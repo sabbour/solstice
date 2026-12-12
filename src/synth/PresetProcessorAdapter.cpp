@@ -41,7 +41,9 @@ void PresetProcessorAdapter::processBlock (
     juce::AudioBuffer<float>& buffer,
     juce::MidiBuffer& midi,
     const PerformanceSnapshot& performance,
-    const MidiChannelLayout& layout) noexcept
+    const MidiChannelLayout& layout,
+    const AdditionalMidiEvent* additional,
+    const std::size_t additionalCount) noexcept
 {
     const auto frameCount = static_cast<std::size_t> (
         std::max (0, buffer.getNumSamples()));
@@ -50,70 +52,104 @@ void PresetProcessorAdapter::processBlock (
     for (int channel = 0; channel < channels; ++channel)
         buffer.clear (channel, 0, buffer.getNumSamples());
 
-    std::size_t eventCount = 0;
-    for (const auto event : midi)
+    std::size_t dawEventCount = 0;
+    std::size_t localEventCount = 0;
+    std::size_t rawDawEventCount = 0;
+    std::size_t rawLocalEventCount = 0;
+    bool dawBeforeLocalAtEqualOffset = false;
+    const auto appendBytes = [&] (
+        const std::uint8_t* bytes,
+        const int size,
+        const std::size_t offset,
+        const bool local,
+        MidiEvent* destination,
+        std::size_t& count)
     {
-        if (eventCount == events_.size())
-            break;
-        const auto message = event.getMessage();
-        const auto offset = static_cast<std::size_t> (
-            std::clamp (
-                event.samplePosition, 0, std::numeric_limits<int>::max()));
+        if (bytes == nullptr || size <= 0 || size > 3
+            || count >= maximumExpandedMidiEvents)
+            return;
+        const auto status = bytes[0];
+        const auto kind = status & 0xF0;
+        if (status == 0xFF)
+        {
+            if (size != 1)
+                return;
+            MidiEvent mapped;
+            mapped.type = MidiEvent::Type::Reset;
+            mapped.sampleOffset = offset;
+            mapped.local = local;
+            mapped.channel = 0;
+            destination[count++] = mapped;
+            return;
+        }
+        if (status >= 0xF0
+            || (kind != 0x80 && kind != 0x90
+                && kind != 0xB0 && kind != 0xD0
+                && kind != 0xE0))
+            return;
         auto mapped = MidiEvent {};
         mapped.sampleOffset = offset;
-        mapped.channel = message.getChannel();
-        if (message.isNoteOnOrOff())
+        mapped.channel = static_cast<int> (status & 0x0F) + 1;
+        mapped.local = local;
+        if (kind == 0x80 || kind == 0x90)
         {
-            mapped.type = message.isNoteOn()
+            if (size != 3)
+                return;
+            mapped.type = kind == 0x90
                 ? MidiEvent::Type::NoteOn
                 : MidiEvent::Type::NoteOff;
-            mapped.note = message.getNoteNumber();
-            mapped.velocity = static_cast<int> (
-                std::round (message.getFloatVelocity() * 127.0F));
+            mapped.note = bytes[1] & 0x7F;
+            mapped.velocity = bytes[2] & 0x7F;
         }
-        else if (message.isPitchWheel())
+        else if (kind == 0xE0)
         {
+            if (size != 3)
+                return;
             mapped.type = MidiEvent::Type::PitchBend;
-            mapped.value = message.getPitchWheelValue();
+            mapped.value =
+                (bytes[1] & 0x7F) | ((bytes[2] & 0x7F) << 7);
         }
-        else if (message.isControllerOfType (74))
+        else if (kind == 0xB0)
         {
-            mapped.type = MidiEvent::Type::ControlChange;
-            mapped.controller = 74;
-            mapped.value = message.getControllerValue();
+            if (size != 3)
+                return;
+            if ((bytes[1] & 0x7F) == 74)
+            {
+                mapped.type = MidiEvent::Type::ControlChange;
+                mapped.controller = 74;
+                mapped.value = bytes[2] & 0x7F;
+            }
+            else if ((bytes[1] & 0x7F) == 123)
+            {
+                mapped.type = MidiEvent::Type::AllNotesOff;
+                mapped.velocity = 64;
+            }
+            else if ((bytes[1] & 0x7F) == 120)
+            {
+                mapped.type = MidiEvent::Type::AllSoundOff;
+            }
+            else
+                return;
         }
-        else if (message.isChannelPressure())
+        else if (kind == 0xD0)
         {
+            if (size != 2)
+                return;
             mapped.type = MidiEvent::Type::ChannelPressure;
-            mapped.value = message.getChannelPressureValue();
-        }
-        else if (message.isControllerOfType (123))
-        {
-            mapped.type = MidiEvent::Type::AllNotesOff;
-            mapped.velocity = 64;
-        }
-        else if (message.isControllerOfType (120))
-        {
-            mapped.type = MidiEvent::Type::AllSoundOff;
-        }
-        else if (message.getRawDataSize() == 1
-                 && message.getRawData()[0] == 0xFFU)
-        {
-            mapped.type = MidiEvent::Type::Reset;
-            mapped.channel = 0;
+            mapped.value = bytes[1] & 0x7F;
         }
         else
-            continue;
+            return;
         const auto append = [&] (const MidiEvent& item)
         {
-            if (eventCount < events_.size())
-                events_[eventCount++] = item;
+            if (count < maximumExpandedMidiEvents)
+                destination[count++] = item;
         };
         if (layout.mode == MidiChannelMode::Standard
             || mapped.type == MidiEvent::Type::Reset)
         {
             append (mapped);
-            continue;
+            return;
         }
         const auto master = layout.masterChannel();
         if (mapped.channel == master
@@ -128,18 +164,44 @@ void PresetProcessorAdapter::processBlock (
                 member.channel = channel;
                 append (member);
             }
-            continue;
+            return;
         }
         if (mapped.channel >= layout.firstMemberChannel()
             && mapped.channel <= layout.lastMemberChannel())
             append (mapped);
-    }
-    for (std::size_t index = 1; index < eventCount; ++index)
+    };
+    for (const auto event : midi)
     {
-        for (std::size_t next = index; next > 0
-             && events_[next].sampleOffset < events_[next - 1].sampleOffset;
-             --next)
-            std::swap (events_[next], events_[next - 1]);
+        if (rawDawEventCount++ == maximumRawMidiEvents)
+            break;
+        if (event.numBytes <= 0 || event.numBytes > 3)
+            continue;
+        appendBytes (
+            event.data, event.numBytes,
+            static_cast<std::size_t> (
+                std::clamp (
+                    event.samplePosition,
+                    0, std::numeric_limits<int>::max())),
+            false,
+            dawEvents_.data(), dawEventCount);
+    }
+    if (additional != nullptr)
+    {
+        const auto count = std::min (
+            additionalCount, maximumRawMidiEvents);
+        for (std::size_t index = 0;
+             index < count;
+             ++index)
+        {
+            const auto& event = additional[index];
+            if (++rawLocalEventCount > maximumRawMidiEvents)
+                break;
+            if (event.size == 0 || event.size > event.bytes.size())
+                continue;
+            appendBytes (
+                event.bytes.data(), event.size,
+                0, true, localEvents_.data(), localEventCount);
+        }
     }
 
     std::size_t position = 0;
@@ -147,14 +209,46 @@ void PresetProcessorAdapter::processBlock (
     {
         const auto frames = std::min (
             StereoBlock::frames, frameCount - position);
+        const auto chunkEnd = position + frames;
+        auto dawStart = std::size_t {0};
+        while (dawStart < dawEventCount
+               && dawEvents_[dawStart].sampleOffset < position)
+            ++dawStart;
+        auto dawEnd = dawStart;
+        while (dawEnd < dawEventCount
+               && dawEvents_[dawEnd].sampleOffset < chunkEnd)
+            ++dawEnd;
+        auto localStart = std::size_t {0};
+        while (localStart < localEventCount
+               && localEvents_[localStart].sampleOffset < position)
+            ++localStart;
+        auto localEnd = localStart;
+        while (localEnd < localEventCount
+               && localEvents_[localEnd].sampleOffset < chunkEnd)
+            ++localEnd;
         std::size_t count = 0;
-        for (std::size_t index = 0; index < eventCount; ++index)
+        std::size_t dawIndex = dawStart;
+        std::size_t localIndex = localStart;
+        while (dawIndex < dawEnd || localIndex < localEnd)
         {
-            const auto& event = events_[index];
-            if (event.sampleOffset < position
-                || event.sampleOffset >= position + frames)
-                continue;
-            chunkEvents_[count++] = event;
+            const auto takeDaw = dawIndex < dawEnd
+                && (localIndex >= localEnd
+                    || dawEvents_[dawIndex].sampleOffset
+                        <= localEvents_[localIndex].sampleOffset);
+            if (takeDaw)
+            {
+                if (localIndex < localEnd
+                    && dawEvents_[dawIndex].sampleOffset
+                        == localEvents_[localIndex].sampleOffset)
+                    dawBeforeLocalAtEqualOffset = true;
+                chunkEvents_[count++] = dawEvents_[dawIndex];
+                ++dawIndex;
+            }
+            else
+            {
+                chunkEvents_[count++] = localEvents_[localIndex];
+                ++localIndex;
+            }
             chunkEvents_[count - 1].sampleOffset -= position;
         }
         processor_.processBlock (
@@ -170,7 +264,17 @@ void PresetProcessorAdapter::processBlock (
                 block_.right.data(), copied);
         position += frames;
     }
+    eventCounts_ = {
+        dawEventCount,
+        localEventCount,
+        dawBeforeLocalAtEqualOffset};
     midi.clear();
+}
+
+ProcessedMidiEventCounts
+PresetProcessorAdapter::eventCountsForTesting() const noexcept
+{
+    return eventCounts_;
 }
 
 void PresetProcessorAdapter::reset() noexcept

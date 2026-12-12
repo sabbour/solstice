@@ -839,10 +839,21 @@ void PresetWiring::documentReplaced(const bool preserveLiveValues)
         clearMacroGestures();
     sync();
     engine_.applyPreset(
-        { session_.revision(), session_.document(), session_.path(),
-          session_.source(), std::nullopt },
+        currentCommit(),
         {},
         preserveLiveValues);
+}
+
+void PresetWiring::documentSaved()
+{
+    engine_.documentSaved(currentCommit());
+}
+
+DocumentCommit PresetWiring::currentCommit() const
+{
+    const auto& digest = session_.savedDigest();
+    return { session_.revision(), session_.document(), session_.path(), session_.source(),
+             digest.empty() ? std::optional<std::string> {} : std::optional<std::string>(digest) };
 }
 
 std::string PresetWiring::publish(
@@ -850,8 +861,7 @@ std::string PresetWiring::publish(
     const bool keepLiveValues)
 {
     const auto result = engine_.applyPreset(
-        { session_.revision(), session_.document(), session_.path(),
-          session_.source(), std::nullopt },
+        currentCommit(),
         changedFields(plan),
         keepLiveValues);
     return result.ok() ? std::string {} : result.error;

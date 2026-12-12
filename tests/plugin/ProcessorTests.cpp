@@ -226,7 +226,7 @@ TEST_CASE("plugin preserves an unsupported state frame")
     processor.getStateInformation (state);
     REQUIRE(state.getSize() > 8);
     auto* bytes = static_cast<std::uint8_t*> (state.getData());
-    bytes[4] = 2;
+    bytes[4] = 3;
     bytes[5] = 0;
     bytes[6] = 0;
     bytes[7] = 0;
@@ -401,6 +401,66 @@ TEST_CASE("plugin discards a stale pending candidate")
     CHECK(current.state.requestedPreset == *second->bytes());
 }
 
+TEST_CASE("plugin queues a document compile only for its exact revision")
+{
+    Processor processor;
+    processor.prepareToPlay (48000.0, 256);
+    const auto snapshot = processor.documentSnapshot();
+    const auto parsed = solstice::preset::parse (snapshot.bytes);
+    REQUIRE(parsed.valid());
+    const auto editorPreset = changedUuid (
+        *parsed.document, "00000000000000000000000000000036");
+    const auto restoredPreset = changedUuid (
+        *parsed.document, "00000000000000000000000000000037");
+
+    solstice::plugin::PluginState restore;
+    restore.requestedPreset = *restoredPreset->bytes();
+    restore.acceptedPreset = snapshot.bytes;
+    const auto restoreBytes =
+        solstice::plugin::encodePluginState (restore);
+
+    std::mutex gateMutex;
+    std::condition_variable gate;
+    bool entered = false;
+    bool release = false;
+    std::optional<std::uint64_t> editorRevision;
+    std::uint64_t hookRevision = 0;
+    processor.setDocumentCommitHookForTesting (
+        [&] (const std::uint64_t revision)
+        {
+            std::unique_lock<std::mutex> lock (gateMutex);
+            entered = true;
+            hookRevision = revision;
+            gate.notify_all();
+            gate.wait (lock, [&] { return release; });
+        });
+    std::thread editorCommit ([&]
+    {
+        editorRevision = processor.setDocument (
+            *editorPreset->bytes(), {}, false, snapshot.revision);
+    });
+    {
+        std::unique_lock<std::mutex> lock (gateMutex);
+        REQUIRE(gate.wait_for (
+            lock, std::chrono::seconds (2), [&] { return entered; }));
+        processor.setStateInformation (
+            restoreBytes.data(), static_cast<int> (restoreBytes.size()));
+        release = true;
+    }
+    gate.notify_all();
+    editorCommit.join();
+    REQUIRE(editorRevision.has_value());
+    CHECK(hookRevision == snapshot.revision + 1);
+    waitForCandidate (processor);
+
+    CHECK(
+        processor.requestedPresetBytes()
+        == *restoredPreset->bytes());
+    CHECK(
+        processor.editorState().acceptedPresetUuid
+        == "00000000000000000000000000000037");
+}
+
 TEST_CASE("plugin restore uses the saved fallback after a blocked request")
 {
     Processor source;
@@ -428,7 +488,7 @@ TEST_CASE("plugin restore uses the saved fallback after a blocked request")
     CHECK(rms (output) > 0.000001);
 }
 
-TEST_CASE("plugin failed initial restore keeps bytes and renders silence")
+TEST_CASE("plugin failed initial restore keeps the accepted engine")
 {
     Processor source;
     juce::MemoryBlock stateBytes;
@@ -445,16 +505,33 @@ TEST_CASE("plugin failed initial restore keeps bytes and renders silence")
         blocked.data(), static_cast<int> (blocked.size()));
     juce::MemoryBlock saved;
     restored.getStateInformation (saved);
-    CHECK(
-        std::memcmp (saved.getData(), blocked.data(), blocked.size())
-        == 0);
+    const auto savedState = solstice::plugin::decodePluginState (
+        saved.getData(), saved.getSize());
+    REQUIRE(savedState.valid());
+    CHECK(savedState.state.requestedPreset == state.state.requestedPreset);
+    CHECK(savedState.state.acceptedPreset == source.requestedPresetBytes());
     restored.prepareToPlay (48000.0, 256);
     juce::AudioBuffer<float> output (2, 256);
     juce::MidiBuffer midi;
     addMidi (midi, 0, 256);
     restored.processBlock (output, midi);
-    CHECK(channelMagnitude (output, 0) == 0.0F);
-    CHECK(channelMagnitude (output, 1) == 0.0F);
+    CHECK(channelMagnitude (output, 0) > 0.000001F);
+    CHECK(channelMagnitude (output, 1) > 0.000001F);
+}
+
+TEST_CASE("plugin corrupt state before prepare keeps the accepted engine")
+{
+    Processor processor;
+    const auto accepted = processor.requestedPresetBytes();
+    processor.setStateInformation ("corrupt", 7);
+    CHECK(processor.requestedPresetBytes() == accepted);
+
+    processor.prepareToPlay (48000.0, 256);
+    juce::AudioBuffer<float> output (2, 256);
+    juce::MidiBuffer midi;
+    addMidi (midi, 0, 256);
+    processor.processBlock (output, midi);
+    CHECK(rms (output) > 0.000001);
 }
 
 TEST_CASE("plugin reset clears the processor adopted at block entry")
@@ -556,7 +633,7 @@ TEST_CASE("plugin unsupported state discards a ready candidate")
 
     const auto unsupported = solstice::plugin::encodePluginState (state.state);
     auto changedVersion = unsupported;
-    changedVersion[4] = 2;
+    changedVersion[4] = 3;
     processor.setStateInformation (
         changedVersion.data(), static_cast<int> (changedVersion.size()));
     CHECK(

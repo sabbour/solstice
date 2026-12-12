@@ -3,8 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <limits>
 #include <stdexcept>
+
+#include <Windows.h>
 
 namespace solstice::plugin
 {
@@ -12,7 +13,25 @@ namespace
 {
 constexpr std::array<std::uint8_t, 4> magic {'S', 'L', 'V', '3'};
 constexpr std::size_t fixedHeaderSize = 52;
+constexpr std::size_t documentHeaderSize = 12;
+constexpr std::size_t digestSize = 64;
 constexpr std::uint64_t maximumPresetBytes = 64ULL * 1024ULL * 1024ULL;
+constexpr std::uint32_t maximumPathBytes = 32U * 1024U;
+
+// std::filesystem::u8path uses this strict conversion and throws when it fails.
+// It rejects overlong forms, surrogates, truncated sequences, and bad continuation bytes.
+bool validPathText (const std::uint8_t* const text, const std::uint32_t size)
+{
+    if (size == 0)
+        return true;
+    if (std::find (text, text + size, std::uint8_t {0}) != text + size)
+        return false;
+    return MultiByteToWideChar (
+               CP_UTF8, MB_ERR_INVALID_CHARS,
+               reinterpret_cast<const char*> (text), static_cast<int> (size),
+               nullptr, 0)
+        > 0;
+}
 
 void appendUint32 (
     std::vector<std::uint8_t>& bytes, const std::uint32_t value)
@@ -62,8 +81,25 @@ float readFloat (const std::uint8_t* bytes)
 
 PluginStateDecode corrupt (std::string message)
 {
-    return {PluginStateDecode::Status::Corrupt, {},
+    return {PluginStateDecode::Status::Corrupt, 0, {},
             {}, std::move (message)};
+}
+
+bool validDigest (const std::string& digest)
+{
+    if (digest.empty())
+        return true;
+    return digest.size() == digestSize
+        && std::all_of (digest.begin(), digest.end(), [] (const char value) {
+               return (value >= '0' && value <= '9')
+                   || (value >= 'A' && value <= 'F');
+           });
+}
+
+bool validScale (const float scale)
+{
+    return std::isfinite (scale) && scale >= minimumEditorScale
+        && scale <= maximumEditorScale;
 }
 
 PluginStateDecode unsupported (
@@ -71,6 +107,7 @@ PluginStateDecode unsupported (
 {
     return {
         PluginStateDecode::Status::UnsupportedVersion,
+        version,
         {},
         std::vector<std::uint8_t> (source, source + size),
         "The Solstice state version " + std::to_string (version)
@@ -90,15 +127,23 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
         || state.mpe.memberChannels > 15)
         throw std::invalid_argument (
             "The Solstice MPE layout is not valid.");
+    const auto& document = state.document;
+    if (document.source > PluginDocumentSource::Factory
+        || ! validDigest (document.savedDigest)
+        || ! validScale (document.editorScale))
+        throw std::invalid_argument (
+            "The Solstice editor document is not valid.");
     const auto requestedSize = state.requestedPreset.size();
     const auto acceptedSize = state.acceptedPreset.size();
     if (requestedSize > maximumPresetBytes
-        || acceptedSize > maximumPresetBytes)
+        || acceptedSize > maximumPresetBytes
+        || document.path.size() > maximumPathBytes)
         throw std::length_error ("The Solstice preset exceeds the state limit.");
 
     std::vector<std::uint8_t> bytes;
     bytes.reserve (
-        fixedHeaderSize + requestedSize + acceptedSize);
+        fixedHeaderSize + requestedSize + acceptedSize + documentHeaderSize
+        + document.path.size() + document.savedDigest.size());
     bytes.insert (bytes.end(), magic.begin(), magic.end());
     appendUint32 (bytes, stateFormatVersion);
     appendUint64 (bytes, requestedSize);
@@ -117,6 +162,17 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
     bytes.insert (
         bytes.end(),
         state.acceptedPreset.begin(), state.acceptedPreset.end());
+    appendUint32 (bytes, static_cast<std::uint32_t> (document.path.size()));
+    bytes.push_back (static_cast<std::uint8_t> (document.source));
+    bytes.push_back (
+        static_cast<std::uint8_t> (document.savedDigest.size()));
+    bytes.push_back (0);
+    bytes.push_back (0);
+    appendFloat (bytes, document.editorScale);
+    bytes.insert (bytes.end(), document.path.begin(), document.path.end());
+    bytes.insert (
+        bytes.end(),
+        document.savedDigest.begin(), document.savedDigest.end());
     return bytes;
 }
 
@@ -134,12 +190,14 @@ PluginStateDecode decodePluginState (
     const auto acceptedSize = readUint64 (bytes + 16);
     if (requestedSize > maximumPresetBytes
         || acceptedSize > maximumPresetBytes
-        || requestedSize
-               > std::numeric_limits<std::size_t>::max() - acceptedSize
-        || fixedHeaderSize + requestedSize + acceptedSize != size)
+        || fixedHeaderSize + requestedSize + acceptedSize > size)
         return corrupt ("The Solstice state length is not valid.");
-    if (version != stateFormatVersion)
+    if (version != 1 && version != stateFormatVersion)
         return unsupported (bytes, size, version);
+    const auto presetsEnd = static_cast<std::size_t> (
+        fixedHeaderSize + requestedSize + acceptedSize);
+    if (version == 1 && presetsEnd != size)
+        return corrupt ("The Solstice state length is not valid.");
 
     PluginState state;
     for (std::size_t index = 0; index < state.performance.size(); ++index)
@@ -169,6 +227,36 @@ PluginStateDecode decodePluginState (
     state.acceptedPreset.assign (
         reinterpret_cast<const char*> (requestedStart + requestedSize),
         static_cast<std::size_t> (acceptedSize));
-    return {PluginStateDecode::Status::Valid, std::move (state), {}, {}};
+    if (version == 1)
+        return {PluginStateDecode::Status::Valid, version,
+                std::move (state), {}, {}};
+
+    if (size - presetsEnd < documentHeaderSize)
+        return corrupt ("The Solstice editor document is incomplete.");
+    const auto* const tail = bytes + presetsEnd;
+    const auto pathSize = readUint32 (tail);
+    const auto source = tail[4];
+    const auto savedDigestSize = static_cast<std::size_t> (tail[5]);
+    const auto scale = readFloat (tail + 8);
+    if (pathSize > maximumPathBytes
+        || source > static_cast<std::uint8_t> (PluginDocumentSource::Factory)
+        || (savedDigestSize != 0 && savedDigestSize != digestSize)
+        || tail[6] != 0 || tail[7] != 0 || ! validScale (scale)
+        || size - presetsEnd
+               != documentHeaderSize + pathSize + savedDigestSize)
+        return corrupt ("The Solstice editor document is not valid.");
+    const auto* const path = tail + documentHeaderSize;
+    if (! validPathText (path, pathSize))
+        return corrupt ("The Solstice editor document path is not valid UTF-8.");
+    state.document.path.assign (
+        reinterpret_cast<const char*> (path), pathSize);
+    state.document.source = static_cast<PluginDocumentSource> (source);
+    state.document.savedDigest.assign (
+        reinterpret_cast<const char*> (path + pathSize), savedDigestSize);
+    state.document.editorScale = scale;
+    if (! validDigest (state.document.savedDigest))
+        return corrupt ("The Solstice editor document is not valid.");
+    return {PluginStateDecode::Status::Valid, version,
+            std::move (state), {}, {}};
 }
 } // namespace solstice::plugin

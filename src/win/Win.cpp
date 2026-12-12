@@ -206,6 +206,42 @@ HashResult sha256File(const std::filesystem::path& path)
     return { { true, 0, {} }, std::move(value) };
 }
 
+HashResult sha256Bytes(std::string_view bytes)
+{
+    BCRYPT_ALG_HANDLE algorithm = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    std::array<UCHAR, 32> digest {};
+    NTSTATUS status = BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0);
+    if (status >= 0)
+        status = BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0);
+    std::size_t offset = 0;
+    while (status >= 0 && offset < bytes.size()) {
+        const auto chunk = static_cast<ULONG>(
+            (std::min<std::size_t>)(bytes.size() - offset, 0x40000000U));
+        status = BCryptHashData(hash,
+                                reinterpret_cast<PUCHAR>(const_cast<char*>(bytes.data() + offset)),
+                                chunk, 0);
+        offset += chunk;
+    }
+    if (status >= 0)
+        status = BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0);
+    if (hash != nullptr)
+        BCryptDestroyHash(hash);
+    if (algorithm != nullptr)
+        BCryptCloseAlgorithmProvider(algorithm, 0);
+    if (status < 0)
+        return { failedMessage(static_cast<DWORD>(status), "The system did not hash the bytes."), {} };
+
+    static constexpr char hex[] = "0123456789ABCDEF";
+    std::string value;
+    value.reserve(digest.size() * 2);
+    for (const auto byte : digest) {
+        value.push_back(hex[byte >> 4]);
+        value.push_back(hex[byte & 0x0f]);
+    }
+    return { { true, 0, {} }, std::move(value) };
+}
+
 std::vector<std::string> processesUsing(const std::vector<std::filesystem::path>& files)
 {
     DWORD session = 0;

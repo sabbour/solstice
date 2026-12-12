@@ -348,7 +348,7 @@ void PresetSession::loadInitialDocument()
     if (!parsed.valid())
         throw std::runtime_error("The canonical preset did not parse.");
     document_ = parsed.document;
-    savedBytes_ = bytes;
+    markSaved(bytes);
 }
 
 std::shared_ptr<const preset::PresetDocument> PresetSession::document() const
@@ -386,9 +386,59 @@ const std::optional<std::string>& PresetSession::savedBytes() const
     return savedBytes_;
 }
 
+const std::string& PresetSession::savedDigest() const
+{
+    return savedDigest_;
+}
+
 bool PresetSession::unsaved() const
 {
-    return !savedBytes_ || *document_->bytes() != *savedBytes_;
+    if (savedBytes_)
+        return *document_->bytes() != *savedBytes_;
+    if (savedDigest_.empty())
+        return true;
+    if (!digestCheck_ || digestCheck_->first != documentGeneration_)
+    {
+        const auto current = solstice::win::sha256Bytes(*document_->bytes());
+        digestCheck_ = std::pair {documentGeneration_, current.sha256 == savedDigest_};
+    }
+    return !digestCheck_->second;
+}
+
+PresetSessionResult PresetSession::restoreDocument(
+    std::shared_ptr<const preset::PresetDocument> document,
+    std::optional<std::filesystem::path> path,
+    const PresetSource source,
+    std::string savedDigest)
+{
+    if (!document || presetAccess(*document) == PresetAccess::Unreadable)
+        return failure("The restored preset is not readable.");
+    if (source != PresetSource::Draft && !path)
+        return failure("The restored preset has no path.");
+    document_ = std::move(document);
+    path_ = std::move(path);
+    source_ = source;
+    if (!savedDigest.empty()
+        && solstice::win::sha256Bytes(*document_->bytes()).sha256 == savedDigest)
+    {
+        markSaved(*document_->bytes());
+    }
+    else
+    {
+        markSaved(std::nullopt);
+        savedDigest_ = std::move(savedDigest);
+        digestCheck_.reset();
+    }
+    ++revision_;
+    ++documentGeneration_;
+    return { true, {}, {} };
+}
+
+void PresetSession::markSaved(std::optional<std::string> bytes)
+{
+    savedBytes_ = std::move(bytes);
+    savedDigest_ = savedBytes_ ? solstice::win::sha256Bytes(*savedBytes_).sha256 : std::string {};
+    digestCheck_.reset();
 }
 
 bool PresetSession::editable() const
@@ -418,7 +468,7 @@ PresetSessionResult PresetSession::newDocument()
     document_ = parsed.document;
     path_.reset();
     source_ = PresetSource::Draft;
-    savedBytes_.reset();
+    markSaved(std::nullopt);
     ++revision_;
     ++documentGeneration_;
     return { true, {}, {} };
@@ -466,7 +516,7 @@ PresetSessionResult PresetSession::newFromTemplate(std::shared_ptr<const preset:
     document_ = std::move(document);
     path_.reset();
     source_ = PresetSource::Draft;
-    savedBytes_.reset();
+    markSaved(std::nullopt);
     ++revision_;
     ++documentGeneration_;
     return { true, {}, {} };
@@ -503,7 +553,7 @@ PresetSessionResult PresetSession::open(const std::filesystem::path& file)
     document_ = parsed.document;
     path_ = finalPath;
     source_ = source;
-    savedBytes_ = *document_->bytes();
+    markSaved(*document_->bytes());
     ++revision_;
     ++documentGeneration_;
     logFileResult(log_, "preset_open", file, document_, "success");
@@ -557,20 +607,29 @@ PresetSessionResult PresetSession::save(
         const auto diskBytes = readBytes(destination.path, readOk);
         if (!readOk)
             return failed(failure("The preset file did not read."));
-        if (savedBytes_ && diskBytes != *savedBytes_)
+        const bool changed = savedBytes_
+            ? diskBytes != *savedBytes_
+            : !savedDigest_.empty()
+                && solstice::win::sha256Bytes(diskBytes).sha256 != savedDigest_;
+        if (changed)
         {
             return failed(failure(
                 "The file changed outside Solstice. Use SAVE AS to replace it or to keep both versions."));
         }
     }
 
+    // Save of a file whose folder was deleted makes the folder again.
+    std::error_code directoryError;
+    std::filesystem::create_directories(destination.path.parent_path(), directoryError);
+    if (directoryError)
+        return failed(failure(directoryError.message()));
     const auto result = publish(destination.path, document_, exists);
     if (!result.ok)
         return failed(result);
     path_ = destination.path;
     if (source_ != PresetSource::FactoryLibrary)
         source_ = PresetSource::UserFile;
-    savedBytes_ = *document_->bytes();
+    markSaved(*document_->bytes());
     logFileResult(log_, "preset_save", destination.path, document_, "success");
     return result;
 }
@@ -628,7 +687,7 @@ PresetSessionResult PresetSession::saveAs(
     document_ = copy.document;
     path_ = destination.path;
     source_ = PresetSource::UserFile;
-    savedBytes_ = *document_->bytes();
+    markSaved(*document_->bytes());
     ++revision_;
     ++documentGeneration_;
     logFileResult(log_, "preset_save_as", destination.path, document_, "success");

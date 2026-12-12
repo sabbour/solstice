@@ -46,6 +46,10 @@ public:
     solstice::editor::CommitResult setMpe(
         const solstice::editor::MpeLayout& layout) override;
     std::uint64_t generation() const noexcept override;
+    std::optional<double> masterLevel() const override;
+    std::string masterText(double value) const override;
+    bool pianoReady() const override;
+    int pitchBendRange() const override;
 
 private:
     HostService& host_;

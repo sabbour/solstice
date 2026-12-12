@@ -1,11 +1,11 @@
-#include "SoundpackPaths.h"
+#include "WindowsNames.h"
 
 #include <Windows.h>
 
 #include <algorithm>
 #include <utility>
 
-namespace solstice::soundpacks::detail {
+namespace solstice::win {
 
 bool isReservedWindowsFileName(std::wstring_view value)
 {
@@ -57,17 +57,17 @@ std::optional<std::wstring> foldWindowsText(std::wstring_view value)
     return output;
 }
 
-std::wstring soundpackPathKey(const std::filesystem::path& value)
+std::wstring windowsPathKey(const std::filesystem::path& value)
 {
     std::wstring normalized = value.lexically_normal().wstring();
     std::replace(normalized.begin(), normalized.end(), L'/', L'\\');
     return foldWindowsText(normalized).value_or(std::move(normalized));
 }
 
-bool sameSoundpackPath(const std::filesystem::path& left,
+bool sameWindowsPath(const std::filesystem::path& left,
                        const std::filesystem::path& right)
 {
-    return soundpackPathKey(left) == soundpackPathKey(right);
+    return windowsPathKey(left) == windowsPathKey(right);
 }
 
-} // namespace solstice::soundpacks::detail
+} // namespace solstice::win

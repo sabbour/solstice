@@ -8,6 +8,7 @@
 #include "components/Tooltip.h"
 #include "components/ValueControl.h"
 #include "shell/HelpView.h"
+#include "shell/ShellProfile.h"
 #include "theme/SolsticeTheme.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -355,6 +356,16 @@ public:
     void setNavigationVisible(bool visible);
     /** Returns true if the navigation shows. */
     bool isNavigationVisible() const noexcept { return navigationVisible_; }
+    /**
+     * Selects the host profile. The default is Desktop. Plugin hides INSTALL
+     * and keeps its slot empty, so no other control moves. It names the host
+     * regions "Engine" and "Engine recovery", and the recovery button reads
+     * Retry. Retry runs the Select VST3 callback. The badge text still comes
+     * from setHostStatus. It sends no event.
+     */
+    void setProfile(ShellProfile profile);
+    /** Returns the host profile. */
+    ShellProfile profile() const noexcept { return profile_; }
     /** Marks a tab, or INSTALL, as selected. It sends no event. */
     void setSelectedTab(EditorTab tab);
     /** Returns the selected tab. */
@@ -402,7 +413,11 @@ public:
     void setHostStatus(HostStatusModel model);
     /** Returns the VST3 status that shows now. */
     const HostStatusModel& hostStatus() const noexcept { return hostStatus_; }
-    /** Sets the callback for the Select VST3 button. It runs one time for each press. An empty callback drops each press. */
+    /**
+     * Sets the callback for the Select VST3 button, or the Retry button in
+     * the Plugin profile. It runs one time for each press. An empty callback
+     * drops each press.
+     */
     void setSelectPluginCallback(std::function<void()> callback);
 
     /** Returns the wordmark button. It sends About. The shell owns it. */
@@ -435,11 +450,11 @@ public:
     IconButton& midiResetButton() noexcept { return midiReset_; }
     /** Returns the menu button. It sends Menu. The shell owns it. */
     IconButton& menuButton() noexcept { return menu_; }
-    /** Returns the INSTALL button. It sends the INSTALL page to the tab callback. The shell owns it. */
+    /** Returns the INSTALL button. It sends the INSTALL page to the tab callback. It is hidden in the Plugin profile. The shell owns it. */
     juce::Button& installButton() noexcept { return install_; }
     /** Returns the VST3 status badge. The shell owns it. */
     StatusBadge& hostBadge() noexcept { return hostBadge_; }
-    /** Returns the Select VST3 button. The shell owns it. */
+    /** Returns the Select VST3 button. It reads Retry in the Plugin profile. The shell owns it. */
     juce::Button& selectPluginButton() noexcept { return selectPlugin_; }
 
     /**
@@ -596,6 +611,7 @@ private:
     DocumentModel document_;
     TopBarModel topBar_;
     EditorTab selectedTab_ { EditorTab::Synth };
+    ShellProfile profile_ { ShellProfile::Desktop };
     bool navigationVisible_ { false };
     bool compactBar_ { false };
     bool wordmarkVisible_ { true };

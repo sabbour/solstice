@@ -1,4 +1,4 @@
-#include "editor/EditorRegistration.h"
+#include "registrations/EditorRegistration.h"
 
 #include "PresetSave.h"
 
@@ -6,7 +6,7 @@
 #include <utility>
 #include <variant>
 
-namespace solstice::app::editor
+namespace solstice::editor
 {
 namespace
 {
@@ -144,4 +144,4 @@ void registerSaveAs(EditorParts& parts)
                 continuation();
         });
 }
-} // namespace solstice::app::editor
+} // namespace solstice::editor

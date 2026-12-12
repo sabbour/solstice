@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "components/ActionButton.h"
+#include "panels/MidiSettingsPanel.h"
 #include "shell/AppShell.h"
 
 #include <algorithm>
@@ -245,6 +246,42 @@ TEST_CASE("Select VST3 shows only for the Error state and sends one request for 
     shell.setHostStatus({ HostState::Loading, "VST3 Loading", {} });
     CHECK_FALSE(button.isVisible());
     CHECK(requests == 2);
+}
+
+TEST_CASE("The Plugin profile hides INSTALL in place, and Retry sends the select request")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    Fixture fixture;
+    auto& shell = fixture.shell;
+    shell.setHostStatus({ HostState::Error, "VST3 Error", "No VST3 bundle." });
+    const auto badgeArea = area(shell, shell.hostBadge());
+
+    auto requests = 0;
+    shell.setSelectPluginCallback([&requests] { ++requests; });
+    shell.setProfile(ShellProfile::Plugin);
+    shell.setHostStatus({ HostState::Error, "Engine Error", "The Solstice engine did not start." });
+
+    CHECK_FALSE(shell.installButton().isVisible());
+    CHECK_FALSE(area(shell, shell.installButton()).isEmpty());
+    CHECK(area(shell, shell.installButton()).getRight() < area(shell, shell.hostBadge()).getX());
+    CHECK(shell.hostBadge().getTitle() == "Engine Error");
+    auto& retry = shell.selectPluginButton();
+    REQUIRE(retry.isVisible());
+    CHECK(retry.getButtonText() == "Retry");
+    click(retry);
+    CHECK(requests == 1);
+
+    const auto traverser = shell.createKeyboardFocusTraverser();
+    const auto all = traverser->getAllComponents(&shell);
+    CHECK(std::count(all.begin(), all.end(), &shell.installButton()) == 0);
+    CHECK(std::count(all.begin(), all.end(), &retry) == 1);
+
+    // The Desktop profile gives back the INSTALL button and the Select VST3 label.
+    shell.setProfile(ShellProfile::Desktop);
+    shell.setHostStatus({ HostState::Error, "VST3 Error", "No VST3 bundle." });
+    CHECK(shell.installButton().isVisible());
+    CHECK(retry.getButtonText() == "Select VST3");
+    CHECK(area(shell, shell.hostBadge()) == badgeArea);
 }
 
 TEST_CASE("The VST3 status hides while the navigation hides")
@@ -588,4 +625,41 @@ TEST_CASE("A tab click shows its selection at once, before the next frame")
     CHECK(fixture.selected == std::vector { EditorTab::Effects });
     CHECK(shell.tabButton(EditorTab::Effects).model().selected);
     CHECK_FALSE(shell.tabButton(EditorTab::Synth).model().selected);
+}
+
+TEST_CASE("MIDI Settings sends one typed action for each edit and Escape sends Done")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    MidiSettingsPanel panel;
+    panel.setSize(1461, 972);
+    std::vector<AudioMidiAction> actions;
+    panel.setActionCallback([&actions](const AudioMidiAction& action) { actions.push_back(action); });
+
+    CHECK(panel.getTitle() == "MIDI Settings");
+    CHECK(panel.isKeyboardFocusContainer());
+    CHECK(panel.zoneSelector().model().enabled);
+    CHECK(panel.zoneSelector().keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    CHECK(panel.channelSelector().keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(panel.mpeToggle().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    click(panel.resetButton());
+    click(panel.doneButton());
+    CHECK(panel.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+
+    using Kind = AudioMidiAction::Kind;
+    REQUIRE(actions.size() == 6);
+    CHECK((actions[0].kind == Kind::MpeZone && actions[0].index == 1));
+    CHECK((actions[1].kind == Kind::MpeChannels && actions[1].index == 13));
+    CHECK((actions[2].kind == Kind::MpeEnabled && !actions[2].enabled));
+    CHECK(actions[3].kind == Kind::ResetDefaults);
+    CHECK(actions[4].kind == Kind::Done);
+    CHECK(actions[5].kind == Kind::Done);
+
+    // With MPE off, the zone and the member channels are disabled and send nothing.
+    panel.setModel({ false, false, 15 });
+    actions.clear();
+    CHECK_FALSE(panel.zoneSelector().model().enabled);
+    CHECK_FALSE(panel.channelSelector().model().enabled);
+    panel.zoneSelector().keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+    panel.channelSelector().keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    CHECK(actions.empty());
 }

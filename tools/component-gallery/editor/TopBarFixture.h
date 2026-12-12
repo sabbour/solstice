@@ -4,6 +4,7 @@
 #include "panels/AppMenu.h"
 #include "panels/AudioMidiSettings.h"
 #include "panels/LowerWorkspace.h"
+#include "panels/MidiSettingsPanel.h"
 #include "panels/NewPresetPanel.h"
 #include "panels/SynthPage.h"
 #include "shell/AppShell.h"
@@ -21,7 +22,12 @@ enum class TopBarView
     About,     // About Solstice over SYNTH, as in mock 20
     AppMenu,   // the app menu over SYNTH, as in mock 21
     AudioMidi, // Audio and MIDI Settings over SYNTH, as in mock 22
-    NewPreset  // the New preset chooser over an edited preset, as in mock 23
+    NewPreset, // the New preset chooser over an edited preset, as in mock 23
+    PluginShell,        // the plug-in profile with Engine Ready, as in mock 60
+    PluginShellLoading, // the plug-in profile with Engine Loading, as in mock 60
+    PluginShellError,   // the plug-in profile with Engine Error and Retry, as in mock 60
+    PluginAppMenu,      // the plug-in app menu with MIDI Settings…
+    MidiSettings        // MIDI Settings over the plug-in shell, as in mock 61
 };
 
 /** One snapshot stem and its view. */
@@ -49,8 +55,12 @@ ui::NewPresetModel newPresetFixture();
 class TopBarFixture final
 {
 public:
-    /** Shows the view on a client of the canvas size times the scale. */
-    TopBarFixture(TopBarView view, double scale);
+    /**
+     * Shows the view on a client of the canvas size times the scale. The
+     * profile selects the shell profile of a desktop view. A plug-in view
+     * always uses the Plugin profile.
+     */
+    TopBarFixture(TopBarView view, double scale, ui::ShellProfile profile = ui::ShellProfile::Desktop);
     /** Closes the overlay and removes the pages from the shell. */
     ~TopBarFixture();
 
@@ -67,6 +77,8 @@ public:
     ui::AudioMidiSettings& audioMidi() noexcept { return audio_; }
     /** Returns the New preset chooser. The fixture owns it. */
     ui::NewPresetPanel& newPreset() noexcept { return newPreset_; }
+    /** Returns MIDI Settings of the plug-in. The fixture owns it. */
+    ui::MidiSettingsPanel& midiSettings() noexcept { return midiSettings_; }
 
 private:
     ui::AppShell shell_;
@@ -76,5 +88,6 @@ private:
     ui::AppMenu menu_;
     ui::AudioMidiSettings audio_;
     ui::NewPresetPanel newPreset_;
+    ui::MidiSettingsPanel midiSettings_;
 };
 } // namespace solstice::gallery::editor

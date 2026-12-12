@@ -227,6 +227,7 @@ public:
         int note = 0;
         int channel = 1;
         float velocity = 0.0F;
+        bool local = false;
         MpeVoiceValues mpe;
         std::array<double, maxUnison> phases {};
         double phaseStep = 0.0;
@@ -665,7 +666,8 @@ private:
         case MidiEvent::Type::NoteOff:
             if (event.note >= 0 && event.note <= 127
                 && event.velocity >= 0 && event.velocity <= 127)
-                noteOff (event.channel, event.note, event.velocity);
+                noteOff (
+                    event.channel, event.note, event.velocity, event.local);
             return;
         case MidiEvent::Type::NoteOn:
             if (event.note < 0 || event.note > 127
@@ -673,10 +675,12 @@ private:
                 return;
             if (event.velocity == 0)
             {
-                noteOff (event.channel, event.note, event.velocity);
+                noteOff (
+                    event.channel, event.note, event.velocity, event.local);
                 return;
             }
-            noteOn (event.channel, event.note, event.velocity);
+            noteOn (
+                event.channel, event.note, event.velocity, event.local);
             return;
         case MidiEvent::Type::PitchBend:
             if (event.value >= 0 && event.value <= 16383)
@@ -710,17 +714,17 @@ private:
 
     void noteOffChannel (const int channel, const int velocity) noexcept
     {
-        std::array<int, mpeVoiceCount> notes {};
-        std::size_t count = 0;
-        for (const auto& voice : voices)
+        for (auto& voice : voices)
             if (voice.active && voice.envelopeStage != EnvelopeStage::Release
                 && voice.channel == channel)
-                notes[count++] = voice.note;
-        for (std::size_t index = 0; index < count; ++index)
-            noteOff (channel, notes[index], std::clamp (velocity, 0, 127));
+                releaseVoice (voice, std::clamp (velocity, 0, 127));
     }
 
-    void noteOn (const int channel, const int note, const int velocity) noexcept
+    void noteOn (
+        const int channel,
+        const int note,
+        const int velocity,
+        const bool local) noexcept
     {
         const PreparedRegion* sample = nullptr;
         if (usesSampleRegions (config.source))
@@ -741,7 +745,8 @@ private:
         {
             if (voice.active
                 && voice.envelopeStage != EnvelopeStage::Release
-                && voice.channel == channel && voice.note == note)
+                && voice.channel == channel && voice.note == note
+                && voice.local == local)
             {
                 selected = &voice;
                 break;
@@ -771,6 +776,7 @@ private:
         selected->active = true;
         selected->note = note;
         selected->channel = channel;
+        selected->local = local;
         selected->velocity = static_cast<float> (velocity) / 127.0F;
         selected->mpe.strike = selected->velocity;
         selected->mpe.slide =
@@ -814,28 +820,37 @@ private:
         selected->serial = serial;
     }
 
-    void noteOff (const int channel, const int note, const int velocity) noexcept
+    void noteOff (
+        const int channel,
+        const int note,
+        const int velocity,
+        const bool local) noexcept
     {
         for (auto& voice : voices)
         {
             if (! voice.active || voice.envelopeStage == EnvelopeStage::Release
-                || voice.channel != channel || voice.note != note)
+                || voice.channel != channel || voice.note != note
+                || voice.local != local)
                 continue;
-
-            voice.mpe.lift = static_cast<float> (velocity) / 127.0F;
-            voice.releaseSamples =
-                static_cast<double> (config.releaseSeconds)
-                * sampleRate;
-            if (voice.releaseSamples <= 0.0
-                || voice.envelope <= 0.0)
-            {
-                voice.active = false;
-                continue;
-            }
-            voice.envelopeStage = EnvelopeStage::Release;
-            voice.releasePosition = 0.0;
-            voice.releaseStartEnvelope = voice.envelope;
+            releaseVoice (voice, velocity);
         }
+    }
+
+    void releaseVoice (Voice& voice, const int velocity) noexcept
+    {
+        voice.mpe.lift = static_cast<float> (velocity) / 127.0F;
+        voice.releaseSamples =
+            static_cast<double> (config.releaseSeconds)
+            * sampleRate;
+        if (voice.releaseSamples <= 0.0
+            || voice.envelope <= 0.0)
+        {
+            voice.active = false;
+            return;
+        }
+        voice.envelopeStage = EnvelopeStage::Release;
+        voice.releasePosition = 0.0;
+        voice.releaseStartEnvelope = voice.envelope;
     }
 
     void pitchBend (const int channel, const int value) noexcept

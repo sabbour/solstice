@@ -1,6 +1,6 @@
-#include "editor/EditorRegistration.h"
+#include "registrations/EditorRegistration.h"
 
-namespace solstice::app::editor
+namespace solstice::editor
 {
 // The ROUTING page shows the same values, the same source content, and the same selected source as SYNTH. A content
 // choice in a ROUTING header goes to SYNTH, which owns the choice. The main window sends the page edits through the
@@ -18,4 +18,4 @@ void registerRouting(EditorParts& parts)
         parts.routing.setSelectedSource(parts.panel.source);
     });
 }
-} // namespace solstice::app::editor
+} // namespace solstice::editor

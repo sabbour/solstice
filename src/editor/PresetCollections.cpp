@@ -17,7 +17,7 @@
 #include <system_error>
 #include <utility>
 
-namespace solstice::app
+namespace solstice::editor
 {
 namespace
 {
@@ -636,4 +636,4 @@ PresetPlaylistWriteResult PresetCollections::deletePlaylist(
     return { true, {}, false, {} };
 }
 
-} // namespace solstice::app
+} // namespace solstice::editor

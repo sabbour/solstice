@@ -332,6 +332,27 @@ std::uint64_t DesktopEditorEngine::generation() const noexcept
     return host_.generation();
 }
 
+std::optional<double> DesktopEditorEngine::masterLevel() const
+{
+    return host_.outputLevel();
+}
+
+std::string DesktopEditorEngine::masterText(const double value) const
+{
+    const auto format = host_.outputLevelFormat();
+    return format ? format(value).toStdString() : std::string {};
+}
+
+bool DesktopEditorEngine::pianoReady() const
+{
+    return host_.pianoReady();
+}
+
+int DesktopEditorEngine::pitchBendRange() const
+{
+    return host::HostMidiRouter::pitchBendRange();
+}
+
 std::vector<host::PresetReadbackField> presetReadbackFields(
     const preset::PresetDocument& document,
     const preset::PlanResult& plan)

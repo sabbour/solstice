@@ -683,7 +683,7 @@ std::string label(const juce::Component& control)
 }
 
 // Reads the shell regions from the top bar groups. Each child of a group is one region container.
-std::vector<ActualControl> shellControls(ui::AppShell& shell, std::string_view region)
+std::vector<ActualControl> shellControls(ui::AppShell& shell, std::string_view region, std::string_view page = "Shell")
 {
     constexpr std::array<std::pair<ui::TopBarSide, std::string_view>, 3> sides { { { ui::TopBarSide::Left, "Left" },
                                                                                    { ui::TopBarSide::Center, "Center" },
@@ -702,7 +702,7 @@ std::vector<ActualControl> shellControls(ui::AppShell& shell, std::string_view r
             std::sort(children.begin(), children.end(),
                       [](const auto* left, const auto* right) { return left->getX() < right->getX(); });
             for (auto* child : children)
-                result.push_back({ "Shell", "*", std::string(region), std::string(sideName), "\u2014", label(*child), controlType(*child) });
+                result.push_back({ std::string(page), "*", std::string(region), std::string(sideName), "\u2014", label(*child), controlType(*child) });
         }
     }
     return result;
@@ -807,6 +807,124 @@ TEST_CASE("The live shell regions match the layout contract at both canvas scale
                 { "All", "Reference tab group", "2", &shell.topBarGroup(ui::TopBarSide::Center) },
                 { "All", "Reference tab group", "3", &shell.topBarGroup(ui::TopBarSide::Right) },
             });
+        }
+    }
+}
+
+namespace
+{
+Rectangle canvasRectangle(int x, int y, int width, int height)
+{
+    return { "", "", "", x, y, width, height, "" };
+}
+
+void checkArea(ui::AppShell& shell, juce::Component& component, juce::Rectangle<int> area, const Rectangle& expected)
+{
+    const auto comparison = compareBounds(expected, liveArea(shell, component, area), static_cast<float>(shell.canvasScale()));
+    CHECK_MESSAGE(comparison.pass, comparison.error);
+}
+
+void checkComponent(ui::AppShell& shell, juce::Component& component, const Rectangle& expected)
+{
+    REQUIRE(component.getParentComponent() != nullptr);
+    checkArea(shell, *component.getParentComponent(), component.getBounds(), expected);
+}
+
+// The ComboBox shows its label above a 24 px box, so the box is the bottom 24 px of the selector.
+void checkSelectorBox(ui::AppShell& shell, ui::ComboBox& selector, const Rectangle& expected)
+{
+    REQUIRE(selector.getParentComponent() != nullptr);
+    checkArea(shell, *selector.getParentComponent(), selector.getBounds().withTop(selector.getBottom() - 24), expected);
+}
+} // namespace
+
+TEST_CASE("The plug-in shell matches the layout contract and keeps the INSTALL slot empty at both canvas scales")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    using gallery::editor::TopBarView;
+    constexpr std::array<std::string_view, 12> regions { "Wordmark", "Editor tabs", "Global", "Preset navigation",
+                                                         "File actions", "History", "Monitor", "App menu",
+                                                         "Engine", "Engine recovery", "Install and host",
+                                                         "Host recovery" };
+    struct Case
+    {
+        TopBarView view;
+        std::string_view state;
+        Rectangle slot;
+        Rectangle badge;
+    };
+    const std::array<Case, 3> cases { {
+        { TopBarView::PluginShell, "Host ready", canvasRectangle(1308, 3, 57, 24), canvasRectangle(1373, 7, 80, 16) },
+        { TopBarView::PluginShellLoading, "Host loading", canvasRectangle(1299, 3, 57, 24), canvasRectangle(1364, 7, 89, 16) },
+        { TopBarView::PluginShellError, "Host error", canvasRectangle(1264, 3, 57, 24), canvasRectangle(1329, 7, 74, 16) },
+    } };
+
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        for (const auto& item : cases)
+        {
+            CAPTURE(scale);
+            CAPTURE(std::string(item.state));
+            gallery::editor::TopBarFixture fixture(item.view, scale);
+            auto& shell = fixture.shell();
+            REQUIRE(shell.profile() == ui::ShellProfile::Plugin);
+            const std::vector<std::string_view> states { item.state };
+            for (const auto region : regions)
+            {
+                CAPTURE(std::string(region));
+                const auto comparison = compareControls(scale == 1.0 ? "100%" : "75%",
+                                                        expectedControls("Plug-in shell", states, region),
+                                                        shellControls(shell, region, "Plug-in shell"));
+                CHECK_MESSAGE(comparison.pass, comparison.error);
+            }
+
+            CHECK_FALSE(shell.installButton().isVisible());
+            checkComponent(shell, shell.topBarGroup(ui::TopBarSide::Right), canvasRectangle(968, 0, 493, 30));
+            checkComponent(shell, shell.menuButton(), canvasRectangle(1185, 3, 24, 24));
+            checkComponent(shell, shell.installButton(), item.slot);
+            checkComponent(shell, shell.hostBadge(), item.badge);
+            CHECK(shell.selectPluginButton().isVisible() == (item.state == "Host error"));
+            if (item.state == "Host error")
+                checkComponent(shell, shell.selectPluginButton(), canvasRectangle(1411, 3, 42, 24));
+
+            // The hidden INSTALL button and the desktop recovery label are not in the focus order.
+            const auto traverser = shell.createKeyboardFocusTraverser();
+            REQUIRE(traverser != nullptr);
+            for (auto* component : traverser->getAllComponents(&shell))
+            {
+                CHECK(component != &shell.installButton());
+                CHECK(component->getTitle() != "INSTALL");
+                CHECK(component->getTitle() != "Select VST3");
+            }
+        }
+    }
+}
+
+TEST_CASE("The plug-in app menu and MIDI Settings match the layout contract at both canvas scales")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        CAPTURE(scale);
+        {
+            gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::PluginAppMenu, scale);
+            checkOverlay("Plug-in app menu", {}, fixture.menu().controls());
+        }
+        {
+            gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::MidiSettings, scale);
+            auto& shell = fixture.shell();
+            auto& settings = fixture.midiSettings();
+            CHECK(shell.modal() == &settings);
+            checkOverlay("MIDI settings", {}, settings.controls());
+            checkArea(shell, settings, settings.cardBounds(), canvasRectangle(490, 410, 480, 152));
+            auto* toggleSwitch = settings.mpeToggle().getChildComponent(0);
+            REQUIRE(toggleSwitch != nullptr);
+            checkComponent(shell, *toggleSwitch, canvasRectangle(506, 476, 36, 20));
+            checkSelectorBox(shell, settings.zoneSelector(), canvasRectangle(659, 474, 141, 24));
+            checkSelectorBox(shell, settings.channelSelector(), canvasRectangle(812, 474, 142, 24));
+            checkComponent(shell, settings.resetButton(), canvasRectangle(506, 522, 103, 24));
+            checkComponent(shell, settings.doneButton(), canvasRectangle(858, 522, 96, 24));
         }
     }
 }

@@ -1,11 +1,18 @@
 #include "SolsticeAudioProcessor.h"
 
+#include "EditorController.h"
+#include "LiveOutput.h"
 #include "LocalAssetResolver.h"
+#include "PluginEditorEngine.h"
+#include "PluginPaths.h"
 #include "Preset.h"
 #include "PresetProcessorAdapter.h"
 #include "RuntimePreset.h"
+#include "SolsticeAudioProcessorEditor.h"
+#include "Win.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <charconv>
 #include <cmath>
@@ -140,9 +147,12 @@ public:
         juce::AudioBuffer<float>& buffer,
         juce::MidiBuffer& midi,
         const synth::PerformanceSnapshot& performance,
-        const synth::MidiChannelLayout& layout) noexcept
+        const synth::MidiChannelLayout& layout,
+        const synth::AdditionalMidiEvent* additional,
+        const std::size_t additionalCount) noexcept
     {
-        adapter->processBlock (buffer, midi, performance, layout);
+        adapter->processBlock (
+            buffer, midi, performance, layout, additional, additionalCount);
     }
 
     void reset() noexcept
@@ -250,6 +260,9 @@ public:
     {
         state.requestedPreset = baselineNoisePreset();
         state.acceptedPreset = state.requestedPreset;
+        // The first preset counts as saved, so a new instance shows no unsaved marker.
+        state.document.savedDigest =
+            win::sha256Bytes (state.requestedPreset).sha256;
         updateMpeLayout (state.mpe);
         std::string compileMessage;
         active = compilePreset (
@@ -304,6 +317,12 @@ public:
 
     void retireAdopted()
     {
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        retireAdoptedLocked();
+    }
+
+    void retireAdoptedLocked()
+    {
         auto* const adopted =
             adoptedPointer_.exchange (
                 nullptr, std::memory_order_acq_rel);
@@ -314,6 +333,12 @@ public:
         active = std::move (envelope->candidate);
         activePointer.store (active.get(), std::memory_order_release);
         state.acceptedPreset = active->bytes;
+    }
+
+    void setAccepted (const std::string& bytes)
+    {
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        state.acceptedPreset = bytes;
     }
 
     bool adoptPendingNow()
@@ -327,7 +352,7 @@ public:
             active = std::move (envelope->candidate);
             active->prepare (sampleRate);
             activePointer.store (active.get(), std::memory_order_release);
-            state.acceptedPreset = active->bytes;
+            setAccepted (active->bytes);
             return true;
         }
         if (auto* ready =
@@ -339,7 +364,7 @@ public:
             active = std::move (envelope->candidate);
             active->prepare (sampleRate);
             activePointer.store (active.get(), std::memory_order_release);
-            state.acceptedPreset = active->bytes;
+            setAccepted (active->bytes);
             return true;
         }
         return false;
@@ -347,9 +372,26 @@ public:
 
     std::uint64_t requestCompile (
         std::string requested,
-        std::string fallback = {})
+        std::string fallback = {},
+        const std::optional<std::uint64_t> expectedDocumentRevision = {})
     {
+        if (expectedDocumentRevision)
+        {
+            std::lock_guard<std::mutex> stateLock (stateMutex_);
+            if (documentRevision_ != *expectedDocumentRevision)
+                return 0;
+            retireAdoptedLocked();
+            return queueCompile (
+                std::move (requested), std::move (fallback));
+        }
         retireAdopted();
+        return queueCompile (
+            std::move (requested), std::move (fallback));
+    }
+
+    std::uint64_t queueCompile (
+        std::string requested, std::string fallback)
+    {
         reclaimRejected();
         std::uint64_t revision = 0;
         {
@@ -370,6 +412,17 @@ public:
         }
         workerWake_.notify_one();
         return revision;
+    }
+
+    void markCompletedRevision (const std::uint64_t revision) noexcept
+    {
+        auto completed =
+            completedRevision_.load (std::memory_order_acquire);
+        while (completed < revision
+               && ! completedRevision_.compare_exchange_weak (
+                   completed, revision,
+                   std::memory_order_release,
+                   std::memory_order_acquire));
     }
 
     void workerLoop()
@@ -436,8 +489,7 @@ public:
                 }
                 if (request.revision == requestedRevisionValue_)
                     error = requestedError;
-                completedRevision_.store (
-                    request.revision, std::memory_order_release);
+                markCompletedRevision (request.revision);
             }
             workerDone_.notify_all();
         }
@@ -459,15 +511,100 @@ public:
 
     bool loadPreset (
         std::string bytes,
-        const std::array<juce::AudioParameterFloat*, 6>& parameters)
+        const std::array<juce::AudioParameterFloat*, 6>& parameters,
+        const bool keepPerformance = false)
     {
-        opaqueState.clear();
-        state.requestedPreset = bytes;
-        const auto values = presetMacroValues (state.requestedPreset);
-        for (std::size_t index = 0; index < values.size(); ++index)
-            parameters[index]->setValueNotifyingHost (values[index]);
+        {
+            std::lock_guard<std::mutex> lock (stateMutex_);
+            opaqueState.clear();
+            state.requestedPreset = bytes;
+        }
+        if (! keepPerformance)
+        {
+            const auto values = presetMacroValues (bytes);
+            for (std::size_t index = 0; index < values.size(); ++index)
+                parameters[index]->setValueNotifyingHost (values[index]);
+        }
         requestCompile (std::move (bytes));
         return true;
+    }
+
+    std::optional<std::uint64_t> setDocument (
+        std::string bytes,
+        PluginDocument document,
+        const std::array<juce::AudioParameterFloat*, 6>& parameters,
+        const bool keepPerformance,
+        const std::uint64_t baseRevision)
+    {
+        std::uint64_t revision = 0;
+        bool changedBytes = false;
+        {
+            std::lock_guard<std::mutex> lock (stateMutex_);
+            if (baseRevision != documentRevision_)
+                return std::nullopt;
+            document.editorScale = state.document.editorScale;
+            changedBytes = bytes != state.requestedPreset;
+            const auto& current = state.document;
+            if (! changedBytes && document.path == current.path
+                && document.source == current.source
+                && document.savedDigest == current.savedDigest)
+                return documentRevision_;
+            opaqueState.clear();
+            state.document = std::move (document);
+            if (changedBytes)
+                state.requestedPreset = bytes;
+            revision = ++documentRevision_;
+        }
+        if (! changedBytes)
+            return revision;
+        std::function<void (std::uint64_t)> afterCommit;
+        {
+            std::lock_guard<std::mutex> lock (workerMutex_);
+            afterCommit = afterDocumentCommitForTesting_;
+        }
+        if (afterCommit)
+            afterCommit (revision);
+        if (! keepPerformance)
+        {
+            const auto values = presetMacroValues (bytes);
+            for (std::size_t index = 0; index < values.size(); ++index)
+                parameters[index]->setValueNotifyingHost (values[index]);
+        }
+        requestCompile (std::move (bytes), {}, revision);
+        return revision;
+    }
+
+    PluginDocumentSnapshot documentSnapshot() const
+    {
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        return {state.requestedPreset, state.document, documentRevision_};
+    }
+
+    std::uint64_t documentRevision() const
+    {
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        return documentRevision_;
+    }
+
+    std::string requestedPreset() const
+    {
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        return state.requestedPreset;
+    }
+
+    float editorScale() const
+    {
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        return state.document.editorScale;
+    }
+
+    void setEditorScale (const float scale)
+    {
+        if (! std::isfinite (scale))
+            return;
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        state.document.editorScale =
+            std::clamp (scale, minimumEditorScale, maximumEditorScale);
     }
 
     void prepare (const double requestedRate)
@@ -486,7 +623,130 @@ public:
     void processBlock (
         juce::AudioBuffer<float>& buffer,
         juce::MidiBuffer& midi,
-        const std::array<juce::AudioParameterFloat*, 6>& parameters) noexcept
+        const std::array<juce::AudioParameterFloat*, 6>& parameters,
+        const double hostRate) noexcept
+    {
+        constexpr std::size_t maximumLocalEvents = 64;
+        std::array<synth::AdditionalMidiEvent, maximumLocalEvents> local;
+        const auto localCount = collectLocalMidi (
+            midi, local.data(), local.size());
+        renderBlock (buffer, midi, parameters, local.data(), localCount);
+        if (hostRate != captureRate_)
+        {
+            captureRate_ = hostRate;
+            capture.setSampleRate (hostRate);
+        }
+        capture.push (
+            buffer.getArrayOfReadPointers(),
+            buffer.getNumChannels(),
+            buffer.getNumSamples());
+    }
+
+    void pushPlayed (
+        const std::uint8_t* data, const int size, const bool local) noexcept
+    {
+        if (size <= 0 || size > 3)
+            return;
+        const auto scope = playedFifo.write (1);
+        if (scope.blockSize1 + scope.blockSize2 == 0)
+        {
+            playedOverflow.store (true, std::memory_order_release);
+            return;
+        }
+        auto& event = playedEvents[static_cast<std::size_t> (
+            scope.blockSize1 > 0 ? scope.startIndex1 : scope.startIndex2)];
+        event.bytes = {};
+        std::copy (data, data + size, event.bytes.begin());
+        event.size = static_cast<std::uint8_t> (size);
+        event.local = local;
+    }
+
+    std::size_t collectLocalMidi (
+        juce::MidiBuffer& midi,
+        synth::AdditionalMidiEvent* output,
+        const std::size_t capacity) noexcept
+    {
+        for (const auto metadata : midi)
+            pushPlayed (metadata.data, metadata.numBytes, false);
+
+        std::size_t count = 0;
+        auto readLocal = [&] (const std::size_t limit)
+        {
+            const auto ready = std::min (
+                limit,
+                static_cast<std::size_t> (localFifo.getNumReady()));
+            const auto scope = localFifo.read (static_cast<int> (ready));
+            const auto copy = [&] (const int start, const int size)
+            {
+                for (int index = start; index < start + size; ++index)
+                {
+                    const auto& event =
+                        localEvents[static_cast<std::size_t> (index)];
+                    output[count++] = {event.bytes, event.size};
+                    pushPlayed (event.bytes.data(), event.size, true);
+                }
+            };
+            copy (scope.startIndex1, scope.blockSize1);
+            copy (scope.startIndex2, scope.blockSize2);
+            localRead_ += ready;
+            return ready;
+        };
+        const auto loadRelease = [&]
+        {
+            if (pendingLocalRelease_ || localReleaseFifo.getNumReady() == 0)
+                return;
+            const auto scope = localReleaseFifo.read (1);
+            if (scope.blockSize1 > 0)
+                pendingLocalReleaseEvent_ =
+                    localReleases[static_cast<std::size_t> (
+                        scope.startIndex1)];
+            else
+                pendingLocalReleaseEvent_ =
+                    localReleases[static_cast<std::size_t> (
+                        scope.startIndex2)];
+            pendingLocalRelease_ = true;
+        };
+        const auto emitRelease = [&]
+        {
+            const auto& event = pendingLocalReleaseEvent_.event;
+            output[count++] = {event.bytes, event.size};
+            pushPlayed (event.bytes.data(), event.size, true);
+            pendingLocalRelease_ = false;
+        };
+
+        while (count < capacity)
+        {
+            loadRelease();
+            if (pendingLocalRelease_)
+            {
+                const auto needed = pendingLocalReleaseEvent_.after
+                    > localRead_
+                    ? pendingLocalReleaseEvent_.after - localRead_
+                    : 0;
+                if (needed != 0)
+                {
+                    const auto read = readLocal (std::min (
+                        static_cast<std::size_t> (needed),
+                        capacity - count));
+                    if (read == 0 || count == capacity
+                        || localRead_ < pendingLocalReleaseEvent_.after)
+                        break;
+                }
+                emitRelease();
+                continue;
+            }
+            if (readLocal (capacity - count) == 0)
+                break;
+        }
+        return count;
+    }
+
+    void renderBlock (
+        juce::AudioBuffer<float>& buffer,
+        juce::MidiBuffer& midi,
+        const std::array<juce::AudioParameterFloat*, 6>& parameters,
+        const synth::AdditionalMidiEvent* additional,
+        const std::size_t additionalCount) noexcept
     {
         if (auto* ready =
                 readyPointer_.exchange (
@@ -549,7 +809,19 @@ public:
                     static_cast<synth::MidiChannelMode> (
                         mpeMode.load (std::memory_order_acquire)),
                     mpeMembers.load (std::memory_order_acquire)
-                });
+                },
+                additional,
+                additionalCount);
+            const auto counts =
+                static_cast<PreparedPreset*> (engine)
+                    ->adapter->eventCountsForTesting();
+            processedDawMidiEventCount_.store (
+                counts.daw, std::memory_order_relaxed);
+            processedLocalMidiEventCount_.store (
+                counts.local, std::memory_order_relaxed);
+            mergedDawBeforeLocalAtEqualOffset_.store (
+                counts.dawBeforeLocalAtEqualOffset,
+                std::memory_order_relaxed);
             return;
         }
         buffer.clear();
@@ -579,19 +851,12 @@ public:
             static_cast<PreparedPreset*> (current)->reset();
     }
 
-    void syncPerformance (
+    static void restoreParameters (
+        const std::array<float, 6>& values,
         const std::array<juce::AudioParameterFloat*, 6>& parameters)
     {
         for (std::size_t index = 0; index < parameters.size(); ++index)
-            state.performance[index] = parameters[index]->get();
-    }
-
-    void restoreParameters (
-        const std::array<juce::AudioParameterFloat*, 6>& parameters)
-    {
-        for (std::size_t index = 0; index < parameters.size(); ++index)
-            parameters[index]->setValueNotifyingHost (
-                state.performance[index]);
+            parameters[index]->setValueNotifyingHost (values[index]);
     }
 
     void cancelPending (std::string message)
@@ -601,6 +866,7 @@ public:
             ++requestedRevisionValue_;
             requestedRevision_.store (
                 requestedRevisionValue_, std::memory_order_release);
+            markCompletedRevision (requestedRevisionValue_);
             queued_.reset();
             error = std::move (message);
         }
@@ -610,14 +876,6 @@ public:
                     nullptr, std::memory_order_acq_rel))
             delete ready;
         reclaimRejected();
-    }
-
-    void makeInitialStateSilent()
-    {
-        if (prepared.load (std::memory_order_acquire))
-            return;
-        activePointer.store (nullptr, std::memory_order_release);
-        active.reset();
     }
 
     void setState (
@@ -630,39 +888,46 @@ public:
             == PluginStateDecode::Status::UnsupportedVersion)
         {
             cancelPending (decoded.error);
-            opaqueState = decoded.opaque;
-            makeInitialStateSilent();
+            {
+                std::lock_guard<std::mutex> lock (stateMutex_);
+                opaqueState = decoded.opaque;
+            }
             return;
         }
         if (! decoded.valid())
         {
-            opaqueState.clear();
+            {
+                std::lock_guard<std::mutex> lock (stateMutex_);
+                opaqueState.clear();
+            }
             cancelPending (decoded.error);
-            makeInitialStateSilent();
             return;
         }
 
-        const auto restored = decoded.state;
+        auto restored = decoded.state;
+        // A version 1 state has no saved digest. Its bytes open as saved, so no unsaved marker shows.
+        if (decoded.version == 1)
+            restored.document.savedDigest =
+                win::sha256Bytes (restored.requestedPreset).sha256;
         retireAdopted();
-        state.requestedPreset = restored.requestedPreset;
-        state.acceptedPreset =
-            prepared.load (std::memory_order_acquire)
-                ? active != nullptr
-                    ? active->bytes
-                    : std::string {}
-                : restored.acceptedPreset;
-        state.performance = restored.performance;
-        state.mpe = restored.mpe;
-        updateMpeLayout (state.mpe);
-        restoreParameters (parameters);
-        opaqueState.clear();
+        {
+            std::lock_guard<std::mutex> lock (stateMutex_);
+            state.requestedPreset = restored.requestedPreset;
+            state.performance = restored.performance;
+            state.mpe = restored.mpe;
+            state.document = restored.document;
+            opaqueState.clear();
+            ++documentRevision_;
+        }
+        updateMpeLayout (restored.mpe);
+        restoreParameters (restored.performance, parameters);
+        restoreCount.fetch_add (1, std::memory_order_acq_rel);
         const auto revision = requestCompile (
             restored.requestedPreset, restored.acceptedPreset);
         if (! prepared.load (std::memory_order_acquire))
         {
             waitForRevision (revision);
-            if (! adoptPendingNow())
-                makeInitialStateSilent();
+            static_cast<void> (adoptPendingNow());
         }
     }
 
@@ -670,9 +935,13 @@ public:
         const std::array<juce::AudioParameterFloat*, 6>& parameters)
     {
         retireAdopted();
+        std::array<float, 6> performance {};
+        for (std::size_t index = 0; index < parameters.size(); ++index)
+            performance[index] = parameters[index]->get();
+        std::lock_guard<std::mutex> lock (stateMutex_);
         if (! opaqueState.empty())
             return opaqueState;
-        syncPerformance (parameters);
+        state.performance = performance;
         return encodePluginState (state);
     }
 
@@ -685,10 +954,10 @@ public:
             editorError = error;
         }
         return {
-            presetUuid (state.requestedPreset),
+            presetUuid (requestedPreset()),
             active != nullptr ? active->uuid : std::string {},
             std::move (editorError),
-            state.mpe,
+            mpeLayout(),
             completedRevision_.load (std::memory_order_acquire)
                 < requestedRevision_.load (std::memory_order_acquire)
             || readyPointer_.load (std::memory_order_acquire) != nullptr};
@@ -722,14 +991,67 @@ public:
         beforePublishForTesting_ = std::move (hook);
     }
 
+    void setDocumentCommitHookForTesting (
+        std::function<void (std::uint64_t)> hook)
+    {
+        std::lock_guard<std::mutex> lock (workerMutex_);
+        afterDocumentCommitForTesting_ = std::move (hook);
+    }
+
     bool candidateReadyForTesting() const noexcept
     {
         return readyPointer_.load (std::memory_order_acquire) != nullptr;
     }
 
+    PluginMpeLayout mpeLayout() const
+    {
+        std::lock_guard<std::mutex> lock (stateMutex_);
+        return state.mpe;
+    }
+
+    void setMpe (const PluginMpeLayout& layout)
+    {
+        {
+            std::lock_guard<std::mutex> lock (stateMutex_);
+            state.mpe = layout;
+        }
+        updateMpeLayout (layout);
+    }
+
+    // The state lock keeps the bytes, the document facts, and the revision of one commit together.
+    mutable std::mutex stateMutex_;
     PluginState state;
     std::vector<std::uint8_t> opaqueState;
+    std::uint64_t documentRevision_ = 1;
     std::string error;
+    static constexpr int localCapacity = 512;
+    static constexpr int localReleaseCapacity = 2048;
+    static constexpr int playedCapacity = 2048;
+    struct LocalRelease
+    {
+        PluginMidiEvent event;
+        std::uint64_t after = 0;
+    };
+    // The message thread writes local MIDI and the audio thread reads it.
+    juce::AbstractFifo localFifo {localCapacity};
+    std::array<PluginMidiEvent, localCapacity> localEvents {};
+    std::atomic<std::uint64_t> localWritten_ {0};
+    std::uint64_t localRead_ = 0;
+    // A release records the local write sequence of its queued note-on.
+    juce::AbstractFifo localReleaseFifo {localReleaseCapacity};
+    std::array<LocalRelease, localReleaseCapacity> localReleases {};
+    bool pendingLocalRelease_ = false;
+    LocalRelease pendingLocalReleaseEvent_;
+    // The audio thread writes played MIDI and the message thread reads it.
+    juce::AbstractFifo playedFifo {playedCapacity};
+    std::array<PluginMidiEvent, playedCapacity> playedEvents {};
+    std::atomic<bool> playedOverflow {false};
+    std::atomic<std::size_t> processedDawMidiEventCount_ {0};
+    std::atomic<std::size_t> processedLocalMidiEventCount_ {0};
+    std::atomic<bool> mergedDawBeforeLocalAtEqualOffset_ {false};
+    synth::LiveOutputCapture capture;
+    double captureRate_ = 0.0;
+    std::atomic<std::uint64_t> restoreCount {0};
     std::unique_ptr<PreparedPreset> active;
     std::atomic<PreparedPreset*> activePointer {nullptr};
     std::atomic<ReadyCandidate*> readyPointer_ {nullptr};
@@ -751,6 +1073,7 @@ public:
     bool workerStopping_ = false;
     std::uint64_t requestedRevisionValue_ = 0;
     std::function<void (std::uint64_t)> beforePublishForTesting_;
+    std::function<void (std::uint64_t)> afterDocumentCommitForTesting_;
     std::thread worker_;
 };
 
@@ -782,18 +1105,193 @@ SolsticeAudioProcessor::~SolsticeAudioProcessor()
 {
 }
 
-bool SolsticeAudioProcessor::loadPresetBytes (std::string bytes)
+namespace
+{
+std::array<juce::AudioParameterFloat*, 6> performanceParameters (
+    juce::AudioProcessor& processor)
 {
     std::array<juce::AudioParameterFloat*, 6> parameters {};
     for (std::size_t index = 0; index < parameters.size(); ++index)
         parameters[index] = static_cast<juce::AudioParameterFloat*> (
-            getParameters()[static_cast<int> (index)]);
-    return impl_->loadPreset (std::move (bytes), parameters);
+            processor.getParameters()[static_cast<int> (index)]);
+    return parameters;
+}
+} // namespace
+
+bool SolsticeAudioProcessor::loadPresetBytes (
+    std::string bytes, const bool keepPerformance)
+{
+    return impl_->loadPreset (
+        std::move (bytes), performanceParameters (*this), keepPerformance);
+}
+
+std::string SolsticeAudioProcessor::requestedPresetBytes() const
+{
+    return impl_->requestedPreset();
+}
+
+std::optional<std::uint64_t> SolsticeAudioProcessor::setDocument (
+    std::string bytes,
+    PluginDocument document,
+    const bool keepPerformance,
+    const std::uint64_t baseRevision)
+{
+    return impl_->setDocument (
+        std::move (bytes), std::move (document),
+        performanceParameters (*this), keepPerformance, baseRevision);
+}
+
+PluginDocumentSnapshot SolsticeAudioProcessor::documentSnapshot() const
+{
+    return impl_->documentSnapshot();
+}
+
+std::uint64_t SolsticeAudioProcessor::documentRevision() const
+{
+    return impl_->documentRevision();
+}
+
+float SolsticeAudioProcessor::editorScale() const
+{
+    return impl_->editorScale();
+}
+
+void SolsticeAudioProcessor::setEditorScale (const float scale)
+{
+    impl_->setEditorScale (scale);
+}
+
+PluginMpeLayout SolsticeAudioProcessor::mpeLayout() const noexcept
+{
+    return impl_->mpeLayout();
+}
+
+std::uint64_t SolsticeAudioProcessor::stateRestoreCount() const noexcept
+{
+    return impl_->restoreCount.load (std::memory_order_acquire);
+}
+
+bool SolsticeAudioProcessor::isPrepared() const noexcept
+{
+    return impl_->prepared.load (std::memory_order_acquire);
+}
+
+juce::AudioParameterFloat& SolsticeAudioProcessor::performanceParameter (
+    const std::size_t index)
+{
+    return *performanceParameters (*this).at (index);
+}
+
+bool SolsticeAudioProcessor::queueLocalMidi (
+    const PluginMidiEvent& event) noexcept
+{
+    if (event.size == 0 || event.size > 3)
+        return false;
+    const auto scope = impl_->localFifo.write (1);
+    if (scope.blockSize1 + scope.blockSize2 == 0)
+        return false;
+    impl_->localEvents[static_cast<std::size_t> (
+        scope.blockSize1 > 0 ? scope.startIndex1 : scope.startIndex2)] = event;
+    impl_->localWritten_.fetch_add (1, std::memory_order_release);
+    return true;
+}
+
+void SolsticeAudioProcessor::stopLocalNote (
+    const int channel,
+    const int note,
+    const int velocity) noexcept
+{
+    if (channel < 1 || channel > 16 || note < 0 || note > 127
+        || velocity < 0 || velocity > 127)
+        return;
+    const auto scope = impl_->localReleaseFifo.write (1);
+    if (scope.blockSize1 + scope.blockSize2 == 0)
+        return;
+    auto& release =
+        impl_->localReleases[static_cast<std::size_t> (
+            scope.blockSize1 > 0 ? scope.startIndex1 : scope.startIndex2)];
+    release.event.bytes = {
+        static_cast<std::uint8_t> (0x80 | (channel - 1)),
+        static_cast<std::uint8_t> (note),
+        static_cast<std::uint8_t> (velocity)};
+    release.event.size = 3;
+    release.event.local = true;
+    release.after =
+        impl_->localWritten_.load (std::memory_order_acquire);
+}
+
+std::size_t SolsticeAudioProcessor::readPlayedMidi (
+    PluginMidiEvent* const out,
+    const std::size_t capacity,
+    bool& overflow) noexcept
+{
+    overflow = impl_->playedOverflow.exchange (
+        false, std::memory_order_acq_rel);
+    const auto scope = impl_->playedFifo.read (static_cast<int> (std::min (
+        capacity,
+        static_cast<std::size_t> (impl_->playedFifo.getNumReady()))));
+    std::size_t count = 0;
+    const auto copy = [&] (const int start, const int size)
+    {
+        for (int index = start; index < start + size; ++index)
+            out[count++] = impl_->playedEvents[static_cast<std::size_t> (index)];
+    };
+    copy (scope.startIndex1, scope.blockSize1);
+    copy (scope.startIndex2, scope.blockSize2);
+    return count;
+}
+
+bool SolsticeAudioProcessor::readOutput (
+    synth::LiveOutputSnapshot& out) noexcept
+{
+    return impl_->capture.read (out);
+}
+
+void SolsticeAudioProcessor::stopNotes() noexcept
+{
+    impl_->resetRevision_.fetch_add (1, std::memory_order_acq_rel);
+}
+
+editor::EditorController& SolsticeAudioProcessor::editorController()
+{
+    if (editorController_ != nullptr)
+        return *editorController_;
+
+    editorEngine_ = std::make_unique<PluginEditorEngine> (*this);
+    editor::EditorPlatform platform;
+    platform.profile = editor::ShellProfile::Plugin;
+    const auto documents = win::knownFolder (win::KnownFolder::Documents);
+    platform.paths = editor::standardEditorPaths (pluginUserPresets (
+        solsticeSettingsFile(),
+        documents.status.ok
+            ? documents.path
+            : std::filesystem::path (
+                  juce::File::getSpecialLocation (
+                      juce::File::userDocumentsDirectory)
+                      .getFullPathName()
+                      .toWideCharPointer())));
+    platform.reveal = [] (const std::filesystem::path& path)
+    {
+        juce::File (juce::String (path.wstring().c_str())).revealToUser();
+    };
+    platform.openUrl = [] (const std::string& url)
+    {
+        juce::URL (juce::String::fromUTF8 (url.c_str()))
+            .launchInDefaultBrowser();
+    };
+    editorController_ = std::make_unique<editor::EditorController> (
+        *editorEngine_, std::move (platform));
+    editorEngine_->setRestoreCallback ([this]
+    {
+        editorEngine_->showProcessorPreset (*editorController_);
+    });
+    editorEngine_->showProcessorPreset (*editorController_);
+    return *editorController_;
 }
 
 bool SolsticeAudioProcessor::retryPreset()
 {
-    const auto bytes = impl_->state.requestedPreset;
+    const auto bytes = impl_->requestedPreset();
     std::array<juce::AudioParameterFloat*, 6> parameters {};
     for (std::size_t index = 0; index < parameters.size(); ++index)
         parameters[index] = static_cast<juce::AudioParameterFloat*> (
@@ -809,8 +1307,7 @@ void SolsticeAudioProcessor::setMpeLayout (const PluginMpeLayout& layout)
         copy.mode = PluginMpeMode::Lower;
     copy.memberChannels = std::clamp (
         copy.memberChannels, 1, 15);
-    impl_->state.mpe = copy;
-    impl_->updateMpeLayout (copy);
+    impl_->setMpe (copy);
 }
 
 void SolsticeAudioProcessor::setCompilePublishHookForTesting (
@@ -819,9 +1316,38 @@ void SolsticeAudioProcessor::setCompilePublishHookForTesting (
     impl_->setCompilePublishHookForTesting (std::move (hook));
 }
 
+void SolsticeAudioProcessor::setDocumentCommitHookForTesting (
+    std::function<void (std::uint64_t)> hook)
+{
+    impl_->setDocumentCommitHookForTesting (std::move (hook));
+}
+
 bool SolsticeAudioProcessor::candidateReadyForTesting() const noexcept
 {
     return impl_->candidateReadyForTesting();
+}
+
+std::size_t
+SolsticeAudioProcessor::processedDawMidiEventCountForTesting()
+    const noexcept
+{
+    return impl_->processedDawMidiEventCount_.load (
+        std::memory_order_relaxed);
+}
+
+std::size_t
+SolsticeAudioProcessor::processedLocalMidiEventCountForTesting()
+    const noexcept
+{
+    return impl_->processedLocalMidiEventCount_.load (
+        std::memory_order_relaxed);
+}
+
+bool SolsticeAudioProcessor::
+    mergedDawBeforeLocalAtEqualOffsetForTesting() const noexcept
+{
+    return impl_->mergedDawBeforeLocalAtEqualOffset_.load (
+        std::memory_order_relaxed);
 }
 
 PluginEditorState SolsticeAudioProcessor::editorState()
@@ -866,17 +1392,17 @@ void SolsticeAudioProcessor::processBlock (
     for (std::size_t index = 0; index < parameters.size(); ++index)
         parameters[index] = static_cast<juce::AudioParameterFloat*> (
             getParameters()[static_cast<int> (index)]);
-    impl_->processBlock (buffer, midi, parameters);
+    impl_->processBlock (buffer, midi, parameters, getSampleRate());
 }
 
 bool SolsticeAudioProcessor::hasEditor() const
 {
-    return false;
+    return true;
 }
 
 juce::AudioProcessorEditor* SolsticeAudioProcessor::createEditor()
 {
-    return nullptr;
+    return new SolsticeAudioProcessorEditor (*this, editorController());
 }
 
 bool SolsticeAudioProcessor::acceptsMidi() const

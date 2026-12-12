@@ -1,4 +1,5 @@
 #include "editor/EditorRegistration.h"
+#include "DesktopEditorEngine.h"
 #include "HostTestState.h"
 #include "PresetDocumentModel.h"
 #include "StructureProjection.h"
@@ -223,8 +224,9 @@ struct Fixture
           [] { return std::uint64_t { 1 }; } }
     };
     app::HostService hostService;
+    app::DesktopEditorEngine engine { hostService };
     app::editor::EditorParts parts {
-        shell, synth, routing, effects, workspace, global, unsaved, session, state, wiring, hostService, {},
+        shell, synth, routing, effects, workspace, global, unsaved, session, state, wiring, engine, {},
         [] {}, [this](const std::string& message) { messages.push_back(message); }
     };
     std::vector<std::string> messages;
@@ -687,7 +689,7 @@ TEST_CASE("A browser macro move leaves the preset bytes and the unsaved state, a
     fixture.parts.openPresetBrowser();
 
     // The test has no VST3 engine, so PRESETS, the macros, and the piano give the audition notice.
-    const auto notices = app::editor::auditionNotices(fixture.hostService);
+    const auto notices = app::editor::auditionNotices(fixture.engine);
     REQUIRE(notices.size() == 1);
     CHECK(notices.front().kind == ui::HelpNoticeKind::LivePerformance);
     REQUIRE(fixture.browser.model().auditionNotices.size() == 1);

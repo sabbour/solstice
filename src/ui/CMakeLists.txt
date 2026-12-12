@@ -137,6 +137,7 @@ add_library(solstice_ui STATIC
     panels/AboutPanel.cpp
     panels/AppMenu.cpp
     panels/AudioMidiSettings.cpp
+    panels/MidiSettingsPanel.cpp
     panels/ControlFactory.cpp
     panels/CoverCropPanel.cpp
     panels/WorkflowPage.cpp

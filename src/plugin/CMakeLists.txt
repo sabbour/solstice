@@ -1,6 +1,9 @@
 add_library(solstice_plugin STATIC
+    PluginEditorEngine.cpp
+    PluginPaths.cpp
     PluginState.cpp
-    SolsticeAudioProcessor.cpp)
+    SolsticeAudioProcessor.cpp
+    SolsticeAudioProcessorEditor.cpp)
 target_include_directories(solstice_plugin PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(solstice_plugin
     PRIVATE

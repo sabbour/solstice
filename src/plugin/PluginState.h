@@ -8,7 +8,7 @@
 
 namespace solstice::plugin
 {
-inline constexpr std::uint32_t stateFormatVersion = 1;
+inline constexpr std::uint32_t stateFormatVersion = 2;
 
 inline constexpr std::array<const char*, 6> performanceParameterIds {
     "solstice.performance.macro1",
@@ -36,6 +36,32 @@ struct PluginMpeLayout
     int memberChannels = 15;
 };
 
+/** Names the source of the open editor document in the plug-in state. */
+enum class PluginDocumentSource : std::uint8_t
+{
+    Draft = 0,
+    UserFile = 1,
+    Factory = 2
+};
+
+inline constexpr float minimumEditorScale = 0.68F;
+inline constexpr float maximumEditorScale = 2.0F;
+inline constexpr float defaultEditorScale = 0.75F;
+
+/**
+ * The editor document facts that a host project keeps with the preset bytes.
+ * path is UTF-8 and empty for a draft. savedDigest is the uppercase SHA-256
+ * hex of the bytes last saved or opened, or empty when no saved copy exists.
+ * Any thread can copy the value. It owns no host resource.
+ */
+struct PluginDocument
+{
+    std::string path;
+    PluginDocumentSource source = PluginDocumentSource::Draft;
+    std::string savedDigest;
+    float editorScale = defaultEditorScale;
+};
+
 /**
  * One versioned project state value.
  * The value owns exact requested and accepted preset bytes.
@@ -47,6 +73,7 @@ struct PluginState
     std::string acceptedPreset;
     std::array<float, 6> performance {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F};
     PluginMpeLayout mpe;
+    PluginDocument document;
 };
 
 /** The result of one state decode. The decoded state owns copied bytes. */
@@ -60,6 +87,8 @@ struct PluginStateDecode
     };
 
     Status status = Status::Corrupt;
+    /** The frame version. A version 1 frame has a default document. */
+    std::uint32_t version = 0;
     PluginState state;
     std::vector<std::uint8_t> opaque;
     std::string error;
@@ -79,9 +108,11 @@ struct PluginStateDecode
     const PluginState& state);
 
 /**
- * Decodes an untrusted state. A corrupt value reports Corrupt.
- * A complete frame with another version reports UnsupportedVersion and keeps
- * the exact frame in opaque for a byte-identical next save.
+ * Decodes an untrusted state. A corrupt value reports Corrupt. A document path
+ * that is not valid UTF-8 or that contains a NUL byte is corrupt.
+ * Version 1 and version 2 frames decode. A framed state with another version
+ * reports UnsupportedVersion and keeps the exact input in opaque for a
+ * byte-identical next save.
  */
 [[nodiscard]] PluginStateDecode decodePluginState (
     const void* data, std::size_t size);

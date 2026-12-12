@@ -1,4 +1,4 @@
-#include "editor/EditorRegistration.h"
+#include "registrations/EditorRegistration.h"
 
 #include "PresetDocumentModel.h"
 #include "PresetHistory.h"
@@ -8,15 +8,14 @@
 #include "panels/AboutPanel.h"
 #include "panels/AppMenu.h"
 #include "panels/AudioMidiSettings.h"
+#include "panels/MidiSettingsPanel.h"
 #include "panels/NewPresetPanel.h"
-
-#include <juce_audio_devices/juce_audio_devices.h>
 
 #include <memory>
 #include <optional>
 #include <vector>
 
-namespace solstice::app::editor
+namespace solstice::editor
 {
 namespace
 {
@@ -26,33 +25,9 @@ const juce::String stepAction { "Click the preset name to open the preset browse
 const juce::String playOnlyHistoryReason { "This preset format is play-only, so it has no edit history." };
 const juce::String playOnlyHistoryAction { "Open or make a preset in a supported format to edit it." };
 const juce::String animationReason { "Solstice has no interface motion to turn off." };
-const juce::String audioClosedText { "Audio output opens when the VST3 plugin is ready." };
-const juce::String audioClosedAction { "Close this dialog and wait for VST3 Ready." };
 
 // The first template is a blank Standard preset. The blank row is init MPE. The Factory Library templates follow.
 const ui::PresetTemplateModel standardTemplate { "standard", "init Standard", "Standard" };
-
-juce::String sampleRateText(double rate)
-{
-    return juce::String(juce::roundToInt(rate)) + " Hz";
-}
-
-juce::String bufferText(int samples, double rate)
-{
-    const auto milliseconds = rate > 0.0 ? samples * 1000.0 / rate : 0.0;
-    return juce::String(samples) + " samples (" + juce::String(milliseconds, 1) + " ms)";
-}
-
-bool hasActiveNote(const host::HostMidiFeedbackSnapshot& feedback, const juce::String& identifier)
-{
-    for (std::size_t index = 0; index < feedback.noteCount; ++index)
-    {
-        const auto& note = feedback.notes[index];
-        if (note.active && !note.local && identifier == juce::String(note.sourceId.data()))
-            return true;
-    }
-    return false;
-}
 
 std::string errorText(const PresetSessionResult& result)
 {
@@ -61,22 +36,17 @@ std::string errorText(const PresetSessionResult& result)
 
 // The top bar commands, the four overlays that the top bar opens, and the preset history. The shell callbacks own
 // this object, so it lives as long as the shell.
-class TopBarController final : private juce::Timer
+class TopBarController final
 {
 public:
     explicit TopBarController(EditorParts& parts) : parts_(parts), openDocument_(parts.shell.documentCallback())
     {
         about_.setModel({ solstice::nativeVersion, solstice::buildCommit });
         about_.setActionCallback([this](const ui::AboutAction& action) { aboutAction(action); });
-        menu_.setModel({ false, false, animationReason });
+        menu_.setModel({ false, false, animationReason, parts_.profile });
         menu_.setCommandCallback([this](ui::AppMenuCommand command) { menuCommand(command); });
-        audio_.setActionCallback([this](const ui::AudioMidiAction& action) { audioAction(action); });
+        midi_.setActionCallback([this](const ui::AudioMidiAction& action) { midiAction(action); });
         newPreset_.setActionCallback([this](const ui::NewPresetAction& action) { newPresetAction(action); });
-    }
-
-    ~TopBarController() override
-    {
-        stopTimer();
     }
 
     TopBarController(const TopBarController&) = delete;
@@ -110,17 +80,17 @@ public:
                     sendDocument(ui::DocumentCommand::Open);
                 return;
             case ui::TopBarCommand::Undo:
-                restore(history_.undo(parts_.session));
+                restore(history().undo(parts_.session));
                 return;
             case ui::TopBarCommand::Redo:
-                restore(history_.redo(parts_.session));
+                restore(history().redo(parts_.session));
                 return;
             case ui::TopBarCommand::Analyzer:
                 if (parts_.panelAction)
                     parts_.panelAction(ui::ShowAnalyzer {});
                 return;
             case ui::TopBarCommand::MidiReset:
-                parts_.host.resetMidi();
+                parts_.engine.resetNotes();
                 return;
             case ui::TopBarCommand::Menu:
                 parts_.shell.showModal(&menu_, &parts_.shell.menuButton());
@@ -131,7 +101,9 @@ public:
     void master(const ui::ControlEvent& event)
     {
         // MASTER sets the host output level. It writes no preset byte, so the history and the unsaved marker stay.
-        const auto result = parts_.host.setOutputLevel(juce::jlimit(0.0, 1.0, event.value));
+        // A drag sends Preview values. Commit, Cancel, and Reset end the host automation gesture.
+        const auto edge = event.gesture == ui::ControlGesture::Preview ? GestureEdge::Change : GestureEdge::End;
+        const auto result = parts_.engine.setPerformance(PerformanceControl::Master, juce::jlimit(0.0, 1.0, event.value), edge);
         if (!result.ok() && event.gesture != ui::ControlGesture::Preview && parts_.showMessage)
             parts_.showMessage(result.error);
         update();
@@ -141,28 +113,28 @@ public:
     void update()
     {
         applyPendingTemplate();
-        history_.observe(parts_.session);
+        history().observe(parts_.session);
 
         // The main window names a new preset init MPE. A preset from a template keeps the template name.
         if (templateName_.isNotEmpty() && !parts_.session.path() && parts_.session.revision() == templateRevision_)
             parts_.shell.setDocument(documentModel(parts_.session, templateName_));
 
         ui::TopBarModel model;
-        model.canUndo = history_.canUndo() && parts_.session.editable();
-        model.canRedo = history_.canRedo() && parts_.session.editable();
+        model.canUndo = history().canUndo() && parts_.session.editable();
+        model.canRedo = history().canRedo() && parts_.session.editable();
         model.canStep = parts_.canStepPreset && parts_.canStepPreset();
         model.stepReason = stepReason;
         model.stepAction = stepAction;
         model.historyNotice = historyNotice();
         model.analyzer = !parts_.panel.source.has_value();
-        const auto level = parts_.host.outputLevel();
+        const auto level = parts_.engine.masterLevel();
         model.master.value = level.value_or(0.0);
         model.master.defaultValue = model.master.value;
         model.master.enabled = level.has_value();
         // MASTER shows the text of the plugin Volume parameter, for example -6.0 dB. Without it, MASTER shows a percent.
-        model.master.format = [text = parts_.host.outputLevelFormat()](double value)
+        model.master.format = [&engine = parts_.engine](double value)
         {
-            const auto shown = text(value);
+            const auto shown = juce::String(juce::CharPointer_UTF8(engine.masterText(value).c_str()));
             return shown.isNotEmpty() ? shown : juce::String(juce::roundToInt(value * 100.0)) + "%";
         };
         parts_.shell.setTopBarModel(model);
@@ -226,7 +198,10 @@ private:
                 return;
             case ui::AppMenuCommand::AudioMidiSettings:
                 // The settings replace the menu. Their close gives the focus back to the menu button.
-                showAudio();
+                if (parts_.openDeviceSettings)
+                    parts_.openDeviceSettings();
+                else
+                    showMidi();
                 return;
             case ui::AppMenuCommand::Manual:
                 parts_.shell.closeModal();
@@ -331,200 +306,71 @@ private:
         templateName_ = fromFile ? juce::String(juce::CharPointer_UTF8(templates_[static_cast<std::size_t>(index - 1)].name.c_str()))
                                  : standardTemplate.name;
         templateRevision_ = parts_.session.revision();
-        history_ = PresetHistory();
+        history() = PresetHistory();
         parts_.wiring.documentReplaced();
         if (parts_.refresh)
             parts_.refresh();
     }
 
-    void showAudio()
+    void showMidi()
     {
-        audio_.setModel(audioModel());
-        parts_.shell.showModal(&audio_, &parts_.shell.menuButton());
-        startTimerHz(20);
+        midi_.setModel(midiModel());
+        parts_.shell.showModal(&midi_, &parts_.shell.menuButton());
     }
 
-    ui::AudioMidiModel audioModel()
+    ui::MpeSettingsModel midiModel() const
     {
-        ui::AudioMidiModel model;
-        auto* devices = parts_.host.audioDevices();
-        if (devices == nullptr)
-        {
-            model.available = false;
-            model.unavailableText = audioClosedText;
-            model.unavailableAction = audioClosedAction;
-        }
-        else
-        {
-            for (auto* type : devices->getAvailableDeviceTypes())
-            {
-                model.driver.options.add(type->getTypeName());
-                if (type == devices->getCurrentDeviceTypeObject())
-                    model.driver.selected = model.driver.options.size() - 1;
-            }
-
-            const auto setup = devices->getAudioDeviceSetup();
-            if (auto* type = devices->getCurrentDeviceTypeObject())
-            {
-                model.device.options = type->getDeviceNames(false);
-                model.device.selected = model.device.options.indexOf(setup.outputDeviceName);
-            }
-
-            if (auto* device = devices->getCurrentAudioDevice())
-            {
-                const auto rate = device->getCurrentSampleRate();
-                for (const auto available : device->getAvailableSampleRates())
-                {
-                    model.sampleRate.options.add(sampleRateText(available));
-                    if (juce::approximatelyEqual(available, rate))
-                        model.sampleRate.selected = model.sampleRate.options.size() - 1;
-                }
-                for (const auto size : device->getAvailableBufferSizes())
-                {
-                    model.bufferSize.options.add(bufferText(size, rate));
-                    if (size == device->getCurrentBufferSizeSamples())
-                        model.bufferSize.selected = model.bufferSize.options.size() - 1;
-                }
-            }
-        }
-
-        const auto feedback = parts_.host.feedback();
-        for (const auto& input : juce::MidiInput::getAvailableDevices())
-        {
-            ui::MidiInputModel row;
-            row.id = input.identifier;
-            row.name = input.name;
-            row.enabled = devices != nullptr && devices->isMidiInputDeviceEnabled(input.identifier);
-            row.active = hasActiveNote(feedback, input.identifier);
-            model.inputs.push_back(row);
-        }
-        const auto layout = parts_.host.mpeLayout();
-        model.mpe = { layout.enabled, layout.upperZone, layout.memberChannels };
-        model.level = level();
-        return model;
+        const auto layout = parts_.engine.mpe();
+        return { layout.enabled, layout.upperZone, layout.memberChannels };
     }
 
-    double level()
+    void midiAction(const ui::AudioMidiAction& action)
     {
-        auto* devices = parts_.host.audioDevices();
-        if (devices == nullptr)
-            return 0.0;
-        if (meter_ == nullptr)
-            meter_ = devices->getOutputLevelGetter();
-        return meter_ != nullptr ? juce::jlimit(0.0, 1.0, meter_->getCurrentLevel()) : 0.0;
-    }
-
-    void timerCallback() override
-    {
-        if (parts_.shell.modal() != &audio_)
-        {
-            stopTimer();
-            meter_ = nullptr;
-            return;
-        }
-
-        const auto feedback = parts_.host.feedback();
-        std::vector<bool> active;
-        for (const auto& input : audio_.model().inputs)
-            active.push_back(hasActiveNote(feedback, input.id));
-        audio_.setActivity(level(), active);
-    }
-
-    void audioAction(const ui::AudioMidiAction& action)
-    {
-        auto* devices = parts_.host.audioDevices();
-        const auto apply = [this, devices](const std::function<void(juce::AudioDeviceManager::AudioDeviceSetup&)>& change)
-        {
-            auto setup = devices->getAudioDeviceSetup();
-            change(setup);
-            const auto error = devices->setAudioDeviceSetup(setup, true);
-            if (error.isNotEmpty() && parts_.showMessage)
-                parts_.showMessage(error.toStdString());
-        };
-
+        auto layout = parts_.engine.mpe();
         switch (action.kind)
         {
-            case ui::AudioMidiAction::Kind::Driver:
-                if (devices != nullptr && action.index >= 0 && action.index < devices->getAvailableDeviceTypes().size())
-                    devices->setCurrentAudioDeviceType(devices->getAvailableDeviceTypes()[action.index]->getTypeName(), true);
-                break;
-            case ui::AudioMidiAction::Kind::Device:
-                if (devices != nullptr && action.index >= 0 && action.index < audio_.model().device.options.size())
-                {
-                    const auto name = audio_.model().device.options[action.index];
-                    apply([&name](auto& setup) { setup.outputDeviceName = name; });
-                }
-                break;
-            case ui::AudioMidiAction::Kind::SampleRate:
-                if (auto* device = devices != nullptr ? devices->getCurrentAudioDevice() : nullptr;
-                    device != nullptr && action.index >= 0 && action.index < device->getAvailableSampleRates().size())
-                {
-                    const auto rate = device->getAvailableSampleRates()[action.index];
-                    apply([rate](auto& setup) { setup.sampleRate = rate; });
-                }
-                break;
-            case ui::AudioMidiAction::Kind::BufferSize:
-                if (auto* device = devices != nullptr ? devices->getCurrentAudioDevice() : nullptr;
-                    device != nullptr && action.index >= 0 && action.index < device->getAvailableBufferSizes().size())
-                {
-                    const auto size = device->getAvailableBufferSizes()[action.index];
-                    apply([size](auto& setup) { setup.bufferSize = size; });
-                }
-                break;
-            case ui::AudioMidiAction::Kind::PlayTestTone:
-                if (devices != nullptr)
-                    devices->playTestSound();
-                return;
             case ui::AudioMidiAction::Kind::MpeEnabled:
-            case ui::AudioMidiAction::Kind::MpeZone:
-            case ui::AudioMidiAction::Kind::MpeChannels:
-            {
-                // One layout applies to every input and the piano strip.
-                auto layout = parts_.host.mpeLayout();
-                if (action.kind == ui::AudioMidiAction::Kind::MpeEnabled)
-                    layout.enabled = action.enabled;
-                else if (action.kind == ui::AudioMidiAction::Kind::MpeZone)
-                    layout.upperZone = action.index == 1;
-                else
-                    layout.memberChannels = juce::jlimit(1, 15, action.index + 1);
-                if (const auto result = parts_.host.setMpeLayout(layout); !result.ok() && parts_.showMessage)
-                    parts_.showMessage(result.error);
+                layout.enabled = action.enabled;
                 break;
-            }
-            case ui::AudioMidiAction::Kind::MidiInput:
-                parts_.host.setMidiInputEnabled(action.id, action.enabled);
+            case ui::AudioMidiAction::Kind::MpeZone:
+                layout.upperZone = action.index == 1;
+                break;
+            case ui::AudioMidiAction::Kind::MpeChannels:
+                layout.memberChannels = juce::jlimit(1, 15, action.index + 1);
                 break;
             case ui::AudioMidiAction::Kind::ResetDefaults:
-                parts_.host.resetAudioSettings();
+                layout = MpeLayout {};
                 break;
             case ui::AudioMidiAction::Kind::Done:
-                stopTimer();
-                meter_ = nullptr;
                 parts_.shell.closeModal();
                 return;
+            default:
+                return;
         }
-
-        // A new device gets a new level meter. The settings keep the choice for the next start.
-        meter_ = nullptr;
-        parts_.host.saveAudioSettings();
-        // The control that sent the action is still in its callback. A new model can remove that control, so the
-        // panel gets the model after the callback returns.
-        const juce::Component::SafePointer<ui::AudioMidiSettings> safe { &audio_ };
+        // One layout applies to the host MIDI input and the piano strip.
+        if (const auto result = parts_.engine.setMpe(layout); !result.ok() && parts_.showMessage)
+            parts_.showMessage(result.error);
+        // The control that sent the action is still in its callback, so the panel gets the model after it returns.
+        const juce::Component::SafePointer<ui::MidiSettingsPanel> safe { &midi_ };
         juce::MessageManager::callAsync([this, safe]
         {
             if (safe != nullptr)
-                audio_.setModel(audioModel());
+                midi_.setModel(midiModel());
         });
+    }
+
+    PresetHistory& history() noexcept
+    {
+        return parts_.history != nullptr ? *parts_.history : ownHistory_;
     }
 
     EditorParts& parts_;
     std::function<void(ui::DocumentCommand)> openDocument_;
-    PresetHistory history_;
+    PresetHistory ownHistory_;
     ui::AboutPanel about_;
     ui::AppMenu menu_;
-    ui::AudioMidiSettings audio_;
+    ui::MidiSettingsPanel midi_;
     ui::NewPresetPanel newPreset_;
-    juce::AudioDeviceManager::LevelMeter::Ptr meter_;
     std::vector<PresetTemplate> templates_;
     std::optional<int> pending_;
     std::shared_ptr<const preset::PresetDocument> pendingDocument_;
@@ -543,8 +389,14 @@ void registerTopBar(EditorParts& parts)
     // The status callback of the main window only shows the VST3 status. The controller also reads the output level
     // that each plugin load sets. An open preset browser also updates its audition notices, because the VST3 engine
     // can become ready or fail while the browser shows.
-    parts.host.setStatusCallback([&parts, controller](const ui::HostStatusModel& status)
+    parts.engine.setStatusCallback([&parts, controller](const EngineStatus& value)
     {
+        ui::HostStatusModel status;
+        status.state = value.state == EngineState::Ready   ? ui::HostState::Ready
+                     : value.state == EngineState::Error   ? ui::HostState::Error
+                                                           : ui::HostState::Loading;
+        status.text = juce::String(juce::CharPointer_UTF8(value.text.c_str()));
+        status.detail = juce::String(juce::CharPointer_UTF8(value.detail.c_str()));
         parts.shell.setHostStatus(status);
         if (parts.refresh)
             parts.refresh();
@@ -556,4 +408,4 @@ void registerTopBar(EditorParts& parts)
     parts.updateTopBar = [controller] { controller->update(); };
     parts.modelUpdates.push_back([controller] { controller->update(); });
 }
-} // namespace solstice::app::editor
+} // namespace solstice::editor

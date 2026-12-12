@@ -1,20 +1,443 @@
 #include "EditorController.h"
 
+#include "EditorView.h"
+#include "PresetDocumentModel.h"
+#include "Win.h"
+#include "registrations/EditorRegistration.h"
+
 #include <utility>
 
 namespace solstice::editor
 {
+struct EditorController::Attachment
+{
+    Attachment(EditorController& owner, EditorView& source)
+        : view(source),
+          parts { source.shell(), source.synth(), source.routing(), source.effects(), source.workspace(),
+                  source.global(), source.unsaved(), owner.session_, owner.state_, owner.wiring_, owner.engine_, {},
+                  [&owner] { owner.refresh(); },
+                  [&owner](const std::string& message) { owner.showMessage(message); } }
+    {
+    }
+
+    EditorView& view;
+    EditorParts parts;
+    // Callbacks that touch the view check this token, so a result after detach does nothing.
+    std::shared_ptr<bool> alive { std::make_shared<bool>(true) };
+    bool hiddenPagesLaidOut { false };
+};
+
+EditorPaths standardEditorPaths(std::filesystem::path myPresets)
+{
+    EditorPaths paths;
+    paths.myPresets = std::move(myPresets);
+    const auto local = solstice::win::knownFolder(solstice::win::KnownFolder::LocalAppData);
+    const auto documents = solstice::win::knownFolder(solstice::win::KnownFolder::Documents);
+    if (local.status.ok && documents.status.ok)
+    {
+        paths.favorites = local.path / "Solstice" / "favorites.json";
+        paths.playlists = documents.path / "ROLI" / "Equator2" / "Playlists";
+    }
+    return paths;
+}
+
 EditorController::EditorController(
     EditorEngine& engine,
     EditorPlatform platform,
     solstice::win::RuntimeLog* log)
     : engine_(engine),
       platform_(std::move(platform)),
+      log_(log),
       session_(platform_.paths.factoryPresets, log),
-      wiring_(session_, state_, engine_)
+      wiring_(session_, state_, engine_),
+      library_({ {}, {}, [this] { libraryChanged(); }, log })
 {
     history_.observe(session_);
+    if (!platform_.paths.favorites.empty())
+        collections_ = std::make_unique<PresetCollections>(
+            platform_.paths.favorites, session_.factoryRoot(), platform_.paths.playlists);
 }
 
-EditorController::~EditorController() = default;
+EditorController::~EditorController()
+{
+    detach();
+    // A chooser result after this point finds the token expired, writes nothing, and calls nothing.
+    alive_.reset();
+    chooser_.reset();
+}
+
+EditorParts* EditorController::parts() noexcept
+{
+    return attachment_ != nullptr ? &attachment_->parts : nullptr;
+}
+
+void EditorController::attach(EditorView& view)
+{
+    detach();
+    attachment_ = std::make_unique<Attachment>(*this, view);
+    auto& parts = attachment_->parts;
+    auto& shell = view.shell();
+
+    shell.setProfile(platform_.profile);
+    shell.setSelectPluginCallback([this] { engine_.retry(); });
+    // The top bar registration keeps this callback and adds the New preset templates to it.
+    shell.setDocumentCallback([this](ui::DocumentCommand command) { handleDocumentCommand(command); });
+    shell.setTabCallback([this](ui::EditorTab tab) { showPage(tab); });
+    shell.setGlobalCallback([&view] { view.shell().showModal(&view.global(), &view.shell().globalButton()); });
+    view.global().setCloseCallback([&view] { view.shell().closeModal(); });
+
+    const auto control = [this](const ui::ControlEvent& event)
+    {
+        if (const auto result = wiring_.control(event); result.changed)
+            refresh();
+        else if (!result.ok())
+        {
+            showMessage(result.error);
+            refresh();
+        }
+    };
+    view.routing().setControlCallback(control);
+    view.effects().setControlCallback(control);
+    view.global().setControlCallback(control);
+    view.workspace().setMacroCallback(
+        [this, &view](const ui::MacroAction& action)
+        {
+            const auto result = wiring_.macro(action);
+            if (!result.ok())
+                showMessage(result.error);
+            view.workspace().setLiveMacros(engine_.liveMacros());
+        });
+    view.workspace().setPianoCallback(
+        [this](const ui::PianoGestureAction& action) { static_cast<void>(engine_.pianoGesture(action)); });
+
+    parts.log = log_;
+    parts.confirm = [this](std::string message, std::function<void()> accept) { confirm(message, std::move(accept)); };
+    parts.saveDocument = [this](std::function<void()> after) { saveDocument(std::move(after)); };
+    parts.browser = &view.browser();
+    parts.saveAs = &view.saveAs();
+    parts.userPresets = [this] { return platform_.paths.myPresets; };
+    parts.library = &library_;
+    parts.collections = collections_.get();
+    parts.refreshLibrary = [this] { scanLibrary(); };
+    parts.profile = platform_.profile;
+    parts.openDeviceSettings = platform_.openDeviceSettings;
+    parts.history = &history_;
+
+    // Each Equator2 replica slice connects its views in its own registration, in this fixed order.
+    registerPanelState(parts);
+    registerTopBar(parts);
+    registerSynth(parts);
+    registerRouting(parts);
+    registerEffects(parts);
+    registerWorkspace(parts);
+    registerGlobal(parts);
+    registerModulationPopup(parts);
+    registerGestures(parts);
+    registerUnsaved(parts);
+    registerPresetBrowser(parts);
+    registerSaveAs(parts);
+    registerHelp(parts);
+
+    refresh();
+}
+
+void EditorController::detach() noexcept
+{
+    stopTimer();
+    if (attachment_ == nullptr)
+        return;
+    // The top bar registration set the status callback with references to the parts.
+    engine_.setStatusCallback({});
+    *attachment_->alive = false;
+    attachment_.reset();
+}
+
+void EditorController::showPage(const ui::EditorTab tab)
+{
+    if (attachment_ == nullptr)
+        return;
+    if (tab == ui::EditorTab::Install)
+    {
+        if (platform_.openInstall)
+            platform_.openInstall();
+        return;
+    }
+
+    auto& view = attachment_->view;
+    auto& shell = view.shell();
+    page_ = tab;
+    shell.setSelectedTab(tab);
+    shell.setNavigationVisible(true);
+    juce::Component* page = &view.synth();
+    if (tab == ui::EditorTab::Routing)
+        page = &view.routing();
+    else if (tab == ui::EditorTab::Effects)
+        page = &view.effects();
+    // SYNTH, ROUTING, and EFFECTS share one lower workspace.
+    shell.setPage(page, ui::editorTabName(tab), &view.workspace());
+    if (platform_.editorShown)
+        platform_.editorShown();
+
+    // Notes released while another page showed must not show a new Lift on the first tick.
+    if (!isTimerRunning())
+        pianoFeedback_.resume([this] { return engine_.feedback(); });
+    startTimerHz(30);
+    if (!libraryOpened_)
+    {
+        libraryOpened_ = true;
+        scanLibrary();
+    }
+
+    // A page lays out when its bounds change. The first ROUTING layout takes about 28 ms in Release under x64
+    // emulation. The hidden pages get the page bounds once after the editor opens, so the first switch to them
+    // does less work.
+    if (attachment_ != nullptr && !attachment_->hiddenPagesLaidOut)
+    {
+        attachment_->hiddenPagesLaidOut = true;
+        const std::weak_ptr<bool> alive = attachment_->alive;
+        juce::Timer::callAfterDelay(1000, [this, alive]
+        {
+            if (alive.expired() || !*alive.lock() || attachment_ == nullptr)
+                return;
+            auto& view = attachment_->view;
+            for (auto* hidden : std::initializer_list<juce::Component*> { &view.synth(), &view.routing(), &view.effects() })
+                if (hidden->getParentComponent() == nullptr)
+                    hidden->setBounds(view.shell().pageBounds(true));
+        });
+    }
+}
+
+void EditorController::refresh()
+{
+    if (attachment_ == nullptr)
+        return;
+    auto& view = attachment_->view;
+    const auto live = engine_.liveMacros();
+    const auto pianoReady = engine_.pianoReady();
+    const auto hostState = view.shell().hostStatus().state;
+    const auto plugin = platform_.profile == ShellProfile::Plugin;
+    const juce::String pianoStatus = pianoReady ? juce::String()
+        : hostState == ui::HostState::Error ? juce::String(plugin ? "Engine unavailable" : "VST3 unavailable")
+                                            : juce::String(plugin ? "Waiting for engine..." : "Waiting for VST3...");
+    view.synth().setModel({ state_.values, state_.synth, true });
+    view.workspace().setModel({ state_.values, state_.synth, true, live, pianoReady, pianoStatus });
+    view.routing().setModel({ state_.values, true });
+    view.effects().setModel({ state_.values, true, session_.editable() });
+    view.global().setModel({ state_.values, true });
+    updateDocumentModel();
+    for (const auto& update : attachment_->parts.modelUpdates)
+        update();
+}
+
+void EditorController::updateDocumentModel()
+{
+    const auto pathName = session_.path() ? session_.path()->stem().wstring() : std::wstring(L"init MPE");
+    attachment_->view.shell().setDocument(documentModel(session_, juce::String(pathName.c_str())));
+}
+
+void EditorController::continueAfterUnsaved(std::function<void()> action)
+{
+    if (attachment_ != nullptr && attachment_->parts.continueAfterUnsaved)
+        attachment_->parts.continueAfterUnsaved(std::move(action));
+    else if (action)
+        action();
+}
+
+void EditorController::setPaths(EditorPaths paths)
+{
+    const auto newPresets = paths.myPresets != platform_.paths.myPresets;
+    platform_.paths = std::move(paths);
+    collections_.reset();
+    if (!platform_.paths.favorites.empty())
+        collections_ = std::make_unique<PresetCollections>(
+            platform_.paths.favorites, session_.factoryRoot(), platform_.paths.playlists);
+    if (attachment_ != nullptr)
+        attachment_->parts.collections = collections_.get();
+    if (newPresets && libraryOpened_)
+        scanLibrary();
+}
+
+void EditorController::scanLibrary()
+{
+    if (platform_.paths.myPresets.empty())
+        return;
+    library_.scan(session_.factoryRoot() / "Presets", platform_.paths.myPresets);
+}
+
+void EditorController::documentReplaced()
+{
+    wiring_.documentReplaced();
+    history_ = PresetHistory();
+    history_.observe(session_);
+    pianoFeedback_.clear();
+    refresh();
+}
+
+void EditorController::showMessage(const std::string& message)
+{
+    if (message.empty())
+        return;
+    juce::NativeMessageBox::showMessageBoxAsync(
+        juce::MessageBoxIconType::WarningIcon, "Solstice", juce::String(juce::CharPointer_UTF8(message.c_str())),
+        attachment_ != nullptr ? &attachment_->view.shell() : nullptr);
+}
+
+void EditorController::confirm(const std::string& message, std::function<void()> accept)
+{
+    auto options = juce::MessageBoxOptions::makeOptionsOkCancel(
+        juce::MessageBoxIconType::WarningIcon, "Solstice", juce::String(juce::CharPointer_UTF8(message.c_str())),
+        "Change", "Cancel", attachment_ != nullptr ? &attachment_->view.shell() : nullptr);
+    const std::weak_ptr<bool> alive = attachment_ != nullptr ? attachment_->alive : std::shared_ptr<bool> {};
+    juce::NativeMessageBox::showAsync(options, [alive, accept = std::move(accept)](int result)
+    {
+        const auto open = alive.lock();
+        if (result == 1 && open != nullptr && *open && accept)
+            accept();
+    });
+}
+
+void EditorController::libraryChanged()
+{
+    if (attachment_ == nullptr)
+        return;
+    auto& parts = attachment_->parts;
+    if (parts.updateBrowserModel)
+        parts.updateBrowserModel();
+    if (parts.updateTopBar)
+        parts.updateTopBar();
+}
+
+void EditorController::timerCallback()
+{
+    if (attachment_ == nullptr)
+    {
+        stopTimer();
+        return;
+    }
+    auto& view = attachment_->view;
+    // Onboarding and the INSTALL page of the desktop app show no lower workspace.
+    if (!view.shell().isNavigationVisible() || view.shell().selectedTab() == ui::EditorTab::Install)
+        return;
+    // Each setter returns at once when the value did not change, so an idle tick does no UI work.
+    view.workspace().setPianoFeedback(pianoFeedback_.map(engine_.feedback(), engine_.pitchBendRange()));
+    if (view.shell().hostStatus().state == ui::HostState::Ready)
+        view.workspace().setLiveMacros(engine_.liveMacros());
+    // Only the SYNTH page draws the live output. Another page clears it, so SYNTH never shows an old trace.
+    if (view.shell().selectedTab() == ui::EditorTab::Synth)
+    {
+        auto output = engine_.output();
+        view.synth().setLiveOutput(liveOutput_.map(
+            output.sequence != 0 ? std::optional<synth::LiveOutputSnapshot>(std::move(output)) : std::nullopt));
+    }
+    else
+    {
+        view.synth().setLiveOutput({});
+    }
+}
+
+void EditorController::reportSessionResult(const PresetSessionResult& result)
+{
+    if (result.ok)
+    {
+        wiring_.sync();
+        refresh();
+        return;
+    }
+    if (!result.error.empty())
+        showMessage(result.error);
+    else if (!result.diagnostics.empty())
+        showMessage(result.diagnostics.front().message);
+}
+
+void EditorController::choosePreset(std::function<void(const std::filesystem::path&)> complete)
+{
+    if (attachment_ == nullptr)
+        return;
+    // The chooser belongs to the controller, so a result after the window closed still applies.
+    const std::weak_ptr<bool> alive = alive_;
+    auto finish = [alive, complete = std::move(complete)](const std::optional<std::filesystem::path>& path)
+    {
+        if (alive.lock() != nullptr && path)
+            complete(*path);
+    };
+    if (platform_.chooseFile)
+    {
+        platform_.chooseFile(FileRequest::OpenPreset, std::move(finish));
+        return;
+    }
+
+    const auto start = juce::File(juce::String(platform_.paths.myPresets.wstring().c_str()));
+    chooser_ = std::make_unique<juce::FileChooser>("Open preset", start, "*.equatorpreset", true);
+    chooser_->launchAsync(
+        juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [finish = std::move(finish)](const juce::FileChooser& chooser)
+        {
+            const auto file = chooser.getResult();
+            finish(file != juce::File()
+                       ? std::optional<std::filesystem::path>(file.getFullPathName().toWideCharPointer())
+                       : std::nullopt);
+        });
+}
+
+void EditorController::saveDocument(std::function<void()> after)
+{
+    if (session_.path())
+    {
+        const auto result = session_.save();
+        reportSessionResult(result);
+        if (result.ok)
+        {
+            wiring_.documentSaved();
+            scanLibrary();
+            if (after)
+                after();
+        }
+        return;
+    }
+    if (attachment_ != nullptr && attachment_->parts.openSaveAs)
+        attachment_->parts.openSaveAs(std::move(after));
+}
+
+void EditorController::handleDocumentCommand(const ui::DocumentCommand command)
+{
+    switch (command)
+    {
+        case ui::DocumentCommand::New:
+            continueAfterUnsaved(
+                [this]
+                {
+                    const auto result = session_.newDocument();
+                    reportSessionResult(result);
+                    if (!result.ok)
+                        return;
+                    wiring_.documentReplaced();
+                    pianoFeedback_.clear();
+                });
+            return;
+        case ui::DocumentCommand::Open:
+            continueAfterUnsaved(
+                [this]
+                {
+                    choosePreset(
+                        [this](const std::filesystem::path& path)
+                        {
+                            const auto result = session_.open(path);
+                            reportSessionResult(result);
+                            if (result.ok)
+                            {
+                                wiring_.documentReplaced();
+                                pianoFeedback_.clear();
+                            }
+                        });
+                });
+            return;
+        case ui::DocumentCommand::Save:
+            saveDocument({});
+            return;
+        case ui::DocumentCommand::SaveAs:
+            if (attachment_ != nullptr && attachment_->parts.openSaveAs)
+                attachment_->parts.openSaveAs({});
+            return;
+    }
+}
 } // namespace solstice::editor

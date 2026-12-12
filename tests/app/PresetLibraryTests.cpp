@@ -1,4 +1,5 @@
 #include "PresetLibrary.h"
+#include "PresetSession.h"
 #include "Win.h"
 
 #include <doctest/doctest.h>

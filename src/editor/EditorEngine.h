@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -104,6 +105,12 @@ public:
         DocumentCommit commit,
         std::vector<std::string> changedFields,
         bool keepLiveValues) = 0;
+    /**
+     * Sends the file facts of the open document after Save wrote the same
+     * bytes to a file. The default does nothing, because the desktop
+     * product keeps no document state outside the session.
+     */
+    virtual void documentSaved(const DocumentCommit&) {}
     /** Repeats the latest blocked commit or engine load. It reports failure in status. */
     virtual void retry() = 0;
     /** Copies current live macro values. It cannot fail. */
@@ -116,6 +123,13 @@ public:
         const ui::PianoGestureAction& action) = 0;
     /** Stops editor and engine notes. It cannot fail. */
     virtual void resetNotes() = 0;
+    /**
+     * Ends each open performance gesture and releases the piano notes that
+     * the editor holds. Other notes and effect tails continue. A window calls
+     * it before it closes. The default does nothing, because the desktop
+     * window closes only when the application stops. It cannot fail.
+     */
+    virtual void releaseInput() noexcept {}
     /** Copies bounded MIDI feedback. It cannot fail. */
     virtual EngineFeedback feedback() const = 0;
     /** Copies the latest output snapshot, or an empty snapshot. */
@@ -126,5 +140,13 @@ public:
     virtual CommitResult setMpe(const MpeLayout& layout) = 0;
     /** Returns the current engine generation. It cannot fail. */
     virtual std::uint64_t generation() const noexcept = 0;
+    /** Returns the master level from 0 to 1, or no value while the engine has no master control. */
+    virtual std::optional<double> masterLevel() const { return std::nullopt; }
+    /** Returns the engine text of one master level. Empty text: the editor shows a percent. */
+    virtual std::string masterText(double) const { return {}; }
+    /** Returns true when new piano notes can start. */
+    virtual bool pianoReady() const { return liveMacros().available; }
+    /** Returns the pitch bend range of the MPE member channels in semitones. */
+    virtual int pitchBendRange() const { return 48; }
 };
 } // namespace solstice::editor

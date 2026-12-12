@@ -1,10 +1,10 @@
-#include "editor/EditorRegistration.h"
+#include "registrations/EditorRegistration.h"
 
 #include <memory>
 #include <type_traits>
 #include <variant>
 
-namespace solstice::app::editor
+namespace solstice::editor
 {
 namespace
 {
@@ -83,12 +83,12 @@ bool runRequest(EditorParts& parts, const ui::EditorRequest& request)
                 const auto result = parts.wiring.macro(value);
                 if (!result.ok() && parts.showMessage)
                     parts.showMessage(result.error);
-                parts.workspace.setLiveMacros(parts.host.liveMacros());
+                parts.workspace.setLiveMacros(parts.engine.liveMacros());
                 return false;
             }
             else if constexpr (std::is_same_v<Request, ui::PianoGestureAction>)
             {
-                static_cast<void>(parts.host.pianoGesture(value));
+                static_cast<void>(parts.engine.pianoGesture(value));
                 return false;
             }
             else if constexpr (std::is_same_v<Request, ui::ConnectionEdit>)
@@ -149,4 +149,4 @@ void registerPanelState(EditorParts& parts)
     parts.shell.setGlobalCallback([&parts] { parts.panelAction(ui::ToggleGlobal {}); });
     parts.global.setCloseCallback([&parts] { parts.panelAction(ui::CloseOverlay {}); });
 }
-} // namespace solstice::app::editor
+} // namespace solstice::editor

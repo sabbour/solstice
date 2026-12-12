@@ -1,4 +1,4 @@
-#include "editor/EditorRegistration.h"
+#include "registrations/EditorRegistration.h"
 
 #include "Win.h"
 
@@ -7,7 +7,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace solstice::app::editor
+namespace solstice::editor
 {
 namespace
 {
@@ -156,14 +156,14 @@ void registerPresetBrowser(EditorParts& parts)
                 details.lastModified = loaded->lastModified;
                 details.path = loaded->id;
                 details.tags = loaded->tags;
-                details.macros = parts.host.liveMacros().values;
+                details.macros = parts.engine.liveMacros().values;
                 if (loaded->type)
                     details.voiceMode = *loaded->type == ui::PresetKind::Mpe ? "MPE" : "Standard";
                 model.details = std::move(details);
             }
         }
         model.autoDetect = state->autoDetect;
-        model.auditionNotices = auditionNotices(parts.host);
+        model.auditionNotices = auditionNotices(parts.engine, parts.profile);
         parts.browser->setModel(std::move(model));
         if (parts.updateTopBar)
             parts.updateTopBar();
@@ -320,12 +320,13 @@ void registerPresetBrowser(EditorParts& parts)
                     }
                     else if constexpr (std::is_same_v<Action, ui::PlayMacro>)
                     {
-                        const auto result = parts.host.setMacroValue(value.index, value.value);
+                        const auto result = parts.engine.setPerformance(
+                            static_cast<PerformanceControl>(value.index), value.value, GestureEdge::Change);
                         if (!result.ok())
                             parts.showMessage(result.error);
                     }
                     else if constexpr (std::is_same_v<Action, ui::AuditionNote>)
-                        static_cast<void>(parts.host.pianoGesture(value.gesture));
+                        static_cast<void>(parts.engine.pianoGesture(value.gesture));
                     else if constexpr (std::is_same_v<Action, ui::PresetBrowserAction>)
                     {
                         std::visit(
@@ -488,4 +489,4 @@ void registerPresetBrowser(EditorParts& parts)
     parts.modelUpdates.push_back(update);
     update();
 }
-} // namespace solstice::app::editor
+} // namespace solstice::editor

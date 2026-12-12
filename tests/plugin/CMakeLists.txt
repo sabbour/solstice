@@ -1,8 +1,8 @@
 solstice_add_test(plugin
-    SOURCES PluginStateTests.cpp ProcessorTests.cpp)
+    SOURCES PluginEditorTests.cpp PluginStateTests.cpp ProcessorTests.cpp)
 target_link_libraries(
     solstice_tests_plugin
-    PRIVATE solstice_juce solstice_preset)
+    PRIVATE solstice_juce solstice_editor solstice_preset)
 
 set(solstice_vst3_path_header
     "${CMAKE_CURRENT_BINARY_DIR}/SolsticeVST3Path.h")

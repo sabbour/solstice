@@ -5,11 +5,11 @@
 #include <complex>
 #include <vector>
 
-namespace solstice::app
+namespace solstice::editor
 {
 namespace
 {
-constexpr auto capacity = host::LiveOutputSnapshot::capacity;
+constexpr auto capacity = synth::LiveOutputSnapshot::capacity;
 constexpr double pi = 3.14159265358979323846;
 // -72 dB: the floor of the spectrum axis. A quieter snapshot is silence.
 constexpr double floorDecibels = -72.0;
@@ -21,7 +21,7 @@ constexpr double lowHertz = 20.0;
 constexpr double highHertz = 20000.0;
 constexpr double fallbackSampleRate = 48000.0;
 
-std::vector<ui::GraphPoint> waveform(const host::LiveOutputSnapshot& snapshot)
+std::vector<ui::GraphPoint> waveform(const synth::LiveOutputSnapshot& snapshot)
 {
     const auto& samples = snapshot.samples;
     // The latest rising zero crossing that leaves a full window after it.
@@ -91,7 +91,7 @@ void transform(std::vector<std::complex<double>>& data)
     }
 }
 
-std::vector<ui::GraphPoint> spectrum(const host::LiveOutputSnapshot& snapshot)
+std::vector<ui::GraphPoint> spectrum(const synth::LiveOutputSnapshot& snapshot)
 {
     std::vector<std::complex<double>> data(capacity);
     auto windowSum = 0.0;
@@ -149,14 +149,14 @@ std::vector<ui::GraphPoint> spectrum(const host::LiveOutputSnapshot& snapshot)
 }
 } // namespace
 
-ui::AnalyzerSnapshot analyzeOutput(const host::LiveOutputSnapshot& snapshot)
+ui::AnalyzerSnapshot analyzeOutput(const synth::LiveOutputSnapshot& snapshot)
 {
     if (snapshot.sequence == 0 || ! (snapshot.peak >= silencePeak))
         return {};
     return { waveform(snapshot), spectrum(snapshot) };
 }
 
-const ui::AnalyzerSnapshot& LiveOutputMapper::map(const std::optional<host::LiveOutputSnapshot>& snapshot)
+const ui::AnalyzerSnapshot& LiveOutputMapper::map(const std::optional<synth::LiveOutputSnapshot>& snapshot)
 {
     if (! snapshot.has_value() || snapshot->sequence == 0)
     {
@@ -176,4 +176,4 @@ const ui::AnalyzerSnapshot& LiveOutputMapper::map(const std::optional<host::Live
     current_ = analyzeOutput(*snapshot);
     return current_;
 }
-} // namespace solstice::app
+} // namespace solstice::editor

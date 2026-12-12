@@ -1,9 +1,9 @@
-#include "editor/EditorRegistration.h"
+#include "registrations/EditorRegistration.h"
 
 #include <type_traits>
 #include <variant>
 
-namespace solstice::app::editor
+namespace solstice::editor
 {
 // The EFFECTS page sends slot clicks to the shared editor state. A type change and a slot move go to PresetWiring.
 // A plan with a missing-destination warning shows the routes that lost their destination. Main.cpp keeps the
@@ -33,4 +33,4 @@ void registerEffects(EditorParts& parts)
     parts.modelUpdates.push_back([&parts] { parts.effects.setPanelState(parts.panel); });
     parts.effects.setPanelState(parts.panel);
 }
-} // namespace solstice::app::editor
+} // namespace solstice::editor
