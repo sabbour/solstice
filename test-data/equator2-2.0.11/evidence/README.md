@@ -2,6 +2,25 @@
 
 These batches give export evidence for the first V1 scalar fields. Each batch is a set of user-created exports from Equator2 2.0.11 and a `confirmed.json` file. The [Phase 4 design](../../../docs/design/phase-4-preset-wiring.md#confirm-the-field-facts-in-equator2) defines the method. The [Controlled Mutation Protocol](../../../docs/specs/PRESET_FORMAT.md#controlled-mutation-protocol) defines one change for each export.
 
+## Parity ledger
+
+`parity-ledger.csv` has one row for every field in `preset-schema/2.0.11.document.json`. Each row records its control, host proof, differential proof, family, context, evidence, owner, and next action.
+
+Generate the ledger after a schema or proof change:
+
+```powershell
+python tools/schema/parity_ledger.py --write
+```
+
+Check the generated file and the focused failure cases:
+
+```powershell
+python tools/schema/parity_ledger.py --check
+python tools/schema/test_parity_ledger.py
+```
+
+The check fails on a missing field, a duplicate field, or an unknown proof status. Differential status uses case evidence until a field-isolated render exists.
+
 All exports start from the user preset `init MPE`. Its bytes match `../init-mpe.equatorpreset`. The exports contain no samples, wavetables, or factory presets.
 
 | Batch | Start preset | Fields | Exports |

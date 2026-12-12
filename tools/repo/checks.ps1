@@ -38,6 +38,16 @@ try {
         throw "The route index tests failed."
     }
 
+    python tools/schema/parity_ledger.py --check
+    if ($LASTEXITCODE -ne 0) {
+        throw "The parity ledger check failed."
+    }
+
+    python tools/schema/test_parity_ledger.py
+    if ($LASTEXITCODE -ne 0) {
+        throw "The parity ledger tests failed."
+    }
+
     python tools/repo/validate_assets.py
     if ($LASTEXITCODE -ne 0) {
         throw "The asset check failed."
