@@ -87,7 +87,9 @@ The effect stage adds one effect family at a time in slot order. Each effect has
 
 `FieldProof` remains the VST3 value audit. The local render diagnostic loads Equator2 directly as a VST3. It checks the preset UUID, scalar settings, modulation routes, and Strike curve in the state readback before it measures audio. The same preset bytes go to the Solstice runtime compiler.
 
-The harness compares two fresh renders per engine. For each scalar, it calculates the absolute difference between the Equator2 mean and the Solstice mean. The tolerance is the sum of both absolute repeat differences plus the quantization floor. Each spectrum band and envelope window uses this calculation independently. The report shows the component with the largest difference divided by tolerance.
+The harness compares two fresh renders per engine. For scalar feature `f`, the difference is `abs(mean(equator2(f)) - mean(solstice(f)))`. The tolerance is `abs(equator2_1(f) - equator2_2(f)) + abs(solstice_1(f) - solstice_2(f)) + quantizationFloor`. A feature passes when its difference is less than or equal to its tolerance. Each spectrum band and envelope window uses this calculation independently. The report shows the component with the largest difference divided by tolerance.
+
+The [parity ledger](../../test-data/equator2-2.0.11/evidence/parity-ledger.csv) maps every schema field to host-proof and differential-proof status. It uses `case-mismatch` only when a checked-in scalar render exercises that field in its case context. A field keeps `untested` until an isolated comparison proves its behavior. The ledger records the next action and owner for each remaining case.
 
 The first case uses one Pink Noise source on Dry. It needs no local assets. Two middle C notes with different velocities exercise the Strike route to the amp envelope level. The report records the preset and VST3 SHA-256 hashes, the MIDI bytes and frames, and the audio format. It stores metrics rather than audio.
 
