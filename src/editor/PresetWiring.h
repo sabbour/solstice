@@ -243,6 +243,8 @@ public:
      * the host without restoring the old live values.
      */
     void documentReplaced(bool preserveLiveValues = false);
+    /** Sends the path, source, and saved digest to the engine after Save wrote the open bytes. */
+    void documentSaved();
 
 private:
     struct MacroGesture
@@ -253,6 +255,7 @@ private:
 
     bool macroTagsCurrent(const MacroGesture& tags) const;
     void clearMacroGestures();
+    DocumentCommit currentCommit() const;
     std::string publish(
         const preset::PlanResult& plan,
         bool keepLiveValues);

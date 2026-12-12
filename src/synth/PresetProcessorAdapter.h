@@ -5,6 +5,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include <array>
+#include <cstdint>
 
 namespace solstice::synth
 {
@@ -31,6 +32,20 @@ struct MidiChannelLayout
     [[nodiscard]] int lastMemberChannel() const noexcept;
 };
 
+/** One short MIDI event from the editor. The audio thread owns it for one call. */
+struct AdditionalMidiEvent
+{
+    std::array<std::uint8_t, 3> bytes {};
+    std::uint8_t size = 0;
+};
+
+struct ProcessedMidiEventCounts
+{
+    std::size_t daw = 0;
+    std::size_t local = 0;
+    bool dawBeforeLocalAtEqualOffset = false;
+};
+
 /**
  * Translates one JUCE MIDI block into bounded native processor blocks.
  * The adapter borrows the processor. The caller stops audio before it destroys
@@ -47,17 +62,30 @@ public:
         juce::AudioBuffer<float>& buffer,
         juce::MidiBuffer& midi,
         const PerformanceSnapshot& performance = {},
-        const MidiChannelLayout& layout = {}) noexcept;
+        const MidiChannelLayout& layout = {},
+        const AdditionalMidiEvent* additional = nullptr,
+        std::size_t additionalCount = 0) noexcept;
 
     // Control thread. The shared processor clears all voice and effect state.
     void reset() noexcept;
+    // Test control. Returns counts from the latest audio call. The test must
+    // read this after that call.
+    [[nodiscard]] ProcessedMidiEventCounts
+    eventCountsForTesting() const noexcept;
 
 private:
-    static constexpr std::size_t maximumMidiEvents = 1024;
+    static constexpr std::size_t maximumRawMidiEvents = 1024;
+    static constexpr std::size_t maximumMpeExpansion = 15;
+    static constexpr std::size_t maximumExpandedMidiEvents =
+        maximumRawMidiEvents * maximumMpeExpansion;
+    static constexpr std::size_t maximumChunkMidiEvents =
+        maximumExpandedMidiEvents * 2;
 
     PresetProcessor& processor_;
     StereoBlock block_ {};
-    std::array<MidiEvent, maximumMidiEvents> events_ {};
-    std::array<MidiEvent, maximumMidiEvents> chunkEvents_ {};
+    std::array<MidiEvent, maximumExpandedMidiEvents> dawEvents_ {};
+    std::array<MidiEvent, maximumExpandedMidiEvents> localEvents_ {};
+    std::array<MidiEvent, maximumChunkMidiEvents> chunkEvents_ {};
+    ProcessedMidiEventCounts eventCounts_ {};
 };
 } // namespace solstice::synth

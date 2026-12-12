@@ -533,6 +533,70 @@ TEST_CASE("The top bar and its overlays match the committed snapshots on the ful
         }
 }
 
+TEST_CASE("The Plugin profile changes no pixel under the top bar on the pages and the overlays at both scales")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
+
+    // Counts the different pixels under the top bar of the two images.
+    const auto differentUnderTopBar = [](const juce::Image& desktop, const juce::Image& plugin, double scale)
+    {
+        REQUIRE(desktop.getBounds() == plugin.getBounds());
+        auto count = 0;
+        for (int y = juce::roundToInt(ui::tokens::canvas::topBar.height * scale); y < desktop.getHeight(); ++y)
+            for (int x = 0; x < desktop.getWidth(); ++x)
+                count += channelDifference(desktop.getPixelAt(x, y), plugin.getPixelAt(x, y)) > channelTolerance ? 1 : 0;
+        return count;
+    };
+
+    for (const auto& [suffix, scale] : canvasScales)
+    {
+        CAPTURE(suffix);
+        const auto width = juce::roundToInt(ui::tokens::canvas::width * scale);
+        const auto height = juce::roundToInt(ui::tokens::canvas::height * scale);
+        ui::SynthPage synth;
+        gallery::editor::applySynthFixture(synth, gallery::editor::SynthState::ExpandedWavetable);
+        ui::RoutingPage routing;
+        gallery::editor::applyRoutingFixture(routing);
+        ui::EffectsPage effects;
+        ui::LowerWorkspace lower;
+        const std::vector<std::pair<ui::EditorTab, juce::Component*>> pages {
+            { ui::EditorTab::Synth, &synth }, { ui::EditorTab::Routing, &routing }, { ui::EditorTab::Effects, &effects }
+        };
+        for (const auto& [tab, page] : pages)
+        {
+            CAPTURE(static_cast<int>(tab));
+            std::array<juce::Image, 2> images;
+            for (const auto profile : { ui::ShellProfile::Desktop, ui::ShellProfile::Plugin })
+            {
+                ui::AppShell shell;
+                shell.setProfile(profile);
+                shell.setFixedCanvas(true);
+                shell.setNavigationVisible(true);
+                shell.setHostStatus(readyStatus);
+                shell.setSelectedTab(tab);
+                shell.setPage(page, ui::editorTabName(tab), &lower);
+                shell.setSize(width, height);
+                images[profile == ui::ShellProfile::Plugin ? 1 : 0] = render(shell, 1.0f);
+                shell.setPage(nullptr, {});
+            }
+            CHECK(differentUnderTopBar(images[0], images[1], scale) <= allowedDifferentPixels);
+        }
+
+        // The app menu is not in this list, because its settings row has the label of the profile.
+        for (const auto view : { gallery::editor::TopBarView::Editor, gallery::editor::TopBarView::About,
+                                 gallery::editor::TopBarView::AudioMidi, gallery::editor::TopBarView::NewPreset })
+        {
+            CAPTURE(static_cast<int>(view));
+            gallery::editor::TopBarFixture desktop(view, scale, ui::ShellProfile::Desktop);
+            gallery::editor::TopBarFixture plugin(view, scale, ui::ShellProfile::Plugin);
+            REQUIRE(plugin.shell().profile() == ui::ShellProfile::Plugin);
+            CHECK(differentUnderTopBar(render(desktop.shell(), 1.0f), render(plugin.shell(), 1.0f), scale)
+                  <= allowedDifferentPixels);
+        }
+    }
+}
+
 TEST_CASE("The shell help and tooltip match the committed snapshots on the full canvas and at 75%")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

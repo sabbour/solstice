@@ -1,0 +1,891 @@
+#include <doctest/doctest.h>
+
+#include "EditorController.h"
+#include "EditorScale.h"
+#include "registrations/EditorRegistration.h"
+#include "PluginPaths.h"
+#include "PluginState.h"
+#include "Preset.h"
+#include "SolsticeAudioProcessor.h"
+#include "SolsticeAudioProcessorEditor.h"
+#include "Win.h"
+#include "theme/Tokens.h"
+
+#include <juce_data_structures/juce_data_structures.h>
+#include <juce_events/juce_events.h>
+#include <Windows.h>
+
+#include <array>
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <malloc.h>
+#include <memory>
+#include <new>
+#include <string>
+#include <vector>
+
+namespace
+{
+using Processor = solstice::plugin::SolsticeAudioProcessor;
+using Window = solstice::plugin::SolsticeAudioProcessorEditor;
+thread_local bool countAllocations = false;
+thread_local std::size_t allocationCount = 0;
+
+std::unique_ptr<Window> openWindow (Processor& processor)
+{
+    std::unique_ptr<Window> window (
+        dynamic_cast<Window*> (processor.createEditor()));
+    REQUIRE (window != nullptr);
+    return window;
+}
+
+void editPresetType (solstice::editor::EditorController& controller)
+{
+    auto& session = controller.session();
+    const auto plan = solstice::preset::planRootPresetType (
+        *session.document(), solstice::preset::PresetType::Standard);
+    REQUIRE (session.applyEdit (session.revision(), plan).ok);
+    controller.documentReplaced();
+}
+
+void editEffect (solstice::editor::EditorController& controller)
+{
+    auto& wiring = controller.wiring();
+    REQUIRE (wiring.effectType (
+        1, solstice::preset::EffectType::Bitcrusher,
+        wiring.documentGeneration()).changed);
+}
+
+void pumpMessages()
+{
+    // The test runs no message loop, so it dispatches the posted timer and async messages here.
+    const auto end = juce::Time::getMillisecondCounter() + 20;
+    do
+    {
+        MSG message;
+        while (PeekMessageW (&message, nullptr, 0, 0, PM_REMOVE) != 0)
+        {
+            TranslateMessage (&message);
+            DispatchMessageW (&message);
+        }
+        juce::Thread::sleep (1);
+    } while (juce::Time::getMillisecondCounter() < end);
+}
+
+std::filesystem::path tempFolder (const char* name)
+{
+    const auto path = std::filesystem::temp_directory_path()
+        / (std::string ("solstice-plugin-") + name + "-"
+           + std::to_string (juce::Time::currentTimeMillis()));
+    std::filesystem::remove_all (path);
+    REQUIRE (std::filesystem::create_directories (path));
+    return path;
+}
+
+std::string readFile (const std::filesystem::path& path)
+{
+    std::ifstream stream (path, std::ios::binary);
+    return { std::istreambuf_iterator<char> (stream), std::istreambuf_iterator<char>() };
+}
+
+juce::PropertiesFile::Options settingsOptions()
+{
+    juce::PropertiesFile::Options options;
+    options.applicationName = "Solstice";
+    options.filenameSuffix = ".settings";
+    options.folderName = "Solstice";
+    options.commonToAllUsers = false;
+    return options;
+}
+} // namespace
+
+void* operator new (std::size_t size)
+{
+    if (countAllocations)
+        ++allocationCount;
+    if (auto* memory = std::malloc (std::max (size, std::size_t {1})))
+        return memory;
+    throw std::bad_alloc {};
+}
+
+void* operator new[] (std::size_t size)
+{
+    return ::operator new (size);
+}
+
+void operator delete (void* memory) noexcept
+{
+    std::free (memory);
+}
+
+void operator delete[] (void* memory) noexcept
+{
+    ::operator delete (memory);
+}
+
+void operator delete (void* memory, std::size_t) noexcept
+{
+    ::operator delete (memory);
+}
+
+void operator delete[] (void* memory, std::size_t) noexcept
+{
+    ::operator delete (memory);
+}
+
+void* operator new (std::size_t size, std::align_val_t alignment)
+{
+    if (countAllocations)
+        ++allocationCount;
+    if (auto* memory = _aligned_malloc (
+            std::max (size, std::size_t {1}),
+            static_cast<std::size_t> (alignment)))
+        return memory;
+    throw std::bad_alloc {};
+}
+
+void* operator new[] (std::size_t size, std::align_val_t alignment)
+{
+    return ::operator new (size, alignment);
+}
+
+void operator delete (void* memory, std::align_val_t) noexcept
+{
+    _aligned_free (memory);
+}
+
+void operator delete[] (void* memory, std::align_val_t) noexcept
+{
+    _aligned_free (memory);
+}
+
+TEST_CASE ("The plug-in window shows the shared editor and keeps its document after the window closes")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    CHECK (processor.hasEditor());
+    auto& controller = processor.editorController();
+    CHECK (controller.platform().profile == solstice::editor::ShellProfile::Plugin);
+
+    auto window = openWindow (processor);
+    CHECK (controller.attached());
+    CHECK (window->view().shell().profile() == solstice::ui::ShellProfile::Plugin);
+
+    editPresetType (controller);
+    const auto revision = controller.session().revision();
+    const auto bytes = *controller.session().document()->bytes();
+    CHECK (processor.requestedPresetBytes() == bytes);
+
+    window.reset();
+    CHECK_FALSE (controller.attached());
+
+    window = openWindow (processor);
+    CHECK (controller.attached());
+    CHECK (controller.session().revision() == revision);
+    CHECK (*controller.session().document()->bytes() == bytes);
+}
+
+TEST_CASE ("A restored plug-in state opens in the editor of a new instance")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    juce::MemoryBlock state;
+    std::string bytes;
+    {
+        Processor source;
+        editPresetType (source.editorController());
+        bytes = source.requestedPresetBytes();
+        source.getStateInformation (state);
+    }
+
+    Processor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    CHECK (restored.requestedPresetBytes() == bytes);
+    auto& controller = restored.editorController();
+    CHECK (*controller.session().document()->bytes() == bytes);
+    CHECK (controller.session().path() == std::nullopt);
+}
+
+TEST_CASE ("The plug-in editor sets performance parameters and plays the piano through the processor")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    processor.prepareToPlay (48000.0, 256);
+    auto window = openWindow (processor);
+    auto* parts = processor.editorController().parts();
+    REQUIRE (parts != nullptr);
+    auto& engine = parts->engine;
+
+    using solstice::editor::GestureEdge;
+    using solstice::editor::PerformanceControl;
+    CHECK (engine.setPerformance (PerformanceControl::Master, 0.25, GestureEdge::Begin).ok());
+    CHECK (engine.setPerformance (PerformanceControl::Master, 0.5, GestureEdge::End).ok());
+    REQUIRE (engine.masterLevel().has_value());
+    CHECK (*engine.masterLevel() == doctest::Approx (0.5));
+
+    REQUIRE (engine.pianoReady());
+    solstice::ui::PianoGestureAction action;
+    action.pointer = 7;
+    action.note = 60;
+    action.strike = 90;
+    CHECK (engine.pianoGesture (action).ok());
+
+    juce::AudioBuffer<float> output (2, 256);
+    juce::MidiBuffer midi;
+    processor.processBlock (output, midi);
+    const auto played = engine.feedback();
+    REQUIRE (played.noteCount == 1);
+    CHECK (played.notes[0].active);
+    CHECK (played.notes[0].local);
+    CHECK (played.notes[0].note == 60);
+    CHECK (played.notes[0].strikeVelocity == 90);
+
+    action.phase = solstice::ui::PianoGesturePhase::End;
+    CHECK (engine.pianoGesture (action).ok());
+    processor.processBlock (output, midi);
+    const auto released = engine.feedback();
+    REQUIRE (released.noteCount == 1);
+    CHECK_FALSE (released.notes[0].active);
+    window.reset();
+    processor.releaseResources();
+}
+
+TEST_CASE ("Closing the plug-in window during a drag and a held key ends the gesture and releases the note once")
+{
+    struct GestureCounter final : juce::AudioProcessorListener
+    {
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (
+            juce::AudioProcessor*, const ChangeDetails&) override {}
+        void audioProcessorParameterChangeGestureBegin (
+            juce::AudioProcessor*, int) override { ++begins; }
+        void audioProcessorParameterChangeGestureEnd (
+            juce::AudioProcessor*, int) override { ++ends; }
+        int begins = 0;
+        int ends = 0;
+    };
+    struct Played
+    {
+        int ons = 0;
+        int offs = 0;
+    };
+    juce::AudioBuffer<float> output (2, 256);
+    // The test reads the played MIDI itself, so the editor engine never sees these events.
+    const auto playBlock = [&output] (Processor& processor, const int key)
+    {
+        juce::MidiBuffer midi;
+        processor.processBlock (output, midi);
+        std::array<solstice::plugin::PluginMidiEvent, 256> events;
+        bool overflow = false;
+        const auto count = processor.readPlayedMidi (events.data(), events.size(), overflow);
+        CHECK_FALSE (overflow);
+        Played played;
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const auto& event = events[index];
+            const auto kind = event.bytes[0] & 0xF0;
+            if (! event.local || event.size != 3 || event.bytes[1] != key)
+                continue;
+            if (kind == 0x90 && event.bytes[2] > 0)
+                ++played.ons;
+            else if (kind == 0x80 || kind == 0x90)
+                ++played.offs;
+        }
+        return played;
+    };
+
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    processor.prepareToPlay (48000.0, 256);
+    GestureCounter gestures;
+    processor.addListener (&gestures);
+    auto& controller = processor.editorController();
+    auto window = openWindow (processor);
+    const auto revision = controller.session().revision();
+    const auto bytes = *controller.session().document()->bytes();
+
+    using solstice::editor::GestureEdge;
+    using solstice::editor::PerformanceControl;
+    auto* parts = controller.parts();
+    REQUIRE (parts != nullptr);
+    CHECK (parts->engine.setPerformance (PerformanceControl::Master, 0.3, GestureEdge::Begin).ok());
+    REQUIRE (parts->engine.pianoReady());
+    solstice::ui::PianoGestureAction action;
+    action.pointer = 7;
+    action.note = 60;
+    action.strike = 90;
+    CHECK (parts->engine.pianoGesture (action).ok());
+
+    const auto held = playBlock (processor, 60);
+    CHECK (held.ons == 1);
+    CHECK (held.offs == 0);
+    CHECK (gestures.begins == 1);
+    CHECK (gestures.ends == 0);
+
+    window.reset();
+    CHECK (gestures.ends == 1);
+    CHECK_FALSE (controller.attached());
+    CHECK (controller.parts() == nullptr);
+    const auto closed = playBlock (processor, 60);
+    CHECK (closed.ons == 0);
+    CHECK (closed.offs == 1);
+    const auto after = playBlock (processor, 60);
+    CHECK (after.ons == 0);
+    CHECK (after.offs == 0);
+    CHECK (gestures.ends == 1);
+    // Timers and engine callbacks after close must not reach the destroyed view.
+    CHECK (processor.retryPreset());
+    pumpMessages();
+
+    window = openWindow (processor);
+    parts = controller.parts();
+    REQUIRE (parts != nullptr);
+    CHECK (controller.session().revision() == revision);
+    CHECK (*controller.session().document()->bytes() == bytes);
+    CHECK (parts->engine.setPerformance (PerformanceControl::Master, 0.4, GestureEdge::Begin).ok());
+    CHECK (parts->engine.setPerformance (PerformanceControl::Master, 0.5, GestureEdge::End).ok());
+    CHECK (gestures.begins == 2);
+    CHECK (gestures.ends == 2);
+    // The closed window left no held voice for pointer 7, so the same key starts a new note.
+    CHECK (parts->engine.pianoGesture (action).ok());
+    const auto replayed = playBlock (processor, 60);
+    CHECK (replayed.ons == 1);
+    CHECK (replayed.offs == 0);
+
+    window.reset();
+    processor.removeListener (&gestures);
+    processor.releaseResources();
+}
+
+TEST_CASE ("Closing the plug-in window with a full local MIDI queue stops the editor note and keeps the DAW voice and the effect tail")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    processor.prepareToPlay (48000.0, 256);
+    auto window = openWindow (processor);
+    auto* parts = processor.editorController().parts();
+    REQUIRE (parts != nullptr);
+    REQUIRE (parts->engine.pianoReady());
+    solstice::ui::PianoGestureAction action;
+    action.pointer = 7;
+    action.note = 60;
+    action.strike = 90;
+    CHECK (parts->engine.pianoGesture (action).ok());
+
+    juce::AudioBuffer<float> output (2, 256);
+    const auto level = [&output]
+    {
+        return output.getRMSLevel (0, 0, output.getNumSamples())
+            + output.getRMSLevel (1, 0, output.getNumSamples());
+    };
+    std::array<solstice::plugin::PluginMidiEvent, 2048> events;
+    bool overflow = false;
+    juce::MidiBuffer daw;
+    daw.addEvent (juce::MidiMessage::noteOn (16, 48, 100.0F), 0);
+    processor.processBlock (output, daw);
+    REQUIRE (level() > 0.000001F);
+    processor.readPlayedMidi (events.data(), events.size(), overflow);
+
+    // Controller 3 has no assignment, so the filler events change no sound.
+    solstice::plugin::PluginMidiEvent filler;
+    filler.bytes = {0xB0, 3, 0};
+    filler.size = 3;
+    filler.local = true;
+    int filled = 0;
+    while (processor.queueLocalMidi (filler))
+        ++filled;
+    REQUIRE (filled > 0);
+
+    window.reset();
+
+    int fillersBeforeOff = 0;
+    int noteOffs = 0;
+    for (int block = 0; block < 16; ++block)
+    {
+        juce::MidiBuffer none;
+        processor.processBlock (output, none);
+        // A voice reset would make the held DAW note silent.
+        CHECK (level() > 0.000001F);
+        const auto count = processor.readPlayedMidi (events.data(), events.size(), overflow);
+        CHECK_FALSE (overflow);
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const auto& event = events[index];
+            if (! event.local)
+                continue;
+            if (event.bytes[0] == 0xB0 && event.bytes[1] == 3 && noteOffs == 0)
+                ++fillersBeforeOff;
+            if ((event.bytes[0] & 0xF0) == 0x80 && event.bytes[1] == 60)
+                ++noteOffs;
+        }
+    }
+    CHECK (noteOffs == 1);
+    CHECK (fillersBeforeOff == filled);
+
+    juce::MidiBuffer release;
+    release.addEvent (juce::MidiMessage::noteOff (16, 48), 0);
+    processor.processBlock (output, release);
+    CHECK (level() > 0.000001F);
+    processor.releaseResources();
+}
+
+TEST_CASE ("Editor close releases its note when DAW MPE expansion saturates MIDI storage")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    processor.setMpeLayout (
+        {solstice::plugin::PluginMpeMode::Lower, 15});
+    const auto parsed = solstice::preset::parse (
+        processor.requestedPresetBytes());
+    REQUIRE (parsed.valid());
+    const auto plan = solstice::preset::planParamValue (
+        *parsed.document, "Amp Envelope Release", "0");
+    REQUIRE (plan.valid());
+    const auto zeroRelease =
+        solstice::preset::apply (*parsed.document, plan.plan);
+    REQUIRE (zeroRelease.valid());
+    REQUIRE (processor.loadPresetBytes (*zeroRelease.document->bytes()));
+    processor.prepareToPlay (48000.0, 256);
+
+    auto window = openWindow (processor);
+    auto* parts = processor.editorController().parts();
+    REQUIRE (parts != nullptr);
+    solstice::ui::PianoGestureAction action;
+    action.pointer = 7;
+    action.note = 60;
+    action.strike = 100;
+    REQUIRE (parts->engine.pianoGesture (action).ok());
+
+    juce::AudioBuffer<float> output (2, 256);
+    juce::MidiBuffer none;
+    processor.processBlock (output, none);
+    REQUIRE (output.getMagnitude (0, 0, 256) > 0.000001F);
+
+    window.reset();
+    juce::MidiBuffer saturated;
+    for (int index = 0; index < 69; ++index)
+        saturated.addEvent (
+            juce::MidiMessage::pitchWheel (1, 8192 + index), index);
+    processor.processBlock (output, saturated);
+    processor.processBlock (output, none);
+    CHECK (output.getMagnitude (0, 0, 256) == 0.0F);
+    CHECK (output.getMagnitude (1, 0, 256) == 0.0F);
+    processor.releaseResources();
+}
+
+TEST_CASE ("All 1024 raw DAW events expand with a local close release")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    processor.setMpeLayout (
+        {solstice::plugin::PluginMpeMode::Lower, 15});
+    const auto parsed = solstice::preset::parse (
+        processor.requestedPresetBytes());
+    REQUIRE (parsed.valid());
+    const auto plan = solstice::preset::planParamValue (
+        *parsed.document, "Amp Envelope Release", "0");
+    REQUIRE (plan.valid());
+    const auto zeroRelease =
+        solstice::preset::apply (*parsed.document, plan.plan);
+    REQUIRE (zeroRelease.valid());
+    REQUIRE (processor.loadPresetBytes (*zeroRelease.document->bytes()));
+    processor.prepareToPlay (48000.0, 256);
+
+    auto window = openWindow (processor);
+    auto* parts = processor.editorController().parts();
+    REQUIRE (parts != nullptr);
+    solstice::ui::PianoGestureAction action;
+    action.pointer = 7;
+    action.note = 62;
+    action.strike = 100;
+    REQUIRE (parts->engine.pianoGesture (action).ok());
+
+    juce::AudioBuffer<float> output (2, 256);
+    juce::MidiBuffer dawOn;
+    dawOn.addEvent (
+        juce::MidiMessage::noteOn (2, 61, 100.0F), 0);
+    processor.processBlock (output, dawOn);
+    REQUIRE (output.getMagnitude (0, 0, 256) > 0.000001F);
+
+    window.reset();
+    juce::MidiBuffer saturated;
+    for (int index = 0; index < 69; ++index)
+        saturated.addEvent (
+            juce::MidiMessage::pitchWheel (1, 8192 + index % 128), 0);
+    std::array<std::uint8_t, 64> sysex {};
+    sysex.front() = 0xF0;
+    sysex.back() = 0xF7;
+    for (int index = 0; index < 954; ++index)
+        saturated.addEvent (
+            sysex.data(), static_cast<int> (sysex.size()), 0);
+    saturated.addEvent (
+        juce::MidiMessage::noteOff (2, 61, 0.0F), 0);
+    allocationCount = 0;
+    countAllocations = true;
+    processor.processBlock (output, saturated);
+    countAllocations = false;
+    CHECK (allocationCount == 0);
+    CHECK (
+        processor.processedDawMidiEventCountForTesting()
+        == 1036);
+    CHECK (
+        processor.processedLocalMidiEventCountForTesting()
+        == 1);
+    CHECK (
+        processor.mergedDawBeforeLocalAtEqualOffsetForTesting());
+
+    juce::MidiBuffer none;
+    processor.processBlock (output, none);
+    processor.processBlock (output, none);
+    CHECK (output.getMagnitude (0, 0, 256) == 0.0F);
+    CHECK (output.getMagnitude (1, 0, 256) == 0.0F);
+    processor.releaseResources();
+}
+
+TEST_CASE ("Local fallback releases stay after their queued notes and drain at 64 events per block")
+{
+    Processor processor;
+    processor.setMpeLayout (
+        {solstice::plugin::PluginMpeMode::Standard, 15});
+    processor.prepareToPlay (48000.0, 256);
+    juce::AudioBuffer<float> output (2, 256);
+
+    solstice::plugin::PluginMidiEvent noteOn;
+    noteOn.bytes = {0x90, 60, 100};
+    noteOn.size = 3;
+    noteOn.local = true;
+    REQUIRE (processor.queueLocalMidi (noteOn));
+
+    solstice::plugin::PluginMidiEvent filler;
+    filler.bytes = {0xB0, 3, 0};
+    filler.size = 3;
+    filler.local = true;
+    int filled = 1;
+    while (processor.queueLocalMidi (filler))
+        ++filled;
+    REQUIRE (filled == 511);
+    processor.stopLocalNote (1, 60, 0);
+
+    juce::MidiBuffer none;
+    processor.processBlock (output, none);
+    std::array<solstice::plugin::PluginMidiEvent, 256> played;
+    bool overflow = false;
+    const auto firstCount = processor.readPlayedMidi (
+        played.data(), played.size(), overflow);
+    CHECK (firstCount == 64);
+    CHECK_FALSE (overflow);
+    std::vector<solstice::plugin::PluginMidiEvent> all;
+    for (std::size_t index = 0; index < firstCount; ++index)
+        all.push_back (played[index]);
+
+    solstice::plugin::PluginMidiEvent secondOn = noteOn;
+    secondOn.bytes[2] = 101;
+    REQUIRE (processor.queueLocalMidi (secondOn));
+    processor.stopLocalNote (1, 60, 37);
+
+    std::size_t noteOffs = 0;
+    for (int block = 0; block < 16 && noteOffs < 2; ++block)
+    {
+        processor.processBlock (output, none);
+        const auto count = processor.readPlayedMidi (
+            played.data(), played.size(), overflow);
+        CHECK (count <= 64);
+        CHECK_FALSE (overflow);
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            all.push_back (played[index]);
+            if ((played[index].bytes[0] & 0xF0) == 0x80)
+                ++noteOffs;
+        }
+    }
+    REQUIRE (noteOffs == 2);
+
+    std::vector<std::size_t> ons;
+    std::vector<std::size_t> offs;
+    for (std::size_t index = 0; index < all.size(); ++index)
+    {
+        if (all[index].bytes[1] != 60)
+            continue;
+        if ((all[index].bytes[0] & 0xF0) == 0x90)
+            ons.push_back (index);
+        else if ((all[index].bytes[0] & 0xF0) == 0x80)
+            offs.push_back (index);
+    }
+    REQUIRE (ons.size() == 2);
+    REQUIRE (offs.size() == 2);
+    CHECK (all[offs[0]].bytes[2] == 0);
+    CHECK (all[offs[1]].bytes[2] == 37);
+    CHECK (offs[0] > ons[0]);
+    CHECK (ons[1] > offs[0]);
+    CHECK (offs[1] > ons[1]);
+    processor.releaseResources();
+}
+
+TEST_CASE ("Closing the editor releases only its voice when the DAW holds the same key")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    processor.setMpeLayout (
+        {solstice::plugin::PluginMpeMode::Standard, 15});
+    const auto parsed = solstice::preset::parse (
+        processor.requestedPresetBytes());
+    REQUIRE (parsed.valid());
+    const auto plan = solstice::preset::planParamValue (
+        *parsed.document, "Amp Envelope Release", "0");
+    REQUIRE (plan.valid());
+    const auto zeroRelease =
+        solstice::preset::apply (*parsed.document, plan.plan);
+    REQUIRE (zeroRelease.valid());
+    REQUIRE (processor.loadPresetBytes (*zeroRelease.document->bytes()));
+    processor.prepareToPlay (48000.0, 256);
+
+    auto window = openWindow (processor);
+    auto* parts = processor.editorController().parts();
+    REQUIRE (parts != nullptr);
+    solstice::ui::PianoGestureAction action;
+    action.pointer = 7;
+    action.note = 60;
+    action.strike = 90;
+    REQUIRE (parts->engine.pianoGesture (action).ok());
+
+    juce::AudioBuffer<float> output (2, 256);
+    juce::MidiBuffer dawOn;
+    dawOn.addEvent (
+        juce::MidiMessage::noteOn (1, 60, 80.0F), 0);
+    processor.processBlock (output, dawOn);
+    CHECK (output.getMagnitude (0, 0, 256) > 0.000001F);
+    const auto active = parts->engine.feedback();
+    REQUIRE (active.noteCount == 2);
+    CHECK (std::count_if (
+               active.notes.begin(), active.notes.begin() + active.noteCount,
+               [] (const auto& note) { return note.local; }) == 1);
+
+    window.reset();
+    juce::MidiBuffer none;
+    processor.processBlock (output, none);
+    CHECK (output.getMagnitude (0, 0, 256) > 0.000001F);
+
+    juce::MidiBuffer dawOff;
+    dawOff.addEvent (juce::MidiMessage::noteOff (1, 60, 0.0F), 0);
+    processor.processBlock (output, dawOff);
+    processor.processBlock (output, none);
+    CHECK (output.getMagnitude (0, 0, 256) == 0.0F);
+    CHECK (output.getMagnitude (1, 0, 256) == 0.0F);
+    processor.releaseResources();
+}
+
+TEST_CASE ("A version 2 state set before the first window opens shows its document, the unsaved marker, and the Save target")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const auto folder = tempFolder ("restore-v2");
+    const auto target = folder / "Restored Pad.equatorpreset";
+    solstice::plugin::PluginState state;
+    {
+        Processor source;
+        const auto saved = source.requestedPresetBytes();
+        editPresetType (source.editorController());
+        state.requestedPreset = source.requestedPresetBytes();
+        state.document.savedDigest = solstice::win::sha256Bytes (saved).sha256;
+    }
+    REQUIRE_FALSE (state.document.savedDigest.empty());
+    state.acceptedPreset = state.requestedPreset;
+    state.document.path = target.u8string();
+    state.document.source = solstice::plugin::PluginDocumentSource::UserFile;
+    state.document.editorScale = 0.9F;
+    const auto bytes = solstice::plugin::encodePluginState (state);
+
+    Processor restored;
+    restored.setStateInformation (bytes.data(), static_cast<int> (bytes.size()));
+    juce::MemoryBlock again;
+    restored.getStateInformation (again);
+    CHECK (std::vector<std::uint8_t> (
+               static_cast<const std::uint8_t*> (again.getData()),
+               static_cast<const std::uint8_t*> (again.getData()) + again.getSize())
+           == bytes);
+
+    auto window = openWindow (restored);
+    pumpMessages();
+    auto& controller = restored.editorController();
+    CHECK (*controller.session().document()->bytes() == state.requestedPreset);
+    CHECK (controller.session().path() == target);
+    CHECK (controller.session().source() == solstice::editor::PresetSource::UserFile);
+    CHECK (controller.session().unsaved());
+    CHECK (window->view().shell().presetNameText().endsWith (" *"));
+
+    window->view().shell().documentCallback() (solstice::ui::DocumentCommand::Save);
+    CHECK (readFile (target) == state.requestedPreset);
+    CHECK_FALSE (controller.session().unsaved());
+    const auto snapshot = restored.documentSnapshot();
+    CHECK (snapshot.document.path == target.u8string());
+    CHECK (snapshot.document.savedDigest
+           == solstice::win::sha256Bytes (state.requestedPreset).sha256);
+    window.reset();
+    std::filesystem::remove_all (folder);
+}
+
+TEST_CASE ("A state with a path that is not valid UTF-8 keeps the previous document and opens the editor")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    solstice::plugin::PluginState state;
+    {
+        Processor source;
+        editPresetType (source.editorController());
+        state.requestedPreset = source.requestedPresetBytes();
+    }
+    state.acceptedPreset = state.requestedPreset;
+    state.document.path = "C:\\Presets\\Kept Pad.equatorpreset";
+    state.document.source = solstice::plugin::PluginDocumentSource::UserFile;
+    const auto valid = solstice::plugin::encodePluginState (state);
+
+    Processor processor;
+    processor.setStateInformation (valid.data(), static_cast<int> (valid.size()));
+    const auto before = processor.documentSnapshot();
+    REQUIRE (before.document.path == state.document.path);
+
+    state.requestedPreset = processor.requestedPresetBytes() + "<!-- changed -->";
+    state.document.path = std::string ("C:\\Presets\\\xED\xA0\x80.equatorpreset");
+    const auto malformed = solstice::plugin::encodePluginState (state);
+    processor.setStateInformation (malformed.data(), static_cast<int> (malformed.size()));
+    const auto after = processor.documentSnapshot();
+    CHECK (after.revision == before.revision);
+    CHECK (after.bytes == before.bytes);
+    CHECK (after.document.path == before.document.path);
+    CHECK (
+        processor.editorState().acceptedPresetUuid
+        == "00000000000000000000000000000042");
+
+    processor.prepareToPlay (48000.0, 256);
+    juce::AudioBuffer<float> output (2, 256);
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (2, 60, 100.0F), 0);
+    processor.processBlock (output, midi);
+    CHECK (output.getMagnitude (0, 0, 256) > 0.000001F);
+
+    std::unique_ptr<Window> window;
+    CHECK_NOTHROW (window = openWindow (processor));
+    pumpMessages();
+    auto& controller = processor.editorController();
+    CHECK (controller.session().path() == std::filesystem::u8path (before.document.path));
+    CHECK (*controller.session().document()->bytes() == before.bytes);
+    window.reset();
+}
+
+TEST_CASE ("The plug-in window opens and closes 50 times and keeps the document and the history")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    auto& controller = processor.editorController();
+    auto window = openWindow (processor);
+    editEffect (controller);
+    REQUIRE (controller.history().canUndo());
+    const auto revision = controller.session().revision();
+    const auto bytes = *controller.session().document()->bytes();
+    window.reset();
+
+    for (int cycle = 0; cycle < 50; ++cycle)
+    {
+        window = openWindow (processor);
+        pumpMessages();
+        CHECK (controller.attached());
+        CHECK (controller.session().revision() == revision);
+        CHECK (*controller.session().document()->bytes() == bytes);
+        CHECK (controller.history().canUndo());
+        window.reset();
+        CHECK_FALSE (controller.attached());
+        // Timers and engine callbacks after close must not reach the destroyed view.
+        CHECK (processor.retryPreset());
+        pumpMessages();
+    }
+    CHECK (processor.requestedPresetBytes() == bytes);
+
+    juce::MemoryBlock state;
+    std::string restoredBytes;
+    {
+        Processor other;
+        editPresetType (other.editorController());
+        restoredBytes = other.requestedPresetBytes();
+        other.getStateInformation (state);
+    }
+    processor.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    pumpMessages();
+    window = openWindow (processor);
+    pumpMessages();
+    CHECK (*controller.session().document()->bytes() == restoredBytes);
+}
+
+TEST_CASE ("The plug-in window keeps the canvas ratio and the 68% floor, and stores its scale")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    namespace canvas = solstice::ui::tokens::canvas;
+    Processor processor;
+    auto window = openWindow (processor);
+    auto* limits = window->getConstrainer();
+    REQUIRE (limits != nullptr);
+    CHECK (limits->getFixedAspectRatio()
+           == doctest::Approx (static_cast<double> (canvas::width) / canvas::height));
+    const auto minimum = solstice::editor::canvasSize (canvas::minimumScale);
+    CHECK (limits->getMinimumWidth() == minimum.x);
+    CHECK (limits->getMinimumHeight() == minimum.y);
+
+    window->setBoundsConstrained ({ 0, 0, 200, 100 });
+    CHECK (window->getWidth() >= minimum.x);
+    CHECK (window->getHeight() >= minimum.y);
+    CHECK (window->getWidth() < minimum.x + 3);
+
+    window->setBoundsConstrained ({ 0, 0, 1169, 778 });
+    const auto width = window->getWidth();
+    CHECK (static_cast<double> (width) / window->getHeight()
+           == doctest::Approx (static_cast<double> (canvas::width) / canvas::height).epsilon (0.01));
+    const auto stored = processor.editorScale();
+    CHECK (stored == doctest::Approx (static_cast<double> (width) / canvas::width));
+
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+    const auto decoded = solstice::plugin::decodePluginState (state.getData(), state.getSize());
+    REQUIRE (decoded.valid());
+    CHECK (decoded.state.document.editorScale == stored);
+
+    window.reset();
+    window = openWindow (processor);
+    juce::Rectangle<int> freeArea;
+    if (const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        freeArea = display->userArea;
+    const auto expected = solstice::editor::restoredCanvasScale (stored, freeArea);
+    CHECK (window->getWidth() == juce::roundToInt (canvas::width * expected));
+}
+
+TEST_CASE ("The plug-in reads My presets from setup.userPresets in the Solstice settings file")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const auto folder = tempFolder ("settings");
+    const auto documents = folder / "Documents";
+    const auto fallback = documents / L"ROLI" / L"Equator2" / L"Presets";
+    const juce::File settingsFile (juce::String ((folder / "Solstice.settings").wstring().c_str()));
+    const std::filesystem::path custom (L"D:\\Music\\My Equator presets");
+
+    CHECK (solstice::plugin::pluginUserPresets (settingsFile, documents) == fallback);
+    {
+        juce::PropertiesFile writer (settingsFile, settingsOptions());
+        writer.setValue ("setup.userPresets", "");
+        REQUIRE (writer.save());
+    }
+    CHECK (solstice::plugin::pluginUserPresets (settingsFile, documents) == fallback);
+    {
+        juce::PropertiesFile writer (settingsFile, settingsOptions());
+        writer.setValue ("setup.userPresets", juce::String (custom.wstring().c_str()));
+        REQUIRE (writer.save());
+    }
+    const auto before = settingsFile.loadFileAsString();
+    CHECK (solstice::plugin::pluginUserPresets (settingsFile, documents) == custom);
+    CHECK (settingsFile.loadFileAsString() == before);
+
+    const auto knownDocuments = solstice::win::knownFolder (solstice::win::KnownFolder::Documents);
+    REQUIRE (knownDocuments.status.ok);
+    Processor processor;
+    CHECK (processor.editorController().platform().paths.myPresets
+           == solstice::plugin::pluginUserPresets (
+               solstice::plugin::solsticeSettingsFile(), knownDocuments.path));
+    std::filesystem::remove_all (folder);
+}

@@ -1,9 +1,9 @@
-#include "editor/EditorRegistration.h"
+#include "registrations/EditorRegistration.h"
 
 #include <memory>
 #include <utility>
 
-namespace solstice::app::editor
+namespace solstice::editor
 {
 // The dialog holds one pending action. A new request replaces it, and each choice uses it at most one time.
 void registerUnsaved(EditorParts& parts)
@@ -57,4 +57,4 @@ void registerUnsaved(EditorParts& parts)
         parts.shell.showModal(&parts.unsaved, nullptr);
     };
 }
-} // namespace solstice::app::editor
+} // namespace solstice::editor

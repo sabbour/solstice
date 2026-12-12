@@ -1,31 +1,15 @@
 add_library(solstice_app STATIC
     AppDiagnostics.cpp
     CoverImage.cpp
+    DesktopAudioSettings.cpp
     DesktopEditorEngine.cpp
     DefaultCovers.cpp
     EditorViewState.cpp
     HostService.cpp
-    LiveOutputView.cpp
     MainWindowSetup.cpp
     OnboardingState.cpp
-    PresetCollections.cpp
-    PresetLibrary.cpp
-    PresetSave.cpp
     SetupService.cpp
-    SoundpackController.cpp
-    editor/PanelStateRegistration.cpp
-    editor/TopBarRegistration.cpp
-    editor/SynthRegistration.cpp
-    editor/RoutingRegistration.cpp
-    editor/EffectsRegistration.cpp
-    editor/WorkspaceRegistration.cpp
-    editor/GlobalRegistration.cpp
-    editor/ModulationPopupRegistration.cpp
-    editor/GesturesRegistration.cpp
-    editor/UnsavedRegistration.cpp
-    editor/PresetBrowserRegistration.cpp
-    editor/SaveAsRegistration.cpp
-    editor/HelpRegistration.cpp)
+    SoundpackController.cpp)
 target_include_directories(solstice_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(solstice_app
     PUBLIC

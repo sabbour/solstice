@@ -1173,11 +1173,13 @@ TEST_CASE("C-top-bar: each top bar control gives its catalog topic at both scale
 TEST_CASE("C-top-bar: each dialog and menu control gives its catalog topic and the card gives the dialog topic")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    const std::array<std::pair<TopBarView, const char*>, 4> dialogs { {
+    const std::array<std::pair<TopBarView, const char*>, 6> dialogs { {
         { TopBarView::About, "dialog.about" },
         { TopBarView::AppMenu, "dialog.app-menu" },
         { TopBarView::AudioMidi, "dialog.audio-midi" },
         { TopBarView::NewPreset, "dialog.new-preset" },
+        { TopBarView::PluginAppMenu, "dialog.app-menu" },
+        { TopBarView::MidiSettings, "dialog.midi-settings" },
     } };
     for (const auto scale : scales)
         for (const auto& [view, dialogId] : dialogs)
@@ -1213,6 +1215,18 @@ TEST_CASE("C-top-bar: each dialog and menu control gives its catalog topic and t
     for (auto* control : menu.menu().controls())
         menuIds.insert(pointerTopic(menu.shell(), *control)->id);
     CHECK(menuIds == std::set<juce::String> { "menu.open", "menu.audio-midi", "menu.animation", "menu.manual", "menu.support" });
+
+    TopBarFixture pluginMenu(TopBarView::PluginAppMenu, 1.0);
+    std::set<juce::String> pluginMenuIds;
+    for (auto* control : pluginMenu.menu().controls())
+        pluginMenuIds.insert(pointerTopic(pluginMenu.shell(), *control)->id);
+    CHECK(pluginMenuIds == std::set<juce::String> { "menu.open", "menu.midi-settings", "menu.animation", "menu.manual", "menu.support" });
+
+    TopBarFixture midi(TopBarView::MidiSettings, 1.0);
+    std::set<juce::String> midiIds;
+    for (auto* control : midi.midiSettings().controls())
+        midiIds.insert(pointerTopic(midi.shell(), *control)->id);
+    CHECK(midiIds == std::set<juce::String> { "midi.mpe", "midi.mpeZone", "midi.mpeMemberChannels", "midi-settings.reset", "midi-settings.done" });
 
     TopBarFixture audio(TopBarView::AudioMidi, 1.0);
     auto& settings = audio.audioMidi();

@@ -1,6 +1,6 @@
-#include "editor/EditorRegistration.h"
+#include "registrations/EditorRegistration.h"
 
-namespace solstice::app::editor
+namespace solstice::editor
 {
 // The lower workspace sends each tab, source, curve, and expansion click to the shared editor state. Preset edits,
 // MOD MATRIX route edits, and Keytracking point edits go to PresetWiring. Main.cpp keeps the live macro and piano
@@ -16,4 +16,4 @@ void registerWorkspace(EditorParts& parts)
     parts.modelUpdates.push_back([&parts] { parts.workspace.setPanelState(parts.panel); });
     parts.workspace.setPanelState(parts.panel);
 }
-} // namespace solstice::app::editor
+} // namespace solstice::editor

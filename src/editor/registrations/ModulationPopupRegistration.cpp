@@ -1,4 +1,4 @@
-#include "editor/EditorRegistration.h"
+#include "registrations/EditorRegistration.h"
 
 #include "components/Knob.h"
 #include "panels/ControlFactory.h"
@@ -12,7 +12,7 @@
 #include <optional>
 #include <utility>
 
-namespace solstice::app::editor
+namespace solstice::editor
 {
 namespace
 {
@@ -371,4 +371,4 @@ void registerModulationPopup(EditorParts& parts)
         }
     });
 }
-} // namespace solstice::app::editor
+} // namespace solstice::editor

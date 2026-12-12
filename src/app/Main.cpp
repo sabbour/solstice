@@ -1,7 +1,9 @@
 #include "AppDiagnostics.h"
 #include "CrashCapture.h"
+#include "DesktopAudioSettings.h"
 #include "DesktopEditorEngine.h"
 #include "EditorController.h"
+#include "EditorView.h"
 #include "HostService.h"
 #include "InstrumentCatalog.h"
 #include "LiveOutputView.h"
@@ -9,13 +11,13 @@
 #include "OnboardingState.h"
 #include "PackInstaller.h"
 #include "PresetDocumentModel.h"
+#include "PresetSession.h"
 #include "SetupService.h"
 #include "SoundpackController.h"
 #include "WavetableCatalog.h"
 #include "Win.h"
 #include "RuntimeLog.h"
 #include "SolsticeVersion.h"
-#include "editor/EditorRegistration.h"
 
 #include "panels/CoverCropPanel.h"
 #include "panels/EffectsPage.h"
@@ -144,7 +146,7 @@ soundpacks::InstallFaultHook installStopHook()
 }
 #endif
 
-class MainWindow final : public juce::DocumentWindow, private juce::Timer
+class MainWindow final : public juce::DocumentWindow
 {
 public:
     explicit MainWindow(win::RuntimeLog& log)
@@ -155,15 +157,11 @@ public:
           service_(executableSibling("solstice-setup-helper.exe")),
           log_(&log),
           hostService_(settings_, &log),
-          editorController_(editorEngine_, {}, &log)
+          editorController_(editorEngine_, makePlatform(), &log)
     {
         configureSettings();
-        editorParts_.log = log_;
-        editorParts_.confirm = [this](std::string message, std::function<void()> accept) { confirm(message, std::move(accept)); };
         presetWiring_.setWavetables(app::discoverWavetables());
         presetWiring_.setInstruments(app::discoverInstruments());
-        // The editor shows one fixed canvas. The shell help and tooltip are canvas children, so they scale with it.
-        shell_.setFixedCanvas(true);
         setUsingNativeTitleBar(true);
         setResizable(true, false);
         setContentNonOwned(&shell_, true);
@@ -291,7 +289,7 @@ public:
 
     void closeButtonPressed() override
     {
-        continueAfterUnsaved(
+        editorController_.continueAfterUnsaved(
             []
             {
                 juce::JUCEApplication::getInstance()
@@ -324,52 +322,24 @@ private:
     {
         // Onboarding hides the tabs and GLOBAL, so no editor page shows before the setup is ready.
         shell_.setNavigationVisible(false);
-        stopTimer();
         shell_.setPage(&onboarding_, ui::OnboardingView::pageName);
     }
 
-    // The app owns navigation. The shell only reports the tab that the user selects.
+    editor::EditorPlatform makePlatform()
+    {
+        editor::EditorPlatform platform;
+        platform.openDeviceSettings = [this] { audioSettings_.show(); };
+        platform.openInstall = [this] { showEditorPage(ui::EditorTab::Install); };
+        platform.editorShown = [this] { startEditorHost(); };
+        return platform;
+    }
+
+    // The shared editor controller connects the editor pages. The app adds onboarding, INSTALL, and the VST3 host.
     void connectEditor()
     {
         hostService_.setStatusCallback(
             [this](const ui::HostStatusModel& status)
             { shell_.setHostStatus(status); });
-        shell_.setSelectPluginCallback([this] { hostService_.selectPlugin(); });
-        shell_.setDocumentCallback(
-            [this](ui::DocumentCommand command)
-            { handleDocumentCommand(command); });
-        shell_.setTabCallback([this](ui::EditorTab tab) { showEditorPage(tab); });
-        shell_.setGlobalCallback([this] { shell_.showModal(&globalPanel_, &shell_.globalButton()); });
-        globalPanel_.setCloseCallback([this] { shell_.closeModal(); });
-
-        const auto control = [this](const ui::ControlEvent& event)
-        {
-            if (const auto result = presetWiring_.control(event);
-                result.changed)
-                updateEditorPages();
-            else if (! result.ok())
-            {
-                showMessage(result.error);
-                updateEditorPages();
-            }
-        };
-        routingPage_.setControlCallback(control);
-        effectsPage_.setControlCallback(control);
-        globalPanel_.setControlCallback(control);
-        workspace_.setMacroCallback(
-            [this](const ui::MacroAction& action)
-            {
-                const auto result = presetWiring_.macro(action);
-                if (! result.ok())
-                    showMessage(result.error);
-                workspace_.setLiveMacros(hostService_.liveMacros());
-            });
-        workspace_.setPianoCallback(
-            [this](const ui::PianoGestureAction& action)
-            {
-                static_cast<void>(
-                    hostService_.pianoGesture(action));
-            });
         installPage_.setActionCallback([this](const ui::InstallPageAction& action)
                                        { soundpacks_.handle(action); });
         cropPanel_.setEventCallback([this](const ui::CoverCropEvent& event)
@@ -377,30 +347,9 @@ private:
         confirmPanel_.setEventCallback([this](const ui::ConfirmationEvent& event)
                                        { soundpacks_.handle(event); });
 
-        editorParts_.saveDocument = [this](std::function<void()> after) { saveDocument(std::move(after)); };
-        editorParts_.browser = &presetBrowser_;
-        editorParts_.saveAs = &saveAsPanel_;
-        editorParts_.userPresets = [this] { return paths_.userPresets; };
-        editorParts_.library = &presetLibrary_;
-        editorParts_.collections = presetCollections_.get();
-        editorParts_.refreshLibrary = [this] { scanLibrary(); };
-
-        // Each Equator2 replica slice connects its views in its own registration, in this fixed order.
-        app::editor::registerPanelState(editorParts_);
-        app::editor::registerTopBar(editorParts_);
-        app::editor::registerSynth(editorParts_);
-        app::editor::registerRouting(editorParts_);
-        app::editor::registerEffects(editorParts_);
-        app::editor::registerWorkspace(editorParts_);
-        app::editor::registerGlobal(editorParts_);
-        app::editor::registerModulationPopup(editorParts_);
-        app::editor::registerGestures(editorParts_);
-        app::editor::registerUnsaved(editorParts_);
-        app::editor::registerPresetBrowser(editorParts_);
-        app::editor::registerSaveAs(editorParts_);
-        app::editor::registerHelp(editorParts_);
-
-        updateEditorPages();
+        editorController_.attach(view_);
+        // The desktop chooses the Equator2 plug-in file. The shared editor only tries the engine again.
+        shell_.setSelectPluginCallback([this] { hostService_.selectPlugin(); });
         updateInstallPage();
     }
 
@@ -414,36 +363,12 @@ private:
     {
         presetWiring_.setWavetables(app::discoverWavetables());
         presetWiring_.setInstruments(app::discoverInstruments());
-        updateEditorPages();
+        editorController_.refresh();
     }
 
     void configureLibrary()
     {
-        const auto local = win::knownFolder(win::KnownFolder::LocalAppData);
-        const auto documents = win::knownFolder(win::KnownFolder::Documents);
-        if (local.status.ok && documents.status.ok)
-        {
-            presetCollections_ = std::make_unique<app::PresetCollections>(
-                local.path / "Solstice" / "favorites.json",
-                session_.factoryRoot(),
-                documents.path / "ROLI" / "Equator2" / "Playlists");
-            editorParts_.collections = presetCollections_.get();
-        }
-    }
-
-    void scanLibrary()
-    {
-        if (paths_.userPresets.empty())
-            return;
-        presetLibrary_.scan(session_.factoryRoot() / "Presets", paths_.userPresets);
-    }
-
-    void libraryChanged()
-    {
-        if (editorParts_.updateBrowserModel)
-            editorParts_.updateBrowserModel();
-        if (editorParts_.updateTopBar)
-            editorParts_.updateTopBar();
+        editorController_.setPaths(editor::standardEditorPaths(paths_.userPresets));
     }
 
     void showSoundpackModal(app::SoundpackModal modal)
@@ -525,104 +450,36 @@ private:
         }
     }
 
-    void updateEditorPages()
-    {
-        const auto live = hostService_.liveMacros();
-        const auto pianoReady = hostService_.pianoReady();
-        const auto hostState = shell_.hostStatus().state;
-        const juce::String pianoStatus = pianoReady ? juce::String()
-            : (hostState == ui::HostState::Error ? juce::String("VST3 unavailable") : juce::String("Waiting for VST3..."));
-        synthPage_.setModel({ editorState_.values, editorState_.synth, true });
-        workspace_.setModel({ editorState_.values, editorState_.synth, true, live, pianoReady, pianoStatus });
-        routingPage_.setModel({ editorState_.values, true });
-        effectsPage_.setModel({ editorState_.values, true, session_.editable() });
-        globalPanel_.setModel({ editorState_.values, true });
-        updateDocumentModel();
-        for (const auto& update : editorParts_.modelUpdates)
-            update();
-    }
-
-    void updateDocumentModel()
-    {
-        const auto pathName = session_.path()
-            ? session_.path()->stem().wstring()
-            : std::wstring(L"init MPE");
-        shell_.setDocument(app::documentModel(session_, juce::String(pathName.c_str())));
-    }
-
-    juce::Component* editorPage(ui::EditorTab tab)
-    {
-        switch (tab)
-        {
-            case ui::EditorTab::Synth: return &synthPage_;
-            case ui::EditorTab::Routing: return &routingPage_;
-            case ui::EditorTab::Effects: return &effectsPage_;
-            case ui::EditorTab::Install: return &installPage_;
-        }
-        return &synthPage_;
-    }
-
     // Call it only after canEnterEditor passes. It is the one way to show an editor page.
     void showEditorPage(ui::EditorTab tab)
+    {
+        if (tab != ui::EditorTab::Install)
+        {
+            editorController_.showPage(tab);
+            return;
+        }
+
+        shell_.setSelectedTab(tab);
+        shell_.setNavigationVisible(true);
+        // INSTALL keeps its own layout without the lower workspace.
+        shell_.setPage(&installPage_, ui::editorTabName(tab), nullptr);
+        // INSTALL lists the My presets files, so a preset that the editor saved shows there.
+        soundpacks_.refreshPresets();
+        startEditorHost();
+        view_.synth().setLiveOutput({});
+    }
+
+    // Each editor page sends the current preset to the VST3 host and starts it.
+    void startEditorHost()
     {
         if (!editorEntered_ && log_ != nullptr)
             log_->write("onboarding", {{ "outcome", "editor-entered" }});
         editorEntered_ = true;
-        shell_.setSelectedTab(tab);
-        shell_.setNavigationVisible(true);
-        // SYNTH, ROUTING, and EFFECTS share one lower workspace. INSTALL keeps its own layout.
-        const auto withWorkspace = tab != ui::EditorTab::Install;
-        shell_.setPage(editorPage(tab), ui::editorTabName(tab), withWorkspace ? &workspace_ : nullptr);
-        // INSTALL lists the My presets files, so a preset that the editor saved shows there.
-        if (tab == ui::EditorTab::Install)
-            soundpacks_.refreshPresets();
-                hostService_.setPresetContext(hostPresetContext(session_));
-        const auto document = hostService_.setDocument(
-            session_.document());
+        hostService_.setPresetContext(hostPresetContext(session_));
+        const auto document = hostService_.setDocument(session_.document());
         if (! document.ok())
             showMessage(document.error);
         hostService_.start(paths_.targets[1]);
-        // The lower workspace shows live feedback on each editor page. INSTALL needs no feedback tick.
-        if (withWorkspace)
-        {
-            // Notes released while another page showed must not show a new Lift on the first tick.
-            if (! isTimerRunning())
-                pianoFeedback_.resume(
-                    [this] { return hostService_.feedback(); });
-            startTimerHz(30);
-        }
-        else
-        {
-            stopTimer();
-            synthPage_.setLiveOutput({});
-        }
-        if (!libraryOpened_)
-        {
-            libraryOpened_ = true;
-            scanLibrary();
-        }
-        layoutHiddenPagesOnce();
-    }
-
-    // A page lays out when its bounds change. The first ROUTING layout takes about 28 ms in Release under x64 emulation.
-    // The hidden pages get the page bounds once after the editor opens, so the first switch to them does less work.
-    void layoutHiddenPagesOnce()
-    {
-        if (hiddenPagesLaidOut_)
-            return;
-        hiddenPagesLaidOut_ = true;
-        const auto safe = juce::Component::SafePointer<MainWindow>(this);
-        juce::Timer::callAfterDelay(1000, [safe]
-        {
-            if (safe == nullptr)
-                return;
-            for (auto* page : std::initializer_list<juce::Component*> {
-                     &safe->synthPage_, &safe->routingPage_, &safe->effectsPage_ })
-                if (page->getParentComponent() == nullptr)
-                    page->setBounds(safe->shell_.pageBounds(true));
-            if (safe->installPage_.getParentComponent() == nullptr)
-                safe->installPage_.setBounds(safe->shell_.pageBounds());
-        });
     }
 
     void completeInspection(const setup::SetupReport& report,
@@ -739,7 +596,7 @@ private:
                                                             result.getFullPathName());
                 safe->settings_.getUserSettings()->saveIfNeeded();
                 safe->soundpacks_.setUserPresets(safe->paths_.userPresets);
-                safe->scanLibrary();
+                safe->configureLibrary();
                 safe->inspectAgain("Inspecting setup folders.");
             });
     }
@@ -768,23 +625,6 @@ private:
         }
     }
 
-    void timerCallback() override
-    {
-        if (! shell_.isNavigationVisible())
-            return;
-        // Each setter returns at once when the value did not change, so an idle tick does no UI work.
-        workspace_.setPianoFeedback(
-            pianoFeedback_.map(
-                hostService_.feedback(),
-                host::HostMidiRouter::pitchBendRange()));
-        if (shell_.hostStatus().state == ui::HostState::Ready)
-            workspace_.setLiveMacros(hostService_.liveMacros());
-        // Only the SYNTH page draws the live output. Another page clears it, so SYNTH never shows an old trace.
-        synthPage_.setLiveOutput(shell_.selectedTab() == ui::EditorTab::Synth
-            ? liveOutput_.map(hostService_.outputSnapshot())
-            : ui::AnalyzerSnapshot {});
-    }
-
     void showMessage(const std::string& message)
     {
         if (message.empty())
@@ -794,178 +634,32 @@ private:
             "Solstice", juce::String(message));
     }
 
-    // Asks the user to accept a change. The accept action runs on the message thread after OK.
-    void confirm(const std::string& message, std::function<void()> accept)
-    {
-        auto options = juce::MessageBoxOptions::makeOptionsOkCancel(
-            juce::MessageBoxIconType::WarningIcon, "Solstice", juce::String(message), "Change", "Cancel", this);
-        juce::NativeMessageBox::showAsync(options, [accept = std::move(accept)](int result)
-        {
-            if (result == 1 && accept)
-                accept();
-        });
-    }
-
-    void reportSessionResult(
-        const app::PresetSessionResult& result)
-    {
-        if (result.ok)
-        {
-            presetWiring_.sync();
-            updateEditorPages();
-            return;
-        }
-        if (! result.error.empty())
-            showMessage(result.error);
-        else if (! result.diagnostics.empty())
-            showMessage(result.diagnostics.front().message);
-    }
-
-    void choosePreset(
-        const juce::String& title,
-        std::function<void(const std::filesystem::path&)> complete)
-    {
-        auto start = juce::File(
-            juce::String(paths_.userPresets.wstring().c_str()));
-        const auto fileFlags =
-            juce::FileBrowserComponent::openMode
-            | juce::FileBrowserComponent::canSelectFiles;
-        fileChooser_ = std::make_unique<juce::FileChooser>(
-            title, start, "*.equatorpreset", true);
-        const auto safe = juce::Component::SafePointer<MainWindow>(this);
-        fileChooser_->launchAsync(
-            fileFlags,
-            [safe, complete = std::move(complete)]
-            (const juce::FileChooser& chooser)
-            {
-                if (safe == nullptr)
-                    return;
-                const auto file = chooser.getResult();
-                if (file != juce::File())
-                    complete(std::filesystem::path(
-                        file.getFullPathName().toWideCharPointer()));
-            });
-    }
-
-    void saveDocument(std::function<void()> after = {})
-    {
-        if (session_.path())
-        {
-            const auto result = session_.save();
-            reportSessionResult(result);
-            if (result.ok)
-            {
-                scanLibrary();
-                if (after)
-                    after();
-            }
-            return;
-        }
-        if (editorParts_.openSaveAs)
-            editorParts_.openSaveAs(std::move(after));
-    }
-
-    void continueAfterUnsaved(std::function<void()> action)
-    {
-        if (editorParts_.continueAfterUnsaved)
-            editorParts_.continueAfterUnsaved(std::move(action));
-        else
-            action();
-    }
-
-    void handleDocumentCommand(const ui::DocumentCommand command)
-    {
-        switch (command)
-        {
-        case ui::DocumentCommand::New:
-            continueAfterUnsaved(
-                [this]
-                {
-                    const auto result = session_.newDocument();
-                    reportSessionResult(result);
-                    if (! result.ok)
-                        return;
-                    presetWiring_.documentReplaced();
-                    pianoFeedback_.clear();
-                });
-            break;
-        case ui::DocumentCommand::Open:
-            continueAfterUnsaved(
-                [this]
-                {
-                    choosePreset(
-                        "Open preset",
-                        [this](const std::filesystem::path& path)
-                        {
-                            const auto result = session_.open(path);
-                            reportSessionResult(result);
-                            if (result.ok)
-                            {
-                                presetWiring_.documentReplaced();
-                                pianoFeedback_.clear();
-                            }
-                        });
-                });
-            break;
-        case ui::DocumentCommand::Save:
-            saveDocument();
-            break;
-        case ui::DocumentCommand::SaveAs:
-            if (editorParts_.openSaveAs)
-            {
-                editorParts_.openSaveAs({});
-                break;
-            }
-            break;
-        }
-    }
-
     juce::ApplicationProperties settings_;
     MainWindowBoundsConstrainer constrainer_;
     app::SetupService service_;
     win::RuntimeLog* log_;
-    ui::AppShell shell_;
+    editor::EditorView view_;
+    ui::AppShell& shell_ { view_.shell() };
     ui::OnboardingView onboarding_;
-    ui::SynthPage synthPage_;
-    ui::RoutingPage routingPage_;
-    ui::EffectsPage effectsPage_;
-    ui::LowerWorkspace workspace_;
     ui::InstallPage installPage_;
-    bool hiddenPagesLaidOut_ { false };
     bool limitsCheckPending_ { false };
-    ui::GlobalPanel globalPanel_;
-    ui::UnsavedDialog unsavedDialog_;
-    ui::PresetBrowserPage presetBrowser_;
-    ui::SaveAsPanel saveAsPanel_;
     ui::CoverCropPanel cropPanel_;
     ui::InstallConfirmation confirmPanel_;
     ui::OnboardingViewModel viewModel_;
     setup::SetupPaths paths_;
     std::unique_ptr<juce::FileChooser> folderChooser_;
-    std::unique_ptr<juce::FileChooser> fileChooser_;
     juce::ThreadPool threadPool_ { 1 };
     app::HostService hostService_;
     app::DesktopEditorEngine editorEngine_ {
         hostService_,
         [this](const std::string& message) { showMessage(message); }
     };
-    editor::EditorController editorController_ { editorEngine_, {} };
+    app::DesktopAudioSettings audioSettings_ {
+        shell_, hostService_, [this](const std::string& message) { showMessage(message); }
+    };
+    editor::EditorController editorController_;
     editor::PresetSession& session_ { editorController_.session() };
-    editor::EditorViewState& editorState_ { editorController_.state() };
-    app::PresetLibrary presetLibrary_ {
-        { {}, {}, [this] { libraryChanged(); }, log_ }
-    };
     editor::PresetWiring& presetWiring_ { editorController_.wiring() };
-    app::PianoFeedbackMapper pianoFeedback_;
-    app::LiveOutputMapper liveOutput_;
-    app::editor::EditorParts editorParts_ {
-        shell_, synthPage_, routingPage_, effectsPage_, workspace_, globalPanel_, unsavedDialog_,
-        session_, editorState_, presetWiring_, hostService_, {},
-        [this] { updateEditorPages(); },
-        [this](const std::string& message) { showMessage(message); }
-    };
-    std::unique_ptr<app::PresetCollections> presetCollections_;
-    bool libraryOpened_ { false };
     bool editorEntered_ { false };
     std::unique_ptr<juce::FileChooser> soundpackChooser_;
     // The last member, so its workers stop before the pages and panels that its results update go away.

@@ -1,4 +1,4 @@
-#include "editor/EditorRegistration.h"
+#include "registrations/EditorRegistration.h"
 
 #include "PresetDocumentModel.h"
 #include "components/HelpModel.h"
@@ -10,7 +10,7 @@
 #include <optional>
 #include <string_view>
 
-namespace solstice::app::editor
+namespace solstice::editor
 {
 namespace
 {
@@ -49,10 +49,14 @@ std::string_view pageTopicId(const juce::String& pageName)
 }
 } // namespace
 
-std::vector<ui::HelpNotice> auditionNotices(const HostService& host)
+std::vector<ui::HelpNotice> auditionNotices(const EditorEngine& engine, const ShellProfile profile)
 {
-    if (host.liveMacros().available)
+    if (engine.liveMacros().available)
         return {};
+    if (profile == ShellProfile::Plugin)
+        return { { ui::HelpNoticeKind::LivePerformance,
+                   "The Equator2 engine is not ready, so the macros and the piano send no sound.",
+                   "Wait for Equator2 Ready, or click Retry in the top bar." } };
     return { { ui::HelpNoticeKind::LivePerformance,
                "The VST3 audition engine is not ready, so the macros and the piano send no sound.",
                "Wait for VST3 Ready, or use Select VST3 to choose the Equator2 plug-in." } };
@@ -64,8 +68,9 @@ void registerHelp(EditorParts& parts)
     const auto* saveAs = parts.saveAs;
     const auto* shell = &parts.shell;
     const auto* session = &parts.session;
-    const auto* host = &parts.host;
-    parts.shell.setPageHelp([global, saveAs, shell, session, host](const juce::String& pageName,
+    const auto* engine = &parts.engine;
+    const auto profile = parts.profile;
+    parts.shell.setPageHelp([global, saveAs, shell, session, engine, profile](const juce::String& pageName,
                                                                    const juce::Component* modal)
                                 -> std::optional<ui::HelpModel> {
         if (modal != nullptr && modal == global)
@@ -91,9 +96,9 @@ void registerHelp(EditorParts& parts)
             if (const auto notice = presetNotice(*session))
                 notices.push_back(*notice);
         if (pageName == "PRESETS")
-            for (auto& notice : auditionNotices(*host))
+            for (auto& notice : auditionNotices(*engine, profile))
                 notices.push_back(std::move(notice));
         return topic(id, std::move(notices));
     });
 }
-} // namespace solstice::app::editor
+} // namespace solstice::editor

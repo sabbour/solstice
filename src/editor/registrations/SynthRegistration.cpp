@@ -1,9 +1,9 @@
-#include "editor/EditorRegistration.h"
+#include "registrations/EditorRegistration.h"
 
 #include <optional>
 #include <utility>
 
-namespace solstice::app::editor
+namespace solstice::editor
 {
 namespace
 {
@@ -73,4 +73,4 @@ void registerSynth(EditorParts& parts)
     });
     parts.modelUpdates.push_back([&parts] { parts.synth.setSelectedSource(parts.panel.source); });
 }
-} // namespace solstice::app::editor
+} // namespace solstice::editor

@@ -1,3 +1,4 @@
+#include "Preset.h"
 #include "PresetDocumentModel.h"
 #include "PresetSession.h"
 #include "PresetSave.h"
@@ -602,6 +603,85 @@ TEST_CASE("Save refuses outside changes and writes a missing file")
     REQUIRE(std::filesystem::remove(path));
     REQUIRE(session.save().ok);
     CHECK(read(path) == *session.document()->bytes());
+}
+
+TEST_CASE("A restored document uses its saved digest for the unsaved marker and for Save")
+{
+    TempDirectory directory("restored-digest");
+    const auto path = fixtureFile(directory);
+    const auto digest = solstice::win::sha256Bytes(fixture()).sha256;
+    REQUIRE_FALSE(digest.empty());
+    const auto edited = replaceOnce(
+        fixture(), "0.6615158319473267", "0.6000000000000000");
+
+    app::PresetSession clean(directory.path() / "factory");
+    REQUIRE(clean.restoreDocument(
+        preset::parse(fixture()).document, path,
+        app::PresetSource::UserFile, digest).ok);
+    CHECK(clean.path() == path);
+    CHECK(clean.savedDigest() == digest);
+    CHECK_FALSE(clean.unsaved());
+
+    app::PresetSession draft(directory.path() / "factory");
+    REQUIRE(draft.restoreDocument(
+        preset::parse(fixture()).document, std::nullopt,
+        app::PresetSource::Draft, {}).ok);
+    CHECK(draft.unsaved());
+
+    app::PresetSession changed(directory.path() / "factory");
+    REQUIRE(changed.restoreDocument(
+        preset::parse(edited).document, path,
+        app::PresetSource::UserFile, digest).ok);
+    CHECK(changed.unsaved());
+    REQUIRE(changed.save().ok);
+    CHECK(read(path) == edited);
+    CHECK_FALSE(changed.unsaved());
+    CHECK(changed.savedDigest() == solstice::win::sha256Bytes(edited).sha256);
+
+    write(path, fixture());
+    app::PresetSession conflict(directory.path() / "factory");
+    REQUIRE(conflict.restoreDocument(
+        preset::parse(edited).document, path,
+        app::PresetSource::UserFile, digest).ok);
+    const auto outside = replaceOnce(
+        fixture(), "0.6615158319473267", "0.5000000000000000");
+    write(path, outside);
+    const auto refused = conflict.save();
+    REQUIRE_FALSE(refused.ok);
+    CHECK(refused.error.find("changed outside Solstice") != std::string::npos);
+    CHECK(read(path) == outside);
+}
+
+TEST_CASE("Save of a restored document makes its deleted folder again, and a folder that cannot be made fails")
+{
+    TempDirectory directory("restored-missing-folder");
+    const auto edited = replaceOnce(
+        fixture(), "0.6615158319473267", "0.6000000000000000");
+    const auto digest = solstice::win::sha256Bytes(fixture()).sha256;
+
+    const auto path = directory.path() / "Deleted" / "Pads" / "Restored.equatorpreset";
+    app::PresetSession session(directory.path() / "factory");
+    REQUIRE(session.restoreDocument(
+        preset::parse(edited).document, path,
+        app::PresetSource::UserFile, digest).ok);
+    const auto uuid = session.document()->uuid().value;
+    REQUIRE(session.save().ok);
+    CHECK(read(path) == edited);
+    CHECK(session.document()->uuid().value == uuid);
+    CHECK_FALSE(session.unsaved());
+
+    write(directory.path() / "Blocker", fixture());
+    const auto blocked = directory.path() / "Blocker" / "Pads" / "Restored.equatorpreset";
+    app::PresetSession failing(directory.path() / "factory");
+    REQUIRE(failing.restoreDocument(
+        preset::parse(edited).document, blocked,
+        app::PresetSource::UserFile, digest).ok);
+    const auto refused = failing.save();
+    CHECK_FALSE(refused.ok);
+    CHECK_FALSE(refused.error.empty());
+    CHECK(failing.unsaved());
+    CHECK(failing.path() == blocked);
+    CHECK(read(directory.path() / "Blocker") == fixture());
 }
 
 TEST_CASE("Confirmed Update replaces an outside change and keeps the UUID")

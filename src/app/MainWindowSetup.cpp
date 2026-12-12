@@ -1,5 +1,7 @@
 #include "MainWindowSetup.h"
 
+#include "EditorScale.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -11,13 +13,7 @@ MainWindowLimits makeMainWindowLimits(const juce::Rectangle<int> workArea, const
     if (workArea.isEmpty() || free.isEmpty())
         return { {}, 0, 0, 0, 0, ui::tokens::canvas::minimumScale, true };
 
-    const auto fit = std::min(static_cast<double>(free.getWidth()) / editorCanvasWidth,
-                              static_cast<double>(free.getHeight()) / editorCanvasHeight);
-    const auto size = [](double scale)
-    {
-        return juce::Point<int>(static_cast<int>(std::floor(editorCanvasWidth * scale)),
-                                static_cast<int>(std::floor(editorCanvasHeight * scale)));
-    };
+    const auto fit = editor::canvasFitScale(free);
 
     MainWindowLimits limits;
     limits.minimumScale = std::clamp(fit, ui::tokens::canvas::minimumScale, ui::tokens::canvas::largeDisplayMinimumScale);
@@ -32,8 +28,8 @@ MainWindowLimits makeMainWindowLimits(const juce::Rectangle<int> workArea, const
         return limits;
     }
 
-    const auto maximum = size(fit);
-    const auto minimum = size(limits.minimumScale);
+    const auto maximum = editor::canvasSize(fit);
+    const auto minimum = editor::canvasSize(limits.minimumScale);
     limits.maximumWidth = maximum.x;
     limits.maximumHeight = maximum.y;
     limits.minimumWidth = minimum.x;

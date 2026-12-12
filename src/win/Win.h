@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace solstice::win {
@@ -58,6 +59,9 @@ PathResult knownFolder(KnownFolder folder);
 // thread can call. Failure returns a Windows error and an empty hash.
 // The input file stays unchanged.
 HashResult sha256File(const std::filesystem::path& path);
+// Hashes bytes in memory with BCrypt SHA-256 as uppercase hex. The caller owns
+// the hash. Code on any thread can call. Failure returns an empty hash.
+HashResult sha256Bytes(std::string_view bytes);
 // Asks the Restart Manager which processes have the files open. The caller owns
 // the UTF-8 app names, one entry for each process. Code on any thread can call.
 // Failure returns an empty list. The files stay unchanged.

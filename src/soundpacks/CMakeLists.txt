@@ -2,7 +2,6 @@ add_library(solstice_soundpacks STATIC
     DraftStore.cpp
     PackInstaller.cpp
     PackagePlan.cpp
-    SoundpackPaths.cpp
     SoundpackTypes.cpp
 )
 

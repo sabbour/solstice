@@ -1,4 +1,5 @@
 #include "editor/EditorRegistration.h"
+#include "DesktopEditorEngine.h"
 
 #include <doctest/doctest.h>
 
@@ -88,8 +89,9 @@ struct Fixture
           [] { return std::uint64_t { 1 }; } }
     };
     app::HostService hostService { settings.get() };
+    app::DesktopEditorEngine engine { hostService };
     app::editor::EditorParts parts {
-        shell, synth, routing, effects, workspace, global, unsaved, session, state, wiring, hostService, {},
+        shell, synth, routing, effects, workspace, global, unsaved, session, state, wiring, engine, {},
         [] {}, [](const std::string&) {}
     };
     std::vector<std::string> log;

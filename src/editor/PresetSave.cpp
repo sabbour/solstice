@@ -1,6 +1,6 @@
 #include "PresetSave.h"
 
-#include "SoundpackPaths.h"
+#include "WindowsNames.h"
 #include "Win.h"
 
 #include <algorithm>
@@ -10,7 +10,7 @@
 #include <system_error>
 #include <utility>
 
-namespace solstice::app
+namespace solstice::editor
 {
 namespace
 {
@@ -51,12 +51,12 @@ bool validName(std::string_view name, std::string& error)
             error = "The preset name cannot end with a space or dot.";
             return false;
         }
-        if (soundpacks::detail::isReservedWindowsFileName(wide))
+        if (win::isReservedWindowsFileName(wide))
         {
             error = "Windows reserves this preset name.";
             return false;
         }
-        if (!soundpacks::detail::safeWindowsFileNameComponent(wide))
+        if (!win::safeWindowsFileNameComponent(wide))
         {
             error = "The preset name contains a character that Windows does not allow.";
             return false;
@@ -161,11 +161,11 @@ ui::SaveAsModel saveAsModel(
             model.available = false;
             return model;
         }
-        if (soundpacks::detail::sameSoundpackPath(absoluteOpen, model.target))
+        if (win::sameWindowsPath(absoluteOpen, model.target))
             model.mode = ui::SaveAsMode::Update;
     }
     model.available = true;
     return model;
 }
 
-} // namespace solstice::app
+} // namespace solstice::editor

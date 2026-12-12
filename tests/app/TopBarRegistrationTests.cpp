@@ -1,4 +1,6 @@
 #include "editor/EditorRegistration.h"
+#include "DesktopAudioSettings.h"
+#include "DesktopEditorEngine.h"
 
 #include "PresetHistory.h"
 #include "panels/AppMenu.h"
@@ -57,6 +59,7 @@ struct Fixture
         shell.setSize(1461, 972);
         shell.setDocumentCallback([this](ui::DocumentCommand command) { documents.push_back(command); });
         app::editor::registerPanelState(parts);
+        parts.openDeviceSettings = [this] { audioSettings.show(); };
         app::editor::registerTopBar(parts);
         parts.refresh();
     }
@@ -103,8 +106,9 @@ struct Fixture
           [] { return std::uint64_t { 1 }; } }
     };
     app::HostService hostService { settings.get() };
+    app::DesktopEditorEngine engine { hostService };
     app::editor::EditorParts parts {
-        shell, synth, routing, effects, workspace, global, unsaved, session, state, wiring, hostService, {},
+        shell, synth, routing, effects, workspace, global, unsaved, session, state, wiring, engine, {},
         [this]
         {
             wiring.sync();
@@ -113,6 +117,9 @@ struct Fixture
                 update();
         },
         [this](const std::string& message) { messages.push_back(message); }
+    };
+    app::DesktopAudioSettings audioSettings {
+        shell, hostService, [this](const std::string& message) { messages.push_back(message); }
     };
 };
 } // namespace

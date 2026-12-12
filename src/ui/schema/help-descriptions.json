@@ -1104,6 +1104,18 @@
       "detail": "Choose the Equator2 .vst3 bundle. Solstice then loads the plugin from that bundle."
     },
     {
+      "id": "engine.status",
+      "title": "Engine status",
+      "summary": "Shows the state of the Solstice engine in this plug-in.",
+      "detail": "Engine Loading: the engine starts. Engine Ready: you hear the preset as you edit it. Engine Error: the engine did not start, and Retry shows."
+    },
+    {
+      "id": "engine.retry",
+      "title": "Retry",
+      "summary": "Starts the Solstice engine again.",
+      "detail": "The plug-in keeps the preset. The badge shows Engine Loading until the engine is ready."
+    },
+    {
       "id": "dialog.about",
       "title": "About Solstice",
       "summary": "Gives the version, the build, and the credits of Solstice.",
@@ -1144,6 +1156,12 @@
       "title": "Audio and MIDI Settings…",
       "summary": "Opens the audio output and MIDI input settings.",
       "detail": "Select the output device and the MIDI inputs, and set the MPE layout of all inputs."
+    },
+    {
+      "id": "menu.midi-settings",
+      "title": "MIDI Settings…",
+      "summary": "Opens the MPE layout of this plug-in.",
+      "detail": "The DAW selects the audio device and routes MIDI to the plug-in. Set the MPE zone and the member channels here."
     },
     {
       "id": "menu.animation",
@@ -1240,6 +1258,24 @@
       "title": "Done",
       "summary": "Closes Audio and MIDI Settings.",
       "detail": "Each change applies at once, so Done keeps the settings."
+    },
+    {
+      "id": "dialog.midi-settings",
+      "title": "MIDI Settings",
+      "summary": "Sets the MPE layout of this plug-in.",
+      "detail": "Each change applies at once, and the plug-in state keeps it. The DAW owns the audio device and the MIDI routing."
+    },
+    {
+      "id": "midi-settings.reset",
+      "title": "Reset to Defaults",
+      "summary": "Sets the default MPE layout: MPE on, the lower zone, and 15 member channels.",
+      "detail": "The reset changes only the MPE layout of this plug-in."
+    },
+    {
+      "id": "midi-settings.done",
+      "title": "Done",
+      "summary": "Closes MIDI Settings.",
+      "detail": "Each change applies at once, so Done keeps the settings. Escape also closes it."
     },
     {
       "id": "dialog.new-preset",

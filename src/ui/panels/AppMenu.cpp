@@ -50,6 +50,13 @@ public:
         attachHelp(*this, catalogHelp(spec.help));
     }
 
+    void setText(const juce::String& label, const char* help)
+    {
+        setButtonText(label);
+        setTitle(label);
+        attachHelp(*this, catalogHelp(help));
+    }
+
     void paintButton(juce::Graphics& graphics, bool isMouseOver, bool isButtonDown) override
     {
         if (isMouseOver || isButtonDown)
@@ -127,6 +134,11 @@ void AppMenu::setModel(AppMenuModel model)
     toggle.help = catalogHelp("menu.animation", juce::String(model.animation ? "On" : "Off"), notices);
     animation_.setModel(toggle);
     animation_.setTooltip(model.animationEnabled ? juce::String() : model.animationReason);
+    // The DAW owns the audio device in the plug-in, so the settings row names only the MIDI settings.
+    if (model.profile == ShellProfile::Plugin)
+        rows_[1]->setText(juce::String::fromUTF8("MIDI Settings\xe2\x80\xa6"), "menu.midi-settings");
+    else
+        rows_[1]->setText(juce::String::fromUTF8(rowSpecs[1].text), rowSpecs[1].help);
     repaint();
 }
 

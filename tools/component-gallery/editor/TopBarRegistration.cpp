@@ -25,7 +25,8 @@ const std::vector<TopBarViewEntry>& topBarViews()
         { "shell-editor", TopBarView::Editor },     { "shell", TopBarView::HostError },
         { "dialog-about", TopBarView::About },      { "menu-app", TopBarView::AppMenu },
         { "dialog-audio-midi", TopBarView::AudioMidi }, { "dialog-new-preset", TopBarView::NewPreset },
-        { "shell-vst3-tooltip", TopBarView::HostErrorTooltip },
+        { "shell-vst3-tooltip", TopBarView::HostErrorTooltip }, { "shell-plugin", TopBarView::PluginShell },
+        { "dialog-midi-settings", TopBarView::MidiSettings },
     };
     return views;
 }
@@ -53,28 +54,49 @@ ui::NewPresetModel newPresetFixture()
     return model;
 }
 
-TopBarFixture::TopBarFixture(TopBarView view, double scale)
+TopBarFixture::TopBarFixture(TopBarView view, double scale, ui::ShellProfile profile)
 {
+    const auto pluginView = view == TopBarView::PluginShell || view == TopBarView::PluginShellLoading
+        || view == TopBarView::PluginShellError || view == TopBarView::PluginAppMenu || view == TopBarView::MidiSettings;
+    if (pluginView)
+        profile = ui::ShellProfile::Plugin;
+    const auto plugin = profile == ui::ShellProfile::Plugin;
+
     shell_.setFixedCanvas(true);
+    shell_.setProfile(profile);
     shell_.setNavigationVisible(true);
     shell_.setSelectedTab(ui::EditorTab::Synth);
     shell_.setPage(&synth_, "SYNTH", &workspace_);
 
     const auto error = view == TopBarView::HostError || view == TopBarView::HostErrorTooltip;
-    shell_.setHostStatus(error ? ui::HostStatusModel { ui::HostState::Error, "VST3 Error", "The VST3 bundle is not patched." }
-                               : ui::HostStatusModel { ui::HostState::Ready, "VST3 Ready", {} });
-    shell_.setDocument({ error ? "A preset name that is longer than the preset slot can show" : "init MPE", true, true });
+    if (view == TopBarView::PluginShellError)
+        shell_.setHostStatus({ ui::HostState::Error, "Engine Error", "The Solstice engine did not start." });
+    else if (view == TopBarView::PluginShellLoading)
+        shell_.setHostStatus({ ui::HostState::Loading, "Engine Loading", {} });
+    else if (error)
+        shell_.setHostStatus({ ui::HostState::Error, "VST3 Error", "The VST3 bundle is not patched." });
+    else
+        shell_.setHostStatus({ ui::HostState::Ready, plugin ? "Engine Ready" : "VST3 Ready", {} });
+    // Mock 60 and mock 61 show the default preset with no edit, so SAVE does not show.
+    shell_.setDocument({ error ? "A preset name that is longer than the preset slot can show" : "init MPE", !pluginView, true });
     shell_.setTopBarModel(topBarModel(error));
     shell_.setSize(juce::roundToInt(ui::tokens::canvas::width * scale), juce::roundToInt(ui::tokens::canvas::height * scale));
 
     about_.setModel({ "0.1.0-alpha.4", "54fb69e" });
+    ui::AppMenuModel menu;
+    menu.profile = profile;
+    menu_.setModel(menu);
     audio_.setModel(audioMidiFixture());
     newPreset_.setModel(newPresetFixture());
+    midiSettings_.setModel({});
 
     switch (view)
     {
         case TopBarView::Editor:
         case TopBarView::HostError:
+        case TopBarView::PluginShell:
+        case TopBarView::PluginShellLoading:
+        case TopBarView::PluginShellError:
             break;
         case TopBarView::HostErrorTooltip:
             shell_.setPointerTarget(&shell_.hostBadge());
@@ -84,6 +106,7 @@ TopBarFixture::TopBarFixture(TopBarView view, double scale)
             shell_.showModal(&about_, &shell_.wordmarkButton());
             break;
         case TopBarView::AppMenu:
+        case TopBarView::PluginAppMenu:
             shell_.showModal(&menu_, &shell_.menuButton());
             break;
         case TopBarView::AudioMidi:
@@ -91,6 +114,9 @@ TopBarFixture::TopBarFixture(TopBarView view, double scale)
             break;
         case TopBarView::NewPreset:
             shell_.showModal(&newPreset_, &shell_.newButton());
+            break;
+        case TopBarView::MidiSettings:
+            shell_.showModal(&midiSettings_, &shell_.menuButton());
             break;
     }
 }

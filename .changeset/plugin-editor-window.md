@@ -1,0 +1,5 @@
+---
+"solstice": minor
+---
+
+The Solstice VST3 window shows the full Solstice editor: `SYNTH`, `ROUTING`, `EFFECTS`, the lower workspace, `GLOBAL`, the preset browser, **Save As**, and context help. The instance keeps the open preset, its edits, and its undo history when you close the window, and shows them when you open it again. The piano and the macros play through the plug-in, and a host project restore opens the restored preset in the editor. The DAW project keeps the open file, the unsaved marker, the **Save** target, and the window size of each instance. An **Open** choice that you complete after you close the window still opens the preset. The window keeps the canvas ratio and does not go below 68%. The plug-in uses the My presets folder that you chose in the Solstice application. When you close the window during a drag or with a key down, the drag ends and the key stops. DAW notes and effect tails continue. **Save** of a restored preset whose folder you deleted makes the folder again.

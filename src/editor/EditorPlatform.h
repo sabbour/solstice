@@ -1,5 +1,7 @@
 #pragma once
 
+#include "shell/ShellProfile.h"
+
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -8,11 +10,7 @@
 namespace solstice::editor
 {
 /** Selects product-owned shell behavior without exposing the product module. */
-enum class ShellProfile
-{
-    Desktop,
-    Plugin
-};
+using ShellProfile = ui::ShellProfile;
 
 /** Shared file locations. Each path is an owned copy. */
 struct EditorPaths
@@ -49,5 +47,17 @@ struct EditorPlatform
     std::function<void(const std::string&)> openUrl;
     std::function<void()> openDeviceSettings;
     std::function<void()> openInstall;
+    // Runs each time the editor shows SYNTH, ROUTING, or EFFECTS, before the page shows.
+    std::function<void()> editorShown;
 };
+
+/**
+ * Returns the shared file locations with myPresets. factoryPresets stays
+ * empty, so PresetSession uses the default Equator2 factory root. favorites is
+ * LocalAppData\Solstice\favorites.json and playlists is
+ * Documents\ROLI\Equator2\Playlists. A missing known folder gives empty
+ * favorites and playlists paths, so the editor has no collections. Call it on
+ * the message thread. Allocation can throw an exception.
+ */
+EditorPaths standardEditorPaths(std::filesystem::path myPresets);
 } // namespace solstice::editor

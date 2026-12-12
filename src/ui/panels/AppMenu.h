@@ -2,6 +2,7 @@
 
 #include "components/HelpModel.h"
 #include "components/Toggle.h"
+#include "shell/ShellProfile.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -25,21 +26,24 @@ enum class AppMenuCommand
 /**
  * View model of the app menu. The Animation toggle shows animation. While
  * animationEnabled is false, the toggle is disabled and animationReason is
- * its tooltip. A value type. Any thread can make and copy it. Copy can throw
- * an allocation exception.
+ * its tooltip. In the Plugin profile the settings row reads "MIDI Settings…"
+ * and still sends AudioMidiSettings. A value type. Any thread can make and
+ * copy it. Copy can throw an allocation exception.
  */
 struct AppMenuModel
 {
     bool animation { false };
     bool animationEnabled { false };
     juce::String animationReason;
+    ShellProfile profile { ShellProfile::Desktop };
 };
 
 /**
  * The app menu under the menu icon. It covers the whole canvas without a
  * scrim and shows its rows in one card under the top bar at the right edge,
  * as tokens::canvas::appMenu gives. The rows are Open…, Audio and MIDI
- * Settings…, the Animation toggle, Manual, and Support. Manual and Support
+ * Settings… (MIDI Settings… in the Plugin profile), the Animation toggle,
+ * Manual, and Support. Manual and Support
  * show an external link icon. AppShell::showModal shows the panel. The panel
  * is a keyboard focus container, so Tab and the Up and Down keys stay in the
  * card.

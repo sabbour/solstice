@@ -35,6 +35,11 @@ const juce::String masterAction { "Wait for VST3 Ready." };
 const juce::String hostErrorReason { "The VST3 plugin did not load." };
 const juce::String hostErrorAction { "Click Select VST3." };
 const juce::String hostLoadingReason { "The VST3 plugin is loading. MASTER and the audio settings wait for VST3 Ready." };
+const juce::String engineMasterReason { "The Solstice engine is not ready, so the plug-in has no output level." };
+const juce::String engineMasterAction { "Wait for Engine Ready." };
+const juce::String engineErrorReason { "The Solstice engine did not start." };
+const juce::String engineErrorAction { "Click Retry." };
+const juce::String engineLoadingReason { "The Solstice engine is loading. MASTER waits for Engine Ready." };
 
 // The preset name keeps this width in one row. A narrower top bar moves the name and the file buttons to a second row.
 constexpr int presetNameMinWidth { tokens::size::controlColumn };
@@ -884,7 +889,7 @@ void AppShell::setNavigationVisible(bool visible)
     for (const auto side : { TopBarSide::Center, TopBarSide::Right })
         topBarGroup(side).setVisible(visible);
     menu_.setVisible(visible);
-    install_.setVisible(visible);
+    install_.setVisible(visible && profile_ == ShellProfile::Desktop);
     updateHostStatus();
     updateDocument();
     updateTopBar();
@@ -893,6 +898,27 @@ void AppShell::setNavigationVisible(bool visible)
     if (!visible)
         closeModal();
 
+    resized();
+    repaint();
+}
+
+void AppShell::setProfile(ShellProfile profile)
+{
+    if (profile_ == profile)
+        return;
+    profile_ = profile;
+    const auto plugin = profile == ShellProfile::Plugin;
+    // The INSTALL slot stays in the layout while INSTALL is hidden, so no other top bar control moves.
+    regions_[7]->setTitle(plugin ? "Engine" : "Install and host");
+    regions_[8]->setTitle(plugin ? "Engine recovery" : "Host recovery");
+    const juce::String recovery { plugin ? "Retry" : "Select VST3" };
+    selectPlugin_.setButtonText(recovery);
+    selectPlugin_.setComponentID(recovery);
+    selectPlugin_.setTitle(recovery);
+    attachHelp(selectPlugin_, catalogHelp(plugin ? "engine.retry" : "host.select"));
+    install_.setVisible(navigationVisible_ && !plugin);
+    updateHostStatus();
+    updateTopBar();
     resized();
     repaint();
 }
@@ -1040,7 +1066,9 @@ void AppShell::updateTopBar()
     attachHelp(analyzer_, catalogHelp("monitor.analyzer", juce::String(topBar_.analyzer ? "On" : "Off")));
     std::vector<HelpNotice> master;
     if (!topBar_.master.enabled)
-        master.push_back({ HelpNoticeKind::DisabledDependency, masterReason, masterAction });
+        master.push_back({ HelpNoticeKind::DisabledDependency,
+                           profile_ == ShellProfile::Plugin ? engineMasterReason : masterReason,
+                           profile_ == ShellProfile::Plugin ? engineMasterAction : masterAction });
     auto masterModel = topBar_.master;
     masterModel.help = catalogHelp("master", std::nullopt, master);
     master_->setModel(std::move(masterModel));
@@ -1485,7 +1513,7 @@ bool AppShell::fitsOneRow(int width) const
     used += tokens::space::sm + buttonWidth("INSTALL", compact, padding);
     used += tokens::space::sm + hostBadge_.preferredWidth();
     if (hostStatus_.state == HostState::Error)
-        used += tokens::space::sm + buttonWidth("Select VST3", compact, padding);
+        used += tokens::space::sm + buttonWidth(selectPlugin_.getButtonText(), compact, padding);
     return used <= width - tokens::space::lg * 2;
 }
 
@@ -1810,18 +1838,21 @@ std::vector<HelpNotice> AppShell::historyNotices(bool available, const juce::Str
 
 void AppShell::updateHostStatus()
 {
+    const auto plugin = profile_ == ShellProfile::Plugin;
     hostBadge_.setStatus(hostStatus_.text, hostStatusTone(hostStatus_.state));
     std::vector<HelpNotice> notices;
     if (hostStatus_.state == HostState::Error)
         notices.push_back({ HelpNoticeKind::DisabledDependency,
-                            hostStatus_.detail.isNotEmpty() ? hostStatus_.detail : hostErrorReason, hostErrorAction });
+                            hostStatus_.detail.isNotEmpty() ? hostStatus_.detail : (plugin ? engineErrorReason : hostErrorReason),
+                            plugin ? engineErrorAction : hostErrorAction });
     else if (hostStatus_.state == HostState::Loading)
-        notices.push_back({ HelpNoticeKind::DisabledDependency, hostLoadingReason, masterAction });
+        notices.push_back({ HelpNoticeKind::DisabledDependency, plugin ? engineLoadingReason : hostLoadingReason,
+                            plugin ? engineMasterAction : masterAction });
     // In the Ready state, the detail is the path of the loaded bundle, so the value shows it after the state.
     const auto value = hostStatus_.state == HostState::Ready && hostStatus_.detail.isNotEmpty()
         ? hostStatus_.text + ": " + hostStatus_.detail
         : hostStatus_.text;
-    attachHelp(hostBadge_, catalogHelp("host.status", value, notices));
+    attachHelp(hostBadge_, catalogHelp(plugin ? "engine.status" : "host.status", value, notices));
     // The shell finds the help target under the pointer, and that search skips a component without mouse clicks.
     hostBadge_.setInterceptsMouseClicks(true, false);
     hostBadge_.setVisible(navigationVisible_);

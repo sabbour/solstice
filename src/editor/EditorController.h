@@ -2,28 +2,45 @@
 
 #include "EditorEngine.h"
 #include "EditorPlatform.h"
+#include "LiveOutputView.h"
+#include "PresetCollections.h"
 #include "PresetHistory.h"
+#include "PresetLibrary.h"
 #include "PresetSession.h"
 #include "PresetWiring.h"
 
+#include "shell/AppShell.h"
+
+#include <juce_events/juce_events.h>
+
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <string>
+
 namespace solstice::editor
 {
+class EditorView;
+struct EditorParts;
+
 /**
  * Owns the production session and edit wiring for one editor instance.
  *
  * The product keeps the engine and controller alive in message-thread storage.
  * The controller borrows the engine. It owns the platform value, session,
- * state, history, and wiring. Constructor allocation can throw. Each method
- * runs on the JUCE message thread.
+ * state, history, wiring, preset library, and collections, so they stay when
+ * the window closes. attach connects one EditorView. detach disconnects it.
+ * Constructor allocation can throw. Each method runs on the JUCE message
+ * thread.
  */
-class EditorController
+class EditorController final : private juce::Timer
 {
 public:
     EditorController(
         EditorEngine& engine,
         EditorPlatform platform,
         solstice::win::RuntimeLog* log = nullptr);
-    ~EditorController();
+    ~EditorController() override;
 
     EditorController(const EditorController&) = delete;
     EditorController& operator=(const EditorController&) = delete;
@@ -35,13 +52,92 @@ public:
     [[nodiscard]] const EditorViewState& state() const noexcept { return state_; }
     [[nodiscard]] PresetWiring& wiring() noexcept { return wiring_; }
     [[nodiscard]] const EditorPlatform& platform() const noexcept { return platform_; }
+    [[nodiscard]] PresetLibrary& library() noexcept { return library_; }
+
+    /**
+     * Connects one view: it runs every editor registration, sets the shell
+     * callbacks, and sends the first models. A second attach detaches the
+     * first view. The view must stay alive until detach. The view does not
+     * show a page; the product calls showPage. Allocation can throw.
+     */
+    void attach(EditorView& view);
+    /**
+     * Disconnects the view. It stops the feedback timer and clears the engine
+     * status callback. The session, the history, and the library stay. An
+     * open file chooser stays open, and its result still applies to the
+     * session. Call it before the view is destroyed. It cannot fail.
+     */
+    void detach() noexcept;
+    /**
+     * Ends the open performance gestures and releases the editor piano notes
+     * through the engine. A product window calls it before detach, because a
+     * drag or a held key cannot end after its view is gone. The document and
+     * the history stay. It cannot fail.
+     */
+    void releaseInput() noexcept { engine_.releaseInput(); }
+    /** Returns true while a view is attached. It cannot fail. */
+    [[nodiscard]] bool attached() const noexcept { return attachment_ != nullptr; }
+    /** Returns the registration parts of the attached view, or null. */
+    [[nodiscard]] EditorParts* parts() noexcept;
+
+    /**
+     * Shows SYNTH, ROUTING, or EFFECTS with the lower workspace and starts the
+     * feedback timer. INSTALL calls platform.openInstall. The first call scans
+     * the preset library. Without an attached view, it does nothing.
+     */
+    void showPage(ui::EditorTab tab);
+    /** Returns the last page that showPage showed, or SYNTH. It cannot fail. */
+    [[nodiscard]] ui::EditorTab page() const noexcept { return page_; }
+    /** Sends new models to every view of the attached view. Without a view, it does nothing. */
+    void refresh();
+    /** Runs the action now, or after the unsaved dialog when the preset has edits. */
+    void continueAfterUnsaved(std::function<void()> action);
+    /**
+     * Stores new file locations. A non-empty favorites path makes the
+     * collections. A new My presets folder starts a new library scan after the
+     * first editor page showed.
+     */
+    void setPaths(EditorPaths paths);
+    /** Starts a background library scan of the factory presets and My presets. */
+    void scanLibrary();
+    /**
+     * Tells the editor that the product replaced the session document, for
+     * example after a host state restore. The views get the new document and
+     * the history starts again.
+     */
+    void documentReplaced();
+    /** Shows one error to the user. Empty text shows nothing. */
+    void showMessage(const std::string& message);
 
 private:
+    struct Attachment;
+
+    void timerCallback() override;
+    void handleDocumentCommand(ui::DocumentCommand command);
+    void saveDocument(std::function<void()> after);
+    void reportSessionResult(const PresetSessionResult& result);
+    void choosePreset(std::function<void(const std::filesystem::path&)> complete);
+    void confirm(const std::string& message, std::function<void()> accept);
+    void libraryChanged();
+    void updateDocumentModel();
+
     EditorEngine& engine_;
     EditorPlatform platform_;
+    solstice::win::RuntimeLog* log_;
     PresetSession session_;
     EditorViewState state_;
     PresetHistory history_;
     PresetWiring wiring_;
+    PianoFeedbackMapper pianoFeedback_;
+    LiveOutputMapper liveOutput_;
+    std::unique_ptr<PresetCollections> collections_;
+    bool libraryOpened_ { false };
+    ui::EditorTab page_ { ui::EditorTab::Synth };
+    std::unique_ptr<Attachment> attachment_;
+    // File chooser results hold a weak reference. The destructor resets it before it destroys the chooser.
+    std::shared_ptr<bool> alive_ { std::make_shared<bool>(true) };
+    std::unique_ptr<juce::FileChooser> chooser_;
+    // The last member, so its scan worker stops before the members that its result callback reads.
+    PresetLibrary library_;
 };
 } // namespace solstice::editor
