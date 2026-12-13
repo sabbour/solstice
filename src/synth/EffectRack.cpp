@@ -702,7 +702,7 @@ struct SchroederReverbState
                          detail::frequencyAngle (dampingFrequencyHz, sampleRate),
                          butterworth),
           tone (detail::BiquadResponse::Peaking,
-                detail::frequencyAngle (650.0, sampleRate), 1.5, 8.0)
+                detail::frequencyAngle (650.0, sampleRate), 1.5, 3.5)
     {
         constexpr std::array<double, 8> combBases {
             1116.0, 1188.0, 1277.0, 1356.0, 1422.0, 1491.0, 1557.0, 1617.0
@@ -772,8 +772,8 @@ struct SchroederReverbState
                     earlyLeftValue += 0.03 * (leftTap + sign * rightTap);
                     earlyRightValue += 0.03 * (rightTap + sign * leftTap);
                 }
-                wetLeft = late * wetLeft + early * earlyLeftValue;
-                wetRight = late * wetRight + early * earlyRightValue;
+                wetLeft = 1.25 * late * wetLeft + early * earlyLeftValue;
+                wetRight = 1.25 * late * wetRight + early * earlyRightValue;
                 wetLeft = lowCut.process (wetLeft, lowCutHistory[0]);
                 wetRight = lowCut.process (wetRight, lowCutHistory[1]);
                 wetLeft = dampingFilter.process (wetLeft, dampingHistory[0]);
@@ -788,14 +788,12 @@ struct SchroederReverbState
             wetRight = mid - side;
             if (big)
             {
-                const auto directMid = late * 0.16 * (
+                const auto directMid = late * 0.0742 * (
                     static_cast<double> (dryLeft) + dryRight);
-                const auto directSide = late * 0.32 * width * (
+                const auto directSide = late * 0.1484 * width * (
                     static_cast<double> (dryLeft) - dryRight);
                 wetLeft += directMid + directSide;
                 wetRight += directMid - directSide;
-                wetLeft *= 0.86;
-                wetRight *= 0.86;
             }
             if (big)
             {
