@@ -18,4 +18,7 @@ solstice_add_test(host NAME host_differential
     SOURCES DifferentialProof.cpp DifferentialCampaign.cpp NO_CTEST)
 target_link_libraries(solstice_tests_host_differential PRIVATE solstice_preset solstice_synth)
 target_compile_definitions(solstice_tests_host_differential PRIVATE
+    SOLSTICE_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     _CRT_SECURE_NO_WARNINGS)
+add_test(NAME host_effect_matrix COMMAND solstice_tests_host_differential
+    "--test-case=effect matrix fixtures")
