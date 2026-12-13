@@ -333,7 +333,7 @@ struct ChorusState
         // A fully wet reference still has a direct path. These gains blend the two measured endpoints.
         constexpr std::array stops {0.0, 0.125, 0.25, 0.5, 0.75, 0.875, 1.0};
         constexpr std::array dry {1.0, 0.939963, 0.855100, 0.621729, 0.325794, 0.164320, 0.0};
-        constexpr std::array wet {0.0, 0.158058, 0.316152, 0.610870, 0.847538, 0.935520, 1.0};
+        constexpr std::array wet {0.0, 0.158058, 0.316152, 0.610870, 0.847538, 0.935520, 1.035};
         const auto high = static_cast<std::size_t> (std::lower_bound (
             stops.begin() + 1, stops.end(), mix) - stops.begin());
         const auto low = high - 1;

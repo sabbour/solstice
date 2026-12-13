@@ -27,8 +27,6 @@ inline constexpr double routedMinimumAttackSeconds = 0.00225;
 inline constexpr double routedReleaseStepSeconds = 109.0 / 48000.0;
 inline constexpr double routedAttackThresholdSeconds = 0.0023;
 inline constexpr double routedAttackHoldSeconds = 0.0025;
-inline constexpr double noiseAttackStartHoldSeconds = 128.0 / defaultSampleRate;
-inline constexpr float minimumNoiseAttackSeconds = 0.0001F;
 inline constexpr double pi = 3.14159265358979323846;
 inline constexpr float inverseSqrt2 = 0.7071067811865475F;
 inline constexpr float noiseBinWidth = 2.0F / 16777216.0F;
@@ -335,7 +333,6 @@ public:
         double envelope = 0.0;
         bool routedEnvelope = false;
         double envelopeStepPosition = 0.0;
-        double attackStartHoldSamples = 0.0;
         double attackSamples = 0.0;
         double attackPosition = 0.0;
         double decaySamples = 0.0;
@@ -408,7 +405,6 @@ public:
                 voice.releasePosition *= nextRate / sampleRate;
             voice.envelopeStepPosition = std::floor (
                 voice.envelopeStepPosition * nextEnvelopeStep / routedEnvelopeStep);
-            voice.attackStartHoldSamples *= nextRate / sampleRate;
         }
         routedEnvelopeStep = nextEnvelopeStep;
         sampleRate = nextRate;
@@ -961,9 +957,6 @@ private:
         selected->routedEnvelope = routedEnvelope;
         selected->attackPosition = -routedAttackHold (config.attackSeconds, routedAttack) * sampleRate;
         selected->attackSamples = attackDuration (*selected);
-        selected->attackStartHoldSamples =
-            config.source == SourceType::Noise && config.attackSeconds <= minimumNoiseAttackSeconds
-                ? noiseAttackStartHoldSeconds * sampleRate : 0.0;
         selected->decaySamples =
             static_cast<double> (config.decaySeconds)
             * sampleRate;
@@ -1076,11 +1069,6 @@ private:
     [[nodiscard]] double advanceEnvelope (Voice& voice) const noexcept
     {
         const double output = voice.envelope;
-        if (voice.envelopeStage == EnvelopeStage::Attack && voice.attackStartHoldSamples > 0.0)
-        {
-            voice.attackStartHoldSamples -= 1.0;
-            return output;
-        }
         if (voice.routedEnvelope && voice.envelopeStage != EnvelopeStage::Release
             && ++voice.envelopeStepPosition >= routedEnvelopeStep)
             voice.envelopeStepPosition = 0.0;

@@ -178,8 +178,6 @@ The Chorus model uses a 15 ms center delay and an excursion of `1 + 4 × Depth` 
 
 The delay in frames is `sample rate × (0.015 + (0.001 + 0.004 × Depth) × sin(phase)) × s`. The scale `s` starts at zero and ramps toward one with a 90 ms time constant. Each channel reads a fractional tap by linear interpolation. A high-pass, fourth-order low-pass, and 0.32 dB peaking filter model the wet path. The peaking filter has a 2.25 kHz center and a Q of 2. Feedback adds the delayed tail.
 
-At the minimum stored Attack, Noise waits 128 frames before its envelope ramp. Other source types keep their direct envelope behavior. This wait matches the measured onset. It does not add latency to the rack or to the Chorus phase.
-
 The [Chorus evidence](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md#chorus) separates the measured mix from the modeled delay. The fixture test keeps all 556 input hashes and renders all 13 Chorus cases through the native processor. The installed reference run records the remaining rack and end-to-end differences separately.
 
 ### Slice H: source and modulation feedback
