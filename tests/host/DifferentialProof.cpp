@@ -1940,8 +1940,9 @@ TEST_CASE("compare Chorus with symmetric metrics")
         }
     };
 
-    std::size_t cases = 0, isolatedPasses = 0, endToEndPasses = 0;
+    std::size_t cases = 0, isolatedPasses = 0, endToEndOnsetPasses = 0;
     const differential::History history;
+    juce::Array<juce::var> evidenceRows;
     for (const auto& item : items)
     {
         if (item.family != "Chorus")
@@ -1974,7 +1975,7 @@ TEST_CASE("compare Chorus with symmetric metrics")
         collect (native, nativeFeatures);
         const auto endToEnd = differential::compareRenders (
             hostFeatures, nativeFeatures, history, history, true);
-        const auto endToEndFailures = std::count_if (
+        const auto endToEndOnsetFailures = std::count_if (
             endToEnd.begin(), endToEnd.end(), [] (const auto& metric)
             {
                 return metric.name == "onsetFrame" && ! metric.matches();
@@ -1984,8 +1985,8 @@ TEST_CASE("compare Chorus with symmetric metrics")
                 std::cout << "  end-to-end " << metric.name << ": "
                           << metric.equator2 << " vs " << metric.solstice << "; "
                           << metric.difference() << " > " << metric.tolerance() << '\n';
-        if (endToEndFailures == 0)
-            ++endToEndPasses;
+        if (endToEndOnsetFailures == 0)
+            ++endToEndOnsetPasses;
 
         auto isolated = dryReference;
         for (auto& repeat : isolated.renders)
@@ -2025,14 +2026,61 @@ TEST_CASE("compare Chorus with symmetric metrics")
                           << metric.difference() << " > " << metric.tolerance() << '\n';
         if (isolatedFailures == 0)
             ++isolatedPasses;
+        auto row = std::make_unique<juce::DynamicObject>();
+        row->setProperty ("schema", "solstice.chorus-symmetric-evidence");
+        row->setProperty ("schemaVersion", 2);
+        row->setProperty ("case", juce::String (item.id()));
+        row->setProperty ("family", juce::String (item.family));
+        row->setProperty ("field", juce::String (item.field));
+        row->setProperty ("value", juce::String (item.value));
+        row->setProperty ("slot", static_cast<int> (item.slot));
+        row->setProperty ("presetUuid", juce::String (document->uuid().value));
+        const auto presetHash = solstice::win::sha256Bytes (*document->bytes());
+        REQUIRE_MESSAGE(presetHash.status.ok, presetHash.status.message);
+        row->setProperty ("presetSha256", juce::String (presetHash.sha256));
+        row->setProperty ("equator2Vst3Sha256", juce::String (reference.hash));
+        row->setProperty ("sampleRate", static_cast<int> (renderRate));
+        row->setProperty ("blockSize", static_cast<int> (blockSize));
+        row->setProperty ("frames", static_cast<int> (frames));
+        row->setProperty ("repeats", static_cast<int> (stochasticRepeats));
+        row->setProperty (
+            "windowSamplePolicy", "pooled render windows; not independent repeats");
+        row->setProperty ("isolatedMetricFailures", static_cast<int> (isolatedFailures));
+        row->setProperty (
+            "endToEndOnsetFailures", static_cast<int> (endToEndOnsetFailures));
+        row->setProperty ("endToEndMetricFailures", static_cast<int> (std::count_if (
+            endToEnd.begin(), endToEnd.end(),
+            [] (const auto& metric) { return ! metric.matches(); })));
+        auto endToEndEvidence = std::make_unique<juce::DynamicObject>();
+        for (const auto& metric : endToEnd)
+            endToEndEvidence->setProperty (
+                juce::String (metric.name), differential::scalarEvidence (metric));
+        row->setProperty ("endToEndMetrics", juce::var (endToEndEvidence.release()));
+        auto isolatedEvidence = std::make_unique<juce::DynamicObject>();
+        for (const auto& metric : isolatedMetrics)
+            isolatedEvidence->setProperty (
+                juce::String (metric.name), differential::scalarEvidence (metric));
+        row->setProperty ("isolatedMetrics", juce::var (isolatedEvidence.release()));
+        evidenceRows.add (juce::var (row.release()));
         std::cout << "Matrix: isolated "
                   << (isolatedFailures == 0 ? "pass" : "fail")
                   << "; end-to-end onset "
-                  << (endToEndFailures == 0 ? "pass" : "fail") << '\n';
+                  << (endToEndOnsetFailures == 0 ? "pass" : "fail") << '\n';
     }
     CHECK(cases == 13);
     CHECK(isolatedPasses == cases);
-    CHECK(endToEndPasses == cases);
+    CHECK(endToEndOnsetPasses == cases);
+    REQUIRE(evidenceRows.size() == static_cast<int> (cases));
+    if (const auto* evidenceOutput = std::getenv ("SOLSTICE_CHORUS_EVIDENCE_OUTPUT"))
+    {
+        juce::String lines;
+        for (const auto& row : evidenceRows)
+            lines += juce::JSON::toString (row, true) + "\n";
+        const juce::File output (evidenceOutput);
+        REQUIRE_MESSAGE(output.replaceWithText (lines),
+                         "Cannot write Chorus symmetric evidence.");
+        std::cout << "Evidence: " << output.getFullPathName() << '\n';
+    }
     std::cout << "Chorus symmetric: isolated " << isolatedPasses << '/' << cases
-              << "; end-to-end onset " << endToEndPasses << '/' << cases << '\n';
+              << "; end-to-end onset " << endToEndOnsetPasses << '/' << cases << '\n';
 }
