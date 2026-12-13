@@ -112,6 +112,21 @@ struct RoomReverbConfig
     float dryWet = 0.25F;
 };
 
+/** One compiled Big Reverb setting group. Any thread can copy it without failure. */
+struct BigReverbConfig
+{
+    float roomSize = 0.5F;
+    float decay = 0.7F;
+    float density = 0.14F;
+    float dampingGain = 0.8F;
+    float dampingFrequency = 0.78F;
+    float preDelay = 0.33F;
+    float earlyGain = 0.75F;
+    float lateGain = 0.75F;
+    float stereoWidth = 0.6F;
+    float dryWet = 0.4F;
+};
+
 /**
  * One compiled Effect Filter. It owns copied settings and no audio state.
  * Any thread can copy it without failure.
@@ -154,6 +169,7 @@ struct EffectSlotConfig
     SimpleDistortionConfig simpleDistortion;
     EqualizerConfig equalizer;
     RoomReverbConfig roomReverb;
+    BigReverbConfig bigReverb;
     EffectFilterConfig filter;
     DelayTimingConfig delay;
     SimpleDelayConfig simpleDelay;
