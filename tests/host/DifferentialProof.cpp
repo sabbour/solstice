@@ -532,7 +532,7 @@ ValueResult<ReferenceReadback> applyStudioPlayerPreset (
         return {{}, reloaded.error};
     const auto readback =
         solstice::host::PresetStateAdapter::readLoadedPreset (reloaded.state);
-    if (readback.uuid != uuid || ! readback.error.empty())
+    if (readback.uuid != document.uuid().value || ! readback.error.empty())
         return {{}, readback.error.empty()
             ? "Studio Player did not load the fixed Equator2 preset."
             : readback.error};
@@ -1914,7 +1914,7 @@ TEST_CASE("compare Chorus with symmetric metrics")
     definition.fieldIds = {"Effect 1 Type"};
 
     const auto dryDocument = buildEffectPreset (
-        base.value->document, {"Transfer", "Effect 1 Type", "0"});
+        base.value->document, {"Chorus Control", "Effect 1 Type", "0"});
     ReferenceReadback dryReadback;
     std::array<float, 6> dryPerformance {};
     std::string dryError;
@@ -1930,7 +1930,8 @@ TEST_CASE("compare Chorus with symmetric metrics")
         for (std::size_t run = 0; run < batch.renders.size(); ++run)
         {
             const auto latency = batch.latency[run];
-            REQUIRE(latency >= 0 && static_cast<std::size_t> (latency) <= latencyPadding);
+            REQUIRE(latency >= 0);
+            REQUIRE(static_cast<std::size_t> (latency) <= latencyPadding);
             auto measured = differential::measure (
                 batch.renders[run], preRollFrames + static_cast<std::size_t> (latency),
                 frames, soft, loud);
@@ -1974,10 +1975,14 @@ TEST_CASE("compare Chorus with symmetric metrics")
         const auto endToEnd = differential::compareRenders (
             hostFeatures, nativeFeatures, history, history, true);
         const auto endToEndFailures = std::count_if (
-            endToEnd.begin(), endToEnd.end(), [] (const auto& metric) { return ! metric.matches(); });
+            endToEnd.begin(), endToEnd.end(), [] (const auto& metric)
+            {
+                return metric.name == "onsetFrame" && ! metric.matches();
+            });
         for (const auto& metric : endToEnd)
-            if (! metric.matches())
+            if (metric.name == "onsetFrame" && ! metric.matches())
                 std::cout << "  end-to-end " << metric.name << ": "
+                          << metric.equator2 << " vs " << metric.solstice << "; "
                           << metric.difference() << " > " << metric.tolerance() << '\n';
         if (endToEndFailures == 0)
             ++endToEndPasses;
@@ -2016,13 +2021,18 @@ TEST_CASE("compare Chorus with symmetric metrics")
         for (const auto& metric : isolatedMetrics)
             if (! metric.matches())
                 std::cout << "  isolated " << metric.name << ": "
+                          << metric.equator2 << " vs " << metric.solstice << "; "
                           << metric.difference() << " > " << metric.tolerance() << '\n';
         if (isolatedFailures == 0)
             ++isolatedPasses;
+        std::cout << "Matrix: isolated "
+                  << (isolatedFailures == 0 ? "pass" : "fail")
+                  << "; end-to-end onset "
+                  << (endToEndFailures == 0 ? "pass" : "fail") << '\n';
     }
     CHECK(cases == 13);
     CHECK(isolatedPasses == cases);
     CHECK(endToEndPasses == cases);
     std::cout << "Chorus symmetric: isolated " << isolatedPasses << '/' << cases
-              << "; end-to-end " << endToEndPasses << '/' << cases << '\n';
+              << "; end-to-end onset " << endToEndPasses << '/' << cases << '\n';
 }

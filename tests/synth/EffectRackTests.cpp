@@ -259,10 +259,11 @@ TEST_CASE("Chorus blends the direct and delayed paths in the selected lane")
     lanes.fx2Left[impulse] = 1.0F;
     lanes.fx2Right[impulse] = -0.5F;
     const auto input = lanes;
+    constexpr double fullWetGain = 1.035;
     process (config, lanes);
     CHECK(lanes.fx1Right == input.fx1Right);
-    CHECK(lanes.fx2Left[impulse] == doctest::Approx (0.300365));
-    CHECK(lanes.fx2Right[impulse] == doctest::Approx (-0.1501825));
+    CHECK(lanes.fx2Left[impulse] == doctest::Approx (fullWetGain * 0.300365));
+    CHECK(lanes.fx2Right[impulse] == doctest::Approx (-fullWetGain * 0.1501825));
     const auto echo = std::find_if (lanes.fx2Left.begin() + impulse + 1, lanes.fx2Left.end(),
                                     [] (float value) { return value > 0.01F; });
     REQUIRE(echo != lanes.fx2Left.end());
@@ -280,9 +281,9 @@ TEST_CASE("Chorus blends the direct and delayed paths in the selected lane")
             const auto dryGain = mix == 0.0F ? 1.0 : 0.621729;
             const auto wetGain = mix == 0.0F ? 0.0 : 0.610870;
             CHECK(blended.fx2Left[frame] == doctest::Approx (
-                dryGain * input.fx2Left[frame] + wetGain * lanes.fx2Left[frame]));
+                dryGain * input.fx2Left[frame] + wetGain / fullWetGain * lanes.fx2Left[frame]));
             CHECK(blended.fx2Right[frame] == doctest::Approx (
-                dryGain * input.fx2Right[frame] + wetGain * lanes.fx2Right[frame]));
+                dryGain * input.fx2Right[frame] + wetGain / fullWetGain * lanes.fx2Right[frame]));
         }
     }
 }

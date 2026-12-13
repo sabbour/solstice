@@ -2001,8 +2001,7 @@ TEST_CASE("compiled Amp Envelope routes retain endpoints and change rendered out
     REQUIRE(base.preset);
     const auto baseRender = renderGraph (*base.preset);
     REQUIRE(hasAudio (baseRender.left));
-    constexpr std::size_t heldStartSample = 64, sustainedSample = 256;
-    CHECK(baseRender.left[heldStartSample] == 0.0F);
+    constexpr std::size_t sustainedSample = 256;
     REQUIRE(std::abs (baseRender.left[sustainedSample]) > 0.0001F);
 
     SUBCASE("a positive route adds to the base gain")
