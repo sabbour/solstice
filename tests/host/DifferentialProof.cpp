@@ -22,6 +22,8 @@
 #include <fstream>
 #include <future>
 #include <iostream>
+#include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -96,6 +98,14 @@ struct RenderBatch
     std::vector<RenderResult> renders;
     std::vector<std::string> hash;
     std::vector<int> latency;
+};
+
+struct ExportedPair
+{
+    std::string caseId;
+    int run = 0;
+    std::string equator2;
+    std::string solstice;
 };
 
 const preset::ParameterRecord* parameterValue (
@@ -662,6 +672,68 @@ std::string hashRender (const RenderResult& render)
     return hash.status.ok ? hash.sha256 : std::string {};
 }
 
+void writeFloatWav (const std::filesystem::path& path, const RenderResult& render,
+                    std::size_t startFrame, std::size_t frameCount)
+{
+    static_assert (std::numeric_limits<float>::is_iec559);
+    static_assert (sizeof (float) == 4);
+    if (startFrame > render.frames || frameCount > render.frames - startFrame
+        || render.channels != 2 || render.sampleRate == 0
+        || render.interleavedSamples.size() != render.frames * render.channels)
+        throw std::runtime_error ("The WAV trim is outside the render.");
+    const auto sampleCount = frameCount * render.channels;
+    const auto dataBytes = sampleCount * sizeof (float);
+    if (dataBytes > std::numeric_limits<std::uint32_t>::max()
+        || dataBytes + 48 > std::numeric_limits<std::uint32_t>::max())
+        throw std::runtime_error ("The WAV render is too large.");
+    if (! path.parent_path().empty())
+        std::filesystem::create_directories (path.parent_path());
+    std::ofstream output (path, std::ios::binary | std::ios::trunc);
+    if (! output)
+        throw std::runtime_error ("The WAV output could not be opened.");
+    const auto write16 = [&] (std::uint16_t value)
+    {
+        for (std::uint32_t shift = 0; shift < 16; shift += 8)
+            output.put (static_cast<char> ((value >> shift) & 0xFFU));
+    };
+    const auto write32 = [&] (std::uint32_t value)
+    {
+        for (std::uint32_t shift = 0; shift < 32; shift += 8)
+            output.put (static_cast<char> ((value >> shift) & 0xFFU));
+    };
+    output.write ("RIFF", 4);
+    write32 (static_cast<std::uint32_t> (48 + dataBytes));
+    output.write ("WAVEfmt ", 8);
+    write32 (16);
+    write16 (3);
+    write16 (static_cast<std::uint16_t> (render.channels));
+    write32 (render.sampleRate);
+    write32 (static_cast<std::uint32_t> (
+        render.sampleRate * render.channels * sizeof (float)));
+    write16 (static_cast<std::uint16_t> (render.channels * sizeof (float)));
+    write16 (32);
+    output.write ("fact", 4);
+    write32 (4);
+    write32 (static_cast<std::uint32_t> (frameCount));
+    output.write ("data", 4);
+    write32 (static_cast<std::uint32_t> (dataBytes));
+    output.write (
+        reinterpret_cast<const char*> (
+            render.interleavedSamples.data() + startFrame * render.channels),
+        static_cast<std::streamsize> (dataBytes));
+    if (! output)
+        throw std::runtime_error ("The WAV output could not be written.");
+}
+
+std::string exportFileName (std::string value)
+{
+    std::replace_if (value.begin(), value.end(), [] (unsigned char character)
+    {
+        return ! std::isalnum (character) && character != '-' && character != '_';
+    }, '-');
+    return value;
+}
+
 std::string lowercase (std::string text)
 {
     std::transform (text.begin(), text.end(), text.begin(),
@@ -1168,6 +1240,33 @@ std::shared_ptr<const preset::PresetDocument> buildEffectPreset (
 }
 } // namespace
 
+TEST_CASE("aligned WAV export writes the requested float stereo trim")
+{
+    const std::filesystem::path output =
+        std::filesystem::path (SOLSTICE_SOURCE_DIR)
+        / "build" / "x64-release" / "aligned-wav-export-test.wav";
+    RenderResult render {{}, 48000, 2, 4,
+        {1.0F, -1.0F, 0.25F, -0.5F, 0.75F, -0.75F, 0.0F, 0.5F}};
+    writeFloatWav (output, render, 1, 2);
+    std::ifstream input (output, std::ios::binary);
+    REQUIRE(input.good());
+    std::vector<char> bytes ((std::istreambuf_iterator<char> (input)),
+                             std::istreambuf_iterator<char>());
+    REQUIRE(bytes.size() == 72);
+    CHECK(std::string_view (bytes.data(), 4) == "RIFF");
+    CHECK(std::string_view (bytes.data() + 8, 4) == "WAVE");
+    CHECK(static_cast<unsigned char> (bytes[20]) == 3);
+    CHECK(static_cast<unsigned char> (bytes[34]) == 32);
+    std::uint32_t frameCount = 0;
+    std::memcpy (&frameCount, bytes.data() + 44, sizeof (frameCount));
+    CHECK(frameCount == 2);
+    std::array<float, 4> samples {};
+    std::memcpy (samples.data(), bytes.data() + 56, samples.size() * sizeof (float));
+    CHECK(samples == std::array<float, 4> {0.25F, -0.5F, 0.75F, -0.75F});
+    input.close();
+    std::filesystem::remove (output);
+}
+
 TEST_CASE("effect matrix fixtures")
 {
     const auto& manifest = differential::differentialManifest();
@@ -1239,6 +1338,8 @@ TEST_CASE("run the cross-family differential campaign")
     const auto manifest = selectedManifest();
     if (manifest.empty())
         FAIL("SOLSTICE_DIFFERENTIAL_FILTER selected no cases.");
+    const auto* wavDirectory = std::getenv ("SOLSTICE_DIFFERENTIAL_WAV_DIR");
+    std::vector<ExportedPair> exported;
 
     const auto batch = executeBatch (manifest, [&] (const DifferentialCase& definition)
     {
@@ -1342,6 +1443,26 @@ TEST_CASE("run the cross-family differential campaign")
             || ! collect (native, "solstice", measurement.solstice))
             return CaseResult {CaseStatus::Blocked, "measurement",
                                "A render has invalid audio, length, sample rate, or latency.", evidence};
+        if (wavDirectory != nullptr)
+        {
+            const auto directory = std::filesystem::path (wavDirectory)
+                / exportFileName (definition.id);
+            std::filesystem::create_directories (directory);
+            for (std::size_t run = 0; run < host.renders.size(); ++run)
+            {
+                const auto equator2Name = "run-" + std::to_string (run + 1) + "-equator2-a.wav";
+                const auto solsticeName = "run-" + std::to_string (run + 1) + "-solstice-b.wav";
+                writeFloatWav (directory / equator2Name, host.renders[run],
+                    preRollFrames + static_cast<std::size_t> (host.latency[run]), frames);
+                writeFloatWav (directory / solsticeName, native.renders[run],
+                    preRollFrames, frames);
+                exported.push_back ({
+                    definition.id, static_cast<int> (run + 1),
+                    (directory / equator2Name).generic_string(),
+                    (directory / solsticeName).generic_string()
+                });
+            }
+        }
         return CaseResult {CaseStatus::Blocked, {}, {}, evidence, std::move (measurement)};
     });
 
@@ -1361,6 +1482,44 @@ TEST_CASE("run the cross-family differential campaign")
                   << completed.result.firstFailure << '\n';
     for (const auto* name : {"silence-pass", "metric-pass", "audible-pass", "mismatch", "blocked"})
         std::cout << name << ": " << static_cast<int> (totals->getProperty (name)) << '\n';
+    if (wavDirectory != nullptr)
+    {
+        auto index = std::make_unique<juce::DynamicObject>();
+        index->setProperty ("format", "aligned-float32-wav-pairs-v1");
+        index->setProperty ("sampleRate", static_cast<int> (renderRate));
+        index->setProperty ("channels", 2);
+        index->setProperty ("frames", static_cast<int> (frames));
+        juce::Array<juce::var> pairs;
+        const auto* cases = evidence["cases"].getArray();
+        for (const auto& exportedPair : exported)
+        {
+            const auto completed = std::find_if (
+                cases->begin(), cases->end(), [&] (const auto& value)
+                {
+                    return value["id"].toString() == juce::String (exportedPair.caseId);
+                });
+            if (completed == cases->end())
+                continue;
+            const auto* completedObject = completed->getDynamicObject();
+            if (completedObject == nullptr)
+                continue;
+            auto pair = std::make_unique<juce::DynamicObject>();
+            pair->setProperty ("caseId", juce::String (exportedPair.caseId));
+            pair->setProperty ("run", exportedPair.run);
+            pair->setProperty ("equator2A", juce::String (exportedPair.equator2));
+            pair->setProperty ("solsticeB", juce::String (exportedPair.solstice));
+            pair->setProperty ("status", completedObject->getProperty ("status"));
+            pair->setProperty ("firstFailure",
+                completedObject->getProperty ("firstFailure"));
+            pair->setProperty ("metrics", completedObject->getProperty ("metrics"));
+            pairs.add (juce::var (pair.release()));
+        }
+        index->setProperty ("pairs", pairs);
+        const juce::File wavIndex (juce::File (wavDirectory).getChildFile ("index.json"));
+        REQUIRE(wavIndex.replaceWithText (
+            juce::JSON::toString (juce::var (index.release()), true) + "\n"));
+        std::cout << "Aligned WAV index: " << wavIndex.getFullPathName() << '\n';
+    }
     CHECK(static_cast<int> (totals->getProperty ("mismatch")) == 0);
     CHECK(static_cast<int> (totals->getProperty ("blocked")) == 0);
 }

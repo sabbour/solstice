@@ -64,6 +64,12 @@ $env:SOLSTICE_DIFFERENTIAL_OUTPUT = Join-Path (Get-Location) 'build\x64-release\
 ctest --preset x64-release -R '^(solstice_tests_(synth|host)|host_effect_matrix)$'
 ```
 
+To write aligned audio for local listening, set `SOLSTICE_DIFFERENTIAL_WAV_DIR` to a folder outside the repository.
+Set `SOLSTICE_DIFFERENTIAL_FILTER` to a case ID or family first.
+The harness writes 32-bit float stereo WAV pairs from the same post-latency trim that the metrics use.
+The `index.json` file links each pair to the case outcome and metrics.
+The repository does not store these WAV files.
+
 The live comparison exits `1` for the mismatches and the blocked case. The portable fixture test matches all 556 frozen preset hashes across 146 settings. The native compiler accepts 238 and rejects 318. Compile acceptance does not show sound parity.
 
 ## Export batches
