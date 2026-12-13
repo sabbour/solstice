@@ -733,7 +733,8 @@ struct SchroederReverbState
         }
         wetScale = big ? 0.012 : 0.015;
         densityScale = 1.25 + 2.2 * (unit (density, 0.14) - 0.14);
-        tailWidthScale = 0.35 + 0.40 * unit (density, 0.14);
+        tailWidthScale = 0.35
+            + 0.8 * std::max (0.0, unit (density, 0.14) - 0.5);
     }
 
     void process (float* left, float* right, std::size_t frames) noexcept
