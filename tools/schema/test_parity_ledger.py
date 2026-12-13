@@ -13,6 +13,8 @@ from parity_ledger import (
     ROUTING_DIFFERENTIAL_PROOF,
     SCHEMA,
     SOURCE_DIFFERENTIAL_PROOF,
+    V1_HARNESS,
+    campaign_record,
     generate_ledger,
     family_summary,
     index_matrix,
@@ -51,6 +53,42 @@ class ParityLedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown differential proof status"):
             validate_ledger(rows, self.schema, self.section_by_id)
 
+    def test_silence_never_passes_or_fails_a_field(self):
+        def case(status):
+            return {"report": "routing", "raw": "0", "status": status,
+                    "detail": status, "evidenceFile": "evidence.json"}
+
+        self.assertEqual(campaign_record(
+            {}, [case("silence-pass"), case("silence-pass")])["status"],
+            "field-silence-pass")
+        self.assertEqual(campaign_record(
+            {}, [case("silence-pass"), case("metric-pass")])["status"],
+            "field-metric-pass")
+        self.assertEqual(campaign_record(
+            {}, [case("metric-pass"), case("audible-pass")])["status"],
+            "field-audible-pass")
+        self.assertEqual(campaign_record(
+            {}, [case("audible-pass"), case("mismatch")])["status"],
+            "field-mismatch")
+        self.assertEqual(campaign_record(
+            {}, [case("mismatch"), case("blocked")])["status"],
+            "field-blocked")
+        with self.assertRaisesRegex(ValueError, "unknown case statuses"):
+            campaign_record({}, [case("passed")])
+
+    def test_v1_evidence_is_marked_for_rerun(self):
+        for row in self.rows:
+            if row["differential_proof_status"] == "untested":
+                self.assertEqual(row["differential_harness"], "")
+                continue
+            self.assertEqual(row["differential_harness"], V1_HARNESS)
+            self.assertIn("symmetric harness", row["next_action"])
+        rows = copy.deepcopy(self.rows)
+        rows[0]["differential_harness"] = (
+            "" if rows[0]["differential_harness"] else V1_HARNESS)
+        with self.assertRaisesRegex(ValueError, "differential harness"):
+            validate_ledger(rows, self.schema, self.section_by_id)
+
     def test_campaign_evidence_updates_each_field(self):
         rows = [
             row for row in self.rows
@@ -62,7 +100,7 @@ class ParityLedgerTests(unittest.TestCase):
         self.assertEqual(
             collections.Counter(
                 row["differential_proof_status"] for row in rows),
-            {"field-failed": 196, "field-blocked": 20},
+            {"field-mismatch": 196, "field-blocked": 20},
         )
         source_path = SOURCE_DIFFERENTIAL_PROOF.relative_to(
             SCHEMA.parents[1]).as_posix()
@@ -87,7 +125,7 @@ class ParityLedgerTests(unittest.TestCase):
             {
                 family: (
                     totals["field-blocked"],
-                    totals["field-failed"],
+                    totals["field-mismatch"],
                     totals["untested"],
                 )
                 for family, totals in summary["families"].items()

@@ -66,6 +66,7 @@ LEDGER_FIELDS = (
     "host_evidence_file",
     "differential_proof_status",
     "differential_proof_result",
+    "differential_harness",
     "family",
     "required_contexts",
     "scalar_evidence_file",
@@ -75,12 +76,21 @@ LEDGER_FIELDS = (
 HOST_STATUSES = {"passed", "failed", "untested"}
 DIFFERENTIAL_STATUSES = {
     "untested",
-    "case-passed",
     "case-mismatch",
-    "field-passed",
-    "field-failed",
+    "field-audible-pass",
+    "field-metric-pass",
+    "field-silence-pass",
+    "field-mismatch",
     "field-blocked",
 }
+CASE_STATUSES = {
+    "silence-pass", "metric-pass", "audible-pass", "mismatch", "blocked"}
+SILENCE_FLOOR = 1.0 / 32768.0
+# All checked-in scalar evidence comes from the first harness. It used a
+# different pre-roll and MPE setup for each engine, 256-frame windows, and
+# 1/32768 as a floor on every metric. Its pass and fail counts are not valid
+# parity results. Its native-rejected blockers are still real.
+V1_HARNESS = "v1-asymmetric"
 DIFFERENTIAL_CONTEXT_FIELDS = {
     "Source 1 Type",
     *(f"Source {index} Enabled" for index in range(1, 7)),
@@ -223,6 +233,15 @@ def record_case(case_rows, source, field_id, raw, status, detail, path):
     })
 
 
+def silent(row):
+    """Return True when both engines stay at or below one quantization step."""
+    peak = row.get("metrics", {}).get("peak", {})
+    return (
+        "equator2" in peak and "solstice" in peak
+        and max(peak["equator2"], peak["solstice"]) <= SILENCE_FLOOR
+    )
+
+
 def campaign_evidence(field_ids):
     cases = collections.defaultdict(list)
 
@@ -245,7 +264,9 @@ def campaign_evidence(field_ids):
                 if not field_ids_for_row:
                     raise ValueError(
                         f'source evidence has unknown field "{exact}"')
-        status = "passed" if row["status"] == "expected-silence" else "failed"
+        status = (
+            "silence-pass" if row["status"] == "expected-silence"
+            else "mismatch")
         for field_id in field_ids_for_row:
             record_case(
                 cases, "sources", field_id, parts[-1],
@@ -264,11 +285,11 @@ def campaign_evidence(field_ids):
         if field_id not in field_ids:
             raise ValueError(f'routing evidence has unknown field "{field_id}"')
         if row["status"] == "match-within-tolerance":
-            status = "passed"
+            status = "silence-pass" if silent(row) else "metric-pass"
         elif row["status"] == "blocked":
             status = "blocked"
         else:
-            status = "failed"
+            status = "mismatch"
         detail = (
             row.get("solsticeError")
             or row.get("equator2Error")
@@ -291,8 +312,8 @@ def campaign_evidence(field_ids):
                 f'modulation evidence has unknown field "{field_id}"')
         modulation_fields.add(field_id)
         status = {
-            "pass": "passed",
-            "fail": "failed",
+            "pass": "silence-pass" if row.get("silence") else "metric-pass",
+            "fail": "mismatch",
             "blocked": "blocked",
         }.get(row["status"])
         if status is None:
@@ -317,11 +338,11 @@ def campaign_evidence(field_ids):
             if field_id not in field_ids:
                 continue
             if row["status"] in ("mismatch", "fail"):
-                status = "failed"
-            elif row["status"] in (
-                    "match-within-tolerance", "pass", "expected-silence",
-                    "match-silence"):
-                status = "passed"
+                status = "mismatch"
+            elif row["status"] in ("expected-silence", "match-silence"):
+                status = "silence-pass"
+            elif row["status"] in ("match-within-tolerance", "pass"):
+                status = "silence-pass" if silent(row) else "metric-pass"
             elif row["status"] in ("blocked", "native-rejected", "not-rendered"):
                 status = "blocked"
             else:
@@ -335,34 +356,43 @@ def campaign_evidence(field_ids):
 
 
 def campaign_record(field, case_rows):
-    matches = sum(row["status"] == "passed" for row in case_rows)
-    failures = sum(row["status"] == "failed" for row in case_rows)
-    blocked = sum(row["status"] == "blocked" for row in case_rows)
-    if blocked:
+    counts = collections.Counter(row["status"] for row in case_rows)
+    unknown = set(counts) - CASE_STATUSES
+    if unknown:
+        raise ValueError(f"unknown case statuses: {sorted(unknown)!r}")
+    if counts["blocked"]:
         status = "field-blocked"
         outcome = next(
             row for row in case_rows if row["status"] == "blocked")
         detail = f" First blocked case: {outcome['detail']}."
-    elif failures:
-        status = "field-failed"
+    elif counts["mismatch"]:
+        status = "field-mismatch"
         outcome = next(
-            row for row in case_rows if row["status"] == "failed")
+            row for row in case_rows if row["status"] == "mismatch")
         detail = (
             f" First mismatch at raw {outcome['raw']}: "
             f"{outcome['detail']}."
         )
+    elif counts["audible-pass"]:
+        status = "field-audible-pass"
+        detail = " At least one case changes Equator2 output audibly."
+    elif counts["metric-pass"]:
+        status = "field-metric-pass"
+        detail = " No case proves an audible change."
     else:
-        status = "field-passed"
-        detail = " All cases match within tolerance."
+        # Silence on both engines cannot prove or fail a field.
+        status = "field-silence-pass"
+        detail = " Every case is silent on both engines."
     reports = collections.Counter(row["report"] for row in case_rows)
     files = list(dict.fromkeys(
         row["evidenceFile"] for row in case_rows))
     return {
         "status": status,
         "result": (
-            f"Campaign: {len(case_rows)} cases, {matches} passed, "
-            f"{failures} failed, {blocked} blocked. "
-            f"Reports: {', '.join(sorted(reports))}.{detail}"
+            f"Campaign: {len(case_rows)} cases, "
+            + ", ".join(
+                f"{counts[name]} {name}" for name in sorted(CASE_STATUSES))
+            + f". Reports: {', '.join(sorted(reports))}.{detail}"
         ),
         "requiredContexts": [
             *(f"{name}: {count} cases" for name, count in sorted(reports.items())),
@@ -372,6 +402,7 @@ def campaign_record(field, case_rows):
             "Two fresh renders per engine",
         ],
         "evidenceFile": "; ".join(files),
+        "harness": V1_HARNESS,
     }
 
 
@@ -406,21 +437,29 @@ def differential_record(field, differential, campaign):
             "Fixed MIDI uses channel 2",
         ],
         "evidenceFile": "",
+        "harness": V1_HARNESS,
     }
 
 
 def action_and_owner(field, host, differential):
     if differential["status"] == "field-blocked":
-        return "Remove the compile or host blocker, then rerun field cases.", "synthesis"
-    if differential["status"] == "field-failed":
-        return "Correct the first mismatch, then rerun field cases.", "synthesis"
-    if differential["status"] == "field-passed":
-        return "Keep the field case set in the regression matrix.", "synthesis"
-    if differential["status"].endswith("-mismatch"):
         return (
-            "Correct the measured mismatch. Add an isolated field render.",
+            "Remove the compile or host blocker, then rerun the field cases "
+            "with the symmetric harness.",
             "synthesis",
         )
+    if differential.get("harness") == V1_HARNESS:
+        return (
+            "Rerun the field cases with the symmetric harness. "
+            "The v1 pass and fail result is not valid.",
+            "evidence",
+        )
+    if differential["status"] == "field-mismatch":
+        return "Correct the first mismatch, then rerun field cases.", "synthesis"
+    if differential["status"] == "field-audible-pass":
+        return "Keep the field case set in the regression matrix.", "synthesis"
+    if differential["status"] in ("field-metric-pass", "field-silence-pass"):
+        return "Add a case that changes Equator2 output audibly.", "evidence"
     if host["status"] == "failed":
         return "Resolve the failed host proof before differential proof.", "evidence"
     if host["status"] == "untested":
@@ -485,6 +524,7 @@ def generate_ledger(schema_path=SCHEMA, matrix_path=MATRIX,
             "host_evidence_file": host_status["evidenceFile"],
             "differential_proof_status": differential_status["status"],
             "differential_proof_result": differential_status["result"],
+            "differential_harness": differential_status.get("harness", ""),
             "family": signal_family(schema_id, section),
             "required_contexts": "; ".join(dict.fromkeys(
                 host_status["requiredContexts"]
@@ -523,6 +563,10 @@ def validate_ledger(rows, schema, section_by_id=None):
             raise ValueError(
                 "unknown differential proof status "
                 f'{differential_status!r} for "{schema_id}"')
+        if (row.get("differential_harness") == "") != (
+                differential_status == "untested"):
+            raise ValueError(
+                f'differential harness does not match status for "{schema_id}"')
     missing = set(expected) - seen
     extra = seen - set(expected)
     if missing:

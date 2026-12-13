@@ -27,7 +27,9 @@ python tools/schema/parity_ledger.py --summary
 
 The check fails on a missing field, a duplicate field, or an unknown proof status. The ledger combines the source, routing, effect, and modulation evidence from the differential campaign. The `f4edcbcb2e9746820daa246f0caae8ae354ae5e4` campaign manifest groups fields as `sources`, `filters`, `routing`, `effects`, `modulation`, `mpe`, and `global`.
 
-A field is `field-passed` when every case matches. A field is `field-failed` when at least one case differs and no case is blocked. A field is `field-blocked` when at least one case cannot run. A field keeps `untested` when no scalar evidence exists.
+Each case has one of the outcomes `silence-pass`, `metric-pass`, `audible-pass`, `mismatch`, or `blocked`. The [differential parity design](../../../docs/design/differential-parity.md#decide-the-case-outcome) defines them. A field is `field-blocked` when at least one case cannot run. A field is `field-mismatch` when at least one case differs and no case is blocked. Otherwise, a field is `field-audible-pass` when one case changes the Equator2 sound, `field-metric-pass` when the cases match without an audible change, and `field-silence-pass` when every case is silent on both engines. A silent case cannot give a field pass, because two silent engines also agree when both ignore the setting. A field keeps `untested` when no scalar evidence exists.
+
+The `differential_harness` column names the harness that made the evidence. All current evidence has the value `v1-asymmetric`. That harness gave Equator2 one silent block before the MIDI and Solstice none. It also used a different MPE layout for each engine, 256-frame windows, and `1/32768` as the floor for every metric. Thus its pass and fail counts are not valid parity results, and each of those fields must be measured again with the symmetric harness. A case that Solstice rejected before it rendered is a real blocker, because that result does not depend on the audio comparison.
 
 All exports start from the user preset `init MPE`. Its bytes match `../init-mpe.equatorpreset`. The exports contain no samples, wavetables, or factory presets.
 
