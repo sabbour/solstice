@@ -7,6 +7,7 @@
 #include <cmath>
 #include <memory>
 #include <tuple>
+#include <utility>
 
 namespace
 {
@@ -50,6 +51,11 @@ bool hasAudio (const std::array<float, Frames>& samples)
 }
 
 constexpr double pi = 3.14159265358979323846;
+static_assert (! noexcept (EffectRack (std::declval<const EffectRackConfig&>())));
+static_assert (noexcept (std::declval<EffectRack&>().reset()));
+static_assert (noexcept (std::declval<EffectRack&>().processBlock (
+    static_cast<float*> (nullptr), static_cast<float*> (nullptr),
+    static_cast<float*> (nullptr), static_cast<float*> (nullptr), 0)));
 
 template<std::size_t Frames>
 void sine (std::array<float, Frames>& samples, double frequency, double sampleRate)
@@ -717,4 +723,37 @@ TEST_CASE("Big Reverb Density raises the late stereo spread")
         return std::sqrt (side / mid);
     };
     CHECK(spread (1.0F) > 1.08 * spread (0.0F));
+}
+
+TEST_CASE("Room and Big Reverb Dry Wet follows the sample mix law")
+{
+    for (const auto type : {EffectType::RoomReverb, EffectType::BigReverb})
+    {
+        CAPTURE(static_cast<int> (type));
+        const auto render = [type] (float dryWet)
+        {
+            EffectRackConfig config;
+            config.routing = EffectRouting::Parallel;
+            auto& slot = config.slots[0];
+            slot.type = type;
+            slot.enabled = true;
+            slot.roomReverb.dryWet = dryWet;
+            slot.bigReverb.dryWet = dryWet;
+            auto lanes = std::make_unique<LaneBuffer<16384>>();
+            sine (lanes->fx1Left, 440.0, 48000.0);
+            lanes->fx1Right = lanes->fx1Left;
+            process (config, *lanes);
+            return lanes;
+        };
+        const auto dry = render (0.0F);
+        const auto half = render (0.5F);
+        const auto wet = render (1.0F);
+        for (std::size_t frame = 0; frame < dry->fx1Left.size(); ++frame)
+        {
+            CHECK(half->fx1Left[frame] == doctest::Approx (
+                0.5F * (dry->fx1Left[frame] + wet->fx1Left[frame])).epsilon (1.0e-5));
+            CHECK(half->fx1Right[frame] == doctest::Approx (
+                0.5F * (dry->fx1Right[frame] + wet->fx1Right[frame])).epsilon (1.0e-5));
+        }
+    }
 }

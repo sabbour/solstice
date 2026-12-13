@@ -572,8 +572,8 @@ struct DampedComb
 
 struct Allpass
 {
-    Allpass (std::size_t size, double gain)
-        : delay (size), gain (gain)
+    Allpass (std::size_t size, double gain, double feedforwardGain = 1.0)
+        : delay (size), gain (gain), feedforwardGain (feedforwardGain)
     {
     }
 
@@ -583,13 +583,13 @@ struct Allpass
         delay.data[delay.index] = input + static_cast<float> (gain) * output;
         if (++delay.index >= delay.data.size())
             delay.index = 0;
-        return finiteSample (output - static_cast<double> (input));
+        return finiteSample (output - feedforwardGain * static_cast<double> (input));
     }
 
     void reset() noexcept { delay.reset(); }
 
     ReverbDelayLine delay;
-    double gain;
+    double gain, feedforwardGain;
 };
 
 struct RoomReverbState
@@ -729,7 +729,7 @@ struct SchroederReverbState
                 allpasses[channel][allpass] = std::make_unique<Allpass> (
                     static_cast<std::size_t> (
                         sampleRate * (allpassBases[allpass] + spread) / 44100.0),
-                    allpassGain);
+                    allpassGain, allpassGain);
         }
         wetScale = big ? 0.012 : 0.015;
         densityScale = 1.25 + 2.2 * (unit (density, 0.14) - 0.14);
