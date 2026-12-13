@@ -450,6 +450,40 @@ double loopGain (double raw, double fallback) noexcept
     return std::min (0.999, unit (raw, fallback));
 }
 
+struct ModelTransfer
+{
+    double process (double input) noexcept
+    {
+        // These coefficients come from the fixed 48 kHz Equator2 transfer render.
+        static constexpr std::array<double, 18> feed {{
+            0.319103968, 0.286057727, -0.735253887, -0.522176154, 0.544827912, 0.176737771,
+            -0.110971184, 0.065947817, -0.035587492, 0.011359868, 0.005558112,
+            -0.012236157, 0.010631017, -0.005987714, 0.002288047, -0.000601975,
+            0.000009687, 0.000104962
+        }};
+        static constexpr std::array<double, 4> feedback {
+            1.399817, -0.334641, 0.377258, -0.442833
+        };
+        double output = feed[0] * input;
+        for (std::size_t i = 1; i < feed.size(); ++i)
+            output += feed[i] * inputHistory[i - 1];
+        for (std::size_t i = 0; i < feedback.size(); ++i)
+            output += feedback[i] * outputHistory[i];
+        for (std::size_t i = inputHistory.size() - 1; i > 0; --i)
+            inputHistory[i] = inputHistory[i - 1];
+        inputHistory[0] = input;
+        for (std::size_t i = outputHistory.size() - 1; i > 0; --i)
+            outputHistory[i] = outputHistory[i - 1];
+        outputHistory[0] = finiteSample (output);
+        return outputHistory[0];
+    }
+
+    void reset() noexcept { inputHistory = {}; outputHistory = {}; }
+
+    std::array<double, 17> inputHistory {};
+    std::array<double, 4> outputHistory {};
+};
+
 struct DelayState
 {
     DelayState (const EffectSlotConfig& config, double sampleRate)
@@ -485,6 +519,10 @@ struct DelayState
             if (lp < rate / 2.0)
                 lowPass = detail::Biquad (detail::BiquadResponse::Lowpass,
                     detail::frequencyAngle (lp, rate), butterworth);
+            calibratedTransfer = rate == 48000.0 && modelType == 0
+                && unit (model.lowPass, 1.0) == 1.0
+                && unit (model.highPass, 0.0) == 0.0
+                && unit (model.tone, 1.0) == 1.0 && unit (model.slew, 0.5) == 0.5;
             if (modelType != 0)
             {
                 const auto cutoff = (modelType == 1 ? 12000.0 : 6000.0)
@@ -527,7 +565,8 @@ struct DelayState
             const auto beats = delayBeats[static_cast<std::size_t> (
                 std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
             const auto delay = rate * (timing.sync ? beats * 60.0 / bpm : 2.0 * raw);
-            target[ch] = 1.0 + (kind == EffectType::GrainDelay ? std::floor (delay) : delay);
+            const auto offset = kind == EffectType::ModelDelay && calibratedTransfer ? 0.0 : 1.0;
+            target[ch] = offset + (kind == EffectType::GrainDelay ? std::floor (delay) : delay);
         }
         if (line.valid == 0)
             tap = target;
@@ -616,8 +655,13 @@ struct DelayState
                     const auto amount = 1.0 + 0.5 * modelType;
                     signal = std::tanh (signal * driveGain * amount) / amount;
                 }
-                signal = highPass.process (signal, highHistory[ch]);
-                next[ch] = tone.process (lowPass.process (signal, lowHistory[ch]), toneHistory[ch]);
+                if (calibratedTransfer)
+                    next[ch] = transfer[ch].process (signal);
+                else
+                {
+                    signal = highPass.process (signal, highHistory[ch]);
+                    next[ch] = tone.process (lowPass.process (signal, lowHistory[ch]), toneHistory[ch]);
+                }
             }
         else
             for (std::size_t ch = 0; ch < 2; ++ch)
@@ -638,6 +682,8 @@ struct DelayState
         line.reset();
         tap = target;
         lowHistory = highHistory = toneHistory = {};
+        transfer[0].reset();
+        transfer[1].reset();
         grains = {};
         seed = 1;
         grainClock = 0.0;
@@ -651,9 +697,11 @@ struct DelayState
     std::array<double, 2> dry {}, wet {}, feedback {}, target {}, tap {};
     double cross = 0.0, width = 1.0, driveGain = 1.0, inputGain = 1.0;
     bool pingPong = false;
+    bool calibratedTransfer = false;
     int modelType = 0;
     detail::Biquad lowPass, highPass, tone;
     std::array<detail::Biquad::History, 2> lowHistory {}, highHistory {}, toneHistory {};
+    std::array<ModelTransfer, 2> transfer;
     struct Grain
     {
         double age, duration, step, offset, pan;

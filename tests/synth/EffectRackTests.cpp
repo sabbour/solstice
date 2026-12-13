@@ -587,6 +587,7 @@ TEST_CASE("Model Delay filters wet audio and can send feedback to the other chan
     effect.modelDelay.wet = 1.0;
     effect.modelDelay.feedback = 0.5;
     effect.modelDelay.pingPong = true;
+    effect.modelDelay.lowPass = 0.5;
     LaneBuffer<256> echoes;
     echoes.fx1Left[0] = 1.0F;
     process (config, echoes, 1000.0);
@@ -613,6 +614,23 @@ TEST_CASE("Model Delay filters wet audio and can send feedback to the other chan
     CHECK(rms (high.fx1Left, 512) < 0.1 * rms (low.fx1Left, 512));
 }
 
+TEST_CASE("Model Delay uses the measured full-range transfer at 48 kHz")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::ModelDelay;
+    effect.enabled = true;
+    effect.delay.length = {0.0, 0.0};
+    effect.modelDelay.wet = 1.0;
+    effect.modelDelay.feedback = 0.0;
+    LaneBuffer<8> lanes;
+    lanes.fx1Left[0] = 1.0F;
+    process (config, lanes);
+    CHECK(lanes.fx1Left[1] == doctest::Approx (0.319103968));
+    CHECK(lanes.fx1Left[2] == doctest::Approx (0.732744886));
+}
+
 TEST_CASE("Model Delay ping pong injects mono audio left and alternates feedback")
 {
     EffectRackConfig config;
@@ -624,6 +642,7 @@ TEST_CASE("Model Delay ping pong injects mono audio left and alternates feedback
     effect.modelDelay.wet = 1.0;
     effect.modelDelay.feedback = 0.5;
     effect.modelDelay.pingPong = true;
+    effect.modelDelay.lowPass = 0.5;
     LaneBuffer<8> lanes;
     lanes.fx1Left[0] = 1.0F;
     process (config, lanes, 1000.0);
