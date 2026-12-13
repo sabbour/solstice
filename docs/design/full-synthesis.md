@@ -89,9 +89,9 @@ The effect stage adds one effect family at a time in slot order. Each effect has
 
 The harness renders both engines with the same protocol. It uses a fresh instance for each render, 4,096 frames of pre-roll, and the same repeat count. Both engines receive lower-zone MPE setup in 512-frame blocks at 48,000 Hz. The analysis starts after each render's pre-roll and reported latency. For scalar feature `f`, the difference is `abs(mean(equator2(f)) - mean(solstice(f)))`. The tolerance adds repeat noise, anchor load history, and a minimum for that metric. A feature passes when its difference is less than or equal to its tolerance. Noise and Granular cases compare window statistics with a standard-error tolerance. The [differential parity design](differential-parity.md#decide-the-case-outcome) gives the formulas and the five case outcomes.
 
-The [parity ledger](../../test-data/equator2-2.0.11/evidence/parity-ledger.csv) maps every schema field to host-proof and differential-proof status. The `differential_harness` column marks historical results from the asymmetric v1 harness. The [symmetric ledger input](../../test-data/equator2-2.0.11/evidence/parity-ledger-symmetric-input.json) links the 42-case results by exact schema ID. Full field proof requires an isolated family sweep with the symmetric harness. The ledger records the next action and owner for each remaining case.
+The [parity ledger](../../test-data/equator2-2.0.11/evidence/parity-ledger.csv) maps every schema field to host-proof and differential-proof status. The [symmetric ledger input](../../test-data/equator2-2.0.11/evidence/parity-ledger-symmetric-input.json) links the 42-case results by exact schema ID. The ledger uses v2 outcomes for these links and retains the v1 scalar files as historical evidence. Full field proof requires an isolated family sweep with the symmetric harness. The ledger records the next action and owner for each remaining case.
 
-The first case uses one Pink Noise source on Dry. It needs no local assets. Two middle C notes with different velocities exercise the Strike route to the amp envelope level. The report records the preset and VST3 SHA-256 hashes, the MIDI bytes and frames, and the audio format. It stores metrics rather than audio.
+The Pink Noise case uses one source on Dry. It needs no local assets. Two middle C notes with different velocities exercise the Strike route to the amp envelope level. The report records the preset and VST3 SHA-256 hashes, the MIDI bytes and frames, and the audio format. It stores metrics rather than audio.
 
 The signal metrics use both channels and are levels in dB. Output RMS uses all samples. Peak is the largest absolute sample. Mid and side RMS use `(L + R) / 2` and `(L − R) / 2`. Spectrum shape uses 11 octave bands in 4,096-frame Hann windows, each relative to the total. Envelope shape uses the RMS of each 4,096-frame window relative to the loudest window. Onset is the first 64-frame hop at or above 10% of the loudest hop RMS. The Strike response is the loud RMS relative to the soft RMS from the steady parts of the two notes.
 
@@ -99,13 +99,15 @@ The value `1/32768` defines silence. The minimum tolerance is 0.05 dB for levels
 
 The campaign manifest in `tests/host/DifferentialCampaign.cpp` owns stable case IDs, control fields, source type, routes, MIDI, and performance values. The initial manifest has 42 cases. It covers six source cases, 15 filters, six routing cases, five effects, Amp Envelope, five macros, Strike, Glide, Preset Level, and live master level. Pink Noise remains the frozen `pink-noise-dry-strike` case.
 
-Build target `solstice_tests_host_differential` with the x64 Release preset. Run `build\x64-release\tests\host\solstice_tests_host_differential.exe` from the repository root. The batch loads Equator2 and the Solstice compiler for each case. It renders each engine two times for Wavetable and Sampler cases and three times for Noise and Granular cases. An anchor case runs first, after every 10 cases, and last. One blocked, failed, or mismatched case does not stop the later cases.
+Build target `solstice_tests_host_differential` with the x64 Release preset. Run the `run the cross-family differential campaign` test case from the repository root. The [campaign results](../../test-data/equator2-2.0.11/evidence/README.md#symmetric-campaign-results) give the command and measured outcomes. The batch renders each engine two times for Wavetable and Sampler cases and three times for Noise and Granular cases. An anchor case runs first, after every 10 cases, and last. One blocked, failed, or mismatched case does not stop the later cases.
 
-The default output is `equator2-differential-campaign.json` next to the executable. `SOLSTICE_DIFFERENTIAL_OUTPUT` changes that path. `SOLSTICE_DIFFERENTIAL_FILTER` selects case IDs or family names. The report stores schema version 2, case status counts, and one record for each completed case. Each record stores input hashes, MIDI bytes, the audio format, and engine version data. It also stores requested and read-back controls, routes, and one hash and latency per render. Every metric stores its value, tolerance, repeat noise, and match status. The first failed stage or metric names the reason for the case status. A missing input produces a `blocked` status with the same schema.
+The default output is `equator2-differential-campaign.json` next to the executable. `SOLSTICE_DIFFERENTIAL_OUTPUT` changes that path. `SOLSTICE_DIFFERENTIAL_FILTER` selects case IDs or family names. The report stores schema version 2, case status counts, and one record for each completed case. Each record stores input hashes, MIDI bytes, the audio format, and engine version data. It also stores requested and read-back controls and routes. Each render has a hash and latency. A measured render also has a peak value. Every metric stores its value, tolerance, repeat noise, and match status. The first failed stage or metric names the reason for the case status. A missing input produces a `blocked` status with the same schema.
 
 The scalar report feeds the 458-field ledger by `fieldIds`. A branch adds a case by extending the manifest with an ID, family, field IDs, and frozen recipe. A mismatched case gives a nonzero process result. The harness applies the same tolerance rule to each metric across cases.
 
-The [first result](../../test-data/equator2-2.0.11/evidence/equator2-differential.json) uses Equator2 2.5.2. The output RMS difference is `0.016194631807302`. The tolerance is `0.000030517578125`.
+The [frozen effect manifest](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/equator2-effect-fixtures.jsonl) adds 556 preset recipes across the effect rack. CTest entry `host_effect_matrix` rebuilds the presets and compares their hashes with the manifest. It reports native compile acceptance apart from render results. The 42-case run keeps its own case set and does not replace the effect sweeps.
+
+The [first v1 result](../../test-data/equator2-2.0.11/evidence/equator2-differential.json) uses Equator2 2.5.2. Its output RMS difference was `0.016194631807302` at the v1 tolerance of `0.000030517578125`.
 
 MPE tests use the same pitch, strike, glide, slide, pressure, and lift event sequence across engines. The graph and the audio test share the same normalized point model. Slide coordinate conversion happens at compile time for the Solstice engine and on load for the VST3 reference.
 
@@ -152,7 +154,7 @@ Branch `synth/source-engine`. Add the engine boundary, runtime compiler, determi
 
 The standalone source processor borrows immutable decoded data from its caller. Configuration prepares the sample regions before the audio callback. Sampler and Granular both select the first valid region that matches the MIDI note and velocity.
 
-The Wavetable source interpolates within cycles and between adjacent cycles. Pulse width moves the cycle midpoint, and symmetry warps the phase within the cycle. Unison uses up to ten oscillators with fixed initial phases. The detune control sets a range of up to 30 cents from the center pitch. Stereo spread distributes the oscillators across the two channels.
+The Wavetable source interpolates within cycles and between adjacent cycles. Symmetry warps the phase within the cycle. Pulse Width leaves stored cycles unchanged. Unison uses up to ten oscillators with fixed initial phases. The detune control sets a range of up to 30 cents from the center pitch. Stereo spread distributes the oscillators across the two channels.
 
 The Sampler plays from a region-relative offset at a rate set by the root note, pitch, and decoded sample rate. It interpolates across the loop boundary while the voice plays.
 
@@ -160,7 +162,7 @@ The Granular source shortens each grain window to fit the frames available at it
 
 `PresetProcessor` renders six sources into separate stereo blocks of 512 frames. Each source feeds its five sends, and each filter feeds its three output sends. The filters and effects pass the signals through. The processor adds the FX 1, FX 2, and Dry buses to produce stereo output. The compiler requires assets for sources with power, nonzero level, and a path to that output.
 
-The first graph uses the stored source and filter sends. Filter topology, filter processing, and effects enter in later slices. The independent Granular source maps its stored rate to 0 to 200 Hz and its grain size to 1 to 1,000 ms.
+The first graph uses the stored source and filter sends. Filter topology, filter processing, and effects enter in later slices. The Granular compiler maps the stored rate to 1 to 100 Hz. A grain lasts 0.1 to 16 launch intervals before pitch and region limits apply.
 
 ### Slice F: routing and modulation
 
@@ -168,7 +170,7 @@ Branch `synth/routing-modulation`. Add filters, source and FX routing, LFOs, env
 
 ### Slice G: effects
 
-Branch `synth/effects`. Add the 12-slot effect chain, one family at a time, with compile failures for unsupported types. The first slice implements Utility Gain level, Mixed and Parallel lane routing, output VCAs, and Dry bypass. Pan, Width, phase, output configuration, and both feedback modes stay blocked until exact native tests prove their sound.
+Branch `synth/effects`. Add the 12-slot effect chain, one family at a time, with compile failures for unsupported types. The first slice implements Utility Gain level, Mixed and Parallel lane routing, output VCAs, and Dry bypass. The [isolated rack measurements](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md#rack-transfer-follow-up) give the Width, Phase Shift, and Output Config rules. Non-centered Pan and both feedback modes stay blocked.
 
 ### Slice H: source and modulation feedback
 

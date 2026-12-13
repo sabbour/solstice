@@ -25,21 +25,48 @@ Print the complete field totals by campaign family:
 python tools/schema/parity_ledger.py --summary
 ```
 
-The check fails on a missing field, a duplicate field, or an unknown proof status. The ledger combines the source, routing, effect, and modulation evidence from the differential campaign. The `f4edcbcb2e9746820daa246f0caae8ae354ae5e4` campaign manifest groups fields as `sources`, `filters`, `routing`, `effects`, `modulation`, `mpe`, and `global`.
+The check fails on a missing field, a duplicate field, or an unknown proof status. The [42-case symmetric report](equator2-differential-symmetric-42.json) supplies the current case outcomes. The [ledger input](parity-ledger-symmetric-input.json) links each case to exact schema field IDs. It keeps labels outside the schema separate.
 
-Each case has one of the outcomes `silence-pass`, `metric-pass`, `audible-pass`, `mismatch`, or `blocked`. The [differential parity design](../../../docs/design/differential-parity.md#decide-the-case-outcome) defines them. A field is `field-blocked` when at least one case cannot run. A field is `field-mismatch` when at least one case differs and no case is blocked. Otherwise, a field is `field-audible-pass` when one case changes the Equator2 sound, `field-metric-pass` when the cases match without an audible change, and `field-silence-pass` when every case is silent on both engines. A silent case cannot give a field pass, because two silent engines also agree when both ignore the setting. A field keeps `untested` when no scalar evidence exists.
+The ledger records all five outcome counts for each field with a v2 link. The primary outcome follows this order: `blocked`, `mismatch`, `audible-pass`, `metric-pass`, and `silence-pass`. The [differential parity design](../../../docs/design/differential-parity.md#decide-the-case-outcome) defines these outcomes. The outcome describes the linked cases. It does not replace a field sweep or prove an individual field.
 
-The `differential_harness` column names the harness that made the evidence. The historical family sweeps have the value `v1-asymmetric`. That harness gave Equator2 one silent block before the MIDI and Solstice none. It also used different MPE layouts, 256-frame windows, and the same `1/32768` floor for every metric. Measure these fields again with the symmetric harness. A native compile rejection remains a blocker because it occurs before the audio comparison.
+The `differential_harness` column names the harness that made the primary outcome. For a v2 row, `historical_evidence_file` keeps the links to v1 scalar files. A row without a v2 link keeps its `v1-asymmetric` or `untested` status. The asymmetric results differ in pre-roll, MPE setup, window size, and tolerance rules. Measure those cases again with v2.
 
-The [42-case symmetric report](equator2-differential-symmetric-42.json) records the first full run of the cross-family manifest. Its [ledger input](parity-ledger-symmetric-input.json) links each case to exact schema field IDs. It keeps labels outside the schema separate and records the first failure of each case. A field can link to cases with different outcomes, so the outcome totals can overlap. These links identify case coverage. They do not replace the field sweeps or give a field pass.
-
-The Equator2 2.5.2 run gave one silence pass, 40 mismatches, and one blocked case. The `global-master-level` case was blocked because the reference VST3 has no `Volume` parameter. The run links 19 of the 458 schema fields to cases. It proves no complete fields.
+The [earlier source sweep](equator2-source-differential-baseline.json) and [latest source sweep](equator2-source-differential.json) retain the source results before integration. The [routing baseline](equator2-routing-differential-baseline.jsonl) and [filter and mixer run](equator2-routing-differential-filter-mixer.jsonl) retain the fixed routing recipes. The [effect evidence](equator2-differential-effects/README.md) retains the 556 frozen input hashes and the isolated transfer measurements.
 
 Generate the same input from the scalar report:
 
 ```powershell
 python tools/schema/parity_ledger.py --symmetric-input test-data/equator2-2.0.11/evidence/equator2-differential-symmetric-42.json
 ```
+
+## Symmetric campaign results
+
+The [v2 run](equator2-differential-symmetric-42.json) compares Equator2 2.5.2 with the native Solstice processor. Case IDs, presets, MIDI, and asset hashes match the initial run at `5b2384c`. All six anchors give zero load-history spread in both engines.
+
+| Outcome | Cases | Example |
+| --- | ---: | --- |
+| Silence pass | 1 | Mixed routing: all six peaks are `0`, below `1/32768`. |
+| Metric pass | 12 | Direct Dry: onset is `1152` and `1088` frames. The difference is `64` frames, equal to its tolerance. |
+| Audible pass | 7 | Utility Gain: loud level is `−49.120882` and `−49.523957` dB. The difference is `0.403075` dB, below `1.380649` dB. Equator2 moves `14.703639` dB from its control, above `1.054245` dB. |
+| Mismatch | 21 | Wavetable Digital: the first band differs by `12.497969` dB at a tolerance of `0.25` dB. |
+| Blocked | 1 | Master Level: Equator2 does not expose the VST3 `Volume` parameter. No metric is available. |
+
+For each metric, the difference is the absolute difference of the two means. The [tolerance formula](../../../docs/design/differential-parity.md#decide-the-case-outcome) adds the repeat spreads or the pooled standard-error term, both load-history terms, and the metric floor. The floors stay at `0.05` dB for levels, `0.25` dB for shapes and stereo ratios, and `64` frames for onset.
+
+Four source cases, 14 filter cases, and three effect cases still mismatch. The reference is silent for Sampler Nylon Guitar and Granular Textures. The other mismatches report their first failing metric in the scalar file. Master Level is a live control, not an ID in the preset schema. Its blocked result stays in the case input. The ledger links 19 of the 458 IDs to v2 cases and keeps their v1 links.
+
+With the x64 Release build of `solstice_tests_host_differential` ready, run from the repository root:
+
+```powershell
+Remove-Item Env:SOLSTICE_DIFFERENTIAL_FILTER -ErrorAction SilentlyContinue
+$env:SOLSTICE_DIFFERENTIAL_OUTPUT = Join-Path (Get-Location) 'build\x64-release\equator2-differential-symmetric-42.json'
+& .\build\x64-release\tests\host\solstice_tests_host_differential.exe '--test-case=run the cross-family differential campaign'
+ctest --preset x64-release -R '^(solstice_tests_(synth|host)|host_effect_matrix)$'
+```
+
+The live comparison exits `1` for the mismatches and the blocked case. The portable fixture test matches all 556 frozen preset hashes across 146 settings. The native compiler accepts 238 and rejects 318. Compile acceptance does not show sound parity.
+
+## Export batches
 
 All exports start from the user preset `init MPE`. Its bytes match `../init-mpe.equatorpreset`. The exports contain no samples, wavetables, or factory presets.
 
