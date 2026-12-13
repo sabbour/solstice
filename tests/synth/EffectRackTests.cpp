@@ -244,6 +244,102 @@ TEST_CASE("five-band EQ applies the stored peaking response")
     CHECK(output / input == doctest::Approx (2.0).epsilon (0.02));
 }
 
+TEST_CASE("Chorus blends the direct and delayed paths in the selected lane")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[7];
+    slot.type = EffectType::Chorus;
+    slot.enabled = true;
+    slot.chorus = {0.0F, 0.0F, 0.5F, 1.0F};
+
+    constexpr std::size_t impulse = 4096;
+    LaneBuffer<8192> lanes;
+    lanes.fx1Right[0] = 0.75F;
+    lanes.fx2Left[impulse] = 1.0F;
+    lanes.fx2Right[impulse] = -0.5F;
+    const auto input = lanes;
+    process (config, lanes);
+    CHECK(lanes.fx1Right == input.fx1Right);
+    CHECK(lanes.fx2Left[impulse] == doctest::Approx (0.300365));
+    CHECK(lanes.fx2Right[impulse] == doctest::Approx (-0.1501825));
+    const auto echo = std::find_if (lanes.fx2Left.begin() + impulse + 1, lanes.fx2Left.end(),
+                                    [] (float value) { return value > 0.01F; });
+    REQUIRE(echo != lanes.fx2Left.end());
+    CHECK(echo - lanes.fx2Left.begin() - impulse >= 420);
+    CHECK(echo - lanes.fx2Left.begin() - impulse <= 495);
+
+    for (const auto mix : {0.0F, 0.5F})
+    {
+        slot.chorus.dryWet = mix;
+        auto blended = input;
+        process (config, blended);
+        CHECK(blended.fx1Right == input.fx1Right);
+        for (std::size_t frame = 0; frame < lanes.fx2Left.size(); ++frame)
+        {
+            const auto dryGain = mix == 0.0F ? 1.0 : 0.621729;
+            const auto wetGain = mix == 0.0F ? 0.0 : 0.610870;
+            CHECK(blended.fx2Left[frame] == doctest::Approx (
+                dryGain * input.fx2Left[frame] + wetGain * lanes.fx2Left[frame]));
+            CHECK(blended.fx2Right[frame] == doctest::Approx (
+                dryGain * input.fx2Right[frame] + wetGain * lanes.fx2Right[frame]));
+        }
+    }
+}
+
+TEST_CASE("Chorus retains its delay and modulation across blocks and clears both on reset")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    config.slots[0].type = EffectType::Chorus;
+    config.slots[0].enabled = true;
+    config.slots[0].chorus = {1.0F, 1.0F, 1.0F, 1.0F};
+    LaneBuffer<2048> input;
+    sine (input.fx1Left, 628.0, 48000.0);
+    input.fx1Right = input.fx1Left;
+    auto whole = input;
+    process (config, whole);
+    CHECK(whole.fx1Left != input.fx1Left);
+    CHECK(whole.fx1Right != whole.fx1Left);
+
+    auto oneChannel = input;
+    oneChannel.fx1Right.fill (0.0F);
+    process (config, oneChannel);
+    CHECK(oneChannel.fx1Left == whole.fx1Left);
+    CHECK_FALSE(hasAudio (oneChannel.fx1Right));
+
+    auto noWidth = input;
+    auto centeredConfig = config;
+    centeredConfig.slots[0].chorus.stereoWidth = 0.0F;
+    process (centeredConfig, noWidth);
+    CHECK(noWidth.fx1Left == whole.fx1Left);
+    CHECK(noWidth.fx1Left == noWidth.fx1Right);
+
+    auto split = input;
+    EffectRack rack (config);
+    const auto run = [&] (std::size_t start, std::size_t frames)
+    {
+        rack.processBlock (split.fx1Left.data() + start, split.fx1Right.data() + start,
+                           split.fx2Left.data() + start, split.fx2Right.data() + start, frames);
+    };
+    run (0, 631);
+    run (631, 1417);
+    CHECK(split.fx1Left == whole.fx1Left);
+    CHECK(split.fx1Right == whole.fx1Right);
+
+    rack.reset();
+    split = {};
+    run (0, split.fx1Left.size());
+    CHECK_FALSE(hasAudio (split.fx1Left));
+    CHECK_FALSE(hasAudio (split.fx1Right));
+
+    rack.reset();
+    split = input;
+    run (0, split.fx1Left.size());
+    CHECK(split.fx1Left == whole.fx1Left);
+    CHECK(split.fx1Right == whole.fx1Right);
+}
+
 TEST_CASE("Effect Filter attenuates high frequencies and supports Dry / Wet")
 {
     EffectRackConfig config;

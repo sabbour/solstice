@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <vector>
 
 namespace solstice::synth
 {
@@ -263,6 +264,92 @@ struct EqualizerState
     std::array<std::array<detail::Biquad::History, 5>, 2> histories {};
 };
 
+struct ChorusState
+{
+    ChorusState (const ChorusConfig& config, double sampleRate)
+        : centerFrames (0.015 * sampleRate),
+          excursion (sampleRate * (0.001 + 0.004 * unit (config.depth, 0.3))),
+          advance (std::fmod (
+              twoPi * (0.1 + 9.9 * std::pow (unit (config.speed, 0.3), 2)) / sampleRate, twoPi)),
+          phaseOffset (0.25 * twoPi * unit (config.stereoWidth, 0.5)),
+          delaySmoothing (-std::expm1 (-1.0 / (0.09 * sampleRate))),
+          gains (mixGains (unit (config.dryWet, 0.25))),
+          highPass (detail::BiquadResponse::Highpass, detail::frequencyAngle (42.0, sampleRate), butterworth),
+          lowPass1 (detail::BiquadResponse::Lowpass, detail::frequencyAngle (3000.0, sampleRate), 0.5411961),
+          lowPass2 (detail::BiquadResponse::Lowpass, detail::frequencyAngle (3000.0, sampleRate), 1.306563),
+          delay (static_cast<std::size_t> (std::ceil (centerFrames + excursion)) + 2)
+    {
+    }
+
+    void processBlock (float* left, float* right, std::size_t frames) noexcept
+    {
+        if (gains[1] == 0.0)
+            return;
+        for (std::size_t i = 0; i < frames; ++i)
+        {
+            delayScale += delaySmoothing * (1.0 - delayScale);
+            left[i] = process (left[i], 0, phase);
+            right[i] = process (right[i], 1, phase - phaseOffset);
+            if (++write == delay.size())
+                write = 0;
+            phase += advance;
+            if (phase >= twoPi)
+                phase -= twoPi;
+        }
+    }
+
+    void reset() noexcept
+    {
+        std::fill (delay.begin(), delay.end(), std::array<float, 2> {});
+        write = 0;
+        phase = 0.0;
+        delayScale = 0.0;
+        histories = {};
+    }
+
+    float process (float input, std::size_t channel, double angle) noexcept
+    {
+        constexpr double direct = 0.300365;
+        constexpr double feedback = 0.2;
+        constexpr double delayed = 1.55;
+        const double dry = finiteValue (input);
+        auto& history = histories[channel];
+        const double filtered = lowPass2.process (
+            lowPass1.process (highPass.process (dry, history[0]), history[1]), history[2]);
+        delay[write][channel] = finiteSample (filtered);
+        const double frames = delayScale * (centerFrames + excursion * std::sin (angle));
+        const auto offset = static_cast<std::size_t> (frames);
+        const auto a = write >= offset ? write - offset : write + delay.size() - offset;
+        const auto b = a == 0 ? delay.size() - 1 : a - 1;
+        const double fraction = frames - static_cast<double> (offset);
+        const double tap = (1.0 - fraction) * delay[a][channel] + fraction * delay[b][channel];
+        delay[write][channel] = finiteSample (filtered + feedback * tap);
+        return finiteSample ((gains[0] + direct * gains[1]) * dry + delayed * gains[1] * tap);
+    }
+
+    static std::array<double, 2> mixGains (double mix) noexcept
+    {
+        // A fully wet reference still has a direct path. These gains blend the two measured endpoints.
+        constexpr std::array stops {0.0, 0.125, 0.25, 0.5, 0.75, 0.875, 1.0};
+        constexpr std::array dry {1.0, 0.939963, 0.855100, 0.621729, 0.325794, 0.164320, 0.0};
+        constexpr std::array wet {0.0, 0.158058, 0.316152, 0.610870, 0.847538, 0.935520, 1.0};
+        const auto high = static_cast<std::size_t> (std::lower_bound (
+            stops.begin() + 1, stops.end(), mix) - stops.begin());
+        const auto low = high - 1;
+        const double t = (mix - stops[low]) / (stops[high] - stops[low]);
+        return {dry[low] + t * (dry[high] - dry[low]), wet[low] + t * (wet[high] - wet[low])};
+    }
+
+    static constexpr double twoPi = 6.28318530717958647692;
+    double centerFrames, excursion, advance, phaseOffset, delaySmoothing;
+    std::array<double, 2> gains;
+    detail::Biquad highPass, lowPass1, lowPass2;
+    std::array<std::array<detail::Biquad::History, 3>, 2> histories {};
+    std::vector<std::array<float, 2>> delay;
+    std::size_t write = 0;
+    double phase = 0.0, delayScale = 0.0;
+};
+
 struct SlotState
 {
     EffectType type = EffectType::Empty;
@@ -273,6 +360,7 @@ struct SlotState
     std::unique_ptr<BitcrusherState> bitcrusher;
     std::unique_ptr<SimpleDistortionState> simpleDistortion;
     std::unique_ptr<EqualizerState> equalizer;
+    std::unique_ptr<ChorusState> chorus;
     std::unique_ptr<FilterProcessor> filter;
     bool combFilter = false;
     std::array<detail::Biquad, 2> combTone;
@@ -295,6 +383,9 @@ struct SlotState
                 break;
             case EffectType::Equalizer:
                 equalizer = std::make_unique<EqualizerState> (config.equalizer, sampleRate);
+                break;
+            case EffectType::Chorus:
+                chorus = std::make_unique<ChorusState> (config.chorus, sampleRate);
                 break;
             case EffectType::Filter:
             {
@@ -359,6 +450,9 @@ struct SlotState
                     right[frame] = equalizer->process (right[frame], 1);
                 }
                 break;
+            case EffectType::Chorus:
+                chorus->processBlock (left, right, frames);
+                break;
             case EffectType::Filter:
                 for (std::size_t frame = 0; frame < frames; ++frame)
                 {
@@ -402,6 +496,8 @@ struct SlotState
             simpleDistortion->reset();
         if (equalizer)
             equalizer->reset();
+        if (chorus)
+            chorus->reset();
         if (filter)
             filter->reset();
         combToneHistory = {};

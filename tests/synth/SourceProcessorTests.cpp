@@ -2958,11 +2958,41 @@ TEST_CASE("the compiler keeps stored settings and defaults for every supported t
     CHECK(omitted.preset->effects.slots[3].filter.filter.resonance == 0.0F);
 }
 
+TEST_CASE("the compiler reads Chorus settings for the active slot and uses omitted defaults")
+{
+    const GeneratedAssets assets;
+    auto document = graphEffect (*graphDocument(), 8, preset::EffectType::Chorus);
+    document = graphEdit (*document, "Effect 8 Chorus Depth", "0.81");
+    document = graphEdit (*document, "Effect 8 Chorus Speed", "0.23");
+    document = graphEdit (*document, "Effect 8 Chorus Stereo Width", "0.91");
+    document = graphEdit (*document, "Effect 8 Chorus Dry / Wet", "0.62");
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    const auto& slot = compiled.preset->effects.slots[7];
+    REQUIRE(slot.type == solstice::synth::EffectType::Chorus);
+    REQUIRE(slot.enabled);
+    CHECK(slot.chorus.depth == doctest::Approx (0.81F));
+    CHECK(slot.chorus.speed == doctest::Approx (0.23F));
+    CHECK(slot.chorus.stereoWidth == doctest::Approx (0.91F));
+    CHECK(slot.chorus.dryWet == doctest::Approx (0.62F));
+
+    const auto omitted = graphDocument (0x3FU, "1", "1", "0", {
+        {"Effect 8 Type", "4"}, {"Effect 8 Enabled", "1"}
+    });
+    const auto defaults = compileRuntimePreset (*omitted, assets);
+    REQUIRE(defaults.preset);
+    const auto& chorus = defaults.preset->effects.slots[7].chorus;
+    CHECK(chorus.depth == 0.3F);
+    CHECK(chorus.speed == 0.3F);
+    CHECK(chorus.stereoWidth == 0.5F);
+    CHECK(chorus.dryWet == 0.25F);
+}
+
 TEST_CASE("the compiler reports every unsupported active effect type and setting")
 {
     const GeneratedAssets assets;
     const auto unsupported = graphDocument (0x3FU, "1", "1", "0", {
-        {"Effect 1 Type", "4"}, {"Effect 1 Enabled", "1"},
+        {"Effect 1 Type", "5"}, {"Effect 1 Enabled", "1"},
         {"Effect 6 Type", "17"}, {"Effect 6 Enabled", "1"},
         {"Effect 12 Type", "15"}, {"Effect 12 Enabled", "1"}
     });
@@ -3176,6 +3206,7 @@ TEST_CASE("the graph owns its configuration and repeats fixed blocks without all
     document = graphEffect (*document, 2, preset::EffectType::SimpleDist);
     document = graphEffect (*document, 3, preset::EffectType::Eq);
     document = graphEffect (*document, 4, preset::EffectType::Filter);
+    document = graphEffect (*document, 5, preset::EffectType::Chorus);
     auto compiled = compileRuntimePreset (*document, assets);
     REQUIRE(compiled.preset);
     const auto expected = renderGraph (*compiled.preset);

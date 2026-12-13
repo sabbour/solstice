@@ -548,6 +548,13 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                                            : EqualizerBandType::Peak;
                 }
                 break;
+            case EffectType::Chorus:
+                slot.chorus = {
+                    unit ("Chorus Depth", slot.chorus.depth),
+                    unit ("Chorus Speed", slot.chorus.speed),
+                    unit ("Chorus Stereo Width", slot.chorus.stereoWidth),
+                    unit ("Chorus Dry / Wet", slot.chorus.dryWet)};
+                break;
             case EffectType::Filter:
             {
                 const auto typeValue = raw ("Filter Type", 7.0);

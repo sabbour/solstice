@@ -105,6 +105,65 @@ In the held source check, set the FX 1 output base gain to 1 and hold middle C f
 
 The seven real-host cases still yield two silence matches and five mismatches. The empty rack passes RMS at `0.000009250063` error. Its first mismatch is still peak at `0.004461824894`. All 556 frozen fixture hashes match. The compiler still accepts 238 and rejects 318. This check changes no DSP or matrix tolerance.
 
+## Chorus
+
+Chorus is type `4`. The four settings are normalized from `0` to `1`. The frozen matrix contains the default and three values per setting. The preset hashes, MIDI, and audio format stay fixed.
+
+| Stored suffix | Default | Frozen values |
+| --- | ---: | --- |
+| `Chorus Depth` | `0.300000011920929` | `0`, `0.5`, `1` |
+| `Chorus Speed` | `0.300000011920929` | `0`, `0.5`, `1` |
+| `Chorus Stereo Width` | `0.5` | `0`, `0.5`, `1` |
+| `Chorus Dry / Wet` | `0.25` | `0`, `0.5`, `1` |
+
+The Equator2 PE view has strings for these four settings. It has no function names with `Chorus`. The strings confirm the control labels. The installed VST3 SHA-256 is `CE44F48D4A9FDE9272E8AF87702786659A3354F55AF9BB3F4F6DF3DAD1233280`.
+
+To isolate the transfer, send full-width White Noise to FX 1. Hold middle C from frame 1024. Render Dry / Wet at `0` and `1`. Fit each intermediate render as the sum of those two outputs with separate gains. The RMS fit residual stays below `0.000003`. The zero-mix render differs from the empty rack by `0.0000000361` RMS.
+
+| Dry / Wet | Gain of zero-mix output | Gain of full-mix output |
+| ---: | ---: | ---: |
+| 0.125 | 0.939963 | 0.158058 |
+| 0.25 | 0.855100 | 0.316152 |
+| 0.5 | 0.621729 | 0.610870 |
+| 0.75 | 0.325794 | 0.847538 |
+| 0.875 | 0.164320 | 0.935520 |
+
+The pulse probe sends one-frame notes every 2048 frames with minimum Release. Each dry pulse has signal through frame 434 after its Note-on. The fully wet output keeps a direct gain of about `0.300365`. With minimum Depth and Speed, its first delayed signal above `0.005` begins 252 frames after the first Note-on. At the Note-on in frame 35840, it begins after 693 frames. At the same Note-on, Depth `0.3` and `1` move the start to frames 648 and 543.
+
+The native model interpolates between the measured mix gains. In the Pink Noise sweep, the full-mix gain relative to zero mix is `1.84` from 1.5 to 3 kHz and `0.59` from 3 to 6 kHz. The gain falls to `0.29` from 6 to 12 kHz, close to the gain of the direct path. The model filters the delay input with a 42 Hz high-pass and a fourth-order 3 kHz low-pass. Both filters use Butterworth responses.
+
+For each channel, `f` is the filtered input. The fractional tap `v` reads the delay with `f` at the write position. The rack then stores `f + 0.2 × v`. With mix gains `a` and `b`, the output is `a × x + b × (0.300365 × x + 1.55 × v)`. See the [effect design](../../../../docs/design/full-synthesis.md#slice-g-effects) for delay and phase equations.
+
+The comparison uses the frozen 48 kHz format, 512-frame blocks, 98304 output frames, and fixed MIDI. The reference host processes one silent block before these frames. The isolated comparison processes the same silent block before it feeds the empty Equator2 rack output to the native rack. Each comparison uses three new instances per engine. The end-to-end run takes empty-rack anchors before the sweep, after case 10, and after the sweep.
+
+This run uses the symmetric metric definitions from `test/issue-237-symmetric-harness` at `5b2384c`. It keeps the frozen host timeline. The onset tolerance adds both repeat spreads, both anchor spreads, and 64 frames. The stochastic tolerance is `3 × sqrt(SE_eq² + SE_native²) + anchor_eq + anchor_native + q`. The floor `q` is 0.05 dB for levels and 0.25 dB for bands and ratios. The isolated comparison uses no anchor allowance. The original ledger uses both repeat spreads plus `1/32768` for unit metrics or 256 frames for onset.
+
+To repeat the original comparison, set `SOLSTICE_EFFECT_CASE_FILTER=Chorus/`. Run `solstice_tests_host_differential --test-case="compare Equator2 and Solstice effects"`. It records the results before it reports mismatches.
+
+All 556 frozen preset hashes match. The compiler accepts 251 cases and rejects 305. The 13 Chorus cases account for the increase from 238 accepts. The native repeats match sample for sample.
+
+The [scalar results](chorus-after.jsonl) contain the empty control and all 13 cases. Each case records all symmetric and original metrics with the measured differences and tolerances. The table shows the number of failed metrics in each symmetric comparison. For each row, the worst end-to-end metric has the largest ratio of difference to tolerance.
+
+| Case | Original first failure | End-to-end failures | Worst end-to-end difference / tolerance | Isolated rack failures |
+| --- | --- | ---: | --- | ---: |
+| Type 4, defaults | Output RMS | 3 | Onset: 128 / 64 frames | 0 |
+| Depth 0 | Output RMS | 5 | Onset: 128 / 64 frames | 0 |
+| Depth 0.5 | Output RMS | 4 | Onset: 128 / 64 frames | 0 |
+| Depth 1 | Output RMS | 1 | Onset: 128 / 64 frames | 0 |
+| Speed 0 | Output RMS | 4 | Onset: 128 / 64 frames | 0 |
+| Speed 0.5 | Output RMS | 4 | Onset: 128 / 64 frames | 0 |
+| Speed 1 | Output RMS | 6 | Onset: 128 / 64 frames | 0 |
+| Stereo Width 0 | Output RMS | 4 | Onset: 128 / 64 frames | 0 |
+| Stereo Width 0.5 | Output RMS | 3 | Onset: 128 / 64 frames | 0 |
+| Stereo Width 1 | Output RMS | 4 | Onset: 128 / 64 frames | 0 |
+| Dry / Wet 0 | Peak | 0 | Onset: 64 / 64 frames | 0 |
+| Dry / Wet 0.5 | Output RMS | 6 | Onset: 128 / 64 frames | 0 |
+| Dry / Wet 1 | Output RMS | 7 | Loud note: 2.599615 / 0.331887 dB | 1 |
+
+Twelve isolated cases pass. The fully wet case misses the 1.5 to 3 kHz band. Its normalized band level is `−7.73415022 dB` in Equator2 and `−9.92532184 dB` in the native rack. The difference is `2.19117162 dB` against a `2.04976992 dB` tolerance. The first unfiltered model missed the fully wet 6 to 12 kHz band by `12.369 dB`. Input filtering reduced that error. A smaller stereo phase offset also reduced the side-to-mid errors.
+
+Only Dry / Wet zero passes end to end. It passes as the empty control does. Its original peak error remains `0.004461839795113` against `0.000030517578125`. All 12 nonzero-mix cases miss the symmetric onset check end to end. They pass onset with the same source input. The fully wet render reaches onset at frame 1344 in Equator2 and at 1152 in Solstice. It also misses the soft note level and four bands. The empty control already has a 64-frame onset difference and a 1.14 dB loud note difference. The native rack model does not remove these source and timeline differences.
+
 ## Binary Ninja observations
 
 The Equator2 PE view has Bitcrusher and Grain Delay parameter strings. It also has the Mixed with Feedback and Parallel with Feedback labels. Symbols identify the effect lane, routing, and effect editor views. Function cross-reference lookup did not identify a DSP routine from the parameter strings. These observations give control names, not DSP equations or feedback timing. The fixed renders establish the Mixed routing behavior.
