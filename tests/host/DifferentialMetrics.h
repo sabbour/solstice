@@ -7,179 +7,476 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
+#include <cstdint>
+#include <cstring>
+#include <map>
 #include <memory>
-#include <numeric>
 #include <optional>
-#include <utility>
+#include <set>
+#include <string>
 #include <vector>
 
 namespace differential
 {
-inline constexpr std::size_t windowFrames = 256;
-inline constexpr double unitFloor = 1.0 / 32768.0;
+// Analysis windows are 4096 frames: 85 ms at 48 kHz and 11.7 Hz per FFT bin.
+inline constexpr std::size_t analysisFrames = 4096;
+inline constexpr std::size_t bandCount = 11;
+inline constexpr std::size_t onsetHop = 64;
+// The only absolute floor: one 16-bit quantization step.
+inline constexpr double silenceFloor = 1.0 / 32768.0;
+inline constexpr double statisticSigmas = 3.0;
 
 struct FrameRange
 {
     std::size_t begin, end;
 };
 
-struct Features
+// One measured value in its own unit with the quantization floor of that value.
+struct Value
 {
-    double rms, peak, mid, side, onset, modulation;
-    std::array<double, 7> spectrum;
-    std::vector<double> envelope;
+    double value = 0.0;
+    double floor = 0.0;
 };
 
-// Offline only. The result owns the features. Invalid stereo audio, silence, or
-// invalid measurement ranges return no result. Allocation errors propagate.
-inline std::optional<Features> measure (const solstice::host::RenderResult& render,
-                                        FrameRange soft, FrameRange loud)
+// Scalar features of one render. The object owns all values.
+struct Features
 {
-    const auto& audio = render.interleavedSamples;
-    if (! render.ok() || render.channels != 2
-        || render.frames == 0 || render.frames % windowFrames != 0
-        || audio.size() / 2 != render.frames || audio.size() % 2 != 0
-        || soft.begin >= soft.end || soft.end > render.frames
-        || loud.begin >= loud.end || loud.end > render.frames
-        || std::any_of (audio.begin(), audio.end(), [] (float v) { return ! std::isfinite (v); }))
-        return std::nullopt;
+    bool silent = true;
+    std::uint64_t fingerprint = 0;
+    std::map<std::string, Value> paired;
+    std::map<std::string, std::vector<Value>> windows;
+};
 
-    // One real DFT per channel and window. The case needs seven broad bands.
-    static const auto basis = []
+using History = std::map<std::string, double>;
+
+struct MetricResult
+{
+    std::string name;
+    bool statistic = false;
+    double equator2 = 0.0, solstice = 0.0;
+    double equator2Noise = 0.0, solsticeNoise = 0.0;
+    double equator2History = 0.0, solsticeHistory = 0.0;
+    double floor = 0.0;
+    std::size_t equator2Samples = 0, solsticeSamples = 0;
+
+    [[nodiscard]] double difference() const { return std::abs (equator2 - solstice); }
+    [[nodiscard]] double tolerance() const
     {
-        std::array<std::array<std::pair<double, double>, windowFrames>, windowFrames / 2 + 1> result {};
-        for (std::size_t k = 0; k < result.size(); ++k)
-            for (std::size_t n = 0; n < windowFrames; ++n)
+        const auto noise = statistic
+            ? statisticSigmas * std::sqrt (equator2Noise * equator2Noise + solsticeNoise * solsticeNoise)
+            : equator2Noise + solsticeNoise;
+        return noise + equator2History + solsticeHistory + floor;
+    }
+    [[nodiscard]] bool matches() const { return difference() <= tolerance(); }
+};
+
+inline double levelDb (double amplitude)
+{
+    return 20.0 * std::log10 (std::max (amplitude, silenceFloor));
+}
+
+// The dB change that one quantization step makes at this amplitude.
+inline double levelFloorDb (double amplitude)
+{
+    return 20.0 * std::log10 (1.0 + silenceFloor / std::max (amplitude, silenceFloor));
+}
+
+inline Value level (double amplitude)
+{
+    return {levelDb (amplitude), levelFloorDb (amplitude)};
+}
+
+inline Value relativeLevel (double amplitude, double reference)
+{
+    return {levelDb (amplitude) - levelDb (reference),
+            levelFloorDb (amplitude) + levelFloorDb (reference)};
+}
+
+inline std::string indexedName (const char* prefix, std::size_t index, const char* suffix)
+{
+    return prefix + std::string (index < 10 ? "0" : "") + std::to_string (index) + suffix;
+}
+
+namespace detail
+{
+inline void fft (std::vector<std::complex<double>>& data)
+{
+    const auto size = data.size();
+    for (std::size_t i = 1, j = 0; i < size; ++i)
+    {
+        auto bit = size >> 1;
+        for (; (j & bit) != 0; bit >>= 1)
+            j ^= bit;
+        j ^= bit;
+        if (i < j)
+            std::swap (data[i], data[j]);
+    }
+    for (std::size_t length = 2; length <= size; length <<= 1)
+    {
+        const auto angle = -juce::MathConstants<double>::twoPi / static_cast<double> (length);
+        const std::complex<double> step (std::cos (angle), std::sin (angle));
+        for (std::size_t start = 0; start < size; start += length)
+        {
+            std::complex<double> twiddle (1.0, 0.0);
+            for (std::size_t k = 0; k < length / 2; ++k)
             {
-                const auto phase = juce::MathConstants<double>::twoPi * n / windowFrames;
-                const auto hann = 0.5 * (1.0 - std::cos (phase));
-                result[k][n] = {hann * std::cos (k * phase), hann * std::sin (k * phase)};
+                const auto even = data[start + k];
+                const auto odd = data[start + k + length / 2] * twiddle;
+                data[start + k] = even + odd;
+                data[start + k + length / 2] = even - odd;
+                twiddle *= step;
             }
+        }
+    }
+}
+
+// Octave bands over bins [1,2), [2,4), ..., [1024,2049). DC is excluded.
+inline std::size_t bandOf (std::size_t bin)
+{
+    std::size_t band = 0;
+    while (band + 1 < bandCount && bin >= (std::size_t {2} << band))
+        ++band;
+    return band;
+}
+
+struct Window
+{
+    double meanSquare = 0.0, midSquare = 0.0, sideSquare = 0.0;
+    std::array<double, bandCount> bands {};
+};
+
+// Mean-square power per band, averaged over both channels. A periodic Hann window
+// with Parseval scaling makes the band sum equal the window mean square.
+template <typename Sample>
+Window window (Sample sample, std::size_t start)
+{
+    static const auto hann = []
+    {
+        std::array<double, analysisFrames> result {};
+        for (std::size_t n = 0; n < analysisFrames; ++n)
+            result[n] = 0.5 * (1.0 - std::cos (juce::MathConstants<double>::twoPi
+                                               * static_cast<double> (n) / analysisFrames));
         return result;
     }();
-    constexpr std::array<std::size_t, 8> edges {0, 2, 4, 8, 16, 32, 64, 129};
-    Features features {};
-    double midEnergy = 0.0, sideEnergy = 0.0;
-    double softEnergy = 0.0, loudEnergy = 0.0;
-    for (std::size_t start = 0; start < render.frames; start += windowFrames)
+    Window result;
+    std::vector<std::complex<double>> left (analysisFrames), right (analysisFrames);
+    for (std::size_t n = 0; n < analysisFrames; ++n)
     {
-        double windowEnergy = 0.0;
-        for (std::size_t n = 0; n < windowFrames; ++n)
-        {
-            const auto frame = start + n;
-            const double left = audio[2 * frame], right = audio[2 * frame + 1];
-            const auto mid = (left + right) / 2.0, side = (left - right) / 2.0;
-            const auto energy = mid * mid + side * side;
-            midEnergy += mid * mid;
-            sideEnergy += side * side;
-            windowEnergy += energy;
-            features.peak = std::max ({features.peak, std::abs (left), std::abs (right)});
-            if (frame >= soft.begin && frame < soft.end)
-                softEnergy += energy;
-            if (frame >= loud.begin && frame < loud.end)
-                loudEnergy += energy;
-        }
-        features.envelope.push_back (std::sqrt (windowEnergy / windowFrames));
-        if (windowEnergy == 0.0)
-            continue;
-        for (std::size_t band = 0; band < features.spectrum.size(); ++band)
-            for (auto k = edges[band]; k < edges[band + 1]; ++k)
-            {
-                double lr = 0.0, li = 0.0, rr = 0.0, ri = 0.0;
-                for (std::size_t n = 0; n < windowFrames; ++n)
-                {
-                    const auto [cosine, sine] = basis[k][n];
-                    const auto l = audio[2 * (start + n)], r = audio[2 * (start + n) + 1];
-                    lr += cosine * l;
-                    li += sine * l;
-                    rr += cosine * r;
-                    ri += sine * r;
-                }
-                const auto weight = (k == 0 || k == windowFrames / 2) ? 1.0 : 2.0;
-                features.spectrum[band] += weight * (lr * lr + li * li + rr * rr + ri * ri);
-            }
+        const auto l = sample (start + n, 0), r = sample (start + n, 1);
+        result.meanSquare += (l * l + r * r) / 2.0;
+        result.midSquare += (l + r) * (l + r) / 4.0;
+        result.sideSquare += (l - r) * (l - r) / 4.0;
+        left[n] = hann[n] * l;
+        right[n] = hann[n] * r;
     }
-    const auto maxEnvelope = *std::max_element (features.envelope.begin(), features.envelope.end());
-    const auto spectralEnergy = std::accumulate (features.spectrum.begin(), features.spectrum.end(), 0.0);
-    const auto softRms = std::sqrt (softEnergy / (soft.end - soft.begin));
-    const auto loudRms = std::sqrt (loudEnergy / (loud.end - loud.begin));
-    if (spectralEnergy == 0.0 || std::max (softRms, loudRms) == 0.0)
+    result.meanSquare /= analysisFrames;
+    result.midSquare /= analysisFrames;
+    result.sideSquare /= analysisFrames;
+    fft (left);
+    fft (right);
+    const auto scale = 1.0 / (static_cast<double> (analysisFrames) * analysisFrames * 0.375);
+    for (std::size_t bin = 1; bin <= analysisFrames / 2; ++bin)
+    {
+        const auto weight = bin == analysisFrames / 2 ? 1.0 : 2.0;
+        result.bands[bandOf (bin)] += weight * scale
+            * (std::norm (left[bin]) + std::norm (right[bin])) / 2.0;
+    }
+    return result;
+}
+
+inline double total (const std::array<double, bandCount>& bands)
+{
+    double sum = 0.0;
+    for (const auto band : bands)
+        sum += band;
+    return sum;
+}
+} // namespace detail
+
+// Offline only. Timeline frame 0 is render frame startFrame, which is pre-roll
+// plus reported latency. The analysis uses whole 4096-frame windows. Invalid
+// stereo audio or ranges return no result. Allocation errors propagate.
+inline std::optional<Features> measure (const solstice::host::RenderResult& render,
+                                        std::size_t startFrame, FrameRange soft, FrameRange loud)
+{
+    const auto& audio = render.interleavedSamples;
+    if (! render.ok() || render.channels != 2 || audio.size() != render.frames * 2
+        || startFrame >= render.frames
+        || std::any_of (audio.begin(), audio.end(), [] (float v) { return ! std::isfinite (v); }))
         return std::nullopt;
-    features.rms = std::sqrt ((midEnergy + sideEnergy) / render.frames);
-    features.mid = std::sqrt (midEnergy / render.frames);
-    features.side = std::sqrt (sideEnergy / render.frames);
-    features.modulation = (loudRms - softRms) / std::max (loudRms, softRms);
-    for (auto& band : features.spectrum)
-        band /= spectralEnergy;
-    for (auto& window : features.envelope)
-        window /= maxEnvelope;
-    const auto onset = std::find_if (features.envelope.begin(), features.envelope.end(),
-                                     [] (double v) { return v >= 0.01; });
-    features.onset = static_cast<double> ((onset - features.envelope.begin()) * windowFrames);
+    const auto frames = (render.frames - startFrame) / analysisFrames * analysisFrames;
+    for (const auto range : {soft, loud})
+        if (range.end > frames || range.end < range.begin + analysisFrames
+            || range.begin % analysisFrames != 0)
+            return std::nullopt;
+    if (frames == 0)
+        return std::nullopt;
+
+    const auto sample = [&] (std::size_t frame, int channel)
+    {
+        return static_cast<double> (audio[2 * (startFrame + frame) + static_cast<std::size_t> (channel)]);
+    };
+    Features features;
+    std::uint64_t hash = 1469598103934665603ULL;
+    for (const auto value : audio)
+    {
+        std::uint32_t bits = 0;
+        std::memcpy (&bits, &value, sizeof bits);
+        hash = (hash ^ bits) * 1099511628211ULL;
+    }
+    features.fingerprint = hash;
+
+    double peak = 0.0;
+    for (std::size_t frame = 0; frame < render.frames - startFrame; ++frame)
+        peak = std::max ({peak, std::abs (sample (frame, 0)), std::abs (sample (frame, 1))});
+    features.silent = peak <= silenceFloor;
+
+    std::vector<detail::Window> windows;
+    for (std::size_t start = 0; start < frames; start += analysisFrames)
+        windows.push_back (detail::window (sample, start));
+
+    const auto rangeAmplitude = [&] (FrameRange range)
+    {
+        double sum = 0.0;
+        for (auto w = range.begin / analysisFrames; w < range.end / analysisFrames; ++w)
+            sum += windows[w].meanSquare;
+        return std::sqrt (sum / static_cast<double> ((range.end - range.begin) / analysisFrames));
+    };
+    double meanSquare = 0.0, midSquare = 0.0, sideSquare = 0.0, envelopeMax = 0.0;
+    std::array<double, bandCount> bands {};
+    for (const auto& window : windows)
+    {
+        meanSquare += window.meanSquare;
+        midSquare += window.midSquare;
+        sideSquare += window.sideSquare;
+        envelopeMax = std::max (envelopeMax, std::sqrt (window.meanSquare));
+        for (std::size_t band = 0; band < bandCount; ++band)
+            bands[band] += window.bands[band];
+    }
+    const auto count = static_cast<double> (windows.size());
+    features.paired["outputRmsDb"] = level (std::sqrt (meanSquare / count));
+    features.paired["peakDb"] = level (peak);
+    features.paired["midRmsDb"] = level (std::sqrt (midSquare / count));
+    features.paired["sideRmsDb"] = level (std::sqrt (sideSquare / count));
+    features.paired["gestureDb"] = relativeLevel (rangeAmplitude (loud), rangeAmplitude (soft));
+    const auto bandTotal = std::sqrt (detail::total (bands) / count);
+    for (std::size_t band = 0; band < bandCount; ++band)
+        features.paired[indexedName ("band", band, "Db")]
+            = relativeLevel (std::sqrt (bands[band] / count), bandTotal);
+    for (std::size_t w = 0; w < windows.size(); ++w)
+        features.paired[indexedName ("envelope", w, "Db")]
+            = relativeLevel (std::sqrt (windows[w].meanSquare), envelopeMax);
+
+    std::vector<double> hops;
+    for (std::size_t start = 0; start + onsetHop <= frames; start += onsetHop)
+    {
+        double sum = 0.0;
+        for (std::size_t n = start; n < start + onsetHop; ++n)
+            sum += (sample (n, 0) * sample (n, 0) + sample (n, 1) * sample (n, 1)) / 2.0;
+        hops.push_back (std::sqrt (sum / onsetHop));
+    }
+    const auto threshold = std::max (silenceFloor, 0.1 * *std::max_element (hops.begin(), hops.end()));
+    const auto onset = std::find_if (hops.begin(), hops.end(), [threshold] (double v) { return v >= threshold; });
+    features.paired["onsetFrame"] = {static_cast<double> ((onset - hops.begin()) * onsetHop),
+                                     static_cast<double> (onsetHop)};
+
+    const auto addWindows = [&] (FrameRange range, const char* levelName)
+    {
+        for (auto w = range.begin / analysisFrames; w < range.end / analysisFrames; ++w)
+        {
+            const auto& window = windows[w];
+            features.windows[levelName].push_back (level (std::sqrt (window.meanSquare)));
+            features.windows["sideToMidDb"].push_back (
+                relativeLevel (std::sqrt (window.sideSquare), std::sqrt (window.midSquare)));
+            const auto total = std::sqrt (detail::total (window.bands));
+            for (std::size_t band = 0; band < bandCount; ++band)
+                features.windows[indexedName ("windowBand", band, "Db")].push_back (
+                    relativeLevel (std::sqrt (window.bands[band]), total));
+        }
+    };
+    addWindows (soft, "softLevelDb");
+    addWindows (loud, "loudLevelDb");
     return features;
 }
 
-struct Metric
+namespace detail
 {
-    double referenceRepeat, nativeRepeat, floor, difference, reference, native;
-    std::optional<std::size_t> index;
-
-    [[nodiscard]] double tolerance() const { return referenceRepeat + nativeRepeat + floor; }
-    [[nodiscard]] bool matches() const { return difference <= tolerance(); }
-};
-
-inline Metric compare (double r1, double r2, double n1, double n2, double floor = unitFloor)
+inline double mean (const std::vector<double>& values)
 {
-    const auto reference = (r1 + r2) / 2.0, native = (n1 + n2) / 2.0;
-    return {std::abs (r1 - r2), std::abs (n1 - n2), floor,
-            std::abs (reference - native), reference, native, {}};
+    double sum = 0.0;
+    for (const auto value : values)
+        sum += value;
+    return values.empty() ? 0.0 : sum / static_cast<double> (values.size());
 }
 
-// Select the component with the largest error relative to its own tolerance.
-// All four sequences have the same nonzero size.
-template <typename Shape>
-Metric compareShape (const Shape& r1, const Shape& r2, const Shape& n1, const Shape& n2)
+inline double spread (const std::vector<double>& values)
 {
-    Metric worst = compare (r1[0], r2[0], n1[0], n2[0]);
-    worst.index = 0;
-    for (std::size_t i = 1; i < r1.size(); ++i)
+    if (values.empty())
+        return 0.0;
+    const auto [low, high] = std::minmax_element (values.begin(), values.end());
+    return *high - *low;
+}
+
+// Standard error of the mean with the sample variance.
+inline double standardError (const std::vector<double>& values)
+{
+    if (values.size() < 2)
+        return 0.0;
+    const auto average = mean (values);
+    double sum = 0.0;
+    for (const auto value : values)
+        sum += (value - average) * (value - average);
+    return std::sqrt (sum / static_cast<double> (values.size() - 1) / static_cast<double> (values.size()));
+}
+
+// One value per render for paired metrics, or the render window mean for statistics.
+inline std::optional<double> renderValue (const Features& features, const std::string& name)
+{
+    if (const auto found = features.paired.find (name); found != features.paired.end())
+        return found->second.value;
+    if (const auto found = features.windows.find (name); found != features.windows.end())
     {
-        auto metric = compare (r1[i], r2[i], n1[i], n2[i]);
-        if (metric.difference / metric.tolerance() > worst.difference / worst.tolerance())
+        std::vector<double> values;
+        for (const auto& value : found->second)
+            values.push_back (value.value);
+        return mean (values);
+    }
+    return std::nullopt;
+}
+} // namespace detail
+
+// Load history of one engine: the spread of every metric over all anchor renders.
+inline History loadHistory (const std::vector<Features>& anchorRenders)
+{
+    History history;
+    if (anchorRenders.empty())
+        return history;
+    std::set<std::string> names;
+    for (const auto& [name, value] : anchorRenders.front().paired)
+        names.insert (name);
+    for (const auto& [name, values] : anchorRenders.front().windows)
+        names.insert (name);
+    for (const auto& name : names)
+    {
+        std::vector<double> values;
+        for (const auto& render : anchorRenders)
+            if (const auto value = detail::renderValue (render, name))
+                values.push_back (*value);
+        history[name] = detail::spread (values);
+    }
+    return history;
+}
+
+// Compare two render sets. Paired metrics use the repeat spread of each set.
+// Statistics pool the windows of distinct renders and use a 3-sigma standard
+// error. Stochastic sets compare statistics and onset only, because a new noise
+// sequence changes peak, envelope, and whole-render spectrum detail.
+inline std::vector<MetricResult> compareRenders (const std::vector<Features>& equator2,
+                                                 const std::vector<Features>& solstice,
+                                                 const History& equator2History,
+                                                 const History& solsticeHistory,
+                                                 bool stochastic)
+{
+    std::vector<MetricResult> results;
+    if (equator2.empty() || solstice.empty())
+        return results;
+    const auto history = [] (const History& source, const std::string& name)
+    {
+        const auto found = source.find (name);
+        return found == source.end() ? 0.0 : found->second;
+    };
+    for (const auto& [name, unused] : equator2.front().paired)
+    {
+        if (stochastic && name != "onsetFrame")
+            continue;
+        MetricResult metric;
+        metric.name = name;
+        std::vector<double> a, b;
+        for (const auto& render : equator2)
         {
-            metric.index = i;
-            worst = metric;
+            const auto& value = render.paired.at (name);
+            a.push_back (value.value);
+            metric.floor = std::max (metric.floor, value.floor);
         }
+        for (const auto& render : solstice)
+        {
+            const auto found = render.paired.find (name);
+            if (found == render.paired.end())
+                continue;
+            b.push_back (found->second.value);
+            metric.floor = std::max (metric.floor, found->second.floor);
+        }
+        if (b.empty())
+            continue;
+        metric.equator2 = detail::mean (a);
+        metric.solstice = detail::mean (b);
+        metric.equator2Noise = detail::spread (a);
+        metric.solsticeNoise = detail::spread (b);
+        metric.equator2History = history (equator2History, name);
+        metric.solsticeHistory = history (solsticeHistory, name);
+        metric.equator2Samples = a.size();
+        metric.solsticeSamples = b.size();
+        results.push_back (metric);
     }
-    return worst;
-}
-
-// The input renders have identical, nonzero sample counts.
-inline double repeatRms (const solstice::host::RenderResult& first,
-                         const solstice::host::RenderResult& second)
-{
-    double energy = 0.0;
-    for (std::size_t i = 0; i < first.interleavedSamples.size(); ++i)
+    if (! stochastic)
+        return results;
+    for (const auto& [name, unused] : equator2.front().windows)
     {
-        const double delta = static_cast<double> (first.interleavedSamples[i]) - second.interleavedSamples[i];
-        energy += delta * delta;
+        MetricResult metric;
+        metric.name = name;
+        metric.statistic = true;
+        const auto pool = [&] (const std::vector<Features>& renders, std::vector<double>& values)
+        {
+            std::set<std::uint64_t> seen;
+            for (const auto& render : renders)
+            {
+                const auto found = render.windows.find (name);
+                if (found == render.windows.end() || ! seen.insert (render.fingerprint).second)
+                    continue;
+                for (const auto& value : found->second)
+                {
+                    values.push_back (value.value);
+                    metric.floor = std::max (metric.floor, value.floor);
+                }
+            }
+        };
+        std::vector<double> a, b;
+        pool (equator2, a);
+        pool (solstice, b);
+        if (b.empty())
+            continue;
+        metric.equator2 = detail::mean (a);
+        metric.solstice = detail::mean (b);
+        metric.equator2Noise = detail::standardError (a);
+        metric.solsticeNoise = detail::standardError (b);
+        metric.equator2History = history (equator2History, name);
+        metric.solsticeHistory = history (solsticeHistory, name);
+        metric.equator2Samples = a.size();
+        metric.solsticeSamples = b.size();
+        results.push_back (metric);
     }
-    return std::sqrt (energy / first.interleavedSamples.size());
+    return results;
 }
 
-inline juce::var scalarEvidence (const Metric& metric)
+inline juce::var scalarEvidence (const MetricResult& metric)
 {
     auto object = std::make_unique<juce::DynamicObject>();
-    object->setProperty ("equator2", metric.reference);
-    object->setProperty ("solstice", metric.native);
-    object->setProperty ("equator2RepeatNoise", metric.referenceRepeat);
-    object->setProperty ("solsticeRepeatNoise", metric.nativeRepeat);
+    object->setProperty ("kind", metric.statistic ? "statistic" : "paired");
+    object->setProperty ("equator2", metric.equator2);
+    object->setProperty ("solstice", metric.solstice);
+    object->setProperty (metric.statistic ? "equator2StandardError" : "equator2RepeatNoise",
+                         metric.equator2Noise);
+    object->setProperty (metric.statistic ? "solsticeStandardError" : "solsticeRepeatNoise",
+                         metric.solsticeNoise);
+    object->setProperty ("equator2LoadHistory", metric.equator2History);
+    object->setProperty ("solsticeLoadHistory", metric.solsticeHistory);
     object->setProperty ("quantizationFloor", metric.floor);
-    object->setProperty ("difference", metric.difference);
+    object->setProperty ("equator2Samples", static_cast<int> (metric.equator2Samples));
+    object->setProperty ("solsticeSamples", static_cast<int> (metric.solsticeSamples));
+    object->setProperty ("difference", metric.difference());
     object->setProperty ("tolerance", metric.tolerance());
     object->setProperty ("matches", metric.matches());
-    if (metric.index)
-        object->setProperty ("index", static_cast<int> (*metric.index));
     return juce::var (object.release());
 }
 } // namespace differential

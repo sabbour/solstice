@@ -4,6 +4,7 @@
 #include <array>
 #include <exception>
 #include <memory>
+#include <set>
 #include <unordered_map>
 #include <utility>
 
@@ -15,7 +16,7 @@ DifferentialCase base (std::string id, CaseFamily family,
                        std::vector<std::string> fieldIds)
 {
     return {std::move (id), family, CaseSource::PinkNoise, CaseEffect::None,
-            MidiFixture::Velocity, std::move (fieldIds), {}, {}, {}};
+            MidiFixture::Velocity, std::move (fieldIds), {}, {}, {}, {}};
 }
 
 std::vector<DifferentialCase> makeManifest()
@@ -30,6 +31,7 @@ std::vector<DifferentialCase> makeManifest()
         item.source = source;
         item.parameters = std::move (parameters);
         item.routes = std::move (routes);
+        item.controlCaseId = "routing-direct-dry";
         cases.push_back (std::move (item));
     };
     addSource ("source-wavetable-digital", CaseSource::Wavetable,
@@ -58,6 +60,7 @@ std::vector<DifferentialCase> makeManifest()
         auto item = base ("filter-" + std::string (filterNames[type]),
                           CaseFamily::Filters,
                           {"Filter 1 Type", "Filter 1 Cutoff", "Filter 1 Resonance"});
+        item.controlCaseId = "routing-filter-1-dry";
         item.parameters = {
             {"Source 1 to Dry Mixer Gain", "0"},
             {"Source 1 to Filter 1 Mixer Gain", "1"},
@@ -88,6 +91,8 @@ std::vector<DifferentialCase> makeManifest()
         item.parameters = std::move (parameters);
         item.routes = std::move (routes);
         item.effect = effect;
+        if (item.id != "routing-direct-dry")
+            item.controlCaseId = "routing-direct-dry";
         cases.push_back (std::move (item));
     };
     routing ("routing-direct-dry", {"Source 1 to Dry Mixer Gain"},
@@ -133,6 +138,7 @@ std::vector<DifferentialCase> makeManifest()
         item.parameters.insert (item.parameters.end(),
                                 parameters.begin(), parameters.end());
         item.routes = {{"Amp Envelope:0", "Output Mixer Gain:0"}};
+        item.controlCaseId = "routing-fx1-parallel";
         cases.push_back (std::move (item));
     };
     effect ("effect-bitcrusher", CaseEffect::Bitcrusher,
@@ -180,6 +186,7 @@ std::vector<DifferentialCase> makeManifest()
         };
         performance.*slots[macro - 1] = 0.75F;
         item.performance = performance;
+        item.controlCaseId = "routing-direct-dry";
         cases.push_back (std::move (item));
     }
 
@@ -187,6 +194,7 @@ std::vector<DifferentialCase> makeManifest()
         auto item = base ("mpe-strike-amp-envelope", CaseFamily::Mpe,
                           {"Amp Envelope Level"});
         item.routes = {{"Strike 1:0", "Amp Envelope:4", "0.5"}};
+        item.controlCaseId = "routing-direct-dry";
         cases.push_back (std::move (item));
     }
     {
@@ -194,6 +202,7 @@ std::vector<DifferentialCase> makeManifest()
                           {"Source 1 Coarse"});
         item.midi = MidiFixture::Glide;
         item.routes = {{"Glidetracking:0", "Source 1:1", "0.5"}};
+        item.controlCaseId = "routing-direct-dry";
         cases.push_back (std::move (item));
     }
 
@@ -201,12 +210,14 @@ std::vector<DifferentialCase> makeManifest()
         auto item = base ("global-preset-level", CaseFamily::Global,
                           {"Preset Level"});
         item.parameters = {{"Preset Level", "0.5"}};
+        item.controlCaseId = "routing-direct-dry";
         cases.push_back (std::move (item));
     }
     {
         auto item = base ("global-master-level", CaseFamily::Global,
                           {"Master Level"});
         item.performance = PerformanceFixture {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.5F};
+        item.controlCaseId = "routing-direct-dry";
         cases.push_back (std::move (item));
     }
     return cases;
@@ -229,14 +240,21 @@ bool validCaseEvidence (const juce::var& value)
                            "requested", "readback", "runs", "metrics"})
         if (! hasProperty (*object, key))
             return false;
-    if (object->getProperty ("fieldIds").getArray() == nullptr
-        || object->getProperty ("assets").getArray() == nullptr
+    const auto* fields = object->getProperty ("fieldIds").getArray();
+    if (fields == nullptr || fields->isEmpty())
+        return false;
+    std::set<juce::String> unique;
+    for (const auto& field : *fields)
+        if (! field.isString() || field.toString().isEmpty()
+            || ! unique.insert (field.toString()).second)
+            return false;
+    if (object->getProperty ("assets").getArray() == nullptr
         || object->getProperty ("midi").getArray() == nullptr
         || object->getProperty ("preset").getDynamicObject() == nullptr
         || object->getProperty ("metrics").getDynamicObject() == nullptr)
         return false;
     const auto status = object->getProperty ("status").toString().toStdString();
-    if (status == "pass")
+    if (status == "silence-pass" || status == "metric-pass" || status == "audible-pass")
         return true;
     if (status != "mismatch" && status != "blocked")
         return false;
@@ -272,7 +290,9 @@ std::string_view statusName (CaseStatus status) noexcept
 {
     switch (status)
     {
-        case CaseStatus::Match: return "pass";
+        case CaseStatus::SilencePass: return "silence-pass";
+        case CaseStatus::MetricPass: return "metric-pass";
+        case CaseStatus::AudiblePass: return "audible-pass";
         case CaseStatus::Mismatch: return "mismatch";
         case CaseStatus::Blocked: return "blocked";
     }
@@ -293,41 +313,225 @@ std::string_view sourceName (CaseSource source) noexcept
     return "unknown";
 }
 
+const DifferentialCase& anchorCase()
+{
+    static const DifferentialCase anchor {
+        "anchor-wavetable-default", CaseFamily::Sources, CaseSource::Wavetable,
+        CaseEffect::None, MidiFixture::Velocity, {"Source 1 Type"}, {}, {}, {}, {}
+    };
+    return anchor;
+}
+
+bool stochasticSource (CaseSource source) noexcept
+{
+    return source != CaseSource::Wavetable && source != CaseSource::Sampler;
+}
+
+Judgement judgeCase (const CaseMeasurement& measurement,
+                     const History& equator2History,
+                     const History& solsticeHistory)
+{
+    const auto& equator2 = measurement.equator2;
+    const auto& solstice = measurement.solstice;
+    if (equator2.empty() || equator2.size() != solstice.size())
+        return {CaseStatus::Blocked, "repeat-policy",
+                "Both engines need the same nonzero repeat count.", {}};
+    if (std::any_of (solstice.begin(), solstice.end(), [&] (const Features& render)
+                     { return render.fingerprint != solstice.front().fingerprint; }))
+        return {CaseStatus::Mismatch, "determinism",
+                "Solstice repeats are not sample-equal.", {}};
+    const auto silentCount = [] (const std::vector<Features>& renders)
+    {
+        return static_cast<std::size_t> (std::count_if (renders.begin(), renders.end(),
+            [] (const Features& render) { return render.silent; }));
+    };
+    const auto equator2Silent = silentCount (equator2);
+    const auto solsticeSilent = silentCount (solstice);
+    if (equator2Silent != 0 && equator2Silent != equator2.size())
+        return {CaseStatus::Blocked, "repeat-silence",
+                "Equator2 repeats disagree about silence.", {}};
+    if (equator2Silent != 0 && solsticeSilent != 0)
+        return {CaseStatus::SilencePass, {}, {}, {}};
+    if (equator2Silent != 0 || solsticeSilent != 0)
+        return {CaseStatus::Mismatch, "silence",
+                equator2Silent != 0 ? "Equator2 is silent and Solstice is audible."
+                                    : "Solstice is silent and Equator2 is audible.", {}};
+    Judgement judgement {CaseStatus::MetricPass, {}, {},
+                         compareRenders (equator2, solstice, equator2History,
+                                         solsticeHistory, measurement.stochastic)};
+    for (const auto& metric : judgement.metrics)
+        if (! metric.matches())
+        {
+            judgement.status = CaseStatus::Mismatch;
+            judgement.stage = "metric";
+            judgement.message = metric.name;
+            break;
+        }
+    return judgement;
+}
+
+std::optional<MetricResult> audibleChange (const CaseMeasurement& measurement,
+                                           const CaseMeasurement& control,
+                                           const History& equator2History)
+{
+    // Both sides are Equator2 renders, so the load history counts once.
+    const auto metrics = compareRenders (measurement.equator2, control.equator2,
+                                         equator2History, {},
+                                         measurement.stochastic || control.stochastic);
+    for (const auto& metric : metrics)
+        if (! metric.matches())
+            return metric;
+    return std::nullopt;
+}
+
+namespace
+{
+CaseResult runCase (const DifferentialCase& definition, const CaseExecutor& executor)
+{
+    try
+    {
+        return executor (definition);
+    }
+    catch (const std::exception& exception)
+    {
+        return {CaseStatus::Blocked, "exception", exception.what(), {}, {}};
+    }
+    catch (...)
+    {
+        return {CaseStatus::Blocked, "exception",
+                "The case executor stopped with an unknown exception.", {}, {}};
+    }
+}
+
+juce::DynamicObject& evidenceObject (CaseResult& result)
+{
+    if (result.evidence.getDynamicObject() == nullptr)
+        result.evidence = juce::var (std::make_unique<juce::DynamicObject>().release());
+    return *result.evidence.getDynamicObject();
+}
+
+juce::var metricEvidence (const std::vector<MetricResult>& metrics)
+{
+    auto object = std::make_unique<juce::DynamicObject>();
+    for (const auto& metric : metrics)
+        object->setProperty (juce::String (metric.name), scalarEvidence (metric));
+    return juce::var (object.release());
+}
+
+juce::var historyEvidence (const History& history)
+{
+    auto object = std::make_unique<juce::DynamicObject>();
+    for (const auto& [name, spread] : history)
+        object->setProperty (juce::String (name), spread);
+    return juce::var (object.release());
+}
+
+void judgeBatch (BatchResult& batch)
+{
+    std::vector<Features> equator2Anchors, solsticeAnchors;
+    for (const auto& anchor : batch.anchors)
+        if (anchor.result.measurement)
+        {
+            const auto& renders = *anchor.result.measurement;
+            equator2Anchors.insert (equator2Anchors.end(), renders.equator2.begin(), renders.equator2.end());
+            solsticeAnchors.insert (solsticeAnchors.end(), renders.solstice.begin(), renders.solstice.end());
+        }
+    const bool hasHistory = std::any_of (equator2Anchors.begin(), equator2Anchors.end(),
+        [] (const Features& render) { return ! render.silent; });
+    batch.equator2History = loadHistory (equator2Anchors);
+    batch.solsticeHistory = loadHistory (solsticeAnchors);
+    for (auto& completed : batch.cases)
+    {
+        auto& result = completed.result;
+        if (! result.measurement)
+            continue;
+        if (! hasHistory)
+        {
+            result.status = CaseStatus::Blocked;
+            result.firstFailureStage = "load-history";
+            result.firstFailure = "No audible anchor render measured the load history.";
+            continue;
+        }
+        auto judgement = judgeCase (*result.measurement, batch.equator2History,
+                                    batch.solsticeHistory);
+        result.status = judgement.status;
+        result.firstFailureStage = judgement.stage;
+        result.firstFailure = judgement.message;
+        auto& evidence = evidenceObject (result);
+        auto* metrics = evidence.getProperty ("metrics").getDynamicObject();
+        if (metrics == nullptr)
+        {
+            evidence.setProperty ("metrics", juce::var (std::make_unique<juce::DynamicObject>().release()));
+            metrics = evidence.getProperty ("metrics").getDynamicObject();
+        }
+        for (const auto& metric : judgement.metrics)
+            metrics->setProperty (juce::String (metric.name), scalarEvidence (metric));
+    }
+    for (auto& completed : batch.cases)
+    {
+        auto& result = completed.result;
+        if (result.status != CaseStatus::MetricPass || ! result.measurement)
+            continue;
+        auto& evidence = evidenceObject (result);
+        const auto& controlId = completed.definition.controlCaseId;
+        const auto control = std::find_if (batch.cases.begin(), batch.cases.end(),
+            [&] (const CompletedCase& item) { return item.definition.id == controlId; });
+        auto audible = std::make_unique<juce::DynamicObject>();
+        audible->setProperty ("controlCaseId", juce::String (controlId));
+        if (controlId.empty() || control == batch.cases.end()
+            || ! control->result.measurement)
+        {
+            audible->setProperty ("reason", controlId.empty()
+                ? "The case has no control." : "The control case did not render.");
+        }
+        else if (const auto change = audibleChange (*result.measurement,
+                                                    *control->result.measurement,
+                                                    batch.equator2History))
+        {
+            result.status = CaseStatus::AudiblePass;
+            audible->setProperty ("metric", juce::String (change->name));
+            audible->setProperty ("caseValue", change->equator2);
+            audible->setProperty ("controlValue", change->solstice);
+            audible->setProperty ("difference", change->difference());
+            audible->setProperty ("tolerance", change->tolerance());
+        }
+        else
+        {
+            audible->setProperty ("reason", "Equator2 output does not differ from the control.");
+        }
+        evidence.setProperty ("audibleChange", juce::var (audible.release()));
+    }
+}
+} // namespace
+
 BatchResult executeBatch (const std::vector<DifferentialCase>& manifest,
                           const CaseExecutor& executor)
 {
     BatchResult batch;
     batch.cases.reserve (manifest.size());
+    batch.anchors.push_back ({0, runCase (anchorCase(), executor)});
     for (const auto& definition : manifest)
     {
-        CaseResult result;
-        try
-        {
-            result = executor (definition);
-        }
-        catch (const std::exception& exception)
-        {
-            result = {CaseStatus::Blocked, "exception", exception.what(), {}};
-        }
-        catch (...)
-        {
-            result = {CaseStatus::Blocked, "exception",
-                      "The case executor stopped with an unknown exception.", {}};
-        }
-        batch.cases.push_back ({definition, std::move (result)});
+        batch.cases.push_back ({definition, runCase (definition, executor)});
+        if (batch.cases.size() % anchorInterval == 0 && batch.cases.size() < manifest.size())
+            batch.anchors.push_back ({batch.cases.size(), runCase (anchorCase(), executor)});
     }
+    batch.anchors.push_back ({batch.cases.size(), runCase (anchorCase(), executor)});
+    judgeBatch (batch);
     return batch;
 }
 
 juce::var campaignEvidence (const BatchResult& result)
 {
+    constexpr std::array statuses {
+        CaseStatus::SilencePass, CaseStatus::MetricPass, CaseStatus::AudiblePass,
+        CaseStatus::Mismatch, CaseStatus::Blocked
+    };
     auto report = std::make_unique<juce::DynamicObject>();
     report->setProperty ("schema", "solstice.differential-campaign");
-    report->setProperty ("schemaVersion", 1);
+    report->setProperty ("schemaVersion", 2);
     report->setProperty ("caseCount", static_cast<int> (result.cases.size()));
-    std::unordered_map<CaseStatus, int> counts {
-        {CaseStatus::Match, 0}, {CaseStatus::Mismatch, 0}, {CaseStatus::Blocked, 0}
-    };
+    std::unordered_map<CaseStatus, int> counts;
     juce::Array<juce::var> cases;
     for (const auto& completed : result.cases)
     {
@@ -338,11 +542,16 @@ juce::var campaignEvidence (const BatchResult& result)
             juce::String (familyName (completed.definition.family).data()));
         evidence->setProperty ("status",
             juce::String (statusName (completed.result.status).data()));
+        evidence->setProperty ("controlCaseId", juce::String (completed.definition.controlCaseId));
+        evidence->setProperty ("stochastic", stochasticSource (completed.definition.source));
         juce::Array<juce::var> fields;
         for (const auto& field : completed.definition.fieldIds)
             fields.add (juce::String (field));
         evidence->setProperty ("fieldIds", fields);
-        if (completed.result.status != CaseStatus::Match)
+        const auto passed = completed.result.status == CaseStatus::SilencePass
+            || completed.result.status == CaseStatus::MetricPass
+            || completed.result.status == CaseStatus::AudiblePass;
+        if (! passed)
         {
             auto failure = std::make_unique<juce::DynamicObject>();
             failure->setProperty ("stage",
@@ -370,10 +579,30 @@ juce::var campaignEvidence (const BatchResult& result)
         cases.add (juce::var (evidence.release()));
     }
     auto totals = std::make_unique<juce::DynamicObject>();
-    totals->setProperty ("pass", counts[CaseStatus::Match]);
-    totals->setProperty ("mismatch", counts[CaseStatus::Mismatch]);
-    totals->setProperty ("blocked", counts[CaseStatus::Blocked]);
+    for (const auto status : statuses)
+        totals->setProperty (juce::String (statusName (status).data()), counts[status]);
     report->setProperty ("statusCounts", juce::var (totals.release()));
+    juce::Array<juce::var> anchors;
+    for (const auto& anchor : result.anchors)
+    {
+        auto item = std::make_unique<juce::DynamicObject>();
+        item->setProperty ("id", juce::String (anchorCase().id));
+        item->setProperty ("position", static_cast<int> (anchor.position));
+        item->setProperty ("measured", anchor.result.measurement.has_value());
+        if (! anchor.result.measurement)
+        {
+            item->setProperty ("stage", juce::String (anchor.result.firstFailureStage));
+            item->setProperty ("message", juce::String (anchor.result.firstFailure));
+        }
+        if (const auto* details = anchor.result.evidence.getDynamicObject())
+            item->setProperty ("runs", details->getProperty ("runs"));
+        anchors.add (juce::var (item.release()));
+    }
+    report->setProperty ("anchors", anchors);
+    auto history = std::make_unique<juce::DynamicObject>();
+    history->setProperty ("equator2", historyEvidence (result.equator2History));
+    history->setProperty ("solstice", historyEvidence (result.solsticeHistory));
+    report->setProperty ("loadHistory", juce::var (history.release()));
     report->setProperty ("cases", cases);
     return juce::var (report.release());
 }
@@ -383,7 +612,9 @@ bool validCampaignEvidence (const juce::var& evidence)
     const auto* report = evidence.getDynamicObject();
     if (report == nullptr
         || report->getProperty ("schema").toString() != "solstice.differential-campaign"
-        || static_cast<int> (report->getProperty ("schemaVersion")) != 1)
+        || static_cast<int> (report->getProperty ("schemaVersion")) != 2
+        || report->getProperty ("anchors").getArray() == nullptr
+        || report->getProperty ("loadHistory").getDynamicObject() == nullptr)
         return false;
     const auto* cases = report->getProperty ("cases").getArray();
     if (cases == nullptr
