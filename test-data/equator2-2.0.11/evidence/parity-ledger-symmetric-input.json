@@ -6,10 +6,10 @@
   "evidenceFile": "test-data/equator2-2.0.11/evidence/equator2-differential-symmetric-42.json",
   "caseCount": 42,
   "caseStatusCounts": {
-    "audible-pass": 0,
+    "audible-pass": 7,
     "blocked": 1,
-    "metric-pass": 0,
-    "mismatch": 40,
+    "metric-pass": 12,
+    "mismatch": 21,
     "silence-pass": 1
   },
   "fieldTotals": {
@@ -18,10 +18,10 @@
     "unlinkedFields": 439,
     "fieldsProvenByThisInput": 0,
     "fieldsWithCaseOutcome": {
-      "audible-pass": 0,
+      "audible-pass": 7,
       "blocked": 0,
-      "metric-pass": 0,
-      "mismatch": 18,
+      "metric-pass": 11,
+      "mismatch": 6,
       "silence-pass": 2
     }
   },
@@ -196,19 +196,13 @@
     },
     "source-noise-white": {
       "family": "sources",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "loudLevelDb"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "pink-noise-dry-strike": {
       "family": "sources",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "source-noise-crackle": {
       "family": "sources",
@@ -247,7 +241,7 @@
       "status": "mismatch",
       "firstFailure": {
         "stage": "metric",
-        "message": "onsetFrame"
+        "message": "loudLevelDb"
       }
     },
     "filter-notch": {
@@ -276,11 +270,8 @@
     },
     "filter-comb": {
       "family": "filters",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "loudLevelDb"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "filter-sv-lp12": {
       "family": "filters",
@@ -295,7 +286,7 @@
       "status": "mismatch",
       "firstFailure": {
         "stage": "metric",
-        "message": "onsetFrame"
+        "message": "loudLevelDb"
       }
     },
     "filter-sv-hp12": {
@@ -303,7 +294,7 @@
       "status": "mismatch",
       "firstFailure": {
         "stage": "metric",
-        "message": "loudLevelDb"
+        "message": "sideToMidDb"
       }
     },
     "filter-sv-lp24": {
@@ -327,7 +318,7 @@
       "status": "mismatch",
       "firstFailure": {
         "stage": "metric",
-        "message": "loudLevelDb"
+        "message": "sideToMidDb"
       }
     },
     "filter-saturation": {
@@ -335,7 +326,7 @@
       "status": "mismatch",
       "firstFailure": {
         "stage": "metric",
-        "message": "onsetFrame"
+        "message": "loudLevelDb"
       }
     },
     "filter-wavefolder": {
@@ -343,48 +334,33 @@
       "status": "mismatch",
       "firstFailure": {
         "stage": "metric",
-        "message": "onsetFrame"
+        "message": "softLevelDb"
       }
     },
     "routing-direct-dry": {
       "family": "routing",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "metric-pass",
+      "firstFailure": null
     },
     "routing-filter-1-dry": {
       "family": "routing",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "metric-pass",
+      "firstFailure": null
     },
     "routing-filter-2-dry": {
       "family": "routing",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "metric-pass",
+      "firstFailure": null
     },
     "routing-fx1-parallel": {
       "family": "routing",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "metric-pass",
+      "firstFailure": null
     },
     "routing-fx2-parallel": {
       "family": "routing",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "metric-pass",
+      "firstFailure": null
     },
     "routing-fx1-to-fx2-mixed": {
       "family": "routing",
@@ -396,7 +372,7 @@
       "status": "mismatch",
       "firstFailure": {
         "stage": "metric",
-        "message": "onsetFrame"
+        "message": "loudLevelDb"
       }
     },
     "effect-simple-distortion": {
@@ -404,104 +380,71 @@
       "status": "mismatch",
       "firstFailure": {
         "stage": "metric",
-        "message": "onsetFrame"
+        "message": "loudLevelDb"
       }
     },
     "effect-equalizer": {
       "family": "effects",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "effect-filter": {
       "family": "effects",
       "status": "mismatch",
       "firstFailure": {
         "stage": "metric",
-        "message": "loudLevelDb"
+        "message": "windowBand02Db"
       }
     },
     "effect-utility-gain": {
       "family": "effects",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "modulation-amp-envelope-output": {
       "family": "modulation",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "metric-pass",
+      "firstFailure": null
     },
     "modulation-macro-1": {
       "family": "modulation",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "metric-pass",
+      "firstFailure": null
     },
     "modulation-macro-2": {
       "family": "modulation",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "metric-pass",
+      "firstFailure": null
     },
     "modulation-macro-3": {
       "family": "modulation",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "metric-pass",
+      "firstFailure": null
     },
     "modulation-macro-4": {
       "family": "modulation",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "metric-pass",
+      "firstFailure": null
     },
     "modulation-macro-5": {
       "family": "modulation",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "metric-pass",
+      "firstFailure": null
     },
     "mpe-strike-amp-envelope": {
       "family": "mpe",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "loudLevelDb"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "mpe-glide-source-pitch": {
       "family": "mpe",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "metric-pass",
+      "firstFailure": null
     },
     "global-preset-level": {
       "family": "global",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "global-master-level": {
       "family": "global",

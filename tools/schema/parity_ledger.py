@@ -54,6 +54,8 @@ OUTPUT = (
     REPO
     / "test-data/equator2-2.0.11/evidence/parity-ledger.csv"
 )
+SYMMETRIC_PROOF = OUTPUT.with_name("equator2-differential-symmetric-42.json")
+SYMMETRIC_INPUT = OUTPUT.with_name("parity-ledger-symmetric-input.json")
 LEDGER_FIELDS = (
     "schema_path",
     "schema_id",
@@ -70,11 +72,15 @@ LEDGER_FIELDS = (
     "family",
     "required_contexts",
     "scalar_evidence_file",
+    "historical_evidence_file",
     "next_action",
     "owner",
 )
 HOST_STATUSES = {"passed", "failed", "untested"}
+CASE_STATUSES = {
+    "silence-pass", "metric-pass", "audible-pass", "mismatch", "blocked"}
 DIFFERENTIAL_STATUSES = {
+    *CASE_STATUSES,
     "untested",
     "case-mismatch",
     "field-audible-pass",
@@ -83,12 +89,11 @@ DIFFERENTIAL_STATUSES = {
     "field-mismatch",
     "field-blocked",
 }
-CASE_STATUSES = {
-    "silence-pass", "metric-pass", "audible-pass", "mismatch", "blocked"}
 SILENCE_FLOOR = 1.0 / 32768.0
 # The historical family sweeps used asymmetric pre-roll and MPE setup,
 # 256-frame windows, and 1/32768 as a floor on every metric.
 V1_HARNESS = "v1-asymmetric"
+V2_HARNESS = "v2-symmetric"
 DIFFERENTIAL_CONTEXT_FIELDS = {
     "Source 1 Type",
     *(f"Source {index} Enabled" for index in range(1, 7)),
@@ -439,7 +444,40 @@ def differential_record(field, differential, campaign):
     }
 
 
+def symmetric_record(case_ids, evidence):
+    cases = evidence["cases"]
+    counts = collections.Counter(cases[case_id]["status"] for case_id in case_ids)
+    status = next(status for status in (
+        "blocked", "mismatch", "audible-pass", "metric-pass", "silence-pass"
+    ) if counts[status])
+    failures = [
+        f'{case_id}: {failure["stage"]}: {failure["message"]}'
+        for case_id in case_ids
+        if cases[case_id]["status"] == status
+        and (failure := cases[case_id]["firstFailure"])
+    ]
+    return {
+        "status": status,
+        "result": (
+            f"Symmetric case coverage: {', '.join(case_ids)}. "
+            + ", ".join(f"{counts[name]} {name}" for name in sorted(CASE_STATUSES))
+            + (f". First {status}: {failures[0]}" if failures else ".")
+        ),
+        "requiredContexts": ["Symmetric 42-case campaign"],
+        "evidenceFile": evidence["evidenceFile"],
+        "harness": V2_HARNESS,
+    }
+
+
 def action_and_owner(field, host, differential):
+    if differential.get("harness") == V2_HARNESS:
+        return {
+            "blocked": ("Remove the case blocker, then run the field sweep.", "synthesis"),
+            "mismatch": ("Correct the case mismatch, then run the field sweep.", "synthesis"),
+            "audible-pass": ("Run the field sweep in an isolated context.", "evidence"),
+            "metric-pass": ("Run the field sweep with an audible control.", "evidence"),
+            "silence-pass": ("Run the field sweep with an audible signal path.", "evidence"),
+        }[differential["status"]]
     if differential["status"] == "field-blocked":
         return (
             "Remove the compile or host blocker, then rerun the field cases "
@@ -469,7 +507,7 @@ def action_and_owner(field, host, differential):
 
 def generate_ledger(schema_path=SCHEMA, matrix_path=MATRIX,
                     host_path=HOST_PROOF,
-                    differential_path=DIFFERENTIAL_PROOF):
+                    differential_path=DIFFERENTIAL_PROOF, symmetric=None):
     schema, sections, host, differential = load_inputs(
         schema_path, matrix_path, host_path, differential_path)
     fields = schema.get("fields")
@@ -478,6 +516,8 @@ def generate_ledger(schema_path=SCHEMA, matrix_path=MATRIX,
     if schema.get("paramCount") != len(fields):
         raise ValueError("schema paramCount does not match fields")
     field_ids = {field["id"] for field in fields}
+    if symmetric is None:
+        symmetric = read_symmetric_input(field_ids)
     campaign = campaign_evidence(field_ids)
     unknown_context_fields = DIFFERENTIAL_CONTEXT_FIELDS - field_ids
     if unknown_context_fields:
@@ -502,8 +542,15 @@ def generate_ledger(schema_path=SCHEMA, matrix_path=MATRIX,
         if section is None:
             raise ValueError(f'matrix is missing schema field "{schema_id}"')
         host_status = host_record(field, proof_by_id, host_path)
-        differential_status = differential_record(
+        historical = differential_record(
             field, differential, campaign)
+        historical_file = historical["evidenceFile"] or (
+            relative(differential_path) if historical.get("harness") == V1_HARNESS else ""
+        )
+        case_ids = symmetric["fields"].get(schema_id)
+        differential_status = (
+            symmetric_record(case_ids, symmetric) if case_ids else historical
+        )
         next_action, owner = action_and_owner(
             field, host_status, differential_status)
         label = schema_id
@@ -528,14 +575,8 @@ def generate_ledger(schema_path=SCHEMA, matrix_path=MATRIX,
                 host_status["requiredContexts"]
                 + differential_status["requiredContexts"]
             )),
-            "scalar_evidence_file": (
-                differential_status.get("evidenceFile")
-                or (
-                    relative(differential_path)
-                    if differential_status["status"] != "untested"
-                    else ""
-                )
-            ),
+            "scalar_evidence_file": symmetric["evidenceFile"] if case_ids else historical_file,
+            "historical_evidence_file": historical_file if case_ids else "",
             "next_action": next_action,
             "owner": owner,
         })
@@ -561,8 +602,11 @@ def validate_ledger(rows, schema, section_by_id=None):
             raise ValueError(
                 "unknown differential proof status "
                 f'{differential_status!r} for "{schema_id}"')
-        if (row.get("differential_harness") == "") != (
-                differential_status == "untested"):
+        expected_harness = (
+            V2_HARNESS if differential_status in CASE_STATUSES
+            else "" if differential_status == "untested" else V1_HARNESS
+        )
+        if row.get("differential_harness") != expected_harness:
             raise ValueError(
                 f'differential harness does not match status for "{schema_id}"')
     missing = set(expected) - seen
@@ -653,7 +697,7 @@ def symmetric_ledger_input(report, field_ids, evidence_file):
     return {
         "schema": "solstice.parity-ledger-input",
         "schemaVersion": 1,
-        "differentialHarness": "v2-symmetric",
+        "differentialHarness": V2_HARNESS,
         "coverage": "case-only",
         "evidenceFile": evidence_file,
         "caseCount": len(cases),
@@ -675,6 +719,11 @@ def symmetric_ledger_input(report, field_ids, evidence_file):
     }
 
 
+def read_symmetric_input(field_ids, path=SYMMETRIC_PROOF):
+    report = json.loads(path.read_text(encoding="utf-8"))
+    return symmetric_ledger_input(report, field_ids, relative(path))
+
+
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -683,26 +732,30 @@ def main():
     mode.add_argument("--summary", action="store_true")
     mode.add_argument("--symmetric-input", type=Path, metavar="REPORT")
     arguments = parser.parse_args()
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    field_ids = {field["id"] for field in schema["fields"]}
+    path = arguments.symmetric_input.resolve() if arguments.symmetric_input else SYMMETRIC_PROOF
+    symmetric = read_symmetric_input(field_ids, path)
+    symmetric_text = json.dumps(symmetric, indent=2) + "\n"
     if arguments.symmetric_input is not None:
-        path = arguments.symmetric_input.resolve()
-        report = json.loads(path.read_text(encoding="utf-8"))
-        schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
-        field_ids = {field["id"] for field in schema["fields"]}
-        print(json.dumps(symmetric_ledger_input(report, field_ids, relative(path)), indent=2))
+        print(symmetric_text, end="")
         return
-    rows = generate_ledger()
+    rows = generate_ledger(symmetric=symmetric)
     expected = rendered(rows)
     if arguments.summary:
         print(json.dumps(family_summary(rows), indent=2))
         return
     if arguments.write:
         OUTPUT.write_text(expected, encoding="utf-8", newline="\n")
+        SYMMETRIC_INPUT.write_text(symmetric_text, encoding="utf-8", newline="\n")
         return
     if not OUTPUT.is_file():
         raise SystemExit(f"ledger is missing: {relative(OUTPUT)}")
     actual = OUTPUT.read_text(encoding="utf-8")
     if actual != expected:
         raise SystemExit("parity ledger is stale")
+    if SYMMETRIC_INPUT.read_text(encoding="utf-8") != symmetric_text:
+        raise SystemExit("symmetric ledger input is stale")
 
 
 if __name__ == "__main__":

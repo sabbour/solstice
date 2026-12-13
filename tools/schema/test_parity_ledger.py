@@ -2,8 +2,8 @@
 """Tests for the format 2.0.11 parity ledger."""
 
 import copy
-import collections
 import json
+import math
 import unittest
 
 from parity_ledger import (
@@ -14,12 +14,13 @@ from parity_ledger import (
     SCHEMA,
     SOURCE_DIFFERENTIAL_PROOF,
     V1_HARNESS,
+    V2_HARNESS,
     campaign_record,
     generate_ledger,
-    family_summary,
     index_matrix,
     rendered,
     symmetric_ledger_input,
+    symmetric_record,
     validate_ledger,
 )
 from compile_controls import parse_matrix
@@ -79,40 +80,28 @@ class ParityLedgerTests(unittest.TestCase):
 
     def test_v1_evidence_is_marked_for_rerun(self):
         for row in self.rows:
-            if row["differential_proof_status"] == "untested":
-                self.assertEqual(row["differential_harness"], "")
-                continue
-            self.assertEqual(row["differential_harness"], V1_HARNESS)
-            self.assertIn("symmetric harness", row["next_action"])
+            if row["differential_harness"] == V1_HARNESS:
+                self.assertIn("symmetric harness", row["next_action"])
+            elif row["differential_harness"] == V2_HARNESS:
+                self.assertIn("field sweep", row["next_action"])
         rows = copy.deepcopy(self.rows)
         rows[0]["differential_harness"] = (
             "" if rows[0]["differential_harness"] else V1_HARNESS)
         with self.assertRaisesRegex(ValueError, "differential harness"):
             validate_ledger(rows, self.schema, self.section_by_id)
 
-    def test_campaign_evidence_updates_each_field(self):
-        rows = [
-            row for row in self.rows
-            if ROUTING_DIFFERENTIAL_PROOF.relative_to(
-                SCHEMA.parents[1]).as_posix()
-            in row["scalar_evidence_file"]
-        ]
-        self.assertEqual(len(rows), 216)
-        self.assertEqual(
-            collections.Counter(
-                row["differential_proof_status"] for row in rows),
-            {"field-mismatch": 196, "field-blocked": 20},
-        )
-        source_path = SOURCE_DIFFERENTIAL_PROOF.relative_to(
-            SCHEMA.parents[1]).as_posix()
-        self.assertEqual(sum(
-            source_path in row["scalar_evidence_file"] for row in self.rows
-        ), 43)
-        modulation_path = MODULATION_DIFFERENTIAL_PROOF.relative_to(
-            SCHEMA.parents[1]).as_posix()
-        self.assertEqual(sum(
-            modulation_path in row["scalar_evidence_file"] for row in self.rows
-        ), 155)
+    def test_symmetric_intake_preserves_historical_links(self):
+        for path, count in (
+            (ROUTING_DIFFERENTIAL_PROOF, 216),
+            (SOURCE_DIFFERENTIAL_PROOF, 43),
+            (MODULATION_DIFFERENTIAL_PROOF, 155),
+        ):
+            relative = path.relative_to(SCHEMA.parents[1]).as_posix()
+            self.assertEqual(sum(
+                relative in row["scalar_evidence_file"]
+                or relative in row["historical_evidence_file"]
+                for row in self.rows
+            ), count)
 
     def test_symmetric_intake_links_case_evidence_without_aliasing_or_proving_fields(self):
         report = {
@@ -138,6 +127,7 @@ class ParityLedgerTests(unittest.TestCase):
         self.assertEqual(result["fieldTotals"]["fieldsWithCaseOutcome"]["audible-pass"], 0)
         self.assertEqual(result["fieldTotals"]["fieldsProvenByThisInput"], 0)
         self.assertEqual(result["cases"]["blocked"]["firstFailure"], report["cases"][1]["firstFailure"])
+        self.assertEqual(symmetric_record(["blocked"], result)["status"], "blocked")
 
         report["cases"][1]["id"] = "audible"
         with self.assertRaisesRegex(ValueError, "duplicate symmetric case ID"):
@@ -157,34 +147,59 @@ class ParityLedgerTests(unittest.TestCase):
             path.relative_to(SCHEMA.parents[1]).as_posix())
         actual = OUTPUT.with_name("parity-ledger-symmetric-input.json").read_text(encoding="utf-8")
         self.assertEqual(actual, json.dumps(expected, indent=2) + "\n")
+        linked = [row for row in self.rows if row["differential_harness"] == V2_HARNESS]
+        self.assertEqual({row["schema_id"] for row in linked}, expected["fields"].keys())
+        for row in linked:
+            case_ids = expected["fields"][row["schema_id"]]
+            self.assertEqual(row["differential_proof_status"], symmetric_record(case_ids, expected)["status"])
+            for case_id in case_ids:
+                self.assertIn(case_id, row["differential_proof_result"])
 
-    def test_family_summary_matches_complete_status_totals(self):
-        summary = family_summary(self.rows)
-        self.assertEqual(
-            summary["campaignManifestCommit"],
-            "f4edcbcb2e9746820daa246f0caae8ae354ae5e4",
-        )
-        self.assertEqual(summary["fields"], 458)
-        self.assertEqual(summary["uniqueFields"], 458)
-        self.assertEqual(
-            {
-                family: (
-                    totals["field-blocked"],
-                    totals["field-mismatch"],
-                    totals["untested"],
-                )
-                for family, totals in summary["families"].items()
-            },
-            {
-                "effects": (28, 0, 0),
-                "filters": (0, 132, 0),
-                "global": (2, 0, 8),
-                "modulation": (139, 11, 0),
-                "mpe": (4, 0, 0),
-                "routing": (3, 12, 0),
-                "sources": (0, 88, 31),
-            },
-        )
+    def test_v2_case_rollup_keeps_all_five_outcomes(self):
+        order = ["silence-pass", "metric-pass", "audible-pass", "mismatch", "blocked"]
+        evidence = {"evidenceFile": "report.json", "cases": {
+            status: {"status": status, "firstFailure": None} for status in order
+        }}
+        for index, status in enumerate(order):
+            record = symmetric_record(order[:index + 1], evidence)
+            self.assertEqual(record["status"], status)
+            self.assertEqual(record["harness"], V2_HARNESS)
+
+    def test_report_numbers_reproduce_case_decisions(self):
+        report = json.loads(OUTPUT.with_name(
+            "equator2-differential-symmetric-42.json").read_text(encoding="utf-8"))
+        for case in report["cases"]:
+            with self.subTest(case=case["id"]):
+                status = case["status"]
+                metrics = case["metrics"]
+                if status == "silence-pass":
+                    self.assertFalse(metrics)
+                    for engine in ("equator2", "solstice"):
+                        runs = case["runs"][engine]
+                        self.assertEqual(len(runs), case["audio"]["repeatsPerEngine"])
+                        self.assertLessEqual(max(run["peak"] for run in runs), 1 / 32768)
+                elif status in ("metric-pass", "audible-pass"):
+                    self.assertTrue(metrics)
+                    self.assertTrue(all(metric["matches"] for metric in metrics.values()))
+                    if status == "audible-pass":
+                        change = case["audibleChange"]
+                        self.assertGreater(change["difference"], change["tolerance"])
+                failure = case["firstFailure"]
+                if failure and failure["stage"] == "metric":
+                    self.assertFalse(metrics[failure["message"]]["matches"])
+                for metric in metrics.values():
+                    if metric["kind"] == "statistic":
+                        noise = 3 * math.hypot(metric["equator2StandardError"],
+                                               metric["solsticeStandardError"])
+                    else:
+                        self.assertEqual(metric["kind"], "paired")
+                        noise = metric["equator2RepeatNoise"] + metric["solsticeRepeatNoise"]
+                    tolerance = (noise + metric["equator2LoadHistory"]
+                                 + metric["solsticeLoadHistory"] + metric["minimumTolerance"])
+                    difference = abs(metric["equator2"] - metric["solstice"])
+                    self.assertAlmostEqual(metric["tolerance"], tolerance, places=12)
+                    self.assertAlmostEqual(metric["difference"], difference, places=12)
+                    self.assertEqual(metric["matches"], difference <= tolerance)
 
 
 if __name__ == "__main__":
