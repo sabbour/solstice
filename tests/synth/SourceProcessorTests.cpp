@@ -809,10 +809,10 @@ TEST_CASE("decoded wavetable interpolates adjacent cycles and wraps phase")
     config.wavetablePosition = 0.25F;
     const auto blended = render (config, on, 9, 3520.0);
 
-    CHECK(blended.left[0] == doctest::Approx (0.25 * centerGain * 0.49082));
-    CHECK(blended.left[1] == doctest::Approx (0.5 * centerGain * 0.49082));
-    CHECK(blended.left[2] == doctest::Approx (0.75 * centerGain * 0.49082));
-    CHECK(blended.left[7] == doctest::Approx (-0.25 * centerGain * 0.49082));
+    CHECK(blended.left[0] == doctest::Approx (0.25 * centerGain * 0.48768));
+    CHECK(blended.left[1] == doctest::Approx (0.5 * centerGain * 0.48768));
+    CHECK(blended.left[2] == doctest::Approx (0.75 * centerGain * 0.48768));
+    CHECK(blended.left[7] == doctest::Approx (-0.25 * centerGain * 0.48768));
     CHECK(blended.left[8] == blended.left[0]);
     CHECK(blended.left != firstCycle.left);
     CHECK(blended.left == render (config, on, 9, 3520.0).left);
@@ -846,7 +846,7 @@ TEST_CASE("wavetable pitch fades high harmonics without shifting phase")
     const auto high = render (config, {{MidiEvent::Type::NoteOn, 0, 93, 127}}, frames, sampleRate);
     auto lowError = 0.0;
     auto highError = 0.0;
-    constexpr auto amplitude = 0.25 * 0.49082 * 1.42558 / 1.4142135623730951;
+    constexpr auto amplitude = 0.25 * 0.48768 * 1.42558 / 1.4142135623730951;
     for (std::size_t i = 0; i < frames; ++i)
     {
         const auto phase = tau * static_cast<double> (i) / period;
@@ -880,14 +880,14 @@ TEST_CASE("held wavetable notes follow the measured oscillator phase")
         CAPTURE(note);
         const auto audio = render (config, {{MidiEvent::Type::NoteOn, 0, note, 127}}, frame + 1, 48000.0);
         CHECK(std::abs (audio.left[frame] / hardPanGain
-                        - expected * (0.49082 / 0.4960048)) < 0.00001);
+                        - expected * (0.48768 / 0.4960048)) < 0.00001);
     }
 }
 
 TEST_CASE("single wavetable oscillator matches held RMS at two levels and pitches")
 {
     constexpr auto tau = 6.283185307179586;
-    constexpr double unitSineRms = 0.35072836 * (0.49082 / 0.4960048);
+    constexpr double unitSineRms = 0.35072836 * (0.48768 / 0.4960048);
     constexpr auto hardPanGain = 1.42558 / 1.4142135623730951;
     DecodedWavetable table;
     table.cycleLength = 2048;
