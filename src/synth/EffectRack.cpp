@@ -508,7 +508,7 @@ struct DelayState
             grainTilt = unit (grain.tilt, 0.5);
             grainSpread = unit (grain.spread, 0.5);
             grainDetune = unit (grain.detune, 0.0);
-            grainPitch = 4.0 * (unit (grain.pitch, 1.0) - 1.0);
+            grainPitch = 2.0 * (unit (grain.pitch, 1.0) - 0.5);
         }
         prepareTempo (120.0);
     }

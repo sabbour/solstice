@@ -653,6 +653,35 @@ TEST_CASE("Grain Delay keeps independent dry and wet paths and resets its grains
         * std::sin (2.0 * pi * 440.0 * 10.0 / 8000.0)));
 }
 
+TEST_CASE("Grain Delay Pitch maps the stored maximum to one octave up")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::GrainDelay;
+    effect.enabled = true;
+    effect.grainDelay.time = 0.02;
+    effect.grainDelay.rate = 0.2;
+    effect.grainDelay.dry = 0.0;
+    effect.grainDelay.wet = 1.0;
+    effect.grainDelay.pitch = 1.0;
+    LaneBuffer<8192> lanes;
+    sine (lanes.fx1Left, 440.0, 8000.0);
+    process (config, lanes, 8000.0);
+    const auto energy = [&] (double frequency)
+    {
+        double sineSum = 0.0, cosineSum = 0.0;
+        for (std::size_t frame = 0; frame < lanes.fx1Left.size(); ++frame)
+        {
+            const auto angle = 2.0 * pi * frequency * static_cast<double> (frame) / 8000.0;
+            sineSum += lanes.fx1Left[frame] * std::sin (angle);
+            cosineSum += lanes.fx1Left[frame] * std::cos (angle);
+        }
+        return std::sqrt (sineSum * sineSum + cosineSum * cosineSum);
+    };
+    CHECK(energy (880.0) > 2.0 * energy (440.0));
+}
+
 TEST_CASE("Grain Delay Rate zero creates no wet grains")
 {
     EffectRackConfig config;
