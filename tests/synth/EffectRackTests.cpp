@@ -687,3 +687,34 @@ TEST_CASE("Room Reverb Dry Wet follows the sample mix law")
         CHECK(hasAudio (lanes.fx2Left));
     }
 }
+
+TEST_CASE("Big Reverb Density raises the late stereo spread")
+{
+    const auto spread = [] (float density)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& slot = config.slots[0];
+        slot.type = EffectType::BigReverb;
+        slot.enabled = true;
+        slot.bigReverb.density = density;
+        slot.bigReverb.decay = 1.0F;
+        slot.bigReverb.stereoWidth = 1.0F;
+        slot.bigReverb.dryWet = 1.0F;
+        LaneBuffer<32768> lanes;
+        lanes.fx1Left[0] = 1.0F;
+        process (config, lanes);
+        double mid = 0.0, side = 0.0;
+        for (std::size_t frame = 1024; frame < lanes.fx1Left.size(); ++frame)
+        {
+            const auto middle =
+                0.5 * static_cast<double> (lanes.fx1Left[frame] + lanes.fx1Right[frame]);
+            const auto difference =
+                0.5 * static_cast<double> (lanes.fx1Left[frame] - lanes.fx1Right[frame]);
+            mid += middle * middle;
+            side += difference * difference;
+        }
+        return std::sqrt (side / mid);
+    };
+    CHECK(spread (1.0F) > 1.08 * spread (0.0F));
+}

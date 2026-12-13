@@ -2233,6 +2233,12 @@ TEST_CASE("Big Reverb family matrix diagnostic")
     }
 
     juce::Array<juce::var> evidence;
+    const std::set<std::string> isolatedTargets {
+        "Room Reverb/slot-1/Effect 1 Room Reverb Delay/0.5",
+        "Room Reverb/slot-1/Effect 1 Room Reverb Delay/1",
+        "Room Reverb/slot-1/Effect 1 Room Reverb Dry / Wet/1",
+        "Big Reverb/slot-1/Effect 1 Big Reverb Density/1"
+    };
     for (const auto& entry : rendered)
     {
         const auto baseline = std::find_if (
@@ -2243,7 +2249,7 @@ TEST_CASE("Big Reverb family matrix diagnostic")
                     && candidate.item.value == "0";
             });
         REQUIRE(baseline != rendered.end());
-        std::vector<Features> measuredReference, measuredNative;
+        std::vector<Features> measuredReference, measuredNative, isolatedNative;
         auto maxIsolatedResidual = 0.0;
         auto candidateRms = 0.0;
         RenderResult isolatedCandidate;
@@ -2261,6 +2267,10 @@ TEST_CASE("Big Reverb family matrix diagnostic")
             auto rack = renderEffectRack (
                 baseline->reference.renders[run % baseline->reference.renders.size()],
                 entry.rack);
+            const auto isolatedMeasurement = measure (
+                rack, preRollFrames, frames, soft, loud);
+            REQUIRE(isolatedMeasurement);
+            isolatedNative.push_back (*isolatedMeasurement);
             maxIsolatedResidual = std::max (maxIsolatedResidual,
                 residualRms (entry.reference.renders[run], rack,
                              preRollFrames, frames));
@@ -2270,6 +2280,8 @@ TEST_CASE("Big Reverb family matrix diagnostic")
         }
         const auto metrics = compareRenders (
             measuredReference, measuredNative, {}, {}, true);
+        const auto isolatedMetrics = compareRenders (
+            measuredReference, isolatedNative, {}, {}, true);
         auto object = std::make_unique<juce::DynamicObject>();
         object->setProperty ("case", juce::String (entry.item.id()));
         object->setProperty ("family", juce::String (entry.item.family));
@@ -2285,6 +2297,20 @@ TEST_CASE("Big Reverb family matrix diagnostic")
             scalar.add (std::move (measured));
         }
         object->setProperty ("metrics", scalar);
+        juce::Array<juce::var> isolated;
+        for (const auto& metric : isolatedMetrics)
+        {
+            auto measured = scalarEvidence (metric);
+            measured.getDynamicObject()->setProperty ("name", juce::String (metric.name));
+            isolated.add (std::move (measured));
+        }
+        object->setProperty ("isolatedMetrics", isolated);
+        const auto isolatedPass = std::all_of (
+            isolatedMetrics.begin(), isolatedMetrics.end(),
+            [] (const MetricResult& metric) { return metric.matches(); });
+        object->setProperty ("isolatedMetricPass", isolatedPass);
+        if (isolatedTargets.count (entry.item.id()) != 0)
+            CHECK(isolatedPass);
         object->setProperty ("exactSolsticeRepeats", exactRepeats (entry.native.renders));
         evidence.add (juce::var (object.release()));
         if (const auto* directory = std::getenv ("SOLSTICE_REVERB_DUMP_DIR"))

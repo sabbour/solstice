@@ -733,6 +733,7 @@ struct SchroederReverbState
         }
         wetScale = big ? 0.012 : 0.015;
         densityScale = 1.25 + 2.2 * (unit (density, 0.14) - 0.14);
+        tailWidthScale = 0.35 + 0.40 * unit (density, 0.14);
     }
 
     void process (float* left, float* right, std::size_t frames) noexcept
@@ -784,7 +785,7 @@ struct SchroederReverbState
                 wetRight = tone.process (wetRight, toneHistory[1]);
             }
             const auto mid = 0.5 * (wetLeft + wetRight);
-            const auto tailWidth = big ? 0.35 * width : width;
+            const auto tailWidth = big ? tailWidthScale * width : width;
             const auto side = 0.5 * (wetLeft - wetRight) * tailWidth;
             wetLeft = mid + side;
             wetRight = mid - side;
@@ -837,7 +838,8 @@ struct SchroederReverbState
             0.0, std::clamp (seconds, 0.0, 1.0) * sampleRate));
     }
 
-    double dryWet, width, early, late, wetScale = 0.0, densityScale = 1.0;
+    double dryWet, width, early, late, wetScale = 0.0, densityScale = 1.0,
+           tailWidthScale = 1.0;
     bool big;
     ReverbDelayLine preDelayLeft, preDelayRight, earlyLeft, earlyRight;
     double sampleRate;
