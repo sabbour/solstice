@@ -46,7 +46,8 @@ enum class CaseEffect
 enum class MidiFixture
 {
     Velocity,
-    Glide
+    Glide,
+    Bass
 };
 
 struct ParameterEdit

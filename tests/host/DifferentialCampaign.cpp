@@ -37,6 +37,7 @@ std::vector<DifferentialCase> makeManifest()
     };
     addSource ("source-wavetable-digital", CaseSource::Wavetable,
                {"Source 1 Type", "Source 1 Wavetable Position"});
+    cases.back().midi = MidiFixture::Bass;
     addSource ("source-sampler-nylon-guitar", CaseSource::Sampler,
                {"Source 1 Type", "Source 1 Sampler Start Offset"});
     addSource ("source-noise-white", CaseSource::WhiteNoise,
@@ -339,14 +340,16 @@ std::vector<solstice::host::MidiRenderEvent> fixedMidi (MidiFixture fixture)
     {
         events.push_back ({preRollFrames + frame, std::move (message)});
     };
-    add (1024, juce::MidiMessage::noteOn (2, 60, juce::uint8 (48)));
+    const auto note = fixture == MidiFixture::Bass ? 36 : 60;
+    add (1024,
+         juce::MidiMessage::noteOn (2, note, juce::uint8 (48)));
     if (fixture == MidiFixture::Glide)
         add (4096, juce::MidiMessage::pitchWheel (2, 12288));
-    add (24576, juce::MidiMessage::noteOff (2, 60, juce::uint8 (64)));
-    add (50176, juce::MidiMessage::noteOn (2, 60, juce::uint8 (112)));
+    add (24576, juce::MidiMessage::noteOff (2, note, juce::uint8 (64)));
+    add (50176, juce::MidiMessage::noteOn (2, note, juce::uint8 (112)));
     if (fixture == MidiFixture::Glide)
         add (53248, juce::MidiMessage::pitchWheel (2, 4096));
-    add (73728, juce::MidiMessage::noteOff (2, 60, juce::uint8 (64)));
+    add (73728, juce::MidiMessage::noteOff (2, note, juce::uint8 (64)));
     return events;
 }
 

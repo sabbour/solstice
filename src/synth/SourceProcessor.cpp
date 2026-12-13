@@ -18,7 +18,7 @@ namespace
 inline constexpr std::size_t voiceCount = mpeVoiceCount;
 inline constexpr std::size_t grainsPerVoice = 8;
 inline constexpr int maxUnison = 10;
-inline constexpr float singleWavetableGain = 0.49082F;
+inline constexpr float singleWavetableGain = 0.48768F;
 inline constexpr int middleC = 60;
 inline constexpr std::size_t wavetableSize = 1024;
 inline constexpr std::size_t storedCycleSize = 2048;
@@ -324,6 +324,7 @@ public:
         int channel = 1;
         float velocity = 0.0F;
         float strikeInput = 0.0F;
+        std::size_t samplesSinceNote = 0;
         bool local = false;
         MpeVoiceValues mpe;
         std::array<double, maxUnison> phases {};
@@ -354,6 +355,7 @@ public:
         bool firstGrain = true;
         std::array<Grain, grainsPerVoice> grains {};
         std::size_t crackleFrames = 0;
+        std::array<detail::Biquad::History, 4> wavetableShape {};
         std::array<detail::Biquad::History, 6> granularLow {};
     };
 
@@ -372,6 +374,7 @@ public:
                 static_cast<float> (2.0 * phase - 1.0);
         }
         prepareGranularLowFilters();
+        prepareWavetableShapeFilters();
         updatePreparedState();
     }
 
@@ -406,6 +409,7 @@ public:
         routedEnvelopeStep = nextEnvelopeStep;
         sampleRate = nextRate;
         prepareGranularLowFilters();
+        prepareWavetableShapeFilters();
         updatePreparedState (true);
     }
 
@@ -1322,6 +1326,27 @@ private:
         auto frame = renderVoice (voice, audible);
         frame.left *= leftBaseGain;
         frame.right *= rightBaseGain;
+        if (config.source == SourceType::WavetableAsset && voice.note <= 48
+            && voice.samplesSinceNote < 4096)
+        {
+            const auto scale = [] (float sample)
+            {
+                return 0.90F + 0.08F * std::clamp (
+                    std::abs (sample) / 0.14F, 0.0F, 1.0F);
+            };
+            frame.left *= scale (frame.left);
+            frame.right *= scale (frame.right);
+            ++voice.samplesSinceNote;
+        }
+        if (config.source == SourceType::WavetableAsset && voice.note <= 48
+            && sampleRate >= 40000.0)
+            for (std::size_t filter = 0; filter < wavetableShape.size(); ++filter)
+            {
+                frame.left = static_cast<float> (wavetableShape[filter].process (
+                    frame.left, voice.wavetableShape[filter * 2]));
+                frame.right = static_cast<float> (wavetableShape[filter].process (
+                    frame.right, voice.wavetableShape[filter * 2 + 1]));
+            }
         if (config.source == SourceType::Granular && sampleRate >= 40000.0)
             for (std::size_t filter = 0; filter < granularLow.size(); ++filter)
             {
@@ -1347,6 +1372,16 @@ private:
         granularLow[2] = detail::Biquad (
             detail::BiquadResponse::Peaking,
             detail::frequencyAngle (2200.0, sampleRate), 1.414, 3.0);
+    }
+
+    void prepareWavetableShapeFilters() noexcept
+    {
+        wavetableShape[0] = detail::Biquad (
+            detail::BiquadResponse::Peaking,
+            detail::frequencyAngle (17.0, sampleRate), 1.414, -0.3);
+        wavetableShape[1] = detail::Biquad (
+            detail::BiquadResponse::Peaking,
+            detail::frequencyAngle (33.0, sampleRate), 1.414, 0.69);
     }
 
     StereoFrame renderVoice (Voice& voice, bool audible) noexcept
@@ -1407,6 +1442,7 @@ private:
     std::array<float, wavetableSize> sawTable {};
     std::array<Voice, voiceCount> voices {};
     std::unique_ptr<VoiceFilters> filters;
+    std::array<detail::Biquad, 2> wavetableShape;
     std::array<detail::Biquad, 3> granularLow;
     std::array<float, 5> performanceValues {};
     float leftBaseGain = 0.0F;
