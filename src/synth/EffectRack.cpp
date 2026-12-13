@@ -685,7 +685,7 @@ struct SchroederReverbState
                           double dryWet, double delaySeconds, bool big,
                           double decay = 0.0, double density = 0.0,
                           double earlyGain = 0.0, double lateGain = 0.0,
-                          double width = 1.0)
+                          double width = 1.0, double dampingFrequencyHz = 15000.0)
         : dryWet (unit (dryWet, big ? 0.4 : 0.25)),
           width (std::clamp (width, 0.0, 1.0)),
           early (std::clamp (earlyGain, 0.0, 1.0)),
@@ -693,6 +693,14 @@ struct SchroederReverbState
           big (big),
           preDelayLeft (delaySize (delaySeconds, sampleRate)),
           preDelayRight (delaySize (delaySeconds, sampleRate)),
+          earlyLeft (delaySize (0.1, sampleRate)),
+          earlyRight (delaySize (0.1, sampleRate)),
+          sampleRate (sampleRate),
+          lowCut (detail::BiquadResponse::Highpass,
+                  detail::frequencyAngle (18.0, sampleRate), butterworth),
+          dampingFilter (detail::BiquadResponse::Lowpass,
+                         detail::frequencyAngle (dampingFrequencyHz, sampleRate),
+                         butterworth),
           tone (detail::BiquadResponse::Peaking,
                 detail::frequencyAngle (650.0, sampleRate), 1.5, 8.0)
     {
@@ -708,7 +716,6 @@ struct SchroederReverbState
                               : 0.4 * std::clamp (damping, 0.0, 1.0);
         const auto stereoSpread = big ? 37.0 : 23.0;
         const auto allpassGain = big ? 0.2 + 0.3 * unit (density, 0.14) : 0.5;
-        highpass = std::exp (-2.0 * detail::pi * 35.0 / sampleRate);
         for (std::size_t channel = 0; channel < 2; ++channel)
         {
             const auto spread = channel == 0 ? 0.0 : stereoSpread;
@@ -748,33 +755,48 @@ struct SchroederReverbState
             }
             if (big)
             {
-                constexpr std::array<std::size_t, 4> taps {17, 31, 53, 79};
-                double earlyLeft = 0.0, earlyRight = 0.0;
-                for (std::size_t tapIndex = 0; tapIndex < taps.size(); ++tapIndex)
+                constexpr std::array<double, 4> tapSeconds {
+                    0.017, 0.031, 0.053, 0.079
+                };
+                earlyLeft.process (delayedLeft);
+                earlyRight.process (delayedRight);
+                double earlyLeftValue = 0.0, earlyRightValue = 0.0;
+                for (std::size_t tapIndex = 0; tapIndex < tapSeconds.size(); ++tapIndex)
                 {
-                    const auto leftTap = preDelayLeft.tap (taps[tapIndex]);
-                    const auto rightTap = preDelayRight.tap (taps[tapIndex] + 11);
+                    const auto delay = static_cast<std::size_t> (
+                        sampleRate * tapSeconds[tapIndex]);
+                    const auto leftTap = this->earlyLeft.tap (delay);
+                    const auto rightTap = this->earlyRight.tap (
+                        delay + static_cast<std::size_t> (0.001 * sampleRate));
                     const auto sign = tapIndex % 2 == 0 ? 1.0 : -1.0;
-                    earlyLeft += 0.25 * (leftTap + sign * rightTap);
-                    earlyRight += 0.25 * (rightTap + sign * leftTap);
+                    earlyLeftValue += 0.03 * (leftTap + sign * rightTap);
+                    earlyRightValue += 0.03 * (rightTap + sign * leftTap);
                 }
-                wetLeft = late * wetLeft + early * earlyLeft;
-                wetRight = late * wetRight + early * earlyRight;
-                const auto leftHighpass = highpass
-                    * (highpassOutput[0] + wetLeft - highpassInput[0]);
-                const auto rightHighpass = highpass
-                    * (highpassOutput[1] + wetRight - highpassInput[1]);
-                highpassInput = {wetLeft, wetRight};
-                highpassOutput = {leftHighpass, rightHighpass};
-                wetLeft = leftHighpass;
-                wetRight = rightHighpass;
+                wetLeft = late * wetLeft + early * earlyLeftValue;
+                wetRight = late * wetRight + early * earlyRightValue;
+                wetLeft = lowCut.process (wetLeft, lowCutHistory[0]);
+                wetRight = lowCut.process (wetRight, lowCutHistory[1]);
+                wetLeft = dampingFilter.process (wetLeft, dampingHistory[0]);
+                wetRight = dampingFilter.process (wetRight, dampingHistory[1]);
                 wetLeft = tone.process (wetLeft, toneHistory[0]);
                 wetRight = tone.process (wetRight, toneHistory[1]);
             }
             const auto mid = 0.5 * (wetLeft + wetRight);
-            const auto side = 0.5 * (wetLeft - wetRight) * width;
+            const auto tailWidth = big ? 0.35 * width : width;
+            const auto side = 0.5 * (wetLeft - wetRight) * tailWidth;
             wetLeft = mid + side;
             wetRight = mid - side;
+            if (big)
+            {
+                const auto directMid = late * 0.16 * (
+                    static_cast<double> (dryLeft) + dryRight);
+                const auto directSide = late * 0.32 * width * (
+                    static_cast<double> (dryLeft) - dryRight);
+                wetLeft += directMid + directSide;
+                wetRight += directMid - directSide;
+                wetLeft *= 0.86;
+                wetRight *= 0.86;
+            }
             if (big)
             {
                 left[frame] = finiteSample (
@@ -796,8 +818,10 @@ struct SchroederReverbState
     {
         preDelayLeft.reset();
         preDelayRight.reset();
-        highpassInput = {};
-        highpassOutput = {};
+        earlyLeft.reset();
+        earlyRight.reset();
+        lowCutHistory = {};
+        dampingHistory = {};
         toneHistory = {};
         for (auto& channel : combs)
             for (auto& comb : channel)
@@ -813,11 +837,13 @@ struct SchroederReverbState
             0.0, std::clamp (seconds, 0.0, 1.0) * sampleRate));
     }
 
-    double dryWet, width, early, late, wetScale = 0.0, highpass = 0.0;
+    double dryWet, width, early, late, wetScale = 0.0;
     bool big;
-    ReverbDelayLine preDelayLeft, preDelayRight;
-    std::array<double, 2> highpassInput {}, highpassOutput {};
-    detail::Biquad tone;
+    ReverbDelayLine preDelayLeft, preDelayRight, earlyLeft, earlyRight;
+    double sampleRate;
+    detail::Biquad lowCut, dampingFilter, tone;
+    std::array<detail::Biquad::History, 2> lowCutHistory {};
+    std::array<detail::Biquad::History, 2> dampingHistory {};
     std::array<detail::Biquad::History, 2> toneHistory {};
     std::array<std::array<std::unique_ptr<DampedComb>, 8>, 2> combs {};
     std::array<std::array<std::unique_ptr<Allpass>, 4>, 2> allpasses {};
@@ -880,7 +906,7 @@ struct SlotState
                     config.bigReverb.dryWet, 0.5 * config.bigReverb.preDelay, true,
                     config.bigReverb.decay, config.bigReverb.density,
                     config.bigReverb.earlyGain, config.bigReverb.lateGain,
-                    config.bigReverb.stereoWidth);
+                    config.bigReverb.stereoWidth, static_cast<double> (dampingFrequency));
                 break;
             }
             case EffectType::Filter:
