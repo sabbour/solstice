@@ -75,10 +75,10 @@ struct BitcrusherState
               -18.0 * drive / 0.35),
           treble (detail::BiquadResponse::Peaking,
               detail::frequencyAngle (12000.0, sampleRate), 4.0,
-              8.0 * drive / 0.35),
+              6.7 * drive / 0.35),
           high (detail::BiquadResponse::Peaking,
               detail::frequencyAngle (17000.0, sampleRate), 4.0,
-              -8.0 * drive / 0.35)
+              -10.5 * drive / 0.35)
     {
         const double bits = 32.0 - 31.0 * crush;
         quantize = std::exp2 (std::floor (bits) - 1.0);
@@ -156,13 +156,15 @@ struct SimpleDistortionState
           air (detail::BiquadResponse::HighShelf,
               detail::frequencyAngle (6000.0, sampleRate), butterworth, 39.0),
           upper (detail::BiquadResponse::Peaking,
-              detail::frequencyAngle (8500.0, sampleRate), 2.0, 3.0),
+              detail::frequencyAngle (8500.0, sampleRate), 3.0, -9.86),
           edge (detail::BiquadResponse::Peaking,
               detail::frequencyAngle (7000.0, sampleRate), 4.0, 7.5),
           ceiling (detail::BiquadResponse::Peaking,
-              detail::frequencyAngle (14000.0, sampleRate), 4.0, -3.0),
+              detail::frequencyAngle (14000.0, sampleRate), 1.0, -4.0),
+          presence (detail::BiquadResponse::Peaking,
+              detail::frequencyAngle (2500.0, sampleRate), 3.0, -2.1),
           middle (detail::BiquadResponse::Peaking,
-              detail::frequencyAngle (4000.0, sampleRate), 2.0, -2.1),
+              detail::frequencyAngle (4000.0, sampleRate), 2.0, 1.4),
           toneEnabled (unit (config.tone, 1.0) < 1.0)
     {
         for (auto& filter : antiAlias)
@@ -187,6 +189,7 @@ struct SimpleDistortionState
         shaped = upper.process (shaped, history.upper);
         shaped = edge.process (shaped, history.edge);
         shaped = ceiling.process (shaped, history.ceiling);
+        shaped = presence.process (shaped, history.presence);
         shaped = middle.process (shaped, history.middle);
         const auto wet = delay[channel][delayWrite];
         delay[channel][delayWrite] = static_cast<float> (shaped);
@@ -204,7 +207,7 @@ struct SimpleDistortionState
     void reset() noexcept { histories = {}; delay = {}; delayWrite = 0; }
 
     double drive, fuzz, dryWet, level;
-    detail::Biquad bass, bite, tone, air, upper, edge, ceiling, middle;
+    detail::Biquad bass, bite, tone, air, upper, edge, ceiling, presence, middle;
     std::array<detail::Biquad, 3> antiAlias;
     bool toneEnabled;
     struct History
@@ -215,6 +218,7 @@ struct SimpleDistortionState
         detail::Biquad::History upper;
         detail::Biquad::History edge;
         detail::Biquad::History ceiling;
+        detail::Biquad::History presence;
         detail::Biquad::History middle;
     };
     std::array<History, 2> histories {};
