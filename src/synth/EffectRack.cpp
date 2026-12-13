@@ -525,6 +525,20 @@ struct DelayState
                 && unit (model.lowPass, 1.0) == 1.0
                 && unit (model.highPass, 0.0) == 0.0
                 && unit (model.tone, 1.0) == 1.0 && unit (model.slew, 0.5) == 0.5;
+            if (calibratedTransfer)
+            {
+                // Correct the measured model 0 response without changing the delay timing.
+                modelCorrection[0] = detail::Biquad (
+                    detail::BiquadResponse::Highpass,
+                    detail::frequencyAngle (13.4966233, rate), 0.730782305);
+                modelCorrection[1] = detail::Biquad (
+                    detail::BiquadResponse::Peaking,
+                    detail::frequencyAngle (41.8351972, rate), 5.0, 9.42270113);
+                modelCorrection[2] = detail::Biquad (
+                    detail::BiquadResponse::Peaking,
+                    detail::frequencyAngle (3999.99303, rate), 0.20000163, 0.451258859);
+                modelCorrectionGain = std::pow (10.0, -0.207289091 / 20.0);
+            }
             if (modelType != 0)
             {
                 const auto cutoff = (modelType == 1 ? 12000.0 : 6000.0)
@@ -666,6 +680,10 @@ struct DelayState
                 if (calibratedTransfer)
                 {
                     next[ch] = transfer[ch].process (signal);
+                    for (std::size_t band = 0; band < modelCorrection.size(); ++band)
+                        next[ch] = modelCorrection[band].process (
+                            next[ch], modelCorrectionHistory[ch][band]);
+                    next[ch] *= modelCorrectionGain;
                     if (saturate)
                     {
                         const auto headroom = 1.0 + 0.6
@@ -714,6 +732,8 @@ struct DelayState
         line.reset();
         tap = target;
         lowHistory = highHistory = toneHistory = {};
+        for (auto& history : modelCorrectionHistory)
+            history = {};
         transfer[0].reset();
         transfer[1].reset();
         grains = {};
@@ -733,6 +753,9 @@ struct DelayState
     int modelType = 0;
     detail::Biquad lowPass, highPass, tone;
     std::array<detail::Biquad::History, 2> lowHistory {}, highHistory {}, toneHistory {};
+    std::array<detail::Biquad, 3> modelCorrection {};
+    std::array<std::array<detail::Biquad::History, 3>, 2> modelCorrectionHistory {};
+    double modelCorrectionGain = 1.0;
     std::array<ModelTransfer, 2> transfer;
     struct Grain
     {

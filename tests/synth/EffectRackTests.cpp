@@ -627,8 +627,8 @@ TEST_CASE("Model Delay uses the measured full-range transfer at 48 kHz")
     LaneBuffer<8> lanes;
     lanes.fx1Left[0] = 1.0F;
     process (config, lanes);
-    CHECK(lanes.fx1Left[1] == doctest::Approx (0.315754227));
-    CHECK(lanes.fx1Left[2] == doctest::Approx (0.733692392));
+    CHECK(lanes.fx1Left[1] == doctest::Approx (0.317150388));
+    CHECK(lanes.fx1Left[2] == doctest::Approx (0.743611090));
 }
 
 TEST_CASE("Model Delay applies Drive after the measured transfer")
@@ -649,11 +649,11 @@ TEST_CASE("Model Delay applies Drive after the measured transfer")
         process (config, lanes);
         return lanes.fx1Left[1];
     };
-    CHECK(driveRender (0.0) == doctest::Approx (0.315754227));
+    CHECK(driveRender (0.0) == doctest::Approx (0.317150388));
     CHECK(driveRender (0.5)
-        == doctest::Approx (0.848 * std::tanh (3.8 * 0.315754227)));
+        == doctest::Approx (0.848 * std::tanh (3.8 * 0.317150388)));
     CHECK(driveRender (1.0)
-        == doctest::Approx (2.122 * std::tanh (4.8 * 0.315754227)));
+        == doctest::Approx (2.122 * std::tanh (4.8 * 0.317150388)));
 }
 
 TEST_CASE("Model Delay ping pong injects mono audio left and alternates feedback")
