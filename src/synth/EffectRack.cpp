@@ -666,8 +666,13 @@ struct DelayState
                 {
                     next[ch] = transfer[ch].process (signal);
                     if (saturate)
+                    {
+                        const auto headroom = 1.0 + 0.6
+                            * std::max (0.0, std::abs (next[ch]) - 0.1);
                         next[ch] = std::tanh (
-                            next[ch] * driveGain * saturationAmount) / saturationAmount;
+                            next[ch] * driveGain * saturationAmount / headroom)
+                            * headroom / saturationAmount;
+                    }
                 }
                 else
                 {
