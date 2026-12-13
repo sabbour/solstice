@@ -2,12 +2,14 @@
 """Tests for the format 2.0.11 parity ledger."""
 
 import copy
+import collections
 import json
 import unittest
 
 from parity_ledger import (
     MATRIX,
     OUTPUT,
+    ROUTING_DIFFERENTIAL_PROOF,
     SCHEMA,
     generate_ledger,
     index_matrix,
@@ -45,6 +47,20 @@ class ParityLedgerTests(unittest.TestCase):
         rows[0]["differential_proof_status"] = "unknown"
         with self.assertRaisesRegex(ValueError, "unknown differential proof status"):
             validate_ledger(rows, self.schema, self.section_by_id)
+
+    def test_routing_evidence_updates_each_field(self):
+        rows = [
+            row for row in self.rows
+            if row["scalar_evidence_file"]
+            == ROUTING_DIFFERENTIAL_PROOF.relative_to(
+                SCHEMA.parents[1]).as_posix()
+        ]
+        self.assertEqual(len(rows), 216)
+        self.assertEqual(
+            collections.Counter(
+                row["differential_proof_status"] for row in rows),
+            {"field-failed": 213, "field-blocked": 3},
+        )
 
 
 if __name__ == "__main__":

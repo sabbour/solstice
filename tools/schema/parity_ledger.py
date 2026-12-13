@@ -2,6 +2,7 @@
 """Generate the format 2.0.11 parity ledger."""
 
 import argparse
+import collections
 import csv
 import io
 import json
@@ -18,6 +19,11 @@ DIFFERENTIAL_PROOF = (
     REPO
     / "test-data/equator2-2.0.11/evidence"
     / "equator2-differential-pink-release-strike.json"
+)
+ROUTING_DIFFERENTIAL_PROOF = (
+    REPO
+    / "test-data/equator2-2.0.11/evidence"
+    / "equator2-routing-differential-baseline.jsonl"
 )
 OUTPUT = (
     REPO
@@ -48,6 +54,7 @@ DIFFERENTIAL_STATUSES = {
     "case-mismatch",
     "field-passed",
     "field-failed",
+    "field-blocked",
 }
 DIFFERENTIAL_CONTEXT_FIELDS = {
     "Source 1 Type",
@@ -72,12 +79,20 @@ def relative(path):
 
 
 def load_inputs(schema_path=SCHEMA, matrix_path=MATRIX,
-                host_path=HOST_PROOF, differential_path=DIFFERENTIAL_PROOF):
+                host_path=HOST_PROOF, differential_path=DIFFERENTIAL_PROOF,
+                routing_path=ROUTING_DIFFERENTIAL_PROOF):
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     sections = parse_matrix(matrix_path)
     host = json.loads(host_path.read_text(encoding="utf-8"))
     differential = json.loads(differential_path.read_text(encoding="utf-8"))
-    return schema, sections, host, differential
+    routing = []
+    if routing_path.is_file():
+        routing = [
+            json.loads(line)
+            for line in routing_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+    return schema, sections, host, differential, routing
 
 
 def index_matrix(sections):
@@ -167,12 +182,66 @@ def host_record(field, proof_by_id, host_path=HOST_PROOF):
     }
 
 
-def differential_record(field, differential):
+def routing_record(field, rows, header, routing_path):
+    matches = sum(row["status"] == "match-within-tolerance" for row in rows)
+    mismatches = sum(row["status"] == "mismatch" for row in rows)
+    blocked = sum(row["status"] == "blocked" for row in rows)
+    if blocked:
+        status = "field-blocked"
+        outcome = next(row for row in rows if row["status"] == "blocked")
+        error = outcome.get("solsticeError") or outcome.get("equator2Error")
+        detail = f" First blocked case: {error or outcome.get('firstMismatch')}."
+    elif mismatches:
+        status = "field-failed"
+        outcome = next(row for row in rows if row["status"] == "mismatch")
+        metric_name = outcome.get("firstMismatch")
+        metric = outcome.get("metrics", {}).get(metric_name, {})
+        if "difference" in metric:
+            detail = (
+                f" First mismatch at raw {outcome['raw']}: {metric_name}, "
+                f"difference {metric['difference']}, tolerance "
+                f"{metric['tolerance']}."
+            )
+        else:
+            detail = (
+                f" First mismatch at raw {outcome['raw']}: "
+                f"{metric_name}."
+            )
+    else:
+        status = "field-passed"
+        detail = " All cases match within tolerance."
+    values = sorted(
+        {row["raw"] for row in rows},
+        key=lambda value: float(value)
+    )
+    return {
+        "status": status,
+        "result": (
+            f"Routing matrix: {len(rows)} cases, {matches} matched, "
+            f"{mismatches} differed, {blocked} blocked.{detail}"
+        ),
+        "requiredContexts": [
+            f"Raw values {', '.join(values)}",
+            f'Sample rate {header["sampleRate"]} Hz',
+            f'Block size {header["blockSize"]} frames',
+            "Fixed MIDI uses channel 2",
+            "Two fresh renders per engine",
+        ],
+        "evidenceFile": relative(routing_path),
+    }
+
+
+def differential_record(field, differential, routing, routing_path):
+    routing_rows = routing.get(field["id"])
+    if routing_rows:
+        header = routing_rows["header"]
+        return routing_record(field, routing_rows["cases"], header, routing_path)
     if field["id"] not in DIFFERENTIAL_CONTEXT_FIELDS:
         return {
             "status": "untested",
             "result": "No field-isolated differential proof exists.",
             "requiredContexts": [],
+            "evidenceFile": "",
         }
     if differential.get("status") != "mismatch":
         raise ValueError(
@@ -193,10 +262,17 @@ def differential_record(field, differential):
             "Source 1 is Pink Noise on Dry",
             "Fixed MIDI uses channel 2",
         ],
+        "evidenceFile": "",
     }
 
 
 def action_and_owner(field, host, differential):
+    if differential["status"] == "field-blocked":
+        return "Remove the compile or host blocker, then rerun field cases.", "synthesis"
+    if differential["status"] == "field-failed":
+        return "Correct the first mismatch, then rerun field cases.", "synthesis"
+    if differential["status"] == "field-passed":
+        return "Keep the field case set in the regression matrix.", "synthesis"
     if differential["status"].endswith("-mismatch"):
         return (
             "Correct the measured mismatch. Add an isolated field render.",
@@ -213,15 +289,37 @@ def action_and_owner(field, host, differential):
 
 def generate_ledger(schema_path=SCHEMA, matrix_path=MATRIX,
                     host_path=HOST_PROOF,
-                    differential_path=DIFFERENTIAL_PROOF):
-    schema, sections, host, differential = load_inputs(
-        schema_path, matrix_path, host_path, differential_path)
+                    differential_path=DIFFERENTIAL_PROOF,
+                    routing_path=ROUTING_DIFFERENTIAL_PROOF):
+    schema, sections, host, differential, routing_rows = load_inputs(
+        schema_path, matrix_path, host_path, differential_path, routing_path)
     fields = schema.get("fields")
     if not isinstance(fields, list):
         raise ValueError("schema fields must be a list")
     if schema.get("paramCount") != len(fields):
         raise ValueError("schema paramCount does not match fields")
     field_ids = {field["id"] for field in fields}
+    routing_by_field = collections.defaultdict(list)
+    routing_header = None
+    if routing_rows:
+        routing_header = routing_rows[0]
+        if "caseCount" not in routing_header:
+            raise ValueError("routing evidence has no summary header")
+        for row in routing_rows[1:]:
+            field_id = row.get("field")
+            if field_id not in field_ids:
+                raise ValueError(f'routing evidence has unknown field "{field_id}"')
+            routing_by_field[field_id].append(row)
+        if len(routing_rows) - 1 != routing_header["caseCount"]:
+            raise ValueError("routing evidence caseCount does not match its rows")
+        statuses = collections.Counter(row["status"] for row in routing_rows[1:])
+        expected_statuses = routing_header.get("statusCounts", {})
+        if dict(statuses) != expected_statuses:
+            raise ValueError("routing evidence status counts do not match its rows")
+        routing_by_field = {
+            field_id: {"header": routing_header, "cases": rows}
+            for field_id, rows in routing_by_field.items()
+        }
     unknown_context_fields = DIFFERENTIAL_CONTEXT_FIELDS - field_ids
     if unknown_context_fields:
         raise ValueError(
@@ -246,7 +344,7 @@ def generate_ledger(schema_path=SCHEMA, matrix_path=MATRIX,
             raise ValueError(f'matrix is missing schema field "{schema_id}"')
         host_status = host_record(field, proof_by_id, host_path)
         differential_status = differential_record(
-            field, differential)
+            field, differential, routing_by_field, routing_path)
         next_action, owner = action_and_owner(
             field, host_status, differential_status)
         label = schema_id
@@ -271,9 +369,12 @@ def generate_ledger(schema_path=SCHEMA, matrix_path=MATRIX,
                 + differential_status["requiredContexts"]
             )),
             "scalar_evidence_file": (
-                relative(differential_path)
-                if differential_status["status"] != "untested"
-                else ""
+                differential_status.get("evidenceFile")
+                or (
+                    relative(differential_path)
+                    if differential_status["status"] != "untested"
+                    else ""
+                )
             ),
             "next_action": next_action,
             "owner": owner,
