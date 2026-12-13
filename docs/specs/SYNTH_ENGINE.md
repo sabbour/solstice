@@ -101,7 +101,7 @@ The repository must not contain ROLI binaries, factory presets, samples, wavetab
 2. The Solstice engine plays one complete MPE Wavetable preset, one Sampler preset, one Noise preset, and one Granular preset with local assets.
 3. One preset that uses all six source slots, routing, filters, modulation, MPE, and effects produces stable output without allocation on the audio callback.
 4. Each proven scalar field and structural edit gives the expected state and a measured audio response in the relevant preset context.
-5. A fixed-MIDI comparison runs against Equator2 for each source type, each effect family, source routing, modulation curves, and the five MPE dimensions.
+5. The differential campaign compares Equator2 and Solstice with fixed presets, assets, MIDI, and audio. It covers every implemented source, filter, route, effect, modulation source, MPE route, and global control. Each case writes scalar evidence and the first failed stage or metric. A failed or blocked case does not stop the batch.
 6. The comparison records repeat-run noise. Spectral, envelope, timing, and modulation metrics use a tolerance larger than their measured noise. Phase differences use those features instead of sample difference.
 7. A missing asset or unsupported effect leaves the previous sound active and gives one visible error.
 8. The independent engine renders the same preset with the same MIDI twice and returns the same samples on the same sample rate and block size.
