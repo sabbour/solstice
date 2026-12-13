@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <tuple>
 
 namespace
 {
@@ -339,6 +340,68 @@ TEST_CASE("Chorus retains its delay and modulation across blocks and clears both
     run (0, split.fx1Left.size());
     CHECK(split.fx1Left == whole.fx1Left);
     CHECK(split.fx1Right == whole.fx1Right);
+}
+
+TEST_CASE("Chorus pulse transfer follows delay depth and stereo modulation phase")
+{
+    const auto pulse = [] (const EffectRackConfig& config)
+    {
+        constexpr std::size_t primeFrames = 6000, responseFrames = 4096;
+        EffectRack rack (config, 48000.0);
+        LaneBuffer<512> block;
+        for (std::size_t start = 0; start < primeFrames; start += block.fx1Left.size())
+        {
+            const auto frames = std::min (block.fx1Left.size(), primeFrames - start);
+            block = {};
+            rack.processBlock (
+                block.fx1Left.data(), block.fx1Right.data(),
+                block.fx2Left.data(), block.fx2Right.data(), frames);
+        }
+        LaneBuffer<responseFrames> response;
+        response.fx1Left[0] = 1.0F;
+        response.fx1Right[0] = 1.0F;
+        rack.processBlock (
+            response.fx1Left.data(), response.fx1Right.data(),
+            response.fx2Left.data(), response.fx2Right.data(), responseFrames);
+        const auto peak = [] (const auto& samples)
+        {
+            std::size_t index = 32;
+            for (std::size_t frame = index + 1; frame < samples.size(); ++frame)
+                if (std::abs (samples[frame]) > std::abs (samples[index]))
+                    index = frame;
+            return index;
+        };
+        return std::make_tuple (peak (response.fx1Left), peak (response.fx1Right),
+                                response.fx1Left, response.fx1Right);
+    };
+
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::Chorus;
+    slot.enabled = true;
+    slot.chorus = {0.0F, 0.0F, 0.0F, 1.0F};
+    const auto shallow = pulse (config);
+    config.slots[0].chorus.depth = 1.0F;
+    const auto deep = pulse (config);
+    REQUIRE(std::get<0> (deep) > std::get<0> (shallow));
+    CHECK(std::get<0> (deep) - std::get<0> (shallow) > 10);
+    CHECK(std::get<0> (deep) == std::get<1> (deep));
+    CHECK(std::get<2> (deep) == std::get<3> (deep));
+    const auto deepRepeat = pulse (config);
+    CHECK(std::get<2> (deepRepeat) == std::get<2> (deep));
+    CHECK(std::get<3> (deepRepeat) == std::get<3> (deep));
+
+    config.slots[0].chorus.stereoWidth = 1.0F;
+    const auto phased = pulse (config);
+    REQUIRE(std::get<1> (phased) < std::get<0> (phased));
+    CHECK(std::get<0> (phased) - std::get<1> (phased) > 100);
+    CHECK(std::get<2> (phased) != std::get<3> (phased));
+    const auto phasedRepeat = pulse (config);
+    CHECK(std::get<0> (phasedRepeat) == std::get<0> (phased));
+    CHECK(std::get<1> (phasedRepeat) == std::get<1> (phased));
+    CHECK(std::get<2> (phasedRepeat) == std::get<2> (phased));
+    CHECK(std::get<3> (phasedRepeat) == std::get<3> (phased));
 }
 
 TEST_CASE("Effect Filter attenuates high frequencies and supports Dry / Wet")
