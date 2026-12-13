@@ -286,13 +286,16 @@ std::filesystem::path referenceBinary()
         ? path / "Contents" / "x86_64-win" / path.filename() : path;
 }
 
-ReferencePlugin inspectReferencePlugin()
+ReferencePlugin inspectReferencePlugin (juce::DynamicLibrary& module)
 {
     const std::filesystem::path path (referencePath);
     const auto binary = referenceBinary();
     const auto hash = solstice::win::sha256File (binary);
     if (! hash.status.ok)
         return {{}, {}, {}, hash.status.message};
+    // Repeated DLL remapping can stall the Windows loader on Arm64.
+    if (! module.open (juce::String (binary.wstring().c_str())))
+        return {path, hash.sha256, {}, "Cannot open the Equator2 VST3 module."};
     juce::VST3PluginFormat format;
     juce::OwnedArray<juce::PluginDescription> descriptions;
     format.findAllTypesForFile (
@@ -885,6 +888,7 @@ juce::var protocolEvidence (std::size_t repeats)
     audio->setProperty ("timeSignature", "4/4");
     audio->setProperty ("transport", "stopped");
     audio->setProperty ("freshInstancePerRender", true);
+    audio->setProperty ("referenceModulePolicy", "keep-loaded");
     audio->setProperty ("repeatsPerEngine", static_cast<int> (repeats));
     audio->setProperty ("analysisFrames", static_cast<int> (differential::analysisFrames));
     audio->setProperty ("octaveBands", static_cast<int> (differential::bandCount));
@@ -920,7 +924,8 @@ TEST_CASE("run the cross-family differential campaign")
 {
     using namespace differential;
     juce::ScopedJuceInitialiser_GUI juce;
-    const auto reference = inspectReferencePlugin();
+    juce::DynamicLibrary referenceModule;
+    const auto reference = inspectReferencePlugin (referenceModule);
     const synth::LocalAssetResolver assets;
     const auto manifest = selectedManifest();
     if (manifest.empty())
