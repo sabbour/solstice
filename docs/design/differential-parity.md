@@ -15,47 +15,70 @@ Solstice will have a repeatable comparison with Equator2 for the complete preset
 
 One mismatch in `test-data/equator2-2.0.11/evidence/equator2-differential-pink-release-strike.json` shows why the campaign needs a ledger. The Dry Pink Noise and Strike case gives output RMS of `0.040380893922913` for Equator2 and `0.041134949557517` for Solstice. Both repeat noises are zero for that metric. The difference is `0.000754055634604` against a tolerance of `0.000030517578125`. Solstice repeats exactly, but this metric fails.
 
-## Compare the same case four times
+## Render both engines the same way
 
-A case `c` freezes the preset SHA-256, reference VST3 SHA-256, and SHA-256 of each resolved asset. It also freezes the ordered MIDI event bytes and absolute frames, sample rate, block size, channel count, render length, and measurement windows. The same case manifest applies to all four renders. The VST3 hash pins the reference for the case. The Solstice build ID pins the native processor for both of its runs. The first campaign profile uses stereo at 48,000 Hz and 512 frames per processing block.
+A case `c` freezes the preset SHA-256, reference VST3 SHA-256, and SHA-256 of each resolved asset. It also freezes the ordered MIDI event bytes and absolute frames, sample rate, block size, channel count, render length, and measurement windows. The same case manifest applies to every render of both engines. The VST3 hash pins the reference for the case. The Solstice build ID pins the native processor for all of its runs. The campaign profile uses stereo at 48,000 Hz and 512 frames per processing block.
 
-Each repeat starts with a fresh engine instance and the same startup, transport, tempo, and MIDI configuration. The manifest records the pre-roll in frames. MIDI offsets start at render frame zero after the pre-roll. The reference adapter reads back the preset UUID and the relevant values and structures before it sends MIDI. The native adapter checks the compiled values and paths for that case.
+The first harness at `3f944b7` did not treat the two engines the same. Equator2 got one silent block before the MIDI, and Solstice got none. Solstice used the standard channel layout, and the plug-in used an MPE lower zone with 15 member channels. Equator2 had no play head. These differences moved the onset and the level of one engine and not the other. Thus the case results from that harness do not show parity or a parity failure.
 
-A missing asset, rejected state, changed hash, or wrong render length gives an incomplete case, not a metric result. This prevents a stale preset or substituted asset from counting as a match.
+The harness now gives each render a fresh engine instance and the same timeline. Each render starts with 4,096 frames of pre-roll. The pre-roll is longer than 2,048 frames, so that the startup state of each engine settles before the first note. At frame zero of the pre-roll, both engines get the same MPE Configuration Message for a lower zone with 15 member channels. The case MIDI starts after the pre-roll at its manifest frames. Equator2 gets a stopped play head at 120 BPM in 4/4 time. Solstice does not accept a tempo input, so a case that needs tempo sync is blocked. The harness records the latency that Equator2 reports, and the analysis for that engine starts at the pre-roll plus that latency. Solstice reports zero latency.
+
+Both engines use the same repeat count. A case with Wavetable or Sampler sources renders twice on each engine. A case with Noise or Granular sources renders three times on each engine, because these sources are stochastic and the comparison needs independent renders. Solstice must give sample-equal repeats for every case, also for a stochastic source. This determinism check is separate from the comparison with Equator2.
+
+The campaign runs a fixed anchor case before the first case, after every 10 cases, and after the last case. The anchor is a default Wavetable preset with the same MIDI. Equator2 loads assets, compiles code, and fills caches during a campaign, so its output can change with load history. The spread of each metric over all anchor renders measures that change for each engine.
+
+A missing asset, rejected state, changed hash, wrong render length, or different repeat count gives a blocked case, not a metric result. This prevents a stale preset or substituted asset from counting as a match.
 
 ### Measure the sound
 
-`F_m` measures one scalar per render for each metric `m`. The harness measures in full-scale sample units. For a stereo frame `i`, `M_i = (L_i + R_i) / 2` and `D_i = (L_i - R_i) / 2`. The table defines the metrics over the `N` frames of the render. Each component of a shape has its own `F_m`.
+The harness measures in full-scale sample units after the pre-roll and the latency. For a stereo frame `i`, `M_i = (L_i + R_i) / 2` and `D_i = (L_i - R_i) / 2`. The analysis uses whole non-overlapping windows of 4,096 frames with a periodic Hann window. At 48,000 Hz, one window is 85 ms and one FFT bin is 11.7 Hz, so that the lowest band can resolve a bass note. The spectrum uses 11 octave bands with bin edges `1, 2, 4, ..., 1024, 2049` (upper edge excluded). DC is excluded. Parseval scaling makes the band sum equal to the mean square of the window.
 
-| Metric | Feature `F_m` |
+Levels are in dB. `L(a) = 20 log10(max(a, 1/32768))`. A relative level is the difference of two levels. The value `1/32768` is one step of 16-bit audio. It is the only absolute floor in the harness, and it applies only to silence.
+
+| Metric | Feature |
 | --- | --- |
-| Output RMS | `sqrt(sum(M_i^2 + D_i^2) / N)` |
-| Peak | Maximum of `abs(L_i)` and `abs(R_i)` over all frames |
-| Mid RMS and side RMS | `sqrt(sum(M_i^2) / N)` and `sqrt(sum(D_i^2) / N)`, respectively |
-| Normalized spectrum | Sum squared DFT magnitudes for both channels in non-overlapping 256-frame windows with a periodic Hann window. Use one-sided power with weight 2 except at DC and Nyquist. Sum power in the seven bands with bin edges `0, 2, 4, 8, 16, 32, 64, 129` (upper edge excluded). Divide each band by the sum of all band powers. |
-| Normalized envelope | Compute output RMS in each 256-frame window and divide each window RMS by the maximum window RMS. |
-| Onset | Start frame of the first window with normalized envelope at least `0.01`. |
-| Gesture response | `(g_high - g_low) / max(g_high, g_low)` for two declared frame ranges. Each `g` is output RMS or the sum of selected normalized spectrum bands in that range. Frequency probes use whole 256-frame windows. The case fixes the readout, ranges, and bands before either engine runs. |
+| Output, mid, and side RMS | `L` of the RMS of `(M, D)`, `M`, and `D` over all windows |
+| Peak | `L` of the maximum of `abs(L_i)` and `abs(R_i)` |
+| Band shape | For each octave band, the band RMS relative to the RMS of all bands |
+| Envelope | For each window, the window RMS relative to the loudest window |
+| Gesture response | The RMS of the loud range relative to the RMS of the soft range |
+| Onset | The first 64-frame hop with RMS at least 10% of the loudest hop RMS, in frames |
+| Window statistics | For each window in the soft and loud ranges: the window level, the side level relative to the mid level, and each band relative to the window total |
 
-Render lengths are multiples of the processing block size and 256 frames. The harness rejects non-finite samples and a zero normalization denominator in a required feature. Audible probes contain signal by design. A case for an intentional mute uses a declared silence window with peak and RMS at most `1/32768` in each run. It measures shape and onset in an audible control segment or links to a separate audible control case. Thus two missing signals cannot pass an audible test.
+A deterministic case compares one value per render for each metric. A stochastic case compares the onset and the window statistics only. A new noise sequence changes the peak, the envelope, and the detail of a whole-render spectrum, but it does not change the mean of a window statistic.
 
-### Decide whether the case passes
+### Decide the case outcome
 
-For the fixed case `c` and scalar metric `m`, let `E1` and `E2` be the two Equator2 renders. Let `S1` and `S2` be the two Solstice renders. Compute the means, repeat noise, and tolerance as follows:
+Let `a_r` be the value of a metric in render `r` of Equator2, and `b_r` the value in render `r` of Solstice. For a deterministic metric, the harness compares the means of the renders. The repeat noise of an engine is the spread of its repeats. The load history `h` of an engine is the spread of the metric over all anchor renders of that engine in the batch.
 
 ```text
-μ_E = (F_m(E1) + F_m(E2)) / 2
-μ_S = (F_m(S1) + F_m(S2)) / 2
-n_E = |F_m(E1) - F_m(E2)|
-n_S = |F_m(S1) - F_m(S2)|
-q_m = 1/32768 for scalar and normalized features, 256 frames for onset
-T_m = n_E + n_S + q_m
-pass ⇔ |μ_E - μ_S| <= T_m
+μ_E = mean(a_r)                      μ_S = mean(b_r)
+n_E = max(a_r) - min(a_r)            n_S = max(b_r) - min(b_r)
+h_E = spread over Equator2 anchors   h_S = spread over Solstice anchors
+T   = n_E + n_S + h_E + h_S + q
+pass ⇔ |μ_E - μ_S| <= T
 ```
 
-For spectrum and envelope, compute `μ`, `n`, and `T` for each normalized component `j`. The shape score is `max_j(|μ_E,j - μ_S,j| / T_j)`. The shape passes at a score of at most `1`. The report gives the first worst component index and its values. This keeps one bad band or envelope window from disappearing in an average.
+For a stochastic metric, the harness pools the windows of distinct renders of each engine. A render that is sample-equal to an earlier render adds no data. The noise term is three standard errors of the difference of the means:
 
-Every required metric must pass. Solstice must also satisfy `S1 == S2` sample-for-sample in both channels. That equality is a separate requirement even when all feature differences fit the tolerance. Finite tests prove measured equivalence within tolerance for the enumerated cases. Sample identity between engines and the full space of continuous values and interactions are outside that claim.
+```text
+se = sqrt(var(window values) / count)
+T  = 3 * sqrt(se_E^2 + se_S^2) + h_E + h_S + q
+```
+
+The quantization floor `q` is the dB change that one 16-bit step makes at the measured amplitude: `q(a) = 20 log10(1 + (1/32768) / max(a, 1/32768))`. A relative level adds the floors of both levels. A metric uses the largest floor of all its values. The onset floor is one hop, 64 frames, because the onset can move by one hop for the same sound. The tolerance does not include a fitted constant. A failure does not close because of a change to a tolerance after a result.
+
+A case gets one of five outcomes. The harness checks the conditions in this order:
+
+| Outcome | Condition |
+| --- | --- |
+| `blocked` | The case did not render, the repeat counts differ, the Equator2 repeats disagree about silence, or no anchor render has audible output. |
+| `mismatch` | Solstice repeats are not sample-equal, only one engine is silent, or one metric is outside its tolerance. The report names the first failed metric. |
+| `silence-pass` | All renders of both engines have a peak of at most `1/32768`. |
+| `metric-pass` | All metrics are in tolerance. |
+| `audible-pass` | All metrics are in tolerance, and the Equator2 output of the case differs from the Equator2 output of its control case by more than the tolerance of one metric. |
+
+A `silence-pass` shows that both engines are silent. It does not show that a setting works. Thus a ledger row cannot get a field pass from silence-only cases. A field pass needs an `audible-pass`, which shows that the edit changes the reference sound and that Solstice follows the change. The control comparison uses only Equator2 renders, so it adds the Equator2 load history one time.
 
 ### Turn a mismatch into two regressions
 
@@ -89,7 +112,7 @@ Each family starts with an isolated case to make a difference easy to locate. Th
 
 A family observer uses Binary Ninja on the local reference binary for format facts, such as parameter IDs, enum values, and state layout. The observer records the binary hash and the fact in an observation record. Controlled Equator2 exports and black-box readback establish the public state. Fixed-MIDI renders establish sound. The DSP implementer receives the written behavior and controlled evidence, as defined by the [clean-room boundary](../specs/PRESET_EDITING.md#clean-room-boundary). The implementer writes original C++.
 
-The report stores case IDs, hashes, event bytes and frames, case dimensions, readback results, and scalar measurements. Each metric records both means, both repeat bounds, the floor, difference, tolerance, and result. Shape results add the worst component index and score. The report also records native sample equality and both repeat difference RMS values. Samples stay in memory for analysis and equality checks. Git gets scalar evidence and test inputs authored for Solstice, with no vendor binaries, factory presets, assets, audio captures, or decompiled code.
+The report stores case IDs, hashes, event bytes and frames, case dimensions, readback results, and scalar measurements. It also records the render protocol, the Equator2 latency, the anchor positions, and the load history of each engine. Each metric records its kind, both means, both repeat bounds or standard errors, both load histories, the floor, the difference, the tolerance, and the result. An `audible-pass` records the control case, the metric, both values, the difference, and the tolerance. Samples stay in memory for analysis and equality checks. Git gets scalar evidence and test inputs authored for Solstice, with no vendor binaries, factory presets, assets, audio captures, or decompiled code.
 
 ## Build order
 
