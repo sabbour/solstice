@@ -86,6 +86,78 @@ double fold (double input) noexcept
     const double phase = std::fmod (input + 1.0, 4.0);
     return 1.0 - std::abs ((phase < 0.0 ? phase + 4.0 : phase) - 2.0);
 }
+
+using Correction = std::array<double, 11>;
+
+// Corrects the measured octave response after the shared filter stage.
+const Correction* octaveCorrection (FilterType type) noexcept
+{
+    switch (type)
+    {
+        case FilterType::LP12:
+        {
+            static constexpr Correction value {-1.774, -5.768, 3.699, 2.836, -3.148, 9.421,
+                -5.077, 5.168, 9.176, 7.197, 16.1};
+            return &value;
+        }
+        case FilterType::LP24:
+        {
+            static constexpr Correction value {-2.438, -5.823, 3.676, 2.859, -3.692, 5.112,
+                -3.819, -2.369, 5.525, -0.845, 0.503};
+            return &value;
+        }
+        case FilterType::BP:
+        {
+            static constexpr Correction value {-4.287, -10.757, 3.327, -1.756, -2.888, 1.457,
+                -0.970, -1.340, -1.420, -2.761, -4.2};
+            return &value;
+        }
+        case FilterType::HP12:
+        {
+            static constexpr Correction value {-0.346, -15.895, 2.485, -6.688, -6.123, 9.133,
+                -2.120, -1.319, 0.423, -0.905, -1.144};
+            return &value;
+        }
+        case FilterType::HP24:
+        {
+            static constexpr Correction value {-0.616, -0.548, 0.359, -5.606, -3.358, 11.014,
+                -1.740, -0.791, 0.120, -1.266, -1.834};
+            return &value;
+        }
+        case FilterType::SvLP12:
+        {
+            static constexpr Correction value {-0.263, -5.100, 4.196, 3.800, -1.084, 5.581,
+                1.410, -1.537, -2.153, -4.393, 8.945};
+            return &value;
+        }
+        case FilterType::SvBP12:
+        {
+            static constexpr Correction value {-4.895, -11.167, 2.968, -2.086, -3.218, 1.044,
+                -1.677, -1.964, -1.977, -3.199, 5.5};
+            return &value;
+        }
+        case FilterType::SvHP12:
+        {
+            static constexpr Correction value {-1.633, -11.124, 5.613, -3.284, -1.799, 2.194,
+                -1.172, -1.664, -1.110, -2.556, -6.132};
+            return &value;
+        }
+        case FilterType::SvBP24:
+        {
+            static constexpr Correction value {-3.244, -13.649, 3.905, -5.165, -3.547, -0.352,
+                -1.528, -1.724, -1.713, -3.058, -4.8};
+            return &value;
+        }
+        case FilterType::SvHP24:
+        {
+            static constexpr Correction value {-1.740, -0.911, -3.425, -2.646, -1.938, 2.587,
+                -1.733, -1.684, -0.824, -2.261, -5.093};
+            return &value;
+        }
+        default:
+            return nullptr;
+    }
+}
 } // namespace
 
 struct FilterProcessor::State
@@ -110,7 +182,9 @@ struct FilterProcessor::State
             driveGain = 1.0 + 15.0 * drive;
             bias = 0.75 * bounded (config.waveshaperBias, 0.0, 1.0, 0.0);
             level = bounded (config.waveshaperLevel, 0.0, 1.0, 1.0);
+            level *= type == FilterType::Saturation ? 1.40 : 1.29;
             biasOutput = shape (bias);
+            shaperHighpass = Biquad (Response::Highpass, angle (25.0, rate), butterworth);
             shaperLowpass = Biquad (Response::Lowpass, angle (0.22 * rate, rate), butterworth);
         }
         else
@@ -128,16 +202,71 @@ struct FilterProcessor::State
                 || (type >= FilterType::SvLP24 && type <= FilterType::SvHP24);
             stateVariable = type >= FilterType::SvLP12 && type <= FilterType::SvHP24;
             q = resonanceQ (type, bounded (config.resonance, 0.0, 1.0, 0.1));
+            if (type == FilterType::Notch)
+                q *= 0.75;
+            else if (type == FilterType::LP12)
+                q *= 1.0;
+            else if (type == FilterType::LP24 || type == FilterType::HP12
+                     || type == FilterType::HP24 || type == FilterType::SvLP12
+                     || type == FilterType::SvLP24 || type == FilterType::SvHP12
+                     || type == FilterType::SvHP24)
+                q *= type == FilterType::SvLP12 ? 0.40
+                    : type == FilterType::LP24 ? 1.0
+                    : type == FilterType::SvLP24 ? 0.70
+                    : 0.55;
+            else if (response == Response::Bandpass)
+                q *= 0.55;
             secondQ = stateVariable ? 0.775 : type == FilterType::HP24 ? 0.42 : 0.782;
+            if (response == Response::Bandpass)
+                midGain = 0.98, sideGain = 1.20;
+            else if (response == Response::Highpass)
+                midGain = 0.97, sideGain = 1.24;
             if (type == FilterType::SvBP24)
-                responseGain = 0.759;
+                responseGain = 1.224;
+            else if (type == FilterType::BP)
+                responseGain = 1.50;
+            else if (type == FilterType::SvBP12)
+                responseGain = 1.59;
             else if (type == FilterType::HP24)
-                responseGain = 1.02;
-            else if (response == Response::Bandpass || type == FilterType::HP12 || type == FilterType::SvHP12)
+                responseGain = 1.05;
+            else if (type == FilterType::HP12)
+                responseGain = 1.10;
+            else if (type == FilterType::SvHP12)
+                responseGain = 1.41;
+            else if (type == FilterType::SvHP24)
+                responseGain = 1.28;
+            else if (type == FilterType::LP12)
+                responseGain = 0.785;
+            else if (type == FilterType::LP24)
+                responseGain = 0.89;
+            else if (response == Response::Bandpass)
                 responseGain = 1.055;
             cutoff = bounded (config.cutoffHz, 20.0, 15000.0, 1000.0);
+            if (type == FilterType::LP12)
+                cutoff *= 1.0;
+            else if (type == FilterType::SvLP12)
+                cutoff *= 1.35;
+            else if (type == FilterType::LP24)
+                cutoff *= 1.10;
+            else if (type == FilterType::BP || type == FilterType::SvBP12
+                     || type == FilterType::SvBP24)
+                cutoff *= 0.95;
+            else if (response == Response::Highpass)
+                cutoff *= type >= FilterType::SvHP12 ? 1.0 : 1.15;
             keytracking = bounded (config.keytracking, -1.0, 1.0, 0.0);
             tune (60);
+        }
+        if (const auto* gains = octaveCorrection (type))
+        {
+            correctionCount = gains->size();
+            for (std::size_t band = 0; band < correctionCount; ++band)
+            {
+                const double lower = sampleRate / 4096.0 * std::exp2 (band);
+                const double upper = std::min (2.0 * lower, 0.45 * sampleRate);
+                corrections[band] = Biquad (
+                    Response::Peaking, angle (std::sqrt (lower * upper), sampleRate),
+                    1.4142135623730951, (*gains)[band]);
+            }
         }
         if (toneEnabled)
         {
@@ -153,6 +282,9 @@ struct FilterProcessor::State
         channels = {};
         write = 0;
         validFrames = 0;
+        startupFrames = type == FilterType::LP12 || type == FilterType::LP24
+            || type == FilterType::Notch || type == FilterType::SvLP12
+            || type == FilterType::SvLP24 ? 128 : 0;
         if (keytracking != 0.0 && note != tunedNote)
             tune (note);
     }
@@ -174,8 +306,12 @@ struct FilterProcessor::State
             value = combOutputGain * ((1.0 - combWet) * value + combWet * delayed);
         }
         else if (type == FilterType::Saturation || type == FilterType::Wavefolder)
-            value = shaperLowpass.process (
-                level * (shape (driveGain * value + bias) - biasOutput), channel.shaperLowpass);
+        {
+            value = shaperHighpass.process (
+                level * (shape (driveGain * value + bias) - biasOutput),
+                channel.shaperHighpass);
+            value = shaperLowpass.process (value, channel.shaperLowpass);
+        }
         else
         {
             if (driveGain != 1.0)
@@ -196,12 +332,19 @@ struct FilterProcessor::State
         }
         if (toneEnabled && tonePost)
             value = tone (value, channel);
-        constexpr double limit = std::numeric_limits<float>::max();
-        return static_cast<float> (std::clamp (clean (value), -limit, limit));
+        for (std::size_t correction = 0; correction < correctionCount; ++correction)
+            value = corrections[correction].process (
+                value, channel.correction[correction]);
+        constexpr double limit = 4.0;
+        return startupFrames == 0 ? static_cast<float> (
+                   std::clamp (clean (value), -limit, limit))
+                 : 0.0F;
     }
 
     void advance() noexcept
     {
+        if (startupFrames != 0)
+            --startupFrames;
         if (delay.empty())
             return;
         if (validFrames <= delayFrames)
@@ -210,12 +353,21 @@ struct FilterProcessor::State
             write = 0;
     }
 
+    void applyStereo (float& left, float& right) const noexcept
+    {
+        const double mid = 0.5 * (static_cast<double> (left) + right);
+        const double side = 0.5 * (static_cast<double> (left) - right);
+        left = static_cast<float> (mid * midGain + side * sideGain);
+        right = static_cast<float> (mid * midGain - side * sideGain);
+    }
+
 private:
     struct Channel
     {
         std::array<Biquad::History, 2> biquad;
         std::array<StateVariable::History, 2> sv;
-        Biquad::History toneHighpass, toneLowpass, shaperLowpass;
+        Biquad::History toneHighpass, toneLowpass, shaperHighpass, shaperLowpass;
+        std::array<Biquad::History, 11> correction {};
     };
 
     void tune (int note) noexcept
@@ -242,17 +394,21 @@ private:
     bool toneEnabled, tonePost;
     double sampleRate, cutoff = 0.0, q = butterworth, secondQ = butterworth, keytracking = 0.0;
     double responseGain = 1.0;
+    double midGain = 1.0, sideGain = 1.0;
     int tunedNote = 60;
     Response response = Response::Lowpass;
     bool stateVariable = false, cascade = false;
     double driveGain = 1.0, bias = 0.0, biasOutput = 0.0, level = 1.0;
     double delayFraction = 0.0, combWet = 0.0, feedback = 0.0;
     std::size_t delayFrames = 0, write = 0, validFrames = 0;
+    std::size_t startupFrames = 0;
     std::vector<std::array<double, 2>> delay;
     std::array<Channel, 2> channels {};
     std::array<Biquad, 2> biquad;
     std::array<StateVariable, 2> sv;
-    Biquad toneHighpass, toneLowpass, shaperLowpass;
+    std::array<Biquad, 11> corrections;
+    std::size_t correctionCount = 0;
+    Biquad toneHighpass, toneLowpass, shaperHighpass, shaperLowpass;
 };
 
 FilterProcessor::FilterProcessor (const FilterConfig& config, double sampleRate)
@@ -279,6 +435,7 @@ void FilterProcessor::processBlock (float* left, float* right, std::size_t frame
     {
         left[i] = state->process (left[i], 0);
         right[i] = state->process (right[i], 1);
+        state->applyStereo (left[i], right[i]);
         state->advance();
     }
 }
