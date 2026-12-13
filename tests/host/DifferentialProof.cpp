@@ -286,6 +286,63 @@ ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& defi
         if (! document)
             return {{}, error};
     }
+    if (definition.source == differential::CaseSource::Granular)
+    {
+        const juce::File fixture (
+            juce::File (SOLSTICE_SOURCE_DIR).getChildFile (
+                R"(test-data\equator2-2.0.11\evidence\mpe-init-sources\t03-source1-noise-to-granular.equatorpreset)"));
+        auto parsedFixture = preset::parse (fixture.loadFileAsString().toStdString());
+        if (! parsedFixture.valid())
+            return {{}, "The controlled Granular preset is invalid."};
+        document = parsedFixture.document;
+        const auto replace = [&] (
+            std::string field, const char* value) -> bool
+        {
+            document = updateParameter (
+                document, {std::move (field), value}, error);
+            return document != nullptr;
+        };
+        for (int source = 1; source <= 6; ++source)
+            if (! replace ("Source " + std::to_string (source) + " Enabled",
+                          source == 1 ? "1" : "0")
+                || ! replace ("Source " + std::to_string (source) + " to Dry Mixer Gain",
+                              source == 1 ? "1" : "0")
+                || ! replace ("Source " + std::to_string (source) + " to Filter 1 Mixer Gain", "0")
+                || ! replace ("Source " + std::to_string (source) + " to Filter 2 Mixer Gain", "0")
+                || ! replace ("Source " + std::to_string (source) + " to FX 1 Mixer Gain", "0")
+                || ! replace ("Source " + std::to_string (source) + " to FX 2 Mixer Gain", "0"))
+                return {{}, error};
+        for (int effect = 1; effect <= 12; ++effect)
+            if (! replace ("Effect " + std::to_string (effect) + " Enabled", "0"))
+                return {{}, error};
+        if (! replace ("Filter Routing Type", "1")
+            || ! replace ("Output to FX 1 Mixer Gain", "0")
+            || ! replace ("Output to FX 2 Mixer Gain", "0")
+            || ! replace ("Output to Dry Mixer Gain", "0")
+            || ! replace ("Amp Envelope Level", "0.25")
+            || ! replace ("Amp Envelope Release", "0.2")
+            || ! replace ("Preset Level", "1"))
+            return {{}, error};
+        while (! document->connections().empty())
+        {
+            document = applyPlan (
+                *document, preset::planModMatrixRemove (
+                    *document, document->connections().size() - 1), error);
+            if (! document)
+                return {{}, error};
+        }
+        document = addRoute (
+            document, {"Amp Envelope:0", "Output Mixer Gain:2", "1"}, error);
+        if (! document)
+            return {{}, error};
+        const auto& rootUuid = document->uuid();
+        document = applyPlan (
+            *document, {{document->revision(),
+                         {{rootUuid.valueSpan.start, rootUuid.valueSpan.end,
+                           uuid, "uuid", rootUuid.value}}}, {}}, error);
+        if (! document)
+            return {{}, error};
+    }
     const auto hash = solstice::win::sha256Bytes (*document->bytes());
     if (! hash.status.ok)
         return {{}, hash.status.message};
@@ -393,7 +450,7 @@ ValueResult<ReferenceReadback> applyReferencePreset (
     state.value->core.setProperty ("modified", false, nullptr);
     juce::MemoryOutputStream component;
     component.writeInt (static_cast<int> (coreMarker));
-    component.writeString (uuid);
+    component.writeString (requested.getProperty ("uuid").toString());
     state.value->core.writeToStream (component);
     auto* node = state.value->wrapper->getChildByName ("IComponent");
     node->deleteAllChildElements();
@@ -422,7 +479,7 @@ ValueResult<ReferenceReadback> applyReferencePreset (
         for (const auto item : readback)
             if (item.hasType ("PARAM") && item["id"] == "Source 1 Type")
                 readbackType = item["value"].toString();
-        if (readback.getProperty ("uuid").toString() == uuid
+        if (readback.getProperty ("uuid").toString() == requested.getProperty ("uuid").toString()
             && (requestedType.isEmpty() || requestedType == readbackType))
             break;
     }
@@ -433,9 +490,14 @@ ValueResult<ReferenceReadback> applyReferencePreset (
     for (const auto item : readback)
         if (item.hasType ("PARAM") && item["id"] == "Source 1 Type")
             finalReadbackType = item["value"].toString();
-    if (readback.getProperty ("uuid").toString() != uuid
+    if (readback.getProperty ("uuid").toString() != requested.getProperty ("uuid").toString()
         || (! finalRequestedType.isEmpty() && finalRequestedType != finalReadbackType))
         return {{}, "Equator2 did not load the fixed preset."};
+    if (finalRequestedType == "1.0" || finalRequestedType == "3.0")
+        for (const auto* block : {"WAVETABlE", "SAMPLER"})
+            if (! requested.getChildWithName (block).isEquivalentTo (
+                    readback.getChildWithName (block)))
+                return {{}, std::string ("Equator2 did not keep the ") + block + " state."};
     return {ReferenceReadback {
         referenceParameters (readback), referenceRoutes (readback)}, {}};
 }
@@ -965,21 +1027,7 @@ RenderBatch renderReferenceBatch (
                 error = preroll.error;
                 return batch;
             }
-            const auto primed = plugin.studioPlayer
-                ? applyStudioPlayerPreset (*loaded.session, document)
-                : applyReferencePreset (*loaded.session, document);
-            if (! primed.ok())
-            {
-                error = primed.error;
-                return batch;
-            }
-            const auto primedPerformance = applyPerformance (
-                *loaded.session, definition.performance);
-            if (! primedPerformance.ok())
-            {
-                error = primedPerformance.error;
-                return batch;
-            }
+            solstice::host::pumpMessages (500);
         }
         batch.renders[run] = std::async (std::launch::async, [&]
         {

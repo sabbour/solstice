@@ -1,5 +1,6 @@
 #include "SourceProcessor.h"
 #include "AssetDecoder.h"
+#include "Biquad.h"
 
 #include <algorithm>
 #include <array>
@@ -31,6 +32,8 @@ inline constexpr float inverseSqrt2 = 0.7071067811865475F;
 inline constexpr float noiseBinWidth = 2.0F / 16777216.0F;
 inline constexpr float whiteNoiseGain = 0.992F;
 inline constexpr float samplerLevelGain = 0.992F;
+inline constexpr float granularLevelGain = 5.1F;
+inline constexpr float granularSideGain = 2.8F;
 inline constexpr float crackleGain = 0.433F;
 inline constexpr std::size_t crackleStartupFrames = 192;
 
@@ -348,8 +351,10 @@ public:
         double sampleStep = 0.0;
         bool looping = false;
         double grainClock = 1.0;
+        bool firstGrain = true;
         std::array<Grain, grainsPerVoice> grains {};
         std::size_t crackleFrames = 0;
+        std::array<detail::Biquad::History, 6> granularLow {};
     };
 
     using VoiceFilters = std::array<std::optional<FilterProcessor>, voiceCount>;
@@ -366,6 +371,7 @@ public:
             sawTable[index] =
                 static_cast<float> (2.0 * phase - 1.0);
         }
+        prepareGranularLowFilters();
         updatePreparedState();
     }
 
@@ -399,6 +405,7 @@ public:
         }
         routedEnvelopeStep = nextEnvelopeStep;
         sampleRate = nextRate;
+        prepareGranularLowFilters();
         updatePreparedState (true);
     }
 
@@ -1158,7 +1165,11 @@ private:
         const auto position = static_cast<double> (region.start)
             + start * (last - travel) + (reverse ? travel : 0.0);
         // The launch sample has zero window gain. The next sample starts at age one.
-        *grain = {1.0, span, position, reverse ? -pitch : pitch, panRandom * config.grainWidth};
+        const auto age = sampleRate >= 40000.0 && voice.firstGrain
+            ? grainPeak * span : 1.0;
+        voice.firstGrain = false;
+        *grain = {age, span, position, reverse ? -pitch : pitch,
+                  panRandom * config.grainWidth};
     }
 
     StereoFrame renderGrains (Voice& voice) const noexcept
@@ -1184,9 +1195,12 @@ private:
             const auto window = interpolate (ramp, ramp * ramp, config.grainShape) * grainGain;
             const auto frame = readFrames (region, position, false);
             const auto mid = (frame.left + frame.right) * 0.5F;
-            const auto side = (frame.left - frame.right) * (0.5F * config.grainWidth);
-            output.left += (mid + side) * (1.0F - std::max (grain.pan, 0.0F)) * window;
-            output.right += (mid - side) * (1.0F + std::min (grain.pan, 0.0F)) * window;
+            const auto side = (frame.left - frame.right)
+                * (0.5F * config.grainWidth * granularSideGain);
+            output.left += granularLevelGain * (mid + side)
+                * (1.0F - std::max (grain.pan, 0.0F)) * window;
+            output.right += granularLevelGain * (mid - side)
+                * (1.0F + std::min (grain.pan, 0.0F)) * window;
 
             grain.age += 1.0;
         }
@@ -1308,10 +1322,31 @@ private:
         auto frame = renderVoice (voice, audible);
         frame.left *= leftBaseGain;
         frame.right *= rightBaseGain;
+        if (config.source == SourceType::Granular && sampleRate >= 40000.0)
+            for (std::size_t filter = 0; filter < granularLow.size(); ++filter)
+            {
+                frame.left = static_cast<float> (granularLow[filter].process (
+                    frame.left, voice.granularLow[filter * 2]));
+                frame.right = static_cast<float> (granularLow[filter].process (
+                    frame.right, voice.granularLow[filter * 2 + 1]));
+            }
         if (filters)
             (*filters)[static_cast<std::size_t> (&voice - voices.data())]->processBlock (
                 &frame.left, &frame.right, 1);
         return frame;
+    }
+
+    void prepareGranularLowFilters() noexcept
+    {
+        granularLow[0] = detail::Biquad (
+            detail::BiquadResponse::Peaking,
+            detail::frequencyAngle (17.0, sampleRate), 1.414, 19.0);
+        granularLow[1] = detail::Biquad (
+            detail::BiquadResponse::Peaking,
+            detail::frequencyAngle (34.0, sampleRate), 1.414, 21.0);
+        granularLow[2] = detail::Biquad (
+            detail::BiquadResponse::Peaking,
+            detail::frequencyAngle (2200.0, sampleRate), 1.414, 3.0);
     }
 
     StereoFrame renderVoice (Voice& voice, bool audible) noexcept
@@ -1372,6 +1407,7 @@ private:
     std::array<float, wavetableSize> sawTable {};
     std::array<Voice, voiceCount> voices {};
     std::unique_ptr<VoiceFilters> filters;
+    std::array<detail::Biquad, 3> granularLow;
     std::array<float, 5> performanceValues {};
     float leftBaseGain = 0.0F;
     float rightBaseGain = 0.0F;
