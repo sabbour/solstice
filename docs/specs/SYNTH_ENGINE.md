@@ -32,7 +32,13 @@ Each preset has six source slots. A source type can be Wavetable, Sampler, Noise
 
 Mute removes a source from the direct mix. If an enabled, unmuted source is soloed, the direct mix includes only soloed sources. If Pitch Keytracking is off, Wavetable uses middle C and sample sources use the region root. The played note still selects the region.
 
-The Wavetable source reads the selected local wavetable ID. It applies position, pulse width, symmetry, unison, detune, stereo spread, and FM amounts. The Sampler source reads its referenced local sample set and applies start offset and level. The Noise source produces the selected White, Pink, or Crackle shape and applies width and density. The Granular source reads the selected local sample set and applies rate, position, grain size, tilt, shape, random depth, width, pitch, sampler index, scan rate, and direction.
+The Wavetable source reads the selected local wavetable ID. It applies position, symmetry, unison, detune, stereo spread, and FM amounts. A single oscillator scales the stored amplitude by `0.4960048` and rounds phase to single precision before it wraps. For 2,048-sample cycles, it blends between harmonic bands as pitch rises. Stored wavetable cycles keep their shape across Pulse Width settings.
+
+The Sampler source reads its local sample set and applies start offset and level. The Granular source also reads a local sample set. It applies rate, position, grain size, tilt, shape, random depth, width, pitch, sampler index, scan rate, and direction. It measures grain size as a multiple of the interval between launches.
+
+Each Noise source slot uses a different seed. At zero Width, both channels receive the sum of the two draws times `1/√2`. Intermediate values blend the mono sum and the separate draws. Each White Noise output uses a gain of `0.992` before Source Level and Pan.
+
+White Noise discards draws with a magnitude of `1 − Density^4` or less. Pink Noise filters two partially correlated streams. It discards filtered samples with a magnitude of `0.2976 × (1 − Density)` or less before the Width mix. Zero Density keeps rare Pink Noise peaks. Crackle plays sparse clicks even at zero Density. A higher Density adds more clicks.
 
 The engine resolves each asset on an active signal path before it prepares voices. An inactive source can keep an unresolved reference because it produces no signal. A missing active Wavetable or sample never falls back to a different asset. The UI shows `Asset unavailable`, and the previous compiled sound stays active.
 
@@ -40,9 +46,11 @@ The engine resolves each asset on an active signal path before it prepares voice
 
 The engine applies the same source sends, filter sends, FX sends, Dry sends, and feedback values as the preset routing graph. The amp envelope and the five LFO sources, Multi-mod, Math, Random, macros, MPE Expression, and Keytracking can drive the proven destinations in the route matrix. A stored route with an inactive destination stays in the preset and produces no runtime write.
 
-In the Parallel configuration, each shared filter processes the stereo mix of its source sends. Its output sends feed FX 1, FX 2, and Dry. Direct source sends bypass both filters. When a filter is off, audio passes through it unchanged. The compiler blocks Serial, Summed, and Mixed routing until the engine implements those paths. This rule prevents a supported preset from playing with a different filter graph.
+Source Level and Pan apply before the source filter. Each source send uses its stored value as a linear gain. The source filter affects direct sends and sends to the shared filters. A new voice starts with empty filter history.
 
-The shared filters accept all 15 types in the [filter table](FIELD_VALUES.md#filters-and-keytracking). Cutoff and Tone use the frequency ranges in that table. Tone applies its high-pass and low-pass filters before or after the main filter, as set by PRE or POST. Comb uses a delay of 0.5 to 50 ms in the Solstice engine.
+Shared filters process the mix of source sends for each voice. When a filter is off, audio passes through it unchanged. In Serial, Filter 1 feeds Filter 2 and the result goes to Input 1. In Parallel, each filter feeds its own mixer input. In Summed, both filters feed Input 1. In Mixed, Filter 1 feeds Input 1 and adds its signal to Filter 2, which feeds Input 2.
+
+The shared filters accept all 15 types in the [filter table](FIELD_VALUES.md#filters-and-keytracking). Cutoff and Tone use the frequency ranges in that table. At full positive keytracking, each octave above MIDI note 60 doubles cutoff. Negative keytracking moves cutoff in the opposite direction. Tone applies its high-pass and low-pass filters before or after the main filter, as set by PRE or POST. Comb uses a delay of 0.5 to 50 ms.
 
 A modulation connection has an amount and an ordered transfer curve. The current source value moves through that curve. The amount moves the destination around its base value by the proven range for that destination. A destination knob shows its base value, the active movement span, and the current modulated value.
 
@@ -50,7 +58,11 @@ If a modulation route blocks compilation, the desktop engine and Solstice VST3 n
 
 The preset parser exposes each Keytracking mode and point list. It also exposes both Multi-mod point lists and both `MULTI_MOD` references. Open and save preserve these blocks byte for byte. The runtime compiler copies each proven modulation curve into fixed storage. It uses linear interpolation and applies the stored route amount. A nonzero coefficient stops compilation. The compiler also stops when a curve has fewer than two points, more than 16 points, or an unordered X axis. An unproven route destination stops compilation.
 
-The first modulation runtime slice uses one shared Amp Envelope across the six source slots. The compiler reads its level, Attack, Decay, Sustain, and Release values. It accepts `Amp Envelope:0` routes to `Output Mixer Gain:0`, `Output Mixer Gain:1`, and `Output Mixer Gain:2`. The compiler keeps each route curve, amount, and destination. The processor evaluates the curve on the shared per-sample envelope. It adds the result to that output bus's base gain, then clamps the gain to 0 to 1. One route can use a positive or negative amount. Duplicate destinations and other source or destination IDs stop compilation. The slice accepts the `ADS-R` repeat type, an unsynced envelope, and linear envelope slopes. Other repeat, sync, slope, or curve rules stop compilation. Audio processing uses fixed voice state. It does not parse preset data or allocate memory.
+The six source slots share the Amp Envelope settings. The compiler accepts `Amp Envelope:0` routes to `Output Mixer Gain:0`, `Output Mixer Gain:1`, and `Output Mixer Gain:2`. The processor evaluates the curve for each voice. It adds the result to the linear base gain of the bus, then clamps the sum to 0 to 1. The filter sends and direct source sends join before these gains apply.
+
+A route can use a positive or negative amount. Duplicate destinations and unsupported source or destination IDs stop compilation. The compiler accepts the `ADS-R` repeat type, an unsynced envelope, and linear envelope slopes. Other repeat, sync, slope, or curve rules stop compilation. The processor uses fixed voice state.
+
+An Amp Envelope output route gives short nonzero attacks a minimum ramp of 2.25 ms. A longer attack with all output base gains at zero starts with a 2.5 ms hold. Routed release follows a voice timing grid of 109 frames at 48 kHz.
 
 The five MPE curve families use the native `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, and `LIFT` blocks. Each family stores four ordered curves in fixed runtime storage. An empty stored curve gives the identity transfer. The engine applies the observed Slide absolute or relative coordinate mode before the modulation calculation.
 
@@ -67,17 +79,19 @@ The engine honors the preset voice mode, polyphony, portamento, and pitch rules.
 3. Six sources
 4. Source routing and filters
 5. Effect routing and the 12 effect slots
-6. Master level
+6. Preset Level and live master level
+
+The processor applies Preset Level after it mixes the effect lanes and Dry. The preset gain is the [Source Level curve](FIELD_VALUES.md#sources) times `10^0.3`. The live master level multiplies this gain.
 
 The effect chain accepts the effect types that the preset schema defines. It uses the stored slot order, power state, settings, and routes. An unsupported effect returns a compile error instead of a silent omission.
 
 Slots 1 to 6 process FX 1, and slots 7 to 12 process FX 2. Empty slots and powered-off slots pass audio unchanged. The output VCAs apply to FX 1, FX 2, and Dry before the lanes. Dry bypasses the effect rack.
 
-The runtime effect rack processes Bitcrusher, Simple Distortion, five-band EQ, Filter, and Utility Gain. Bitcrusher uses Drive, Reduce, Crush, Tone, Level, and Dry / Wet. Simple Distortion uses Drive, Bass, Tone, Fuzz, Bite, Level, and Dry / Wet. The EQ uses the documented frequency, Q, and gain mappings for its five bands. Filter applies the shared filter responses and its Dry / Wet value. Each active slot uses stored settings and the native defaults for records that the preset omits.
+The runtime effect rack processes Bitcrusher, Simple Distortion, five-band EQ, Filter, and Utility Gain. Bitcrusher and Simple Distortion use the Source Level curve for Level. Bitcrusher applies Level to the wet signal before the Dry / Wet mix. Simple Distortion applies Level after the mix. Each active slot uses stored settings and the native defaults for records that the preset omits.
 
-Utility Gain uses the stored gain mapping to change the lane level. A Utility Gain slot with a non-default Pan, Width, Phase Shift, or Output Config value returns a compile error. Those controls need exact render proof. Every other active effect type returns a compile error.
+Utility Gain uses the stored gain curve and a center gain of `0.9920253`. Width sets the side gain to twice the stored value and keeps the mid gain. Output Config selects stereo, left twice, right twice, or swapped channels. Phase Shift L and R invert their output channels after this selection. Non-centered Pan and other active effect types return a compile error.
 
-Mixed adds the processed FX 1 signal to the FX 2 input before slots 7 to 12. Parallel keeps the lane inputs separate. The two feedback configurations return a compile error because the feedback timing has no exact native test yet.
+Mixed adds the processed FX 1 signal to the FX 2 input before slots 7 to 12. Its output contains the second lane and Dry. A Utility Gain mute in the second lane also cuts the FX 1 path in Mixed. Parallel keeps the lane inputs separate and mixes both outputs with Dry. The two feedback configurations return a compile error.
 
 ### Show source playback
 

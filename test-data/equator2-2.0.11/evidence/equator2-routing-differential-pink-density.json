@@ -1,0 +1,28 @@
+{
+  "solsticeCommit": "b0e0d495b60177a8cb6f94cb25f3e4d94594b05b",
+  "baseline": "equator2-routing-differential-white-noise-stereo.jsonl",
+  "caseCount": 699,
+  "statusCounts": {
+    "match-within-tolerance": 73,
+    "mismatch": 618,
+    "blocked": 8
+  },
+  "identicalCaseRows": 699,
+  "caseRowsSha256": "fd340fa9083f185be665c75a62b5b59659ac408a850cd29e60bdd6342220ea5d",
+  "firstMismatch": {
+    "field": "Source 1 Level",
+    "raw": "0.5",
+    "presetSha256": "B2D3596855D22C84CFE0FFFDFCB6F70D736714378908728562740987F2D97A44",
+    "firstMismatch": "outputRms",
+    "metric": {
+      "equator2": 0.10878022320003519,
+      "solstice": 0.10857413334573543,
+      "equator2RepeatNoise": 0.0,
+      "solsticeRepeatNoise": 0.0,
+      "quantizationFloor": 3.0517578125e-05,
+      "difference": 0.00020608985429976,
+      "tolerance": 3.0517578125e-05,
+      "matches": false
+    }
+  }
+}

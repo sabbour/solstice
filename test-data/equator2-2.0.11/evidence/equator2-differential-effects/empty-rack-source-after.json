@@ -1,0 +1,76 @@
+{
+  "case": "Rack FX 1 control/slot-1/Effect Routing Type/0",
+  "presetUuid": "482eceb82a39d3393de497503f5216fb",
+  "presetSha256": "5438D2E61DB76E9C40B0AECE3F6C2FF60B47FEB14E5B21F680C226BC87BBE64A",
+  "equator2Vst3Sha256": "CE44F48D4A9FDE9272E8AF87702786659A3354F55AF9BB3F4F6DF3DAD1233280",
+  "sampleRate": 48000,
+  "blockSize": 512,
+  "frames": 98304,
+  "windowFrames": 256,
+  "midi": [
+    {"frame": 1024, "bytes": "913c30"},
+    {"frame": 24576, "bytes": "813c40"},
+    {"frame": 50176, "bytes": "913c70"},
+    {"frame": 73728, "bytes": "813c40"}
+  ],
+  "equator2RepeatRms": 0,
+  "solsticeRepeatRms": 0,
+  "solsticeRepeatExact": true,
+  "solsticeOutputRmsBefore": 0.037068421766152,
+  "solsticeOutputRmsWithWidthOnly": 0.039416222492547,
+  "metrics": {
+    "outputRms": {
+      "equator2": 0.036297994033966,
+      "solstice": 0.036288743971197,
+      "difference": 0.000009250062769264322,
+      "matches": true
+    },
+    "peak": {
+      "equator2": 0.190495237708092,
+      "solstice": 0.194957062602043,
+      "difference": 0.004461824893951,
+      "matches": false
+    },
+    "midRms": {
+      "equator2": 0.034467249893817,
+      "solstice": 0.034511822733564,
+      "difference": 0.000044572839747,
+      "matches": false
+    },
+    "sideRms": {
+      "equator2": 0.011382137569325,
+      "solstice": 0.011216373327156,
+      "difference": 0.000165764242169,
+      "matches": false
+    },
+    "spectrumShape": {
+      "equator2": 0.48330205932003,
+      "solstice": 0.50971945565029,
+      "difference": 0.02641739633026,
+      "matches": false,
+      "index": 0
+    },
+    "envelopeShape": {
+      "equator2": 0.937026338850915,
+      "solstice": 0.412312339579356,
+      "difference": 0.524713999271559,
+      "matches": false,
+      "index": 347
+    },
+    "onsetFrame": {
+      "equator2": 1024,
+      "solstice": 1024,
+      "difference": 0,
+      "matches": true
+    },
+    "strikeResponse": {
+      "equator2": 0.391836173021579,
+      "solstice": 0.355720418564154,
+      "difference": 0.036115754457425,
+      "matches": false
+    }
+  },
+  "tolerance": {"unitMetrics": 0.000030517578125, "onsetFrame": 256},
+  "status": "mismatch",
+  "firstMismatch": "peak"
+}

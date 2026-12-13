@@ -119,45 +119,44 @@ bool hasSend (const RuntimePreset& preset, const RuntimeSource& source, bool sol
         }
         return false;
     };
-    const auto effectLaneGain = [&preset] (std::size_t lane)
+    const auto laneMuted = [&preset] (std::size_t lane)
     {
-        if (preset.effects.bypass)
-            return 1.0F;
-        auto gain = 1.0F;
-        const auto first = lane * 6;
-        for (std::size_t slot = first; slot < first + 6; ++slot)
-            if (preset.effects.slots[slot].enabled
-                && preset.effects.slots[slot].type == EffectType::UtilityGain)
-                gain *= preset.effects.slots[slot].utilityGain;
-        return gain;
+        const auto first = preset.effects.slots.begin() + lane * 6;
+        return std::any_of (first, first + 6, [] (const EffectSlotConfig& slot)
+        {
+            return slot.enabled && slot.type == EffectType::UtilityGain && slot.utilityGain == 0.0F;
+        });
     };
-    const auto outputReachable = [&preset, &effectLaneGain, &outputCanSound] (
-        std::size_t input, std::size_t output)
+    const auto outputReachable = [&] (std::size_t input)
     {
-        if (output == 2)
-            return input == 2 && outputCanSound (output);
-        if (input == 2)
+        if (! outputCanSound (input))
             return false;
-        if (input == output)
-            return outputCanSound (output) && effectLaneGain (input) > 0.0F;
-        return input == 0 && output == 1 && ! preset.effects.bypass
-            && preset.effects.routing == EffectRouting::Mixed
-            && outputCanSound (0)
-            && effectLaneGain (0) > 0.0F && effectLaneGain (1) > 0.0F;
+        if (input == 2 || preset.effects.bypass)
+            return true;
+        return ! laneMuted (input)
+            && (input != 0 || preset.effects.routing != EffectRouting::Mixed || ! laneMuted (1));
     };
-    for (std::size_t i = 0; i < preset.filterSends.size(); ++i)
+    const bool first = source.sends[0] > 0.0F;
+    const bool second = source.sends[1] > 0.0F;
+    std::array<bool, 2> filterOutputs {};
+    switch (preset.filterRouting)
     {
-        if (source.sends[i] <= 0.0F)
+        case FilterRouting::Serial: filterOutputs = {first, false}; break;
+        case FilterRouting::Parallel: filterOutputs = {first, second}; break;
+        case FilterRouting::Summed: filterOutputs = {first || second, false}; break;
+        case FilterRouting::Mixed: filterOutputs = {first, first || second}; break;
+    }
+    for (std::size_t i = 0; i < filterOutputs.size(); ++i)
+    {
+        if (! filterOutputs[i])
             continue;
         for (std::size_t input = 0; input < preset.filterSends[i].size(); ++input)
-            for (std::size_t output = 0; output < preset.outputGains.size(); ++output)
-                if (preset.filterSends[i][input] > 0.0F && outputReachable (input, output))
-                    return true;
+            if (preset.filterSends[i][input] > 0.0F && outputReachable (input))
+                return true;
     }
     for (std::size_t input = 0; input < preset.outputGains.size(); ++input)
-        for (std::size_t output = 0; output < preset.outputGains.size(); ++output)
-            if (source.sends[outputStart + input] > 0.0F && outputReachable (input, output))
-                return true;
+        if (source.sends[outputStart + input] > 0.0F && outputReachable (input))
+            return true;
     return false;
 }
 
@@ -185,7 +184,7 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
     config.pan = static_cast<float> (std::clamp (raw ("Pan"), -1.0, 1.0));
     config.level = mixerGain (raw ("Level", index == 0 ? 0.659695 : 0.661516));
     for (std::size_t i = 0; i < source.sends.size(); ++i)
-        source.sends[i] = mixerGain (raw ("to " + std::string (busNames[i]) + " Mixer Gain"));
+        source.sends[i] = unit ("to " + std::string (busNames[i]) + " Mixer Gain");
 
     const auto type = raw ("Type");
     if (type == static_cast<int> (preset::SourceType::Wavetable))
@@ -193,7 +192,6 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
         config.source = SourceType::WavetableAsset;
         config.wavetablePosition = unit ("Wavetable Position");
         config.wavetableMorph = raw ("Wavetable Morph", 1.0) > 0.5;
-        config.wavetablePulseWidth = unit ("Wavetable Pulse Width", 0.25);
         config.wavetableSymmetry = static_cast<float> (std::clamp (raw ("Wavetable Symmetry"), -1.0, 1.0));
         config.wavetableUnison = static_cast<int> (std::round (9.0F * unit ("Wavetable Unison"))) + 1;
         config.wavetableDetune = unit ("Wavetable Detune", 0.1);
@@ -218,10 +216,9 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
     {
         config.source = SourceType::Granular;
         config.grainPosition = unit ("Granular Position");
-        // These rate and size scales define the native engine, not an Equator2 time conversion.
-        config.grainRateHz = 200.0F * unit ("Granular Rate", 0.1);
-        config.grainSizeSeconds = 0.001F + 0.999F * unit ("Granular Grain Size",
-            (config.grainSizeSeconds - 0.001F) / 0.999F);
+        config.grainRateHz = 1.0F + 99.0F * unit ("Granular Rate", 15.0 / 99.0);
+        const auto spanInIntervals = 0.1F + 15.9F * unit ("Granular Grain Size", 7.9 / 15.9);
+        config.grainSizeSeconds = spanInIntervals / config.grainRateHz;
         config.grainTilt = unit ("Granular Grain Tilt", 0.5);
         config.grainShape = unit ("Granular Grain Shape", 0.5);
         config.grainRandomDepth = unit ("Granular Pitch Random Depth");
@@ -449,13 +446,14 @@ FilterConfig compileFilter (const Parameters& parameters, const std::string& pre
     }
     filter.cutoffHz = 20.0 * std::pow (750.0, unit ("Cutoff", defaultCutoff));
     filter.resonance = unit ("Resonance", defaultResonance);
+    filter.keytracking = std::clamp (raw ("Keytracking"), -1.0, 1.0);
     filter.drive = unit ("Drive");
     // The native comb uses 0.5 to 50 ms. The preset format does not give a time conversion.
     filter.combDelaySeconds = 0.0005 * std::pow (100.0, unit ("Comb Delay", 0.5));
     filter.combMix = std::clamp (raw ("Comb Mix"), -1.0, 1.0);
     filter.combFeedback = std::clamp (raw ("Comb Feedback"), -1.0, 1.0);
     filter.waveshaperBias = unit ("Waveshaper Bias");
-    filter.waveshaperLevel = unit ("Waveshaper Level", 1.0);
+    filter.waveshaperLevel = mixerGain (static_cast<float> (unit ("Waveshaper Level", 1.0)));
     filter.toneEnabled = raw ("Tone Enabled") > 0.5;
     filter.tonePost = raw ("Tone Post Mode Enabled") > 0.5;
     filter.toneHighpassHz = 10.0 * std::pow (1500.0, unit ("Tone HPF"));
@@ -562,14 +560,32 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                 break;
             }
             case EffectType::UtilityGain:
-                slot.utilityGain = utilityGain (raw ("Utility Gain", 0.5));
-                supportedSettings =
-                       neutralEffectSetting (parameters, prefix + "Utility Pan", 0.0)
-                    && neutralEffectSetting (parameters, prefix + "Utility Width", 0.5)
-                    && neutralEffectSetting (parameters, prefix + "Utility Phase Shift L", 0.0)
-                    && neutralEffectSetting (parameters, prefix + "Utility Phase Shift R", 0.0)
-                    && neutralEffectSetting (parameters, prefix + "Utility Output Config", 0.0);
+            {
+                constexpr float centeredPanGain = 0.9920253F;
+                slot.utilityGain = centeredPanGain * utilityGain (raw ("Utility Gain", 0.5));
+                const auto width = unit ("Utility Width", 0.5);
+                const auto output = raw ("Utility Output Config");
+                const auto phaseLeft = raw ("Utility Phase Shift L");
+                const auto phaseRight = raw ("Utility Phase Shift R");
+                supportedSettings = neutralEffectSetting (parameters, prefix + "Utility Pan", 0.0)
+                    && (output == 0.0 || output == 1.0 || output == 2.0 || output == 3.0)
+                    && (phaseLeft == 0.0 || phaseLeft == 1.0)
+                    && (phaseRight == 0.0 || phaseRight == 1.0);
+                auto& [left, right] = slot.utilityStereo;
+                left = {width + 0.5F, 0.5F - width};
+                right = {left[1], left[0]};
+                if (output == 1.0)
+                    right = left;
+                else if (output == 2.0)
+                    left = right;
+                else if (output == 3.0)
+                    std::swap (left, right);
+                if (phaseLeft == 1.0)
+                    left = {-left[0], -left[1]};
+                if (phaseRight == 1.0)
+                    right = {-right[0], -right[1]};
                 break;
+            }
             default:
                 result.diagnostics.push_back ({
                     RuntimePresetError::UnsupportedEffectType, 0, {}, i + 1});
@@ -652,6 +668,8 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
     for (const auto& parameter : document.parameters())
         parameters.emplace (parameter.id, parameter.value.value);
     RuntimePreset runtime;
+    runtime.presetGain = mixerGain (static_cast<float> (
+        number (parameters, "Preset Level", 0.6615158319473267))) * std::pow (10.0F, 0.3F);
     for (const auto& slot : document.wavetableSlots())
         if (slot.source < runtime.sources.size())
             runtime.sources[slot.source].wavetableId = slot.id.value;
@@ -670,9 +688,20 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
 
     RuntimePresetResult result;
     for (std::size_t i = 0; i < runtime.sources.size(); ++i)
+    {
         if (! compileSource (runtime.sources[i], parameters, i))
             result.diagnostics.push_back ({RuntimePresetError::UnsupportedSourceType, i + 1, {}});
-    if (number (parameters, "Filter Routing Type") != 1.0)
+        runtime.sources[i].config.filter = compileFilter (
+            parameters, "Source " + std::to_string (i + 1) + " Filter ");
+    }
+    const auto filterRouting = number (parameters, "Filter Routing Type");
+    if (filterRouting == 0.0)
+        runtime.filterRouting = FilterRouting::Serial;
+    else if (filterRouting == 2.0)
+        runtime.filterRouting = FilterRouting::Summed;
+    else if (filterRouting == 3.0)
+        runtime.filterRouting = FilterRouting::Mixed;
+    else if (filterRouting != 1.0)
         result.diagnostics.push_back ({RuntimePresetError::UnsupportedFilterRouting, 0, {}});
     compileEffects (runtime.effects, parameters, result);
     runtime.mpeSlideRelative =
@@ -890,14 +919,18 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
 }
 
 PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate)
-    : effects (preset.effects, sampleRate), filterSends (preset.filterSends)
+    : effects (preset.effects, sampleRate), filterSends (preset.filterSends),
+      filterRouting (preset.filterRouting),
+      presetGain (preset.presetGain)
 {
     if (! std::isfinite (sampleRate) || sampleRate < 1.0 || sampleRate > 384000.0)
         sampleRate = 48000.0;
-    for (std::size_t filter = 0; filter < filters.size(); ++filter)
-        for (auto& output : filters[filter])
-            output = std::make_unique<FilterProcessor> (preset.filters[filter], sampleRate);
-    outputModulation.bases = preset.outputGains;
+    for (auto& lanes : filters)
+        for (std::size_t filter = 0; filter < lanes.size(); ++filter)
+            if (preset.filters[filter].enabled)
+                lanes[filter] = std::make_unique<FilterProcessor> (preset.filters[filter], sampleRate);
+    std::transform (preset.outputGains.begin(), preset.outputGains.end(),
+                    outputModulation.bases.begin(), mixerGain);
     for (std::size_t route = 0; route < preset.modulationRouteCount; ++route)
     {
         const auto& modulation = preset.modulationRoutes[route];
@@ -917,6 +950,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         if (hasSend (preset, source, soloActive))
         {
             auto config = source.config;
+            config.noiseSeedSalt = static_cast<std::uint32_t> (i) * 0x9E3779B9U;
             config.mpeSlideRelative = preset.mpeSlideRelative;
             config.mpePitchBendRange = preset.mpePitchBendRange;
             config.mpe.curves = preset.mpeCurves;
@@ -970,9 +1004,7 @@ void PresetProcessor::reset() noexcept
 {
     for (auto& source : sources)
         source.reset();
-    for (auto& outputs : filters)
-        for (auto& filter : outputs)
-            filter->reset();
+    filterVoiceSerials = {};
     effects.reset();
 }
 
@@ -1002,44 +1034,106 @@ void PresetProcessor::processBlock (
             ? std::clamp (performance.y, 0.0F, 1.0F) : 0.0F};
     for (auto& bus : outputBuses)
         bus = {};
-    for (auto& filter : filterBuses)
-        for (auto& bus : filter)
-            bus = {};
-
-    for (std::size_t i = 0; i < sources.size(); ++i)
-    {
-        const auto& sends = sourceSends[i];
-        if (std::none_of (sends.begin(), sends.end(), [] (float gain) { return gain > 0.0F; }))
-            continue;
-        auto& buffers = sourceBuffers[i];
-        std::array<float*, 3> left {};
-        std::array<float*, 3> right {};
-        for (std::size_t destination = 0; destination < buffers.size(); ++destination)
+    std::array<std::size_t, 6> activeSources {};
+    std::size_t sourceCount = 0;
+    for (std::size_t source = 0; source < sources.size(); ++source)
+        if (std::any_of (sourceSends[source].begin(), sourceSends[source].end(),
+                         [] (float gain) { return gain > 0.0F; }))
         {
-            left[destination] = buffers[destination].left.data();
-            right[destination] = buffers[destination].right.data();
+            activeSources[sourceCount++] = source;
+            sources[source].beginPresetBlock (performanceValues);
         }
-        sources[i].processBlockWithModulation (
-            left, right, outputModulation, performanceValues,
-            frameCount, events, eventCount);
-        for (std::size_t filter = 0; filter < filters.size(); ++filter)
-            for (std::size_t destination = 0; destination < buffers.size(); ++destination)
-                mix (filterBuses[filter][destination], buffers[destination],
-                     sends[filter], frameCount);
-        for (std::size_t destination = 0; destination < buffers.size(); ++destination)
-            mix (outputBuses[destination], buffers[destination],
-                 sends[outputStart + destination], frameCount);
-    }
-
-    for (std::size_t filter = 0; filter < filters.size(); ++filter)
+    const bool hasRoutes = std::any_of (outputModulation.routed.begin(), outputModulation.routed.end(),
+                                        [] (bool routed) { return routed; });
+    struct VoiceMix
     {
-        for (std::size_t destination = 0; destination < outputBuses.size(); ++destination)
+        std::uint64_t serial = 0;
+        int note = 60;
+        std::array<float, 5> left {}, right {};
+        std::array<float, 3> gains {};
+    };
+    std::size_t eventIndex = 0;
+    for (std::size_t frame = 0; frame < frameCount; ++frame)
+    {
+        const auto first = eventIndex;
+        while (events != nullptr && eventIndex < eventCount && events[eventIndex].sampleOffset <= frame)
         {
-            auto& bus = filterBuses[filter][destination];
-            filters[filter][destination]->processBlock (
-                bus.left.data(), bus.right.data(), frameCount);
-            mix (outputBuses[destination], bus,
-                 filterSends[filter][destination], frameCount);
+            if (events[eventIndex].type == MidiEvent::Type::Reset)
+                filterVoiceSerials = {};
+            ++eventIndex;
+        }
+        std::array<VoiceMix, mpeVoiceCount> voices {};
+        for (std::size_t i = 0; i < sourceCount; ++i)
+        {
+            const auto source = activeSources[i];
+            const auto frames = sources[source].renderPresetFrame (outputModulation, hasRoutes,
+                events == nullptr ? nullptr : events + first, eventIndex - first);
+            for (std::size_t voice = 0; voice < frames.size(); ++voice)
+            {
+                const auto& input = frames[voice];
+                if (input.serial == 0)
+                    continue;
+                auto& mix = voices[voice];
+                mix.serial = input.serial;
+                mix.note = input.note;
+                mix.gains = input.outputGains;
+                for (std::size_t bus = 0; bus < mix.left.size(); ++bus)
+                {
+                    mix.left[bus] += input.left * sourceSends[source][bus];
+                    mix.right[bus] += input.right * sourceSends[source][bus];
+                }
+            }
+        }
+        for (std::size_t voice = 0; voice < voices.size(); ++voice)
+        {
+            auto& mix = voices[voice];
+            if (mix.serial == 0)
+                continue;
+            for (std::size_t filter = 0; filter < filters[voice].size(); ++filter)
+            {
+                if (filter == 1)
+                {
+                    if (filterRouting == FilterRouting::Serial)
+                    {
+                        mix.left[1] = mix.left[0];
+                        mix.right[1] = mix.right[0];
+                    }
+                    else if (filterRouting == FilterRouting::Mixed)
+                    {
+                        mix.left[1] += mix.left[0];
+                        mix.right[1] += mix.right[0];
+                    }
+                }
+                if (auto& lane = filters[voice][filter])
+                {
+                    if (filterVoiceSerials[voice] != mix.serial)
+                        lane->reset (mix.note);
+                    lane->processBlock (&mix.left[filter], &mix.right[filter], 1);
+                }
+            }
+            if (filterRouting == FilterRouting::Serial)
+            {
+                mix.left[0] = mix.left[1];
+                mix.right[0] = mix.right[1];
+            }
+            else if (filterRouting == FilterRouting::Summed)
+            {
+                mix.left[0] += mix.left[1];
+                mix.right[0] += mix.right[1];
+            }
+            filterVoiceSerials[voice] = mix.serial;
+            const auto outputs = filterRouting == FilterRouting::Serial || filterRouting == FilterRouting::Summed
+                ? 1 : filterSends.size();
+            for (std::size_t bus = 0; bus < outputBuses.size(); ++bus)
+            {
+                for (std::size_t filter = 0; filter < outputs; ++filter)
+                {
+                    mix.left[outputStart + bus] += mix.left[filter] * filterSends[filter][bus];
+                    mix.right[outputStart + bus] += mix.right[filter] * filterSends[filter][bus];
+                }
+                outputBuses[bus].left[frame] += mix.left[outputStart + bus] * mix.gains[bus];
+                outputBuses[bus].right[frame] += mix.right[outputStart + bus] * mix.gains[bus];
+            }
         }
     }
 
@@ -1052,10 +1146,11 @@ void PresetProcessor::processBlock (
     const auto master = std::isfinite (performance.master)
         ? std::clamp (performance.master, 0.0F, 1.0F)
         : 1.0F;
+    const auto outputGain = presetGain * master;
     for (std::size_t frame = 0; frame < frameCount; ++frame)
     {
-        output.left[frame] *= master;
-        output.right[frame] *= master;
+        output.left[frame] *= outputGain;
+        output.right[frame] *= outputGain;
     }
 }
 } // namespace solstice::synth

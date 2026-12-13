@@ -1,9 +1,12 @@
 #pragma once
 
+#include "FilterProcessor.h"
+
 #include "Modulation.h"
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 
 namespace solstice::synth
@@ -137,7 +140,7 @@ struct SourceProcessorConfig
     float sampleStartOffset = 0.0F; // First to last frame of the region (0 to 1).
     float grainPosition = 0.0F; // First to last grain position that fits (0 to 1).
     float grainRateHz = 20.0F; // Grains per second (0 to 200).
-    float grainSizeSeconds = 0.08F; // Requested grain duration in seconds (0.001 to 1).
+    float grainSizeSeconds = 0.08F; // Requested grain duration in seconds (0.001 to 16).
     float grainTilt = 0.5F; // Early to late envelope peak (0 to 1).
     float grainShape = 0.0F; // Triangle to squared triangle (0 to 1).
     float grainRandomDepth = 0.0F; // No pitch variation to one octave in either direction (0 to 1).
@@ -149,9 +152,9 @@ struct SourceProcessorConfig
     bool wavetableMorph = true; // Blends adjacent cycles. False selects the nearest cycle.
     NoiseType noiseType = NoiseType::White;
     float noiseWidth = 0.0F; // Mono to stereo (0 to 1).
-    float noiseDensity = 1.0F; // Silence to full density (0 to 1).
+    float noiseDensity = 1.0F; // Sparse to dense (0 to 1).
+    std::uint32_t noiseSeedSalt = 0; // Separates Noise streams from different source slots.
     bool pitchKeytracking = true; // False uses middle C or the sample region root note.
-    float wavetablePulseWidth = 0.5F; // Cycle split point (0 to 1).
     float wavetableSymmetry = 0.0F; // Phase warp (-1 to 1).
     int wavetableUnison = 1; // Oscillators per note (1 to 10).
     float wavetableDetune = 0.1F; // From no detune to 30 cents from center (0 to 1).
@@ -161,6 +164,7 @@ struct SourceProcessorConfig
     float mpePitchBendRange = 48.0F; // Positive semitone limit.
     MpeSourceModulation mpe;
     PerformanceSourceModulation performance;
+    FilterConfig filter; // Copied settings for the filter before the source sends.
 
     // Control thread. Returns false if this source requires an asset and has no usable asset.
     // Reads borrowed data without allocation. It cannot fail.
@@ -199,9 +203,9 @@ struct MpeVoiceSnapshot
 };
 
 /**
- * Fixed output modulation inputs for one source block.
- * Bases are normalized mixer values. A routed output uses its curve and weight.
- * The caller owns this value for one processBlockWithModulation call.
+ * Fixed output modulation inputs for preset voices.
+ * Bases are linear mixer gains. A routed output adds its curve and weight result.
+ * The caller owns this value and the audio thread can copy it without failure.
  */
 struct SourceOutputModulation
 {
@@ -209,6 +213,15 @@ struct SourceOutputModulation
     std::array<ModulationCurve, 3> curves {};
     std::array<float, 3> weights {};
     std::array<bool, 3> routed {};
+};
+
+/** One source contribution to a preset voice. The audio thread copies it without failure. */
+struct SourceVoiceFrame
+{
+    std::uint64_t serial = 0;
+    int note = 60;
+    float left = 0.0F, right = 0.0F;
+    std::array<float, 3> outputGains {};
 };
 
 /**
@@ -256,7 +269,7 @@ public:
     // Destroys the processor. The owner must stop callbacks first.
     virtual ~Processor() = default;
 
-    // Control thread. Prepares timing at one positive sample rate.
+    // Control thread. Prepares timing at one positive sample rate. Can throw std::bad_alloc.
     virtual void prepare (double sampleRate) = 0;
 
     // Control thread. Copies config and borrows decoded assets. Can throw std::bad_alloc.
@@ -293,7 +306,8 @@ public:
     SourceProcessor (const SourceProcessor&) = delete;
     SourceProcessor& operator= (const SourceProcessor&) = delete;
 
-    // Control thread. Rates below 1 Hz or nonfinite rates use 48 kHz. It cannot fail.
+    // Control thread. Rates below 1 Hz or nonfinite rates use 48 kHz.
+    // If source filter allocation fails, std::bad_alloc leaves the previous rate active.
     void prepare (double sampleRate) override;
 
     // Control thread. Changes involving Sampler or Granular clear the voices.
@@ -311,24 +325,23 @@ public:
         const MidiEvent* events,
         std::size_t eventCount) noexcept override;
 
-    // Audio thread. Overwrites three output-specific stereo buffers.
-    // Each voice applies the matching route before contributions mix.
-    // The caller owns every buffer and modulation value for this call.
-    // This call never allocates or throws.
-    void processBlockWithModulation (
-        std::array<float*, 3> left,
-        std::array<float*, 3> right,
-        const SourceOutputModulation& modulation,
-        const std::array<float, 5>& performance,
-        std::size_t sampleCount,
-        const MidiEvent* events,
-        std::size_t eventCount) noexcept;
-
     // Audio thread. Copies one voice state without allocation. Returns false for an invalid voice index.
     [[nodiscard]] bool voiceSnapshot (
         std::size_t voice, MpeVoiceSnapshot& output) const noexcept;
 
 private:
+    friend class PresetProcessor;
+
+    // Audio thread. Copies performance values and updates active voice pitches. Cannot fail.
+    void beginPresetBlock (const std::array<float, 5>& performance) noexcept;
+
+    // Audio thread. Borrows the MIDI events for one frame and fills the fixed voice slots.
+    // Preset sources keep the same note slots even when a sample ends or has no region.
+    // The result owns its values. This call cannot allocate or fail.
+    [[nodiscard]] std::array<SourceVoiceFrame, mpeVoiceCount> renderPresetFrame (
+        const SourceOutputModulation& modulation, bool hasRoutes,
+        const MidiEvent* events, std::size_t eventCount) noexcept;
+
     class Impl;
     std::unique_ptr<Impl> impl;
 };

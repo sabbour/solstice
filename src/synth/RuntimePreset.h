@@ -117,10 +117,14 @@ struct RuntimeModulationRoute
     ModulationCurve curve;
 };
 
+/** Supported graphs for the shared filters. Any thread can copy this value without failure. */
+enum class FilterRouting { Serial, Parallel, Summed, Mixed };
+
 /**
  * The control thread owns these compiled values. The preset does not retain the document or resolver.
  * The filters and their sends use the order Filter 1, then Filter 2.
  * Each filter sends its output to FX 1, FX 2, and Dry in that order.
+ * The preset gain is linear and stays separate from the live master level.
  * Effects use slots 1 to 6 for FX 1 and slots 7 to 12 for FX 2.
  * The output gains use FX 1, FX 2, and Dry in that order.
  * Copying the preset can throw std::bad_alloc. Copies borrow the same assets.
@@ -130,7 +134,9 @@ struct RuntimePreset
     std::array<RuntimeSource, 6> sources;
     std::array<FilterConfig, 2> filters;
     std::array<std::array<float, 3>, 2> filterSends {};
+    FilterRouting filterRouting = FilterRouting::Parallel;
     std::array<float, 3> outputGains {};
+    float presetGain = 1.0F;
     RuntimeAmpEnvelope ampEnvelope;
     MpeTransferCurves mpeCurves;
     bool mpeSlideRelative = true;
@@ -249,12 +255,13 @@ public:
 private:
     std::array<SourceProcessor, 6> sources;
     EffectRack effects;
-    std::array<std::array<std::unique_ptr<FilterProcessor>, 3>, 2> filters;
-    std::array<std::array<StereoBlock, 3>, 6> sourceBuffers;
-    std::array<std::array<StereoBlock, 3>, 2> filterBuses;
+    std::array<std::array<std::unique_ptr<FilterProcessor>, 2>, mpeVoiceCount> filters;
+    std::array<std::uint64_t, mpeVoiceCount> filterVoiceSerials {};
     std::array<StereoBlock, 3> outputBuses;
     std::array<std::array<float, 5>, 6> sourceSends {};
     std::array<std::array<float, 3>, 2> filterSends;
+    FilterRouting filterRouting;
     SourceOutputModulation outputModulation;
+    float presetGain = 1.0F;
 };
 } // namespace solstice::synth
