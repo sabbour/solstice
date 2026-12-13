@@ -702,7 +702,8 @@ struct SchroederReverbState
                          detail::frequencyAngle (dampingFrequencyHz, sampleRate),
                          butterworth),
           tone (detail::BiquadResponse::Peaking,
-                detail::frequencyAngle (650.0, sampleRate), 1.5, 3.5)
+                detail::frequencyAngle (650.0, sampleRate), 1.5,
+                3.5 - 20.0 * (unit (density, 0.14) - 0.14))
     {
         constexpr std::array<double, 8> combBases {
             1116.0, 1188.0, 1277.0, 1356.0, 1422.0, 1491.0, 1557.0, 1617.0
@@ -731,6 +732,7 @@ struct SchroederReverbState
                     allpassGain);
         }
         wetScale = big ? 0.012 : 0.015;
+        densityScale = 1.25 + 2.2 * (unit (density, 0.14) - 0.14);
     }
 
     void process (float* left, float* right, std::size_t frames) noexcept
@@ -772,8 +774,8 @@ struct SchroederReverbState
                     earlyLeftValue += 0.03 * (leftTap + sign * rightTap);
                     earlyRightValue += 0.03 * (rightTap + sign * leftTap);
                 }
-                wetLeft = 1.25 * late * wetLeft + early * earlyLeftValue;
-                wetRight = 1.25 * late * wetRight + early * earlyRightValue;
+                wetLeft = densityScale * late * wetLeft + early * earlyLeftValue;
+                wetRight = densityScale * late * wetRight + early * earlyRightValue;
                 wetLeft = lowCut.process (wetLeft, lowCutHistory[0]);
                 wetRight = lowCut.process (wetRight, lowCutHistory[1]);
                 wetLeft = dampingFilter.process (wetLeft, dampingHistory[0]);
@@ -835,7 +837,7 @@ struct SchroederReverbState
             0.0, std::clamp (seconds, 0.0, 1.0) * sampleRate));
     }
 
-    double dryWet, width, early, late, wetScale = 0.0;
+    double dryWet, width, early, late, wetScale = 0.0, densityScale = 1.0;
     bool big;
     ReverbDelayLine preDelayLeft, preDelayRight, earlyLeft, earlyRight;
     double sampleRate;
