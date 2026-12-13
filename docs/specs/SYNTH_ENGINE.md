@@ -89,7 +89,7 @@ Slots 1 to 6 process FX 1, and slots 7 to 12 process FX 2. Empty slots and power
 
 The runtime effect rack processes Bitcrusher, Simple Distortion, five-band EQ, Chorus, Filter, and Utility Gain. Bitcrusher and Simple Distortion use the Source Level curve for Level. Bitcrusher applies Level to the wet signal before the Dry / Wet mix. Simple Distortion applies Level after the mix. Each active slot uses stored settings and the native defaults for records that the preset omits.
 
-Depth sets the Chorus delay range. Speed sets the modulation rate. Stereo Width changes the phase of the right delay relative to the left delay. At zero Dry / Wet, Chorus passes both channels unchanged. Chorus keeps separate state in each slot. A processor reset clears the delay and restarts the modulation.
+Depth sets the Chorus delay range. Speed sets the modulation rate. Stereo Width changes the phase of the right delay relative to the left delay. At zero Dry / Wet, Chorus passes both channels unchanged. The wet path uses a band limit and a small gain correction near 2.25 kHz. Chorus keeps separate state in each slot. A processor reset clears the delay and restarts the modulation.
 
 Utility Gain uses the stored gain curve and a center gain of `0.9920253`. Width sets the side gain to twice the stored value and keeps the mid gain. Output Config selects stereo, left twice, right twice, or swapped channels. Phase Shift L and R invert their output channels after this selection. Non-centered Pan returns a compile error. An active effect outside these six types also returns a compile error.
 

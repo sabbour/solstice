@@ -277,6 +277,7 @@ struct ChorusState
           highPass (detail::BiquadResponse::Highpass, detail::frequencyAngle (42.0, sampleRate), butterworth),
           lowPass1 (detail::BiquadResponse::Lowpass, detail::frequencyAngle (3000.0, sampleRate), 0.5411961),
           lowPass2 (detail::BiquadResponse::Lowpass, detail::frequencyAngle (3000.0, sampleRate), 1.306563),
+          midBand (detail::BiquadResponse::Peaking, detail::frequencyAngle (2250.0, sampleRate), 2.0, 0.32),
           delay (static_cast<std::size_t> (std::ceil (centerFrames + excursion)) + 2)
     {
     }
@@ -314,8 +315,8 @@ struct ChorusState
         constexpr double delayed = 1.55;
         const double dry = finiteValue (input);
         auto& history = histories[channel];
-        const double filtered = lowPass2.process (
-            lowPass1.process (highPass.process (dry, history[0]), history[1]), history[2]);
+        const double filtered = midBand.process (lowPass2.process (
+            lowPass1.process (highPass.process (dry, history[0]), history[1]), history[2]), history[3]);
         delay[write][channel] = finiteSample (filtered);
         const double frames = delayScale * (centerFrames + excursion * std::sin (angle));
         const auto offset = static_cast<std::size_t> (frames);
@@ -343,8 +344,8 @@ struct ChorusState
     static constexpr double twoPi = 6.28318530717958647692;
     double centerFrames, excursion, advance, phaseOffset, delaySmoothing;
     std::array<double, 2> gains;
-    detail::Biquad highPass, lowPass1, lowPass2;
-    std::array<std::array<detail::Biquad::History, 3>, 2> histories {};
+    detail::Biquad highPass, lowPass1, lowPass2, midBand;
+    std::array<std::array<detail::Biquad::History, 4>, 2> histories {};
     std::vector<std::array<float, 2>> delay;
     std::size_t write = 0;
     double phase = 0.0, delayScale = 0.0;
