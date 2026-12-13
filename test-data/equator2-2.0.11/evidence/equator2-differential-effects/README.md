@@ -53,19 +53,21 @@ Run `python tools\differential\parity_run.py --filter "Room Reverb" --no-web-aud
 
 ## Big Reverb parity
 
-The [Big reverb report](reverb-family-matrix.json) renders the frozen 31 Big Reverb cases three times per engine. Every Solstice repeat is sample-equal. Each case needs exact Solstice repeats, audible output, complete direct, response, and isolated metrics, four post-note-off metrics in each set, and an isolated residual ratio no greater than 1. The native compiler accepts all 31 cases, and the frozen preset hashes remain unchanged.
+The [strict Big reverb report](reverb-family-matrix.json) reruns all frozen 31 Big Reverb cases. Each case uses three fresh Equator2 and Solstice renders. The valid parity matrix excludes the Dry / Wet zero self-control. It contains 30 Big cases. The native compiler accepts all 31 cases, and the frozen preset hashes remain unchanged.
 
-For case `c`, the isolated rack equation is `R(c) = RMS(E2(c) - Rack(E2(dry), c))`. The checked mix equation is `Y(m) = Y(0) + m × (Y(1) - Y(0))`. The Dry / Wet zero case has zero residual.
+The Big matrix contains one type case, Room Size, Decay, Density, Damping Gain, Damping Frequency, Pre Delay, Early Gain, Late Gain, and Stereo Width at `0`, `0.5`, and `1`, plus Dry / Wet at `0.5` and `1`.
 
-The report gives `casePass` for all 31 cases. The Dry / Wet zero control passes the end-to-end response metrics. The other 30 cases pass the bounded isolated transfer criterion. The stochastic comparison averages windows inside each render and uses one independent value per render. The post-note-off metrics are `tail1LevelDb`, `tail1DecayDb`, `tail2LevelDb`, and `tail2DecayDb`.
+Each valid case uses a fresh Equator2 Dry / Wet zero render as the rack input. Its preset keeps the wet case UUID and all upstream source settings. All 30 paired dry inputs are full-render sample-equal across the matrix. Each reference, paired dry, isolated rack, and Solstice render has exact repeats. This scope is one deterministic source realization. Independent stochastic seeds remain outside this proof.
 
-The mean isolated residual is `0.006906378076987581`. The maximum residual is `0.016213015906756` at Dry / Wet 1.
+For case `c`, the isolated rack residual is `R(c) = RMS(E2(c) - Rack(E2(dry), c))`. A valid case must be audible, complete every paired and render-level transfer metric, and match every metric. The four required post-note-off metrics are `tail1LevelDb`, `tail1DecayDb`, `tail2LevelDb`, and `tail2DecayDb`. The residual must not exceed the measured repeat-noise sum plus the silence floor. The resulting bound is `0.000030517578125`.
 
-| Family case | Isolated residual |
-| --- | ---: |
-| Big Density 1 | 0.013608655686077 |
+All 30 valid cases pass source identity, repeat checks, audibility, metric completeness, and tail completeness. None passes the strict parity criterion. All 30 residuals exceed the bound, and every case has at least one transfer metric mismatch. The four tail metric pass counts are `0`, `3`, `0`, and `17`, respectively.
 
-The isolated residual ratio is `0.45278537654251`, below 1. The exact deterministic Solstice repeats remain true.
+| Family | Valid cases | Strict passes | Mean residual | Maximum residual | Maximum residual ratio |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Big Reverb | 30 | 0 | 0.007136590679553833 | 0.016213015906756 | 0.916552935096245 |
+
+The residual ratio remains diagnostic. It is no longer an acceptance threshold. This run proves the 30-case deterministic single-realization matrix. Independent noise realizations, end-to-end source parity, and the other 512 effect fixtures remain outside this proof.
 The [Utility Gain sweep](utility-gain.jsonl) adds three cases. Both engines mute at `0`. Both increase their own RMS by 36 dB from `0.5` to `1`. Their absolute RMS differs at both nonzero values.
 
 The focused run has 24 cases. It records two silence matches, 11 audio mismatches, and 11 native rejections. The remaining 218 cases that compile have no audio result.
