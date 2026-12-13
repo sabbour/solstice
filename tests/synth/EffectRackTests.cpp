@@ -652,3 +652,20 @@ TEST_CASE("Grain Delay keeps independent dry and wet paths and resets its grains
     CHECK(input.fx1Left[10] == doctest::Approx (0.333870451 * 0.25
         * std::sin (2.0 * pi * 440.0 * 10.0 / 8000.0)));
 }
+
+TEST_CASE("Grain Delay Rate zero creates no wet grains")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::GrainDelay;
+    effect.enabled = true;
+    effect.grainDelay.rate = 0.0;
+    effect.grainDelay.dry = 0.0;
+    effect.grainDelay.wet = 1.0;
+    LaneBuffer<4096> lanes;
+    sine (lanes.fx1Left, 440.0, 48000.0);
+    process (config, lanes);
+    CHECK_FALSE(hasAudio (lanes.fx1Left));
+    CHECK_FALSE(hasAudio (lanes.fx1Right));
+}

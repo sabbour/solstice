@@ -501,7 +501,9 @@ struct DelayState
             wet.fill (mixerGain (static_cast<float> (unit (grain.wet, 0.4))));
             feedback.fill (loopGain (grain.feedback, 0.15));
             width = unit (grain.width, 0.4);
-            grainPeriod = std::max (1.0, rate / (2.0 + 98.0 * unit (grain.rate, 0.2)));
+            const auto grainRate = 35.0 * unit (grain.rate, 0.2);
+            grainPeriod = grainRate > 0.0 ? rate / grainRate
+                                           : std::numeric_limits<double>::infinity();
             grainDensity = unit (grain.density, 0.6);
             grainTilt = unit (grain.tilt, 0.5);
             grainSpread = unit (grain.spread, 0.5);
@@ -532,7 +534,7 @@ struct DelayState
 
     std::array<double, 2> grainOutput() noexcept
     {
-        if (grainClock <= 0.0 && grainDensity > 0.0)
+        if (grainClock <= 0.0 && grainDensity > 0.0 && std::isfinite (grainPeriod))
         {
             auto& grain = grains[nextGrain];
             nextGrain = (nextGrain + 1) % grains.size();
