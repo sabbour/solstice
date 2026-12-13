@@ -62,9 +62,23 @@ struct BitcrusherState
           toneEnabled (unit (config.tone, 1.0) < 1.0),
           stride (1 + static_cast<std::size_t> (std::round (
               63.0 * std::pow (unit (config.reduce, 0.0), 2.0)))),
+          boost (1.0 + 4.77 * drive),
+          balanceScale (std::pow (10.0, -6.0 * drive / 40.0)),
           tone (detail::BiquadResponse::Lowpass,
               detail::frequencyAngle (frequency (unit (config.tone, 1.0)), sampleRate),
-              butterworth)
+              butterworth),
+          balance (detail::BiquadResponse::HighShelf,
+              detail::frequencyAngle (1000.0, sampleRate), butterworth,
+              6.0 * drive / 0.35),
+          color (detail::BiquadResponse::Peaking,
+              detail::frequencyAngle (7000.0, sampleRate), 4.0,
+              -18.0 * drive / 0.35),
+          treble (detail::BiquadResponse::Peaking,
+              detail::frequencyAngle (12000.0, sampleRate), 4.0,
+              8.0 * drive / 0.35),
+          high (detail::BiquadResponse::Peaking,
+              detail::frequencyAngle (17000.0, sampleRate), 4.0,
+              -8.0 * drive / 0.35)
     {
         const double bits = 32.0 - 31.0 * crush;
         quantize = std::exp2 (std::floor (bits) - 1.0);
@@ -75,7 +89,7 @@ struct BitcrusherState
         const double dry = finiteValue (input);
         if (counter == 0)
         {
-            const double driveGain = 1.0 + 8.0 * drive;
+            const double driveGain = 1.0 + 24.0 * drive;
             const double saturated = drive == 0.0 ? dry
                 : (1.0 - drive) * dry + drive * std::tanh (driveGain * dry);
             held[channel] = std::round (saturated * quantize) / quantize;
@@ -83,7 +97,11 @@ struct BitcrusherState
         double wet = held[channel];
         if (toneEnabled)
             wet = tone.process (wet, toneHistory[channel]);
-        wet *= level;
+        wet = balanceScale * balance.process (wet, balanceHistory[channel]);
+        wet = color.process (wet, colorHistory[channel]);
+        wet = treble.process (wet, trebleHistory[channel]);
+        wet = high.process (wet, highHistory[channel]);
+        wet *= boost * level;
         return finiteSample ((1.0 - dryWet) * dry + dryWet * wet);
     }
 
@@ -97,23 +115,32 @@ struct BitcrusherState
     {
         held = {};
         toneHistory = {};
+        balanceHistory = {};
+        colorHistory = {};
+        trebleHistory = {};
+        highHistory = {};
         counter = 0;
     }
 
     double drive, crush, dryWet, level;
     bool toneEnabled;
     std::size_t stride;
+    double boost, balanceScale;
     double quantize = 1.0;
     std::size_t counter = 0;
     std::array<double, 2> held {};
-    detail::Biquad tone;
+    detail::Biquad tone, balance, color, treble, high;
     std::array<detail::Biquad::History, 2> toneHistory {};
+    std::array<detail::Biquad::History, 2> balanceHistory {};
+    std::array<detail::Biquad::History, 2> colorHistory {};
+    std::array<detail::Biquad::History, 2> trebleHistory {};
+    std::array<detail::Biquad::History, 2> highHistory {};
 };
 
 struct SimpleDistortionState
 {
     SimpleDistortionState (const SimpleDistortionConfig& config, double sampleRate)
-        : drive (1.0 + 12.0 * unit (config.drive, 0.2)),
+        : drive (1.0 + 400.0 * std::pow (unit (config.drive, 0.2), 2.0)),
           fuzz (unit (config.fuzz, 0.75)),
           dryWet (unit (config.dryWet, 1.0)),
           level (mixerGain (static_cast<float> (unit (config.level, 0.4)))),
@@ -126,8 +153,22 @@ struct SimpleDistortionState
           tone (detail::BiquadResponse::Lowpass,
               detail::frequencyAngle (frequency (unit (config.tone, 1.0)), sampleRate),
               butterworth),
+          air (detail::BiquadResponse::HighShelf,
+              detail::frequencyAngle (6000.0, sampleRate), butterworth, 39.0),
+          upper (detail::BiquadResponse::Peaking,
+              detail::frequencyAngle (8500.0, sampleRate), 2.0, 3.0),
+          edge (detail::BiquadResponse::Peaking,
+              detail::frequencyAngle (7000.0, sampleRate), 4.0, 7.5),
+          ceiling (detail::BiquadResponse::Peaking,
+              detail::frequencyAngle (14000.0, sampleRate), 4.0, -3.0),
+          middle (detail::BiquadResponse::Peaking,
+              detail::frequencyAngle (4000.0, sampleRate), 2.0, -2.1),
           toneEnabled (unit (config.tone, 1.0) < 1.0)
     {
+        for (auto& filter : antiAlias)
+            filter = detail::Biquad (
+                detail::BiquadResponse::Lowpass,
+                detail::frequencyAngle (1800.0, sampleRate), butterworth);
     }
 
     float process (float input, std::size_t channel) noexcept
@@ -140,19 +181,45 @@ struct SimpleDistortionState
         shaped = (1.0 - fuzz) * std::tanh (shaped) + fuzz * fold (shaped);
         if (toneEnabled)
             shaped = tone.process (shaped, history.tone);
-        return finiteSample (level * ((1.0 - dryWet) * dry + dryWet * shaped));
+        for (std::size_t stage = 0; stage < antiAlias.size(); ++stage)
+            shaped = antiAlias[stage].process (shaped, history.antiAlias[stage]);
+        shaped = air.process (shaped, history.air);
+        shaped = upper.process (shaped, history.upper);
+        shaped = edge.process (shaped, history.edge);
+        shaped = ceiling.process (shaped, history.ceiling);
+        shaped = middle.process (shaped, history.middle);
+        const auto wet = delay[channel][delayWrite];
+        delay[channel][delayWrite] = static_cast<float> (shaped);
+        return finiteSample (level * ((1.0 - dryWet) * dry + dryWet * 1.99 * wet));
     }
 
-    void reset() noexcept { histories = {}; }
+    void advance() noexcept
+    {
+        if (++delayWrite == delay[0].size())
+            delayWrite = 0;
+    }
+
+    [[nodiscard]] bool stereoEnabled() const noexcept { return dryWet > 0.0; }
+
+    void reset() noexcept { histories = {}; delay = {}; delayWrite = 0; }
 
     double drive, fuzz, dryWet, level;
-    detail::Biquad bass, bite, tone;
+    detail::Biquad bass, bite, tone, air, upper, edge, ceiling, middle;
+    std::array<detail::Biquad, 3> antiAlias;
     bool toneEnabled;
     struct History
     {
         detail::Biquad::History bass, bite, tone;
+        std::array<detail::Biquad::History, 3> antiAlias;
+        detail::Biquad::History air;
+        detail::Biquad::History upper;
+        detail::Biquad::History edge;
+        detail::Biquad::History ceiling;
+        detail::Biquad::History middle;
     };
     std::array<History, 2> histories {};
+    std::array<std::array<float, 128>, 2> delay {};
+    std::size_t delayWrite = 0;
 };
 
 struct EqualizerState
@@ -203,6 +270,9 @@ struct SlotState
     std::unique_ptr<SimpleDistortionState> simpleDistortion;
     std::unique_ptr<EqualizerState> equalizer;
     std::unique_ptr<FilterProcessor> filter;
+    bool combFilter = false;
+    std::array<detail::Biquad, 2> combTone;
+    std::array<detail::Biquad::History, 4> combToneHistory {};
 
     void configure (const EffectSlotConfig& config, double sampleRate)
     {
@@ -227,6 +297,16 @@ struct SlotState
                 auto filterConfig = config.filter.filter;
                 filterConfig.enabled = true;
                 filter = std::make_unique<FilterProcessor> (filterConfig, sampleRate);
+                combFilter = filterConfig.type == FilterType::Comb;
+                if (combFilter)
+                {
+                    combTone[0] = detail::Biquad (
+                        detail::BiquadResponse::Peaking,
+                        detail::frequencyAngle (70.0, sampleRate), 1.414, -2.0);
+                    combTone[1] = detail::Biquad (
+                        detail::BiquadResponse::Peaking,
+                        detail::frequencyAngle (17000.0, sampleRate), 1.414, 8.0);
+                }
                 dryWet = unit (config.filter.dryWet, 1.0);
                 break;
             }
@@ -258,6 +338,14 @@ struct SlotState
                 {
                     left[frame] = simpleDistortion->process (left[frame], 0);
                     right[frame] = simpleDistortion->process (right[frame], 1);
+                    if (simpleDistortion->stereoEnabled())
+                    {
+                        const double mid = 0.5 * (static_cast<double> (left[frame]) + right[frame]);
+                        const double side = 0.34 * (static_cast<double> (left[frame]) - right[frame]);
+                        left[frame] = finiteSample (mid + side);
+                        right[frame] = finiteSample (mid - side);
+                    }
+                    simpleDistortion->advance();
                 }
                 break;
             case EffectType::Equalizer:
@@ -273,6 +361,16 @@ struct SlotState
                     const auto dryLeft = left[frame];
                     const auto dryRight = right[frame];
                     filter->processBlock (left + frame, right + frame, 1);
+                    if (combFilter)
+                    {
+                        for (std::size_t tone = 0; tone < combTone.size(); ++tone)
+                        {
+                            left[frame] = static_cast<float> (combTone[tone].process (
+                                left[frame], combToneHistory[tone * 2]));
+                            right[frame] = static_cast<float> (combTone[tone].process (
+                                right[frame], combToneHistory[tone * 2 + 1]));
+                        }
+                    }
                     left[frame] = finiteSample (
                         (1.0 - dryWet) * dryLeft + dryWet * left[frame]);
                     right[frame] = finiteSample (
@@ -302,6 +400,7 @@ struct SlotState
             equalizer->reset();
         if (filter)
             filter->reset();
+        combToneHistory = {};
     }
 };
 } // namespace
