@@ -566,8 +566,13 @@ struct DelayState
             const auto beats = delayBeats[static_cast<std::size_t> (
                 std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
             const auto delay = rate * (timing.sync ? beats * 60.0 / bpm : 2.0 * raw);
-            const auto offset = kind == EffectType::ModelDelay && calibratedTransfer ? 0.0 : 1.0;
-            target[ch] = offset + (kind == EffectType::GrainDelay ? std::floor (delay) : delay);
+            if (kind == EffectType::GrainDelay)
+                target[ch] = std::floor (rate * (1.0 / 15.0 + 2.0 * raw));
+            else
+            {
+                const auto offset = kind == EffectType::ModelDelay && calibratedTransfer ? 0.0 : 1.0;
+                target[ch] = offset + delay;
+            }
         }
         if (line.valid == 0)
             tap = target;
@@ -584,7 +589,7 @@ struct DelayState
                 seed = 1664525U * seed + 1013904223U;
                 return static_cast<double> (seed >> 8) / 8388608.0 - 1.0;
             };
-            grain = {0.0, std::max (2.0, grainPeriod * (0.5 + 3.5 * grainDensity)),
+            grain = {0.0, std::max (2.0, grainPeriod * grainDensity),
                      std::exp2 (grainPitch + grainDetune * random() / 6.0),
                      random() * grainSpread, random() * width};
             grainClock += grainPeriod;

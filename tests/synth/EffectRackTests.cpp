@@ -759,3 +759,27 @@ TEST_CASE("Grain Delay Rate zero creates no wet grains")
     CHECK_FALSE(hasAudio (lanes.fx1Left));
     CHECK_FALSE(hasAudio (lanes.fx1Right));
 }
+
+TEST_CASE("Grain Delay Time moves its minimum grain tap from 1/15 second")
+{
+    const auto render = [] (double time)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& effect = config.slots[0];
+        effect.type = EffectType::GrainDelay;
+        effect.enabled = true;
+        effect.grainDelay.time = time;
+        effect.grainDelay.rate = 0.2;
+        effect.grainDelay.density = 1.0;
+        effect.grainDelay.dry = 0.0;
+        effect.grainDelay.wet = 1.0;
+        effect.grainDelay.pitch = 1.0;
+        LaneBuffer<16384> lanes;
+        lanes.fx1Left[0] = 1.0F;
+        process (config, lanes);
+        return rms (lanes.fx1Left);
+    };
+    CHECK(render (0.0) > 0.0);
+    CHECK(render (1.0) == 0.0);
+}
