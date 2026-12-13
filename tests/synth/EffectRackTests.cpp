@@ -591,16 +591,16 @@ TEST_CASE("Model Delay filters wet audio and can send feedback to the other chan
     echoes.fx1Left[0] = 1.0F;
     process (config, echoes, 1000.0);
     CHECK(echoes.fx1Left[0] == 0.0F);
-    CHECK(echoes.fx1Left[1] == 1.0F);
-    CHECK(echoes.fx1Right[2] == 0.5F);
-    CHECK(echoes.fx1Left[3] == 0.25F);
+    CHECK(echoes.fx1Left[1] == 0.5F);
+    CHECK(echoes.fx1Right[2] == 0.25F);
+    CHECK(echoes.fx1Left[3] == 0.125F);
 
     effect.modelDelay.drive = 1.0;
     LaneBuffer<256> driven;
     driven.fx1Left[0] = 0.01F;
     process (config, driven, 1000.0);
-    CHECK(driven.fx1Left[1] > 0.09F);
-    CHECK(driven.fx1Right[2] > 0.04F);
+    CHECK(driven.fx1Left[1] > 0.04F);
+    CHECK(driven.fx1Right[2] > 0.02F);
 
     effect.modelDelay.drive = 0.0;
     effect.modelDelay.lowPass = 0.2;
@@ -611,6 +611,26 @@ TEST_CASE("Model Delay filters wet audio and can send feedback to the other chan
     process (config, low);
     process (config, high);
     CHECK(rms (high.fx1Left, 512) < 0.1 * rms (low.fx1Left, 512));
+}
+
+TEST_CASE("Model Delay ping pong injects mono audio left and alternates feedback")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::ModelDelay;
+    effect.enabled = true;
+    effect.delay.length = {0.0, 0.0};
+    effect.modelDelay.wet = 1.0;
+    effect.modelDelay.feedback = 0.5;
+    effect.modelDelay.pingPong = true;
+    LaneBuffer<8> lanes;
+    lanes.fx1Left[0] = 1.0F;
+    process (config, lanes, 1000.0);
+    CHECK(lanes.fx1Left[1] == 0.5F);
+    CHECK(lanes.fx1Right[1] == 0.0F);
+    CHECK(lanes.fx1Left[2] == 0.0F);
+    CHECK(lanes.fx1Right[2] == 0.25F);
 }
 
 TEST_CASE("Grain Delay keeps independent dry and wet paths and resets its grains and history")

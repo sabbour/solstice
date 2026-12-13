@@ -469,7 +469,8 @@ struct DelayState
             wet.fill (unit (model.wet, 0.5));
             dry.fill (1.0 - wet[0]);
             feedback.fill (loopGain (model.feedback, 0.1));
-            cross = model.pingPong ? 1.0 : unit (model.crossover, 0.0);
+            pingPong = model.pingPong;
+            cross = pingPong ? 1.0 : unit (model.crossover, 0.0);
             width = unit (model.width, 1.0);
             driveGain = std::pow (10.0, unit (model.drive, 0.0));
             inputGain = std::pow (10.0, unit (model.inputGain, 0.0));
@@ -604,8 +605,12 @@ struct DelayState
         if (kind == EffectType::ModelDelay)
             for (std::size_t ch = 0; ch < 2; ++ch)
             {
-                double signal = inputGain * input[ch] + feedback[ch]
-                    * ((1.0 - cross) * delayed[ch] + cross * delayed[1 - ch]);
+                double signal = pingPong
+                    ? (ch == 0 ? inputGain * 0.5 * (input[0] + input[1])
+                                     + feedback[ch] * delayed[1]
+                               : feedback[ch] * delayed[0])
+                    : inputGain * input[ch] + feedback[ch]
+                        * ((1.0 - cross) * delayed[ch] + cross * delayed[1 - ch]);
                 if (inputGain > 1.0 || driveGain > 1.0 || modelType != 0)
                 {
                     const auto amount = 1.0 + 0.5 * modelType;
@@ -618,7 +623,7 @@ struct DelayState
             for (std::size_t ch = 0; ch < 2; ++ch)
                 next[ch] += feedback[ch] * delayed[ch];
         line.write (next[0], next[1]);
-        if (kind == EffectType::ModelDelay)
+        if (kind == EffectType::ModelDelay && ! pingPong)
         {
             const auto mid = 0.5 * (delayed[0] + delayed[1]);
             const auto side = 0.5 * width * (delayed[0] - delayed[1]);
@@ -645,6 +650,7 @@ struct DelayState
     double rate, tempo = 0.0, tapSpeed = 1.0;
     std::array<double, 2> dry {}, wet {}, feedback {}, target {}, tap {};
     double cross = 0.0, width = 1.0, driveGain = 1.0, inputGain = 1.0;
+    bool pingPong = false;
     int modelType = 0;
     detail::Biquad lowPass, highPass, tone;
     std::array<detail::Biquad::History, 2> lowHistory {}, highHistory {}, toneHistory {};
