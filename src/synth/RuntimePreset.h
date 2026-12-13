@@ -157,7 +157,9 @@ struct PerformanceSnapshot
     float macro3 = 0.0F;
     float x = 0.0F;
     float y = 0.0F;
+    // Normalized Volume value. It applies only when masterEnabled is true.
     float master = 1.0F;
+    bool masterEnabled = false;
 };
 
 /** Identifies a compile error. Any thread can copy this value without failure. */
