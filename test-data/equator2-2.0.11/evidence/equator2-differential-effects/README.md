@@ -134,35 +134,38 @@ The native model interpolates between the measured mix gains. In the Pink Noise 
 
 For each channel, `f` is the filtered input. The fractional tap `v` reads the delay with `f` at the write position. The rack then stores `f + 0.2 × v`. With mix gains `a` and `b`, the output is `a × x + b × (0.300365 × x + 1.55 × v)`. See the [effect design](../../../../docs/design/full-synthesis.md#slice-g-effects) for delay and phase equations.
 
-The comparison uses the frozen 48 kHz format, 512-frame blocks, 98304 output frames, and fixed MIDI. The reference host processes one silent block before these frames. The isolated comparison processes the same silent block before it feeds the empty Equator2 rack output to the native rack. Each comparison uses three new instances per engine. The end-to-end run takes empty-rack anchors before the sweep, after case 10, and after the sweep.
+The comparison uses the frozen 48 kHz format, 512-frame blocks, 98304 output frames, and fixed MIDI. The reference host processes one silent block before these frames. The isolated comparison feeds the empty Equator2 rack output to the native rack. Each comparison uses three fresh Equator2 renders and three native renders. The Chorus test has no load-history anchors.
 
-This run uses the symmetric metric definitions from `test/issue-237-symmetric-harness` at `5b2384c`. It keeps the frozen host timeline. The onset tolerance adds both repeat spreads, both anchor spreads, and 64 frames. The stochastic tolerance is `3 × sqrt(SE_eq² + SE_native²) + anchor_eq + anchor_native + q`. The floor `q` is 0.05 dB for levels and 0.25 dB for bands and ratios. The isolated comparison uses no anchor allowance. The original ledger uses both repeat spreads plus `1/32768` for unit metrics or 256 frames for onset.
+This run uses the integrated symmetric metric definitions. It keeps the frozen host timeline. The onset tolerance adds both repeat spreads and 64 frames. The stochastic window tolerance is `3 × sqrt(SE_eq² + SE_native²) + q`. The floor `q` is 0.05 dB for levels and 0.25 dB for bands and ratios. Pooled windows do not count as independent repeats.
 
-To repeat the original comparison, set `SOLSTICE_EFFECT_CASE_FILTER=Chorus/`. Run `solstice_tests_host_differential --test-case="compare Equator2 and Solstice effects"`. It records the results before it reports mismatches.
+Set `SOLSTICE_CHORUS_EVIDENCE_OUTPUT` to the tracked JSONL path. Run `solstice_tests_host_differential --test-case="compare Chorus with symmetric metrics"`. Then run `python tools/schema/update_chorus_evidence.py <jsonl> test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md`.
 
 All 556 frozen preset hashes match. The compiler accepts 251 cases and rejects 305. The 13 Chorus cases account for the increase from 238 accepts. The native repeats match sample for sample.
 
-The [scalar results](chorus-after.jsonl) contain the empty control and all 13 cases. Each case records all symmetric and original metrics with the measured differences and tolerances. The table shows the number of failed metrics in each symmetric comparison. For each row, the worst end-to-end metric has the largest ratio of difference to tolerance.
+<!-- BEGIN GENERATED CHORUS EVIDENCE -->
+The [scalar results](chorus-after.jsonl) contain all 13 frozen Chorus cases.
+Each row records the complete isolated and end-to-end symmetric metrics from the same generated run.
 
-| Case | Original first failure | End-to-end failures | Worst end-to-end difference / tolerance | Isolated rack failures |
-| --- | --- | ---: | --- | ---: |
-| Type 4, defaults | Output RMS | 3 | Onset: 128 / 64 frames | 0 |
-| Depth 0 | Output RMS | 5 | Onset: 128 / 64 frames | 0 |
-| Depth 0.5 | Output RMS | 4 | Onset: 128 / 64 frames | 0 |
-| Depth 1 | Output RMS | 1 | Onset: 128 / 64 frames | 0 |
-| Speed 0 | Output RMS | 4 | Onset: 128 / 64 frames | 0 |
-| Speed 0.5 | Output RMS | 4 | Onset: 128 / 64 frames | 0 |
-| Speed 1 | Output RMS | 6 | Onset: 128 / 64 frames | 0 |
-| Stereo Width 0 | Output RMS | 4 | Onset: 128 / 64 frames | 0 |
-| Stereo Width 0.5 | Output RMS | 3 | Onset: 128 / 64 frames | 0 |
-| Stereo Width 1 | Output RMS | 4 | Onset: 128 / 64 frames | 0 |
-| Dry / Wet 0 | Peak | 0 | Onset: 64 / 64 frames | 0 |
-| Dry / Wet 0.5 | Output RMS | 6 | Onset: 128 / 64 frames | 0 |
-| Dry / Wet 1 | Output RMS | 7 | Loud note: 2.599615 / 0.331887 dB | 1 |
+| Case | Isolated failures | End-to-end onset | End-to-end metric failures | Worst end-to-end metric |
+| --- | ---: | --- | ---: | --- |
+| Type 4, defaults | 0 | pass | 1 | softLevelDb: 0.693729 / 0.411631 dB |
+| Depth 0 | 0 | pass | 3 | softLevelDb: 0.931479 / 0.348467 dB |
+| Depth 0.5 | 0 | pass | 1 | softLevelDb: 0.599538 / 0.395188 dB |
+| Depth 1 | 0 | pass | 0 | Onset: 64.000000 / 64.000000 frames |
+| Speed 0 | 0 | pass | 1 | softLevelDb: 0.757143 / 0.391593 dB |
+| Speed 0.5 | 0 | pass | 1 | softLevelDb: 0.852238 / 0.487882 dB |
+| Speed 1 | 0 | pass | 1 | softLevelDb: 0.721062 / 0.225563 dB |
+| Stereo Width 0 | 0 | pass | 1 | softLevelDb: 0.655430 / 0.453306 dB |
+| Stereo Width 0.5 | 0 | pass | 1 | softLevelDb: 0.693729 / 0.411631 dB |
+| Stereo Width 1 | 0 | pass | 2 | softLevelDb: 0.804943 / 0.418350 dB |
+| Dry / Wet 0 | 0 | pass | 0 | windowBand03Db: 2.811419 / 4.078170 dB |
+| Dry / Wet 0.5 | 0 | pass | 4 | softLevelDb: 1.082498 / 0.605394 dB |
+| Dry / Wet 1 | 0 | pass | 7 | loudLevelDb: 1.646256 / 0.505309 dB |
 
-The initial run passed twelve isolated cases. The fully wet case missed the 1.5 to 3 kHz band. Its normalized band level was `−7.73415022 dB` in Equator2 and `−9.92532184 dB` in the native rack. The difference was `2.19117162 dB` against a `2.04976992 dB` tolerance. The first unfiltered model missed the fully wet 6 to 12 kHz band by `12.369 dB`. Input filtering reduced that error. A smaller stereo phase offset also reduced the side-to-mid errors. The 0.32 dB peaking correction gives a 13/13 isolated pass.
-
-The initial run passed only Dry / Wet zero across all symmetric end-to-end metrics. Its original peak error remains `0.004461839795113` against `0.000030517578125`. The 12 nonzero-mix cases failed onset because the native minimum-Attack Noise source started 128 frames early. The isolated rack receives the same empty Equator2 output and passes onset, so Chorus phase and rack latency do not cause the misses. The integrated source envelope gives a 13/13 end-to-end onset pass without a Chorus latency change. The remaining level and shape differences belong to the baseline Noise source.
+The generated run passes 13/13 isolated cases and 13/13 end-to-end onset cases.
+The full end-to-end metric set contains 23 baseline source misses.
+The stochastic window metrics use pooled render windows. The test does not treat those windows as independent repeats.
+<!-- END GENERATED CHORUS EVIDENCE -->
 
 ## Binary Ninja observations
 
