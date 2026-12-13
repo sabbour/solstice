@@ -445,16 +445,68 @@ struct DelayLine
     std::size_t head = 0, valid = 0;
 };
 
+double loopGain (double raw, double fallback) noexcept
+{
+    return std::min (0.999, unit (raw, fallback));
+}
+
 struct DelayState
 {
     DelayState (const EffectSlotConfig& config, double sampleRate)
-        : line (delayStorageFrames (config, sampleRate)), timing (config.delay),
+        : line (delayStorageFrames (config, sampleRate)), kind (config.type), timing (config.delay),
           rate (sampleRate)
     {
-        for (std::size_t ch = 0; ch < 2; ++ch)
+        if (kind == EffectType::SimpleDelay)
+            for (std::size_t ch = 0; ch < 2; ++ch)
+            {
+                dry[ch] = 1.0;
+                wet[ch] = unit (config.simpleDelay.wet[1], 0.6);
+                feedback[ch] = unit (config.simpleDelay.feedback[1], 0.1);
+            }
+        else if (kind == EffectType::ModelDelay)
         {
-            wet[ch] = unit (config.simpleDelay.wet[1], 0.6);
-            feedback[ch] = unit (config.simpleDelay.feedback[1], 0.1);
+            const auto& model = config.modelDelay;
+            wet.fill (unit (model.wet, 0.5));
+            dry.fill (1.0 - wet[0]);
+            feedback.fill (loopGain (model.feedback, 0.1));
+            cross = model.pingPong ? 1.0 : unit (model.crossover, 0.0);
+            width = unit (model.width, 1.0);
+            drive = unit (model.drive, 0.0);
+            inputGain = std::pow (10.0, unit (model.inputGain, 0.0));
+            modelType = std::clamp (model.model, 0, 2);
+            const auto slew = unit (model.slew, 0.5);
+            tapSpeed = 1.0 / (1.0 + rate * 0.1 * slew);
+            const auto filterFrequency = [] (double raw) { return 20.0 * std::pow (1037.5, raw); };
+            if (const auto hp = unit (model.highPass, 0.0); hp > 0.0)
+                highPass = detail::Biquad (detail::BiquadResponse::Highpass,
+                    detail::frequencyAngle (filterFrequency (hp), rate), butterworth);
+            const auto lp = filterFrequency (unit (model.lowPass, 1.0));
+            if (lp < rate / 2.0)
+                lowPass = detail::Biquad (detail::BiquadResponse::Lowpass,
+                    detail::frequencyAngle (lp, rate), butterworth);
+            if (modelType != 0)
+            {
+                const auto cutoff = (modelType == 1 ? 12000.0 : 6000.0)
+                    * std::pow (0.05, 1.0 - unit (model.tone, 1.0));
+                tone = detail::Biquad (detail::BiquadResponse::Lowpass,
+                    detail::frequencyAngle (cutoff, rate), butterworth);
+            }
+        }
+        else
+        {
+            const auto& grain = config.grainDelay;
+            timing.length.fill (unit (grain.time, 0.1157894730567932));
+            timing.link = true;
+            dry.fill (mixerGain (static_cast<float> (unit (grain.dry, 1.0))));
+            wet.fill (mixerGain (static_cast<float> (unit (grain.wet, 0.4))));
+            feedback.fill (loopGain (grain.feedback, 0.15));
+            width = unit (grain.width, 0.4);
+            grainPeriod = std::max (1.0, rate / (2.0 + 98.0 * unit (grain.rate, 0.2)));
+            grainDensity = unit (grain.density, 0.6);
+            grainTilt = unit (grain.tilt, 0.5);
+            grainSpread = unit (grain.spread, 0.5);
+            grainDetune = unit (grain.detune, 0.0);
+            grainPitch = 4.0 * (unit (grain.pitch, 1.0) - 1.0);
         }
         prepareTempo (120.0);
     }
@@ -467,42 +519,143 @@ struct DelayState
         tempo = bpm;
         for (std::size_t ch = 0; ch < 2; ++ch)
         {
-            const auto raw = unit (timing.length[1], 0.25);
+            const auto raw = unit (
+                timing.length[kind == EffectType::SimpleDelay || timing.link ? 1 : ch], 0.25);
             const auto beats = delayBeats[static_cast<std::size_t> (
                 std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
             const auto delay = rate * (timing.sync ? beats * 60.0 / bpm : 2.0 * raw);
-            target[ch] = 1.0 + delay;
+            target[ch] = 1.0 + (kind == EffectType::GrainDelay ? std::floor (delay) : delay);
         }
         if (line.valid == 0)
             tap = target;
     }
 
+    std::array<double, 2> grainOutput() noexcept
+    {
+        if (grainClock <= 0.0 && grainDensity > 0.0)
+        {
+            auto& grain = grains[nextGrain];
+            nextGrain = (nextGrain + 1) % grains.size();
+            const auto random = [&]
+            {
+                seed = 1664525U * seed + 1013904223U;
+                return static_cast<double> (seed >> 8) / 8388608.0 - 1.0;
+            };
+            grain = {0.0, std::max (2.0, grainPeriod * (0.5 + 3.5 * grainDensity)),
+                     std::exp2 (grainPitch + grainDetune * random() / 6.0),
+                     random() * grainSpread, random() * width};
+            grainClock += grainPeriod;
+        }
+        grainClock -= 1.0;
+        std::array<double, 2> output {};
+        double windowSum = 0.0;
+        for (auto& grain : grains)
+        {
+            if (grain.age >= grain.duration)
+                continue;
+            const auto phase = grain.age / grain.duration;
+            const auto peak = 0.1 + 0.8 * grainTilt;
+            const auto shape = phase < peak ? phase / peak : (1.0 - phase) / (1.0 - peak);
+            const auto window = shape * shape * (3.0 - 2.0 * shape);
+            const auto frames = target[0] * (1.0 + 0.5 * grain.offset)
+                + std::max (0.0, grain.step - 1.0) * grain.duration
+                + (1.0 - grain.step) * grain.age++;
+            output[0] += (1.0 - std::max (0.0, grain.pan)) * window * line.read (0, frames);
+            output[1] += (1.0 + std::min (0.0, grain.pan)) * window * line.read (1, frames);
+            windowSum += window;
+        }
+        const auto gain = grainDensity / std::max (1.0, windowSum);
+        return {gain * output[0], gain * output[1]};
+    }
+
     void process (float& left, float& right) noexcept
     {
+        if (kind == EffectType::SimpleDelay)
+        {
+            const std::array<double, 2> input {finiteValue (left), finiteValue (right)};
+            std::array<double, 2> delayed {};
+            for (std::size_t ch = 0; ch < 2; ++ch)
+            {
+                tap[ch] = target[ch];
+                delayed[ch] = line.read (ch, tap[ch]);
+            }
+            line.write (
+                input[0] + feedback[0] * delayed[0],
+                input[1] + feedback[1] * delayed[1]);
+            left = finiteSample (input[0] + wet[0] * delayed[0]);
+            right = finiteSample (input[1] + wet[1] * delayed[1]);
+            return;
+        }
+
         const std::array<double, 2> input {finiteValue (left), finiteValue (right)};
         std::array<double, 2> delayed {};
-        for (std::size_t ch = 0; ch < 2; ++ch)
+        if (kind == EffectType::GrainDelay)
+            delayed = grainOutput();
+        else
+            for (std::size_t ch = 0; ch < 2; ++ch)
+            {
+                tap[ch] += (target[ch] - tap[ch]) * tapSpeed;
+                delayed[ch] = line.read (ch, tap[ch]);
+            }
+
+        std::array<double, 2> next = input;
+        if (kind == EffectType::ModelDelay)
+            for (std::size_t ch = 0; ch < 2; ++ch)
+            {
+                double signal = inputGain * input[ch] + feedback[ch]
+                    * ((1.0 - cross) * delayed[ch] + cross * delayed[1 - ch]);
+                if (inputGain > 1.0 || drive > 0.0 || modelType != 0)
+                {
+                    const auto amount = 1.0 + 12.0 * drive + 0.5 * modelType;
+                    signal = std::tanh (signal * amount) / amount;
+                }
+                signal = highPass.process (signal, highHistory[ch]);
+                next[ch] = tone.process (lowPass.process (signal, lowHistory[ch]), toneHistory[ch]);
+            }
+        else
+            for (std::size_t ch = 0; ch < 2; ++ch)
+                next[ch] += feedback[ch] * delayed[ch];
+        line.write (next[0], next[1]);
+        if (kind == EffectType::ModelDelay)
         {
-            tap[ch] = target[ch];
-            delayed[ch] = line.read (ch, tap[ch]);
+            const auto mid = 0.5 * (delayed[0] + delayed[1]);
+            const auto side = 0.5 * width * (delayed[0] - delayed[1]);
+            delayed = {mid + side, mid - side};
         }
-        line.write (
-            input[0] + feedback[0] * delayed[0],
-            input[1] + feedback[1] * delayed[1]);
-        left = finiteSample (input[0] + wet[0] * delayed[0]);
-        right = finiteSample (input[1] + wet[1] * delayed[1]);
+        left = finiteSample (dry[0] * input[0] + wet[0] * delayed[0]);
+        right = finiteSample (dry[1] * input[1] + wet[1] * delayed[1]);
     }
 
     void reset() noexcept
     {
         line.reset();
         tap = target;
+        lowHistory = highHistory = toneHistory = {};
+        grains = {};
+        seed = 1;
+        grainClock = 0.0;
+        nextGrain = 0;
     }
 
     DelayLine line;
+    EffectType kind;
     DelayTimingConfig timing;
-    double rate, tempo = 0.0;
-    std::array<double, 2> wet {}, feedback {}, target {}, tap {};
+    double rate, tempo = 0.0, tapSpeed = 1.0;
+    std::array<double, 2> dry {}, wet {}, feedback {}, target {}, tap {};
+    double cross = 0.0, width = 1.0, drive = 0.0, inputGain = 1.0;
+    int modelType = 0;
+    detail::Biquad lowPass, highPass, tone;
+    std::array<detail::Biquad::History, 2> lowHistory {}, highHistory {}, toneHistory {};
+    struct Grain
+    {
+        double age, duration, step, offset, pan;
+    };
+    std::array<Grain, 4> grains {};
+    double grainPeriod = 1.0, grainClock = 0.0;
+    double grainDensity = 0.0, grainTilt = 0.5, grainSpread = 0.5, grainDetune = 0.0;
+    double grainPitch = 0.0;
+    std::size_t nextGrain = 0;
+    std::uint32_t seed = 1;
 };
 
 struct SlotState
@@ -562,6 +715,8 @@ struct SlotState
                 break;
             }
             case EffectType::SimpleDelay:
+            case EffectType::ModelDelay:
+            case EffectType::GrainDelay:
                 delay = std::make_unique<DelayState> (config, sampleRate);
                 break;
             case EffectType::UtilityGain:
@@ -635,6 +790,8 @@ struct SlotState
                 }
                 break;
             case EffectType::SimpleDelay:
+            case EffectType::ModelDelay:
+            case EffectType::GrainDelay:
                 delay->prepareTempo (bpm);
                 for (std::size_t frame = 0; frame < frames; ++frame)
                     delay->process (left[frame], right[frame]);

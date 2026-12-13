@@ -3060,10 +3060,15 @@ TEST_CASE("the delay graph changes tempo and resets without audio allocations")
     using solstice::synth::EffectType;
     auto runtime = compileRuntimePreset (*graphDocument(), GeneratedAssets {});
     REQUIRE(runtime.preset);
-    auto& slot = runtime.preset->effects.slots[5];
-    slot.type = EffectType::SimpleDelay;
-    slot.enabled = true;
-    slot.delay.sync = true;
+    constexpr std::array types {
+        EffectType::SimpleDelay, EffectType::ModelDelay, EffectType::GrainDelay};
+    for (std::size_t i = 0; i < types.size(); ++i)
+    {
+        auto& slot = runtime.preset->effects.slots[5 + i];
+        slot.type = types[i];
+        slot.enabled = true;
+        slot.delay.sync = true;
+    }
     PresetProcessor processor (*runtime.preset, 384000.0);
     StereoBlock output;
     PerformanceSnapshot performance;

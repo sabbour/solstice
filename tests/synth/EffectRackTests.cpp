@@ -468,7 +468,8 @@ TEST_CASE("implemented effects accept a deterministic musical note and release t
 {
     for (const auto type : {EffectType::Bitcrusher, EffectType::SimpleDistortion,
                             EffectType::Equalizer, EffectType::Filter,
-                            EffectType::SimpleDelay, EffectType::UtilityGain})
+                            EffectType::SimpleDelay, EffectType::ModelDelay,
+                            EffectType::GrainDelay, EffectType::UtilityGain})
     {
         CAPTURE(static_cast<int> (type));
         EffectRackConfig config;
@@ -573,4 +574,72 @@ TEST_CASE("Delay rack prepares all twelve rings at the active sample rate")
                           audio.fx2Left.data(), audio.fx2Right.data(), audio.fx1Left.size(), 120.0);
         CHECK(audio.fx1Left[0] == 1.0F);
     }
+}
+
+TEST_CASE("Model Delay filters wet audio and can send feedback to the other channel")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::ModelDelay;
+    effect.enabled = true;
+    effect.delay.length = {0.0, 0.0};
+    effect.modelDelay.wet = 1.0;
+    effect.modelDelay.feedback = 0.5;
+    effect.modelDelay.pingPong = true;
+    LaneBuffer<256> echoes;
+    echoes.fx1Left[0] = 1.0F;
+    process (config, echoes, 1000.0);
+    CHECK(echoes.fx1Left[0] == 0.0F);
+    CHECK(echoes.fx1Left[1] == 1.0F);
+    CHECK(echoes.fx1Right[2] == 0.5F);
+    CHECK(echoes.fx1Left[3] == 0.25F);
+    effect.modelDelay.lowPass = 0.2;
+    effect.modelDelay.feedback = 0.0;
+    LaneBuffer<4096> low, high;
+    sine (low.fx1Left, 40.0, 48000.0);
+    sine (high.fx1Left, 8000.0, 48000.0);
+    process (config, low);
+    process (config, high);
+    CHECK(rms (high.fx1Left, 512) < 0.1 * rms (low.fx1Left, 512));
+}
+
+TEST_CASE("Grain Delay keeps independent dry and wet paths and resets its grains and history")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::GrainDelay;
+    effect.enabled = true;
+    effect.grainDelay.time = 0.02;
+    effect.grainDelay.dry = 0.0;
+    effect.grainDelay.wet = 1.0;
+    effect.grainDelay.detune = 0.5;
+    effect.grainDelay.pitch = 0.75;
+    LaneBuffer<4096> input;
+    sine (input.fx1Left, 440.0, 8000.0);
+    const auto render = [&] (EffectRack& rack, auto audio)
+    {
+        constexpr std::size_t split = 319;
+        for (const auto [start, count] :
+             {std::pair {std::size_t (0), split}, {split, 4096 - split}})
+            rack.processBlock (audio.fx1Left.data() + start, audio.fx1Right.data() + start,
+                               audio.fx2Left.data() + start, audio.fx2Right.data() + start,
+                               count);
+        return audio;
+    };
+    EffectRack rack (config, 8000.0);
+    const auto wet = render (rack, input);
+    CHECK(wet.fx1Left[10] == 0.0F);
+    CHECK(rms (wet.fx1Left, 1024) > 0.01);
+    CHECK(wet.fx1Left != input.fx1Left);
+    rack.reset();
+    CHECK_FALSE(hasAudio (render (rack, LaneBuffer<4096> {}).fx1Left));
+    rack.reset();
+    CHECK(render (rack, input).fx1Left == wet.fx1Left);
+    effect.grainDelay.dry = 0.5;
+    effect.grainDelay.wet = 0.0;
+    process (config, input, 8000.0);
+    CHECK(input.fx1Left[10] == doctest::Approx (0.333870451 * 0.25
+        * std::sin (2.0 * pi * 440.0 * 10.0 / 8000.0)));
 }

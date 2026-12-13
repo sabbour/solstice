@@ -132,6 +132,22 @@ struct SimpleDelayConfig
     std::array<double, 2> wet {0.6, 0.6};
 };
 
+/** Model Delay settings. The settings own no state and copy without failure on any thread. */
+struct ModelDelayConfig
+{
+    int model = 0;
+    bool pingPong = false;
+    double lowPass = 1.0, highPass = 0.0, inputGain = 0.0, drive = 0.0;
+    double slew = 0.5, feedback = 0.1, crossover = 0.0, tone = 1.0, width = 1.0, wet = 0.5;
+};
+
+/** Grain Delay settings. The settings own no state and copy without failure on any thread. */
+struct GrainDelayConfig
+{
+    double time = 0.1157894730567932, rate = 0.2, density = 0.6, tilt = 0.5, spread = 0.5;
+    double detune = 0.0, pitch = 1.0, width = 0.4, dry = 1.0, wet = 0.4, feedback = 0.15;
+};
+
 /**
  * One compiled effect slot. The slot owns copied values and has no state.
  * Any thread can copy it without failure.
@@ -147,6 +163,8 @@ struct EffectSlotConfig
     EffectFilterConfig filter;
     DelayTimingConfig delay;
     SimpleDelayConfig simpleDelay;
+    ModelDelayConfig modelDelay;
+    GrainDelayConfig grainDelay;
     // Utility coefficients map left and right input to each output before lane gain.
     std::array<std::array<float, 2>, 2> utilityStereo {{{1.0F, 0.0F}, {0.0F, 1.0F}}};
     ChorusConfig chorus;

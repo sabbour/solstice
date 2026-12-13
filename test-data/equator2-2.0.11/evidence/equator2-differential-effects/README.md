@@ -207,3 +207,13 @@ An unfiltered `index.json` binds 23 base rows and 92 base case WAV files. It als
 The [Simple Delay matrix](simple-delay-matrix.jsonl) records all 23 cases. Every preset hash matches the frozen manifest. All 23 isolated cases pass every metric and the aligned residual. The end-to-end source comparison remains separate, because the empty-rack source has its own measured difference.
 
 The default isolated residual is `5.13319503268759e-8`. The largest isolated residual is `9.777332541885733e-8` at Right Feedback `0`. The tolerance is `0.000030517578125`.
+
+## Model and Grain Delay
+
+The frozen matrix has 46 Model Delay cases and 36 Grain Delay cases. It keeps the control renders that prove the fixed source and routing state.
+
+The Model Delay cases cover its model, Ping Pong, filters, Input Gain, Drive, Slew, Feedback, Crossover, Tone, Width, Dry / Wet, times, Sync, and Link. The Grain Delay cases cover Time, Rate, Density, Tilt, Spread, Detune, Pitch, Width, Dry, Wet, Feedback, and Sync.
+
+The isolated proof renders both engines from the same dry-input WAV samples. It requires equal target and input latency. It requires every source and routing readback value to match. Every case keeps both Equator2 and Solstice WAV repeats. The run writes 328 case WAV files and two dry-input WAV files.
+
+The proof uses an aligned residual of `max(RMS(r1 - n1), RMS(r2 - n2))`. The tolerance adds the two repeat residuals and `1/32768`. The strict result requires every metric and the residual to pass.
