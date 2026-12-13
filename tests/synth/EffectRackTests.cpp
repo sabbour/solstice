@@ -128,7 +128,7 @@ TEST_CASE("effect slots run in stored order inside each lane")
     CHECK(lanes.fx2Left.front() == 1.0F);
 }
 
-TEST_CASE("Mixed feeds the processed FX 1 signal into FX 2 and Parallel keeps the lanes separate")
+TEST_CASE("Mixed sends the processed FX 1 signal to FX 2 without a direct copy")
 {
     for (const auto routing : {EffectRouting::Mixed, EffectRouting::Parallel})
     {
@@ -141,7 +141,7 @@ TEST_CASE("Mixed feeds the processed FX 1 signal into FX 2 and Parallel keeps th
         lanes.fx1Left.fill (0.5F);
         lanes.fx2Left.fill (0.25F);
         process (config, lanes);
-        CHECK(lanes.fx1Left.front() == 0.25F);
+        CHECK(lanes.fx1Left.front() == (routing == EffectRouting::Mixed ? 0.0F : 0.25F));
         CHECK(lanes.fx2Left.front() == (routing == EffectRouting::Mixed ? 0.25F : 0.125F));
     }
 }
@@ -187,8 +187,8 @@ TEST_CASE("Bitcrusher reduces sample rate and amplitude resolution")
     process (config, lanes);
     for (std::size_t frame = 0; frame < 64; ++frame)
     {
-        CHECK(lanes.fx1Left[frame] == 0.5F);
-        CHECK(lanes.fx1Right[frame] == -0.5F);
+        CHECK(lanes.fx1Left[frame] == doctest::Approx (0.33387048));
+        CHECK(lanes.fx1Right[frame] == doctest::Approx (-0.33387048));
     }
     for (std::size_t frame = 64; frame < lanes.fx1Left.size(); ++frame)
     {
@@ -218,6 +218,11 @@ TEST_CASE("Simple Distortion creates a nonlinear output and supports a dry mix")
     dry.fx1Left = input;
     process (config, dry);
     CHECK(dry.fx1Left == input);
+
+    config.slots[0].simpleDistortion.level = 0.4F;
+    dry.fx1Left = input;
+    process (config, dry);
+    CHECK(rms (dry.fx1Left) / rms (input) == doctest::Approx (0.24750067));
 }
 
 TEST_CASE("five-band EQ applies the stored peaking response")

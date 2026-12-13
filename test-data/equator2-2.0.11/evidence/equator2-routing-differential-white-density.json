@@ -1,0 +1,28 @@
+{
+  "solsticeCommit": "3de1a708a7e1296e0cc69daa7eb23238a223e388",
+  "baseline": "equator2-routing-differential-source-tail.jsonl",
+  "caseCount": 699,
+  "statusCounts": {
+    "match-within-tolerance": 73,
+    "mismatch": 618,
+    "blocked": 8
+  },
+  "identicalCaseRows": 699,
+  "caseRowsSha256": "e21a14854e5e4ac87e52bfc80f2e07d309a1865c839337218579d61a1c465c67",
+  "firstMismatch": {
+    "field": "Source 1 Level",
+    "raw": "0.5",
+    "presetSha256": "B2D3596855D22C84CFE0FFFDFCB6F70D736714378908728562740987F2D97A44",
+    "firstMismatch": "outputRms",
+    "metric": {
+      "equator2": 0.10878022320003519,
+      "solstice": 0.10944973300853159,
+      "equator2RepeatNoise": 0.0,
+      "solsticeRepeatNoise": 0.0,
+      "quantizationFloor": 3.0517578125e-05,
+      "difference": 0.00066950980849639,
+      "tolerance": 3.0517578125e-05,
+      "matches": false
+    }
+  }
+}

@@ -12,6 +12,7 @@ namespace solstice::synth
 namespace
 {
 constexpr double butterworth = 0.70710678118654752;
+constexpr double combOutputGain = 1.41421356237309505;
 
 using detail::Biquad;
 using Response = detail::BiquadResponse;
@@ -29,6 +30,23 @@ double clean (double value) noexcept
 double angle (double cutoffHz, double rate) noexcept
 {
     return detail::frequencyAngle (cutoffHz, rate);
+}
+
+double resonanceQ (FilterType type, double resonance) noexcept
+{
+    if (type == FilterType::LP12)
+    {
+        const double squared = resonance * resonance;
+        const double fourth = squared * squared;
+        return 0.7 * std::pow (10.0, resonance) / std::max (0.16, 1.0 - fourth);
+    }
+    constexpr std::array<double, 13> nominalQ {
+        0.88, 0.595, 0.53, 0.28, 0.585, 0.68, 1.0,
+        0.50, 0.505, 0.524, 0.68, 0.68, 0.68
+    };
+    const auto nominal = nominalQ[static_cast<std::size_t> (type)];
+    return nominal * (butterworth + resonance * (4.0 - butterworth))
+        / (butterworth + 0.1 * (4.0 - butterworth));
 }
 
 struct StateVariable
@@ -73,7 +91,8 @@ double fold (double input) noexcept
 struct FilterProcessor::State
 {
     State (const FilterConfig& config, double rate)
-        : type (config.type), toneEnabled (config.toneEnabled), tonePost (config.tonePost)
+        : type (config.type), toneEnabled (config.toneEnabled), tonePost (config.tonePost),
+          sampleRate (rate)
     {
         const double drive = bounded (config.drive, 0.0, 1.0, 0.0);
         driveGain = std::exp2 (4.0 * drive);
@@ -88,9 +107,11 @@ struct FilterProcessor::State
         }
         else if (type == FilterType::Saturation || type == FilterType::Wavefolder)
         {
+            driveGain = 1.0 + 15.0 * drive;
             bias = 0.75 * bounded (config.waveshaperBias, 0.0, 1.0, 0.0);
             level = bounded (config.waveshaperLevel, 0.0, 1.0, 1.0);
             biasOutput = shape (bias);
+            shaperLowpass = Biquad (Response::Lowpass, angle (0.22 * rate, rate), butterworth);
         }
         else
         {
@@ -106,12 +127,17 @@ struct FilterProcessor::State
             cascade = type == FilterType::LP24 || type == FilterType::HP24
                 || (type >= FilterType::SvLP24 && type <= FilterType::SvHP24);
             stateVariable = type >= FilterType::SvLP12 && type <= FilterType::SvHP24;
-            const double q = butterworth + bounded (config.resonance, 0.0, 1.0, 0.1) * (4.0 - butterworth);
-            const double w = angle (bounded (config.cutoffHz, 20.0, 15000.0, 1000.0), rate);
-            if (stateVariable)
-                sv = {StateVariable (w, q), StateVariable (w, butterworth)};
-            else
-                biquad = {Biquad (response, w, q), Biquad (response, w, butterworth)};
+            q = resonanceQ (type, bounded (config.resonance, 0.0, 1.0, 0.1));
+            secondQ = stateVariable ? 0.775 : type == FilterType::HP24 ? 0.42 : 0.782;
+            if (type == FilterType::SvBP24)
+                responseGain = 0.759;
+            else if (type == FilterType::HP24)
+                responseGain = 1.02;
+            else if (response == Response::Bandpass || type == FilterType::HP12 || type == FilterType::SvHP12)
+                responseGain = 1.055;
+            cutoff = bounded (config.cutoffHz, 20.0, 15000.0, 1000.0);
+            keytracking = bounded (config.keytracking, -1.0, 1.0, 0.0);
+            tune (60);
         }
         if (toneEnabled)
         {
@@ -122,11 +148,13 @@ struct FilterProcessor::State
         }
     }
 
-    void reset() noexcept
+    void reset (int note) noexcept
     {
         channels = {};
-        std::fill (delay.begin(), delay.end(), std::array<double, 2> {});
         write = 0;
+        validFrames = 0;
+        if (keytracking != 0.0 && note != tunedNote)
+            tune (note);
     }
 
     float process (float input, std::size_t index) noexcept
@@ -139,13 +167,15 @@ struct FilterProcessor::State
         {
             const auto tap = write >= delayFrames ? write - delayFrames : write + delay.size() - delayFrames;
             const auto older = tap == 0 ? delay.size() - 1 : tap - 1;
-            const double past = delay[tap][index];
-            const double delayed = past + delayFraction * (delay[older][index] - past);
+            const double past = validFrames >= delayFrames ? delay[tap][index] : 0.0;
+            const double earlier = validFrames > delayFrames ? delay[older][index] : 0.0;
+            const double delayed = past + delayFraction * (earlier - past);
             delay[write][index] = clean (value + feedback * delayed);
-            value = (1.0 - combWet) * value + combWet * delayed;
+            value = combOutputGain * ((1.0 - combWet) * value + combWet * delayed);
         }
         else if (type == FilterType::Saturation || type == FilterType::Wavefolder)
-            value = level * (shape (driveGain * value + bias) - biasOutput);
+            value = shaperLowpass.process (
+                level * (shape (driveGain * value + bias) - biasOutput), channel.shaperLowpass);
         else
         {
             if (driveGain != 1.0)
@@ -162,6 +192,7 @@ struct FilterProcessor::State
                 if (cascade)
                     value = biquad[1].process (value, channel.biquad[1]);
             }
+            value *= responseGain;
         }
         if (toneEnabled && tonePost)
             value = tone (value, channel);
@@ -171,7 +202,11 @@ struct FilterProcessor::State
 
     void advance() noexcept
     {
-        if (! delay.empty() && ++write == delay.size())
+        if (delay.empty())
+            return;
+        if (validFrames <= delayFrames)
+            ++validFrames;
+        if (++write == delay.size())
             write = 0;
     }
 
@@ -180,8 +215,18 @@ private:
     {
         std::array<Biquad::History, 2> biquad;
         std::array<StateVariable::History, 2> sv;
-        Biquad::History toneHighpass, toneLowpass;
+        Biquad::History toneHighpass, toneLowpass, shaperLowpass;
     };
+
+    void tune (int note) noexcept
+    {
+        tunedNote = note;
+        const double w = angle (cutoff * std::exp2 (keytracking * (note - 60) / 12.0), sampleRate);
+        if (stateVariable)
+            sv = {StateVariable (w, q), StateVariable (w, secondQ)};
+        else
+            biquad = {Biquad (response, w, q), Biquad (response, w, secondQ)};
+    }
 
     double shape (double input) const noexcept
     {
@@ -195,16 +240,19 @@ private:
 
     FilterType type;
     bool toneEnabled, tonePost;
+    double sampleRate, cutoff = 0.0, q = butterworth, secondQ = butterworth, keytracking = 0.0;
+    double responseGain = 1.0;
+    int tunedNote = 60;
     Response response = Response::Lowpass;
     bool stateVariable = false, cascade = false;
     double driveGain = 1.0, bias = 0.0, biasOutput = 0.0, level = 1.0;
     double delayFraction = 0.0, combWet = 0.0, feedback = 0.0;
-    std::size_t delayFrames = 0, write = 0;
+    std::size_t delayFrames = 0, write = 0, validFrames = 0;
     std::vector<std::array<double, 2>> delay;
     std::array<Channel, 2> channels {};
     std::array<Biquad, 2> biquad;
     std::array<StateVariable, 2> sv;
-    Biquad toneHighpass, toneLowpass;
+    Biquad toneHighpass, toneLowpass, shaperLowpass;
 };
 
 FilterProcessor::FilterProcessor (const FilterConfig& config, double sampleRate)
@@ -217,10 +265,10 @@ FilterProcessor::FilterProcessor (const FilterConfig& config, double sampleRate)
 
 FilterProcessor::~FilterProcessor() = default;
 
-void FilterProcessor::reset() noexcept
+void FilterProcessor::reset (int note) noexcept
 {
     if (state)
-        state->reset();
+        state->reset (std::clamp (note, 0, 127));
 }
 
 void FilterProcessor::processBlock (float* left, float* right, std::size_t frames) noexcept

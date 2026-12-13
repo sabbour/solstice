@@ -1,5 +1,6 @@
 #include "EffectRack.h"
 #include "Biquad.h"
+#include "Modulation.h"
 
 #include <algorithm>
 #include <array>
@@ -22,11 +23,6 @@ float finiteSample (double value) noexcept
 {
     const double limit = static_cast<double> (std::numeric_limits<float>::max());
     return static_cast<float> (std::clamp (finiteValue (value), -limit, limit));
-}
-
-float finiteGain (float input, float gain) noexcept
-{
-    return finiteSample (static_cast<double> (input) * gain);
 }
 
 float finiteAdd (float left, float right) noexcept
@@ -62,7 +58,7 @@ struct BitcrusherState
         : drive (unit (config.drive, 0.0)),
           crush (unit (config.crush, 0.0)),
           dryWet (unit (config.dryWet, 1.0)),
-          level (unit (config.level, 1.0)),
+          level (mixerGain (static_cast<float> (unit (config.level, 1.0)))),
           toneEnabled (unit (config.tone, 1.0) < 1.0),
           stride (1 + static_cast<std::size_t> (std::round (
               63.0 * std::pow (unit (config.reduce, 0.0), 2.0)))),
@@ -120,7 +116,7 @@ struct SimpleDistortionState
         : drive (1.0 + 12.0 * unit (config.drive, 0.2)),
           fuzz (unit (config.fuzz, 0.75)),
           dryWet (unit (config.dryWet, 1.0)),
-          level (unit (config.level, 0.4)),
+          level (mixerGain (static_cast<float> (unit (config.level, 0.4)))),
           bass (detail::BiquadResponse::LowShelf,
               detail::frequencyAngle (120.0, sampleRate), butterworth,
               24.0 * (unit (config.bass, 0.5) - 0.5)),
@@ -144,8 +140,7 @@ struct SimpleDistortionState
         shaped = (1.0 - fuzz) * std::tanh (shaped) + fuzz * fold (shaped);
         if (toneEnabled)
             shaped = tone.process (shaped, history.tone);
-        shaped *= level;
-        return finiteSample ((1.0 - dryWet) * dry + dryWet * shaped);
+        return finiteSample (level * ((1.0 - dryWet) * dry + dryWet * shaped));
     }
 
     void reset() noexcept { histories = {}; }
@@ -202,6 +197,7 @@ struct SlotState
     EffectType type = EffectType::Empty;
     bool enabled = false;
     float utilityGain = 1.0F;
+    std::array<std::array<float, 2>, 2> utilityStereo {};
     double dryWet = 1.0;
     std::unique_ptr<BitcrusherState> bitcrusher;
     std::unique_ptr<SimpleDistortionState> simpleDistortion;
@@ -236,6 +232,7 @@ struct SlotState
             }
             case EffectType::UtilityGain:
                 utilityGain = std::max (0.0F, config.utilityGain);
+                utilityStereo = config.utilityStereo;
                 break;
             default:
                 break;
@@ -285,8 +282,9 @@ struct SlotState
             case EffectType::UtilityGain:
                 for (std::size_t frame = 0; frame < frames; ++frame)
                 {
-                    left[frame] = finiteGain (left[frame], utilityGain);
-                    right[frame] = finiteGain (right[frame], utilityGain);
+                    const double l = left[frame], r = right[frame];
+                    left[frame] = finiteSample (utilityGain * (utilityStereo[0][0] * l + utilityStereo[0][1] * r));
+                    right[frame] = finiteSample (utilityGain * (utilityStereo[1][0] * l + utilityStereo[1][1] * r));
                 }
                 break;
             default:
@@ -348,6 +346,8 @@ void EffectRack::processBlock (float* fx1Left, float* fx1Right, float* fx2Left, 
         {
             fx2Left[frame] = finiteAdd (fx2Left[frame], fx1Left[frame]);
             fx2Right[frame] = finiteAdd (fx2Right[frame], fx1Right[frame]);
+            fx1Left[frame] = 0.0F;
+            fx1Right[frame] = 0.0F;
         }
     for (std::size_t slot = 6; slot < 12; ++slot)
         state->slots[slot].processBlock (fx2Left, fx2Right, frames);

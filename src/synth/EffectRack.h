@@ -116,6 +116,8 @@ struct EffectSlotConfig
     SimpleDistortionConfig simpleDistortion;
     EqualizerConfig equalizer;
     EffectFilterConfig filter;
+    // Utility coefficients map left and right input to each output before lane gain.
+    std::array<std::array<float, 2>, 2> utilityStereo {{{1.0F, 0.0F}, {0.0F, 1.0F}}};
 };
 
 /**
@@ -145,7 +147,8 @@ public:
     void reset() noexcept;
 
     // Audio thread. Overwrites four distinct buffers of at least frames samples.
-    // Empty, disabled, and bypassed effects leave the input samples unchanged.
+    // Mixed transfers FX 1 into FX 2 and clears FX 1. Parallel keeps them separate.
+    // Empty and disabled slots pass audio unchanged. Bypass leaves both inputs unchanged.
     void processBlock (float* fx1Left, float* fx1Right, float* fx2Left, float* fx2Right,
                        std::size_t frames) noexcept;
 

@@ -245,6 +245,169 @@ TEST_CASE("processor render repeats exactly")
     CHECK(first.right == second.right);
 }
 
+TEST_CASE("Mono White Noise has triangular peaks at the reference level")
+{
+    SourceProcessorConfig config;
+    config.source = SourceType::Noise;
+    config.level = 1.0F;
+    const std::vector<MidiEvent> events {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    const auto output = render (config, events, 65536);
+    const auto level = rms (output.left);
+    double peak = 0.0;
+    double fourthMoment = 0.0;
+    for (const double sample : output.left)
+    {
+        peak = std::max (peak, std::abs (sample));
+        fourthMoment += sample * sample * sample * sample;
+    }
+    CHECK(level == doctest::Approx (0.992 / std::sqrt (6.0)).epsilon (0.006));
+    CHECK(peak / level == doctest::Approx (std::sqrt (6.0)).epsilon (0.03));
+    CHECK(fourthMoment / (output.left.size() * std::pow (level, 4)) == doctest::Approx (2.4).epsilon (0.02));
+}
+
+TEST_CASE("White Noise width separates both draws without changing their sequence")
+{
+    SourceProcessorConfig config;
+    config.source = SourceType::Noise;
+    config.level = 1.0F;
+    config.noiseDensity = 0.5F;
+    const std::vector<MidiEvent> events {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    constexpr std::size_t frames = 65536;
+    const auto mono = render (config, events, frames);
+    config.noiseWidth = 1.0F;
+    const auto wide = render (config, events, frames);
+    config.noiseWidth = 0.5F;
+    const auto half = render (config, events, frames);
+    double largestError = 0.0;
+    std::size_t occupiedLeft = 0, occupiedRight = 0;
+    for (std::size_t i = 0; i < frames; ++i)
+    {
+        largestError = std::max ({largestError,
+            std::abs (mono.left[i] - (wide.left[i] + wide.right[i]) / std::sqrt (2.0)),
+            std::abs (half.left[i] - 0.5 * (mono.left[i] + wide.left[i])),
+            std::abs (half.right[i] - 0.5 * (mono.right[i] + wide.right[i]))});
+        occupiedLeft += wide.left[i] != 0.0F;
+        occupiedRight += wide.right[i] != 0.0F;
+    }
+    CHECK(largestError < 1e-6);
+    CHECK(static_cast<double> (occupiedLeft) / frames == doctest::Approx (0.0625).epsilon (0.05));
+    CHECK(static_cast<double> (occupiedRight) / frames == doctest::Approx (0.0625).epsilon (0.05));
+}
+
+TEST_CASE("White Noise density changes sample occupancy instead of scaling every sample")
+{
+    SourceProcessorConfig config;
+    config.source = SourceType::Noise;
+    config.level = 1.0F;
+    const std::vector<MidiEvent> events {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    constexpr std::size_t frames = 65536;
+    const auto full = rms (render (config, events, frames).left);
+    for (const auto [density, occupancy, gain] : {std::array {0.0F, 0.0F, 0.0F}, {0.5F, 0.1211F, 0.4195F}})
+    {
+        CAPTURE(density);
+        config.noiseDensity = density;
+        const auto output = render (config, events, frames);
+        const auto active = std::count_if (output.left.begin(), output.left.end(), [] (float value) { return value != 0.0F; });
+        CHECK(std::abs (static_cast<double> (active) / frames - occupancy) < 0.005);
+        CHECK(std::abs (rms (output.left) / full - gain) < 0.008);
+    }
+}
+
+TEST_CASE("Pink Noise keeps low octave energy without overwhelming White Noise")
+{
+    using solstice::synth::NoiseType;
+    constexpr std::size_t frames = 65536;
+    constexpr std::size_t window = 256;
+    const std::vector<MidiEvent> events {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    SourceProcessorConfig config;
+    config.source = SourceType::Noise;
+    const auto white = render (config, events, frames);
+    config.noiseType = NoiseType::Pink;
+    const auto pink = render (config, events, frames);
+    const auto gainRatio = rms (pink.left) / rms (white.left);
+    CHECK(gainRatio > 0.15);
+    CHECK(gainRatio < 0.25);
+
+    std::vector<float> lowBand (frames / window);
+    for (std::size_t i = 0; i < frames; ++i)
+        lowBand[i / window] += pink.left[i] / window;
+    const auto lowRatio = rms (lowBand) / rms (pink.left);
+    CHECK(lowRatio > 0.55);
+    CHECK(lowRatio < 0.63);
+    CHECK(pink.left == pink.right);
+    CHECK(pink.left == render (config, events, frames).left);
+}
+
+TEST_CASE("Pink Noise density gates the filtered channels before mono summing")
+{
+    constexpr std::size_t frames = 65536;
+    constexpr auto threshold = 0.2976 / (2.0 * 1.4142135623730951);
+    const std::vector<MidiEvent> events {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    SourceProcessorConfig config;
+    config.source = SourceType::Noise;
+    config.noiseType = solstice::synth::NoiseType::Pink;
+    config.noiseWidth = 1.0F;
+    config.level = 1.0F;
+    const auto full = render (config, events, frames);
+    config.noiseDensity = 0.5F;
+    const auto sparse = render (config, events, frames);
+    config.noiseWidth = 0.0F;
+    const auto mono = render (config, events, frames);
+    std::size_t nonzero = 0;
+    double largestError = 0.0;
+    for (std::size_t frame = 0; frame < frames; ++frame)
+    {
+        const auto gate = [threshold] (float sample) { return std::abs (sample) > threshold ? sample : 0.0F; };
+        largestError = std::max ({largestError,
+            static_cast<double> (std::abs (sparse.left[frame] - gate (full.left[frame]))),
+            static_cast<double> (std::abs (sparse.right[frame] - gate (full.right[frame]))),
+            std::abs (mono.left[frame] - (sparse.left[frame] + sparse.right[frame]) / std::sqrt (2.0))});
+        nonzero += sparse.left[frame] != 0.0F;
+    }
+    CHECK(largestError < 1e-6);
+    CHECK(static_cast<double> (nonzero) / frames == doctest::Approx (0.134).epsilon (0.25));
+}
+
+TEST_CASE("Noise Width spreads both channels around the same center")
+{
+    const std::vector<MidiEvent> events {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    SourceProcessorConfig config;
+    config.source = SourceType::Noise;
+    const auto mono = render (config, events, 16384);
+    config.noiseWidth = 0.5F;
+    const auto half = render (config, events, 16384);
+    config.noiseWidth = 1.0F;
+    const auto stereo = render (config, events, 16384);
+
+    CHECK(mono.left == mono.right);
+    CHECK(stereo.left != stereo.right);
+    CHECK(rms (half.left) == doctest::Approx (rms (half.right)).epsilon (0.02));
+    CHECK(rms (mono.left) == doctest::Approx (rms (stereo.left)).epsilon (0.02));
+}
+
+TEST_CASE("Crackle density changes the number of short clicks")
+{
+    const std::vector<MidiEvent> events {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    SourceProcessorConfig config;
+    config.source = SourceType::Noise;
+    config.noiseType = solstice::synth::NoiseType::Crackle;
+    config.noiseWidth = 1.0F;
+    config.noiseDensity = 0.0F;
+    const auto sparse = render (config, events, 16384);
+    config.noiseDensity = 1.0F;
+    const auto dense = render (config, events, 16384);
+    const auto clicks = [] (const auto& audio)
+    {
+        return std::count_if (audio.left.begin(), audio.left.end(), [] (float value)
+        {
+            return value != 0.0F;
+        });
+    };
+    CHECK(clicks (sparse) > 0);
+    CHECK(clicks (dense) > 10 * clicks (sparse));
+    CHECK(clicks (dense) < 1000);
+}
+
 TEST_CASE("pan keeps a hard-left source out of the right channel")
 {
     SourceProcessorConfig config;
@@ -257,6 +420,29 @@ TEST_CASE("pan keeps a hard-left source out of the right channel")
 
     CHECK(rms (output.left) > 0.01);
     CHECK(rms (output.right) == 0.0);
+}
+
+TEST_CASE("source pan follows the measured center and half-pan gains")
+{
+    const std::vector<MidiEvent> events {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    SourceProcessorConfig config;
+    config.pan = -1.0F;
+    const auto hardLeft = rms (render (config, events, 512).left);
+    REQUIRE(hardLeft > 0.0);
+
+    config.pan = 0.0F;
+    const auto center = render (config, events, 512);
+    CHECK(rms (center.left) / hardLeft == doctest::Approx (0.701468).epsilon (0.00001));
+    CHECK(center.left == center.right);
+
+    config.pan = -0.5F;
+    const auto left = render (config, events, 512);
+    CHECK(rms (left.left) / hardLeft == doctest::Approx (0.922334).epsilon (0.00001));
+    CHECK(rms (left.right) / hardLeft == doctest::Approx (0.373802).epsilon (0.00001));
+    config.pan = 0.5F;
+    const auto right = render (config, events, 512);
+    CHECK(left.left == right.right);
+    CHECK(left.right == right.left);
 }
 
 TEST_CASE("phase wraps at 8 kHz for note 127")
@@ -544,7 +730,7 @@ TEST_CASE("proven MPE routes change Glide pitch and Strike output")
     const auto hard = render (
         config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 256);
     REQUIRE(std::abs (hard.left[127]) > 0.001F);
-    const auto velocityRatio = 64.0F / 127.0F;
+    constexpr float velocityRatio = 0.500031F;
     CHECK(soft.left[127]
         == doctest::Approx (hard.left[127] * velocityRatio).epsilon (0.00001));
 }
@@ -612,27 +798,145 @@ TEST_CASE("the source keeps 16 simultaneous notes before voice stealing")
 
 TEST_CASE("decoded wavetable interpolates adjacent cycles and wraps phase")
 {
+    constexpr float centerGain = 0.7071067811865475F;
     const auto table = twoCycleTable();
     SourceProcessorConfig config;
     config.source = SourceType::WavetableAsset;
     config.wavetable = &table;
     config.level = 1.0F;
-    config.pan = -1.0F;
     const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 69, 127}};
     const auto firstCycle = render (config, on, 9, 3520.0);
     config.wavetablePosition = 0.25F;
     const auto blended = render (config, on, 9, 3520.0);
 
-    CHECK(blended.left[0] == doctest::Approx (0.25));
-    CHECK(blended.left[1] == doctest::Approx (0.5));
-    CHECK(blended.left[2] == doctest::Approx (0.75));
-    CHECK(blended.left[7] == doctest::Approx (-0.25));
+    CHECK(blended.left[0] == doctest::Approx (0.25 * centerGain * 0.4960048));
+    CHECK(blended.left[1] == doctest::Approx (0.5 * centerGain * 0.4960048));
+    CHECK(blended.left[2] == doctest::Approx (0.75 * centerGain * 0.4960048));
+    CHECK(blended.left[7] == doctest::Approx (-0.25 * centerGain * 0.4960048));
     CHECK(blended.left[8] == blended.left[0]);
     CHECK(blended.left != firstCycle.left);
     CHECK(blended.left == render (config, on, 9, 3520.0).left);
 
     config.wavetable = nullptr;
     CHECK(rms (render (config, on, 9, 3520.0).left) == 0.0);
+}
+
+TEST_CASE("wavetable pitch fades high harmonics without shifting phase")
+{
+    constexpr auto tau = 6.283185307179586;
+    constexpr auto period = 128.0;
+    constexpr auto sampleRate = 440.0 * period;
+    constexpr auto frames = 512;
+    DecodedWavetable table;
+    table.cycleLength = 2048;
+    table.samples.resize (table.cycleLength);
+    for (std::size_t i = 0; i < table.samples.size(); ++i)
+    {
+        const auto phase = tau * static_cast<double> (i) / table.cycleLength;
+        table.samples[i] = static_cast<float> (
+            0.25 * (std::cos (phase) + std::sin (10.0 * phase) + std::sin (16.0 * phase)));
+    }
+
+    SourceProcessorConfig config;
+    config.source = SourceType::WavetableAsset;
+    config.wavetable = &table;
+    config.level = 1.0F;
+    config.pan = -1.0F;
+    const auto low = render (config, {{MidiEvent::Type::NoteOn, 0, 69, 127}}, frames, sampleRate);
+    const auto high = render (config, {{MidiEvent::Type::NoteOn, 0, 93, 127}}, frames, sampleRate);
+    auto lowError = 0.0;
+    auto highError = 0.0;
+    constexpr auto amplitude = 0.25 * 0.4960048 * 1.42558 / 1.4142135623730951;
+    for (std::size_t i = 0; i < frames; ++i)
+    {
+        const auto phase = tau * static_cast<double> (i) / period;
+        const auto lowExpected = amplitude * (std::cos (phase) + std::sin (10.0 * phase) + std::sin (16.0 * phase));
+        const auto highExpected = amplitude * (std::cos (4.0 * phase) + 0.91036 * std::sin (40.0 * phase));
+        lowError = std::max (lowError, std::abs (low.left[i] - lowExpected));
+        highError = std::max (highError, std::abs (high.left[i] - highExpected));
+    }
+    CHECK(lowError < 0.00011);
+    CHECK(highError < 0.00012);
+}
+
+TEST_CASE("held wavetable notes follow the measured oscillator phase")
+{
+    constexpr auto tau = 6.283185307179586;
+    constexpr auto hardPanGain = 1.42558F / 1.4142135623730951F;
+    constexpr std::size_t frame = 23552;
+    DecodedWavetable table;
+    table.cycleLength = 2048;
+    table.samples.resize (table.cycleLength);
+    for (std::size_t i = 0; i < table.samples.size(); ++i)
+        table.samples[i] = static_cast<float> (std::sin (tau * i / table.cycleLength));
+
+    SourceProcessorConfig config;
+    config.source = SourceType::WavetableAsset;
+    config.wavetable = &table;
+    config.level = 1.0F;
+    config.pan = -1.0F;
+    for (const auto [note, expected] : {std::pair {62, 0.26943323F}, std::pair {74, 0.45309003F}})
+    {
+        CAPTURE(note);
+        const auto audio = render (config, {{MidiEvent::Type::NoteOn, 0, note, 127}}, frame + 1, 48000.0);
+        CHECK(std::abs (audio.left[frame] / hardPanGain - expected) < 0.00001F);
+    }
+}
+
+TEST_CASE("single wavetable oscillator matches held RMS at two levels and pitches")
+{
+    constexpr auto tau = 6.283185307179586;
+    constexpr double unitSineRms = 0.35072836;
+    constexpr auto hardPanGain = 1.42558 / 1.4142135623730951;
+    DecodedWavetable table;
+    table.cycleLength = 2048;
+    table.samples.resize (table.cycleLength);
+    for (std::size_t i = 0; i < table.samples.size(); ++i)
+        table.samples[i] = static_cast<float> (std::sin (tau * i / table.cycleLength));
+
+    SourceProcessorConfig config;
+    config.source = SourceType::WavetableAsset;
+    config.wavetable = &table;
+    config.level = 1.0F;
+    config.pan = -1.0F;
+    for (const auto [note, sustain] : {std::pair {69, 0.25F}, std::pair {93, 0.95F}})
+    {
+        CAPTURE(note);
+        CAPTURE(sustain);
+        config.sustainLevel = sustain;
+        const auto audio = render (config, {{MidiEvent::Type::NoteOn, 0, note, 127}}, 512, 440.0 * 128.0);
+        CHECK(std::abs (rms (audio.left) / hardPanGain - unitSineRms * sustain) < 0.0000002);
+    }
+}
+
+TEST_CASE("the low wavetable bands drop their first excluded harmonic")
+{
+    constexpr auto tau = 6.283185307179586;
+    constexpr std::size_t period = 768;
+    DecodedWavetable table;
+    table.cycleLength = 2048;
+    table.samples.resize (table.cycleLength);
+    for (std::size_t i = 0; i < table.samples.size(); ++i)
+    {
+        const auto phase = tau * static_cast<double> (i) / table.cycleLength;
+        table.samples[i] = static_cast<float> (0.5 * (std::sin (343.0 * phase) + std::sin (344.0 * phase)));
+    }
+
+    SourceProcessorConfig config;
+    config.source = SourceType::WavetableAsset;
+    config.wavetable = &table;
+    config.level = 1.0F;
+    config.pan = -1.0F;
+    const auto audio = render (config, {{MidiEvent::Type::NoteOn, 0, 33, 127}}, period, 42240.0);
+    double retained = 0.0, removed = 0.0;
+    for (std::size_t i = 0; i < period; ++i)
+    {
+        const auto phase = tau * static_cast<double> (i) / period;
+        retained += audio.left[i] * std::sin (343.0 * phase);
+        removed += audio.left[i] * std::sin (344.0 * phase);
+    }
+    CHECK(2.0 * retained / period > 0.1);
+    CHECK(std::abs (2.0 * removed / period) < 0.001);
 }
 
 TEST_CASE("sampler selects a note and velocity region and resamples at the requested pitch")
@@ -655,7 +959,7 @@ TEST_CASE("sampler selects a note and velocity region and resamples at the reque
     config.sampleStartOffset = 0.25F;
     config.level = 1.0F;
 
-    constexpr auto centerGain = 0.7071067811865476;
+    constexpr float centerGain = 0.7071067811865475F;
     const auto atRoot = render (config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 10);
     CHECK(atRoot.left[0] == doctest::Approx (2.0 / 32.0 * centerGain));
     CHECK(atRoot.left[1] == doctest::Approx (2.5 / 32.0 * centerGain));
@@ -678,6 +982,7 @@ TEST_CASE("sampler selects a note and velocity region and resamples at the reque
 
 TEST_CASE("sampler interpolates across the loop seam and releases on note-off")
 {
+    constexpr float centerGain = 0.7071067811865475F;
     auto audio = rampSample();
     audio.loopStart = 1;
     audio.loopEnd = 3;
@@ -687,14 +992,13 @@ TEST_CASE("sampler interpolates across the loop seam and releases on note-off")
     config.sampleRegions = &region;
     config.sampleRegionCount = 1;
     config.level = 1.0F;
-    config.pan = -1.0F;
     config.releaseSeconds = 0.0F;
     const std::vector<MidiEvent> events {
         {MidiEvent::Type::NoteOn, 0, 60, 127},
         {MidiEvent::Type::NoteOff, 9, 60, 0}
     };
     const auto looped = render (config, events, 12);
-    CHECK(looped.left[5] == doctest::Approx (1.5 / 32.0));
+    CHECK(looped.left[5] == doctest::Approx (1.5 / 32.0 * centerGain));
     CHECK(looped.left[6] == looped.left[2]);
     CHECK(looped.left[7] == looped.left[3]);
     CHECK(looped.left[8] == looped.left[4]);
@@ -702,7 +1006,7 @@ TEST_CASE("sampler interpolates across the loop seam and releases on note-off")
 
     region.loop = false;
     const auto oneShot = render (config, events, 12);
-    CHECK(oneShot.left[5] == doctest::Approx (2.5 / 32.0));
+    CHECK(oneShot.left[5] == doctest::Approx (2.5 / 32.0 * centerGain));
     CHECK(oneShot.left[8] > looped.left[8]);
 }
 
@@ -864,7 +1168,9 @@ TEST_CASE("a pitched grain fades within the playable region in either direction"
     {
         config.grainDirection = direction;
         const auto output = render (config, on, 7, 1000.0);
-        CHECK(output.left == std::vector<float> {0.0F, 0.5F, 1.0F, 0.5F, 0.0F, 0.0F, 0.0F});
+        const auto peak = output.left[2];
+        REQUIRE(peak > 0.0F);
+        CHECK(output.left == std::vector<float> {0.0F, 0.5F * peak, peak, 0.5F * peak, 0.0F, 0.0F, 0.0F});
     }
 }
 
@@ -1304,13 +1610,11 @@ TEST_CASE("the compiler configures six source slots that each reach the mix")
     CHECK_FALSE(sources[0].config.pitchKeytracking);
     CHECK(sources[0].config.wavetablePosition == 0.75F);
     CHECK_FALSE(sources[0].config.wavetableMorph);
-    CHECK(sources[0].config.wavetablePulseWidth == 0.625F);
     CHECK(sources[0].config.wavetableSymmetry == -0.375F);
     CHECK(sources[0].config.wavetableUnison == 10);
     CHECK(sources[0].config.wavetableDetune == 0.75F);
     CHECK(sources[0].config.wavetableStereoSpread == 0.5F);
     CHECK(sources[2].instrumentId == granularId);
-    CHECK(sources[2].config.grainRateHz == 50.0F);
     CHECK(sources[2].config.grainReverseChance == 0.75F);
     CHECK(sources[2].config.grainStartRandomDepth == 0.5F);
     CHECK(sources[3].instrumentId == samplerId);
@@ -1380,6 +1684,7 @@ TEST_CASE("the compiler applies the shared Amp Envelope to all six sources")
 
 TEST_CASE("a shared ADSR envelope controls a sample source")
 {
+    constexpr float centerGain = 0.7071067811865475F;
     DecodedAudio audio;
     audio.sampleRate = 1000.0;
     audio.channels = {std::vector<float> (100, 1.0F)};
@@ -1389,7 +1694,6 @@ TEST_CASE("a shared ADSR envelope controls a sample source")
     config.sampleRegions = &region;
     config.sampleRegionCount = 1;
     config.level = 1.0F;
-    config.pan = -1.0F;
     config.envelopeLevel = 0.8F;
     config.attackSeconds = 0.01F;
     config.decaySeconds = 0.01F;
@@ -1402,14 +1706,115 @@ TEST_CASE("a shared ADSR envelope controls a sample source")
     const auto output = render (config, events, 50, 1000.0);
 
     CHECK(output.left[0] == 0.0F);
-    CHECK(output.left[1] == doctest::Approx (0.08));
-    CHECK(output.left[10] == doctest::Approx (0.8));
-    CHECK(output.left[11] == doctest::Approx (0.74));
-    CHECK(output.left[20] == doctest::Approx (0.2));
-    CHECK(output.left[30] == doctest::Approx (0.2));
-    CHECK(output.left[39] == doctest::Approx (0.02));
+    CHECK(output.left[1] == doctest::Approx (0.08 * centerGain));
+    CHECK(output.left[10] == doctest::Approx (0.8 * centerGain));
+    CHECK(output.left[11] == doctest::Approx (0.74 * centerGain));
+    CHECK(output.left[20] == doctest::Approx (0.2 * centerGain));
+    CHECK(output.left[30] == doctest::Approx (0.2 * centerGain));
+    CHECK(output.left[39] == doctest::Approx (0.02 * centerGain));
     CHECK(std::all_of (output.left.begin() + 40, output.left.end(),
         [] (float sample) { return sample == 0.0F; }));
+}
+
+TEST_CASE("a routed Amp Envelope releases on the voice timing grid")
+{
+    const std::array<ModulationCurveInput, 2> points {{
+        {0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 0.0F}
+    }};
+    const auto curve = compileModulationCurve (points.data(), points.size());
+    REQUIRE(curve.valid());
+    solstice::synth::RuntimePreset preset;
+    preset.modulationRoutes[0] = {solstice::synth::RuntimeModulationSource::AmpEnvelope,
+        solstice::synth::RuntimeModulationDestination::OutputDry, 0, 1.0F, curve.curve};
+    preset.modulationRouteCount = 1;
+    auto& source = preset.sources[0];
+    source.enabled = true;
+    source.sends[4] = 1.0F;
+    constexpr std::array events { MidiEvent {MidiEvent::Type::NoteOn, 0, 60, 127},
+                                  MidiEvent {MidiEvent::Type::NoteOff, 400, 60, 64} };
+
+    for (const auto rate : {48000, 96000})
+    {
+        CAPTURE(rate);
+        constexpr std::size_t frames = 2048;
+        const auto attack = static_cast<std::size_t> (rate * 9 / 4000);
+        const std::size_t hold = rate == 48000 ? 144 : 253;
+        const auto release = static_cast<std::size_t> (218 * rate / 48000);
+        const auto off = events[1].sampleOffset;
+        DecodedAudio audio;
+        audio.sampleRate = rate;
+        audio.channels = {std::vector<float> (frames, 1.0F)};
+        auto& config = source.config;
+        config.source = SourceType::Sampler;
+        config.level = 1.0F;
+        config.pan = -1.0F;
+        config.attackSeconds = 0.0001F;
+        config.releaseSeconds = 0.005F;
+        config.sampleAudio = &audio;
+        PresetProcessor processor (preset, rate);
+        const auto split = std::min (off + hold / 2, StereoBlock::frames);
+        StereoBlock first, second, third;
+        processor.processBlock (first, events.data(), events.size(), split);
+        processor.processBlock (second);
+        processor.processBlock (third);
+        const auto output = [&] (std::size_t i)
+        {
+            if (i < split)
+                return first.left[i];
+            i -= split;
+            return i < StereoBlock::frames ? second.left[i] : third.left[i - StereoBlock::frames];
+        };
+        REQUIRE(output (off - 1) > 0.0F);
+        CHECK(output (0) == 0.0F);
+        CHECK(output (attack / 2) == doctest::Approx (0.25F * output (off - 1)));
+        CHECK(output (attack) == output (off - 1));
+        CHECK(output (off + hold) == output (off - 1));
+        CHECK(output (off + hold + 1) < output (off + hold));
+        CHECK(output (off + hold + release / 2) == doctest::Approx (0.5F * output (off - 1)));
+        CHECK(output (off + hold + release - 1) > 0.0F);
+        CHECK(output (off + hold + release) == 0.0F);
+    }
+}
+
+TEST_CASE("a zero-base output VCA delays the routed attack in real time")
+{
+    const std::array<ModulationCurveInput, 2> points {{
+        {0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 0.0F}
+    }};
+    const auto curve = compileModulationCurve (points.data(), points.size());
+    REQUIRE(curve.valid());
+    solstice::synth::RuntimePreset preset;
+    preset.modulationRoutes[0] = {solstice::synth::RuntimeModulationSource::AmpEnvelope,
+        solstice::synth::RuntimeModulationDestination::OutputDry, 0, 1.0F, curve.curve};
+    preset.modulationRouteCount = 1;
+    auto& source = preset.sources[0];
+    source.enabled = true;
+    source.sends[4] = 1.0F;
+    source.config.source = SourceType::Sampler;
+    source.config.attackSeconds = 0.004F;
+    constexpr MidiEvent on {MidiEvent::Type::NoteOn, 0, 60, 127};
+
+    for (const auto rate : {48000, 96000})
+    {
+        CAPTURE(rate);
+        DecodedAudio audio;
+        audio.sampleRate = rate;
+        audio.channels = {std::vector<float> (StereoBlock::frames, 1.0F)};
+        source.config.sampleAudio = &audio;
+        preset.outputGains[2] = 0.0F;
+        PresetProcessor routed (preset, rate);
+        StereoBlock block;
+        routed.processBlock (block, &on, 1);
+        const auto lastSilent = static_cast<std::size_t> (rate / 400);
+        CHECK(block.left[lastSilent] == 0.0F);
+        CHECK(block.left[lastSilent + 1] > 0.0F);
+        CHECK(block.left[rate / 200] > 0.9F * block.left.back());
+
+        preset.outputGains[2] = 0.5F;
+        PresetProcessor withBase (preset, rate);
+        withBase.processBlock (block, &on, 1);
+        CHECK(block.left[1] > 0.0F);
+    }
 }
 
 TEST_CASE("route curves evaluate in fixed storage and report unsupported shapes")
@@ -1595,7 +2000,7 @@ TEST_CASE("compiled Amp Envelope routes retain endpoints and change rendered out
     REQUIRE(base.preset);
     const auto baseRender = renderGraph (*base.preset);
     REQUIRE(hasAudio (baseRender.left));
-    constexpr std::size_t sustainedSample = 64;
+    constexpr std::size_t sustainedSample = 256;
     REQUIRE(std::abs (baseRender.left[sustainedSample]) > 0.0001F);
 
     SUBCASE("a positive route adds to the base gain")
@@ -1606,9 +2011,8 @@ TEST_CASE("compiled Amp Envelope routes retain endpoints and change rendered out
         CHECK(positive.preset->modulationRoutes[0].destination
             == solstice::synth::RuntimeModulationDestination::OutputDry);
         const auto render = renderGraph (*positive.preset);
-        const auto baseGain = positive.preset->outputGains[2];
-        const auto ratio = mixerGain (std::clamp (
-            baseGain + 0.25F, 0.0F, 1.0F)) / mixerGain (baseGain);
+        const auto baseGain = mixerGain (positive.preset->outputGains[2]);
+        const auto ratio = (baseGain + 0.25F) / baseGain;
         CHECK(render.left[sustainedSample]
             == doctest::Approx (baseRender.left[sustainedSample] * ratio).epsilon (0.0001));
     }
@@ -1617,9 +2021,8 @@ TEST_CASE("compiled Amp Envelope routes retain endpoints and change rendered out
     {
         const auto negative = compile ("0.5", 2, "-0.25");
         const auto render = renderGraph (*negative.preset);
-        const auto ratio = mixerGain (std::max (
-            negative.preset->outputGains[2] - 0.25F, 0.0F))
-            / mixerGain (negative.preset->outputGains[2]);
+        const auto baseGain = mixerGain (negative.preset->outputGains[2]);
+        const auto ratio = (baseGain - 0.25F) / baseGain;
         CHECK(render.left[sustainedSample]
             == doctest::Approx (baseRender.left[sustainedSample] * ratio).epsilon (0.0001));
     }
@@ -1639,6 +2042,66 @@ TEST_CASE("compiled Amp Envelope routes retain endpoints and change rendered out
         CHECK_FALSE(hasAudio (render.left));
         CHECK_FALSE(hasAudio (render.right));
     }
+}
+
+TEST_CASE("preset level and live master scale the final mix independently")
+{
+    const GeneratedAssets assets;
+    const auto compile = [&] (const char* level)
+    {
+        auto result = compileRuntimePreset (*graphDocument (0x02U, "0", "0", "1", {
+            {"Preset Level", level},
+        }), assets);
+        REQUIRE(result.preset);
+        return *result.preset;
+    };
+    const auto unity = renderGraph (compile ("0.6615158319473267"));
+    const auto loud = compile ("1");
+    const auto full = renderGraph (loud);
+    PerformanceSnapshot performance;
+    performance.master = 0.5F;
+    const auto half = renderGraph (loud, performance);
+    const auto silence = renderGraph (compile ("0"));
+    const auto level = [] (const auto& output)
+    {
+        return rms (std::vector<float> (output.left.begin(), output.left.end()));
+    };
+    REQUIRE(level (unity) > 0.0);
+    CHECK(level (full) / level (unity) == doctest::Approx (1.9952623).epsilon (0.00001));
+    CHECK(level (half) / level (full) == doctest::Approx (0.5).epsilon (0.00001));
+    CHECK(level (silence) == 0.0);
+}
+
+TEST_CASE("only the Strike route changes Pink Noise gain with velocity")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x02U, "0", "0", "1", {
+        {"Output to Dry Mixer Gain", "0"},
+        {"Amp Envelope Level", "0.25"},
+        {"Amp Envelope Sustain", "1"},
+    });
+    const auto renderAt = [&] (int velocity, const bool strike)
+    {
+        auto bytes = withAmpEnvelopeRoute (*base->bytes(), 2, "1");
+        if (strike)
+            bytes.insert (bytes.find ("</MODMATRIX>"),
+                connection ("Strike 1:0", "Amp Envelope:4", "0.5"));
+        const auto document = preset::parse (std::move (bytes));
+        REQUIRE(document.valid());
+        const auto compiled = compileRuntimePreset (*document.document, assets);
+        REQUIRE(compiled.preset);
+        REQUIRE(compiled.preset->sources[1].config.noiseType == solstice::synth::NoiseType::Pink);
+        const MidiEvent note {MidiEvent::Type::NoteOn, 16, 60, velocity};
+        const auto output = renderGraph (*compiled.preset, &note, 1);
+        return rms (std::vector<float> (output.left.begin(), output.left.end()));
+    };
+    const auto baseLevel = renderAt (48, false);
+    REQUIRE(baseLevel > 0.0);
+    CHECK(renderAt (112, false) == doctest::Approx (baseLevel).epsilon (0.00001));
+    CHECK(renderAt (48, true) / baseLevel == doctest::Approx (1.7500458).epsilon (0.000001));
+    CHECK(renderAt (64, true) / baseLevel == doctest::Approx (2.0000610).epsilon (0.000001));
+    CHECK(renderAt (112, true) / baseLevel == doctest::Approx (2.7618263).epsilon (0.000001));
+    CHECK(renderAt (127, true) / baseLevel == doctest::Approx (3.0).epsilon (0.000001));
 }
 
 TEST_CASE("Strike reachability keeps a zero-base output source active")
@@ -1881,6 +2344,51 @@ TEST_CASE("the compiler leaves missing local assets nonblocking when no path rea
     CHECK(hasAudio(renderGraph(*compiled.preset).left));
 }
 
+TEST_CASE("pulse width leaves a sample-based wavetable unchanged")
+{
+    const GeneratedAssets assets;
+    const auto document = graphDocument (0x01U);
+    const auto baseline = compileRuntimePreset (*document, assets);
+    const auto edited = graphEdit (*document, "Source 1 Wavetable Pulse Width", "1");
+    const auto changed = compileRuntimePreset (*edited, assets);
+    REQUIRE(baseline.preset);
+    REQUIRE(changed.preset);
+    const auto expected = renderGraph (*baseline.preset);
+    const auto actual = renderGraph (*changed.preset);
+    REQUIRE(hasAudio (expected.left));
+    CHECK(actual.left == expected.left);
+    CHECK(actual.right == expected.right);
+}
+
+TEST_CASE("grain size scales with the time between launches")
+{
+    const GeneratedAssets assets;
+    const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 60, 127}};
+    const auto atMinimumSize = [&] (const char* rate, int frames)
+    {
+        const auto document = graphDocument (0x04U, "1", "1", "0", {
+            {"Source 3 Granular Rate", rate},
+            {"Source 3 Granular Grain Size", "0"},
+            {"Source 3 Granular Grain Direction", "0"},
+            {"Source 3 Granular Position", "0.5"},
+        });
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE(compiled.preset);
+        return render (compiled.preset->sources[2].config, on, frames);
+    };
+    const auto standard = atMinimumSize ("0.1515151560306549", 3400);
+    CHECK(standard.left[150] > 0.0F);
+    CHECK(standard.left[350] == 0.0F);
+    CHECK(standard.left[1585] == 0.0F);
+    CHECK(standard.left[3150] > 0.0F);
+
+    const auto fastest = atMinimumSize ("1", 550);
+    CHECK(fastest.left[24] > 0.0F);
+    CHECK(fastest.left[60] == 0.0F);
+    CHECK(fastest.left[240] == 0.0F);
+    CHECK(fastest.left[504] > 0.0F);
+}
+
 TEST_CASE("mute and solo exclude sources from asset resolution and the mix")
 {
     GeneratedAssets assets;
@@ -1971,7 +2479,7 @@ TEST_CASE("pitch keytracking changes pitch but not sample region selection")
     }
 }
 
-TEST_CASE("wavetable pulse width and symmetry reshape a cycle")
+TEST_CASE("wavetable symmetry reshapes a cycle")
 {
     DecodedWavetable table;
     table.cycleLength = 4;
@@ -1983,16 +2491,11 @@ TEST_CASE("wavetable pulse width and symmetry reshape a cycle")
     config.level = 1.0F;
     const std::vector<MidiEvent> note {{MidiEvent::Type::NoteOn, 0, 69, 127}};
     const auto neutral = render (config, note, 8, 3520.0);
-    REQUIRE(neutral.left[4] == -1.0F);
+    REQUIRE(neutral.left[4] < 0.0F);
 
-    config.wavetablePulseWidth = 0.75F;
-    const auto wide = render (config, note, 8, 3520.0);
-    CHECK(wide.left[4] > 0.0F);
-
-    config.wavetablePulseWidth = 0.5F;
     config.wavetableSymmetry = -1.0F;
     const auto shifted = render (config, note, 8, 3520.0);
-    CHECK(shifted.left[4] == 1.0F);
+    CHECK(shifted.left[4] == -neutral.left[4]);
 }
 
 TEST_CASE("wavetable unison detunes and spreads its oscillators deterministically")
@@ -2082,6 +2585,58 @@ TEST_CASE("a direct send bypasses a filter and its output sends")
     }
 }
 
+TEST_CASE("half source sends produce half output on each destination")
+{
+    const GeneratedAssets assets;
+    const auto document = graphDocument (0x02U, "1", "1", "0", {
+        {"Source 2 to Filter 2 Mixer Gain", "0"}, {"Effect Routing Type", "1"}
+    });
+    for (const auto* destination : {"Filter 1", "Filter 2", "FX 1", "FX 2", "Dry"})
+    {
+        CAPTURE(destination);
+        const auto send = std::string ("Source 2 to ") + destination + " Mixer Gain";
+        const auto full = compileRuntimePreset (*graphEdit (*document, send, "1"), assets);
+        const auto half = compileRuntimePreset (*graphEdit (*document, send, "0.5"), assets);
+        REQUIRE(full.preset);
+        REQUIRE(half.preset);
+        const auto atFull = renderGraph (*full.preset);
+        const auto atHalf = renderGraph (*half.preset);
+        REQUIRE(hasAudio (atFull.left));
+        for (std::size_t i = 0; i < StereoBlock::frames; ++i)
+        {
+            CHECK(atHalf.left[i] == 0.5F * atFull.left[i]);
+            CHECK(atHalf.right[i] == 0.5F * atFull.right[i]);
+        }
+    }
+}
+
+TEST_CASE("the source filter processes both direct and shared filter sends")
+{
+    const GeneratedAssets assets;
+    const auto document = graphDocument (0x02U, "0", "0", "1", {
+        {"Amp Envelope Attack", "0"}, {"Amp Envelope Sustain", "1"},
+        {"Source 2 Filter Enabled", "1"}, {"Source 2 Filter Type", "6"},
+        {"Source 2 Filter Comb Delay", "0.5"}, {"Source 2 Filter Comb Mix", "1"}
+    });
+    const auto dry = compileRuntimePreset (*document, assets);
+    const auto bypass = compileRuntimePreset (*graphEdit (*document, "Source 2 Filter Enabled", "0"), assets);
+    REQUIRE(dry.preset);
+    REQUIRE(bypass.preset);
+
+    const auto direct = renderGraph (*dry.preset);
+    const auto unfiltered = renderGraph (*bypass.preset);
+    REQUIRE(hasAudio (unfiltered.left));
+    CHECK(direct.left[graphNote.sampleOffset] == 0.0F);
+    const auto sustained = graphNote.sampleOffset + 16;
+    REQUIRE(unfiltered.left[sustained] != 0.0F);
+    CHECK(direct.left[sustained + 240] == doctest::Approx (std::sqrt (2.0) * unfiltered.left[sustained]));
+
+    auto shared = *dry.preset;
+    shared.sources[1].sends.back() = 0.0F;
+    shared.filterSends[1][2] = 1.0F;
+    CHECK(renderGraph (shared).left == direct.left);
+}
+
 TEST_CASE("both compiled filter lanes process their sends without changing the direct path")
 {
     const GeneratedAssets assets;
@@ -2106,7 +2661,7 @@ TEST_CASE("both compiled filter lanes process their sends without changing the d
     CHECK(wavefolder.type == FilterType::Wavefolder);
     CHECK(wavefolder.drive == 0.75);
     CHECK(wavefolder.waveshaperBias == 0.25);
-    CHECK(wavefolder.waveshaperLevel == 0.5);
+    CHECK(wavefolder.waveshaperLevel == doctest::Approx (0.33387048));
     CHECK(wavefolder.toneEnabled);
     CHECK(wavefolder.tonePost);
     CHECK(wavefolder.toneHighpassHz == doctest::Approx (62.2332977));
@@ -2131,7 +2686,8 @@ TEST_CASE("both compiled filter lanes process their sends without changing the d
     branch.filterSends[1][1] = 1.0F;
     const auto delayed = renderGraph (branch);
     CHECK(delayed.left[graphNote.sampleOffset] == 0.0F);
-    CHECK(delayed.left[graphNote.sampleOffset + 240] == direct.left[graphNote.sampleOffset]);
+    CHECK(delayed.left[graphNote.sampleOffset + 240]
+          == doctest::Approx (std::sqrt (2.0) * direct.left[graphNote.sampleOffset]));
 
     const auto mixed = renderGraph (config);
     constexpr float sendGain = 0.33387048F;
@@ -2139,6 +2695,82 @@ TEST_CASE("both compiled filter lanes process their sends without changing the d
     {
         CHECK(std::abs (mixed.left[i] - (direct.left[i] + sendGain * shaped.left[i] + delayed.left[i])) < 0.00001F);
         CHECK(std::abs (mixed.right[i] - (direct.right[i] + sendGain * shaped.right[i] + delayed.right[i])) < 0.00001F);
+    }
+}
+
+TEST_CASE("the output VCA scales a shared waveshaper without changing its drive")
+{
+    const GeneratedAssets assets;
+    const auto document = graphDocument (0x02U, "0", "0", "0", {
+        {"Source 2 to Filter 1 Mixer Gain", "1"},
+        {"Input 1 to Dry Mixer Gain", "1"}, {"Filter 1 Enabled", "1"},
+        {"Filter 1 Type", "13"}, {"Filter 1 Drive", "0.5"},
+        {"Output to Dry Mixer Gain", "1"}
+    });
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    auto half = *compiled.preset;
+    half.outputGains[2] = 0.5F;
+    const auto full = renderGraph (*compiled.preset);
+    const auto quieter = renderGraph (half);
+    REQUIRE(hasAudio (full.left));
+    for (std::size_t i = 0; i < StereoBlock::frames; ++i)
+        CHECK(quieter.left[i] == doctest::Approx (full.left[i] * 0.33387048F));
+}
+
+TEST_CASE("a new shared comb voice starts without delay history")
+{
+    const GeneratedAssets assets;
+    const auto document = graphDocument (0x02U, "0", "1", "0", {
+        {"Filter 2 Enabled", "1"}, {"Filter 2 Type", "6"},
+        {"Filter 2 Comb Delay", "0.5"}, {"Filter 2 Comb Mix", "1"},
+        {"Amp Envelope Attack", "0"}, {"Amp Envelope Sustain", "1"}
+    });
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    PresetProcessor processor (*compiled.preset, 48000.0);
+    StereoBlock first;
+    processor.processBlock (first, &graphNote, 1);
+    REQUIRE(hasAudio (first.left));
+
+    auto note = graphNote;
+    note.sampleOffset = 0;
+    StereoBlock second;
+    processor.processBlock (second, &note, 1, 128);
+    CHECK_FALSE(hasAudio (second.left));
+}
+
+TEST_CASE("source and shared filter cutoff follow the voice note")
+{
+    const GeneratedAssets assets;
+    auto note = graphNote;
+    note.note = 72;
+    const auto power = [] (const StereoBlock& block)
+    {
+        double sum = 0.0;
+        for (const auto sample : block.left)
+            sum += static_cast<double> (sample) * sample;
+        return sum;
+    };
+    for (const bool source : {false, true})
+    {
+        const auto doc = graphDocument (0x02U, "0", source ? "0" : "1", source ? "1" : "0", {
+            {"Source 2 to Filter 2 Mixer Gain", source ? "0" : "1"},
+            {"Filter 2 Enabled", source ? "0" : "1"},
+            {"Source 2 Filter Enabled", source ? "1" : "0"}
+        });
+        const auto field = source ? "Source 2 Filter Keytracking" : "Filter 2 Keytracking";
+        const auto base = compileRuntimePreset (*graphEdit (*doc, field, "0"), assets);
+        const auto positive = compileRuntimePreset (*graphEdit (*doc, field, "1"), assets);
+        const auto negative = compileRuntimePreset (*graphEdit (*doc, field, "-1"), assets);
+        REQUIRE(base.preset);
+        REQUIRE(positive.preset);
+        REQUIRE(negative.preset);
+        CHECK(renderGraph (*positive.preset).left == renderGraph (*base.preset).left);
+        const auto middle = power (renderGraph (*base.preset, &note, 1));
+        REQUIRE(middle > 0.0);
+        CHECK(power (renderGraph (*positive.preset, &note, 1)) > middle);
+        CHECK(power (renderGraph (*negative.preset, &note, 1)) < middle);
     }
 }
 
@@ -2158,20 +2790,66 @@ TEST_CASE("an unknown stored filter type leaves its output sends intact")
     CHECK(actual.right == expected.right);
 }
 
-TEST_CASE("the compiler rejects unimplemented filter routing instead of using a parallel path")
+TEST_CASE("serial filters cascade on the first filter mixer path")
 {
     const GeneratedAssets assets;
-    for (const auto routing : {"0", "2", "3", "1.5"})
-    {
-        CAPTURE(routing);
-        const auto compiled = compileRuntimePreset (*graphDocument (0x3FU, "1", "1", "0", {
-            {"Filter Routing Type", routing}
-        }), assets);
-        CHECK_FALSE(compiled.preset);
-        REQUIRE(compiled.diagnostics.size() == 1);
-        CHECK(compiled.diagnostics.front().error == RuntimePresetError::UnsupportedFilterRouting);
-        CHECK(compiled.diagnostics.front().source == 0);
-    }
+    const auto document = graphDocument (0x02U, "1", "1", "0", {
+        {"Filter Routing Type", "0"}, {"Source 2 to Filter 1 Mixer Gain", "1"},
+        {"Amp Envelope Attack", "0"}, {"Amp Envelope Sustain", "1"},
+        {"Filter 1 Enabled", "1"}, {"Filter 1 Type", "6"}, {"Filter 1 Comb Mix", "1"},
+        {"Filter 2 Enabled", "1"}, {"Filter 2 Type", "6"}, {"Filter 2 Comb Mix", "1"}
+    });
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    const auto block = renderGraph (*compiled.preset);
+    REQUIRE(hasAudio (block.left));
+    CHECK(std::all_of (block.left.begin(), block.left.begin() + 480,
+                       [] (float value) { return value == 0.0F; }));
+    auto gain = *compiled.preset;
+    gain.filterSends[1] = {};
+    gain.sources[1].sends[1] = 0.0F;
+    CHECK(renderGraph (gain).left == block.left);
+    gain.sources[1].sends[0] = 0.0F;
+    gain.sources[1].sends[1] = 1.0F;
+    CHECK_FALSE(hasAudio (renderGraph (gain).left));
+}
+
+TEST_CASE("summed and mixed filters route audio to the correct mixer input")
+{
+    const GeneratedAssets assets;
+    const auto summed = compileRuntimePreset (*graphDocument (0x02U, "0", "0", "0", {
+        {"Filter Routing Type", "2"}, {"Source 2 to Filter 2 Mixer Gain", "1"},
+        {"Input 1 to Dry Mixer Gain", "1"}, {"Input 2 to Dry Mixer Gain", "0"}
+    }), assets);
+    REQUIRE(summed.preset);
+    REQUIRE(hasAudio (renderGraph (*summed.preset).left));
+    auto gain = *summed.preset;
+    gain.filterSends[1] = gain.filterSends[0];
+    gain.filterSends[0] = {};
+    CHECK_FALSE(hasAudio (renderGraph (gain).left));
+
+    const auto mixed = compileRuntimePreset (*graphDocument (0x02U, "0", "0", "0", {
+        {"Filter Routing Type", "3"}, {"Source 2 to Filter 1 Mixer Gain", "1"},
+        {"Input 1 to Dry Mixer Gain", "0"}, {"Input 2 to Dry Mixer Gain", "1"},
+        {"Filter 2 Enabled", "1"}, {"Filter 2 Type", "6"}, {"Filter 2 Comb Mix", "1"}
+    }), assets);
+    REQUIRE(mixed.preset);
+    const auto delayed = renderGraph (*mixed.preset);
+    REQUIRE(hasAudio (delayed.left));
+    CHECK(std::all_of (delayed.left.begin(), delayed.left.begin() + 240,
+                       [] (float value) { return value == 0.0F; }));
+}
+
+TEST_CASE("the compiler rejects invalid filter routing")
+{
+    const GeneratedAssets assets;
+    const auto compiled = compileRuntimePreset (*graphDocument (0x3FU, "1", "1", "0", {
+        {"Filter Routing Type", "1.5"}
+    }), assets);
+    CHECK_FALSE(compiled.preset);
+    REQUIRE(compiled.diagnostics.size() == 1);
+    CHECK(compiled.diagnostics.front().error == RuntimePresetError::UnsupportedFilterRouting);
+    CHECK(compiled.diagnostics.front().source == 0);
 }
 
 TEST_CASE("the compiler creates typed metadata for active and bypassed effect slots")
@@ -2188,7 +2866,7 @@ TEST_CASE("the compiler creates typed metadata for active and bypassed effect sl
         CAPTURE(slot);
         CHECK(compiled.preset->effects.slots[slot].type == solstice::synth::EffectType::UtilityGain);
         CHECK(compiled.preset->effects.slots[slot].enabled);
-        CHECK(compiled.preset->effects.slots[slot].utilityGain == doctest::Approx (1.0F));
+        CHECK(compiled.preset->effects.slots[slot].utilityGain == doctest::Approx (0.9920253F));
     }
 
     const auto poweredOff = compileRuntimePreset (*graphDocument (0x3FU, "1", "1", "0", {
@@ -2362,6 +3040,28 @@ TEST_CASE("a bypassed or zero FX 1 VCA cannot feed FX 2 during Mixed asset reach
     }
 }
 
+TEST_CASE("a silent FX 2 return masks FX 1 assets in Mixed routing")
+{
+    GeneratedAssets assets;
+    assets.available = false;
+    auto document = graphDocument (0x01U, "0", "0", "0", {
+        {"Source 1 to Filter 1 Mixer Gain", "0"},
+        {"Source 1 to FX 1 Mixer Gain", "1"},
+        {"Output to FX 1 Mixer Gain", "1"},
+        {"Output to FX 2 Mixer Gain", "0"},
+        {"Output to Dry Mixer Gain", "0"},
+        {"Effect Routing Type", "0"}
+    });
+    document = graphEffect (*document, 7, preset::EffectType::UtilityGain);
+    document = graphEdit (*document, "Effect 7 Utility Gain", "0");
+    const auto mixed = compileRuntimePreset (*document, assets);
+    REQUIRE(mixed.preset);
+    CHECK(assets.requests == 0);
+    const auto parallel = compileRuntimePreset (*graphEdit (*document, "Effect Routing Type", "1"), assets);
+    CHECK_FALSE(parallel.preset);
+    CHECK(assets.requests == 1);
+}
+
 TEST_CASE("the compiler accepts Mixed and Parallel but blocks feedback effect routing")
 {
     const GeneratedAssets assets;
@@ -2411,7 +3111,32 @@ TEST_CASE("Utility Gain and output VCAs change output by the stored mappings")
     REQUIRE(outputGain.preset);
     const auto vca = renderGraph (*outputGain.preset);
     CHECK(vca.left[graphNote.sampleOffset]
-          == doctest::Approx (0.33387048 * unity.left[graphNote.sampleOffset]).epsilon (0.0001));
+          == doctest::Approx (0.33387048 / 0.9920253 * unity.left[graphNote.sampleOffset]).epsilon (0.0001));
+}
+
+TEST_CASE("Utility applies width before output selection and phase")
+{
+    const GeneratedAssets assets;
+    auto document = graphEffect (*graphDocument (0x02U, "0", "1", "0",
+        {{"Source 2 Pan", "-1"}}), 7, preset::EffectType::UtilityGain);
+    const auto neutral = compileRuntimePreset (*document, assets);
+    REQUIRE(neutral.preset);
+    const auto input = renderGraph (*neutral.preset);
+    REQUIRE(hasAudio (input.left));
+    REQUIRE_FALSE(hasAudio (input.right));
+
+    document = graphEdit (*document, "Effect 7 Utility Width", "1");
+    document = graphEdit (*document, "Effect 7 Utility Output Config", "1");
+    document = graphEdit (*document, "Effect 7 Utility Phase Shift R", "1");
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    const auto output = renderGraph (*compiled.preset);
+    float error = 0.0F;
+    for (std::size_t sample = 0; sample < StereoBlock::frames; ++sample)
+        error = std::max (error, std::abs (output.left[sample] - 1.5F * input.left[sample]));
+    CHECK(error < 1e-6F);
+    CHECK(std::equal (output.left.begin(), output.left.end(), output.right.begin(),
+                      [] (float left, float right) { return left == -right; }));
 }
 
 TEST_CASE("Dry output bypasses the effect rack")
@@ -2438,6 +3163,7 @@ TEST_CASE("the graph owns its configuration and repeats fixed blocks without all
 {
     GeneratedAssets assets;
     auto document = graphDocument (0x3FU, "1", "1", "0", {
+        {"Source 2 Filter Enabled", "1"}, {"Source 2 Filter Type", "6"},
         {"Filter 1 Enabled", "1"}, {"Filter 1 Type", "10"},
         {"Filter 2 Enabled", "1"}, {"Filter 2 Type", "6"},
         {"Filter 2 Comb Feedback", "0.75"},

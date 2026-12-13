@@ -156,7 +156,7 @@ In `init MPE`, all four Math slots store `0` for Quantise Resolution instead of 
 
 ## Routing
 
-The routing fields select the signal path and set the gain of each send. All mixer gains use the [Source Level curve](#sources).
+The routing fields select the signal path and set the gain of each send. The editor uses the [Source Level curve](#sources) to show mixer gains in dB. The Solstice synth engine uses each stored source send value as a linear gain.
 
 | Field ID or pattern | Stored type and range | Step | Default | Display |
 | --- | --- | --- | --- | --- |
@@ -251,6 +251,8 @@ The VST3 does not give effect settings as host parameters. Thus the host has no 
 | `Compressor Out Gain` | Gain in dB is `-20 + 70 × v`. The default 0.285714 gives 0 dB. |
 | `Compressor Threshold` | A change of `v` by 1 changes the threshold by 60 dB. |
 | `Noise Gate Attack` | The attack time is proportional to `0.0001 + 4.9999 × v²`. |
+
+The [fixed-MIDI effect ledger](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md) records the measured effect output. A state readback checks the input values. The render checks the sound.
 
 ### Display and write permission
 

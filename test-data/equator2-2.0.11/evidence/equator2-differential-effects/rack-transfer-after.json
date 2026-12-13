@@ -1,0 +1,51 @@
+{
+  "baseCommit": "ad656a4",
+  "equator2Vst3Sha256": "CE44F48D4A9FDE9272E8AF87702786659A3354F55AF9BB3F4F6DF3DAD1233280",
+  "sampleRate": 48000,
+  "blockSize": 512,
+  "frames": 98304,
+  "midi": [
+    {"frame": 1024, "bytes": "913c30"},
+    {"frame": 24576, "bytes": "813c40"},
+    {"frame": 50176, "bytes": "913c70"},
+    {"frame": 73728, "bytes": "813c40"}
+  ],
+  "amplitudeFloor": 0.000030517578125,
+  "matrix": {
+    "cases": 556,
+    "settings": 146,
+    "before": {"accepted": 231, "rejected": 325},
+    "after": {"accepted": 238, "rejected": 318},
+    "changedPresetHashes": 0
+  },
+  "isolatedRack": [
+    {"case":"Transfer/slot-1/Effects Bypass/1","presetSha256":"27B73AE24ECE4497C405BCAF1A118AE0576A90837CEE9B39114569D062F026E0","status":"match-within-tolerance","rackResidualRms":0.0},
+    {"case":"Transfer/slot-1/Effect Routing Type/0","presetSha256":"66CB5B3B56DC69FA6F9DA5A58F3903B0C2EF7908D187EC8EA67E8906753D657E","status":"match-silence","rackResidualRms":0.0},
+    {"case":"Transfer/slot-1/Effect 1 Bitcrusher Dry / Wet/0","presetSha256":"60E498AA6DF11F64C54D29B44A74A23E58F98AAD1E6D2913B10D58E2A69BC0BA","status":"match-within-tolerance","rackResidualRms":5.07421755513808e-09},
+    {"case":"Transfer/slot-1/Effect 1 Simple Distortion Dry / Wet/0","presetSha256":"55E0E1EB99E3F29B77D1AF0E632922BC4F7FD3386551ADC314A7E10E2920E283","status":"match-within-tolerance","rackResidualRms":1.827830424743521e-08},
+    {"case":"Transfer/slot-1/Effect 1 Type/3","presetSha256":"635AC05651396E71B1ED20798E190E2A56D96F3B88B923303B790DAA853DB3A4","status":"match-within-tolerance","rackResidualRms":0.0},
+    {"case":"Transfer/slot-1/Effect 1 Filter Dry / Wet/0","presetSha256":"4AE89320CB76449E73EA42DBFFAD5FA7755BCF4892CA3A93FF45DE83BFB715EB","status":"match-within-tolerance","rackResidualRms":0.0},
+    {"case":"Transfer/slot-1/Effect 1 Type/16","presetSha256":"61DDA3FFFBBA3167DF374DDF6F1696DE5999D7B5FFD026F6BA36C710ABBCE2E9","status":"match-within-tolerance","rackResidualRms":2.896975758812697e-08},
+    {"case":"Transfer/slot-1/Effect 1 Utility Gain/1","presetSha256":"B5633AD5F0925B85D5F87463260B4CDCD75FB96027C4D1050C423373B1C6FB42","status":"match-within-tolerance","rackResidualRms":4.084966628580037e-07},
+    {"case":"Transfer/slot-1/Effect 1 Utility Output Config/2","presetSha256":"5A9DBA521DC82A1F6119A95E72B2C04053996B32AA6DBB303FCE039676160852","status":"match-within-tolerance","rackResidualRms":2.902536087442263e-08},
+    {"case":"Transfer/slot-1/Effect 1 Utility Output Config/3","presetSha256":"32673A854EFE87792CE8F0B40D2C85662210DD3BEBFF999E35D5A9531DEA94BA","status":"match-within-tolerance","rackResidualRms":2.896975758812697e-08},
+    {"case":"Transfer/slot-1/Effect 1 Utility Output Config/1","presetSha256":"B6AA310A713CFF530FF5D1E47F3E79E1D6E2BB5B5C3F95405E92834BDDA82F5D","status":"match-within-tolerance","rackResidualRms":1.050763889661045e-07}
+  ],
+  "firstEndToEndMismatch": {
+    "case": "Rack FX 1 control/slot-1/Effect Routing Type/0",
+    "presetSha256": "5438D2E61DB76E9C40B0AECE3F6C2FF60B47FEB14E5B21F680C226BC87BBE64A",
+    "metric": "outputRms",
+    "equator2": 0.036297994033966,
+    "solstice": 0.037068421766152,
+    "difference": 0.000770427732185,
+    "tolerance": 0.000030517578125
+  },
+  "focusedEndToEnd": {
+    "routing": {"matchSilence": 1, "mismatch": 3},
+    "simpleDistortionWetLevel": {"matchSilence": 1, "mismatch": 2}
+  },
+  "simpleDistortionWetLevelHalfToFullRmsRatio": {
+    "equator2": 0.3338704304826804,
+    "solstice": 0.3338704704010235
+  }
+}

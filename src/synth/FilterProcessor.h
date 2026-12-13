@@ -19,6 +19,7 @@ struct FilterConfig
     bool enabled = false;
     double cutoffHz = 1000.0;
     double resonance = 0.1;
+    double keytracking = 0.0;
     double drive = 0.0;
     double combDelaySeconds = 0.005;
     double combMix = 0.0;
@@ -43,8 +44,10 @@ public:
     FilterProcessor (const FilterConfig& config, double sampleRate);
     ~FilterProcessor();
 
-    // Control thread. Clears both channels and the delay. It cannot fail or allocate.
-    void reset() noexcept;
+    // Audio thread or stopped control thread. Resets both channels and the delay.
+    // Tracks cutoff from MIDI note 60. Notes outside 0 to 127 use the nearest limit.
+    // It runs in constant time and cannot fail or allocate.
+    void reset (int note = 60) noexcept;
 
     // Audio thread. Borrows and overwrites two distinct arrays of at least frames samples.
     // A disabled lane leaves them unchanged. It cannot fail or allocate.

@@ -51,44 +51,41 @@ double response (const FilterConfig& config, double hz)
 TEST_CASE("linear filter types have the expected pass bands and slopes")
 {
     enum class Band { Low, Middle, High, Notch };
-    struct Case { FilterType type; Band band; bool steep; };
+    struct Case { FilterType type; Band band; bool steep; double center; };
     constexpr Case cases[] {
-        {FilterType::LP12, Band::Low, false}, {FilterType::LP24, Band::Low, true},
-        {FilterType::BP, Band::Middle, false}, {FilterType::Notch, Band::Notch, false},
-        {FilterType::HP12, Band::High, false}, {FilterType::HP24, Band::High, true},
-        {FilterType::SvLP12, Band::Low, false}, {FilterType::SvLP24, Band::Low, true},
-        {FilterType::SvBP12, Band::Middle, false}, {FilterType::SvBP24, Band::Middle, true},
-        {FilterType::SvHP12, Band::High, false}, {FilterType::SvHP24, Band::High, true}
+        {FilterType::LP12, Band::Low, false, 0.879}, {FilterType::LP24, Band::Low, true, 0.465},
+        {FilterType::BP, Band::Middle, false, 1.056}, {FilterType::Notch, Band::Notch, false, 0.0},
+        {FilterType::HP12, Band::High, false, 0.616}, {FilterType::HP24, Band::High, true, 0.285},
+        {FilterType::SvLP12, Band::Low, false, 0.500}, {FilterType::SvLP24, Band::Low, true, 0.527},
+        {FilterType::SvBP12, Band::Middle, false, 1.055}, {FilterType::SvBP24, Band::Middle, true, 0.759},
+        {FilterType::SvHP12, Band::High, false, 0.556}, {FilterType::SvHP24, Band::High, true, 0.527}
     };
     for (const auto& item : cases)
     {
         CAPTURE(static_cast<int> (item.type));
-        auto config = enabled (item.type);
-        config.resonance = 0.0;
+        const auto config = enabled (item.type);
         const double low = response (config, 250.0);
         const double middle = response (config, 1000.0);
         const double high = response (config, 4000.0);
-        const auto cutoff = item.steep ? 0.5 : std::sqrt (0.5);
+        CHECK(std::abs (middle - item.center) < 0.015);
         if (item.band == Band::Low || item.band == Band::High)
         {
             const double pass = item.band == Band::Low ? low : high;
             const double stop = item.band == Band::Low ? high : low;
-            CHECK(pass > 0.98);
-            CHECK(middle == doctest::Approx (cutoff).epsilon (0.001));
+            CHECK(pass > 0.90);
             CHECK(stop < (item.steep ? 0.005 : 0.07));
-            CHECK(stop > (item.steep ? 0.002 : 0.05));
+            CHECK(stop > (item.steep ? 0.002 : 0.04));
         }
         else if (item.band == Band::Middle)
         {
-            CHECK(middle == doctest::Approx (1.0).epsilon (0.001));
-            CHECK(low < (item.steep ? 0.15 : 0.4));
-            CHECK(high < (item.steep ? 0.15 : 0.4));
+            CHECK(low < (item.steep ? 0.15 : 0.53));
+            CHECK(high < (item.steep ? 0.15 : 0.53));
         }
         else
         {
-            CHECK(low > 0.93);
+            CHECK(low > 0.68);
             CHECK(middle < 0.00001);
-            CHECK(high > 0.93);
+            CHECK(high > 0.68);
         }
     }
 }
@@ -100,7 +97,7 @@ TEST_CASE("cutoff and resonance move the pass band and drive adds harmonics")
     const double below = response (config, 2000.0);
     const double flatCutoff = response (config, 1000.0);
     config.resonance = 1.0;
-    CHECK(response (config, 1000.0) > 4.0 * flatCutoff);
+    CHECK(response (config, 1000.0) > 50.0 * flatCutoff);
     config.cutoffHz = 4000.0;
     CHECK(response (config, 2000.0) > 3.0 * below);
     CHECK(response (config, 300.0, 900.0) < 0.00001);
@@ -117,11 +114,11 @@ TEST_CASE("comb mixes a fractional stereo delay and signed feedback")
     left[0] = 1.0F;
     filter.processBlock (left.data(), right.data(), 300);
     filter.processBlock (left.data() + 300, right.data() + 300, left.size() - 300);
-    CHECK(left[0] == 0.5F);
+    CHECK(left[0] == doctest::Approx (std::sqrt (0.5)));
     CHECK(left[239] == 0.0F);
-    CHECK(left[240] == 0.5F);
-    CHECK(left[480] == -0.25F);
-    CHECK(left[720] == 0.125F);
+    CHECK(left[240] == left[0]);
+    CHECK(left[480] == -0.5F * left[0]);
+    CHECK(left[720] == 0.25F * left[0]);
     CHECK(std::none_of (right.begin(), right.end(), [] (float value) { return value != 0.0F; }));
 
     for (const auto mix : {-1.0, 0.0, 1.0})
@@ -133,10 +130,15 @@ TEST_CASE("comb mixes a fractional stereo delay and signed feedback")
         left = {};
         left[0] = 1.0F;
         fractional.processBlock (left.data(), right.data(), 12);
-        CHECK(left[0] == (1.0 - mix) / 2.0);
+        CHECK(left[0] == doctest::Approx ((1.0 - mix) * std::sqrt (0.5)));
         CHECK(left[9] == 0.0F);
-        CHECK(left[10] == (1.0 + mix) / 4.0);
+        CHECK(left[10] == doctest::Approx (0.5 * (1.0 + mix) * std::sqrt (0.5)));
         CHECK(left[11] == left[10]);
+
+        fractional.reset();
+        left.fill (0.0F);
+        fractional.processBlock (left.data(), right.data(), 12);
+        CHECK(std::none_of (left.begin(), left.end(), [] (float value) { return value != 0.0F; }));
     }
 }
 
@@ -149,17 +151,20 @@ TEST_CASE("saturation compresses and wavefolder folds with independent bias and 
         CAPTURE(static_cast<int> (config->type));
         config->drive = 0.5;
         FilterProcessor filter (*config, sampleRate);
-        std::array<float, 3> left {0.0F, 0.25F, 0.375F}, right {};
+        std::array<float, 128> left {}, right {};
+        left.fill (0.08F);
         filter.processBlock (left.data(), right.data(), left.size());
-        CHECK(left[0] == 0.0F);
-        CHECK(left[1] > 0.65F);
+        const auto low = left.back();
+        left.fill (0.22F);
+        filter.processBlock (left.data(), right.data(), left.size());
+        CHECK(low > 0.55F);
         if (config->type == FilterType::Saturation)
         {
-            CHECK(left[2] > left[1]);
-            CHECK(left[2] < 1.1F * left[1] + 0.08F);
+            CHECK(left.back() > low);
+            CHECK(left.back() < 1.0F);
         }
         else
-            CHECK(left[2] < 0.6F * left[1]);
+            CHECK(left.back() < 0.6F * low);
         CHECK(response (*config, 1000.0, 2000.0, 0.5) < 0.00001);
         config->waveshaperBias = 0.8;
         const auto biased = response (*config, 1000.0, 2000.0, 0.5);
@@ -175,6 +180,7 @@ TEST_CASE("tone removes lows and highs and POST removes harmonics made by the sh
     config.toneHighpassHz = 500.0;
     config.toneLowpassHz = 1800.0;
     CHECK(response (config, 100.0) == doctest::Approx (1.0));
+    CHECK(response (config, 16000.0, 16000.0, 0.05) < 0.4);
     config.toneEnabled = true;
     CHECK(response (config, 100.0) < 0.05);
     CHECK(response (config, 1000.0) > 0.9);
