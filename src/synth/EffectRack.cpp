@@ -507,6 +507,7 @@ struct DelayState
             cross = pingPong ? 1.0 : unit (model.crossover, 0.0);
             width = unit (model.width, 1.0);
             const auto drive = unit (model.drive, 0.0);
+            driveAmount = drive;
             driveGain = std::pow (10.6, drive);
             inputGain = std::pow (10.3, unit (model.inputGain, 0.0));
             modelType = std::clamp (model.model, 0, 2);
@@ -669,9 +670,23 @@ struct DelayState
                     {
                         const auto headroom = 1.0 + 0.6
                             * std::max (0.0, std::abs (next[ch]) - 0.1);
-                        next[ch] = std::tanh (
-                            next[ch] * driveGain * saturationAmount / headroom)
-                            * headroom / saturationAmount;
+                        if (driveAmount > 0.0)
+                        {
+                            const auto scale = driveAmount <= 0.5
+                                ? 1.0 + (0.848 - 1.0) * (2.0 * driveAmount)
+                                : 0.848 + (2.122 - 0.848) * (2.0 * driveAmount - 1.0);
+                            const auto slope = driveAmount <= 0.5
+                                ? 1.0 + (3.8 - 1.0) * (2.0 * driveAmount)
+                                : 3.8 + (4.8 - 3.8) * (2.0 * driveAmount - 1.0);
+                            next[ch] = scale * std::tanh (slope * next[ch]);
+                        }
+                        else
+                        {
+                            const auto driven =
+                                next[ch] * driveGain * saturationAmount / headroom;
+                            next[ch] = driven / (1.0 + 0.12 * std::abs (driven))
+                                * headroom / saturationAmount;
+                        }
                     }
                 }
                 else
@@ -712,7 +727,7 @@ struct DelayState
     DelayTimingConfig timing;
     double rate, tempo = 0.0, tapSpeed = 1.0;
     std::array<double, 2> dry {}, wet {}, feedback {}, target {}, tap {};
-    double cross = 0.0, width = 1.0, driveGain = 1.0, inputGain = 1.0;
+    double cross = 0.0, width = 1.0, driveAmount = 0.0, driveGain = 1.0, inputGain = 1.0;
     bool pingPong = false;
     bool calibratedTransfer = false;
     int modelType = 0;

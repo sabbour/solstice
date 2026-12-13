@@ -650,7 +650,10 @@ TEST_CASE("Model Delay applies Drive after the measured transfer")
         return lanes.fx1Left[1];
     };
     CHECK(driveRender (0.0) == doctest::Approx (0.315754227));
-    CHECK(driveRender (1.0) > 0.99F);
+    CHECK(driveRender (0.5)
+        == doctest::Approx (0.848 * std::tanh (3.8 * 0.315754227)));
+    CHECK(driveRender (1.0)
+        == doctest::Approx (2.122 * std::tanh (4.8 * 0.315754227)));
 }
 
 TEST_CASE("Model Delay ping pong injects mono audio left and alternates feedback")
