@@ -19,6 +19,7 @@ from parity_ledger import (
     family_summary,
     index_matrix,
     rendered,
+    symmetric_ledger_input,
     validate_ledger,
 )
 from compile_controls import parse_matrix
@@ -112,6 +113,50 @@ class ParityLedgerTests(unittest.TestCase):
         self.assertEqual(sum(
             modulation_path in row["scalar_evidence_file"] for row in self.rows
         ), 155)
+
+    def test_symmetric_intake_links_case_evidence_without_aliasing_or_proving_fields(self):
+        report = {
+            "schema": "solstice.differential-campaign",
+            "schemaVersion": 2,
+            "caseCount": 2,
+            "statusCounts": {
+                "blocked": 1, "mismatch": 0, "metric-pass": 0,
+                "audible-pass": 1, "silence-pass": 0,
+            },
+            "cases": [
+                {"id": "audible", "family": "sources", "status": "audible-pass",
+                 "fieldIds": ["Source 1 Noise Width"], "firstFailure": None},
+                {"id": "blocked", "family": "sources", "status": "blocked",
+                 "fieldIds": ["Source 1 Noise Width", "Source 1 Type"],
+                 "firstFailure": {"stage": "solstice-compile", "message": "Missing asset."}},
+            ],
+        }
+        field_ids = {"Source 1 Type", "Source 2 Noise Width"}
+        result = symmetric_ledger_input(report, field_ids, "report.json")
+        self.assertEqual(result["fields"], {"Source 1 Type": ["blocked"]})
+        self.assertEqual(result["nonSchemaFieldIds"], {"Source 1 Noise Width": ["audible", "blocked"]})
+        self.assertEqual(result["fieldTotals"]["fieldsWithCaseOutcome"]["audible-pass"], 0)
+        self.assertEqual(result["fieldTotals"]["fieldsProvenByThisInput"], 0)
+        self.assertEqual(result["cases"]["blocked"]["firstFailure"], report["cases"][1]["firstFailure"])
+
+        report["cases"][1]["id"] = "audible"
+        with self.assertRaisesRegex(ValueError, "duplicate symmetric case ID"):
+            symmetric_ledger_input(report, field_ids, "report.json")
+        report["statusCounts"]["blocked"] = 0
+        with self.assertRaisesRegex(ValueError, "status counts"):
+            symmetric_ledger_input(report, field_ids, "report.json")
+
+    def test_checked_in_symmetric_input_matches_complete_campaign(self):
+        path = OUTPUT.with_name("equator2-differential-symmetric-42.json")
+        report = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(report["caseCount"], 42)
+        self.assertEqual([anchor["position"] for anchor in report["anchors"]],
+                         [0, 10, 20, 30, 40, 42])
+        expected = symmetric_ledger_input(
+            report, {field["id"] for field in self.schema["fields"]},
+            path.relative_to(SCHEMA.parents[1]).as_posix())
+        actual = OUTPUT.with_name("parity-ledger-symmetric-input.json").read_text(encoding="utf-8")
+        self.assertEqual(actual, json.dumps(expected, indent=2) + "\n")
 
     def test_family_summary_matches_complete_status_totals(self):
         summary = family_summary(self.rows)

@@ -27,6 +27,8 @@ The harness records the latency of each Equator2 render after processing. Solsti
 
 Both engines use the same repeat count. A case with Wavetable or Sampler sources renders twice on each engine. A case with Noise or Granular sources renders three times on each engine because the comparison needs independent renders. The harness compares every Solstice sample bit for bit across repeats, including for Noise and Granular. This determinism check is separate from the comparison with Equator2.
 
+The harness keeps the Equator2 library loaded during the batch. On Windows Arm64, repeated library reloads stalled in the Windows loader. Each render still creates and loads a fresh Equator2 instance.
+
 The campaign runs a fixed anchor case before the first case, after every 10 cases, and after the last case. The anchor is a default Wavetable preset with the same MIDI. Equator2 loads assets, compiles code, and fills caches during a campaign, so its output can change with load history. The spread of each metric over all anchor renders measures that change for each engine.
 
 A missing asset, rejected state, changed hash, wrong render length, or different repeat count gives a blocked case, not a metric result. This prevents a stale preset or substituted asset from counting as a match.

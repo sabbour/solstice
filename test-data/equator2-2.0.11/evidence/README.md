@@ -29,7 +29,17 @@ The check fails on a missing field, a duplicate field, or an unknown proof statu
 
 Each case has one of the outcomes `silence-pass`, `metric-pass`, `audible-pass`, `mismatch`, or `blocked`. The [differential parity design](../../../docs/design/differential-parity.md#decide-the-case-outcome) defines them. A field is `field-blocked` when at least one case cannot run. A field is `field-mismatch` when at least one case differs and no case is blocked. Otherwise, a field is `field-audible-pass` when one case changes the Equator2 sound, `field-metric-pass` when the cases match without an audible change, and `field-silence-pass` when every case is silent on both engines. A silent case cannot give a field pass, because two silent engines also agree when both ignore the setting. A field keeps `untested` when no scalar evidence exists.
 
-The `differential_harness` column names the harness that made the evidence. All current evidence has the value `v1-asymmetric`. That harness gave Equator2 one silent block before the MIDI and Solstice none. It also used a different MPE layout for each engine, 256-frame windows, and `1/32768` as the floor for every metric. Thus its pass and fail counts are not valid parity results, and each of those fields must be measured again with the symmetric harness. A case that Solstice rejected before it rendered is a real blocker, because that result does not depend on the audio comparison.
+The `differential_harness` column names the harness that made the evidence. The historical family sweeps have the value `v1-asymmetric`. That harness gave Equator2 one silent block before the MIDI and Solstice none. It also used different MPE layouts, 256-frame windows, and the same `1/32768` floor for every metric. Measure these fields again with the symmetric harness. A native compile rejection remains a blocker because it occurs before the audio comparison.
+
+The [42-case symmetric report](equator2-differential-symmetric-42.json) records the first full run of the cross-family manifest. Its [ledger input](parity-ledger-symmetric-input.json) links each case to exact schema field IDs. It keeps labels outside the schema separate and records the first failure of each case. A field can link to cases with different outcomes, so the outcome totals can overlap. These links identify case coverage. They do not replace the field sweeps or give a field pass.
+
+The Equator2 2.5.2 run gave one silence pass, 40 mismatches, and one blocked case. The `global-master-level` case was blocked because the reference VST3 has no `Volume` parameter. The run links 19 of the 458 schema fields to cases. It proves no complete fields.
+
+Generate the same input from the scalar report:
+
+```powershell
+python tools/schema/parity_ledger.py --symmetric-input test-data/equator2-2.0.11/evidence/equator2-differential-symmetric-42.json
+```
 
 All exports start from the user preset `init MPE`. Its bytes match `../init-mpe.equatorpreset`. The exports contain no samples, wavetables, or factory presets.
 

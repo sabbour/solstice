@@ -86,10 +86,8 @@ DIFFERENTIAL_STATUSES = {
 CASE_STATUSES = {
     "silence-pass", "metric-pass", "audible-pass", "mismatch", "blocked"}
 SILENCE_FLOOR = 1.0 / 32768.0
-# All checked-in scalar evidence comes from the first harness. It used a
-# different pre-roll and MPE setup for each engine, 256-frame windows, and
-# 1/32768 as a floor on every metric. Its pass and fail counts are not valid
-# parity results. Its native-rejected blockers are still real.
+# The historical family sweeps used asymmetric pre-roll and MPE setup,
+# 256-frame windows, and 1/32768 as a floor on every metric.
 V1_HARNESS = "v1-asymmetric"
 DIFFERENTIAL_CONTEXT_FIELDS = {
     "Source 1 Type",
@@ -614,13 +612,84 @@ def family_summary(rows):
     }
 
 
+def symmetric_ledger_input(report, field_ids, evidence_file):
+    """Link symmetric case evidence by exact schema ID, without proving fields."""
+    if (report.get("schema") != "solstice.differential-campaign"
+            or report.get("schemaVersion") != 2):
+        raise ValueError("expected a version 2 differential campaign report")
+    cases = report["cases"]
+    if not cases or len(cases) != report["caseCount"]:
+        raise ValueError("symmetric evidence caseCount does not match its rows")
+    counts = collections.Counter(case["status"] for case in cases)
+    if set(counts) - CASE_STATUSES or report["statusCounts"] != {
+        status: counts[status] for status in CASE_STATUSES
+    }:
+        raise ValueError("symmetric evidence status counts do not match its rows")
+
+    evidence = {}
+    fields = collections.defaultdict(list)
+    non_schema = collections.defaultdict(list)
+    for case in cases:
+        case_id = case["id"]
+        if not case_id or case_id in evidence:
+            raise ValueError(f"missing or duplicate symmetric case ID: {case_id!r}")
+        ids = case["fieldIds"]
+        if not ids or len(ids) != len(set(ids)) or not all(ids):
+            raise ValueError(f"missing or duplicate field ID in {case_id!r}")
+        failure = case["firstFailure"]
+        if case["status"] in {"mismatch", "blocked"}:
+            if not failure or not failure.get("stage") or not failure.get("message"):
+                raise ValueError(f"missing first failure in {case_id!r}")
+        elif failure is not None:
+            raise ValueError(f"unexpected first failure in {case_id!r}")
+        evidence[case_id] = {
+            "family": case["family"],
+            "status": case["status"],
+            "firstFailure": failure,
+        }
+        for field_id in ids:
+            (fields if field_id in field_ids else non_schema)[field_id].append(case_id)
+
+    return {
+        "schema": "solstice.parity-ledger-input",
+        "schemaVersion": 1,
+        "differentialHarness": "v2-symmetric",
+        "coverage": "case-only",
+        "evidenceFile": evidence_file,
+        "caseCount": len(cases),
+        "caseStatusCounts": dict(sorted(report["statusCounts"].items())),
+        "fieldTotals": {
+            "schemaFields": len(field_ids),
+            "linkedFields": len(fields),
+            "unlinkedFields": len(field_ids) - len(fields),
+            "fieldsProvenByThisInput": 0,
+            "fieldsWithCaseOutcome": {
+                status: sum(any(evidence[case]["status"] == status for case in links)
+                            for links in fields.values())
+                for status in sorted(CASE_STATUSES)
+            },
+        },
+        "fields": dict(sorted(fields.items())),
+        "nonSchemaFieldIds": dict(sorted(non_schema.items())),
+        "cases": evidence,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--summary", action="store_true")
+    mode.add_argument("--symmetric-input", type=Path, metavar="REPORT")
     arguments = parser.parse_args()
+    if arguments.symmetric_input is not None:
+        path = arguments.symmetric_input.resolve()
+        report = json.loads(path.read_text(encoding="utf-8"))
+        schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+        field_ids = {field["id"] for field in schema["fields"]}
+        print(json.dumps(symmetric_ledger_input(report, field_ids, relative(path)), indent=2))
+        return
     rows = generate_ledger()
     expected = rendered(rows)
     if arguments.summary:

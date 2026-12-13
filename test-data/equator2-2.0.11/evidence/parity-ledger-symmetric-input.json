@@ -1,0 +1,515 @@
+{
+  "schema": "solstice.parity-ledger-input",
+  "schemaVersion": 1,
+  "differentialHarness": "v2-symmetric",
+  "coverage": "case-only",
+  "evidenceFile": "test-data/equator2-2.0.11/evidence/equator2-differential-symmetric-42.json",
+  "caseCount": 42,
+  "caseStatusCounts": {
+    "audible-pass": 0,
+    "blocked": 1,
+    "metric-pass": 0,
+    "mismatch": 40,
+    "silence-pass": 1
+  },
+  "fieldTotals": {
+    "schemaFields": 458,
+    "linkedFields": 19,
+    "unlinkedFields": 439,
+    "fieldsProvenByThisInput": 0,
+    "fieldsWithCaseOutcome": {
+      "audible-pass": 0,
+      "blocked": 0,
+      "metric-pass": 0,
+      "mismatch": 18,
+      "silence-pass": 2
+    }
+  },
+  "fields": {
+    "Amp Envelope Attack": [
+      "modulation-amp-envelope-output"
+    ],
+    "Amp Envelope Level": [
+      "pink-noise-dry-strike",
+      "modulation-amp-envelope-output",
+      "mpe-strike-amp-envelope"
+    ],
+    "Amp Envelope Release": [
+      "modulation-amp-envelope-output"
+    ],
+    "Effect 1 Type": [
+      "effect-bitcrusher",
+      "effect-simple-distortion",
+      "effect-equalizer",
+      "effect-filter",
+      "effect-utility-gain"
+    ],
+    "Effect Routing Type": [
+      "routing-fx1-to-fx2-mixed"
+    ],
+    "Filter 1 Cutoff": [
+      "filter-lp12",
+      "filter-lp24",
+      "filter-bp",
+      "filter-notch",
+      "filter-hp12",
+      "filter-hp24",
+      "filter-comb",
+      "filter-sv-lp12",
+      "filter-sv-bp12",
+      "filter-sv-hp12",
+      "filter-sv-lp24",
+      "filter-sv-bp24",
+      "filter-sv-hp24",
+      "filter-saturation",
+      "filter-wavefolder"
+    ],
+    "Filter 1 Resonance": [
+      "filter-lp12",
+      "filter-lp24",
+      "filter-bp",
+      "filter-notch",
+      "filter-hp12",
+      "filter-hp24",
+      "filter-comb",
+      "filter-sv-lp12",
+      "filter-sv-bp12",
+      "filter-sv-hp12",
+      "filter-sv-lp24",
+      "filter-sv-bp24",
+      "filter-sv-hp24",
+      "filter-saturation",
+      "filter-wavefolder"
+    ],
+    "Filter 1 Type": [
+      "filter-lp12",
+      "filter-lp24",
+      "filter-bp",
+      "filter-notch",
+      "filter-hp12",
+      "filter-hp24",
+      "filter-comb",
+      "filter-sv-lp12",
+      "filter-sv-bp12",
+      "filter-sv-hp12",
+      "filter-sv-lp24",
+      "filter-sv-bp24",
+      "filter-sv-hp24",
+      "filter-saturation",
+      "filter-wavefolder"
+    ],
+    "Input 1 to Dry Mixer Gain": [
+      "routing-filter-1-dry"
+    ],
+    "Input 2 to Dry Mixer Gain": [
+      "routing-filter-2-dry"
+    ],
+    "Preset Level": [
+      "global-preset-level"
+    ],
+    "Source 1 Coarse": [
+      "modulation-macro-1",
+      "modulation-macro-2",
+      "modulation-macro-3",
+      "modulation-macro-4",
+      "modulation-macro-5",
+      "mpe-glide-source-pitch"
+    ],
+    "Source 1 Type": [
+      "source-wavetable-digital",
+      "source-sampler-nylon-guitar",
+      "source-noise-white",
+      "pink-noise-dry-strike",
+      "source-noise-crackle",
+      "source-granular-textures"
+    ],
+    "Source 1 Wavetable Position": [
+      "source-wavetable-digital"
+    ],
+    "Source 1 to Dry Mixer Gain": [
+      "routing-direct-dry"
+    ],
+    "Source 1 to FX 1 Mixer Gain": [
+      "routing-fx1-parallel",
+      "routing-fx1-to-fx2-mixed"
+    ],
+    "Source 1 to FX 2 Mixer Gain": [
+      "routing-fx2-parallel"
+    ],
+    "Source 1 to Filter 1 Mixer Gain": [
+      "routing-filter-1-dry"
+    ],
+    "Source 1 to Filter 2 Mixer Gain": [
+      "routing-filter-2-dry"
+    ]
+  },
+  "nonSchemaFieldIds": {
+    "Effect 1 Bitcrusher Drive": [
+      "effect-bitcrusher"
+    ],
+    "Effect 1 EQ Gain 2": [
+      "effect-equalizer"
+    ],
+    "Effect 1 Filter Type": [
+      "effect-filter"
+    ],
+    "Effect 1 Simple Distortion Drive": [
+      "effect-simple-distortion"
+    ],
+    "Effect 1 Utility Gain": [
+      "effect-utility-gain"
+    ],
+    "Master Level": [
+      "global-master-level"
+    ],
+    "Source 1 Granular Position": [
+      "source-granular-textures"
+    ],
+    "Source 1 Noise Type": [
+      "source-noise-white",
+      "pink-noise-dry-strike",
+      "source-noise-crackle"
+    ],
+    "Source 1 Noise Width": [
+      "pink-noise-dry-strike"
+    ],
+    "Source 1 Sampler Start Offset": [
+      "source-sampler-nylon-guitar"
+    ]
+  },
+  "cases": {
+    "source-wavetable-digital": {
+      "family": "sources",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "band00Db"
+      }
+    },
+    "source-sampler-nylon-guitar": {
+      "family": "sources",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "silence",
+        "message": "Equator2 is silent and Solstice is audible."
+      }
+    },
+    "source-noise-white": {
+      "family": "sources",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "loudLevelDb"
+      }
+    },
+    "pink-noise-dry-strike": {
+      "family": "sources",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "source-noise-crackle": {
+      "family": "sources",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "source-granular-textures": {
+      "family": "sources",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "silence",
+        "message": "Equator2 is silent and Solstice is audible."
+      }
+    },
+    "filter-lp12": {
+      "family": "filters",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "filter-lp24": {
+      "family": "filters",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "filter-bp": {
+      "family": "filters",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "filter-notch": {
+      "family": "filters",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "filter-hp12": {
+      "family": "filters",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "loudLevelDb"
+      }
+    },
+    "filter-hp24": {
+      "family": "filters",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "loudLevelDb"
+      }
+    },
+    "filter-comb": {
+      "family": "filters",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "loudLevelDb"
+      }
+    },
+    "filter-sv-lp12": {
+      "family": "filters",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "filter-sv-bp12": {
+      "family": "filters",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "filter-sv-hp12": {
+      "family": "filters",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "loudLevelDb"
+      }
+    },
+    "filter-sv-lp24": {
+      "family": "filters",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "filter-sv-bp24": {
+      "family": "filters",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "loudLevelDb"
+      }
+    },
+    "filter-sv-hp24": {
+      "family": "filters",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "loudLevelDb"
+      }
+    },
+    "filter-saturation": {
+      "family": "filters",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "filter-wavefolder": {
+      "family": "filters",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "routing-direct-dry": {
+      "family": "routing",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "routing-filter-1-dry": {
+      "family": "routing",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "routing-filter-2-dry": {
+      "family": "routing",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "routing-fx1-parallel": {
+      "family": "routing",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "routing-fx2-parallel": {
+      "family": "routing",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "routing-fx1-to-fx2-mixed": {
+      "family": "routing",
+      "status": "silence-pass",
+      "firstFailure": null
+    },
+    "effect-bitcrusher": {
+      "family": "effects",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "effect-simple-distortion": {
+      "family": "effects",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "effect-equalizer": {
+      "family": "effects",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "effect-filter": {
+      "family": "effects",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "loudLevelDb"
+      }
+    },
+    "effect-utility-gain": {
+      "family": "effects",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "modulation-amp-envelope-output": {
+      "family": "modulation",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "modulation-macro-1": {
+      "family": "modulation",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "modulation-macro-2": {
+      "family": "modulation",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "modulation-macro-3": {
+      "family": "modulation",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "modulation-macro-4": {
+      "family": "modulation",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "modulation-macro-5": {
+      "family": "modulation",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "mpe-strike-amp-envelope": {
+      "family": "mpe",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "loudLevelDb"
+      }
+    },
+    "mpe-glide-source-pitch": {
+      "family": "mpe",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "global-preset-level": {
+      "family": "global",
+      "status": "mismatch",
+      "firstFailure": {
+        "stage": "metric",
+        "message": "onsetFrame"
+      }
+    },
+    "global-master-level": {
+      "family": "global",
+      "status": "blocked",
+      "firstFailure": {
+        "stage": "reference-render",
+        "message": "VST3 parameter is missing: Volume."
+      }
+    }
+  }
+}
