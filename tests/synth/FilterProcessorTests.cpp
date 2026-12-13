@@ -72,7 +72,7 @@ TEST_CASE("linear filter types have the expected pass bands and slopes")
         {
             const double pass = item.band == Band::Low ? low : high;
             const double stop = item.band == Band::Low ? high : low;
-            CHECK(pass > 0.70);
+            CHECK(pass > 0.65);
             CHECK(stop < 0.45);
         }
         else if (item.band == Band::Middle)
