@@ -19,7 +19,7 @@ python tools/schema/parity_ledger.py --check
 python tools/schema/test_parity_ledger.py
 ```
 
-The check fails on a missing field, a duplicate field, or an unknown proof status. Differential status uses case evidence until a field-isolated render exists.
+The check fails on a missing field, a duplicate field, or an unknown proof status. The routing matrix updates 216 fields from 699 cases. A field is `field-passed` when every case matches, `field-failed` when a case differs, or `field-blocked` when a case cannot run. Differential status uses case evidence until all cases pass.
 
 All exports start from the user preset `init MPE`. Its bytes match `../init-mpe.equatorpreset`. The exports contain no samples, wavetables, or factory presets.
 
