@@ -338,6 +338,63 @@ RenderResult HostSession::renderMidi (
     const std::vector<MidiRenderEvent>& events,
     const std::size_t frames)
 {
+    return renderBlocks (events, frames, true, nullptr);
+}
+
+namespace
+{
+// A stopped transport at a fixed tempo. The time follows the rendered frame.
+class TimelinePlayHead final : public juce::AudioPlayHead
+{
+public:
+    explicit TimelinePlayHead (double beatsPerMinuteIn) : beatsPerMinute (beatsPerMinuteIn) {}
+
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setTimeInSamples (static_cast<juce::int64> (frame));
+        info.setTimeInSeconds (static_cast<double> (frame) / HostSession::sampleRate);
+        info.setBpm (beatsPerMinute);
+        info.setTimeSignature (juce::AudioPlayHead::TimeSignature {4, 4});
+        info.setPpqPosition (static_cast<double> (frame) / HostSession::sampleRate
+                             * beatsPerMinute / 60.0);
+        info.setPpqPositionOfLastBarStart (0.0);
+        info.setIsPlaying (false);
+        info.setIsRecording (false);
+        info.setIsLooping (false);
+        return info;
+    }
+
+    std::size_t frame = 0;
+
+private:
+    double beatsPerMinute;
+};
+} // namespace
+
+RenderResult HostSession::renderTimeline (
+    const std::vector<MidiRenderEvent>& events,
+    const std::size_t frames,
+    const double beatsPerMinute)
+{
+    if (! (beatsPerMinute > 0.0) || ! std::isfinite (beatsPerMinute))
+        return {{"Render needs a positive tempo."}, 0, 0, 0, {}};
+    TimelinePlayHead playHead (beatsPerMinute);
+    return renderBlocks (events, frames, false, &playHead);
+}
+
+int HostSession::latencyFrames() const noexcept
+{
+    return impl == nullptr || impl->instance == nullptr
+        ? 0 : impl->instance->getLatencySamples();
+}
+
+RenderResult HostSession::renderBlocks (
+    const std::vector<MidiRenderEvent>& events,
+    const std::size_t frames,
+    const bool silentFirstBlock,
+    juce::AudioPlayHead* playHead)
+{
     if (isLive())
         return {{"Render needs an offline host. Close live audio first."},
                 0,
@@ -348,6 +405,13 @@ RenderResult HostSession::renderMidi (
     if (impl == nullptr || impl->instance == nullptr)
         return {{"Host session is not loaded."}, 0, 0, 0, {}};
 
+    auto* timeline = dynamic_cast<TimelinePlayHead*> (playHead);
+    impl->instance->setPlayHead (playHead);
+    struct ClearPlayHead
+    {
+        juce::AudioPluginInstance& instance;
+        ~ClearPlayHead() { instance.setPlayHead (nullptr); }
+    } clearPlayHead {*impl->instance};
     try
     {
         if (frames == 0)
@@ -371,9 +435,12 @@ RenderResult HostSession::renderMidi (
         result.interleavedSamples.resize (frames * channels);
 
         // The plugin drops MIDI in the first block after prepare or a state change.
-        juce::MidiBuffer noMidi;
-        buffer.clear();
-        impl->instance->processBlock (buffer, noMidi);
+        if (silentFirstBlock)
+        {
+            juce::MidiBuffer noMidi;
+            buffer.clear();
+            impl->instance->processBlock (buffer, noMidi);
+        }
 
         std::size_t position = 0;
         while (position < frames)
@@ -390,6 +457,8 @@ RenderResult HostSession::renderMidi (
                         event.message,
                         static_cast<int> (event.sampleOffset - position));
 
+            if (timeline != nullptr)
+                timeline->frame = position;
             impl->instance->processBlock (buffer, midi);
             for (std::size_t frame = 0; frame < blockFrames; ++frame)
                 for (std::size_t channel = 0; channel < channels; ++channel)

@@ -53,6 +53,18 @@ TEST_CASE("differential manifest covers every implemented sound family")
         CHECK(ids.insert (item.id).second);
         CHECK_FALSE(item.fieldIds.empty());
     }
+    for (const auto& item : manifest)
+        if (! item.controlCaseId.empty())
+        {
+            CAPTURE(item.id);
+            CHECK(item.controlCaseId != item.id);
+            CHECK(std::any_of (manifest.begin(), manifest.end(),
+                [&] (const auto& other) { return other.id == item.controlCaseId; }));
+        }
+    CHECK(anchorCase().source == CaseSource::Wavetable);
+    CHECK_FALSE(stochasticSource (CaseSource::Wavetable));
+    CHECK(stochasticSource (CaseSource::PinkNoise));
+    CHECK(stochasticSource (CaseSource::Granular));
     const auto pink = std::find_if (manifest.begin(), manifest.end(),
         [] (const auto& item) { return item.id == "pink-noise-dry-strike"; });
     REQUIRE(pink != manifest.end());
@@ -65,43 +77,62 @@ TEST_CASE("differential batch records every execution status")
 {
     using namespace differential;
     std::vector<DifferentialCase> manifest {
-        { "pass" }, { "mismatch" }, { "blocked" }
+        {"silence", CaseFamily::Sources, CaseSource::PinkNoise, CaseEffect::None,
+         MidiFixture::Velocity, {"Field"}},
+        {"mismatch", CaseFamily::Sources, CaseSource::PinkNoise, CaseEffect::None,
+         MidiFixture::Velocity, {"Field"}},
+        {"blocked", CaseFamily::Sources, CaseSource::PinkNoise, CaseEffect::None,
+         MidiFixture::Velocity, {"Field"}}
     };
-    std::vector<CaseStatus> statuses {
-        CaseStatus::Match, CaseStatus::Mismatch, CaseStatus::Blocked
-    };
-    std::size_t index = 0;
-    const auto batch = executeBatch (manifest, [&] (const auto&)
+    const auto batch = executeBatch (manifest, [&] (const DifferentialCase& item)
     {
-        const auto status = statuses[index++];
-        return completeEvidence (status,
-            status == CaseStatus::Match ? "" : "metric",
-            status == CaseStatus::Match ? "" : "failed");
+        if (item.id == "silence")
+            return completeEvidence (CaseStatus::SilencePass);
+        if (item.id == "mismatch")
+            return completeEvidence (CaseStatus::Mismatch, "metric", "failed");
+        return completeEvidence (CaseStatus::Blocked, "reference-load", "failed");
     });
     REQUIRE(batch.cases.size() == manifest.size());
-    CHECK(batch.cases[0].result.status == CaseStatus::Match);
+    CHECK(batch.cases[0].result.status == CaseStatus::SilencePass);
     CHECK(batch.cases[1].result.status == CaseStatus::Mismatch);
     CHECK(batch.cases[2].result.status == CaseStatus::Blocked);
-    CHECK(validCampaignEvidence (campaignEvidence (batch)));
+    const auto evidence = campaignEvidence (batch);
+    CHECK(validCampaignEvidence (evidence));
+    const auto* counts = evidence["statusCounts"].getDynamicObject();
+    REQUIRE(counts != nullptr);
+    for (const auto* name : {"silence-pass", "metric-pass", "audible-pass", "mismatch", "blocked"})
+        CHECK(counts->hasProperty (name));
 }
 
 TEST_CASE("differential evidence enforces the scalar ledger schema")
 {
     using namespace differential;
-    std::vector<DifferentialCase> manifest {{ "case" }};
+    std::vector<DifferentialCase> manifest {
+        {"case", CaseFamily::Sources, CaseSource::PinkNoise, CaseEffect::None,
+         MidiFixture::Velocity, {"Field A", "Field B"}}
+    };
     auto batch = executeBatch (manifest, [] (const auto&)
     {
-        return completeEvidence (CaseStatus::Match);
+        return completeEvidence (CaseStatus::SilencePass);
     });
     const auto evidence = campaignEvidence (batch);
     CHECK(validCampaignEvidence (evidence));
     auto* report = evidence.getDynamicObject();
     REQUIRE(report != nullptr);
-    report->setProperty ("schemaVersion", 2);
-    CHECK_FALSE(validCampaignEvidence (evidence));
     report->setProperty ("schemaVersion", 1);
+    CHECK_FALSE(validCampaignEvidence (evidence));
+    report->setProperty ("schemaVersion", 2);
     auto* first = report->getProperty ("cases").getArray()->getReference (0).getDynamicObject();
     REQUIRE(first != nullptr);
+    const auto fields = first->getProperty ("fieldIds");
+    first->setProperty ("fieldIds", juce::Array<juce::var> {"Field A", "Field A"});
+    CHECK_FALSE(validCampaignEvidence (evidence));
+    first->setProperty ("fieldIds", juce::Array<juce::var> {});
+    CHECK_FALSE(validCampaignEvidence (evidence));
+    first->removeProperty ("fieldIds");
+    CHECK_FALSE(validCampaignEvidence (evidence));
+    first->setProperty ("fieldIds", fields);
+    CHECK(validCampaignEvidence (evidence));
     first->removeProperty ("metrics");
     CHECK_FALSE(validCampaignEvidence (evidence));
 }
@@ -117,11 +148,18 @@ TEST_CASE("differential batch continues after a case failure or blocker")
             throw std::runtime_error ("asset unavailable");
         if (item.id == "filter-lp12")
             return completeEvidence (CaseStatus::Mismatch, "metric", "outputRms");
-        return completeEvidence (CaseStatus::Match);
+        return completeEvidence (CaseStatus::SilencePass);
     });
-    CHECK(executed.size() == differentialManifest().size());
+    // The anchor runs first, after every ten cases, and last.
+    CHECK(executed.size() == differentialManifest().size() + 6);
+    CHECK(executed.front() == anchorCase().id);
+    CHECK(executed[11] == anchorCase().id);
+    CHECK(batch.anchors.size() == 6);
+    CHECK(batch.anchors[1].position == 10);
+    CHECK(batch.anchors.back().position == differentialManifest().size());
     CHECK(batch.cases.back().definition.id == differentialManifest().back().id);
-    CHECK(executed.back() == differentialManifest().back().id);
+    CHECK(executed.back() == anchorCase().id);
+    CHECK(executed[executed.size() - 2] == differentialManifest().back().id);
     CHECK(batch.cases.front().result.status == CaseStatus::Blocked);
     const auto evidence = campaignEvidence (batch);
     CHECK(validCampaignEvidence (evidence));

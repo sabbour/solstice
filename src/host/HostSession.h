@@ -168,6 +168,19 @@ public:
         const std::vector<MidiRenderEvent>& events,
         std::size_t frames = 48000U * 2U);
 
+    // Dedicated offline thread. Renders timed MIDI from timeline frame 0 with a
+    // stopped-transport play head at the given tempo and 4/4 time. It does not add
+    // a silent block, so the caller owns pre-roll. A live or unloaded session and
+    // invalid event offsets return an error.
+    [[nodiscard]] RenderResult renderTimeline (
+        const std::vector<MidiRenderEvent>& events,
+        std::size_t frames,
+        double beatsPerMinute = 120.0);
+
+    // Any thread when no render runs. Returns the plugin-reported latency in
+    // frames, or 0 for an unloaded session.
+    [[nodiscard]] int latencyFrames() const noexcept;
+
     // Any thread. This function returns true while LiveAudio owns live processing.
     // It does not report an independent failure.
     [[nodiscard]] bool isLive() const noexcept;
@@ -180,6 +193,9 @@ private:
     explicit HostSession (std::unique_ptr<Impl>);
     static LoadResult loadInstrument (const std::filesystem::path&,
                                       std::string_view expectedName);
+    RenderResult renderBlocks (const std::vector<MidiRenderEvent>& events,
+                               std::size_t frames, bool silentFirstBlock,
+                               juce::AudioPlayHead* playHead);
     juce::AudioProcessor* audioProcessor() const noexcept;
     void setLive (bool live) noexcept;
     std::unique_ptr<Impl> impl;

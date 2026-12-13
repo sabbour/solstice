@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DifferentialMetrics.h"
+
 #include <juce_core/juce_core.h>
 
 #include <functional>
@@ -85,13 +87,27 @@ struct DifferentialCase
     std::vector<ParameterEdit> parameters;
     std::vector<RouteEdit> routes;
     std::optional<PerformanceFixture> performance;
+    // A case whose Equator2 output must differ from this case to prove that the
+    // edited fields are audible. Empty when the case has no control.
+    std::string controlCaseId;
 };
 
 enum class CaseStatus
 {
-    Match,
+    SilencePass,
+    MetricPass,
+    AudiblePass,
     Mismatch,
     Blocked
+};
+
+// Scalar features of every repeat of one case. Both engines use the same
+// repeat count. The object owns all values.
+struct CaseMeasurement
+{
+    std::vector<Features> equator2;
+    std::vector<Features> solstice;
+    bool stochastic = false;
 };
 
 struct CaseResult
@@ -100,6 +116,8 @@ struct CaseResult
     std::string firstFailureStage;
     std::string firstFailure;
     juce::var evidence;
+    // Set when both engines rendered. The batch decides the final status.
+    std::optional<CaseMeasurement> measurement;
 };
 
 struct CompletedCase
@@ -108,19 +126,53 @@ struct CompletedCase
     CaseResult result;
 };
 
+// One anchor run. position is the number of manifest cases before it.
+struct AnchorRun
+{
+    std::size_t position = 0;
+    CaseResult result;
+};
+
 struct BatchResult
 {
     std::vector<CompletedCase> cases;
+    std::vector<AnchorRun> anchors;
+    History equator2History;
+    History solsticeHistory;
+};
+
+struct Judgement
+{
+    CaseStatus status = CaseStatus::Blocked;
+    std::string stage;
+    std::string message;
+    std::vector<MetricResult> metrics;
 };
 
 using CaseExecutor = std::function<CaseResult (const DifferentialCase&)>;
 
+inline constexpr std::size_t anchorInterval = 10;
+
 [[nodiscard]] const std::vector<DifferentialCase>& differentialManifest();
+// The fixed load-history anchor: the default Wavetable patch.
+[[nodiscard]] const DifferentialCase& anchorCase();
+[[nodiscard]] bool stochasticSource (CaseSource source) noexcept;
 [[nodiscard]] std::string_view familyName (CaseFamily family) noexcept;
 [[nodiscard]] std::string_view statusName (CaseStatus status) noexcept;
 [[nodiscard]] std::string_view sourceName (CaseSource source) noexcept;
+// Runs the anchor first, after every anchorInterval cases, and last. Then it
+// judges every measured case with the anchor load history and upgrades a
+// metric pass to an audible pass when the Equator2 control differs.
 [[nodiscard]] BatchResult executeBatch (const std::vector<DifferentialCase>& manifest,
                                          const CaseExecutor& executor);
+[[nodiscard]] Judgement judgeCase (const CaseMeasurement& measurement,
+                                   const History& equator2History,
+                                   const History& solsticeHistory);
+// Returns the first metric where the Equator2 case output differs from the
+// Equator2 control output, or no value when no metric differs.
+[[nodiscard]] std::optional<MetricResult> audibleChange (const CaseMeasurement& measurement,
+                                                         const CaseMeasurement& control,
+                                                         const History& equator2History);
 [[nodiscard]] juce::var campaignEvidence (const BatchResult& result);
 [[nodiscard]] bool validCampaignEvidence (const juce::var& evidence);
 } // namespace differential
