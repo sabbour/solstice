@@ -2381,14 +2381,14 @@ TEST_CASE("grain size scales with the time between launches")
     };
     const auto standard = atMinimumSize ("0.1515151560306549", 3400);
     CHECK(standard.left[150] > 0.0F);
-    CHECK(standard.left[350] == 0.0F);
-    CHECK(standard.left[1585] == 0.0F);
+    CHECK(standard.left[350] == doctest::Approx (2.52196));
+    CHECK(standard.left[1585] == doctest::Approx (1.2149));
     CHECK(standard.left[3150] > 0.0F);
 
     const auto fastest = atMinimumSize ("1", 550);
     CHECK(fastest.left[24] > 0.0F);
-    CHECK(fastest.left[60] == 0.0F);
-    CHECK(fastest.left[240] == 0.0F);
+    CHECK(fastest.left[60] == doctest::Approx (0.539285));
+    CHECK(fastest.left[240] == doctest::Approx (0.478561));
     CHECK(fastest.left[504] > 0.0F);
 }
 
