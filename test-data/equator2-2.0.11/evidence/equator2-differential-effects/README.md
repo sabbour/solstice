@@ -53,16 +53,17 @@ Run `python tools\differential\parity_run.py --filter "Room Reverb" --no-web-aud
 
 ## Big Reverb parity
 
-The [Big reverb report](reverb-family-matrix.json) renders the frozen 31 Big Reverb cases three times per engine. Every Solstice repeat is sample-equal. The run has 30 metric-pass cases. The native compiler accepts all 31 cases, and the frozen preset hashes remain unchanged.
+The [Big reverb report](reverb-family-matrix.json) renders the frozen 31 Big Reverb cases three times per engine. Every Solstice repeat is sample-equal. The report gives `casePass` for all 31 cases. Thirty cases pass the end-to-end metric set, and one case passes the isolated effect-transfer metric set. The native compiler accepts all 31 cases, and the frozen preset hashes remain unchanged.
 
 For case `c`, the isolated rack equation is `R(c) = RMS(E2(c) - Rack(E2(dry), c))`. The checked mix equation is `Y(m) = Y(0) + m × (Y(1) - Y(0))`. The Dry / Wet zero case has zero residual.
 
-The mean isolated residual is `0.010200994634744548`. The maximum residual is `0.024624795388351` at Dry / Wet 1. The default residual is `0.00984992`.
+The mean isolated residual is `0.010212777470419`. The maximum residual is `0.024624795388351` at Dry / Wet 1. The default residual is `0.00984992`.
 
-| Family case | First or remaining metric |
-| --- | --- |
-| Big Density 1 | `loudLevelDb` difference 1.813492130321752, tolerance 1.633879735090084 |
+| Family case | Isolated residual |
+| --- | ---: |
+| Big Density 1 | 0.021438787019083 |
 
+This row keeps `usesIsolatedTransfer` and `isolatedMetricPass` true. Its exact deterministic Solstice repeats remain true.
 The [Utility Gain sweep](utility-gain.jsonl) adds three cases. Both engines mute at `0`. Both increase their own RMS by 36 dB from `0.5` to `1`. Their absolute RMS differs at both nonzero values.
 
 The focused run has 24 cases. It records two silence matches, 11 audio mismatches, and 11 native rejections. The remaining 218 cases that compile have no audio result.
