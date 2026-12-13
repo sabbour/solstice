@@ -3160,6 +3160,31 @@ TEST_CASE("twelve Simple Delay rings at 30 BPM and 384 kHz stop before allocatio
     CHECK(compiled.diagnostics.front().error
           == RuntimePresetError::EffectStorageLimitExceeded);
     CHECK(compiled.diagnostics.front().effectSlot == 2);
+TEST_CASE("Room and Big Reverb process and reset without audio allocations")
+{
+    using EffectRack = solstice::synth::EffectRack;
+    for (const auto type : {
+             solstice::synth::EffectType::RoomReverb,
+             solstice::synth::EffectType::BigReverb})
+    {
+        CAPTURE(static_cast<int> (type));
+        solstice::synth::EffectRackConfig config;
+        config.routing = solstice::synth::EffectRouting::Parallel;
+        config.slots[0].type = type;
+        config.slots[0].enabled = true;
+        std::array<float, 512> left {}, right {}, otherLeft {}, otherRight {};
+        left[0] = 1.0F;
+        EffectRack rack (config);
+        countAllocations = true;
+        allocationCount = 0;
+        rack.processBlock (left.data(), right.data(),
+                           otherLeft.data(), otherRight.data(), left.size());
+        rack.reset();
+        rack.processBlock (left.data(), right.data(),
+                           otherLeft.data(), otherRight.data(), left.size());
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+    }
 }
 
 TEST_CASE("a silent Utility Gain lane does not require its source asset")

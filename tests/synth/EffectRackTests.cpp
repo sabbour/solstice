@@ -673,4 +673,17 @@ TEST_CASE("Room Reverb Dry Wet follows the sample mix law")
         CHECK(half->fx1Right[frame] == doctest::Approx (
             0.5F * (dry->fx1Right[frame] + wet->fx1Right[frame])).epsilon (1.0e-5));
     }
+
+    for (const auto type : {EffectType::RoomReverb, EffectType::BigReverb})
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        config.slots[6].type = type;
+        config.slots[6].enabled = true;
+        LaneBuffer<16384> lanes;
+        lanes.fx2Left[0] = 1.0F;
+        process (config, lanes);
+        CHECK_FALSE(hasAudio (lanes.fx1Left));
+        CHECK(hasAudio (lanes.fx2Left));
+    }
 }
