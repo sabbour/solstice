@@ -93,6 +93,15 @@ struct EqualizerConfig
     }};
 };
 
+/** Copied Chorus settings in preset units. Any thread can copy them without failure. */
+struct ChorusConfig
+{
+    float depth = 0.3F;
+    float speed = 0.3F;
+    float stereoWidth = 0.5F;
+    float dryWet = 0.25F;
+};
+
 /**
  * One compiled Effect Filter. It owns copied settings and no audio state.
  * Any thread can copy it without failure.
@@ -118,6 +127,7 @@ struct EffectSlotConfig
     EffectFilterConfig filter;
     // Utility coefficients map left and right input to each output before lane gain.
     std::array<std::array<float, 2>, 2> utilityStereo {{{1.0F, 0.0F}, {0.0F, 1.0F}}};
+    ChorusConfig chorus;
 };
 
 /**

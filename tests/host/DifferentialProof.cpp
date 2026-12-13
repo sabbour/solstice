@@ -1638,6 +1638,15 @@ TEST_CASE("effect matrix fixtures")
     const synth::LocalAssetResolver assets ({}, {});
     std::set<std::pair<std::string, std::string>> settings;
     std::size_t accepted = 0;
+    const auto events = differential::fixedMidi (differential::MidiFixture::Velocity);
+    const synth::PerformanceSnapshot performance;
+    const auto empty = buildEffectPreset (
+        base.value->document, {"Chorus Control", "Effect 1 Type", "0"});
+    const auto emptyCompiled = solstice::synth::compileRuntimePreset (*empty, assets);
+    REQUIRE(emptyCompiled.preset);
+    const auto dry = renderNative (*emptyCompiled.preset, events, performance);
+    std::map<std::string, std::vector<float>> chorusMin;
+    std::size_t chorusCases = 0;
     for (const auto& item : differential::effectCases (root))
     {
         CAPTURE(item.id());
@@ -1659,12 +1668,32 @@ TEST_CASE("effect matrix fixtures")
             == juce::String (item.value).getDoubleValue());
         if (item.family.find ("Rack") != 0 && item.field != "Effect 1 Type")
             settings.emplace (item.family, item.field);
-        accepted += synth::compileRuntimePreset (*document, assets).preset.has_value();
+        const auto compiled = synth::compileRuntimePreset (*document, assets);
+        accepted += compiled.preset.has_value();
+        if (item.family == "Chorus")
+        {
+            ++chorusCases;
+            REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+            const auto& slot = compiled.preset->effects.slots[item.slot - 1];
+            CHECK(slot.enabled);
+            CHECK(slot.type == solstice::synth::EffectType::Chorus);
+            auto render = renderNative (*compiled.preset, events, performance);
+            CHECK(render.interleavedSamples
+                == renderNative (*compiled.preset, events, performance).interleavedSamples);
+            const auto zeroMix = item.field == "Effect 1 Chorus Dry / Wet" && item.value == "0";
+            CHECK((render.interleavedSamples == dry.interleavedSamples) == zeroMix);
+            if (item.value == "0")
+                chorusMin.emplace (item.field, std::move (render.interleavedSamples));
+            else if (item.value == "1")
+                CHECK(render.interleavedSamples != chorusMin.at (item.field));
+        }
     }
     CHECK(frozen.empty());
     CHECK(settings.size() == 146);
     std::cout << "Frozen effect fixtures: 556; native compile accepted: " << accepted
               << "; native compile rejected: " << 556 - accepted << '\n';
+    CHECK(chorusCases == 13);
+    CHECK(chorusMin.size() == 4);
 }
 
 TEST_CASE("run the cross-family differential campaign")

@@ -226,7 +226,7 @@ struct StereoBlock
 
 /**
  * Six source processors, two shared filter lanes, and three output buses.
- * This object owns the copied configuration, voices, filter state, and buffers.
+ * This object owns the copied configuration, voices, filter and effect state, and buffers.
  * The caller owns the immutable decoded assets.
  * The caller must stop callbacks before reset or destruction.
  */
@@ -237,7 +237,7 @@ public:
     // Rates outside 1 to 384,000 Hz use 48 kHz. Construction can throw std::bad_alloc.
     explicit PresetProcessor (const RuntimePreset& preset, double sampleRate);
 
-    // Control thread. Clears the voices, their random state, and the filter history. It cannot fail.
+    // Control thread. Clears the voices, their random state, and the filter and effect state. It cannot fail.
     void reset() noexcept;
 
     // Audio thread. Overwrites one complete or partial block. It borrows sorted
