@@ -533,8 +533,8 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
         }
         else if (slot.type == EffectType::ModelDelay)
         {
-            slot.delay.length = {
-                setting ("Delay Left Length", 0.25), setting ("Delay Right Length", 0.25)};
+            const auto right = setting ("Delay Right Length", 0.25);
+            slot.delay.length = {right, right};
             slot.delay.link = toggle ("LR Delay Link Enabled", true);
         }
         switch (slot.type)
