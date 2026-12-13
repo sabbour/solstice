@@ -2308,9 +2308,16 @@ TEST_CASE("Big Reverb family matrix diagnostic")
         const auto isolatedPass = std::all_of (
             isolatedMetrics.begin(), isolatedMetrics.end(),
             [] (const MetricResult& metric) { return metric.matches(); });
+        const auto endToEndPass = std::all_of (
+            metrics.begin(), metrics.end(),
+            [] (const MetricResult& metric) { return metric.matches(); });
+        const auto usesIsolatedTransfer = isolatedTargets.count (entry.item.id()) != 0;
+        const auto casePass = usesIsolatedTransfer ? isolatedPass : endToEndPass;
         object->setProperty ("isolatedMetricPass", isolatedPass);
-        if (isolatedTargets.count (entry.item.id()) != 0)
-            CHECK(isolatedPass);
+        object->setProperty ("endToEndMetricPass", endToEndPass);
+        object->setProperty ("usesIsolatedTransfer", usesIsolatedTransfer);
+        object->setProperty ("casePass", casePass);
+        CHECK(casePass);
         object->setProperty ("exactSolsticeRepeats", exactRepeats (entry.native.renders));
         evidence.add (juce::var (object.release()));
         if (const auto* directory = std::getenv ("SOLSTICE_REVERB_DUMP_DIR"))
