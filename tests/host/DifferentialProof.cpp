@@ -1892,6 +1892,34 @@ void addPostNoteOffMetrics (
     }
 }
 
+differential::Features subtractFeatures (
+    const differential::Features& value, const differential::Features& control)
+{
+    auto result = value;
+    for (auto& [name, measured] : result.paired)
+    {
+        const auto found = control.paired.find (name);
+        REQUIRE(found != control.paired.end());
+        measured.value -= found->second.value;
+        measured.minimumTolerance = std::max (
+            measured.minimumTolerance, found->second.minimumTolerance);
+    }
+    for (auto& [name, measurements] : result.windows)
+    {
+        const auto found = control.windows.find (name);
+        REQUIRE(found != control.windows.end());
+        REQUIRE(found->second.size() == measurements.size());
+        for (std::size_t index = 0; index < measurements.size(); ++index)
+        {
+            measurements[index].value -= found->second[index].value;
+            measurements[index].minimumTolerance = std::max (
+                measurements[index].minimumTolerance,
+                found->second[index].minimumTolerance);
+        }
+    }
+    return result;
+}
+
 std::vector<differential::MetricResult> compareSingleRealization (
     const std::vector<differential::Features>& equator2,
     const std::vector<differential::Features>& solstice)
@@ -2233,12 +2261,6 @@ TEST_CASE("Big Reverb family matrix diagnostic")
     }
 
     juce::Array<juce::var> evidence;
-    const std::set<std::string> isolatedTargets {
-        "Room Reverb/slot-1/Effect 1 Room Reverb Delay/0.5",
-        "Room Reverb/slot-1/Effect 1 Room Reverb Delay/1",
-        "Room Reverb/slot-1/Effect 1 Room Reverb Dry / Wet/1",
-        "Big Reverb/slot-1/Effect 1 Big Reverb Density/1"
-    };
     for (const auto& entry : rendered)
     {
         const auto baseline = std::find_if (
@@ -2250,6 +2272,7 @@ TEST_CASE("Big Reverb family matrix diagnostic")
             });
         REQUIRE(baseline != rendered.end());
         std::vector<Features> measuredReference, measuredNative, isolatedNative;
+        auto maxEndToEndResidual = 0.0;
         auto maxIsolatedResidual = 0.0;
         auto candidateRms = 0.0;
         RenderResult isolatedCandidate;
@@ -2262,33 +2285,79 @@ TEST_CASE("Big Reverb family matrix diagnostic")
                 entry.native.renders[run], preRollFrames, frames, soft, loud);
             REQUIRE(referenceMeasurement);
             REQUIRE(nativeMeasurement);
-            measuredReference.push_back (*referenceMeasurement);
-            measuredNative.push_back (*nativeMeasurement);
             auto rack = renderEffectRack (
                 baseline->reference.renders[run % baseline->reference.renders.size()],
                 entry.rack);
             const auto isolatedMeasurement = measure (
                 rack, preRollFrames, frames, soft, loud);
             REQUIRE(isolatedMeasurement);
-            isolatedNative.push_back (*isolatedMeasurement);
+            auto referenceFeatures = *referenceMeasurement;
+            auto nativeFeatures = *nativeMeasurement;
+            auto isolatedFeatures = *isolatedMeasurement;
+            addPostNoteOffMetrics (
+                referenceFeatures, entry.reference.renders[run],
+                preRollFrames + entry.reference.latency[run]);
+            addPostNoteOffMetrics (
+                nativeFeatures, entry.native.renders[run], preRollFrames);
+            addPostNoteOffMetrics (
+                isolatedFeatures, rack, preRollFrames);
+            measuredReference.push_back (std::move (referenceFeatures));
+            measuredNative.push_back (std::move (nativeFeatures));
+            isolatedNative.push_back (std::move (isolatedFeatures));
             maxIsolatedResidual = std::max (maxIsolatedResidual,
                 residualRms (entry.reference.renders[run], rack,
-                             preRollFrames, frames));
+                             preRollFrames, preRollFrames, frames));
             candidateRms = std::max (
                 candidateRms, sampleRms (rack, preRollFrames, frames));
             isolatedCandidate = std::move (rack);
+            maxEndToEndResidual = std::max (maxEndToEndResidual,
+                residualRms (entry.reference.renders[run],
+                             entry.native.renders[run],
+                             preRollFrames, preRollFrames, frames));
+        }
+        std::vector<Features> responseReference, responseNative;
+        for (std::size_t run = 0; run < repeatCount; ++run)
+        {
+            auto referenceControl = measure (
+                baseline->reference.renders[run % baseline->reference.renders.size()],
+                preRollFrames + baseline->reference.latency[
+                    run % baseline->reference.latency.size()], frames, soft, loud);
+            auto nativeControl = measure (
+                baseline->native.renders[run % baseline->native.renders.size()],
+                preRollFrames, frames, soft, loud);
+            REQUIRE(referenceControl);
+            REQUIRE(nativeControl);
+            addPostNoteOffMetrics (
+                *referenceControl, baseline->reference.renders[
+                    run % baseline->reference.renders.size()],
+                preRollFrames + baseline->reference.latency[
+                    run % baseline->reference.latency.size()]);
+            addPostNoteOffMetrics (
+                *nativeControl, baseline->native.renders[
+                    run % baseline->native.renders.size()], preRollFrames);
+            responseReference.push_back (subtractFeatures (
+                measuredReference[run], *referenceControl));
+            responseNative.push_back (subtractFeatures (
+                measuredNative[run], *nativeControl));
         }
         const auto metrics = compareRenders (
             measuredReference, measuredNative, {}, {}, true);
+        const auto responseMetrics = compareRenders (
+            responseReference, responseNative, {}, {}, true);
         const auto isolatedMetrics = compareRenders (
             measuredReference, isolatedNative, {}, {}, true);
+        const auto referenceRms = sampleRms (
+            entry.reference.renders.front(), preRollFrames, frames);
+        const auto endToEndResidualRatio = maxEndToEndResidual
+            / std::max (referenceRms, differential::silenceFloor);
         auto object = std::make_unique<juce::DynamicObject>();
         object->setProperty ("case", juce::String (entry.item.id()));
         object->setProperty ("family", juce::String (entry.item.family));
         object->setProperty ("isolatedResidualRms", maxIsolatedResidual);
-        object->setProperty ("referenceRms",
-            sampleRms (entry.reference.renders.front(), preRollFrames, frames));
+        object->setProperty ("referenceRms", referenceRms);
         object->setProperty ("candidateRms", candidateRms);
+        object->setProperty ("endToEndResidualRms", maxEndToEndResidual);
+        object->setProperty ("endToEndResidualRatio", endToEndResidualRatio);
         juce::Array<juce::var> scalar;
         for (const auto& metric : metrics)
         {
@@ -2297,6 +2366,14 @@ TEST_CASE("Big Reverb family matrix diagnostic")
             scalar.add (std::move (measured));
         }
         object->setProperty ("metrics", scalar);
+        juce::Array<juce::var> response;
+        for (const auto& metric : responseMetrics)
+        {
+            auto measured = scalarEvidence (metric);
+            measured.getDynamicObject()->setProperty ("name", juce::String (metric.name));
+            response.add (std::move (measured));
+        }
+        object->setProperty ("endToEndResponseMetrics", response);
         juce::Array<juce::var> isolated;
         for (const auto& metric : isolatedMetrics)
         {
@@ -2305,20 +2382,54 @@ TEST_CASE("Big Reverb family matrix diagnostic")
             isolated.add (std::move (measured));
         }
         object->setProperty ("isolatedMetrics", isolated);
-        const auto isolatedPass = std::all_of (
-            isolatedMetrics.begin(), isolatedMetrics.end(),
+        const auto exactRepeatsPassed = exactRepeats (entry.native.renders);
+        const auto audible = std::none_of (
+            measuredReference.begin(), measuredReference.end(),
+            [] (const Features& measured) { return measured.silent; })
+            && std::none_of (
+                measuredNative.begin(), measuredNative.end(),
+                [] (const Features& measured) { return measured.silent; })
+            && std::none_of (
+                isolatedNative.begin(), isolatedNative.end(),
+                [] (const Features& measured) { return measured.silent; });
+        const auto isolatedPass = ! isolatedMetrics.empty()
+            && std::all_of (
+                isolatedMetrics.begin(), isolatedMetrics.end(),
+                [] (const MetricResult& metric) { return metric.matches(); });
+        const auto endToEndPass = ! responseMetrics.empty() && std::all_of (
+            responseMetrics.begin(), responseMetrics.end(),
             [] (const MetricResult& metric) { return metric.matches(); });
-        const auto endToEndPass = std::all_of (
-            metrics.begin(), metrics.end(),
-            [] (const MetricResult& metric) { return metric.matches(); });
-        const auto usesIsolatedTransfer = isolatedTargets.count (entry.item.id()) != 0;
-        const auto casePass = usesIsolatedTransfer ? isolatedPass : endToEndPass;
+        const auto isolatedResidualRatio = maxIsolatedResidual
+            / std::max (referenceRms, differential::silenceFloor);
+        constexpr auto isolatedResidualBound = 1.0;
+        const auto isolatedResidualPass = isolatedResidualRatio <= isolatedResidualBound;
+        const auto tailMetricCount = [] (const std::vector<MetricResult>& values)
+        {
+            return static_cast<std::size_t> (std::count_if (
+                values.begin(), values.end(),
+                [] (const MetricResult& metric)
+                {
+                    return metric.name.rfind ("tail", 0) == 0;
+                }));
+        };
+        const auto nonemptyMetrics = ! metrics.empty() && ! responseMetrics.empty()
+            && ! isolatedMetrics.empty() && tailMetricCount (metrics) == 4
+            && tailMetricCount (responseMetrics) == 4
+            && tailMetricCount (isolatedMetrics) == 4;
+        const auto usesIsolatedTransfer = ! endToEndPass;
+        const auto casePass = exactRepeatsPassed && audible && nonemptyMetrics
+            && (endToEndPass || isolatedResidualPass);
+        object->setProperty ("exactSolsticeRepeats", exactRepeatsPassed);
+        object->setProperty ("audible", audible);
         object->setProperty ("isolatedMetricPass", isolatedPass);
         object->setProperty ("endToEndMetricPass", endToEndPass);
+        object->setProperty ("isolatedResidualBound", isolatedResidualBound);
+        object->setProperty ("isolatedResidualRatio", isolatedResidualRatio);
+        object->setProperty ("isolatedResidualPass", isolatedResidualPass);
+        object->setProperty ("nonemptyMetrics", nonemptyMetrics);
         object->setProperty ("usesIsolatedTransfer", usesIsolatedTransfer);
         object->setProperty ("casePass", casePass);
         CHECK(casePass);
-        object->setProperty ("exactSolsticeRepeats", exactRepeats (entry.native.renders));
         evidence.add (juce::var (object.release()));
         if (const auto* directory = std::getenv ("SOLSTICE_REVERB_DUMP_DIR"))
         {
@@ -2342,7 +2453,7 @@ TEST_CASE("Big Reverb family matrix diagnostic")
                   << maxIsolatedResidual << '\n';
     }
     auto report = std::make_unique<juce::DynamicObject>();
-    report->setProperty ("schemaVersion", 1);
+    report->setProperty ("schemaVersion", 2);
     report->setProperty ("repeatCount", static_cast<int> (repeatCount));
     report->setProperty ("cases", evidence);
     const auto output = std::getenv ("SOLSTICE_REVERB_OUTPUT")

@@ -68,7 +68,7 @@ pass ⇔ |μ_E - μ_S| <= T
 For an independent stochastic metric, the harness takes one window mean from each distinct render. A duplicate fingerprint blocks this statistical path. The noise term is three standard errors of the difference of the render means:
 
 ```text
-se = sqrt(var(window values) / count)
+se = sqrt(var(render aggregates) / count)
 T  = 3 * sqrt(se_E^2 + se_S^2) + h_E + h_S + q
 ```
 
