@@ -809,10 +809,10 @@ TEST_CASE("decoded wavetable interpolates adjacent cycles and wraps phase")
     config.wavetablePosition = 0.25F;
     const auto blended = render (config, on, 9, 3520.0);
 
-    CHECK(blended.left[0] == doctest::Approx (0.25 * centerGain * 0.4960048));
-    CHECK(blended.left[1] == doctest::Approx (0.5 * centerGain * 0.4960048));
-    CHECK(blended.left[2] == doctest::Approx (0.75 * centerGain * 0.4960048));
-    CHECK(blended.left[7] == doctest::Approx (-0.25 * centerGain * 0.4960048));
+    CHECK(blended.left[0] == doctest::Approx (0.25 * centerGain * 0.49082));
+    CHECK(blended.left[1] == doctest::Approx (0.5 * centerGain * 0.49082));
+    CHECK(blended.left[2] == doctest::Approx (0.75 * centerGain * 0.49082));
+    CHECK(blended.left[7] == doctest::Approx (-0.25 * centerGain * 0.49082));
     CHECK(blended.left[8] == blended.left[0]);
     CHECK(blended.left != firstCycle.left);
     CHECK(blended.left == render (config, on, 9, 3520.0).left);
@@ -846,7 +846,7 @@ TEST_CASE("wavetable pitch fades high harmonics without shifting phase")
     const auto high = render (config, {{MidiEvent::Type::NoteOn, 0, 93, 127}}, frames, sampleRate);
     auto lowError = 0.0;
     auto highError = 0.0;
-    constexpr auto amplitude = 0.25 * 0.4960048 * 1.42558 / 1.4142135623730951;
+    constexpr auto amplitude = 0.25 * 0.49082 * 1.42558 / 1.4142135623730951;
     for (std::size_t i = 0; i < frames; ++i)
     {
         const auto phase = tau * static_cast<double> (i) / period;
@@ -879,14 +879,15 @@ TEST_CASE("held wavetable notes follow the measured oscillator phase")
     {
         CAPTURE(note);
         const auto audio = render (config, {{MidiEvent::Type::NoteOn, 0, note, 127}}, frame + 1, 48000.0);
-        CHECK(std::abs (audio.left[frame] / hardPanGain - expected) < 0.00001F);
+        CHECK(std::abs (audio.left[frame] / hardPanGain
+                        - expected * (0.49082 / 0.4960048)) < 0.00001);
     }
 }
 
 TEST_CASE("single wavetable oscillator matches held RMS at two levels and pitches")
 {
     constexpr auto tau = 6.283185307179586;
-    constexpr double unitSineRms = 0.35072836;
+    constexpr double unitSineRms = 0.35072836 * (0.49082 / 0.4960048);
     constexpr auto hardPanGain = 1.42558 / 1.4142135623730951;
     DecodedWavetable table;
     table.cycleLength = 2048;
@@ -961,8 +962,8 @@ TEST_CASE("sampler selects a note and velocity region and resamples at the reque
 
     constexpr float centerGain = 0.7071067811865475F;
     const auto atRoot = render (config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 10);
-    CHECK(atRoot.left[0] == doctest::Approx (2.0 / 32.0 * centerGain));
-    CHECK(atRoot.left[1] == doctest::Approx (2.5 / 32.0 * centerGain));
+    CHECK(atRoot.left[0] == doctest::Approx (2.0 / 32.0 * centerGain * 0.992));
+    CHECK(atRoot.left[1] == doctest::Approx (2.5 / 32.0 * centerGain * 0.992));
     CHECK(atRoot.right[1] == doctest::Approx (atRoot.left[1] * 0.5));
     CHECK(atRoot.left[7] > 0.0F);
     CHECK(atRoot.left[8] == 0.0F);
@@ -975,7 +976,7 @@ TEST_CASE("sampler selects a note and velocity region and resamples at the reque
     config.pitchSemitones = 12.0F;
     CHECK(render (config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 10).left == octave.left);
     const auto softRender = render (config, {{MidiEvent::Type::NoteOn, 0, 60, 63}}, 2);
-    CHECK(softRender.left[0] == doctest::Approx (0.75 * 63.0 / 127.0 * centerGain));
+    CHECK(softRender.left[0] == doctest::Approx (0.75 * 63.0 / 127.0 * centerGain * 0.992));
     CHECK(softRender.left == softRender.right);
     CHECK(rms (render (config, {{MidiEvent::Type::NoteOn, 0, 59, 127}}, 10).left) == 0.0);
 }
@@ -998,7 +999,7 @@ TEST_CASE("sampler interpolates across the loop seam and releases on note-off")
         {MidiEvent::Type::NoteOff, 9, 60, 0}
     };
     const auto looped = render (config, events, 12);
-    CHECK(looped.left[5] == doctest::Approx (1.5 / 32.0 * centerGain));
+    CHECK(looped.left[5] == doctest::Approx (1.5 / 32.0 * centerGain * 0.992));
     CHECK(looped.left[6] == looped.left[2]);
     CHECK(looped.left[7] == looped.left[3]);
     CHECK(looped.left[8] == looped.left[4]);
@@ -1006,7 +1007,7 @@ TEST_CASE("sampler interpolates across the loop seam and releases on note-off")
 
     region.loop = false;
     const auto oneShot = render (config, events, 12);
-    CHECK(oneShot.left[5] == doctest::Approx (2.5 / 32.0 * centerGain));
+    CHECK(oneShot.left[5] == doctest::Approx (2.5 / 32.0 * centerGain * 0.992));
     CHECK(oneShot.left[8] > looped.left[8]);
 }
 
@@ -1706,12 +1707,12 @@ TEST_CASE("a shared ADSR envelope controls a sample source")
     const auto output = render (config, events, 50, 1000.0);
 
     CHECK(output.left[0] == 0.0F);
-    CHECK(output.left[1] == doctest::Approx (0.08 * centerGain));
-    CHECK(output.left[10] == doctest::Approx (0.8 * centerGain));
-    CHECK(output.left[11] == doctest::Approx (0.74 * centerGain));
-    CHECK(output.left[20] == doctest::Approx (0.2 * centerGain));
-    CHECK(output.left[30] == doctest::Approx (0.2 * centerGain));
-    CHECK(output.left[39] == doctest::Approx (0.02 * centerGain));
+    CHECK(output.left[1] == doctest::Approx (0.08 * centerGain * 0.992));
+    CHECK(output.left[10] == doctest::Approx (0.8 * centerGain * 0.992));
+    CHECK(output.left[11] == doctest::Approx (0.74 * centerGain * 0.992));
+    CHECK(output.left[20] == doctest::Approx (0.2 * centerGain * 0.992));
+    CHECK(output.left[30] == doctest::Approx (0.2 * centerGain * 0.992));
+    CHECK(output.left[39] == doctest::Approx (0.02 * centerGain * 0.992));
     CHECK(std::all_of (output.left.begin() + 40, output.left.end(),
         [] (float sample) { return sample == 0.0F; }));
 }
@@ -2060,6 +2061,7 @@ TEST_CASE("preset level and live master scale the final mix independently")
     const auto full = renderGraph (loud);
     PerformanceSnapshot performance;
     performance.master = 0.5F;
+    performance.masterEnabled = true;
     const auto half = renderGraph (loud, performance);
     const auto silence = renderGraph (compile ("0"));
     const auto level = [] (const auto& output)
@@ -2068,7 +2070,8 @@ TEST_CASE("preset level and live master scale the final mix independently")
     };
     REQUIRE(level (unity) > 0.0);
     CHECK(level (full) / level (unity) == doctest::Approx (1.9952623).epsilon (0.00001));
-    CHECK(level (half) / level (full) == doctest::Approx (0.5).epsilon (0.00001));
+    CHECK(level (half) / level (full)
+          == doctest::Approx (2.0 * mixerGain (0.5F)).epsilon (0.00001));
     CHECK(level (silence) == 0.0);
 }
 

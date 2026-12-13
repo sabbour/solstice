@@ -4,11 +4,13 @@
 #include "DifferentialCampaign.h"
 #include "DifferentialMetrics.h"
 #include "EffectDifferentialCases.h"
+#include "LiveAudioEngine.h"
 #include "LocalAssetResolver.h"
 #include "PerformanceParameters.h"
 #include "Preset.h"
 #include "PresetProcessorAdapter.h"
 #include "PresetReload.h"
+#include "PresetStateAdapter.h"
 #include "Win.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -39,6 +41,7 @@ using solstice::host::PerformanceParameter;
 using solstice::host::RenderResult;
 
 constexpr auto referencePath = LR"(C:\Program Files\Common Files\VST3\Equator2.vst3)";
+constexpr auto studioPlayerPath = LR"(C:\Program Files\Common Files\VST3\ROLI Studio Player.vst3)";
 constexpr auto uuid = "2c1d99b1f8d047889d08e2efb5d5f237";
 constexpr auto pinkPresetHash = "68C0BE0BCA26BCE954B297420459A1000255E7773D44654219483DA96AB14163";
 constexpr auto coreMarker = 0xFF470020U;
@@ -70,7 +73,7 @@ struct BuiltPreset
 struct ReferenceReadback
 {
     std::map<juce::String, juce::String> parameters;
-    juce::ValueTree preset;
+    std::vector<std::array<juce::String, 3>> routes;
 };
 
 struct ReferenceState
@@ -85,6 +88,7 @@ struct ReferencePlugin
     std::string hash;
     std::string version;
     std::string error;
+    bool studioPlayer = false;
 };
 
 struct RenderBatch
@@ -291,23 +295,26 @@ ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& defi
     return {BuiltPreset {document, hash.sha256}, {}};
 }
 
-std::filesystem::path referenceBinary()
+std::filesystem::path referenceBinary (const std::filesystem::path& path)
 {
-    const std::filesystem::path path (referencePath);
     return std::filesystem::is_directory (path)
         ? path / "Contents" / "x86_64-win" / path.filename() : path;
 }
 
-ReferencePlugin inspectReferencePlugin (juce::DynamicLibrary& module)
+ReferencePlugin inspectReferencePlugin (
+    juce::DynamicLibrary& module, const std::filesystem::path& path,
+    bool studioPlayer)
 {
-    const std::filesystem::path path (referencePath);
-    const auto binary = referenceBinary();
+    const auto binary = referenceBinary (path);
     const auto hash = solstice::win::sha256File (binary);
     if (! hash.status.ok)
-        return {{}, {}, {}, hash.status.message};
+        return {{}, {}, {}, hash.status.message, studioPlayer};
     // Repeated DLL remapping can stall the Windows loader on Arm64.
     if (! module.open (juce::String (binary.wstring().c_str())))
-        return {path, hash.sha256, {}, "Cannot open the Equator2 VST3 module."};
+        return {path, hash.sha256, {},
+                "Cannot open the " + std::string (studioPlayer ? "Studio Player" : "Equator2")
+                    + " VST3 module.",
+                studioPlayer};
     juce::VST3PluginFormat format;
     juce::OwnedArray<juce::PluginDescription> descriptions;
     format.findAllTypesForFile (
@@ -315,7 +322,7 @@ ReferencePlugin inspectReferencePlugin (juce::DynamicLibrary& module)
     std::string version;
     if (! descriptions.isEmpty())
         version = descriptions[0]->version.toStdString();
-    return {path, hash.sha256, version, {}};
+    return {path, hash.sha256, version, {}, studioPlayer};
 }
 
 ValueResult<ReferenceState> readReferenceState (HostSession& session)
@@ -341,6 +348,30 @@ ValueResult<ReferenceState> readReferenceState (HostSession& session)
     if (! core.hasType ("Eq2CoreState"))
         return {{}, "The Equator2 core state type changed."};
     return {ReferenceState {std::move (wrapper), std::move (core)}, {}};
+}
+
+std::vector<std::array<juce::String, 3>> referenceRoutes (
+    const juce::ValueTree& presetValue)
+{
+    std::vector<std::array<juce::String, 3>> routes;
+    const auto matrix = presetValue.getChildWithName ("MODMATRIX");
+    for (const auto connection : matrix)
+        if (connection.hasType ("CONNECTION"))
+            routes.push_back ({
+                connection["source"].toString(),
+                connection["dest"].toString(),
+                connection["weight"].toString()});
+    return routes;
+}
+
+std::map<juce::String, juce::String> referenceParameters (
+    const juce::ValueTree& presetValue)
+{
+    std::map<juce::String, juce::String> values;
+    for (const auto item : presetValue)
+        if (item.hasType ("PARAM"))
+            values.emplace (item["id"].toString(), item["value"].toString());
+    return values;
 }
 
 ValueResult<ReferenceReadback> applyReferencePreset (
@@ -384,16 +415,79 @@ ValueResult<ReferenceReadback> applyReferencePreset (
         if (! current.ok())
             return {{}, current.error};
         readback = current.value->core.getChildWithName ("EQUATOR_PRESET");
-        if (readback.getProperty ("uuid").toString() == uuid)
+        juce::String requestedType, readbackType;
+        for (const auto item : requested)
+            if (item.hasType ("PARAM") && item["id"] == "Source 1 Type")
+                requestedType = item["value"].toString();
+        for (const auto item : readback)
+            if (item.hasType ("PARAM") && item["id"] == "Source 1 Type")
+                readbackType = item["value"].toString();
+        if (readback.getProperty ("uuid").toString() == uuid
+            && (requestedType.isEmpty() || requestedType == readbackType))
             break;
     }
-    if (readback.getProperty ("uuid").toString() != uuid)
-        return {{}, "Equator2 did not load the fixed preset."};
-    std::map<juce::String, juce::String> values;
+    juce::String finalRequestedType, finalReadbackType;
+    for (const auto item : requested)
+        if (item.hasType ("PARAM") && item["id"] == "Source 1 Type")
+            finalRequestedType = item["value"].toString();
     for (const auto item : readback)
-        if (item.hasType ("PARAM"))
-            values.emplace (item["id"].toString(), item["value"].toString());
-    return {ReferenceReadback {std::move (values), std::move (readback)}, {}};
+        if (item.hasType ("PARAM") && item["id"] == "Source 1 Type")
+            finalReadbackType = item["value"].toString();
+    if (readback.getProperty ("uuid").toString() != uuid
+        || (! finalRequestedType.isEmpty() && finalRequestedType != finalReadbackType))
+        return {{}, "Equator2 did not load the fixed preset."};
+    return {ReferenceReadback {
+        referenceParameters (readback), referenceRoutes (readback)}, {}};
+}
+
+ValueResult<ReferenceReadback> applyStudioPlayerPreset (
+    HostSession& session, const preset::PresetDocument& document)
+{
+    const auto reloaded = solstice::host::reloadBlocking (
+        session, document, solstice::host::presetReloadFirstLoadSettlePolls);
+    if (! reloaded.ok())
+        return {{}, reloaded.error};
+    const auto readback =
+        solstice::host::PresetStateAdapter::readLoadedPreset (reloaded.state);
+    if (readback.uuid != uuid || ! readback.error.empty())
+        return {{}, readback.error.empty()
+            ? "Studio Player did not load the fixed Equator2 preset."
+            : readback.error};
+
+    ReferenceReadback result;
+    constexpr std::string_view prefix {"PARAM."};
+    constexpr std::string_view suffix {".value"};
+    for (const auto& [path, value] : readback.values)
+    {
+        const std::string_view view (path);
+        if (view.size() >= prefix.size() + suffix.size()
+            && view.substr (0, prefix.size()) == prefix
+            && view.substr (view.size() - suffix.size()) == suffix)
+            result.parameters.emplace (
+                juce::String (path.substr (
+                    prefix.size(), path.size() - prefix.size() - suffix.size())),
+                juce::String (value));
+    }
+    const auto count = readback.values.find ("MODMATRIX.connection.count");
+    if (count != readback.values.end())
+    {
+        const auto routeCount = std::clamp (
+            juce::String (count->second).getIntValue(), 0, 128);
+        for (int route = 0; route < routeCount; ++route)
+        {
+            const auto base = "MODMATRIX.connection." + std::to_string (route);
+            const auto source = readback.values.find (base + ".source");
+            const auto destination = readback.values.find (base + ".dest");
+            const auto weight = readback.values.find (base + ".weight");
+            if (source == readback.values.end() || destination == readback.values.end()
+                || weight == readback.values.end())
+                return {{}, "Studio Player did not return the complete modulation route."};
+            result.routes.push_back (
+                {juce::String (source->second), juce::String (destination->second),
+                 juce::String (weight->second)});
+        }
+    }
+    return {std::move (result), {}};
 }
 
 ValueResult<std::array<float, 6>> applyPerformance (
@@ -413,7 +507,8 @@ ValueResult<std::array<float, 6>> applyPerformance (
         const auto found = std::find_if (
             listed.parameters.begin(), listed.parameters.end(),
             [name = macroNames[index]] (const auto& parameter)
-            { return parameter.name == name; });
+            { return parameter.name == name
+                || parameter.name == "Synth " + std::string (name); });
         if (found == listed.parameters.end())
             return {{}, "VST3 parameter is missing: " + std::string (macroNames[index]) + "."};
         macros[index] = {found->index, found->id};
@@ -461,7 +556,8 @@ synth::PerformanceSnapshot performanceSnapshot (
     if (! fixture)
         return {};
     return {fixture->macro1, fixture->macro2, fixture->macro3,
-            fixture->macro4, fixture->macro5, fixture->master};
+            fixture->macro4, fixture->macro5, fixture->master,
+            fixture->master != 1.0F};
 }
 
 RenderResult renderNative (
@@ -702,19 +798,17 @@ juce::var routeEvidence (const preset::PresetDocument& document)
     return routes;
 }
 
-juce::var readbackRouteEvidence (const juce::ValueTree& presetValue)
+juce::var readbackRouteEvidence (const ReferenceReadback& readback)
 {
     juce::Array<juce::var> routes;
-    const auto matrix = presetValue.getChildWithName ("MODMATRIX");
-    for (const auto connection : matrix)
-        if (connection.hasType ("CONNECTION"))
-        {
-            auto route = std::make_unique<juce::DynamicObject>();
-            route->setProperty ("source", connection["source"]);
-            route->setProperty ("destination", connection["dest"]);
-            route->setProperty ("weight", connection["weight"]);
-            routes.add (juce::var (route.release()));
-        }
+    for (const auto& connection : readback.routes)
+    {
+        auto route = std::make_unique<juce::DynamicObject>();
+        route->setProperty ("source", connection[0]);
+        route->setProperty ("destination", connection[1]);
+        route->setProperty ("weight", connection[2]);
+        routes.add (juce::var (route.release()));
+    }
     return routes;
 }
 
@@ -754,7 +848,7 @@ std::array<float, 6> performanceValues (
             fixture->macro4, fixture->macro5, fixture->master};
 }
 
-bool routesMatch (const preset::PresetDocument& document, const juce::ValueTree& readback)
+bool routesMatch (const preset::PresetDocument& document, const ReferenceReadback& readback)
 {
     const auto requested = routeEvidence (document);
     const auto actual = readbackRouteEvidence (readback);
@@ -772,6 +866,8 @@ juce::var emptyCaseEvidence (const differential::DifferentialCase& definition,
     evidence->setProperty ("audio", juce::var (std::make_unique<juce::DynamicObject>().release()));
     auto engines = std::make_unique<juce::DynamicObject>();
     auto equator2 = std::make_unique<juce::DynamicObject>();
+    equator2->setProperty ("plugin", reference.studioPlayer
+        ? "ROLI Studio Player.vst3" : "Equator2.vst3");
     equator2->setProperty ("version", juce::String (reference.version));
     equator2->setProperty ("vst3Sha256", juce::String (reference.hash));
     engines->setProperty ("equator2", juce::var (equator2.release()));
@@ -810,7 +906,7 @@ bool readbackMatches (const preset::PresetDocument& document,
             if (std::abs (requested[i] - performance[i]) > 1.0e-5F)
                 return false;
     }
-    return routesMatch (document, readback.preset);
+    return routesMatch (document, readback);
 }
 
 RenderBatch renderReferenceBatch (
@@ -827,13 +923,21 @@ RenderBatch renderReferenceBatch (
     batch.latency.resize (repeats, -1);
     for (std::size_t run = 0; run < repeats; ++run)
     {
-        auto loaded = HostSession::loadEquator2Reference (plugin.plugin);
+        auto loaded = plugin.studioPlayer
+            ? HostSession::load (plugin.plugin)
+            : HostSession::loadEquator2Reference (plugin.plugin);
         if (! loaded.ok())
         {
             error = loaded.error;
             return batch;
         }
-        auto readback = applyReferencePreset (*loaded.session, document);
+        const bool sampleSource = definition.source == differential::CaseSource::Sampler
+            || definition.source == differential::CaseSource::Granular;
+        if (sampleSource)
+            solstice::host::makeHostSessionEngine (*loaded.session)->reset();
+        auto readback = plugin.studioPlayer
+            ? applyStudioPlayerPreset (*loaded.session, document)
+            : applyReferencePreset (*loaded.session, document);
         if (! readback.ok())
         {
             error = readback.error;
@@ -852,6 +956,30 @@ RenderBatch renderReferenceBatch (
         {
             firstReadback = std::move (*readback.value);
             performanceReadback = *appliedPerformance.value;
+        }
+        if (sampleSource)
+        {
+            const auto preroll = loaded.session->renderMidi ({}, blockSize);
+            if (! preroll.ok())
+            {
+                error = preroll.error;
+                return batch;
+            }
+            const auto primed = plugin.studioPlayer
+                ? applyStudioPlayerPreset (*loaded.session, document)
+                : applyReferencePreset (*loaded.session, document);
+            if (! primed.ok())
+            {
+                error = primed.error;
+                return batch;
+            }
+            const auto primedPerformance = applyPerformance (
+                *loaded.session, definition.performance);
+            if (! primedPerformance.ok())
+            {
+                error = primedPerformance.error;
+                return batch;
+            }
         }
         batch.renders[run] = std::async (std::launch::async, [&]
         {
@@ -929,6 +1057,11 @@ std::vector<differential::DifferentialCase> selectedManifest()
                   differential::differentialManifest().end(),
                   std::back_inserter (selected), selectedCase);
     return selected;
+}
+
+bool studioPlayerReference (const differential::DifferentialCase& definition)
+{
+    return definition.id == "global-master-level";
 }
 
 std::shared_ptr<const preset::PresetDocument> buildEffectPreset (
@@ -1049,8 +1182,11 @@ TEST_CASE("run the cross-family differential campaign")
 {
     using namespace differential;
     juce::ScopedJuceInitialiser_GUI juce;
-    juce::DynamicLibrary referenceModule;
-    const auto reference = inspectReferencePlugin (referenceModule);
+    juce::DynamicLibrary referenceModule, studioPlayerModule;
+    const auto reference = inspectReferencePlugin (
+        referenceModule, referencePath, false);
+    const auto studioPlayer = inspectReferencePlugin (
+        studioPlayerModule, studioPlayerPath, true);
     const synth::LocalAssetResolver assets;
     const auto manifest = selectedManifest();
     if (manifest.empty())
@@ -1059,7 +1195,9 @@ TEST_CASE("run the cross-family differential campaign")
     const auto batch = executeBatch (manifest, [&] (const DifferentialCase& definition)
     {
         std::cerr << "Rendering " << definition.id << '\n';
-        auto evidence = emptyCaseEvidence (definition, reference);
+        const auto& caseReference =
+            studioPlayerReference (definition) ? studioPlayer : reference;
+        auto evidence = emptyCaseEvidence (definition, caseReference);
         const auto midi = fixedMidi (definition.midi);
         evidence.getDynamicObject()->setProperty ("midi", midiEvidence (midi));
         const auto stochastic = stochasticSource (definition.source);
@@ -1090,8 +1228,9 @@ TEST_CASE("run the cross-family differential campaign")
                 CaseStatus::Blocked, "solstice-compile",
                 compiled.errorMessage (*built.value->document), evidence};
         }
-        if (! reference.error.empty())
-            return CaseResult {CaseStatus::Blocked, "reference-load", reference.error, evidence};
+        if (! caseReference.error.empty())
+            return CaseResult {
+                CaseStatus::Blocked, "reference-load", caseReference.error, evidence};
 
         RenderBatch native;
         const auto performance = performanceSnapshot (definition.performance);
@@ -1107,7 +1246,7 @@ TEST_CASE("run the cross-family differential campaign")
         std::string referenceError;
         bool readbacksMatch = true;
         const auto host = renderReferenceBatch (
-            reference, *built.value->document, definition, midi,
+            caseReference, *built.value->document, definition, midi,
             readback, performanceReadback, repeats, referenceError, readbacksMatch);
         auto runs = evidence["runs"].getDynamicObject();
         runs->setProperty ("equator2", runEvidence (host));
@@ -1119,7 +1258,7 @@ TEST_CASE("run the cross-family differential campaign")
         evidence["readback"].getDynamicObject()->setProperty (
             "parameters", referenceParameterEvidence (readback, definition.fieldIds));
         evidence["readback"].getDynamicObject()->setProperty (
-            "routes", readbackRouteEvidence (readback.preset));
+            "routes", readbackRouteEvidence (readback));
         evidence["readback"].getDynamicObject()->setProperty (
             "performance", performanceEvidence (performanceReadback));
         if (! readbacksMatch)

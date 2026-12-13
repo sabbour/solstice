@@ -284,7 +284,7 @@ public:
             macros[2].load (std::memory_order_acquire),
             macros[3].load (std::memory_order_acquire),
             macros[4].load (std::memory_order_acquire),
-            master.load (std::memory_order_acquire)};
+            master.load (std::memory_order_acquire), true};
         adapter.processBlock (buffer, midi, performance);
     }
 

@@ -1143,9 +1143,11 @@ void PresetProcessor::processBlock (
     output = outputBuses[0];
     mix (output, outputBuses[1], 1.0F, frameCount);
     mix (output, outputBuses[2], 1.0F, frameCount);
-    const auto master = std::isfinite (performance.master)
+    const auto masterNormalized = std::isfinite (performance.master)
         ? std::clamp (performance.master, 0.0F, 1.0F)
         : 1.0F;
+    const auto master = performance.masterEnabled
+        ? 2.0F * mixerGain (masterNormalized) : 1.0F;
     const auto outputGain = presetGain * master;
     for (std::size_t frame = 0; frame < frameCount; ++frame)
     {

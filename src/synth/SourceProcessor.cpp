@@ -17,7 +17,7 @@ namespace
 inline constexpr std::size_t voiceCount = mpeVoiceCount;
 inline constexpr std::size_t grainsPerVoice = 8;
 inline constexpr int maxUnison = 10;
-inline constexpr float singleWavetableGain = 0.4960048F;
+inline constexpr float singleWavetableGain = 0.49082F;
 inline constexpr int middleC = 60;
 inline constexpr std::size_t wavetableSize = 1024;
 inline constexpr std::size_t storedCycleSize = 2048;
@@ -30,6 +30,9 @@ inline constexpr double pi = 3.14159265358979323846;
 inline constexpr float inverseSqrt2 = 0.7071067811865475F;
 inline constexpr float noiseBinWidth = 2.0F / 16777216.0F;
 inline constexpr float whiteNoiseGain = 0.992F;
+inline constexpr float samplerLevelGain = 0.992F;
+inline constexpr float crackleGain = 0.433F;
+inline constexpr std::size_t crackleStartupFrames = 192;
 
 // Paul Kellet's pinking filter.
 constexpr std::array pinkPoles {0.99886F, 0.99332F, 0.969F, 0.8665F, 0.55F, -0.7616F};
@@ -346,6 +349,7 @@ public:
         bool looping = false;
         double grainClock = 1.0;
         std::array<Grain, grainsPerVoice> grains {};
+        std::size_t crackleFrames = 0;
     };
 
     using VoiceFilters = std::array<std::optional<FilterProcessor>, voiceCount>;
@@ -584,8 +588,15 @@ private:
             return;
 
         wavetableBands.resize ((wavetableBandSteps.size() + 1) * storedCycleSize);
+        double mean = 0.0;
         for (std::size_t i = 0; i < storedCycleSize; ++i)
+        {
             wavetableBands[i] = interpolate (firstCycle[i], nextCycle[i], cycleBlend);
+            mean += wavetableBands[i];
+        }
+        mean /= static_cast<double> (storedCycleSize);
+        for (std::size_t i = 0; i < storedCycleSize; ++i)
+            wavetableBands[i] -= static_cast<float> (mean);
 
         std::vector<std::complex<double>> spectrum (
             wavetableBands.begin(), wavetableBands.begin() + storedCycleSize);
@@ -634,8 +645,10 @@ private:
         grainGain = 1.0F / std::clamp (config.grainRateHz * config.grainSizeSeconds,
                                        1.0F, static_cast<float> (grainsPerVoice));
 
-        const float level = config.level * (config.source == SourceType::Sampler && config.normalizeSample
-            ? 3.9810717F : 1.0F);
+        const float level = config.level
+            * (config.source == SourceType::Sampler
+                ? samplerLevelGain * (config.normalizeSample ? 3.9810717F : 1.0F)
+                : 1.0F);
         leftBaseGain = level * sourcePanGain (-config.pan);
         rightBaseGain = level * sourcePanGain (config.pan);
 
@@ -1207,7 +1220,7 @@ private:
     {
         const auto uniform = noiseSample (seed);
         const auto threshold = interpolate (0.99875F, 0.96F, config.noiseDensity);
-        return std::abs (uniform) > threshold ? uniform * 0.35F : 0.0F;
+        return std::abs (uniform) > threshold ? uniform * crackleGain : 0.0F;
     }
 
     StereoFrame projectNoise (float left, float right) const noexcept
@@ -1319,6 +1332,8 @@ private:
                 return renderWhiteNoise (voice.noiseState);
             if (config.noiseType == NoiseType::Pink)
                 return renderPinkNoise (voice);
+            if (voice.crackleFrames++ < crackleStartupFrames)
+                return {};
             const auto left = renderCrackle (voice.noiseState);
             const auto right = renderCrackle (voice.noiseState);
             return projectNoise (left, right);
