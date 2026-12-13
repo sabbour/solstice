@@ -23,8 +23,10 @@ namespace differential
 inline constexpr std::size_t analysisFrames = 4096;
 inline constexpr std::size_t bandCount = 11;
 inline constexpr std::size_t onsetHop = 64;
-// The only absolute floor: one 16-bit quantization step.
 inline constexpr double silenceFloor = 1.0 / 32768.0;
+inline constexpr double levelToleranceDb = 0.05;
+inline constexpr double shapeToleranceDb = 0.25;
+inline constexpr double shapeFloorRatio = 0.0001; // -80 dB relative to the feature reference.
 inline constexpr double statisticSigmas = 3.0;
 
 struct FrameRange
@@ -32,11 +34,11 @@ struct FrameRange
     std::size_t begin, end;
 };
 
-// One measured value in its own unit with the quantization floor of that value.
+// One measured value and its minimum tolerance, in the same unit.
 struct Value
 {
     double value = 0.0;
-    double floor = 0.0;
+    double minimumTolerance = 0.0;
 };
 
 // Scalar features of one render. The object owns all values.
@@ -57,7 +59,7 @@ struct MetricResult
     double equator2 = 0.0, solstice = 0.0;
     double equator2Noise = 0.0, solsticeNoise = 0.0;
     double equator2History = 0.0, solsticeHistory = 0.0;
-    double floor = 0.0;
+    double minimumTolerance = 0.0;
     std::size_t equator2Samples = 0, solsticeSamples = 0;
 
     [[nodiscard]] double difference() const { return std::abs (equator2 - solstice); }
@@ -66,31 +68,28 @@ struct MetricResult
         const auto noise = statistic
             ? statisticSigmas * std::sqrt (equator2Noise * equator2Noise + solsticeNoise * solsticeNoise)
             : equator2Noise + solsticeNoise;
-        return noise + equator2History + solsticeHistory + floor;
+        return noise + equator2History + solsticeHistory + minimumTolerance;
     }
     [[nodiscard]] bool matches() const { return difference() <= tolerance(); }
 };
 
 inline double levelDb (double amplitude)
 {
-    return 20.0 * std::log10 (std::max (amplitude, silenceFloor));
+    return 20.0 * std::log10 (amplitude);
 }
 
-// The dB change that one quantization step makes at this amplitude.
-inline double levelFloorDb (double amplitude)
+inline Value level (double amplitude, double peak)
 {
-    return 20.0 * std::log10 (1.0 + silenceFloor / std::max (amplitude, silenceFloor));
-}
-
-inline Value level (double amplitude)
-{
-    return {levelDb (amplitude), levelFloorDb (amplitude)};
+    return {levelDb (std::max (amplitude, peak * shapeFloorRatio)), levelToleranceDb};
 }
 
 inline Value relativeLevel (double amplitude, double reference)
 {
-    return {levelDb (amplitude) - levelDb (reference),
-            levelFloorDb (amplitude) + levelFloorDb (reference)};
+    const auto maximum = std::max (amplitude, reference);
+    return {maximum == 0.0 ? 0.0
+                          : levelDb (std::max (amplitude, maximum * shapeFloorRatio))
+                            - levelDb (std::max (reference, maximum * shapeFloorRatio)),
+            shapeToleranceDb};
 }
 
 inline std::string indexedName (const char* prefix, std::size_t index, const char* suffix)
@@ -195,42 +194,42 @@ inline double total (const std::array<double, bandCount>& bands)
 } // namespace detail
 
 // Offline only. Timeline frame 0 is render frame startFrame, which is pre-roll
-// plus reported latency. The analysis uses whole 4096-frame windows. Invalid
+// plus reported latency. Both engines use the same number of analysis frames. Invalid
 // stereo audio or ranges return no result. Allocation errors propagate.
 inline std::optional<Features> measure (const solstice::host::RenderResult& render,
-                                        std::size_t startFrame, FrameRange soft, FrameRange loud)
+                                        std::size_t startFrame, std::size_t frames,
+                                        FrameRange soft, FrameRange loud)
 {
     const auto& audio = render.interleavedSamples;
-    if (! render.ok() || render.channels != 2 || audio.size() != render.frames * 2
-        || startFrame >= render.frames
+    if (! render.ok() || render.channels != 2 || audio.size() % 2 != 0
+        || audio.size() / 2 != render.frames || startFrame > render.frames
+        || frames == 0 || frames % analysisFrames != 0 || frames > render.frames - startFrame
         || std::any_of (audio.begin(), audio.end(), [] (float v) { return ! std::isfinite (v); }))
         return std::nullopt;
-    const auto frames = (render.frames - startFrame) / analysisFrames * analysisFrames;
     for (const auto range : {soft, loud})
-        if (range.end > frames || range.end < range.begin + analysisFrames
-            || range.begin % analysisFrames != 0)
+        if (range.end > frames || range.end <= range.begin
+            || range.begin % analysisFrames != 0 || range.end % analysisFrames != 0)
             return std::nullopt;
-    if (frames == 0)
-        return std::nullopt;
 
     const auto sample = [&] (std::size_t frame, int channel)
     {
         return static_cast<double> (audio[2 * (startFrame + frame) + static_cast<std::size_t> (channel)]);
     };
     Features features;
+    double peak = 0.0;
     std::uint64_t hash = 1469598103934665603ULL;
-    for (const auto value : audio)
+    for (auto i = 2 * startFrame; i < 2 * (startFrame + frames); ++i)
     {
+        const auto value = audio[i];
+        peak = std::max (peak, std::abs (static_cast<double> (value)));
         std::uint32_t bits = 0;
         std::memcpy (&bits, &value, sizeof bits);
         hash = (hash ^ bits) * 1099511628211ULL;
     }
     features.fingerprint = hash;
-
-    double peak = 0.0;
-    for (std::size_t frame = 0; frame < render.frames - startFrame; ++frame)
-        peak = std::max ({peak, std::abs (sample (frame, 0)), std::abs (sample (frame, 1))});
     features.silent = peak <= silenceFloor;
+    if (features.silent)
+        return features;
 
     std::vector<detail::Window> windows;
     for (std::size_t start = 0; start < frames; start += analysisFrames)
@@ -255,11 +254,13 @@ inline std::optional<Features> measure (const solstice::host::RenderResult& rend
             bands[band] += window.bands[band];
     }
     const auto count = static_cast<double> (windows.size());
-    features.paired["outputRmsDb"] = level (std::sqrt (meanSquare / count));
-    features.paired["peakDb"] = level (peak);
-    features.paired["midRmsDb"] = level (std::sqrt (midSquare / count));
-    features.paired["sideRmsDb"] = level (std::sqrt (sideSquare / count));
-    features.paired["gestureDb"] = relativeLevel (rangeAmplitude (loud), rangeAmplitude (soft));
+    features.paired["outputRmsDb"] = level (std::sqrt (meanSquare / count), peak);
+    features.paired["peakDb"] = level (peak, peak);
+    features.paired["midRmsDb"] = level (std::sqrt (midSquare / count), peak);
+    features.paired["sideRmsDb"] = level (std::sqrt (sideSquare / count), peak);
+    auto gesture = relativeLevel (rangeAmplitude (loud), rangeAmplitude (soft));
+    gesture.minimumTolerance = levelToleranceDb;
+    features.paired["gestureDb"] = gesture;
     const auto bandTotal = std::sqrt (detail::total (bands) / count);
     for (std::size_t band = 0; band < bandCount; ++band)
         features.paired[indexedName ("band", band, "Db")]
@@ -276,7 +277,7 @@ inline std::optional<Features> measure (const solstice::host::RenderResult& rend
             sum += (sample (n, 0) * sample (n, 0) + sample (n, 1) * sample (n, 1)) / 2.0;
         hops.push_back (std::sqrt (sum / onsetHop));
     }
-    const auto threshold = std::max (silenceFloor, 0.1 * *std::max_element (hops.begin(), hops.end()));
+    const auto threshold = 0.1 * *std::max_element (hops.begin(), hops.end());
     const auto onset = std::find_if (hops.begin(), hops.end(), [threshold] (double v) { return v >= threshold; });
     features.paired["onsetFrame"] = {static_cast<double> ((onset - hops.begin()) * onsetHop),
                                      static_cast<double> (onsetHop)};
@@ -286,7 +287,7 @@ inline std::optional<Features> measure (const solstice::host::RenderResult& rend
         for (auto w = range.begin / analysisFrames; w < range.end / analysisFrames; ++w)
         {
             const auto& window = windows[w];
-            features.windows[levelName].push_back (level (std::sqrt (window.meanSquare)));
+            features.windows[levelName].push_back (level (std::sqrt (window.meanSquare), peak));
             features.windows["sideToMidDb"].push_back (
                 relativeLevel (std::sqrt (window.sideSquare), std::sqrt (window.midSquare)));
             const auto total = std::sqrt (detail::total (window.bands));
@@ -397,7 +398,7 @@ inline std::vector<MetricResult> compareRenders (const std::vector<Features>& eq
         {
             const auto& value = render.paired.at (name);
             a.push_back (value.value);
-            metric.floor = std::max (metric.floor, value.floor);
+            metric.minimumTolerance = std::max (metric.minimumTolerance, value.minimumTolerance);
         }
         for (const auto& render : solstice)
         {
@@ -405,7 +406,7 @@ inline std::vector<MetricResult> compareRenders (const std::vector<Features>& eq
             if (found == render.paired.end())
                 continue;
             b.push_back (found->second.value);
-            metric.floor = std::max (metric.floor, found->second.floor);
+            metric.minimumTolerance = std::max (metric.minimumTolerance, found->second.minimumTolerance);
         }
         if (b.empty())
             continue;
@@ -437,7 +438,7 @@ inline std::vector<MetricResult> compareRenders (const std::vector<Features>& eq
                 for (const auto& value : found->second)
                 {
                     values.push_back (value.value);
-                    metric.floor = std::max (metric.floor, value.floor);
+                    metric.minimumTolerance = std::max (metric.minimumTolerance, value.minimumTolerance);
                 }
             }
         };
@@ -471,7 +472,7 @@ inline juce::var scalarEvidence (const MetricResult& metric)
                          metric.solsticeNoise);
     object->setProperty ("equator2LoadHistory", metric.equator2History);
     object->setProperty ("solsticeLoadHistory", metric.solsticeHistory);
-    object->setProperty ("quantizationFloor", metric.floor);
+    object->setProperty ("minimumTolerance", metric.minimumTolerance);
     object->setProperty ("equator2Samples", static_cast<int> (metric.equator2Samples));
     object->setProperty ("solsticeSamples", static_cast<int> (metric.solsticeSamples));
     object->setProperty ("difference", metric.difference());

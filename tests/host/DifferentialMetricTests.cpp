@@ -27,7 +27,7 @@ RenderResult makeRender (const std::function<double (std::size_t, int)>& sample)
 
 Features features (const RenderResult& render)
 {
-    const auto measured = measure (render, 0, soft, loud);
+    const auto measured = measure (render, 0, testFrames, soft, loud);
     REQUIRE(measured.has_value());
     return *measured;
 }
@@ -67,7 +67,7 @@ Features silence()
 CaseMeasurement pair (std::vector<Features> equator2, std::vector<Features> solstice,
                       bool stochastic = false)
 {
-    return {std::move (equator2), std::move (solstice), stochastic};
+    return {std::move (equator2), std::move (solstice), true, stochastic};
 }
 } // namespace
 
@@ -83,50 +83,101 @@ TEST_CASE("differential metrics measure level, octave bands, and onset")
     CHECK(measured.paired.at ("band05Db").value < -5.0);
     CHECK(measured.paired.at ("band00Db").value < -60.0);
     CHECK(measured.paired.at ("onsetFrame").value == 0.0);
-    CHECK(measured.paired.at ("onsetFrame").floor == onsetHop);
+    CHECK(measured.paired.at ("onsetFrame").minimumTolerance == onsetHop);
     CHECK(measured.paired.count ("envelope07Db") == 1);
     CHECK(measured.windows.at ("softLevelDb").size() == 3);
     CHECK(measured.windows.at ("sideToMidDb").size() == 6);
     CHECK(silence().silent);
-    CHECK(silence().paired.at ("outputRmsDb").value == levelDb (0.0));
+    CHECK(silence().paired.empty());
 
     auto late = makeRender ([] (std::size_t frame, int)
     {
         return frame >= 3000 ? 0.5 * std::sin (static_cast<double> (frame)) : 0.0;
     });
-    const auto shifted = measure (late, 1000, {0, analysisFrames}, {analysisFrames, 2 * analysisFrames});
+    const auto shifted = measure (late, 1000, testFrames - analysisFrames, soft, loud);
     REQUIRE(shifted.has_value());
     CHECK(shifted->paired.at ("onsetFrame").value == 1984.0);
 }
 
-TEST_CASE("differential quantization floor is the only absolute floor")
+TEST_CASE("differential timeline exposes unequal pre-roll and aligns reported latency")
 {
-    CHECK(levelDb (0.0) == doctest::Approx (20.0 * std::log10 (silenceFloor)));
-    CHECK(levelFloorDb (0.0) == doctest::Approx (20.0 * std::log10 (2.0)));
-    CHECK(levelFloorDb (0.5) < 0.001);
-    const auto relative = relativeLevel (0.25, 0.5);
-    CHECK(relative.value == doctest::Approx (-6.0206).epsilon (1e-4));
-    CHECK(relative.floor == doctest::Approx (levelFloorDb (0.25) + levelFloorDb (0.5)));
+    const auto events = fixedMidi (MidiFixture::Velocity);
+    const auto note = std::find_if (events.begin(), events.end(),
+        [] (const auto& event) { return event.message.isNoteOn(); });
+    REQUIRE(note != events.end());
+    REQUIRE(note->sampleOffset == preRollFrames + 1024);
+    juce::MPEZoneLayout layout;
+    for (auto it = events.begin(); it != note; ++it)
+    {
+        REQUIRE(it->sampleOffset >= solstice::host::HostSession::blockSize);
+        REQUIRE(it->sampleOffset < preRollFrames);
+        layout.processNextMidiEvent (it->message);
+    }
+    CHECK(layout.getLowerZone().numMemberChannels == 15);
+    CHECK(layout.getLowerZone().perNotePitchbendRange == 48);
+    CHECK(layout.getLowerZone().masterPitchbendRange == 2);
+
+    constexpr auto latency = 1U;
+    const auto render = [&] (std::size_t delay)
+    {
+        return makeRender ([=] (std::size_t frame, int)
+        {
+            return frame >= note->sampleOffset + delay && frame < note->sampleOffset + delay + 5000
+                ? 0.5 : 0.0;
+        });
+    };
+    const auto native = render (0);
+    const auto reference = render (latency);
+    constexpr auto count = testFrames - 2 * analysisFrames;
+    const auto analyze = [&] (const RenderResult& samples, std::size_t origin)
+    {
+        const auto measured = measure (samples, origin, count, soft, {loud.begin, count});
+        REQUIRE(measured.has_value());
+        return *measured;
+    };
+    const auto a = analyze (native, preRollFrames);
+    const auto b = analyze (reference, preRollFrames + latency);
+    CHECK(a.fingerprint == b.fingerprint);
+    const auto asymmetric = analyze (reference, preRollFrames + latency - 512);
+    CHECK(asymmetric.paired.at ("onsetFrame").value - a.paired.at ("onsetFrame").value == 512.0);
+    CHECK(judgeCase (pair ({asymmetric, asymmetric}, {a, a}), {}, {}).status == CaseStatus::Mismatch);
+    CHECK_FALSE(measure (reference, preRollFrames + latency, testFrames, soft, loud).has_value());
 }
 
 TEST_CASE("differential judgement passes a phase shift and an identical steady tone")
 {
-    CHECK(judgeCase (pair ({tone(), tone()}, {tone (16), tone (16)}), {}, {}).status
+    const auto render = [] (double phase)
+    {
+        return features (makeRender ([=] (std::size_t frame, int channel)
+        {
+            constexpr double d4 = 293.6648;
+            return (channel == 0 ? 0.5 : 0.25) * std::sin (phase
+                + juce::MathConstants<double>::twoPi * d4 * static_cast<double> (frame) / 48000.0);
+        }));
+    };
+    const auto a = render (0.0);
+    const auto b = render (juce::MathConstants<double>::halfPi);
+    CHECK(judgeCase (pair ({a, a}, {b, b}), {}, {}).status
           == CaseStatus::MetricPass);
-    CHECK(judgeCase (pair ({tone(), tone()}, {tone(), tone()}), {}, {}).status
+    CHECK(judgeCase (pair ({a, a}, {a, a}), {}, {}).status
           == CaseStatus::MetricPass);
 }
 
 TEST_CASE("differential judgement fails a 0.2 dB level change")
 {
-    const auto judgement = judgeCase (pair ({tone(), tone()}, {tone (0, 0.2), tone (0, 0.2)}), {}, {});
-    CHECK(judgement.status == CaseStatus::Mismatch);
-    CHECK(judgement.stage == "metric");
-    const auto rms = std::find_if (judgement.metrics.begin(), judgement.metrics.end(),
-        [] (const MetricResult& metric) { return metric.name == "outputRmsDb"; });
-    REQUIRE(rms != judgement.metrics.end());
-    CHECK(rms->difference() == doctest::Approx (0.2).epsilon (1e-3));
-    CHECK_FALSE(rms->matches());
+    for (const auto gainDb : {0.0, -70.0})
+    {
+        const auto reference = tone (0, gainDb);
+        const auto louder = tone (0, gainDb + 0.2);
+        const auto judgement = judgeCase (pair ({reference, reference}, {louder, louder}), {}, {});
+        CHECK(judgement.status == CaseStatus::Mismatch);
+        CHECK(judgement.stage == "metric");
+        const auto rms = std::find_if (judgement.metrics.begin(), judgement.metrics.end(),
+            [] (const MetricResult& metric) { return metric.name == "outputRmsDb"; });
+        REQUIRE(rms != judgement.metrics.end());
+        CHECK(rms->difference() == doctest::Approx (0.2).epsilon (1e-3));
+        CHECK_FALSE(rms->matches());
+    }
 }
 
 TEST_CASE("differential tolerance absorbs an Equator2 first-load transient")
@@ -172,7 +223,14 @@ TEST_CASE("differential judgement separates silence, determinism, and repeat blo
     CHECK(silentReference.status == CaseStatus::Mismatch);
     CHECK(silentReference.stage == "silence");
     CHECK(judgeCase (pair ({silence(), tone()}, {tone(), tone()}), {}, {}).stage == "repeat-silence");
-    CHECK(judgeCase (pair ({tone(), tone()}, {tone(), tone (16)}), {}, {}).stage == "determinism");
+    auto nonDeterministic = pair ({tone(), tone()}, {tone(), tone()});
+    std::vector renders {makeRender ([] (std::size_t, int) { return 0.5; })};
+    renders.push_back (renders.front());
+    CHECK(exactRepeats (renders));
+    renders.back().interleavedSamples.front() = std::nextafter (0.5F, 1.0F);
+    nonDeterministic.exactSolsticeRepeats = exactRepeats (renders);
+    CHECK_FALSE(nonDeterministic.exactSolsticeRepeats);
+    CHECK(judgeCase (nonDeterministic, {}, {}).stage == "determinism");
     CHECK(judgeCase (pair ({tone(), tone()}, {tone()}), {}, {}).stage == "repeat-policy");
 }
 
@@ -184,6 +242,9 @@ TEST_CASE("differential audible change compares Equator2 case and control output
     const auto change = audibleChange (louder, quiet, {});
     REQUIRE(change.has_value());
     CHECK(change->difference() > change->tolerance());
+    CHECK(audibleChange (louder, pair ({silence(), silence()}, {silence(), silence()}), {})
+          .value().name == "audibleSignal");
+    CHECK_FALSE(audibleChange (louder, pair ({quiet.equator2.front(), silence()}, {}), {}).has_value());
 }
 
 TEST_CASE("differential scalar evidence records every tolerance term")
@@ -196,7 +257,7 @@ TEST_CASE("differential scalar evidence records every tolerance term")
     metric.solsticeNoise = 0.0;
     metric.equator2History = 0.05;
     metric.solsticeHistory = 0.0;
-    metric.floor = 0.001;
+    metric.minimumTolerance = 0.001;
     CHECK(metric.tolerance() == doctest::Approx (0.151));
     CHECK_FALSE(metric.matches());
     const auto json = juce::JSON::parse (juce::JSON::toString (scalarEvidence (metric)));
@@ -237,7 +298,7 @@ TEST_CASE("differential batch judges cases with anchor history and control audib
             {
                 // Only the first anchor sees the Equator2 first-load transient.
                 const auto first = anchorRuns++ == 0;
-                result.measurement = anchorsAudible
+                result.measurement = first || anchorsAudible
                     ? pair ({tone (0, 0.0, first), tone()}, {tone(), tone()})
                     : pair ({silence(), silence()}, {silence(), silence()});
             }
