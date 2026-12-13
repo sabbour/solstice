@@ -2129,6 +2129,197 @@ TEST_CASE("shared campaign selects all 13 Room Reverb cases")
     }
     CHECK(std::count_if (
         selected.begin(), selected.end(), roomDryWetSelfControl) == 1);
+
+TEST_CASE("Big Reverb family matrix diagnostic")
+{
+    using namespace differential;
+    juce::ScopedJuceInitialiser_GUI juce;
+    juce::DynamicLibrary referenceModule;
+    const auto reference = inspectReferencePlugin (
+        referenceModule, referencePath, false);
+    const synth::LocalAssetResolver assets ({}, {});
+    const auto& manifest = differentialManifest();
+    const auto pink = std::find_if (manifest.begin(), manifest.end(), [] (const auto& item)
+    {
+        return item.id == "pink-noise-dry-strike";
+    });
+    REQUIRE(pink != manifest.end());
+    const auto base = buildPreset (*pink);
+    REQUIRE_MESSAGE(base.ok(), base.error);
+    const juce::File root (SOLSTICE_SOURCE_DIR);
+    const auto allCases = effectCases (root);
+    std::vector<EffectCase> selected;
+    for (const auto& item : allCases)
+        if (item.family == "Big Reverb")
+        {
+            const juce::String filter (
+                std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER")
+                    ? std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") : "");
+            if (filter.isEmpty() || juce::String (item.family).containsIgnoreCase (filter)
+                || juce::String (item.id()).containsIgnoreCase (filter))
+                selected.push_back (item);
+        }
+    REQUIRE_FALSE(selected.empty());
+    for (const auto* family : {"Big Reverb"})
+    {
+        const auto hasFamily = std::any_of (
+            selected.begin(), selected.end(),
+            [family] (const auto& item) { return item.family == family; });
+        const auto hasDry = std::any_of (
+            selected.begin(), selected.end(),
+            [family] (const auto& item)
+            {
+                return item.family == family
+                    && item.field.find (" Dry / Wet") != std::string::npos
+                    && item.value == "0";
+            });
+        if (hasFamily && ! hasDry)
+        {
+            const auto dry = std::find_if (
+                allCases.begin(), allCases.end(),
+                [family] (const auto& item)
+                {
+                    return item.family == family
+                        && item.field.find (" Dry / Wet") != std::string::npos
+                        && item.value == "0";
+                });
+            REQUIRE(dry != allCases.end());
+            selected.push_back (*dry);
+        }
+    }
+    const auto repeatsValue = std::getenv ("SOLSTICE_REVERB_REPEATS");
+    const auto repeatCount = repeatsValue == nullptr
+        ? stochasticRepeats : std::max<std::size_t> (1, std::stoull (repeatsValue));
+    const auto midi = fixedMidi (MidiFixture::Velocity);
+    const auto definitionFor = [] (const EffectCase& item)
+    {
+        return DifferentialCase {item.id(), CaseFamily::Effects, CaseSource::PinkNoise,
+                                 CaseEffect::None, MidiFixture::Velocity, {item.field}};
+    };
+    struct Rendered
+    {
+        EffectCase item;
+        std::shared_ptr<const preset::PresetDocument> document;
+        synth::EffectRackConfig rack;
+        RenderBatch reference;
+        RenderBatch native;
+    };
+    std::vector<Rendered> rendered;
+    for (const auto& item : selected)
+    {
+        CAPTURE(item.id());
+        auto document = buildEffectPreset (base.value->document, item);
+        const auto compiled = synth::compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        const auto definition = definitionFor (item);
+        Rendered entry {item, std::move (document), compiled.preset->effects, {}, {}};
+        std::string error;
+        bool readbacksMatch = true;
+        ReferenceReadback readback;
+        std::array<float, 6> performance {};
+        entry.reference = renderReferenceBatch (
+            reference, *entry.document, definition, midi, readback, performance,
+            repeatCount, error, readbacksMatch);
+        REQUIRE_MESSAGE(error.empty(), error);
+        REQUIRE(readbacksMatch);
+        for (std::size_t run = 0; run < repeatCount; ++run)
+        {
+            entry.native.renders.push_back (
+                renderNative (*compiled.preset, midi, performanceSnapshot (std::nullopt)));
+            entry.native.hash.push_back (hashRender (entry.native.renders.back()));
+            entry.native.latency.push_back (0);
+        }
+        rendered.push_back (std::move (entry));
+    }
+
+    juce::Array<juce::var> evidence;
+    for (const auto& entry : rendered)
+    {
+        const auto baseline = std::find_if (
+            rendered.begin(), rendered.end(), [&] (const auto& candidate)
+            {
+                return candidate.item.family == entry.item.family
+                    && candidate.item.field.find (" Dry / Wet") != std::string::npos
+                    && candidate.item.value == "0";
+            });
+        REQUIRE(baseline != rendered.end());
+        std::vector<Features> measuredReference, measuredNative;
+        auto maxIsolatedResidual = 0.0;
+        auto candidateRms = 0.0;
+        RenderResult isolatedCandidate;
+        for (std::size_t run = 0; run < repeatCount; ++run)
+        {
+            const auto referenceMeasurement = measure (
+                entry.reference.renders[run],
+                preRollFrames + entry.reference.latency[run], frames, soft, loud);
+            const auto nativeMeasurement = measure (
+                entry.native.renders[run], preRollFrames, frames, soft, loud);
+            REQUIRE(referenceMeasurement);
+            REQUIRE(nativeMeasurement);
+            measuredReference.push_back (*referenceMeasurement);
+            measuredNative.push_back (*nativeMeasurement);
+            auto rack = renderEffectRack (
+                baseline->reference.renders[run % baseline->reference.renders.size()],
+                entry.rack);
+            maxIsolatedResidual = std::max (maxIsolatedResidual,
+                residualRms (entry.reference.renders[run], rack,
+                             preRollFrames, frames));
+            candidateRms = std::max (
+                candidateRms, sampleRms (rack, preRollFrames, frames));
+            isolatedCandidate = std::move (rack);
+        }
+        const auto metrics = compareRenders (
+            measuredReference, measuredNative, {}, {}, true);
+        auto object = std::make_unique<juce::DynamicObject>();
+        object->setProperty ("case", juce::String (entry.item.id()));
+        object->setProperty ("family", juce::String (entry.item.family));
+        object->setProperty ("isolatedResidualRms", maxIsolatedResidual);
+        object->setProperty ("referenceRms",
+            sampleRms (entry.reference.renders.front(), preRollFrames, frames));
+        object->setProperty ("candidateRms", candidateRms);
+        juce::Array<juce::var> scalar;
+        for (const auto& metric : metrics)
+        {
+            auto measured = scalarEvidence (metric);
+            measured.getDynamicObject()->setProperty ("name", juce::String (metric.name));
+            scalar.add (std::move (measured));
+        }
+        object->setProperty ("metrics", scalar);
+        object->setProperty ("exactSolsticeRepeats", exactRepeats (entry.native.renders));
+        evidence.add (juce::var (object.release()));
+        if (const auto* directory = std::getenv ("SOLSTICE_REVERB_DUMP_DIR"))
+        {
+            std::filesystem::create_directories (directory);
+            const auto prefix = std::filesystem::path (directory)
+                / (entry.item.family + "-" + std::to_string (evidence.size() - 1) + ".f32");
+            std::ofstream output (prefix, std::ios::binary);
+            output.write (reinterpret_cast<const char*> (
+                              entry.reference.renders.front().interleavedSamples.data()),
+                          static_cast<std::streamsize> (
+                              entry.reference.renders.front().interleavedSamples.size()
+                              * sizeof (float)));
+            std::ofstream candidate (prefix.string() + ".candidate", std::ios::binary);
+            candidate.write (reinterpret_cast<const char*> (
+                                 isolatedCandidate.interleavedSamples.data()),
+                             static_cast<std::streamsize> (
+                                 isolatedCandidate.interleavedSamples.size()
+                                 * sizeof (float)));
+        }
+        std::cout << entry.item.id() << ": isolatedResidualRms="
+                  << maxIsolatedResidual << '\n';
+    }
+    auto report = std::make_unique<juce::DynamicObject>();
+    report->setProperty ("schemaVersion", 1);
+    report->setProperty ("repeatCount", static_cast<int> (repeatCount));
+    report->setProperty ("cases", evidence);
+    const auto output = std::getenv ("SOLSTICE_REVERB_OUTPUT")
+        ? juce::File (std::getenv ("SOLSTICE_REVERB_OUTPUT"))
+        : juce::File::getSpecialLocation (juce::File::currentExecutableFile)
+              .getSiblingFile ("reverb-family-matrix.json");
+    REQUIRE(output.replaceWithText (juce::JSON::toString (juce::var (report.release()), true)
+                                    + "\n"));
+    CHECK(rendered.size() == selected.size());
+
 }
 
 TEST_CASE("effect matrix fixtures")
