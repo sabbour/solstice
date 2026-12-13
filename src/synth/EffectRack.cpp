@@ -523,6 +523,15 @@ struct ReverbDelayLine
         return output;
     }
 
+    float tap (std::size_t offset) const noexcept
+    {
+        if (delay == 0)
+            return 0.0F;
+        const auto distance = std::min (offset, delay - 1);
+        const auto read = index + data.size() - distance - 1;
+        return data[read % data.size()];
+    }
+
     void reset() noexcept
     {
         std::fill (data.begin(), data.end(), 0.0F);
@@ -670,6 +679,151 @@ struct RoomReverbState
     std::array<std::array<std::unique_ptr<Allpass>, 4>, 2> allpasses {};
 };
 
+struct SchroederReverbState
+{
+    SchroederReverbState (double sampleRate, double roomSize, double damping,
+                          double dryWet, double delaySeconds, bool big,
+                          double decay = 0.0, double density = 0.0,
+                          double earlyGain = 0.0, double lateGain = 0.0,
+                          double width = 1.0)
+        : dryWet (unit (dryWet, big ? 0.4 : 0.25)),
+          width (std::clamp (width, 0.0, 1.0)),
+          early (std::clamp (earlyGain, 0.0, 1.0)),
+          late (std::clamp (lateGain, 0.0, 1.0)),
+          big (big),
+          preDelayLeft (delaySize (delaySeconds, sampleRate)),
+          preDelayRight (delaySize (delaySeconds, sampleRate)),
+          tone (detail::BiquadResponse::Peaking,
+                detail::frequencyAngle (650.0, sampleRate), 1.5, 8.0)
+    {
+        constexpr std::array<double, 8> combBases {
+            1116.0, 1188.0, 1277.0, 1356.0, 1422.0, 1491.0, 1557.0, 1617.0
+        };
+        constexpr std::array<double, 4> allpassBases {556.0, 441.0, 341.0, 225.0};
+        const auto size = unit (roomSize, big ? 0.5 : 0.1);
+        const auto feedback = big
+            ? 0.45 + 0.545 * unit (decay, 0.7) * (0.9 + 0.1 * size)
+            : 0.7 + 0.28 * size;
+        const auto damp = big ? std::clamp (damping, 0.0, 1.0)
+                              : 0.4 * std::clamp (damping, 0.0, 1.0);
+        const auto stereoSpread = big ? 37.0 : 23.0;
+        const auto allpassGain = big ? 0.2 + 0.3 * unit (density, 0.14) : 0.5;
+        highpass = std::exp (-2.0 * detail::pi * 35.0 / sampleRate);
+        for (std::size_t channel = 0; channel < 2; ++channel)
+        {
+            const auto spread = channel == 0 ? 0.0 : stereoSpread;
+            for (std::size_t comb = 0; comb < combs[channel].size(); ++comb)
+                combs[channel][comb] = std::make_unique<DampedComb> (
+                    static_cast<std::size_t> (
+                        sampleRate * (combBases[comb] + spread) / 44100.0),
+                    feedback, damp);
+            for (std::size_t allpass = 0; allpass < allpasses[channel].size(); ++allpass)
+                allpasses[channel][allpass] = std::make_unique<Allpass> (
+                    static_cast<std::size_t> (
+                        sampleRate * (allpassBases[allpass] + spread) / 44100.0),
+                    allpassGain);
+        }
+        wetScale = big ? 0.012 : 0.015;
+    }
+
+    void process (float* left, float* right, std::size_t frames) noexcept
+    {
+        for (std::size_t frame = 0; frame < frames; ++frame)
+        {
+            const auto dryLeft = left[frame], dryRight = right[frame];
+            const auto delayedLeft = preDelayLeft.process (dryLeft);
+            const auto delayedRight = preDelayRight.process (dryRight);
+            const auto input = static_cast<float> (
+                (static_cast<double> (delayedLeft) + delayedRight) * wetScale);
+            double wetLeft = 0.0, wetRight = 0.0;
+            for (std::size_t comb = 0; comb < combs[0].size(); ++comb)
+            {
+                wetLeft += combs[0][comb]->process (input);
+                wetRight += combs[1][comb]->process (input);
+            }
+            for (std::size_t allpass = 0; allpass < allpasses[0].size(); ++allpass)
+            {
+                wetLeft = allpasses[0][allpass]->process (static_cast<float> (wetLeft));
+                wetRight = allpasses[1][allpass]->process (static_cast<float> (wetRight));
+            }
+            if (big)
+            {
+                constexpr std::array<std::size_t, 4> taps {17, 31, 53, 79};
+                double earlyLeft = 0.0, earlyRight = 0.0;
+                for (std::size_t tapIndex = 0; tapIndex < taps.size(); ++tapIndex)
+                {
+                    const auto leftTap = preDelayLeft.tap (taps[tapIndex]);
+                    const auto rightTap = preDelayRight.tap (taps[tapIndex] + 11);
+                    const auto sign = tapIndex % 2 == 0 ? 1.0 : -1.0;
+                    earlyLeft += 0.25 * (leftTap + sign * rightTap);
+                    earlyRight += 0.25 * (rightTap + sign * leftTap);
+                }
+                wetLeft = late * wetLeft + early * earlyLeft;
+                wetRight = late * wetRight + early * earlyRight;
+                const auto leftHighpass = highpass
+                    * (highpassOutput[0] + wetLeft - highpassInput[0]);
+                const auto rightHighpass = highpass
+                    * (highpassOutput[1] + wetRight - highpassInput[1]);
+                highpassInput = {wetLeft, wetRight};
+                highpassOutput = {leftHighpass, rightHighpass};
+                wetLeft = leftHighpass;
+                wetRight = rightHighpass;
+                wetLeft = tone.process (wetLeft, toneHistory[0]);
+                wetRight = tone.process (wetRight, toneHistory[1]);
+            }
+            const auto mid = 0.5 * (wetLeft + wetRight);
+            const auto side = 0.5 * (wetLeft - wetRight) * width;
+            wetLeft = mid + side;
+            wetRight = mid - side;
+            if (big)
+            {
+                left[frame] = finiteSample (
+                    (1.0 - dryWet) * dryLeft + 1.5 * dryWet * wetLeft);
+                right[frame] = finiteSample (
+                    (1.0 - dryWet) * dryRight + 1.5 * dryWet * wetRight);
+            }
+            else
+            {
+                left[frame] = finiteSample (
+                    dryLeft + 3.0 * dryWet * wetLeft);
+                right[frame] = finiteSample (
+                    dryRight + 3.0 * dryWet * wetRight);
+            }
+        }
+    }
+
+    void reset() noexcept
+    {
+        preDelayLeft.reset();
+        preDelayRight.reset();
+        highpassInput = {};
+        highpassOutput = {};
+        toneHistory = {};
+        for (auto& channel : combs)
+            for (auto& comb : channel)
+                comb->reset();
+        for (auto& channel : allpasses)
+            for (auto& allpass : channel)
+                allpass->reset();
+    }
+
+    static std::size_t delaySize (double seconds, double sampleRate) noexcept
+    {
+        return static_cast<std::size_t> (std::max (
+            0.0, std::clamp (seconds, 0.0, 1.0) * sampleRate));
+    }
+
+    double dryWet, width, early, late, wetScale = 0.0, highpass = 0.0;
+    bool big;
+    ReverbDelayLine preDelayLeft, preDelayRight;
+    std::array<double, 2> highpassInput {}, highpassOutput {};
+    detail::Biquad tone;
+    std::array<detail::Biquad::History, 2> toneHistory {};
+    std::array<std::array<std::unique_ptr<DampedComb>, 8>, 2> combs {};
+    std::array<std::array<std::unique_ptr<Allpass>, 4>, 2> allpasses {};
+};
+
+
 struct SlotState
 {
     EffectType type = EffectType::Empty;
@@ -682,6 +836,7 @@ struct SlotState
     std::unique_ptr<EqualizerState> equalizer;
     std::unique_ptr<ChorusState> chorus;
     std::unique_ptr<RoomReverbState> roomReverb;
+    std::unique_ptr<SchroederReverbState> bigReverb;
     std::unique_ptr<FilterProcessor> filter;
     bool combFilter = false;
     std::array<detail::Biquad, 2> combTone;
@@ -714,6 +869,20 @@ struct SlotState
                     sampleRate, config.roomReverb.size, config.roomReverb.damping,
                     config.roomReverb.dryWet, 0.1 * config.roomReverb.delay);
                 break;
+            case EffectType::BigReverb:
+            {
+                const auto dampingFrequency = 20.0 * std::pow (
+                    750.0, config.bigReverb.dampingFrequency);
+                const auto damping = config.bigReverb.dampingGain
+                    * std::exp (-2.0 * detail::pi * dampingFrequency / sampleRate);
+                bigReverb = std::make_unique<SchroederReverbState> (
+                    sampleRate, config.bigReverb.roomSize, damping,
+                    config.bigReverb.dryWet, 0.5 * config.bigReverb.preDelay, true,
+                    config.bigReverb.decay, config.bigReverb.density,
+                    config.bigReverb.earlyGain, config.bigReverb.lateGain,
+                    config.bigReverb.stereoWidth);
+                break;
+            }
             case EffectType::Filter:
             {
                 auto filterConfig = config.filter.filter;
@@ -786,6 +955,9 @@ struct SlotState
             case EffectType::RoomReverb:
                 roomReverb->process (left, right, frames);
                 break;
+            case EffectType::BigReverb:
+                bigReverb->process (left, right, frames);
+                break;
             case EffectType::Filter:
                 for (std::size_t frame = 0; frame < frames; ++frame)
                 {
@@ -838,6 +1010,8 @@ struct SlotState
             chorus->reset();
         if (roomReverb)
             roomReverb->reset();
+        if (bigReverb)
+            bigReverb->reset();
         if (filter)
             filter->reset();
         combToneHistory = {};
