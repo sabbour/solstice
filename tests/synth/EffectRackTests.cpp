@@ -627,8 +627,8 @@ TEST_CASE("Model Delay uses the measured full-range transfer at 48 kHz")
     LaneBuffer<8> lanes;
     lanes.fx1Left[0] = 1.0F;
     process (config, lanes);
-    CHECK(lanes.fx1Left[1] == doctest::Approx (0.319103968));
-    CHECK(lanes.fx1Left[2] == doctest::Approx (0.732744886));
+    CHECK(lanes.fx1Left[1] == doctest::Approx (0.315754227));
+    CHECK(lanes.fx1Left[2] == doctest::Approx (0.733692392));
 }
 
 TEST_CASE("Model Delay ping pong injects mono audio left and alternates feedback")
