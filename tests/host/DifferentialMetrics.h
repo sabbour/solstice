@@ -48,6 +48,7 @@ struct Features
     std::uint64_t fingerprint = 0;
     std::map<std::string, Value> paired;
     std::map<std::string, std::vector<Value>> windows;
+    double peak = 0.0;
 };
 
 using History = std::map<std::string, double>;
@@ -228,6 +229,7 @@ inline std::optional<Features> measure (const solstice::host::RenderResult& rend
     }
     features.fingerprint = hash;
     features.silent = peak <= silenceFloor;
+    features.peak = peak;
     if (features.silent)
         return features;
 

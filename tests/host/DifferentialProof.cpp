@@ -3,6 +3,7 @@
 #include "AssetDecoder.h"
 #include "DifferentialCampaign.h"
 #include "DifferentialMetrics.h"
+#include "EffectDifferentialCases.h"
 #include "LocalAssetResolver.h"
 #include "PerformanceParameters.h"
 #include "Preset.h"
@@ -22,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -187,8 +189,18 @@ std::shared_ptr<const preset::PresetDocument> addRoute (
         *document, preset::planModMatrixAdd (*document, edit.source, edit.destination), error);
     if (! added)
         return {};
-    const auto route = added->connections().size() - 1;
-    return applyPlan (*added, preset::planModMatrixWeight (*added, route, edit.weight), error);
+    const auto& connections = added->connections();
+    const auto route = std::find_if (connections.begin(), connections.end(), [&] (const auto& item)
+    {
+        return item.source == edit.source && item.destination == edit.destination;
+    });
+    if (route == connections.end())
+    {
+        error = "Cannot find the added modulation route.";
+        return {};
+    }
+    return applyPlan (*added, preset::planModMatrixWeight (
+        *added, static_cast<std::size_t> (route - connections.begin()), edit.weight), error);
 }
 
 ValueResult<BuiltPreset> buildPreset (const differential::DifferentialCase& definition)
@@ -918,7 +930,120 @@ std::vector<differential::DifferentialCase> selectedManifest()
                   std::back_inserter (selected), selectedCase);
     return selected;
 }
+
+std::shared_ptr<const preset::PresetDocument> buildEffectPreset (
+    std::shared_ptr<const preset::PresetDocument> document, const differential::EffectCase& item)
+{
+    std::string error;
+    const auto commit = [&] (preset::PlanResult plan)
+    {
+        document = applyPlan (*document, std::move (plan), error);
+        REQUIRE_MESSAGE(document, error);
+    };
+    const auto set = [&] (const std::string& field, const std::string& token)
+    {
+        commit (preset::planParamValue (*document, field, token));
+    };
+    const auto route = [&] (const differential::RouteEdit& edit)
+    {
+        document = addRoute (document, edit, error);
+        REQUIRE_MESSAGE(document, error);
+    };
+
+    const auto caseHash = solstice::win::sha256Bytes (item.id());
+    REQUIRE_MESSAGE(caseHash.status.ok, caseHash.status.message);
+    const auto caseUuid = juce::String (caseHash.sha256.substr (0, 32)).toLowerCase().toStdString();
+    const auto& record = document->uuid();
+    commit ({{document->revision(), {{record.valueSpan.start, record.valueSpan.end,
+                                      caseUuid, "uuid", record.value}}}, {}});
+    const std::string bus = item.field == "Output to Dry Mixer Gain" ? "Dry"
+        : item.slot > 6 || item.field == "Output to FX 2 Mixer Gain" ? "FX 2" : "FX 1";
+    set ("Source 1 to Dry Mixer Gain", "0");
+    set ("Source 1 to " + bus + " Mixer Gain", "1");
+    set ("Source 1 Noise Width", "0.5");
+    commit (preset::planModMatrixRemove (*document, 1));
+    route ({"Amp Envelope:0", "Output Mixer Gain:" + std::to_string (
+        bus == "Dry" ? 2 : bus == "FX 2" ? 1 : 0), "1"});
+    commit (preset::planEffectType (*document, item.slot, item.type));
+    if (item.context.count ("Effect 7 Utility Gain") != 0)
+        commit (preset::planEffectType (*document, 7, preset::EffectType::UtilityGain));
+    for (const auto& [field, token] : item.context)
+        set (field, token);
+    if (item.field == "Effect Modulation Mode")
+        route ({"Strike 1:0", "Effect 1:118", "0.5"});
+
+    if (item.field == "Effect " + std::to_string (item.slot) + " Type")
+        return document;
+    if (item.field.find (" EQ Type ") != std::string::npos)
+    {
+        // Equator2 reads these fields but does not export them for EQ.
+        const auto anchor = document->parameters().back().span.end;
+        commit ({{document->revision(), {{anchor, anchor, "\r\n  <PARAM id=\"" + item.field
+            + "\" value=\"" + item.value + "\"/>", item.field, ""}}}, {}});
+    }
+    else
+        set (item.field, item.value);
+    return document;
+}
 } // namespace
+
+TEST_CASE("effect matrix fixtures")
+{
+    const auto& manifest = differential::differentialManifest();
+    const auto pink = std::find_if (manifest.begin(), manifest.end(), [] (const auto& item)
+    {
+        return item.id == "pink-noise-dry-strike";
+    });
+    REQUIRE(pink != manifest.end());
+    const auto base = buildPreset (*pink);
+    REQUIRE_MESSAGE(base.ok(), base.error);
+
+    const juce::File root (SOLSTICE_SOURCE_DIR);
+    const auto path = root.getChildFile (
+        R"(test-data\equator2-2.0.11\evidence\equator2-differential-effects\equator2-effect-fixtures.jsonl)");
+    juce::StringArray lines;
+    path.readLines (lines);
+    std::map<std::string, juce::var> frozen;
+    for (const auto& line : lines)
+    {
+        if (line.isEmpty())
+            continue;
+        const auto row = juce::JSON::parse (line);
+        REQUIRE(row.isObject());
+        REQUIRE(frozen.emplace (row["case"].toString().toStdString(), row).second);
+    }
+    REQUIRE(frozen.size() == 556);
+    const synth::LocalAssetResolver assets ({}, {});
+    std::set<std::pair<std::string, std::string>> settings;
+    std::size_t accepted = 0;
+    for (const auto& item : differential::effectCases (root))
+    {
+        CAPTURE(item.id());
+        auto expected = frozen.extract (item.id());
+        REQUIRE_FALSE(expected.empty());
+        const auto document = buildEffectPreset (base.value->document, item);
+        const auto hash = solstice::win::sha256Bytes (*document->bytes());
+        REQUIRE_MESSAGE(hash.status.ok, hash.status.message);
+        const auto& row = expected.mapped();
+        CHECK(hash.sha256 == row["presetSha256"].toString().toStdString());
+        CHECK(document->uuid().value == row["presetUuid"].toString().toStdString());
+        REQUIRE(document->effectSlots().size() == 12);
+        for (std::size_t slot = 0; slot < document->effectSlots().size(); ++slot)
+            CHECK(document->effectSlots()[slot].categoryId.value
+                == row["slotCategories"][static_cast<int> (slot)].toString().toStdString());
+        const auto* field = parameterValue (*document, item.field);
+        REQUIRE(field != nullptr);
+        CHECK(juce::String (field->value.value).getDoubleValue()
+            == juce::String (item.value).getDoubleValue());
+        if (item.family.find ("Rack") != 0 && item.field != "Effect 1 Type")
+            settings.emplace (item.family, item.field);
+        accepted += synth::compileRuntimePreset (*document, assets).preset.has_value();
+    }
+    CHECK(frozen.empty());
+    CHECK(settings.size() == 146);
+    std::cout << "Frozen effect fixtures: 556; native compile accepted: " << accepted
+              << "; native compile rejected: " << 556 - accepted << '\n';
+}
 
 TEST_CASE("run the cross-family differential campaign")
 {
@@ -1006,9 +1131,10 @@ TEST_CASE("run the cross-family differential campaign")
         measurement.stochastic = stochastic;
         measurement.exactSolsticeRepeats = exactRepeats (native.renders);
         runs->setProperty ("exactSolsticeRepeats", measurement.exactSolsticeRepeats);
-        const auto collect = [&] (const RenderBatch& batch,
+        const auto collect = [&] (const RenderBatch& batch, const char* engine,
                                   std::vector<Features>& output)
         {
+            const auto evidence = runs->getProperty (engine);
             for (std::size_t run = 0; run < batch.renders.size(); ++run)
             {
                 const auto& render = batch.renders[run];
@@ -1020,11 +1146,13 @@ TEST_CASE("run the cross-family differential campaign")
                     render, preRollFrames + static_cast<std::size_t> (latency), frames, soft, loud);
                 if (! measured)
                     return false;
+                evidence[static_cast<int> (run)].getDynamicObject()->setProperty ("peak", measured->peak);
                 output.push_back (std::move (*measured));
             }
             return true;
         };
-        if (! collect (host, measurement.equator2) || ! collect (native, measurement.solstice))
+        if (! collect (host, "equator2", measurement.equator2)
+            || ! collect (native, "solstice", measurement.solstice))
             return CaseResult {CaseStatus::Blocked, "measurement",
                                "A render has invalid audio, length, sample rate, or latency.", evidence};
         return CaseResult {CaseStatus::Blocked, {}, {}, evidence, std::move (measurement)};
