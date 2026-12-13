@@ -356,9 +356,10 @@ public:
         info.setTimeInSeconds (static_cast<double> (frame) / HostSession::sampleRate);
         info.setBpm (beatsPerMinute);
         info.setTimeSignature (juce::AudioPlayHead::TimeSignature {4, 4});
-        info.setPpqPosition (static_cast<double> (frame) / HostSession::sampleRate
-                             * beatsPerMinute / 60.0);
-        info.setPpqPositionOfLastBarStart (0.0);
+        const auto beats = static_cast<double> (frame) / HostSession::sampleRate
+            * beatsPerMinute / 60.0;
+        info.setPpqPosition (beats);
+        info.setPpqPositionOfLastBarStart (4.0 * std::floor (beats / 4.0));
         info.setIsPlaying (false);
         info.setIsRecording (false);
         info.setIsLooping (false);

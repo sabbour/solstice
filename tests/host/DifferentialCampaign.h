@@ -107,6 +107,7 @@ struct CaseMeasurement
 {
     std::vector<Features> equator2;
     std::vector<Features> solstice;
+    bool exactSolsticeRepeats = false;
     bool stochastic = false;
 };
 
@@ -152,7 +153,17 @@ struct Judgement
 using CaseExecutor = std::function<CaseResult (const DifferentialCase&)>;
 
 inline constexpr std::size_t anchorInterval = 10;
+inline constexpr std::size_t preRollFrames = 4096;
+inline constexpr std::size_t mpeSetupFrame = solstice::host::HostSession::blockSize;
+inline constexpr int mpeMemberChannels = 15, mpeMemberBend = 48, mpeMasterBend = 2;
+static_assert (preRollFrames >= 2048 && preRollFrames % solstice::host::HostSession::blockSize == 0);
 
+// Offline only. Returns owned MIDI events with pre-roll and MPE setup.
+// Allocation errors propagate.
+[[nodiscard]] std::vector<solstice::host::MidiRenderEvent> fixedMidi (MidiFixture fixture);
+// Offline only. Borrows renders for the call. Returns false for missing,
+// failed, incomplete, or bit-different renders.
+[[nodiscard]] bool exactRepeats (const std::vector<solstice::host::RenderResult>& renders);
 [[nodiscard]] const std::vector<DifferentialCase>& differentialManifest();
 // The fixed load-history anchor: the default Wavetable patch.
 [[nodiscard]] const DifferentialCase& anchorCase();

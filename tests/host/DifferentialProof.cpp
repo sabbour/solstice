@@ -42,17 +42,13 @@ constexpr auto pinkPresetHash = "68C0BE0BCA26BCE954B297420459A1000255E7773D44654
 constexpr auto coreMarker = 0xFF470020U;
 constexpr std::uint32_t renderRate = 48000;
 constexpr std::size_t blockSize = 512;
-// Both engines get the same timeline: 4096 frames of pre-roll with the MPE
-// setup at frame 512, then the 98304 analyzed frames. Timeline frame 0 of the
-// analysis is render frame preRollFrames plus the reported latency.
-constexpr std::size_t preRollFrames = 4096;
-constexpr std::size_t setupFrame = 512;
+using differential::preRollFrames;
 constexpr std::size_t frames = 98304;
-constexpr std::size_t renderFrames = preRollFrames + frames;
+constexpr std::size_t latencyPadding = 4096;
+constexpr std::size_t renderFrames = preRollFrames + frames + latencyPadding;
 constexpr double beatsPerMinute = 120.0;
 constexpr std::size_t deterministicRepeats = 2, stochasticRepeats = 3;
 constexpr differential::FrameRange soft {8192, 20480}, loud {57344, 69632};
-static_assert (preRollFrames >= 2048 && preRollFrames % blockSize == 0);
 static_assert (HostSession::sampleRate == renderRate && HostSession::blockSize == blockSize);
 
 template <class T>
@@ -93,7 +89,7 @@ struct RenderBatch
 {
     std::vector<RenderResult> renders;
     std::vector<std::string> hash;
-    int latency = 0;
+    std::vector<int> latency;
 };
 
 const preset::ParameterRecord* parameterValue (
@@ -444,36 +440,6 @@ ValueResult<std::array<float, 6>> applyPerformance (
     return {readback, {}};
 }
 
-std::vector<solstice::host::MidiRenderEvent> fixedMidi (
-    const differential::MidiFixture fixture)
-{
-    std::vector<solstice::host::MidiRenderEvent> events {
-        {1024, juce::MidiMessage::noteOn (2, 60, juce::uint8 (48))},
-        {24576, juce::MidiMessage::noteOff (2, 60, juce::uint8 (64))},
-        {50176, juce::MidiMessage::noteOn (2, 60, juce::uint8 (112))},
-        {73728, juce::MidiMessage::noteOff (2, 60, juce::uint8 (64))}
-    };
-    if (fixture == differential::MidiFixture::Glide)
-    {
-        events.insert (events.begin() + 1,
-            {4096, juce::MidiMessage::pitchWheel (2, 12288)});
-        events.push_back (
-            {53248, juce::MidiMessage::pitchWheel (2, 4096)});
-    }
-    for (auto& event : events)
-        event.sampleOffset += preRollFrames;
-    // MPE Configuration Message: lower zone with 15 member channels.
-    events.insert (events.begin(), {
-        {setupFrame, juce::MidiMessage::controllerEvent (1, 101, 0)},
-        {setupFrame, juce::MidiMessage::controllerEvent (1, 100, 6)},
-        {setupFrame, juce::MidiMessage::controllerEvent (1, 6, 15)}
-    });
-    std::stable_sort (events.begin(), events.end(),
-        [] (const auto& left, const auto& right)
-        { return left.sampleOffset < right.sampleOffset; });
-    return events;
-}
-
 synth::PerformanceSnapshot performanceSnapshot (
     const std::optional<differential::PerformanceFixture>& fixture)
 {
@@ -490,7 +456,9 @@ RenderResult renderNative (
 {
     const auto processor = std::make_unique<synth::PresetProcessor> (preset, renderRate);
     const auto adapter = std::make_unique<synth::PresetProcessorAdapter> (*processor);
-    const synth::MidiChannelLayout layout {synth::MidiChannelMode::Lower, 15};
+    const synth::MidiChannelLayout layout {
+        synth::MidiChannelMode::Lower, differential::mpeMemberChannels
+    };
     juce::AudioBuffer<float> buffer (2, static_cast<int> (blockSize));
     RenderResult result {{}, renderRate, 2, renderFrames, std::vector<float> (renderFrames * 2)};
     for (std::size_t start = 0; start < renderFrames; start += blockSize)
@@ -793,7 +761,7 @@ juce::var emptyCaseEvidence (const differential::DifferentialCase& definition,
     equator2->setProperty ("vst3Sha256", juce::String (reference.hash));
     engines->setProperty ("equator2", juce::var (equator2.release()));
     auto solstice = std::make_unique<juce::DynamicObject>();
-    const auto executable = solstice::win::sha256File (
+    static const auto executable = solstice::win::sha256File (
         juce::File::getSpecialLocation (juce::File::currentExecutableFile)
             .getFullPathName().toStdString());
     solstice->setProperty ("runnerSha256",
@@ -807,12 +775,27 @@ juce::var emptyCaseEvidence (const differential::DifferentialCase& definition,
     return juce::var (evidence.release());
 }
 
-differential::CaseResult blockedCase (
-    const differential::DifferentialCase& definition, const ReferencePlugin& reference,
-    std::string stage, std::string message)
+bool readbackMatches (const preset::PresetDocument& document,
+                      const differential::DifferentialCase& definition,
+                      const ReferenceReadback& readback, const std::array<float, 6>& performance)
 {
-    return {differential::CaseStatus::Blocked, std::move (stage), std::move (message),
-            emptyCaseEvidence (definition, reference)};
+    for (const auto& field : definition.fieldIds)
+        if (const auto expected = parameterValue (document, field))
+        {
+            const auto found = readback.parameters.find (juce::String (field));
+            if (found == readback.parameters.end()
+                || found->second.getDoubleValue()
+                    != doctest::Approx (std::stod (expected->value.value)).epsilon (1e-6))
+                return false;
+        }
+    if (definition.performance)
+    {
+        const auto requested = performanceValues (definition.performance);
+        for (std::size_t i = 0; i < requested.size(); ++i)
+            if (std::abs (requested[i] - performance[i]) > 1.0e-5F)
+                return false;
+    }
+    return routesMatch (document, readback.preset);
 }
 
 RenderBatch renderReferenceBatch (
@@ -820,11 +803,13 @@ RenderBatch renderReferenceBatch (
     const differential::DifferentialCase& definition,
     const std::vector<solstice::host::MidiRenderEvent>& events,
     ReferenceReadback& firstReadback,
-    std::array<float, 6>& performanceReadback, std::size_t repeats, std::string& error)
+    std::array<float, 6>& performanceReadback, std::size_t repeats, std::string& error,
+    bool& readbacksMatch)
 {
     RenderBatch batch;
     batch.renders.resize (repeats);
     batch.hash.resize (repeats);
+    batch.latency.resize (repeats, -1);
     for (std::size_t run = 0; run < repeats; ++run)
     {
         auto loaded = HostSession::loadEquator2Reference (plugin.plugin);
@@ -839,8 +824,6 @@ RenderBatch renderReferenceBatch (
             error = readback.error;
             return batch;
         }
-        if (run == 0)
-            firstReadback = std::move (*readback.value);
         const auto appliedPerformance = applyPerformance (
             *loaded.session, definition.performance);
         if (! appliedPerformance.ok())
@@ -848,13 +831,18 @@ RenderBatch renderReferenceBatch (
             error = appliedPerformance.error;
             return batch;
         }
-        if (run == 0 && appliedPerformance.value)
+        readbacksMatch = readbacksMatch
+            && readbackMatches (document, definition, *readback.value, *appliedPerformance.value);
+        if (run == 0)
+        {
+            firstReadback = std::move (*readback.value);
             performanceReadback = *appliedPerformance.value;
-        batch.latency = loaded.session->latencyFrames();
+        }
         batch.renders[run] = std::async (std::launch::async, [&]
         {
             return loaded.session->renderTimeline (events, renderFrames, beatsPerMinute);
         }).get();
+        batch.latency[run] = loaded.session->latencyFrames();
         if (! batch.renders[run].ok())
         {
             error = batch.renders[run].error;
@@ -872,28 +860,32 @@ juce::var runEvidence (const RenderBatch& batch)
     {
         auto item = std::make_unique<juce::DynamicObject>();
         item->setProperty ("audioSha256", juce::String (batch.hash[run]));
-        item->setProperty ("ok", batch.renders[run].ok());
+        item->setProperty ("ok", batch.renders[run].ok() && ! batch.hash[run].empty());
+        if (batch.latency[run] >= 0)
+            item->setProperty ("latencyFrames", batch.latency[run]);
         runs.add (juce::var (item.release()));
     }
     return runs;
 }
 
-juce::var protocolEvidence (std::size_t repeats, int referenceLatency)
+juce::var protocolEvidence (std::size_t repeats)
 {
     auto audio = std::make_unique<juce::DynamicObject>();
     audio->setProperty ("sampleRate", static_cast<int> (renderRate));
     audio->setProperty ("blockSize", static_cast<int> (blockSize));
     audio->setProperty ("frames", static_cast<int> (frames));
+    audio->setProperty ("renderFrames", static_cast<int> (renderFrames));
     audio->setProperty ("channels", 2);
     audio->setProperty ("preRollFrames", static_cast<int> (preRollFrames));
-    audio->setProperty ("setupFrame", static_cast<int> (setupFrame));
+    audio->setProperty ("setupFrame", static_cast<int> (differential::mpeSetupFrame));
     audio->setProperty ("mpeZone", "lower-15");
+    audio->setProperty ("mpeMemberBendSemitones", differential::mpeMemberBend);
+    audio->setProperty ("mpeMasterBendSemitones", differential::mpeMasterBend);
     audio->setProperty ("beatsPerMinute", beatsPerMinute);
+    audio->setProperty ("timeSignature", "4/4");
     audio->setProperty ("transport", "stopped");
     audio->setProperty ("freshInstancePerRender", true);
     audio->setProperty ("repeatsPerEngine", static_cast<int> (repeats));
-    audio->setProperty ("equator2LatencyFrames", referenceLatency);
-    audio->setProperty ("solsticeLatencyFrames", 0);
     audio->setProperty ("analysisFrames", static_cast<int> (differential::analysisFrames));
     audio->setProperty ("octaveBands", static_cast<int> (differential::bandCount));
     audio->setProperty ("onsetHopFrames", static_cast<int> (differential::onsetHop));
@@ -936,12 +928,13 @@ TEST_CASE("run the cross-family differential campaign")
 
     const auto batch = executeBatch (manifest, [&] (const DifferentialCase& definition)
     {
+        std::cerr << "Rendering " << definition.id << '\n';
         auto evidence = emptyCaseEvidence (definition, reference);
         const auto midi = fixedMidi (definition.midi);
         evidence.getDynamicObject()->setProperty ("midi", midiEvidence (midi));
         const auto stochastic = stochasticSource (definition.source);
         const auto repeats = stochastic ? stochasticRepeats : deterministicRepeats;
-        evidence.getDynamicObject()->setProperty ("audio", protocolEvidence (repeats, 0));
+        evidence.getDynamicObject()->setProperty ("audio", protocolEvidence (repeats));
         const auto built = buildPreset (definition);
         if (! built.ok())
         {
@@ -976,21 +969,22 @@ TEST_CASE("run the cross-family differential campaign")
         {
             native.renders.push_back (renderNative (*compiled.preset, midi, performance));
             native.hash.push_back (hashRender (native.renders.back()));
+            native.latency.push_back (0);
         }
 
         ReferenceReadback readback;
         std::array<float, 6> performanceReadback {};
         std::string referenceError;
+        bool readbacksMatch = true;
         const auto host = renderReferenceBatch (
             reference, *built.value->document, definition, midi,
-            readback, performanceReadback, repeats, referenceError);
-        if (! referenceError.empty())
-            return CaseResult {CaseStatus::Blocked, "reference-render",
-                               referenceError, evidence};
-        evidence.getDynamicObject()->setProperty ("audio", protocolEvidence (repeats, host.latency));
+            readback, performanceReadback, repeats, referenceError, readbacksMatch);
         auto runs = evidence["runs"].getDynamicObject();
         runs->setProperty ("equator2", runEvidence (host));
         runs->setProperty ("solstice", runEvidence (native));
+        if (! referenceError.empty())
+            return CaseResult {CaseStatus::Blocked, "reference-render",
+                               referenceError, evidence};
 
         evidence["readback"].getDynamicObject()->setProperty (
             "parameters", referenceParameterEvidence (readback, definition.fieldIds));
@@ -998,54 +992,36 @@ TEST_CASE("run the cross-family differential campaign")
             "routes", readbackRouteEvidence (readback.preset));
         evidence["readback"].getDynamicObject()->setProperty (
             "performance", performanceEvidence (performanceReadback));
-        bool valuesMatch = true;
-        for (const auto& field : definition.fieldIds)
-        {
-            const auto expected = parameterValue (*built.value->document, field);
-            if (expected == nullptr)
-                continue;
-            const auto found = readback.parameters.find (juce::String (field));
-            if (found == readback.parameters.end()
-                || found->second.getDoubleValue()
-                    != doctest::Approx (std::stod (expected->value.value)).epsilon (1e-6))
-            {
-                valuesMatch = false;
-                break;
-            }
-        }
-        bool performanceMatches = true;
-        const auto requestedPerformance = performanceValues (definition.performance);
-        for (std::size_t index = 0; definition.performance
-             && index < performanceReadback.size(); ++index)
-            if (std::abs (requestedPerformance[index] - performanceReadback[index]) > 1.0e-5F)
-                performanceMatches = false;
-        if (! valuesMatch || ! performanceMatches
-            || ! routesMatch (*built.value->document, readback.preset))
+        if (! readbacksMatch)
             return CaseResult {CaseStatus::Blocked, "reference-readback",
                                "Equator2 did not return the requested controls and routes.",
                                evidence};
 
         CaseMeasurement measurement;
         measurement.stochastic = stochastic;
-        const auto collect = [&] (const RenderBatch& batch, std::size_t latency,
+        measurement.exactSolsticeRepeats = exactRepeats (native.renders);
+        runs->setProperty ("exactSolsticeRepeats", measurement.exactSolsticeRepeats);
+        const auto collect = [&] (const RenderBatch& batch,
                                   std::vector<Features>& output)
         {
-            for (const auto& render : batch.renders)
+            for (std::size_t run = 0; run < batch.renders.size(); ++run)
             {
-                if (! render.ok())
+                const auto& render = batch.renders[run];
+                const auto latency = batch.latency[run];
+                if (latency < 0 || static_cast<std::size_t> (latency) > latencyPadding
+                    || render.frames != renderFrames || render.sampleRate != renderRate)
                     return false;
-                auto measured = differential::measure (render, preRollFrames + latency, soft, loud);
+                auto measured = differential::measure (
+                    render, preRollFrames + static_cast<std::size_t> (latency), frames, soft, loud);
                 if (! measured)
                     return false;
                 output.push_back (std::move (*measured));
             }
             return true;
         };
-        if (host.latency < 0
-            || ! collect (host, static_cast<std::size_t> (host.latency), measurement.equator2)
-            || ! collect (native, 0, measurement.solstice))
+        if (! collect (host, measurement.equator2) || ! collect (native, measurement.solstice))
             return CaseResult {CaseStatus::Blocked, "measurement",
-                               "A render failed, is not stereo, or is not finite.", evidence};
+                               "A render has invalid audio, length, sample rate, or latency.", evidence};
         return CaseResult {CaseStatus::Blocked, {}, {}, evidence, std::move (measurement)};
     });
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <exception>
 #include <memory>
 #include <set>
@@ -327,17 +328,56 @@ bool stochasticSource (CaseSource source) noexcept
     return source != CaseSource::Wavetable && source != CaseSource::Sampler;
 }
 
+std::vector<solstice::host::MidiRenderEvent> fixedMidi (MidiFixture fixture)
+{
+    std::vector<solstice::host::MidiRenderEvent> events;
+    const auto setup = juce::MPEMessages::setLowerZone (mpeMemberChannels, mpeMemberBend, mpeMasterBend);
+    for (const auto message : setup)
+        events.push_back ({mpeSetupFrame + static_cast<std::size_t> (message.samplePosition),
+                           message.getMessage()});
+    const auto add = [&] (std::size_t frame, juce::MidiMessage message)
+    {
+        events.push_back ({preRollFrames + frame, std::move (message)});
+    };
+    add (1024, juce::MidiMessage::noteOn (2, 60, juce::uint8 (48)));
+    if (fixture == MidiFixture::Glide)
+        add (4096, juce::MidiMessage::pitchWheel (2, 12288));
+    add (24576, juce::MidiMessage::noteOff (2, 60, juce::uint8 (64)));
+    add (50176, juce::MidiMessage::noteOn (2, 60, juce::uint8 (112)));
+    if (fixture == MidiFixture::Glide)
+        add (53248, juce::MidiMessage::pitchWheel (2, 4096));
+    add (73728, juce::MidiMessage::noteOff (2, 60, juce::uint8 (64)));
+    return events;
+}
+
+bool exactRepeats (const std::vector<solstice::host::RenderResult>& renders)
+{
+    if (renders.size() < 2)
+        return false;
+    const auto& first = renders.front();
+    const auto& samples = first.interleavedSamples;
+    if (first.channels == 0 || samples.empty() || samples.size() % first.channels != 0
+        || samples.size() / first.channels != first.frames)
+        return false;
+    return std::all_of (renders.begin(), renders.end(), [&] (const auto& render)
+    {
+        return render.ok() && render.sampleRate == first.sampleRate && render.frames == first.frames
+            && render.channels == first.channels && render.interleavedSamples.size() == samples.size()
+            && std::memcmp (render.interleavedSamples.data(), samples.data(),
+                            samples.size() * sizeof (float)) == 0;
+    });
+}
+
 Judgement judgeCase (const CaseMeasurement& measurement,
                      const History& equator2History,
                      const History& solsticeHistory)
 {
     const auto& equator2 = measurement.equator2;
     const auto& solstice = measurement.solstice;
-    if (equator2.empty() || equator2.size() != solstice.size())
+    if (equator2.size() < 2 || equator2.size() != solstice.size())
         return {CaseStatus::Blocked, "repeat-policy",
-                "Both engines need the same nonzero repeat count.", {}};
-    if (std::any_of (solstice.begin(), solstice.end(), [&] (const Features& render)
-                     { return render.fingerprint != solstice.front().fingerprint; }))
+                "Both engines need the same repeat count of two or more.", {}};
+    if (! measurement.exactSolsticeRepeats)
         return {CaseStatus::Mismatch, "determinism",
                 "Solstice repeats are not sample-equal.", {}};
     const auto silentCount = [] (const std::vector<Features>& renders)
@@ -347,9 +387,10 @@ Judgement judgeCase (const CaseMeasurement& measurement,
     };
     const auto equator2Silent = silentCount (equator2);
     const auto solsticeSilent = silentCount (solstice);
-    if (equator2Silent != 0 && equator2Silent != equator2.size())
+    if ((equator2Silent != 0 && equator2Silent != equator2.size())
+        || (solsticeSilent != 0 && solsticeSilent != solstice.size()))
         return {CaseStatus::Blocked, "repeat-silence",
-                "Equator2 repeats disagree about silence.", {}};
+                "Repeats disagree about silence.", {}};
     if (equator2Silent != 0 && solsticeSilent != 0)
         return {CaseStatus::SilencePass, {}, {}, {}};
     if (equator2Silent != 0 || solsticeSilent != 0)
@@ -359,6 +400,8 @@ Judgement judgeCase (const CaseMeasurement& measurement,
     Judgement judgement {CaseStatus::MetricPass, {}, {},
                          compareRenders (equator2, solstice, equator2History,
                                          solsticeHistory, measurement.stochastic)};
+    if (judgement.metrics.empty())
+        return {CaseStatus::Blocked, "measurement", "No comparable metrics.", {}};
     for (const auto& metric : judgement.metrics)
         if (! metric.matches())
         {
@@ -374,6 +417,14 @@ std::optional<MetricResult> audibleChange (const CaseMeasurement& measurement,
                                            const CaseMeasurement& control,
                                            const History& equator2History)
 {
+    const auto audible = [] (const Features& feature) { return ! feature.silent; };
+    if (control.equator2.empty() || measurement.equator2.empty()
+        || ! std::all_of (measurement.equator2.begin(), measurement.equator2.end(), audible))
+        return std::nullopt;
+    if (std::none_of (control.equator2.begin(), control.equator2.end(), audible))
+        return MetricResult {"audibleSignal", false, 1.0, 0.0};
+    if (! std::all_of (control.equator2.begin(), control.equator2.end(), audible))
+        return std::nullopt;
     // Both sides are Equator2 renders, so the load history counts once.
     const auto metrics = compareRenders (measurement.equator2, control.equator2,
                                          equator2History, {},
@@ -436,10 +487,22 @@ void judgeBatch (BatchResult& batch)
             equator2Anchors.insert (equator2Anchors.end(), renders.equator2.begin(), renders.equator2.end());
             solsticeAnchors.insert (solsticeAnchors.end(), renders.solstice.begin(), renders.solstice.end());
         }
-    const bool hasHistory = std::any_of (equator2Anchors.begin(), equator2Anchors.end(),
-        [] (const Features& render) { return ! render.silent; });
-    batch.equator2History = loadHistory (equator2Anchors);
-    batch.solsticeHistory = loadHistory (solsticeAnchors);
+    const auto isAudible = [] (const Features& render) { return ! render.silent; };
+    const bool hasHistory = std::all_of (batch.anchors.begin(), batch.anchors.end(), [&] (const AnchorRun& anchor)
+    {
+        if (! anchor.result.measurement)
+            return false;
+        const auto& measurement = *anchor.result.measurement;
+        return measurement.exactSolsticeRepeats && measurement.equator2.size() >= 2
+            && measurement.equator2.size() == measurement.solstice.size()
+            && std::all_of (measurement.equator2.begin(), measurement.equator2.end(), isAudible)
+            && std::all_of (measurement.solstice.begin(), measurement.solstice.end(), isAudible);
+    });
+    if (hasHistory)
+    {
+        batch.equator2History = loadHistory (equator2Anchors);
+        batch.solsticeHistory = loadHistory (solsticeAnchors);
+    }
     for (auto& completed : batch.cases)
     {
         auto& result = completed.result;
@@ -449,7 +512,7 @@ void judgeBatch (BatchResult& batch)
         {
             result.status = CaseStatus::Blocked;
             result.firstFailureStage = "load-history";
-            result.firstFailure = "No audible anchor render measured the load history.";
+            result.firstFailure = "At least one load-history anchor did not produce valid audible repeats.";
             continue;
         }
         auto judgement = judgeCase (*result.measurement, batch.equator2History,
