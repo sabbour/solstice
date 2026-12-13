@@ -130,7 +130,7 @@ To isolate the transfer, send full-width White Noise to FX 1. Hold middle C from
 
 The pulse probe sends one-frame notes every 2048 frames with minimum Release. Each dry pulse has signal through frame 434 after its Note-on. The fully wet output keeps a direct gain of about `0.300365`. With minimum Depth and Speed, its first delayed signal above `0.005` begins 252 frames after the first Note-on. At the Note-on in frame 35840, it begins after 693 frames. At the same Note-on, Depth `0.3` and `1` move the start to frames 648 and 543.
 
-The native model interpolates between the measured mix gains. In the Pink Noise sweep, the full-mix gain relative to zero mix is `1.84` from 1.5 to 3 kHz and `0.59` from 3 to 6 kHz. The gain falls to `0.29` from 6 to 12 kHz, close to the gain of the direct path. The model filters the delay input with a 42 Hz high-pass and a fourth-order 3 kHz low-pass. Both filters use Butterworth responses.
+The native model interpolates between the measured mix gains. In the Pink Noise sweep, the full-mix gain relative to zero mix is `1.84` from 1.5 to 3 kHz and `0.59` from 3 to 6 kHz. The gain falls to `0.29` from 6 to 12 kHz, close to the gain of the direct path. The model filters the delay input with a 42 Hz high-pass and a fourth-order 3 kHz low-pass. Both filters use Butterworth responses. A 0.32 dB peaking filter at 2.25 kHz with Q 2 closes the fully wet band miss.
 
 For each channel, `f` is the filtered input. The fractional tap `v` reads the delay with `f` at the write position. The rack then stores `f + 0.2 × v`. With mix gains `a` and `b`, the output is `a × x + b × (0.300365 × x + 1.55 × v)`. See the [effect design](../../../../docs/design/full-synthesis.md#slice-g-effects) for delay and phase equations.
 
@@ -160,9 +160,9 @@ The [scalar results](chorus-after.jsonl) contain the empty control and all 13 ca
 | Dry / Wet 0.5 | Output RMS | 6 | Onset: 128 / 64 frames | 0 |
 | Dry / Wet 1 | Output RMS | 7 | Loud note: 2.599615 / 0.331887 dB | 1 |
 
-Twelve isolated cases pass. The fully wet case misses the 1.5 to 3 kHz band. Its normalized band level is `−7.73415022 dB` in Equator2 and `−9.92532184 dB` in the native rack. The difference is `2.19117162 dB` against a `2.04976992 dB` tolerance. The first unfiltered model missed the fully wet 6 to 12 kHz band by `12.369 dB`. Input filtering reduced that error. A smaller stereo phase offset also reduced the side-to-mid errors.
+The initial run passed twelve isolated cases. The fully wet case missed the 1.5 to 3 kHz band. Its normalized band level was `−7.73415022 dB` in Equator2 and `−9.92532184 dB` in the native rack. The difference was `2.19117162 dB` against a `2.04976992 dB` tolerance. The first unfiltered model missed the fully wet 6 to 12 kHz band by `12.369 dB`. Input filtering reduced that error. A smaller stereo phase offset also reduced the side-to-mid errors. The 0.32 dB peaking correction gives a 13/13 isolated pass.
 
-Only Dry / Wet zero passes end to end. It passes as the empty control does. Its original peak error remains `0.004461839795113` against `0.000030517578125`. All 12 nonzero-mix cases miss the symmetric onset check end to end. They pass onset with the same source input. The fully wet render reaches onset at frame 1344 in Equator2 and at 1152 in Solstice. It also misses the soft note level and four bands. The empty control already has a 64-frame onset difference and a 1.14 dB loud note difference. The native rack model does not remove these source and timeline differences.
+The initial run passed only Dry / Wet zero across all symmetric end-to-end metrics. Its original peak error remains `0.004461839795113` against `0.000030517578125`. The 12 nonzero-mix cases failed onset because the native minimum-Attack Noise source started 128 frames early. The isolated rack receives the same empty Equator2 output and passes onset, so Chorus phase and rack latency do not cause the misses. A 128-frame Noise onset hold gives a 13/13 end-to-end onset pass. The remaining level and shape differences belong to the baseline Noise source.
 
 ## Binary Ninja observations
 

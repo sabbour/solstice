@@ -1885,3 +1885,144 @@ TEST_CASE("run the cross-family differential campaign")
     CHECK(static_cast<int> (totals->getProperty ("blocked")) == 0);
     CHECK(completedPairs > 0);
 }
+
+TEST_CASE("compare Chorus with symmetric metrics")
+{
+    using differential::EffectCase;
+    using differential::Features;
+    using solstice::synth::EffectRack;
+    using solstice::synth::StereoBlock;
+
+    const auto& manifest = differential::differentialManifest();
+    const auto pink = std::find_if (manifest.begin(), manifest.end(), [] (const auto& item)
+    {
+        return item.id == "pink-noise-dry-strike";
+    });
+    REQUIRE(pink != manifest.end());
+    const auto base = buildPreset (*pink);
+    REQUIRE_MESSAGE(base.ok(), base.error);
+    const auto root = juce::File (SOLSTICE_SOURCE_DIR);
+    const auto items = differential::effectCases (root);
+    juce::ScopedJuceInitialiser_GUI juce;
+    juce::DynamicLibrary referenceModule;
+    const auto reference = inspectReferencePlugin (referenceModule, referencePath, false);
+    REQUIRE_MESSAGE(reference.error.empty(), reference.error);
+    const synth::LocalAssetResolver assets ({}, {});
+    const auto events = differential::fixedMidi (differential::MidiFixture::Velocity);
+    const auto performance = performanceSnapshot (pink->performance);
+    auto definition = *pink;
+    definition.fieldIds = {"Effect 1 Type"};
+
+    const auto dryDocument = buildEffectPreset (
+        base.value->document, {"Transfer", "Effect 1 Type", "0"});
+    ReferenceReadback dryReadback;
+    std::array<float, 6> dryPerformance {};
+    std::string dryError;
+    bool dryReadbackMatches = true;
+    const auto dryReference = renderReferenceBatch (
+        reference, *dryDocument, definition, events, dryReadback, dryPerformance,
+        stochasticRepeats, dryError, dryReadbackMatches);
+    REQUIRE_MESSAGE(dryError.empty(), dryError);
+    REQUIRE(dryReadbackMatches);
+
+    const auto collect = [] (const RenderBatch& batch, std::vector<Features>& output)
+    {
+        for (std::size_t run = 0; run < batch.renders.size(); ++run)
+        {
+            const auto latency = batch.latency[run];
+            REQUIRE(latency >= 0 && static_cast<std::size_t> (latency) <= latencyPadding);
+            auto measured = differential::measure (
+                batch.renders[run], preRollFrames + static_cast<std::size_t> (latency),
+                frames, soft, loud);
+            REQUIRE(measured);
+            output.push_back (std::move (*measured));
+        }
+    };
+
+    std::size_t cases = 0, isolatedPasses = 0, endToEndPasses = 0;
+    const differential::History history;
+    for (const auto& item : items)
+    {
+        if (item.family != "Chorus")
+            continue;
+        ++cases;
+        std::cout << "Case: " << item.id() << std::endl;
+        const auto document = buildEffectPreset (base.value->document, item);
+        const auto compiled = synth::compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+
+        definition.fieldIds = {item.field};
+        ReferenceReadback readback;
+        std::array<float, 6> performanceReadback {};
+        std::string referenceError;
+        bool readbacksMatch = true;
+        const auto host = renderReferenceBatch (
+            reference, *document, definition, events, readback, performanceReadback,
+            stochasticRepeats, referenceError, readbacksMatch);
+        REQUIRE_MESSAGE(referenceError.empty(), referenceError);
+        REQUIRE(readbacksMatch);
+
+        RenderBatch native;
+        for (std::size_t run = 0; run < stochasticRepeats; ++run)
+        {
+            native.renders.push_back (renderNative (*compiled.preset, events, performance));
+            native.latency.push_back (0);
+        }
+        std::vector<Features> hostFeatures, nativeFeatures;
+        collect (host, hostFeatures);
+        collect (native, nativeFeatures);
+        const auto endToEnd = differential::compareRenders (
+            hostFeatures, nativeFeatures, history, history, true);
+        const auto endToEndFailures = std::count_if (
+            endToEnd.begin(), endToEnd.end(), [] (const auto& metric) { return ! metric.matches(); });
+        for (const auto& metric : endToEnd)
+            if (! metric.matches())
+                std::cout << "  end-to-end " << metric.name << ": "
+                          << metric.difference() << " > " << metric.tolerance() << '\n';
+        if (endToEndFailures == 0)
+            ++endToEndPasses;
+
+        auto isolated = dryReference;
+        for (auto& repeat : isolated.renders)
+        {
+            EffectRack rack (compiled.preset->effects, renderRate);
+            StereoBlock fx1, fx2;
+            for (std::size_t start = 0; start < renderFrames; start += blockSize)
+            {
+                fx2 = {};
+                for (std::size_t frame = 0; frame < blockSize; ++frame)
+                {
+                    fx1.left[frame] = repeat.interleavedSamples[(start + frame) * 2];
+                    fx1.right[frame] = repeat.interleavedSamples[(start + frame) * 2 + 1];
+                }
+                rack.processBlock (
+                    fx1.left.data(), fx1.right.data(), fx2.left.data(), fx2.right.data(), blockSize);
+                for (std::size_t frame = 0; frame < blockSize; ++frame)
+                {
+                    repeat.interleavedSamples[(start + frame) * 2]
+                        = fx1.left[frame] + fx2.left[frame];
+                    repeat.interleavedSamples[(start + frame) * 2 + 1]
+                        = fx1.right[frame] + fx2.right[frame];
+                }
+            }
+        }
+        std::vector<Features> isolatedFeatures;
+        collect (isolated, isolatedFeatures);
+        const auto isolatedMetrics = differential::compareRenders (
+            hostFeatures, isolatedFeatures, history, history, true);
+        const auto isolatedFailures = std::count_if (
+            isolatedMetrics.begin(), isolatedMetrics.end(),
+            [] (const auto& metric) { return ! metric.matches(); });
+        for (const auto& metric : isolatedMetrics)
+            if (! metric.matches())
+                std::cout << "  isolated " << metric.name << ": "
+                          << metric.difference() << " > " << metric.tolerance() << '\n';
+        if (isolatedFailures == 0)
+            ++isolatedPasses;
+    }
+    CHECK(cases == 13);
+    CHECK(isolatedPasses == cases);
+    CHECK(endToEndPasses == cases);
+    std::cout << "Chorus symmetric: isolated " << isolatedPasses << '/' << cases
+              << "; end-to-end " << endToEndPasses << '/' << cases << '\n';
+}
