@@ -594,6 +594,15 @@ TEST_CASE("Model Delay filters wet audio and can send feedback to the other chan
     CHECK(echoes.fx1Left[1] == 1.0F);
     CHECK(echoes.fx1Right[2] == 0.5F);
     CHECK(echoes.fx1Left[3] == 0.25F);
+
+    effect.modelDelay.drive = 1.0;
+    LaneBuffer<256> driven;
+    driven.fx1Left[0] = 0.01F;
+    process (config, driven, 1000.0);
+    CHECK(driven.fx1Left[1] > 0.09F);
+    CHECK(driven.fx1Right[2] > 0.04F);
+
+    effect.modelDelay.drive = 0.0;
     effect.modelDelay.lowPass = 0.2;
     effect.modelDelay.feedback = 0.0;
     LaneBuffer<4096> low, high;

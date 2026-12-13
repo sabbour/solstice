@@ -471,7 +471,7 @@ struct DelayState
             feedback.fill (loopGain (model.feedback, 0.1));
             cross = model.pingPong ? 1.0 : unit (model.crossover, 0.0);
             width = unit (model.width, 1.0);
-            drive = unit (model.drive, 0.0);
+            driveGain = std::pow (10.0, unit (model.drive, 0.0));
             inputGain = std::pow (10.0, unit (model.inputGain, 0.0));
             modelType = std::clamp (model.model, 0, 2);
             const auto slew = unit (model.slew, 0.5);
@@ -604,10 +604,10 @@ struct DelayState
             {
                 double signal = inputGain * input[ch] + feedback[ch]
                     * ((1.0 - cross) * delayed[ch] + cross * delayed[1 - ch]);
-                if (inputGain > 1.0 || drive > 0.0 || modelType != 0)
+                if (inputGain > 1.0 || driveGain > 1.0 || modelType != 0)
                 {
-                    const auto amount = 1.0 + 12.0 * drive + 0.5 * modelType;
-                    signal = std::tanh (signal * amount) / amount;
+                    const auto amount = 1.0 + 0.5 * modelType;
+                    signal = std::tanh (signal * driveGain * amount) / amount;
                 }
                 signal = highPass.process (signal, highHistory[ch]);
                 next[ch] = tone.process (lowPass.process (signal, lowHistory[ch]), toneHistory[ch]);
@@ -642,7 +642,7 @@ struct DelayState
     DelayTimingConfig timing;
     double rate, tempo = 0.0, tapSpeed = 1.0;
     std::array<double, 2> dry {}, wet {}, feedback {}, target {}, tap {};
-    double cross = 0.0, width = 1.0, drive = 0.0, inputGain = 1.0;
+    double cross = 0.0, width = 1.0, driveGain = 1.0, inputGain = 1.0;
     int modelType = 0;
     detail::Biquad lowPass, highPass, tone;
     std::array<detail::Biquad::History, 2> lowHistory {}, highHistory {}, toneHistory {};
