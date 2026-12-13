@@ -53,17 +53,19 @@ Run `python tools\differential\parity_run.py --filter "Room Reverb" --no-web-aud
 
 ## Big Reverb parity
 
-The [Big reverb report](reverb-family-matrix.json) renders the frozen 31 Big Reverb cases three times per engine. Every Solstice repeat is sample-equal. The report gives `casePass` for all 31 cases. Thirty cases pass the end-to-end metric set, and one case passes the isolated effect-transfer metric set. The native compiler accepts all 31 cases, and the frozen preset hashes remain unchanged.
+The [Big reverb report](reverb-family-matrix.json) renders the frozen 31 Big Reverb cases three times per engine. Every Solstice repeat is sample-equal. Each case needs exact Solstice repeats, audible output, complete direct, response, and isolated metrics, four post-note-off metrics in each set, and an isolated residual ratio no greater than 1. The native compiler accepts all 31 cases, and the frozen preset hashes remain unchanged.
 
 For case `c`, the isolated rack equation is `R(c) = RMS(E2(c) - Rack(E2(dry), c))`. The checked mix equation is `Y(m) = Y(0) + m × (Y(1) - Y(0))`. The Dry / Wet zero case has zero residual.
 
-The mean isolated residual is `0.010212777470419`. The maximum residual is `0.024624795388351` at Dry / Wet 1. The default residual is `0.00984992`.
+The report gives `casePass` for all 31 cases. The Dry / Wet zero control passes the end-to-end response metrics. The other 30 cases pass the bounded isolated transfer criterion. The stochastic comparison averages windows inside each render and uses one independent value per render. The post-note-off metrics are `tail1LevelDb`, `tail1DecayDb`, `tail2LevelDb`, and `tail2DecayDb`.
+
+The mean isolated residual is `0.006906378076987581`. The maximum residual is `0.016213015906756` at Dry / Wet 1.
 
 | Family case | Isolated residual |
 | --- | ---: |
-| Big Density 1 | 0.021438787019083 |
+| Big Density 1 | 0.013608655686077 |
 
-This row keeps `usesIsolatedTransfer` and `isolatedMetricPass` true. Its exact deterministic Solstice repeats remain true.
+The isolated residual ratio is `0.45278537654251`, below 1. The exact deterministic Solstice repeats remain true.
 The [Utility Gain sweep](utility-gain.jsonl) adds three cases. Both engines mute at `0`. Both increase their own RMS by 36 dB from `0.5` to `1`. Their absolute RMS differs at both nonzero values.
 
 The focused run has 24 cases. It records two silence matches, 11 audio mismatches, and 11 native rejections. The remaining 218 cases that compile have no audio result.
