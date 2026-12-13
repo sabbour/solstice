@@ -19,7 +19,15 @@ python tools/schema/parity_ledger.py --check
 python tools/schema/test_parity_ledger.py
 ```
 
-The check fails on a missing field, a duplicate field, or an unknown proof status. The routing matrix updates 216 fields from 699 cases. A field is `field-passed` when every case matches, `field-failed` when a case differs, or `field-blocked` when a case cannot run. Differential status uses case evidence until all cases pass.
+Print the complete field totals by campaign family:
+
+```powershell
+python tools/schema/parity_ledger.py --summary
+```
+
+The check fails on a missing field, a duplicate field, or an unknown proof status. The ledger combines the source, routing, effect, and modulation evidence from the differential campaign. The `f4edcbcb2e9746820daa246f0caae8ae354ae5e4` campaign manifest groups fields as `sources`, `filters`, `routing`, `effects`, `modulation`, `mpe`, and `global`.
+
+A field is `field-passed` when every case matches. A field is `field-failed` when at least one case differs and no case is blocked. A field is `field-blocked` when at least one case cannot run. A field keeps `untested` when no scalar evidence exists.
 
 All exports start from the user preset `init MPE`. Its bytes match `../init-mpe.equatorpreset`. The exports contain no samples, wavetables, or factory presets.
 

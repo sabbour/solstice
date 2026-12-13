@@ -12,6 +12,7 @@ from compile_controls import classify, parse_matrix
 
 
 REPO = Path(__file__).resolve().parents[2]
+CAMPAIGN_MANIFEST_COMMIT = "f4edcbcb2e9746820daa246f0caae8ae354ae5e4"
 SCHEMA = REPO / "preset-schema/2.0.11.document.json"
 MATRIX = REPO / "docs/specs/CONTROL_MATRIX.md"
 HOST_PROOF = REPO / "test-data/equator2-2.0.11/evidence/host-vst3.json"
@@ -23,7 +24,31 @@ DIFFERENTIAL_PROOF = (
 ROUTING_DIFFERENTIAL_PROOF = (
     REPO
     / "test-data/equator2-2.0.11/evidence"
-    / "equator2-routing-differential-baseline.jsonl"
+    / "equator2-routing-differential-source-filters.jsonl"
+)
+SOURCE_DIFFERENTIAL_PROOF = (
+    REPO
+    / "test-data/equator2-2.0.11/evidence"
+    / "equator2-source-differential.json"
+)
+MODULATION_DIFFERENTIAL_PROOF = (
+    REPO
+    / "test-data/equator2-2.0.11/evidence"
+    / "equator2-differential-modulation.json"
+)
+EFFECT_DIFFERENTIAL_PROOFS = (
+    REPO
+    / "test-data/equator2-2.0.11/evidence/equator2-differential-effects"
+    / "family-defaults.json",
+    REPO
+    / "test-data/equator2-2.0.11/evidence/equator2-differential-effects"
+    / "mixed-routing-after.json",
+    REPO
+    / "test-data/equator2-2.0.11/evidence/equator2-differential-effects"
+    / "equator2-effect-fixtures.jsonl",
+    REPO
+    / "test-data/equator2-2.0.11/evidence/equator2-differential-effects"
+    / "utility-gain.jsonl",
 )
 OUTPUT = (
     REPO
@@ -78,21 +103,24 @@ def relative(path):
     return path.relative_to(REPO).as_posix()
 
 
+def load_json_rows(path):
+    if path.suffix == ".jsonl":
+        return [
+            json.loads(line)
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return data if isinstance(data, list) else [data]
+
+
 def load_inputs(schema_path=SCHEMA, matrix_path=MATRIX,
-                host_path=HOST_PROOF, differential_path=DIFFERENTIAL_PROOF,
-                routing_path=ROUTING_DIFFERENTIAL_PROOF):
+                host_path=HOST_PROOF, differential_path=DIFFERENTIAL_PROOF):
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     sections = parse_matrix(matrix_path)
     host = json.loads(host_path.read_text(encoding="utf-8"))
     differential = json.loads(differential_path.read_text(encoding="utf-8"))
-    routing = []
-    if routing_path.is_file():
-        routing = [
-            json.loads(line)
-            for line in routing_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
-    return schema, sections, host, differential, routing
+    return schema, sections, host, differential
 
 
 def index_matrix(sections):
@@ -116,26 +144,29 @@ def control_type(field):
 
 def signal_family(schema_id, section):
     lowered = schema_id.lower()
+    if "filter " in lowered and (
+            section.startswith("Source ") or section.startswith("Filter ")):
+        return "filters"
     if section.startswith("Source "):
-        for source_type in ("wavetable", "sampler", "noise", "granular"):
-            if source_type in lowered:
-                return f"source/{source_type}"
-        if " filter " in lowered:
-            return "source/filter"
-        if "fm " in lowered or "ring mod" in lowered:
-            return "source/modulation"
-        return "source/common"
+        return "sources"
     if section.startswith("Filter "):
-        return "filter"
+        return "filters"
     if section.startswith("Effect "):
-        return "effect"
-    if section == "Amp Envelope" or section.startswith((
+        return "effects"
+    if section in ("Amp Envelope", "Macros") or section.startswith((
             "Envelope ", "LFO ", "Math ", "Multi-mod ")):
         return "modulation"
-    if section == "Macros":
-        return "modulation/macros"
     if section == "Routing":
         return "routing"
+    if schema_id.startswith(("Pressure Mapping", "Strike Mapping",
+                             "Pitch Bend Mapping")):
+        return "mpe"
+    if schema_id == "Slide Absolute To Relative Mode Enabled":
+        return "mpe"
+    if schema_id.startswith("Effect ") or schema_id == "Effects Bypass":
+        return "effects"
+    if schema_id in ("Flip Flop 1", "Modulation Legacy Mode"):
+        return "modulation"
     return "global"
 
 
@@ -182,60 +213,172 @@ def host_record(field, proof_by_id, host_path=HOST_PROOF):
     }
 
 
-def routing_record(field, rows, header, routing_path):
-    matches = sum(row["status"] == "match-within-tolerance" for row in rows)
-    mismatches = sum(row["status"] == "mismatch" for row in rows)
-    blocked = sum(row["status"] == "blocked" for row in rows)
+def record_case(case_rows, source, field_id, raw, status, detail, path):
+    case_rows[field_id].append({
+        "report": source,
+        "raw": str(raw),
+        "status": status,
+        "detail": detail,
+        "evidenceFile": relative(path),
+    })
+
+
+def campaign_evidence(field_ids):
+    cases = collections.defaultdict(list)
+
+    source_report = json.loads(
+        SOURCE_DIFFERENTIAL_PROOF.read_text(encoding="utf-8"))
+    for row in source_report.get("cases", []):
+        parts = row["case"].split("/")
+        if parts[1] in ("baseline", "asset"):
+            field_ids_for_row = ("Source 1 Type",)
+        else:
+            exact = "Source 1 " + parts[1]
+            if exact in field_ids:
+                field_ids_for_row = (exact,)
+            else:
+                suffix = " " + parts[1]
+                field_ids_for_row = tuple(sorted(
+                    field_id for field_id in field_ids
+                    if field_id.endswith(suffix)
+                ))
+                if not field_ids_for_row:
+                    raise ValueError(
+                        f'source evidence has unknown field "{exact}"')
+        status = "passed" if row["status"] == "expected-silence" else "failed"
+        for field_id in field_ids_for_row:
+            record_case(
+                cases, "sources", field_id, parts[-1],
+                status, row.get("firstMismatch") or row["status"],
+                SOURCE_DIFFERENTIAL_PROOF)
+
+    routing_rows = load_json_rows(ROUTING_DIFFERENTIAL_PROOF)
+    header = routing_rows[0]
+    if len(routing_rows) - 1 != header["caseCount"]:
+        raise ValueError("routing evidence caseCount does not match its rows")
+    statuses = collections.Counter(row["status"] for row in routing_rows[1:])
+    if dict(statuses) != header.get("statusCounts", {}):
+        raise ValueError("routing evidence status counts do not match its rows")
+    for row in routing_rows[1:]:
+        field_id = row["field"]
+        if field_id not in field_ids:
+            raise ValueError(f'routing evidence has unknown field "{field_id}"')
+        if row["status"] == "match-within-tolerance":
+            status = "passed"
+        elif row["status"] == "blocked":
+            status = "blocked"
+        else:
+            status = "failed"
+        detail = (
+            row.get("solsticeError")
+            or row.get("equator2Error")
+            or row.get("firstMismatch")
+            or row["status"]
+        )
+        record_case(
+            cases, "routing", field_id, row["raw"],
+            status, detail, ROUTING_DIFFERENTIAL_PROOF)
+
+    modulation_report = json.loads(
+        MODULATION_DIFFERENTIAL_PROOF.read_text(encoding="utf-8"))
+    modulation_fields = set()
+    for row in modulation_report.get("cases", []):
+        field_id = row.get("field")
+        if not field_id:
+            continue
+        if field_id not in field_ids:
+            raise ValueError(
+                f'modulation evidence has unknown field "{field_id}"')
+        modulation_fields.add(field_id)
+        status = {
+            "pass": "passed",
+            "fail": "failed",
+            "blocked": "blocked",
+        }.get(row["status"])
+        if status is None:
+            raise ValueError(
+                f'unknown modulation case status "{row["status"]}"')
+        detail = (
+            row.get("firstMismatch")
+            or row.get("nativeBlock")
+            or row.get("referenceBlock")
+            or row["status"]
+        )
+        record_case(
+            cases, "modulation", field_id, row.get("value", ""),
+            status, detail, MODULATION_DIFFERENTIAL_PROOF)
+    if len(modulation_fields) != modulation_report["fields"]:
+        raise ValueError(
+            "modulation evidence field count does not match its rows")
+
+    for path in EFFECT_DIFFERENTIAL_PROOFS:
+        for row in load_json_rows(path):
+            field_id = row.get("field")
+            if field_id not in field_ids:
+                continue
+            if row["status"] in ("mismatch", "fail"):
+                status = "failed"
+            elif row["status"] in (
+                    "match-within-tolerance", "pass", "expected-silence",
+                    "match-silence"):
+                status = "passed"
+            elif row["status"] in ("blocked", "native-rejected", "not-rendered"):
+                status = "blocked"
+            else:
+                raise ValueError(
+                    f'unknown effect case status "{row["status"]}"')
+            detail = row.get("firstMismatch") or row["status"]
+            record_case(
+                cases, "effects", field_id, row.get("value", ""),
+                status, detail, path)
+    return cases
+
+
+def campaign_record(field, case_rows):
+    matches = sum(row["status"] == "passed" for row in case_rows)
+    failures = sum(row["status"] == "failed" for row in case_rows)
+    blocked = sum(row["status"] == "blocked" for row in case_rows)
     if blocked:
         status = "field-blocked"
-        outcome = next(row for row in rows if row["status"] == "blocked")
-        error = outcome.get("solsticeError") or outcome.get("equator2Error")
-        detail = f" First blocked case: {error or outcome.get('firstMismatch')}."
-    elif mismatches:
+        outcome = next(
+            row for row in case_rows if row["status"] == "blocked")
+        detail = f" First blocked case: {outcome['detail']}."
+    elif failures:
         status = "field-failed"
-        outcome = next(row for row in rows if row["status"] == "mismatch")
-        metric_name = outcome.get("firstMismatch")
-        metric = outcome.get("metrics", {}).get(metric_name, {})
-        if "difference" in metric:
-            detail = (
-                f" First mismatch at raw {outcome['raw']}: {metric_name}, "
-                f"difference {metric['difference']}, tolerance "
-                f"{metric['tolerance']}."
-            )
-        else:
-            detail = (
-                f" First mismatch at raw {outcome['raw']}: "
-                f"{metric_name}."
-            )
+        outcome = next(
+            row for row in case_rows if row["status"] == "failed")
+        detail = (
+            f" First mismatch at raw {outcome['raw']}: "
+            f"{outcome['detail']}."
+        )
     else:
         status = "field-passed"
         detail = " All cases match within tolerance."
-    values = sorted(
-        {row["raw"] for row in rows},
-        key=lambda value: float(value)
-    )
+    reports = collections.Counter(row["report"] for row in case_rows)
+    files = list(dict.fromkeys(
+        row["evidenceFile"] for row in case_rows))
     return {
         "status": status,
         "result": (
-            f"Routing matrix: {len(rows)} cases, {matches} matched, "
-            f"{mismatches} differed, {blocked} blocked.{detail}"
+            f"Campaign: {len(case_rows)} cases, {matches} passed, "
+            f"{failures} failed, {blocked} blocked. "
+            f"Reports: {', '.join(sorted(reports))}.{detail}"
         ),
         "requiredContexts": [
-            f"Raw values {', '.join(values)}",
-            f'Sample rate {header["sampleRate"]} Hz',
-            f'Block size {header["blockSize"]} frames',
+            *(f"{name}: {count} cases" for name, count in sorted(reports.items())),
+            "Sample rate 48000 Hz",
+            "Block size 512 frames",
             "Fixed MIDI uses channel 2",
             "Two fresh renders per engine",
         ],
-        "evidenceFile": relative(routing_path),
+        "evidenceFile": "; ".join(files),
     }
 
 
-def differential_record(field, differential, routing, routing_path):
-    routing_rows = routing.get(field["id"])
-    if routing_rows:
-        header = routing_rows["header"]
-        return routing_record(field, routing_rows["cases"], header, routing_path)
+def differential_record(field, differential, campaign):
+    case_rows = campaign.get(field["id"])
+    if case_rows:
+        return campaign_record(field, case_rows)
     if field["id"] not in DIFFERENTIAL_CONTEXT_FIELDS:
         return {
             "status": "untested",
@@ -289,37 +432,16 @@ def action_and_owner(field, host, differential):
 
 def generate_ledger(schema_path=SCHEMA, matrix_path=MATRIX,
                     host_path=HOST_PROOF,
-                    differential_path=DIFFERENTIAL_PROOF,
-                    routing_path=ROUTING_DIFFERENTIAL_PROOF):
-    schema, sections, host, differential, routing_rows = load_inputs(
-        schema_path, matrix_path, host_path, differential_path, routing_path)
+                    differential_path=DIFFERENTIAL_PROOF):
+    schema, sections, host, differential = load_inputs(
+        schema_path, matrix_path, host_path, differential_path)
     fields = schema.get("fields")
     if not isinstance(fields, list):
         raise ValueError("schema fields must be a list")
     if schema.get("paramCount") != len(fields):
         raise ValueError("schema paramCount does not match fields")
     field_ids = {field["id"] for field in fields}
-    routing_by_field = collections.defaultdict(list)
-    routing_header = None
-    if routing_rows:
-        routing_header = routing_rows[0]
-        if "caseCount" not in routing_header:
-            raise ValueError("routing evidence has no summary header")
-        for row in routing_rows[1:]:
-            field_id = row.get("field")
-            if field_id not in field_ids:
-                raise ValueError(f'routing evidence has unknown field "{field_id}"')
-            routing_by_field[field_id].append(row)
-        if len(routing_rows) - 1 != routing_header["caseCount"]:
-            raise ValueError("routing evidence caseCount does not match its rows")
-        statuses = collections.Counter(row["status"] for row in routing_rows[1:])
-        expected_statuses = routing_header.get("statusCounts", {})
-        if dict(statuses) != expected_statuses:
-            raise ValueError("routing evidence status counts do not match its rows")
-        routing_by_field = {
-            field_id: {"header": routing_header, "cases": rows}
-            for field_id, rows in routing_by_field.items()
-        }
+    campaign = campaign_evidence(field_ids)
     unknown_context_fields = DIFFERENTIAL_CONTEXT_FIELDS - field_ids
     if unknown_context_fields:
         raise ValueError(
@@ -344,7 +466,7 @@ def generate_ledger(schema_path=SCHEMA, matrix_path=MATRIX,
             raise ValueError(f'matrix is missing schema field "{schema_id}"')
         host_status = host_record(field, proof_by_id, host_path)
         differential_status = differential_record(
-            field, differential, routing_by_field, routing_path)
+            field, differential, campaign)
         next_action, owner = action_and_owner(
             field, host_status, differential_status)
         label = schema_id
@@ -427,13 +549,39 @@ def rendered(rows):
     return output.getvalue()
 
 
+def family_summary(rows):
+    totals = collections.defaultdict(collections.Counter)
+    for row in rows:
+        totals[row["family"]][row["differential_proof_status"]] += 1
+    return {
+        "campaignManifestCommit": CAMPAIGN_MANIFEST_COMMIT,
+        "fields": len(rows),
+        "uniqueFields": len({row["schema_id"] for row in rows}),
+        "families": {
+            family: {
+                "fields": sum(statuses.values()),
+                **{
+                    status: statuses[status]
+                    for status in sorted(DIFFERENTIAL_STATUSES)
+                },
+            }
+            for family, statuses in sorted(totals.items())
+        },
+    }
+
+
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--check", action="store_true")
+    mode.add_argument("--summary", action="store_true")
     arguments = parser.parse_args()
-    expected = rendered(generate_ledger())
+    rows = generate_ledger()
+    expected = rendered(rows)
+    if arguments.summary:
+        print(json.dumps(family_summary(rows), indent=2))
+        return
     if arguments.write:
         OUTPUT.write_text(expected, encoding="utf-8", newline="\n")
         return
