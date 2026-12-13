@@ -95,7 +95,13 @@ The signal metrics use both channels. Output RMS uses all samples. Peak is the l
 
 The quantization floor is one step on a 15-bit fractional grid (`1/32768`) in amplitude and ratio metrics. The onset floor is one 256-frame window. Raw repeat-run RMS describes the difference between renders from one engine. Sample equality applies to the two Solstice renders. A pass means that the listed features agree within tolerance for this case.
 
-Build target `solstice_tests_host_differential` with the x64 Release preset. Run `build\x64-release\tests\host\solstice_tests_host_differential.exe` from the repository root. The diagnostic loads the installed Equator2 VST3 and writes `equator2-differential.json` next to the executable. A metric outside tolerance gives a nonzero exit code.
+The campaign manifest in `tests/host/DifferentialCampaign.cpp` owns stable case IDs, control fields, source type, routes, MIDI, and performance values. The initial manifest has 42 cases. It covers six source cases, 15 filters, six routing cases, five effects, Amp Envelope, five macros, Strike, Glide, Preset Level, and live master level. Pink Noise remains the frozen `pink-noise-dry-strike` case.
+
+Build target `solstice_tests_host_differential` with the x64 Release preset. Run `build\x64-release\tests\host\solstice_tests_host_differential.exe` from the repository root. The batch loads Equator2 and the Solstice compiler for each case. It renders each engine twice from the same frozen inputs. One blocked, failed, or mismatched case does not stop the later cases.
+
+The default output is `equator2-differential-campaign.json` next to the executable. `SOLSTICE_DIFFERENTIAL_OUTPUT` changes that path. `SOLSTICE_DIFFERENTIAL_FILTER` selects case IDs or family names. The report stores schema version 1, case status counts, and one record for each completed case. Each record stores input hashes, MIDI bytes, the audio format, and engine version data. It also stores requested and read-back controls, routes, four render hashes, and repeat noise. Every metric stores its value, tolerance, repeat noise, and match status. The first failed stage or metric names the reason for the case status. A missing input produces a `blocked` status with the same schema.
+
+The scalar report feeds the 458-field ledger by `fieldIds`. A branch adds a case by extending the manifest with an ID, family, field IDs, and frozen recipe. A mismatched case gives a nonzero process result. The tolerances use the same repeat-noise and quantization formula for every case.
 
 The [first result](../../test-data/equator2-2.0.11/evidence/equator2-differential.json) uses Equator2 2.5.2. The output RMS difference is `0.016194631807302`. The tolerance is `0.000030517578125`.
 
