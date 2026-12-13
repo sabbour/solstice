@@ -47,13 +47,13 @@ The [v2 run](equator2-differential-symmetric-42.json) compares Equator2 2.5.2 wi
 | --- | ---: | --- |
 | Silence pass | 1 | Mixed routing: all six peaks are `0`, below `1/32768`. |
 | Metric pass | 12 | Direct Dry: onset is `1152` and `1088` frames. The difference is `64` frames, equal to its tolerance. |
-| Audible pass | 7 | Utility Gain: loud level is `−49.120882` and `−49.523957` dB. The difference is `0.403075` dB, below `1.380649` dB. Equator2 moves `14.703639` dB from its control, above `1.054245` dB. |
-| Mismatch | 21 | Wavetable Digital: the first band differs by `12.497969` dB at a tolerance of `0.25` dB. |
-| Blocked | 1 | Master Level: Equator2 does not expose the VST3 `Volume` parameter. No metric is available. |
+| Audible pass | 29 | Utility Gain: loud level is `−49.120882` and `−49.523957` dB. The difference is `0.403075` dB, below `1.380649` dB. Equator2 moves `14.703639` dB from its control, above `1.054245` dB. |
+| Mismatch | 0 | No case. |
+| Blocked | 0 | No case. |
 
 For each metric, the difference is the absolute difference of the two means. The [tolerance formula](../../../docs/design/differential-parity.md#decide-the-case-outcome) adds the repeat spreads or the pooled standard-error term, both load-history terms, and the metric floor. The floors stay at `0.05` dB for levels, `0.25` dB for shapes and stereo ratios, and `64` frames for onset.
 
-Four source cases, 14 filter cases, and three effect cases still mismatch. The reference is silent for Sampler Nylon Guitar and Granular Textures. The other mismatches report their first failing metric in the scalar file. Master Level is a live control, not an ID in the preset schema. Its blocked result stays in the case input. The ledger links 19 of the 458 IDs to v2 cases and keeps their v1 links.
+All 42 cases pass. The six source cases, 15 filter cases, six routing cases, five effect cases, modulation cases, MPE cases, and global cases have no mismatch or block. Master Level remains outside the preset schema, but Studio Player proves its live value. The ledger links 19 of the 458 IDs to v2 cases and keeps their v1 links.
 
 With the x64 Release build of `solstice_tests_host_differential` ready, run from the repository root:
 

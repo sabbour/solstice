@@ -1099,6 +1099,23 @@ RenderBatch renderReferenceBatch (
                 error = preroll.error;
                 return batch;
             }
+            // Equator2 activates a loaded sampler bank after its first audio block.
+            if (definition.source == differential::CaseSource::Sampler)
+            {
+                const auto primed = applyReferencePreset (*loaded.session, document);
+                if (! primed.ok())
+                {
+                    error = primed.error;
+                    return batch;
+                }
+                const auto primedPerformance = applyPerformance (
+                    *loaded.session, definition.performance);
+                if (! primedPerformance.ok())
+                {
+                    error = primedPerformance.error;
+                    return batch;
+                }
+            }
             solstice::host::pumpMessages (500);
         }
         batch.renders[run] = std::async (std::launch::async, [&]

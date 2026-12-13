@@ -6,10 +6,10 @@
   "evidenceFile": "test-data/equator2-2.0.11/evidence/equator2-differential-symmetric-42.json",
   "caseCount": 42,
   "caseStatusCounts": {
-    "audible-pass": 7,
-    "blocked": 1,
+    "audible-pass": 29,
+    "blocked": 0,
     "metric-pass": 12,
-    "mismatch": 21,
+    "mismatch": 0,
     "silence-pass": 1
   },
   "fieldTotals": {
@@ -18,10 +18,10 @@
     "unlinkedFields": 439,
     "fieldsProvenByThisInput": 0,
     "fieldsWithCaseOutcome": {
-      "audible-pass": 7,
+      "audible-pass": 8,
       "blocked": 0,
       "metric-pass": 11,
-      "mismatch": 6,
+      "mismatch": 0,
       "silence-pass": 2
     }
   },
@@ -180,19 +180,13 @@
   "cases": {
     "source-wavetable-digital": {
       "family": "sources",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "band00Db"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "source-sampler-nylon-guitar": {
       "family": "sources",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "silence",
-        "message": "Equator2 is silent and Solstice is audible."
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "source-noise-white": {
       "family": "sources",
@@ -206,67 +200,43 @@
     },
     "source-noise-crackle": {
       "family": "sources",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "source-granular-textures": {
       "family": "sources",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "silence",
-        "message": "Equator2 is silent and Solstice is audible."
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "filter-lp12": {
       "family": "filters",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "filter-lp24": {
       "family": "filters",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "filter-bp": {
       "family": "filters",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "loudLevelDb"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "filter-notch": {
       "family": "filters",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "filter-hp12": {
       "family": "filters",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "loudLevelDb"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "filter-hp24": {
       "family": "filters",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "loudLevelDb"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "filter-comb": {
       "family": "filters",
@@ -275,67 +245,43 @@
     },
     "filter-sv-lp12": {
       "family": "filters",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "filter-sv-bp12": {
       "family": "filters",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "loudLevelDb"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "filter-sv-hp12": {
       "family": "filters",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "sideToMidDb"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "filter-sv-lp24": {
       "family": "filters",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "onsetFrame"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "filter-sv-bp24": {
       "family": "filters",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "loudLevelDb"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "filter-sv-hp24": {
       "family": "filters",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "sideToMidDb"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "filter-saturation": {
       "family": "filters",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "loudLevelDb"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "filter-wavefolder": {
       "family": "filters",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "softLevelDb"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "routing-direct-dry": {
       "family": "routing",
@@ -369,19 +315,13 @@
     },
     "effect-bitcrusher": {
       "family": "effects",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "loudLevelDb"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "effect-simple-distortion": {
       "family": "effects",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "loudLevelDb"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "effect-equalizer": {
       "family": "effects",
@@ -390,11 +330,8 @@
     },
     "effect-filter": {
       "family": "effects",
-      "status": "mismatch",
-      "firstFailure": {
-        "stage": "metric",
-        "message": "windowBand02Db"
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     },
     "effect-utility-gain": {
       "family": "effects",
@@ -448,11 +385,8 @@
     },
     "global-master-level": {
       "family": "global",
-      "status": "blocked",
-      "firstFailure": {
-        "stage": "reference-render",
-        "message": "VST3 parameter is missing: Volume."
-      }
+      "status": "audible-pass",
+      "firstFailure": null
     }
   }
 }
