@@ -631,6 +631,28 @@ TEST_CASE("Model Delay uses the measured full-range transfer at 48 kHz")
     CHECK(lanes.fx1Left[2] == doctest::Approx (0.733692392));
 }
 
+TEST_CASE("Model Delay applies Drive after the measured transfer")
+{
+    const auto driveRender = [] (double drive)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& effect = config.slots[0];
+        effect.type = EffectType::ModelDelay;
+        effect.enabled = true;
+        effect.delay.length = {0.0, 0.0};
+        effect.modelDelay.drive = drive;
+        effect.modelDelay.wet = 1.0;
+        effect.modelDelay.feedback = 0.0;
+        LaneBuffer<8> lanes;
+        lanes.fx1Left[0] = 1.0F;
+        process (config, lanes);
+        return lanes.fx1Left[1];
+    };
+    CHECK(driveRender (0.0) == doctest::Approx (0.315754227));
+    CHECK(driveRender (1.0) > 0.99F);
+}
+
 TEST_CASE("Model Delay ping pong injects mono audio left and alternates feedback")
 {
     EffectRackConfig config;

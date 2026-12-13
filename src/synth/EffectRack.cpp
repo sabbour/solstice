@@ -506,8 +506,9 @@ struct DelayState
             pingPong = model.pingPong;
             cross = pingPong ? 1.0 : unit (model.crossover, 0.0);
             width = unit (model.width, 1.0);
-            driveGain = std::pow (10.0, unit (model.drive, 0.0));
-            inputGain = std::pow (10.0, unit (model.inputGain, 0.0));
+            const auto drive = unit (model.drive, 0.0);
+            driveGain = std::pow (10.6, drive);
+            inputGain = std::pow (10.3, unit (model.inputGain, 0.0));
             modelType = std::clamp (model.model, 0, 2);
             const auto slew = unit (model.slew, 0.5);
             tapSpeed = 1.0 / (1.0 + rate * 0.1 * slew);
@@ -650,13 +651,19 @@ struct DelayState
                                : feedback[ch] * delayed[0])
                     : inputGain * input[ch] + feedback[ch]
                         * ((1.0 - cross) * delayed[ch] + cross * delayed[1 - ch]);
-                if (inputGain > 1.0 || driveGain > 1.0 || modelType != 0)
+                const auto saturate = inputGain > 1.0 || driveGain > 1.0 || modelType != 0;
+                const auto saturationAmount = 1.0 + 0.5 * modelType;
+                if (saturate && ! calibratedTransfer)
                 {
-                    const auto amount = 1.0 + 0.5 * modelType;
-                    signal = std::tanh (signal * driveGain * amount) / amount;
+                    signal = std::tanh (signal * driveGain * saturationAmount) / saturationAmount;
                 }
                 if (calibratedTransfer)
+                {
                     next[ch] = transfer[ch].process (signal);
+                    if (saturate)
+                        next[ch] = std::tanh (
+                            next[ch] * driveGain * saturationAmount) / saturationAmount;
+                }
                 else
                 {
                     signal = highPass.process (signal, highHistory[ch]);
