@@ -531,6 +531,11 @@ private:
     std::array<detail::Biquad::History, 9> history {};
 };
 
+constexpr std::size_t modelLongTransferTaps = 320;
+constexpr std::array<float, modelLongTransferTaps * 4> modelLongTransfer {{
+#include "ModelDelayLongTransfer.inc"
+}};
+
 struct DelayState
 {
     DelayState (const EffectSlotConfig& config, double sampleRate)
@@ -559,6 +564,13 @@ struct DelayState
             inputGainAmount = unit (model.inputGain, 0.0);
             inputGain = std::pow (10.3, inputGainAmount);
             modelType = std::clamp (model.model, 0, 2);
+            longTransferEnabled = modelType == 0
+                && timing.length[0] >= 0.9 && timing.length[1] >= 0.9
+                && ! model.pingPong && inputGainAmount == 0.0 && drive == 0.0
+                && unit (model.crossover, 0.0) == 0.0
+                && unit (model.width, 1.0) == 1.0
+                && unit (model.lowPass, 1.0) == 1.0
+                && unit (model.highPass, 0.0) == 0.0;
             const auto slew = unit (model.slew, 0.5);
             slewAmount = slew;
             tapSpeed = 1.0 / (1.0 + rate * 0.1 * slew);
@@ -728,6 +740,27 @@ struct DelayState
 
         std::array<double, 2> next = input;
         if (kind == EffectType::ModelDelay)
+        {
+            if (longTransferEnabled)
+            {
+                for (std::size_t output = 0; output < 2; ++output)
+                {
+                    const auto* taps = modelLongTransfer.data()
+                        + output * modelLongTransferTaps * 2;
+                    next[output] = 0.0;
+                    for (std::size_t channel = 0; channel < 2; ++channel)
+                    {
+                        for (std::size_t index = 0; index < modelLongTransferTaps; ++index)
+                            next[output] += taps[channel * modelLongTransferTaps + index]
+                                * (index == 0 ? input[channel] : longInput[index - 1][channel]);
+                    }
+                    next[output] += feedback[output] * delayed[output];
+                }
+                for (std::size_t index = modelLongTransferTaps - 2; index > 0; --index)
+                    longInput[index] = longInput[index - 1];
+                longInput[0] = input;
+            }
+            else
             for (std::size_t ch = 0; ch < 2; ++ch)
             {
                 double signal = pingPong
@@ -769,6 +802,7 @@ struct DelayState
                     next[ch] += driveBlend * (shaped - next[ch]);
                 }
             }
+        }
         else
             for (std::size_t ch = 0; ch < 2; ++ch)
                 next[ch] += feedback[ch] * delayed[ch];
@@ -792,6 +826,7 @@ struct DelayState
             history = {};
         transfer[0].reset();
         transfer[1].reset();
+        longInput = {};
         grains = {};
         seed = 1;
         grainClock = 0.0;
@@ -806,6 +841,7 @@ struct DelayState
     double cross = 0.0, width = 1.0, driveAmount = 0.0, driveGain = 1.0, slewAmount = 0.5;
     double inputGain = 1.0, inputGainAmount = 0.0, highPassAmount = 0.0, lowPassAmount = 0.0;
     bool pingPong = false;
+    bool longTransferEnabled = false;
     bool measuredTransfer = false;
     int modelType = 0;
     detail::Biquad lowPass, highPass, tone;
@@ -814,6 +850,7 @@ struct DelayState
     std::array<std::array<detail::Biquad::History, 3>, 2> modelCorrectionHistory {};
     double modelCorrectionGain = 1.0;
     std::array<ModelTransfer, 2> transfer;
+    std::array<std::array<double, 2>, modelLongTransferTaps - 1> longInput {};
     struct Grain
     {
         double age, duration, step, offset, pan;

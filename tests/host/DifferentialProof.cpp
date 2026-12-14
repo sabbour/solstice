@@ -2308,6 +2308,7 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
         "sources", sourceHashEvidence ({
             "src/synth/EffectRack.cpp",
             "src/synth/EffectRack.h",
+            "src/synth/ModelDelayLongTransfer.inc",
             "src/synth/RuntimePreset.cpp",
             "src/synth/RuntimePreset.h",
             "src/host/HostSession.cpp",
