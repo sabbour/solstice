@@ -746,13 +746,17 @@ struct SchroederReverbState
             const auto dryLeft = left[frame], dryRight = right[frame];
             const auto delayedLeft = preDelayLeft.process (dryLeft);
             const auto delayedRight = preDelayRight.process (dryRight);
-            const auto input = static_cast<float> (
+            const auto monoInput = static_cast<float> (
                 (static_cast<double> (delayedLeft) + delayedRight) * wetScale);
+            const auto leftInput = big
+                ? static_cast<float> (delayedLeft * wetScale) : monoInput;
+            const auto rightInput = big
+                ? static_cast<float> (delayedRight * wetScale) : monoInput;
             double wetLeft = 0.0, wetRight = 0.0;
             for (std::size_t comb = 0; comb < combs[0].size(); ++comb)
             {
-                wetLeft += combs[0][comb]->process (input);
-                wetRight += combs[1][comb]->process (input);
+                wetLeft += combs[0][comb]->process (leftInput);
+                wetRight += combs[1][comb]->process (rightInput);
             }
             for (std::size_t allpass = 0; allpass < allpasses[0].size(); ++allpass)
             {

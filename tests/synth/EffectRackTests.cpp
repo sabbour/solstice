@@ -725,6 +725,27 @@ TEST_CASE("Big Reverb Density raises the late stereo spread")
     CHECK(spread (1.0F) > 1.08 * spread (0.0F));
 }
 
+TEST_CASE("Big Reverb keeps independent late comb inputs")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::BigReverb;
+    slot.enabled = true;
+    slot.bigReverb.preDelay = 0.0F;
+    slot.bigReverb.earlyGain = 0.0F;
+    slot.bigReverb.lateGain = 1.0F;
+    slot.bigReverb.stereoWidth = 1.0F;
+    slot.bigReverb.dryWet = 1.0F;
+    LaneBuffer<2048> lanes;
+    lanes.fx1Left[0] = 1.0F;
+    process (config, lanes);
+    constexpr std::size_t leftComb = 1214;
+    constexpr std::size_t rightComb = 1254;
+    CHECK(lanes.fx1Left[leftComb] != 0.0F);
+    CHECK(std::abs (lanes.fx1Right[rightComb]) < 1.0e-6F);
+}
+
 TEST_CASE("Big Reverb preserves its measured direct transfer gain")
 {
     EffectRackConfig config;
