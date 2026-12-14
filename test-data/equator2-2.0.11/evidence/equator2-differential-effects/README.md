@@ -43,6 +43,14 @@ The base compiler accepts 231 cases and rejects 325 cases. The rejected cases in
 
 The neutral EQ has the same output RMS as the empty rack in each engine. The empty rack mismatch remains after the routing fix. The other default results show differences without isolating a DSP cause.
 
+## Room Reverb transfer
+
+The [Room Reverb matrix](room-reverb-matrix.json) records 12 strict isolated transfer cases and one separate `Dry / Wet` zero self-control. Each valid case uses a fresh Equator2 `Dry / Wet` zero render as the exact input to the Solstice rack. All 12 valid cases and the self-control pass. All 13 Solstice renders repeat sample for sample. All 12 paired dry inputs match the source identity anchor.
+
+The proof contains all tail level and decay metrics. The mean isolated residual RMS is `0.000000141613`. The maximum is `0.000000383445`, below the `1/32768` bound. The report records the source revision, plug-in identity, runner hash, and dirty state.
+
+Run `python tools\differential\parity_run.py --filter "Room Reverb" --no-web-audio` from the repository root. The local run has one A/B WAV pair for each of three repeats per case and each anchor repeat. The 13-case report contains 45 completed pairs, `campaign.json`, `index.json`, and `report.html`. WAV files and the report stay outside Git.
+
 The [Utility Gain sweep](utility-gain.jsonl) adds three cases. Both engines mute at `0`. Both increase their own RMS by 36 dB from `0.5` to `1`. Their absolute RMS differs at both nonzero values.
 
 The focused run has 24 cases. It records two silence matches, 11 audio mismatches, and 11 native rejections. The remaining 218 cases that compile have no audio result.
