@@ -172,6 +172,7 @@ enum class RuntimePresetError
     UnsupportedEffectType,
     UnsupportedEffectRouting,
     UnsupportedEffectSetting,
+    EffectStorageLimitExceeded,
     UnsupportedEnvelopeRule,
     UnsupportedCurveShape,
     UnsupportedRoute,
