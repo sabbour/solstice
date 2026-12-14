@@ -93,7 +93,9 @@ Depth sets the Chorus delay range. Speed sets the modulation rate. Stereo Width 
 
 Utility Gain uses the stored gain curve and a center gain of `0.9920253`. Width sets the side gain to twice the stored value and keeps the mid gain. Output Config selects stereo, left twice, right twice, or swapped channels. Phase Shift L and R invert their output channels after this selection. Non-centered Pan returns a compile error. An active effect outside these seven types also returns a compile error.
 
-Simple Delay adds the wet signal to the unchanged dry signal. Each channel has its own time, feedback, and wet gain. When Link is on, both channels use the right channel settings. Delay tails continue across blocks. Reset discards the tails without reallocating the delay lines.
+Simple Delay adds the wet signal to the unchanged dry signal. The reference host returns the right time, feedback, and wet values for both channels. Solstice uses those values with Link on or off. Delay tails continue across blocks. Reset discards the tails without reallocating the delay lines.
+
+The rack caps one Simple Delay ring at 12,288,003 frames. It caps the total ring storage at the same frame count. This range covers 16 beats at 30 BPM and 384 kHz. The compiler and processor preflight the complete rack before delay allocation.
 
 Mixed adds the processed FX 1 signal to the FX 2 input before slots 7 to 12. Its output contains the second lane and Dry. A Utility Gain mute in the second lane also cuts the FX 1 path in Mixed. Parallel keeps the lane inputs separate and mixes both outputs with Dry. The two feedback configurations return a compile error.
 

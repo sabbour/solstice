@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HostSession.h"
+#include "Win.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -62,10 +63,13 @@ inline juce::var emptyAudioEvidence()
     auto audio = std::make_unique<juce::DynamicObject>();
     audio->setProperty ("equator2", juce::Array<juce::var> {});
     audio->setProperty ("solstice", juce::Array<juce::var> {});
+    audio->setProperty ("equator2Artifacts", juce::Array<juce::var> {});
+    audio->setProperty ("solsticeArtifacts", juce::Array<juce::var> {});
+    audio->setProperty ("runs", juce::Array<juce::var> {});
     return juce::var (audio.release());
 }
 
-inline std::string exportAlignedRender (
+inline juce::var exportAlignedRender (
     const ArtifactRun& artifacts, const std::string& caseId, const std::string& engine,
     std::size_t run, const solstice::host::RenderResult& render, int latency,
     std::size_t latencyBaseFrames, std::size_t frames)
@@ -101,7 +105,28 @@ inline std::string exportAlignedRender (
         || ! writer->writeFromFloatArrays (channels, 2, static_cast<int> (frames)))
         throw std::runtime_error ("The differential WAV file could not be written.");
     writer.reset();
-    return "audio/" + file.getFileName().toStdString();
+    stream.reset();
+    const auto fileHash = solstice::win::sha256File (
+        file.getFullPathName().toStdString());
+    if (! fileHash.status.ok)
+        throw std::runtime_error ("The differential WAV file could not be hashed.");
+    std::vector<float> interleaved (frames * 2);
+    for (std::size_t frame = 0; frame < frames; ++frame)
+    {
+        interleaved[frame * 2] = left[frame];
+        interleaved[frame * 2 + 1] = right[frame];
+    }
+    const auto payloadHash = solstice::win::sha256Bytes (std::string_view (
+        reinterpret_cast<const char*> (interleaved.data()),
+        interleaved.size() * sizeof (float)));
+    if (! payloadHash.status.ok)
+        throw std::runtime_error ("The differential WAV payload could not be hashed.");
+    auto evidence = std::make_unique<juce::DynamicObject>();
+    evidence->setProperty (
+        "path", juce::String ("audio/") + file.getFileName());
+    evidence->setProperty ("wavSha256", juce::String (fileHash.sha256));
+    evidence->setProperty ("trimmedSha256", juce::String (payloadHash.sha256));
+    return juce::var (evidence.release());
 }
 
 inline juce::var exportRenderPair (
@@ -114,26 +139,52 @@ inline juce::var exportRenderPair (
 {
     auto evidence = std::make_unique<juce::DynamicObject>();
     juce::Array<juce::var> referenceFiles, solsticeFiles;
+    juce::Array<juce::var> referenceEvidence, solsticeEvidence;
     for (std::size_t run = 0; run < equator2.size(); ++run)
     {
-        const auto path = run < equator2Latency.size()
+        const auto file = run < equator2Latency.size()
             ? exportAlignedRender (artifacts, caseId, "equator2", run,
                 equator2[run], equator2Latency[run], latencyBaseFrames, frames)
-            : std::string {};
-        if (! path.empty())
-            referenceFiles.add (juce::String (path));
+            : juce::var {};
+        if (file.isObject())
+        {
+            referenceFiles.add (file["path"]);
+            referenceEvidence.add (file);
+        }
     }
     for (std::size_t run = 0; run < solstice.size(); ++run)
     {
-        const auto path = run < solsticeLatency.size()
+        const auto file = run < solsticeLatency.size()
             ? exportAlignedRender (artifacts, caseId, "solstice", run,
                 solstice[run], solsticeLatency[run], latencyBaseFrames, frames)
-            : std::string {};
-        if (! path.empty())
-            solsticeFiles.add (juce::String (path));
+            : juce::var {};
+        if (file.isObject())
+        {
+            solsticeFiles.add (file["path"]);
+            solsticeEvidence.add (file);
+        }
+    }
+    juce::Array<juce::var> runs;
+    for (int index = 0; index < referenceEvidence.size()
+                         && index < solsticeEvidence.size(); ++index)
+    {
+        const auto& reference = referenceEvidence.getReference (index);
+        const auto& native = solsticeEvidence.getReference (index);
+        auto run = std::make_unique<juce::DynamicObject>();
+        run->setProperty ("run", index + 1);
+        run->setProperty ("equator2A", reference["path"]);
+        run->setProperty ("solsticeB", native["path"]);
+        run->setProperty ("equator2WavSha256", reference["wavSha256"]);
+        run->setProperty ("solsticeWavSha256", native["wavSha256"]);
+        run->setProperty ("equator2TrimmedSha256", reference["trimmedSha256"]);
+        run->setProperty ("solsticeTrimmedSha256", native["trimmedSha256"]);
+        runs.add (juce::var (run.release()));
     }
     evidence->setProperty ("equator2", referenceFiles);
     evidence->setProperty ("solstice", solsticeFiles);
+    evidence->setProperty ("equator2Artifacts", referenceEvidence);
+    evidence->setProperty ("solsticeArtifacts", solsticeEvidence);
+    evidence->setProperty ("runs", runs);
     return juce::var (evidence.release());
 }
 

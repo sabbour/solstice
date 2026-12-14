@@ -182,13 +182,13 @@ The [Chorus evidence](../../test-data/equator2-2.0.11/evidence/equator2-differen
 
 #### Simple Delay
 
-Simple Delay uses a stereo ring in each active slot. The rack reserves storage before audio starts. It tracks how many frames each ring contains, so reset discards its history without clearing a large buffer.
+Simple Delay uses a stereo ring in each active slot. The rack reserves storage before audio starts. It tracks how many frames each ring contains, so reset discards its history without clearing a large buffer. One ring stores at most 12,288,003 stereo frames. The full rack has the same total limit, which is the smallest range that covers 16 beats at 30 BPM and 384 kHz. The compiler and processor reject a larger plan before any delay allocation.
 
 The rack reads the DAW tempo at block entry. Without a host clock, it uses 120 BPM. It uses 30 BPM as the lower bound for delay storage. The compiler copies the stored values and defaults into each slot. The audio path uses those copied values and never reads the preset.
 
-The [Simple Delay ledger](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md#simple-delay) links 23 frozen cases and 35 control renders. The matrix keeps its original floors and hosts both engines at 120 BPM.
+The [Simple Delay ledger](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md#simple-delay) links 23 frozen cases, three asymmetric Link-off cases, and 35 control renders. The matrix keeps its original floors and hosts both engines at 120 BPM.
 
-The proof rejects fewer than 23 rows, a blocked case, a metric mismatch, or an aligned residual mismatch. Each case uses a 98,304-frame aligned range. The residual tolerance adds the two repeat residuals and `1/32768`. The run writes two dry-input WAV files and 92 case WAV files. `index.json` records each count, the build commit, the executable hash, and the source hashes.
+The proof rejects a base row count other than 23 or a base WAV count other than 92. It also rejects a blocked case, a metric mismatch, or an aligned residual mismatch. Each case uses a 98,304-frame aligned range. The residual tolerance adds the two repeat residuals and `1/32768`. The unfiltered run writes the 23 base pairs, three Link-off pairs, and two dry-input renders. `index.json` records full and payload WAV hashes, the reference plugin, preset and input hashes, the full source commit, the dirty state, the executable hash, and each DSP, compiler, and host source hash.
 
 The host proof requires the target and dry renders to report the same latency. It requires every source and routing readback value to match. It also validates the tested field, the effect type, and every context field. The proof fails if either engine renders from a different input state.
 

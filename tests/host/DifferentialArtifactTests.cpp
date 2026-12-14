@@ -48,6 +48,16 @@ TEST_CASE("differential artifacts keep each render and run")
     CHECK(audio["solstice"].getArray()->size() == 2);
     CHECK(repeated["equator2"].getArray()->size() == 2);
     CHECK(repeated["solstice"].getArray()->size() == 2);
+    const auto* runs = audio["runs"].getArray();
+    REQUIRE(runs != nullptr);
+    REQUIRE(runs->size() == 2);
+    for (const auto& run : *runs)
+    {
+        for (const auto* field : {
+                 "equator2WavSha256", "solsticeWavSha256",
+                 "equator2TrimmedSha256", "solsticeTrimmedSha256"})
+            CHECK(run[field].toString().length() == 64);
+    }
     const auto files = first.audioDirectory.findChildFiles (
         juce::File::findFiles, false, "*.wav");
     CHECK(files.size() == 8);

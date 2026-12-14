@@ -187,7 +187,9 @@ The [35 control renders](simple-delay-controls.jsonl) measure timing, gain, feed
 
 With sync on at 120 BPM, settings `0.25` and `0.5` give taps at 3001 and 16001 frames. Equator2 produces an unstable tail at free time zero. Solstice uses a one-frame minimum. The three highest sync settings produce no wet signal in the 393,216-frame probe.
 
-Equator2 always reads Delay Left Length from Delay Right Length for Simple Delay. It also reads each left gain or feedback setting from the right setting. The compiler and reference readback checks model this load state. Link off keeps the original left value in the preset and uses the returned right value for audio.
+Equator2 always reads Delay Left Length from Delay Right Length for Simple Delay. It also reads each left gain or feedback setting from the right setting. The compiler and processor model this load state with Link on or off. Link off keeps the original left value in the preset and uses the right value for audio.
+
+The compiler and processor cap each ring at 12,288,003 stereo frames. They cap total Simple Delay ring storage at the same count. This range covers 16 beats at 30 BPM and 384 kHz. Both paths reject a larger rack before delay allocation.
 
 The isolated rack uses the Equator2 empty-rack render as input. It compares the exact same source frames, readback state, and latency pairing. Its residual is `max(RMS(r1 - n1), RMS(r2 - n2))`. The tolerance is `RMS(r1 - r2) + RMS(n1 - n2) + 1/32768`.
 
@@ -198,7 +200,9 @@ $env:SOLSTICE_DIFFERENTIAL_ARTIFACT_ROOT = Join-Path (Get-Location) 'build\x64-r
 & .\build\x64-release\tests\host\solstice_tests_host_differential.exe '--test-case=run isolated Simple Delay transfer campaign'
 ```
 
-The runner creates a new time-stamped folder. It keeps every Equator2 and Solstice WAV repeat. `report.html` has one A/B row for each of the 23 cases. `index.json` binds 23 rendered cases, 92 paired case WAV files, and two dry-input WAV files to the build commit, executable hash, source hashes, evidence, and report.
+The runner creates a new time-stamped folder. It keeps every Equator2 and Solstice WAV repeat. `report.html` has one A/B row for each base case and three asymmetric Link-off cases. The Link-off rows keep unequal left and right Length, Feedback, and Wet values in the preset.
+
+An unfiltered `index.json` binds 23 base rows and 92 base case WAV files. It also binds the three Link-off rows and their 12 case WAV files. Two dry-input WAV files remain separate. Each WAV has a file hash and a trimmed payload hash. The index records the exact reference plugin, every preset hash, input hashes, the full source commit, dirty state, executable hash, and source hashes.
 
 The [Simple Delay matrix](simple-delay-matrix.jsonl) records all 23 cases. Every preset hash matches the frozen manifest. All 23 isolated cases pass every metric and the aligned residual. The end-to-end source comparison remains separate, because the empty-rack source has its own measured difference.
 
