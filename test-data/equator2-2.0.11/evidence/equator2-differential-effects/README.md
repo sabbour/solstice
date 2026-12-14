@@ -61,11 +61,11 @@ Each valid case uses a fresh Equator2 Dry / Wet zero render as the rack input. I
 
 For case `c`, the isolated rack residual is `R(c) = RMS(E2(c) - Rack(E2(dry), c))`. A valid case must be audible, complete every paired and render-level transfer metric, and match every metric. Each note-off tail has four consecutive 4,096-frame segments. Each segment records level and decay from its first half to its second half. The residual must not exceed the measured repeat-noise sum plus the silence floor. The resulting bound is `0.000030517578125`.
 
-The 30 Big cases complete the new 20-metric tail contract and still fail every strict case. Big feeds its late comb bank with independent left and right inputs and no allpass lattice. Four sparse late taps use cross-channel coefficients at 2,800, 3,840, 4,200, and 6,320 frames. The taps improve 27 cases and leave Late Gain 0 unchanged. Mean residual falls from `0.006653554876515` to `0.006256548920271`, and maximum residual falls from `0.015136742894358` to `0.014006382252439`. Tail 1 segment level and decay pass counts are `[1, 3, 15, 17]` and `[1, 1, 2, 0]`. Tail 2 counts are `[0, 3, 14, 16]` and `[1, 16, 1, 0]`.
+The 30 Big cases complete the new 20-metric tail contract and still fail every strict case. Big feeds its late comb bank with independent left and right inputs and no allpass lattice. Four sparse late taps use cross-channel coefficients. Endpoint tap timing corrects Room Size 0 and 1, and an endpoint early tap corrects Late Gain 0. All 30 cases improve on the direct comb-tail baseline, and 37 more metrics pass. Mean residual falls from `0.006653554876515` to `0.006214988518532`, and maximum residual falls from `0.015136742894358` to `0.014006382252439`. Tail 1 segment level and decay pass counts are `[1, 3, 17, 16]` and `[1, 1, 2, 2]`. Tail 2 counts are `[1, 3, 16, 15]` and `[2, 16, 1, 2]`.
 
 | Family | Valid cases | Strict passes | Mean residual | Maximum residual | Maximum residual ratio |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Big Reverb | 30 | 0 | 0.006256548920271166 | 0.014006382252439 | 0.791807695581373 |
+| Big Reverb | 30 | 0 | 0.006214988518532 | 0.014006382252439 | 0.791807695581373 |
 
 The residual ratio remains diagnostic. It is no longer an acceptance threshold. This run proves the 30-case deterministic single-realization matrix. Independent noise realizations, end-to-end source parity, and the other 512 effect fixtures remain outside this proof.
 The [Utility Gain sweep](utility-gain.jsonl) adds three cases. Both engines mute at `0`. Both increase their own RMS by 36 dB from `0.5` to `1`. Their absolute RMS differs at both nonzero values.

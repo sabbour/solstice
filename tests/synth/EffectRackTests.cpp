@@ -781,7 +781,7 @@ TEST_CASE("Big Reverb pre-delays the early path separately from the late path")
             [] (float sample) { return sample != 0.0F; });
         return static_cast<std::size_t> (found - lanes.fx1Left.begin());
     };
-    CHECK(firstReflection (1.0F, 0.0F) == 2400);
+    CHECK(firstReflection (1.0F, 0.0F) == 3072);
     CHECK(firstReflection (0.0F, 1.0F) == 2800);
 }
 

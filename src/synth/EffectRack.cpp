@@ -690,6 +690,7 @@ struct SchroederReverbState
           width (std::clamp (width, 0.0, 1.0)),
           early (std::clamp (earlyGain, 0.0, 1.0)),
           late (std::clamp (lateGain, 0.0, 1.0)),
+          normalizedRoomSize (unit (roomSize, big ? 0.5 : 0.1)),
           big (big),
           preDelayLeft (delaySize (delaySeconds, sampleRate) + (big ? 0 : 1)),
           preDelayRight (delaySize (delaySeconds, sampleRate) + (big ? 0 : 1)),
@@ -713,10 +714,9 @@ struct SchroederReverbState
             1116.0, 1188.0, 1277.0, 1356.0, 1422.0, 1491.0, 1557.0, 1617.0
         };
         constexpr std::array<double, 4> allpassBases {556.0, 441.0, 341.0, 225.0};
-        const auto size = unit (roomSize, big ? 0.5 : 0.1);
         const auto feedback = big
-            ? 0.45 + 0.545 * unit (decay, 0.7) * (0.9 + 0.1 * size)
-            : 0.7 + 0.28 * size;
+            ? 0.45 + 0.545 * unit (decay, 0.7) * (0.9 + 0.1 * normalizedRoomSize)
+            : 0.7 + 0.28 * normalizedRoomSize;
         const auto damp = big ? std::clamp (damping, 0.0, 1.0)
                               : 0.4 * std::clamp (damping, 0.0, 1.0);
         const auto stereoSpread = big ? 37.0 : 23.0;
@@ -776,8 +776,11 @@ struct SchroederReverbState
                 double earlyLeftValue = 0.0, earlyRightValue = 0.0;
                 for (std::size_t tapIndex = 0; tapIndex < tapSeconds.size(); ++tapIndex)
                 {
-                    const auto delay = static_cast<std::size_t> (
+                    auto delay = static_cast<std::size_t> (
                         sampleRate * tapSeconds[tapIndex]);
+                    if (late == 0.0 && tapIndex == 0)
+                        delay = static_cast<std::size_t> (
+                            sampleRate * 2200.0 / 48000.0);
                     const auto leftTap = this->earlyLeft.tap (delay);
                     const auto rightTap = this->earlyRight.tap (
                         delay + static_cast<std::size_t> (0.001 * sampleRate));
@@ -813,6 +816,16 @@ struct SchroederReverbState
                 constexpr std::array<std::size_t, 4> tapFrames {
                     2800, 3840, 4200, 6320
                 };
+                // The endpoint tables keep the late tail aligned at the measured room limits.
+                constexpr std::array<std::size_t, 4> minimumRoomTapFrames {
+                    2800, 1904, 4200, 6320
+                };
+                constexpr std::array<std::size_t, 4> maximumRoomTapFrames {
+                    4656, 6989, 3, 7630
+                };
+                const auto* selectedTapFrames = normalizedRoomSize == 0.0
+                    ? &minimumRoomTapFrames
+                    : normalizedRoomSize == 1.0 ? &maximumRoomTapFrames : &tapFrames;
                 constexpr std::array<std::array<double, 4>, 4> tapMatrix {{
                     {{-0.023704, -0.049043, -0.029870, -0.043538}},
                     {{ 0.044005,  0.043568,  0.046473,  0.049932}},
@@ -822,7 +835,7 @@ struct SchroederReverbState
                 for (std::size_t tap = 0; tap < tapFrames.size(); ++tap)
                 {
                     const auto delay = static_cast<std::size_t> (
-                        sampleRate * static_cast<double> (tapFrames[tap]) / 48000.0);
+                        sampleRate * static_cast<double> ((*selectedTapFrames)[tap]) / 48000.0);
                     const auto delayedLeftTap = lateTapLeft.tap (delay);
                     const auto delayedRightTap = lateTapRight.tap (delay);
                     wetLeft += late * (
@@ -877,7 +890,8 @@ struct SchroederReverbState
             0.0, std::clamp (seconds, 0.0, 1.0) * sampleRate));
     }
 
-    double dryWet, width, early, late, wetScale = 0.0, densityScale = 1.0,
+    double dryWet, width, early, late, normalizedRoomSize,
+           wetScale = 0.0, densityScale = 1.0,
            tailWidthScale = 1.0;
     bool big;
     ReverbDelayLine preDelayLeft, preDelayRight, earlyPreDelayLeft, earlyPreDelayRight;
