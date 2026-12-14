@@ -781,6 +781,9 @@ struct SchroederReverbState
                     if (late == 0.0 && tapIndex == 0)
                         delay = static_cast<std::size_t> (
                             sampleRate * 2200.0 / 48000.0);
+                    else if (late == 0.0 && tapIndex == 2)
+                        delay = static_cast<std::size_t> (
+                            sampleRate * 3600.0 / 48000.0);
                     const auto leftTap = this->earlyLeft.tap (delay);
                     const auto rightTap = this->earlyRight.tap (
                         delay + static_cast<std::size_t> (0.001 * sampleRate));
@@ -818,10 +821,10 @@ struct SchroederReverbState
                 };
                 // The endpoint tables keep the late tail aligned at the measured room limits.
                 constexpr std::array<std::size_t, 4> minimumRoomTapFrames {
-                    2800, 1904, 4200, 6320
+                    2800, 1904, 832, 6320
                 };
                 constexpr std::array<std::size_t, 4> maximumRoomTapFrames {
-                    4656, 6989, 3, 7630
+                    4656, 6989, 6, 7630
                 };
                 const auto* selectedTapFrames = normalizedRoomSize == 0.0
                     ? &minimumRoomTapFrames
