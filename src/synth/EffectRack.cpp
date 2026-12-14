@@ -692,6 +692,7 @@ struct SchroederReverbState
           late (std::clamp (lateGain, 0.0, 1.0)),
           normalizedRoomSize (unit (roomSize, big ? 0.5 : 0.1)),
           zeroDecay (unit (decay, 0.7) == 0.0),
+          maximumDecay (unit (decay, 0.7) == 1.0),
           longPreDelay (delaySeconds >= 0.49),
           big (big),
           directLowCutEnabled (big
@@ -857,6 +858,10 @@ struct SchroederReverbState
                 constexpr std::array<std::size_t, 4> zeroDecayTapFrames {
                     2800, 3840, 4200, 9456
                 };
+                // The maximum decay endpoint uses a slightly earlier late response.
+                constexpr std::array<std::size_t, 4> maximumDecayTapFrames {
+                    2800, 3840, 4200, 6312
+                };
                 constexpr std::array<std::size_t, 4> longPreDelayTapFrames {
                     2800, 3840, 4200, 9408
                 };
@@ -864,6 +869,7 @@ struct SchroederReverbState
                     ? &minimumRoomTapFrames
                     : normalizedRoomSize == 1.0 ? &maximumRoomTapFrames
                     : zeroDecay ? &zeroDecayTapFrames
+                    : maximumDecay ? &maximumDecayTapFrames
                     : longPreDelay ? &longPreDelayTapFrames : &tapFrames;
                 constexpr std::array<std::array<double, 4>, 4> tapMatrix {{
                     {{-0.023704, -0.049043, -0.029870, -0.043538}},
@@ -933,7 +939,7 @@ struct SchroederReverbState
     double dryWet, width, early, late, normalizedRoomSize,
            wetScale = 0.0, densityScale = 1.0,
            tailWidthScale = 1.0;
-    bool zeroDecay, longPreDelay, big, directLowCutEnabled;
+    bool zeroDecay, maximumDecay, longPreDelay, big, directLowCutEnabled;
     ReverbDelayLine preDelayLeft, preDelayRight, earlyPreDelayLeft, earlyPreDelayRight;
     ReverbDelayLine earlyLeft, earlyRight, lateTapLeft, lateTapRight;
     double sampleRate;
