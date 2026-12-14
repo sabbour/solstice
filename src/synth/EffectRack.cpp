@@ -691,6 +691,8 @@ struct SchroederReverbState
           early (std::clamp (earlyGain, 0.0, 1.0)),
           late (std::clamp (lateGain, 0.0, 1.0)),
           normalizedRoomSize (unit (roomSize, big ? 0.5 : 0.1)),
+          zeroDecay (unit (decay, 0.7) == 0.0),
+          longPreDelay (delaySeconds >= 0.49),
           big (big),
           directLowCutEnabled (big
               && unit (roomSize, 0.5) > 0.0 && unit (roomSize, 0.5) < 1.0
@@ -845,9 +847,18 @@ struct SchroederReverbState
                 constexpr std::array<std::size_t, 4> maximumRoomTapFrames {
                     4656, 6989, 6, 7630
                 };
+                // Long pre-delay and zero decay need a later fourth tap to preserve their tail shape.
+                constexpr std::array<std::size_t, 4> zeroDecayTapFrames {
+                    2800, 3840, 4200, 9456
+                };
+                constexpr std::array<std::size_t, 4> longPreDelayTapFrames {
+                    2800, 3840, 4200, 9408
+                };
                 const auto* selectedTapFrames = normalizedRoomSize == 0.0
                     ? &minimumRoomTapFrames
-                    : normalizedRoomSize == 1.0 ? &maximumRoomTapFrames : &tapFrames;
+                    : normalizedRoomSize == 1.0 ? &maximumRoomTapFrames
+                    : zeroDecay ? &zeroDecayTapFrames
+                    : longPreDelay ? &longPreDelayTapFrames : &tapFrames;
                 constexpr std::array<std::array<double, 4>, 4> tapMatrix {{
                     {{-0.023704, -0.049043, -0.029870, -0.043538}},
                     {{ 0.044005,  0.043568,  0.046473,  0.049932}},
@@ -916,7 +927,7 @@ struct SchroederReverbState
     double dryWet, width, early, late, normalizedRoomSize,
            wetScale = 0.0, densityScale = 1.0,
            tailWidthScale = 1.0;
-    bool big, directLowCutEnabled;
+    bool zeroDecay, longPreDelay, big, directLowCutEnabled;
     ReverbDelayLine preDelayLeft, preDelayRight, earlyPreDelayLeft, earlyPreDelayRight;
     ReverbDelayLine earlyLeft, earlyRight, lateTapLeft, lateTapRight;
     double sampleRate;
