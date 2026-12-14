@@ -176,9 +176,9 @@ Chorus reads the four normalized settings from its slot. The defaults for Depth,
 
 The Chorus model uses a 15 ms center delay and an excursion of `1 + 4 × Depth` ms. Speed sets the modulation rate to `0.1 + 9.9 × Speed²` Hz. Stereo Width offsets the right phase by `−π/2 × Stereo Width`. At zero Stereo Width, both channels use the same delay. The channels keep their input signals separate at all widths.
 
-The delay in frames is `sample rate × (0.015 + (0.001 + 0.004 × Depth) × sin(phase)) × s`. The scale `s` starts at zero and ramps toward one with a 90 ms time constant. Each channel reads a fractional tap by linear interpolation. A high-pass, fourth-order low-pass, and 0.32 dB peaking filter model the wet path. The peaking filter has a 2.25 kHz center and a Q of 2. Feedback adds the delayed tail.
+The delay in frames is `sample rate × (0.015 + (0.001 + 0.004 × Depth) × sin(phase)) × s`. The scale `s` starts at zero and ramps toward one with a 90 ms time constant. Each channel reads a fractional tap by linear interpolation. A high-pass, fourth-order low-pass, and 0.32 dB peaking filter model the wet path. The peaking filter has a 2.25 kHz center and a Q of 2. Feedback adds the delayed tail. The integrated active-mix gain is `1.07 + 0.05 × Dry / Wet`. A 2.5 percent first-difference shelf trims the direct path above 12 kHz.
 
-The [Chorus evidence](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md#chorus) separates the measured mix from the modeled delay. The fixture test keeps all 556 input hashes and renders all 13 Chorus cases through the native processor. The installed reference run records the remaining rack and end-to-end differences separately.
+The [Chorus evidence](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md#chorus) separates the measured mix from the modeled delay. The fixture test keeps all 556 input hashes and renders all 13 Chorus cases through the native processor. The installed reference run requires all 13 isolated and end-to-end metric sets to pass with exact native repeats.
 
 ### Slice H: source and modulation feedback
 

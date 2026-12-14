@@ -305,15 +305,20 @@ struct ChorusState
         write = 0;
         phase = 0.0;
         delayScale = 0.0;
+        previousInput = {};
         histories = {};
     }
 
     float process (float input, std::size_t channel, double angle) noexcept
     {
         constexpr double direct = 0.300365;
+        constexpr double directHighShelf = 0.025;
         constexpr double feedback = 0.2;
         constexpr double delayed = 1.55;
         const double dry = finiteValue (input);
+        const double directInput =
+            dry - directHighShelf * (dry - previousInput[channel]);
+        previousInput[channel] = dry;
         auto& history = histories[channel];
         const double filtered = midBand.process (lowPass2.process (
             lowPass1.process (highPass.process (dry, history[0]), history[1]), history[2]), history[3]);
@@ -325,7 +330,8 @@ struct ChorusState
         const double fraction = frames - static_cast<double> (offset);
         const double tap = (1.0 - fraction) * delay[a][channel] + fraction * delay[b][channel];
         delay[write][channel] = finiteSample (filtered + feedback * tap);
-        return finiteSample ((gains[0] + direct * gains[1]) * dry + delayed * gains[1] * tap);
+        return finiteSample (
+            gains[0] * dry + gains[1] * (direct * directInput + delayed * tap));
     }
 
     static std::array<double, 2> mixGains (double mix) noexcept
@@ -338,7 +344,11 @@ struct ChorusState
             stops.begin() + 1, stops.end(), mix) - stops.begin());
         const auto low = high - 1;
         const double t = (mix - stops[low]) / (stops[high] - stops[low]);
-        return {dry[low] + t * (dry[high] - dry[low]), wet[low] + t * (wet[high] - wet[low])};
+        const double integratedGain = 1.07 + 0.05 * mix;
+        return {
+            integratedGain * (dry[low] + t * (dry[high] - dry[low])),
+            integratedGain * (wet[low] + t * (wet[high] - wet[low]))
+        };
     }
 
     static constexpr double twoPi = 6.28318530717958647692;
@@ -349,6 +359,7 @@ struct ChorusState
     std::vector<std::array<float, 2>> delay;
     std::size_t write = 0;
     double phase = 0.0, delayScale = 0.0;
+    std::array<double, 2> previousInput {};
 };
 
 struct SlotState

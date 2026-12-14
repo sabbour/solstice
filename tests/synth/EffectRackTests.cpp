@@ -260,18 +260,19 @@ TEST_CASE("Chorus blends the direct and delayed paths in the selected lane")
     lanes.fx2Left[impulse] = 1.0F;
     lanes.fx2Right[impulse] = -0.5F;
     const auto input = lanes;
-    constexpr double fullWetGain = 1.035;
+    constexpr double defaultScale = 1.0825;
+    constexpr double fullWetGain = 1.035 * 1.12;
     process (config, lanes);
     CHECK(lanes.fx1Right == input.fx1Right);
-    CHECK(lanes.fx2Left[impulse] == doctest::Approx (fullWetGain * 0.300365));
-    CHECK(lanes.fx2Right[impulse] == doctest::Approx (-fullWetGain * 0.1501825));
+    CHECK(lanes.fx2Left[impulse] == doctest::Approx (fullWetGain * 0.300365 * 0.975));
+    CHECK(lanes.fx2Right[impulse] == doctest::Approx (-fullWetGain * 0.1501825 * 0.975));
     const auto echo = std::find_if (lanes.fx2Left.begin() + impulse + 1, lanes.fx2Left.end(),
                                     [] (float value) { return value > 0.01F; });
     REQUIRE(echo != lanes.fx2Left.end());
     CHECK(echo - lanes.fx2Left.begin() - impulse >= 420);
     CHECK(echo - lanes.fx2Left.begin() - impulse <= 495);
 
-    for (const auto mix : {0.0F, 0.5F})
+    for (const auto mix : {0.0F, 0.25F, 0.5F, 1.0F})
     {
         slot.chorus.dryWet = mix;
         auto blended = input;
@@ -279,14 +280,50 @@ TEST_CASE("Chorus blends the direct and delayed paths in the selected lane")
         CHECK(blended.fx1Right == input.fx1Right);
         for (std::size_t frame = 0; frame < lanes.fx2Left.size(); ++frame)
         {
-            const auto dryGain = mix == 0.0F ? 1.0 : 0.621729;
-            const auto wetGain = mix == 0.0F ? 0.0 : 0.610870;
+            const auto dryGain = mix == 0.0F ? 1.0
+                : mix == 0.25F ? defaultScale * 0.855100
+                : mix == 0.5F ? 1.095 * 0.621729
+                : 1.12 * 0.0;
+            const auto wetGain = mix == 0.0F ? 0.0
+                : mix == 0.25F ? defaultScale * 0.316152
+                : mix == 0.5F ? 1.095 * 0.610870
+                : fullWetGain;
             CHECK(blended.fx2Left[frame] == doctest::Approx (
                 dryGain * input.fx2Left[frame] + wetGain / fullWetGain * lanes.fx2Left[frame]));
             CHECK(blended.fx2Right[frame] == doctest::Approx (
                 dryGain * input.fx2Right[frame] + wetGain / fullWetGain * lanes.fx2Right[frame]));
         }
     }
+}
+
+TEST_CASE("Chorus applies paired mix transfer to the same native input")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::Chorus;
+    slot.enabled = true;
+    slot.chorus = {0.3F, 0.3F, 0.5F, 0.0F};
+
+    LaneBuffer<4096> input;
+    sine (input.fx1Left, 440.0, 48000.0);
+    sine (input.fx1Right, 660.0, 48000.0);
+    auto dry = input;
+    process (config, dry);
+    CHECK(dry.fx1Left == input.fx1Left);
+    CHECK(dry.fx1Right == input.fx1Right);
+
+    slot.chorus.dryWet = 0.25F;
+    auto quarter = input;
+    process (config, quarter);
+    slot.chorus.dryWet = 1.0F;
+    auto wet = input;
+    process (config, wet);
+
+    CHECK(quarter.fx1Left != dry.fx1Left);
+    CHECK(wet.fx1Left != quarter.fx1Left);
+    CHECK(std::isfinite (rms (quarter.fx1Left)));
+    CHECK(std::isfinite (rms (wet.fx1Left)));
 }
 
 TEST_CASE("Chorus retains its delay and modulation across blocks and clears both on reset")
