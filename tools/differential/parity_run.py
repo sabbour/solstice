@@ -511,6 +511,20 @@ def _validate_isolated_metric(case_id, metric):
     return expected_match
 
 
+def _compare_direct_isolated_metric(case_id, direct, isolated):
+    raw = {
+        "kind", "equator2", "solstice", "minimumTolerance",
+        "equator2Samples", "solsticeSamples", "difference", "matches"
+    }
+    if direct.get("kind") == "statistic":
+        raw.update({"equator2StandardError", "solsticeStandardError"})
+    else:
+        raw.update({"equator2RepeatNoise", "solsticeRepeatNoise"})
+    if any(direct.get(key) != isolated.get(key) for key in raw):
+        raise ValueError(
+            f"{case_id} direct and isolated metric measurements disagree.")
+
+
 def room_fixture_hashes():
     primary = {}
     with EFFECT_FIXTURE_PATH.open(encoding="utf-8") as source:
@@ -613,6 +627,10 @@ def validate_room_reverb_campaign(campaign):
             raise ValueError(f"{case_id} has an incomplete isolated metric set.")
         if not tail_names.issubset(isolated_names):
             raise ValueError(f"{case_id} has missing tail metrics.")
+        isolated_by_name = {metric["name"]: metric for metric in isolated}
+        for name in direct_metrics:
+            _compare_direct_isolated_metric(
+                case_id, direct_metrics[name], isolated_by_name[name])
         if any(not _validate_isolated_metric(case_id, metric) for metric in isolated):
             raise ValueError(f"{case_id} has a failing isolated metric.")
         for name in ("exactSolsticeRepeats", "exactReferenceRepeats",
@@ -722,9 +740,28 @@ def validate_room_reverb_campaign(campaign):
         raise ValueError("The Room Reverb status counts do not match its rows.")
     if status_counts["mismatch"] != 0 or status_counts["blocked"] != 0:
         raise ValueError("The Room Reverb campaign has mismatched or blocked rows.")
+    if status_counts != {
+            "silence-pass": 0, "metric-pass": 13, "audible-pass": 0,
+            "mismatch": 0, "blocked": 0}:
+        raise ValueError(
+            "The Room Reverb campaign needs exactly 13 metric-pass rows.")
     if recomputed["maxIsolatedResidualRms"] >= recomputed["residualBound"]:
         raise ValueError(
             "The Room Reverb maximum residual is not below 1/32768.")
+
+
+def _validate_room_reverb_wav(path, index, expected_hash):
+    actual_hash = parity_report.wav_payload_hash(path)
+    if actual_hash != expected_hash:
+        raise ValueError(
+            f"The Room Reverb WAV payload hash differs: {path}.")
+    sample_rate, channels, values, _ = (
+        parity_report.read_float_wav_payload(path))
+    if (sample_rate != index.get("sampleRate")
+            or channels != index.get("channels")
+            or len(values) // channels != index.get("frames")):
+        raise ValueError(
+            f"The Room Reverb WAV header differs: {path}.")
 
 
 def validate_room_reverb_index_files(run_dir, index):
@@ -745,10 +782,7 @@ def validate_room_reverb_index_files(run_dir, index):
                 expected_hash = run.get(
                     "equator2TrimmedSha256" if key == "equator2A"
                     else "solsticeTrimmedSha256")
-                actual_hash = parity_report.wav_payload_hash(resolved)
-                if actual_hash != expected_hash:
-                    raise ValueError(
-                        f"The Room Reverb WAV payload hash differs: {path}.")
+                _validate_room_reverb_wav(resolved, index, expected_hash)
                 files.add(resolved.resolve())
     if len(files) != ROOM_REVERB_WAV_COUNT:
         raise ValueError("The Room Reverb run does not contain 90 WAV files.")

@@ -739,6 +739,22 @@ class ParityRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown row status"):
             parity_run.validate_campaign(unknown_status, filtered=True)
 
+        wrong_pass_status = copy.deepcopy(campaign)
+        wrong_pass_status["cases"][0]["status"] = "audible-pass"
+        wrong_pass_status["statusCounts"]["metric-pass"] -= 1
+        wrong_pass_status["statusCounts"]["audible-pass"] += 1
+        with self.assertRaisesRegex(ValueError, "exactly 13 metric-pass"):
+            parity_run.validate_campaign(wrong_pass_status, filtered=True)
+
+        contradictory_direct = copy.deepcopy(campaign)
+        onset = contradictory_direct["cases"][0]["metrics"]["onsetFrame"]
+        onset["equator2"] = 1.0
+        onset["solstice"] = 1.0
+        onset["difference"] = 0.0
+        onset["matches"] = True
+        with self.assertRaisesRegex(ValueError, "measurements disagree"):
+            parity_run.validate_campaign(contradictory_direct, filtered=True)
+
         incomplete = copy.deepcopy(campaign)
         incomplete["cases"].pop()
         with self.assertRaisesRegex(ValueError, "exact 13"):
@@ -854,6 +870,23 @@ class ParityRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "39 case pairs"):
             parity_run.validate_index(
                 incomplete_entries, incomplete_pairs, filtered=True)
+
+    def test_room_reverb_wav_header_is_part_of_the_proof(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root:
+            path = Path(root) / "room.wav"
+            write_wav(path, 0.5)
+            expected = parity_report.wav_payload_hash(path)
+            index = {
+                "sampleRate": RATE,
+                "channels": 2,
+                "frames": FRAMES,
+            }
+            parity_run._validate_room_reverb_wav(path, index, expected)
+            data = bytearray(path.read_bytes())
+            struct.pack_into("<I", data, 24, 44100)
+            path.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "WAV header differs"):
+                parity_run._validate_room_reverb_wav(path, index, expected)
 
     def test_failed_validation_still_writes_the_partial_report(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
