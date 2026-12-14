@@ -27,7 +27,7 @@ python tools/schema/parity_ledger.py --summary
 
 The check fails on a missing field, a duplicate field, or an unknown proof status. The [42-case symmetric report](equator2-differential-symmetric-42.json) supplies the current case outcomes. The [ledger input](parity-ledger-symmetric-input.json) links each case to exact schema field IDs. It keeps labels outside the schema separate.
 
-The ledger records all five outcome counts for each field with a v2 link. The primary outcome follows this order: `blocked`, `mismatch`, `audible-pass`, `metric-pass`, and `silence-pass`. The [differential parity design](../../../docs/design/differential-parity.md#decide-the-case-outcome) defines these outcomes. The outcome describes the linked cases. It does not replace a field sweep or prove an individual field.
+The ledger records all five outcome counts for each field with a v2 link. The primary outcome follows this order: `blocked`, `mismatch`, `audible-pass`, `metric-pass`, and `silence-pass`. The [differential parity design](../../../docs/design/differential-parity.md#decide-the-case-outcome) defines these outcomes. The outcome describes linked cases and leaves each field unproven. A field claim requires one actual value mutation in an active reference context and an audible control that changes for that mutation.
 
 The `differential_harness` column names the harness that made the primary outcome. For a v2 row, `historical_evidence_file` keeps the links to v1 scalar files. A row without a v2 link keeps its `v1-asymmetric` or `untested` status. The asymmetric results differ in pre-roll, MPE setup, window size, and tolerance rules. Measure those cases again with v2.
 
@@ -53,7 +53,7 @@ The [v2 run](equator2-differential-symmetric-42.json) compares Equator2 2.5.2 wi
 
 For each metric, the difference is the absolute difference of the two means. The [tolerance formula](../../../docs/design/differential-parity.md#decide-the-case-outcome) adds the repeat spreads or the pooled standard-error term, both load-history terms, and the metric floor. The floors stay at `0.05` dB for levels, `0.25` dB for shapes and stereo ratios, and `64` frames for onset.
 
-All 42 cases pass. The six source cases, 15 filter cases, six routing cases, five effect cases, modulation cases, MPE cases, and global cases have no mismatch or block. Master Level remains outside the preset schema, but Studio Player proves its live value. The ledger links 19 of the 458 IDs to v2 cases and keeps their v1 links.
+The campaign has 29 audible passes, 12 metric-only passes, and one silence pass. It has no mismatch or block. These are 42 case outcomes, not 42 behavior proofs or 42 field proofs. The six source cases, 15 filter cases, six routing cases, five effect cases, modulation cases, MPE cases, and global cases cover campaign contexts. Master Level remains outside the preset schema. Studio Player records its actual live readback. The native default master is 1.0. The ledger links 19 of the 458 IDs to v2 cases, and zero fields are proven by this input. The ledger keeps historical v1 links.
 
 With the x64 Release build of `solstice_tests_host_differential` ready, run from the repository root:
 
@@ -63,13 +63,13 @@ python tools\differential\parity_run.py
 ctest --preset x64-release -R '^(solstice_tests_(synth|host)|host_effect_matrix)$'
 ```
 
-The runner writes each campaign run to a new folder `<UTC time>Z-<Git revision>` in `%USERPROFILE%\Documents\SolsticeParityWavs`.
+The runner builds the proof executable, then writes each campaign run to a new folder `<UTC time>Z-<Git revision>` in `%USERPROFILE%\Documents\SolsticeParityWavs`.
 Use `--root` to select a different folder. If the run folder exists, the run stops and does not overwrite it.
 The run folder has a 32-bit float stereo WAV pair for each render of each case and anchor. Each pair uses the same post-latency trim that the metrics use.
-The run folder also has `campaign.json`, `index.json`, and `report.html`. The report has one row for each case and anchor, with the outcome, the first failed metric or the blocker, and the A and B audio links.
+The run folder also has `campaign.json`, `index.json`, and `report.html`. The local report path is `<run folder>\report.html`. The public report path is `<run folder>\public\index.html`. The report has one row for each case and anchor, with the outcome, the first failed metric or the blocker, and the A and B audio links.
 A case that stops before both engines render aligned audio shows `No audio`.
 The runner needs ffmpeg on `PATH`, or `--ffmpeg PATH`. ffmpeg writes a 320 kbps MP3 copy of each WAV file next to the WAV file. The report players use the MP3 files, and the plots use the WAV files.
-The `public` folder is a public-safe copy of the report. It has only the noise rows that use no asset file, the MP3 files of those rows, and no WAV files. Its page gives the number of rows that it leaves out and the reasons. `--no-web-audio` writes only `report.html`, and its players use the WAV files.
+The `public` folder is a public-safe copy of the report. Its source allowlist contains White Noise, Pink Noise, and Crackle Noise. It excludes every row with asset metadata, unknown provenance, or missing asset metadata. It has the MP3 and analysis files of included rows and no WAV, campaign JSON, or excluded file. Its page gives the number of rows that it leaves out and the reasons. `--no-web-audio` writes only `report.html`, and its players use the WAV files.
 To write the reports again for a run folder, run `python tools\differential\parity_report.py <run folder>`.
 `SOLSTICE_DIFFERENTIAL_OUTPUT` writes a second copy of `campaign.json`.
 To run part of the campaign, add `--filter` with a case ID or family. The runner ignores an old `SOLSTICE_DIFFERENTIAL_FILTER` value.
