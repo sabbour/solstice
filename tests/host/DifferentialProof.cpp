@@ -694,6 +694,21 @@ std::string hashRender (const RenderResult& render)
     return hash.status.ok ? hash.sha256 : std::string {};
 }
 
+std::string hashRenderRange (
+    const RenderResult& render, std::size_t startFrame, std::size_t frameCount)
+{
+    if (render.channels != 2 || startFrame > render.frames
+        || frameCount > render.frames - startFrame)
+        return {};
+    const std::string_view bytes {
+        reinterpret_cast<const char*> (
+            render.interleavedSamples.data() + startFrame * render.channels),
+        frameCount * render.channels * sizeof (float)
+    };
+    const auto hash = solstice::win::sha256Bytes (bytes);
+    return hash.status.ok ? hash.sha256 : std::string {};
+}
+
 std::string writeFloatWav (const std::filesystem::path& path, const RenderResult& render,
                            std::size_t startFrame, std::size_t frameCount)
 {
@@ -2675,11 +2690,10 @@ TEST_CASE("run the cross-family differential campaign")
         PerformanceReadback performanceReadback;
         std::string referenceError;
         bool readbacksMatch = true;
-        const auto host = renderReferenceBatch (
+        auto host = renderReferenceBatch (
             caseReference, *built.value->document, definition, midi,
             readback, performanceReadback, repeats, referenceError, readbacksMatch);
         auto runs = evidence["runs"].getDynamicObject();
-        runs->setProperty ("equator2", runEvidence (host));
         if (! referenceError.empty())
             return CaseResult {CaseStatus::Blocked, "reference-render",
                                referenceError, evidence};
@@ -2715,7 +2729,7 @@ TEST_CASE("run the cross-family differential campaign")
                                        "Equator2 did not return the paired Dry / Wet zero state.",
                                        evidence};
             }
-            const auto& pairedInput = selfControl ? host : pairedDryReference;
+            auto& pairedInput = selfControl ? host : pairedDryReference;
             if (pairedInput.renders.size() != host.renders.size())
                 return CaseResult {CaseStatus::Blocked, "paired-repeat-policy",
                                    "The Room Reverb wet and paired dry repeat counts differ.",
@@ -2729,8 +2743,19 @@ TEST_CASE("run the cross-family differential campaign")
                 native.renders.push_back (
                     renderEffectRack (pairedInput.renders[run],
                                       compiled.preset->effects));
-                native.hash.push_back (hashRender (native.renders.back()));
                 native.latency.push_back (pairedInput.latency[run]);
+                host.hash[run] = hashRenderRange (
+                    host.renders[run],
+                    preRollFrames + static_cast<std::size_t> (host.latency[run]),
+                    frames);
+                pairedInput.hash[run] = hashRenderRange (
+                    pairedInput.renders[run],
+                    preRollFrames + static_cast<std::size_t> (pairedInput.latency[run]),
+                    frames);
+                native.hash.push_back (hashRenderRange (
+                    native.renders.back(),
+                    preRollFrames + static_cast<std::size_t> (native.latency[run]),
+                    frames));
             }
             const auto pairedHash = solstice::win::sha256Bytes (*pairedDryDocument->bytes());
             if (! pairedHash.status.ok)
@@ -2755,6 +2780,7 @@ TEST_CASE("run the cross-family differential campaign")
                 native.latency.push_back (0);
             }
         }
+        runs->setProperty ("equator2", runEvidence (host));
         runs->setProperty ("solstice", runEvidence (native));
         if (alignedRenders (host) && alignedRenders (native))
             exported[exportId] = exportPairs (*runDirectory, exportId, host, native);

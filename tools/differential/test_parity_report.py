@@ -593,6 +593,7 @@ class ParityRunTests(unittest.TestCase):
         }
         residual = 1 / 32769
         source_hash = "A" * 64
+        primary_hashes, paired_hashes = parity_run.room_fixture_hashes()
         for case in campaign["cases"]:
             case["status"] = "metric-pass"
             self_control = case["id"] == parity_run.ROOM_REVERB_SELF_CONTROL_ID
@@ -609,8 +610,8 @@ class ParityRunTests(unittest.TestCase):
             case["isolatedResidualRms"] = 0.0 if self_control else residual
             case["isolatedResidualBound"] = 1 / 32768
             case["residualPass"] = True
-            case["preset"]["pairedDrySha256"] = (
-                case["preset"]["sha256"] if self_control else "D" * 64)
+            case["preset"]["sha256"] = primary_hashes[case["id"]]
+            case["preset"]["pairedDrySha256"] = paired_hashes[case["id"]]
             case["isolatedMetrics"] = [
                 {
                     "name": name,
@@ -622,8 +623,14 @@ class ParityRunTests(unittest.TestCase):
                     "equator2LoadHistory": 0.0,
                     "solsticeLoadHistory": 0.0,
                     "minimumTolerance": 1.0,
-                    "equator2Samples": 1,
-                    "solsticeSamples": 1,
+                    "equator2Samples": (
+                        1 if name.startswith("tail") else
+                        6 if name == "sideToMidDb" or
+                        name.startswith("windowBand") else 3),
+                    "solsticeSamples": (
+                        1 if name.startswith("tail") else
+                        6 if name == "sideToMidDb" or
+                        name.startswith("windowBand") else 3),
                     "difference": 0.0,
                     "tolerance": 1.0,
                     "matches": True,
@@ -631,7 +638,10 @@ class ParityRunTests(unittest.TestCase):
                 for name in parity_run.ROOM_REVERB_METRIC_NAMES
             ]
             case["metrics"] = {
-                metric["name"]: copy.deepcopy(metric)
+                metric["name"]: {
+                    key: value for key, value in metric.items()
+                    if key != "name"
+                }
                 for metric in case["isolatedMetrics"]
                 if metric["name"] in
                 parity_run.ROOM_REVERB_DIRECT_METRIC_NAMES
@@ -695,14 +705,16 @@ class ParityRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "preset SHA-256 identity"):
             parity_run.validate_campaign(invalid_preset_hash, filtered=True)
 
-        contradictory_self_control = copy.deepcopy(campaign)
-        self_control = next(
-            case for case in contradictory_self_control["cases"]
-            if case["selfControl"])
-        self_control["preset"]["pairedDrySha256"] = "A" * 64
-        with self.assertRaisesRegex(ValueError, "bind the paired input"):
-            parity_run.validate_campaign(
-                contradictory_self_control, filtered=True)
+        unrelated_preset_hash = copy.deepcopy(campaign)
+        unrelated_preset_hash["cases"][0]["preset"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "frozen preset SHA-256"):
+            parity_run.validate_campaign(unrelated_preset_hash, filtered=True)
+
+        unrelated_paired_hash = copy.deepcopy(campaign)
+        unrelated_paired_hash["cases"][0]["preset"]["pairedDrySha256"] = (
+            "0" * 64)
+        with self.assertRaisesRegex(ValueError, "frozen paired input SHA-256"):
+            parity_run.validate_campaign(unrelated_paired_hash, filtered=True)
 
         count_mismatch = copy.deepcopy(campaign)
         count_mismatch["roomReverbProof"]["parityPassCount"] -= 1
@@ -716,6 +728,13 @@ class ParityRunTests(unittest.TestCase):
             if metric["name"] == "band00Db")["matches"] = False
         with self.assertRaisesRegex(ValueError, "isolated metric result"):
             parity_run.validate_campaign(failed_metric, filtered=True)
+
+        contradictory_direct = copy.deepcopy(campaign)
+        onset = contradictory_direct["cases"][0]["metrics"]["onsetFrame"]
+        onset["solstice"] = 1.0
+        onset["difference"] = 1.0
+        with self.assertRaisesRegex(ValueError, "direct and isolated metrics"):
+            parity_run.validate_campaign(contradictory_direct, filtered=True)
 
         unknown_status = copy.deepcopy(campaign)
         unknown_status["cases"][0]["status"] = "not-a-status"
@@ -764,6 +783,10 @@ class ParityRunTests(unittest.TestCase):
                         f"{case['id']}-run-{number}-equator2.wav"),
                     "solsticeB": (
                         f"{case['id']}-run-{number}-solstice.wav"),
+                    "equator2TrimmedSha256":
+                        case["runs"]["equator2"][number - 1]["audioSha256"],
+                    "solsticeTrimmedSha256":
+                        case["runs"]["solstice"][number - 1]["audioSha256"],
                 }
                 for number in range(1, len(case["runs"]["equator2"]) + 1)
             ]
@@ -808,6 +831,13 @@ class ParityRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "index metrics differ"):
             parity_run.validate_index(
                 changed_index_metric, campaign, filtered=True)
+
+        changed_audio_hash = copy.deepcopy(index)
+        changed_audio_hash["cases"][0]["runs"][0][
+            "equator2TrimmedSha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "WAV hashes differ"):
+            parity_run.validate_index(
+                changed_audio_hash, campaign, filtered=True)
 
         incomplete_anchor_schedule = copy.deepcopy(index)
         incomplete_anchor_schedule["cases"][-3]["position"] = 11
