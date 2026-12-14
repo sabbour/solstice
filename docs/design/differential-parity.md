@@ -51,7 +51,7 @@ For a ratio, a component has a minimum of −80 dB relative to the larger compon
 | Onset | The first 64-frame hop with RMS at least 10% of the loudest hop RMS, in frames |
 | Window statistics | For each window in the soft and loud ranges: the window level, the side level relative to the mid level, and each band relative to the window total |
 
-A deterministic case compares one value per render for each metric. A stochastic case compares onset and window statistics. A new noise sequence changes peak, envelope, and spectral detail. Window statistics measure the distribution across noise sequences.
+A deterministic case compares one value per render for each metric. A noise case compares onset and window values. Window values use a statistical claim only when each repeat has a distinct render fingerprint. If the fingerprints repeat, the report labels the values as a deterministic window distribution. It uses the observed window range, not a standard error, and makes no independent-sample claim.
 
 ### Decide the case outcome
 
@@ -65,7 +65,7 @@ T   = n_E + n_S + h_E + h_S + q
 pass ⇔ |μ_E - μ_S| <= T
 ```
 
-For a stochastic metric, the harness pools the windows of distinct renders of each engine. A render that is sample-equal to an earlier render adds no data. The noise term is three standard errors of the difference of the means:
+For an independent stochastic metric, the harness takes one window mean from each distinct render. A duplicate fingerprint blocks this statistical path. The noise term is three standard errors of the difference of the render means:
 
 ```text
 se = sqrt(var(window values) / count)
@@ -73,6 +73,8 @@ T  = 3 * sqrt(se_E^2 + se_S^2) + h_E + h_S + q
 ```
 
 The minimum tolerance `q` is 0.05 dB for levels and gesture response, 0.25 dB for shapes and stereo ratios, and 64 frames for onset. The shape limit allows more variation in windowed measurements than in level. The level limit resolves a 0.2 dB gain change in the steady-tone regression. The onset limit is one measurement hop. A failure does not close because of a change to a tolerance after a result.
+
+For deterministic noise, the harness takes the windows from one distinct fingerprint. The report calls these values a deterministic window distribution. The repeat term is the observed range of these values. The tolerance does not claim independent samples. One render can supply one deterministic window distribution, but it cannot supply several samples for a 3-sigma claim.
 
 A case gets one of five outcomes. The harness checks the conditions in this order:
 
@@ -98,7 +100,7 @@ Each row has a baseline case. In an active context, a numeric range uses its min
 
 A baseline that equals a tested value can share that case. If the schema gives no range or choices, the owner records the observed baseline and obtains controlled evidence before adding test values. The row stays open until the evidence establishes the role of the field. A sound control also needs a legal domain.
 
-The context makes the field active before the single edit. For an expected sound change, the reference edit must move the nominated feature by more than the two reference repeat bounds plus the feature floor. This check compares the baseline and edit means. The two-engine comparison then applies to each value. This prevents two engines that ignore a setting from passing its sound proof. For a state-only field, the row links the case that proves its readback or preservation behavior.
+The context makes the field active before the single edit. A field proof requires one actual value mutation in that active context and an audible reference control. The reference mutation must move the nominated feature by more than the two reference repeat bounds plus the feature floor. The two-engine comparison then applies to each value. This prevents two engines that ignore a setting from passing its sound proof. Case coverage without this mutation and control leaves the field unproven. For a state-only field, the row links the case that proves its readback or preservation behavior.
 
 ### Exercise structures and interactions
 
@@ -114,15 +116,17 @@ The campaign has four source families and 17 effect slot states: 16 loaded effec
 
 Each family starts with an isolated case to make a difference easy to locate. The interaction matrix then covers pairs selected from the actual signal path and preset dependencies. Each interaction case links the affected rows or structural cases. The manifest lists the exact pairs, value tuples, and MIDI sequences before the final sweep.
 
+The 42-case campaign uses Pink Noise for the implemented effect parity rows. A separate native test feeds each implemented effect a deterministic musical note and release tail. Full effect proof requires both stimuli before a field claim. The deterministic stimulus does not replace the fixed-MIDI Equator2 comparison.
+
 ## Record facts and keep evidence portable
 
 A family observer uses Binary Ninja on the local reference binary for format facts, such as parameter IDs, enum values, and state layout. The observer records the binary hash and the fact in an observation record. Controlled Equator2 exports and black-box readback establish the public state. Fixed-MIDI renders establish sound. The DSP implementer receives the written behavior and controlled evidence, as defined by the [clean-room boundary](../specs/PRESET_EDITING.md#clean-room-boundary). The implementer writes original C++.
 
-The report stores case IDs, hashes, event bytes and frames, case dimensions, readback results, and scalar measurements. It also records the render protocol, the latency of each render, the anchor positions, and the load history of each engine. Each metric records both means, both repeat bounds or standard errors, both load histories, the minimum tolerance, the difference, and the result. An `audible-pass` records the control case, the metric, both values, the difference, and the tolerance. Samples stay in memory for analysis and equality checks. Git gets scalar evidence and test inputs authored for Solstice, with no vendor binaries, factory presets, assets, audio captures, or decompiled code.
+The report stores case IDs, hashes, event bytes and frames, case dimensions, readback results, and scalar measurements. The top-level provenance stores the full source revision, manifest hash, built runner hash, and dirty state. Performance evidence stores the native requested master value of 1.0 and the reference parameter readback. A reference plug-in without a master parameter records that value as unavailable. The report records the render protocol, the latency of each render, the anchor positions, and the load history of each engine. Each metric records both means, both repeat bounds or standard errors, both load histories, the minimum tolerance, the difference, and the result. An `audible-pass` records the control case, the metric, both values, the difference, and the tolerance. Samples stay in memory for analysis and equality checks. Git gets scalar evidence and test inputs authored for Solstice, with no vendor binaries, factory presets, assets, audio captures, or decompiled code.
 
 Every real-host campaign run exports the measured range of each render as an aligned 32-bit float WAV pair. The export applies the same trim to both engines after latency compensation, so the listener hears the frames that the metrics measure. The harness writes the pair when both reference renders are complete, before the readback checks. Thus a case that a later check blocks still has audio. A case or anchor that stops before both engines render aligned audio has no WAV pair, and its index entry keeps the exact blocker.
 
-Each run writes a new folder under `%USERPROFILE%\Documents\SolsticeParityWavs`. The runner names the folder `<UTC time>Z-<Git revision>`, and the suffix `-dirty` marks a worktree with uncommitted changes. A direct run of the harness uses the UTC time only. `SOLSTICE_DIFFERENTIAL_EXPORT_ROOT` and `SOLSTICE_DIFFERENTIAL_RUN_ID` replace the root and the folder name. If the folder exists, the harness stops before the first render, so a later run cannot overwrite earlier listening evidence. The folder holds `campaign.json`, `index.json`, and one subfolder for each case or anchor. The index gives the case ID, kind, outcome, first failure, metrics, and the relative paths of each WAV pair.
+Each run writes one folder under `%USERPROFILE%\Documents\SolsticeParityWavs`. The runner names the folder `<UTC time>Z-<Git revision>`, and the suffix `-dirty` marks a worktree with uncommitted changes. `tools/differential/parity_run.py` builds the runner before it starts. A direct run of the harness is not a release proof. `SOLSTICE_DIFFERENTIAL_EXPORT_ROOT` and `SOLSTICE_DIFFERENTIAL_RUN_ID` replace the root and the folder name. If the folder exists, the harness stops before the first render, so a later run cannot overwrite earlier listening evidence. The local report path is `<run folder>\report.html`. The public report path is `<run folder>\public\index.html`. Both paths use the same run folder. The folder holds `campaign.json`, `index.json`, and one subfolder for each case or anchor. The index gives the case ID, kind, outcome, first failure, metrics, expected pair count, completed pair count, and the relative paths of each WAV pair.
 
 `tools/differential/parity_report.py` joins the index with `campaign.json` and writes `report.html` in the run folder. The report has one row for each case and anchor, with the outcome, the first failed metric or the blocker, and the A and B audio links of each render. The detail pane gives synchronized Equator2 and Solstice players, waveform plots, spectrum-band plots, metric bars, and the scalar result. The plot data of each case is in an `analysis.js` file in its case folder. The report loads that file when the user selects the case, so a report with hundreds of cases opens quickly. A browser cannot use `fetch` on a file URL, so the plot data is a script. The report uses relative paths and no network service.
 
@@ -130,7 +134,7 @@ The players do not play the float WAV files. A 32-bit float WAV file is large, a
 
 The tool also writes the public-safe bundle `public/` in the run folder. A wavetable, sampler, or granular source plays ROLI factory audio, so its renders can contain proprietary audio. Thus a row goes into the bundle only when its `campaign.json` entry has an empty asset list and its source is White Noise, Pink Noise, or Crackle Noise. The bundle also leaves out a row with a different source, such as a source type that a later campaign adds, until the tool adds that source to its list of safe sources. The anchors have no asset list in `campaign.json`, so the tool cannot show that they use no asset file, and the bundle leaves them out too. The bundle holds `index.html` and the `analysis.js` file and MP3 files of each included row. It has no WAV files, no JSON files, and no links to source files or to other files outside the folder. Its page gives the number of rows that it leaves out and the reason for each. The tool deletes and writes the folder again on each report, so a row that an earlier report included cannot stay in it. The local `report.html` keeps every row, plays the MP3 copies next to the WAV files, and keeps the WAV links and source links as local evidence. Its detail pane tells whether the bundle has the row. The WAV files, the MP3 files, and the bundle stay in the run folder outside Git and are not published.
 
-The baseline and report fleet owns the export, the index format, and the report. Effect fleets do not add their own export code. They run `python tools\differential\parity_run.py --filter <family>`. The runner selects the run folder, runs the campaign test, and writes the report and the public bundle. Thus all fleets get the same folder layout and the same report.
+The baseline and report fleet owns the export, the index format, and the report. Effect fleets do not add their own export code. They run `python tools\differential\parity_run.py --filter <family>`. The full command validates the exact 42 case IDs, six anchor positions, status counts, runner hash, source revision, manifest hash, and 136 completed WAV pairs. Thus all fleets get the same folder layout and the same report.
 
 ## Build order
 
