@@ -2553,7 +2553,6 @@ TEST_CASE("run isolated Model and Grain Delay transfer campaign")
     if (filter.isEmpty())
     {
         REQUIRE(evidence.size() == 82);
-        REQUIRE(evidence.size() == 82);
         REQUIRE(rendered == 82);
         REQUIRE(audioPaths.size() == 328);
         REQUIRE(
