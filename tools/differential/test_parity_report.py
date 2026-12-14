@@ -573,6 +573,8 @@ class ParityRunTests(unittest.TestCase):
             if case["id"] == "pink-noise-dry-strike"
         )
         campaign = copy.deepcopy(source)
+        campaign["provenance"]["sourceRevision"] = parity_run.git(
+            "rev-parse", "HEAD")
         campaign["cases"] = []
         for case_id in parity_run.EXPECTED_ROOM_REVERB_CASE_IDS:
             case = copy.deepcopy(pink)
@@ -587,7 +589,39 @@ class ParityRunTests(unittest.TestCase):
             "mismatch": 0,
             "blocked": 0,
         }
+        residual = 1 / 32769
+        source_hash = "P" * 64
+        for case in campaign["cases"]:
+            case["status"] = "metric-pass"
+            self_control = case["id"] == parity_run.ROOM_REVERB_SELF_CONTROL_ID
+            case["selfControl"] = self_control
+            case["strictPass"] = True
+            case["sourceSampleIdentity"] = not self_control
+            case["exactSolsticeRepeats"] = True
+            case["exactReferenceRepeats"] = True
+            case["exactPairedInputRepeats"] = True
+            case["exactIsolatedRepeats"] = True
+            case["metricsComplete"] = True
+            case["tailMetricsComplete"] = True
+            case["metricsPass"] = True
+            case["isolatedResidualRms"] = 0.0 if self_control else residual
+            case["isolatedResidualBound"] = 1 / 32768
+            case["preset"]["pairedDrySha256"] = "D" * 64
+            case["isolatedMetrics"] = [
+                {"name": "tail1LevelDb", "matches": True},
+                {"name": "tail1DecayDb", "matches": True},
+                {"name": "tail2LevelDb", "matches": True},
+                {"name": "tail2DecayDb", "matches": True},
+            ]
+            for engine in ("equator2", "pairedDry", "solstice"):
+                case["runs"][engine] = [
+                    {"audioSha256": (source_hash if engine == "pairedDry"
+                                     else engine[0] * 64),
+                     "ok": True}
+                    for _ in range(3)
+                ]
         campaign["roomReverbProof"] = {
+            "sourceIdentityAnchorCase": parity_run.EXPECTED_ROOM_REVERB_CASE_IDS[0],
             "caseCount": 13,
             "parityCaseCount": 12,
             "parityPassCount": 12,
@@ -595,10 +629,27 @@ class ParityRunTests(unittest.TestCase):
             "selfControlCount": 1,
             "selfControlPassCount": 1,
             "exactSolsticeRepeatCount": 13,
-            "maxIsolatedResidualRms": 1 / 32769,
+            "meanIsolatedResidualRms": residual,
+            "maxIsolatedResidualRms": residual,
             "residualBound": 1 / 32768,
         }
         parity_run.validate_campaign(campaign, filtered=True)
+
+        failed_row = copy.deepcopy(campaign)
+        failed_row["cases"][1]["strictPass"] = False
+        with self.assertRaisesRegex(ValueError, "strict pass"):
+            parity_run.validate_campaign(failed_row, filtered=True)
+
+        dangling_revision = copy.deepcopy(campaign)
+        dangling_revision["provenance"]["sourceRevision"] = (
+            "f2baae6544c005c7adbe542ebc58bf8bb290be78")
+        with self.assertRaisesRegex(ValueError, "ancestor of branch HEAD"):
+            parity_run.validate_campaign(dangling_revision, filtered=True)
+
+        count_mismatch = copy.deepcopy(campaign)
+        count_mismatch["roomReverbProof"]["parityPassCount"] -= 1
+        with self.assertRaisesRegex(ValueError, "aggregate"):
+            parity_run.validate_campaign(count_mismatch, filtered=True)
 
         incomplete = copy.deepcopy(campaign)
         incomplete["cases"].pop()
@@ -607,7 +658,7 @@ class ParityRunTests(unittest.TestCase):
 
         residual = copy.deepcopy(campaign)
         residual["roomReverbProof"]["maxIsolatedResidualRms"] = 1 / 32768
-        with self.assertRaisesRegex(ValueError, "below 1/32768"):
+        with self.assertRaisesRegex(ValueError, "aggregate"):
             parity_run.validate_campaign(residual, filtered=True)
 
         entries = []
@@ -633,6 +684,19 @@ class ParityRunTests(unittest.TestCase):
         parity_run.validate_index(index, campaign, filtered=True)
         self.assertEqual(index["completedPairs"], 45)
         self.assertEqual(index["expectedPairs"], 45)
+        self.assertEqual(index["wavFileCount"], 90)
+
+        incomplete_pairs = copy.deepcopy(campaign)
+        first = incomplete_pairs["cases"][0]
+        first["audio"]["repeatsPerEngine"] = 2
+        for engine in ("equator2", "solstice", "pairedDry"):
+            first["runs"][engine].pop()
+        incomplete_entries = copy.deepcopy(index)
+        incomplete_entries["cases"][0]["pairCount"] = 2
+        incomplete_entries["cases"][0]["runs"].pop()
+        with self.assertRaisesRegex(ValueError, "39 case pairs"):
+            parity_run.validate_index(
+                incomplete_entries, incomplete_pairs, filtered=True)
 
     def test_failed_validation_still_writes_the_partial_report(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:

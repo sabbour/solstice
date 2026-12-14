@@ -17,9 +17,11 @@ MP3 or public bundle. Do not publish the files.
 """
 
 import argparse
+import collections
 import datetime
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -126,6 +128,13 @@ EXPECTED_STATUS_COUNTS = {
     "blocked": 0,
 }
 EXPECTED_PAIR_COUNT = 136
+ROOM_REVERB_SELF_CONTROL_ID = (
+    "Room Reverb/slot-1/Effect 1 Room Reverb Dry / Wet/0"
+)
+ROOM_REVERB_CASE_PAIR_COUNT = 39
+ROOM_REVERB_ANCHOR_PAIR_COUNT = 6
+ROOM_REVERB_PAIR_COUNT = 45
+ROOM_REVERB_WAV_COUNT = 90
 
 
 def git(*arguments):
@@ -258,28 +267,7 @@ def validate_campaign(campaign, filtered=False):
         if chorus and campaign.get("caseCount") != len(EXPECTED_CHORUS_CASE_IDS):
             raise ValueError("The Chorus campaign caseCount is not 13.")
         if room_reverb:
-            proof = campaign.get("roomReverbProof")
-            if not isinstance(proof, dict):
-                raise ValueError("The Room Reverb campaign has no strict proof.")
-            expected = {
-                "caseCount": 13,
-                "parityCaseCount": 12,
-                "parityPassCount": 12,
-                "sourceIdentityPassCount": 12,
-                "selfControlCount": 1,
-                "selfControlPassCount": 1,
-                "exactSolsticeRepeatCount": 13,
-            }
-            for key, value in expected.items():
-                if proof.get(key) != value:
-                    raise ValueError(f"The Room Reverb strict proof {key} is not {value}.")
-            if float(proof.get("maxIsolatedResidualRms", 1.0)) >= 1.0 / 32768.0:
-                raise ValueError("The Room Reverb isolated residual is not below 1/32768.")
-            if float(proof.get("residualBound", 0.0)) != 1.0 / 32768.0:
-                raise ValueError("The Room Reverb residual bound is not 1/32768.")
-            statuses = campaign.get("statusCounts") or {}
-            if statuses.get("mismatch") != 0 or statuses.get("blocked") != 0:
-                raise ValueError("The Room Reverb campaign has mismatched or blocked cases.")
+            validate_room_reverb_campaign(campaign)
         return
     if ids != list(EXPECTED_CASE_IDS):
         raise ValueError("The full campaign case IDs do not match the exact 42-case manifest.")
@@ -328,6 +316,9 @@ def validate_index(index, campaign, filtered=False):
                 f"{entry['caseId']} has {len(runs)} WAV pairs, expected {expected_pairs}.")
     completed = sum(len(entry.get("runs") or []) for entry in entries)
     index["completedPairs"] = completed
+    room_reverb = [case.get("id") for case in campaign["cases"]] == list(
+        EXPECTED_ROOM_REVERB_CASE_IDS)
+    index["wavFileCount"] = completed * 2
     if filtered:
         expected_pairs = sum(
             int(case.get("audio", {}).get("repeatsPerEngine") or 0)
@@ -337,6 +328,28 @@ def validate_index(index, campaign, filtered=False):
             for anchor in campaign["anchors"])
         index["expectedPairs"] = expected_pairs
         index["minimumPairs"] = expected_pairs
+        if room_reverb:
+            room_case_ids = set(EXPECTED_ROOM_REVERB_CASE_IDS)
+            case_pairs = sum(
+                len(entry.get("runs") or []) for entry in entries
+                if entry.get("caseId") in room_case_ids)
+            room_case_count = len(campaign["cases"])
+            if room_case_count != 13 or case_pairs != ROOM_REVERB_CASE_PAIR_COUNT:
+                raise ValueError(
+                    "The Room Reverb filtered campaign needs 39 case pairs.")
+            anchor_pairs = completed - case_pairs
+            if anchor_pairs != ROOM_REVERB_ANCHOR_PAIR_COUNT:
+                raise ValueError(
+                    "The Room Reverb filtered campaign needs 6 anchor pairs.")
+            if expected_pairs != ROOM_REVERB_PAIR_COUNT:
+                raise ValueError(
+                    "The Room Reverb filtered campaign expects 45 A/B pairs.")
+            if completed != expected_pairs:
+                raise ValueError(
+                    "The Room Reverb completedPairs must equal expectedPairs (45 pairs, 90 WAV files).")
+            if index["wavFileCount"] != ROOM_REVERB_WAV_COUNT:
+                raise ValueError(
+                    "The Room Reverb filtered campaign needs 90 WAV files.")
     else:
         index["expectedPairs"] = EXPECTED_PAIR_COUNT
         index["minimumPairs"] = EXPECTED_PAIR_COUNT
@@ -344,6 +357,165 @@ def validate_index(index, campaign, filtered=False):
             raise ValueError(
                 f"The full campaign completed {completed} WAV pairs, expected {EXPECTED_PAIR_COUNT}."
             )
+
+
+def _same_run_hashes(case, key, expected_count):
+    runs = case.get("runs") or {}
+    values = runs.get(key)
+    if not isinstance(values, list) or len(values) != expected_count:
+        raise ValueError(f"{case.get('id')} has no complete {key} repeat evidence.")
+    hashes = [run.get("audioSha256") if isinstance(run, dict) else None for run in values]
+    if any(
+            not isinstance(run, dict) or run.get("ok") is not True
+            for run in values):
+        raise ValueError(f"{case.get('id')} has failed {key} repeat evidence.")
+    if any(not value for value in hashes) or len(set(hashes)) != 1:
+        raise ValueError(f"{case.get('id')} does not have exact {key} repeats.")
+    return hashes[0]
+
+
+def validate_room_reverb_campaign(campaign):
+    cases = campaign.get("cases")
+    if not isinstance(cases, list) or len(cases) != 13:
+        raise ValueError("The Room Reverb campaign does not contain the exact 13 cases.")
+    proof = campaign.get("roomReverbProof")
+    if not isinstance(proof, dict):
+        raise ValueError("The Room Reverb campaign has no strict proof.")
+    provenance = campaign.get("provenance") or {}
+    source_revision = provenance.get("sourceRevision")
+    ancestry = subprocess.run(
+        ["git", "-C", str(REPO), "merge-base", "--is-ancestor",
+         str(source_revision or ""), "HEAD"],
+        capture_output=True, text=True, check=False)
+    if ancestry.returncode != 0:
+        raise ValueError(
+            "The Room Reverb sourceRevision is not an ancestor of branch HEAD.")
+
+    expected_ids = list(EXPECTED_ROOM_REVERB_CASE_IDS)
+    if [case.get("id") for case in cases] != expected_ids:
+        raise ValueError("The Room Reverb campaign case IDs changed.")
+    expected_self_control_count = 0
+    source_identity_hash = None
+    residuals = []
+    for case in cases:
+        case_id = case.get("id")
+        expected_self_control = case_id == ROOM_REVERB_SELF_CONTROL_ID
+        if case.get("selfControl") is not expected_self_control:
+            raise ValueError(f"{case_id} has the wrong self-control role.")
+        expected_self_control_count += int(expected_self_control)
+        if case.get("strictPass") is not True:
+            raise ValueError(f"{case_id} has no strict pass.")
+        if case.get("metricsComplete") is not True or case.get("metricsPass") is not True:
+            raise ValueError(f"{case_id} has incomplete or failing transfer metrics.")
+        if case.get("tailMetricsComplete") is not True:
+            raise ValueError(f"{case_id} has incomplete tail metrics.")
+        tail_names = {
+            "tail1LevelDb", "tail1DecayDb", "tail2LevelDb", "tail2DecayDb"
+        }
+        isolated = case.get("isolatedMetrics")
+        if not isinstance(isolated, list):
+            raise ValueError(f"{case_id} has no isolated tail metrics.")
+        isolated_names = {
+            metric.get("name") for metric in isolated
+            if isinstance(metric, dict)
+        }
+        if not tail_names.issubset(isolated_names):
+            raise ValueError(f"{case_id} has missing tail metrics.")
+        if any(
+                metric.get("matches") is not True
+                for metric in isolated
+                if isinstance(metric, dict) and metric.get("name") in tail_names):
+            raise ValueError(f"{case_id} has a failing tail metric.")
+        for name in ("exactSolsticeRepeats", "exactReferenceRepeats",
+                     "exactPairedInputRepeats", "exactIsolatedRepeats"):
+            if case.get(name) is not True:
+                raise ValueError(f"{case_id} does not have exact {name}.")
+        if case.get("audio", {}).get("repeatsPerEngine") != 3:
+            raise ValueError(f"{case_id} does not have three repeats per engine.")
+        _same_run_hashes(case, "equator2", 3)
+        paired_hash = _same_run_hashes(case, "pairedDry", 3)
+        _same_run_hashes(case, "solstice", 3)
+        if not case.get("preset", {}).get("pairedDrySha256"):
+            raise ValueError(f"{case_id} has no paired input preset identity.")
+        if expected_self_control:
+            if case.get("sourceSampleIdentity") is not False:
+                raise ValueError(f"{case_id} has the wrong source identity control state.")
+        else:
+            if case.get("sourceSampleIdentity") is not True:
+                raise ValueError(f"{case_id} does not pass source sample identity.")
+            if source_identity_hash is None:
+                source_identity_hash = paired_hash
+            elif paired_hash != source_identity_hash:
+                raise ValueError(f"{case_id} has a different paired source input.")
+        residual = case.get("isolatedResidualRms")
+        residual_bound = case.get("isolatedResidualBound")
+        if not isinstance(residual, (int, float)) or not math.isfinite(residual):
+            raise ValueError(f"{case_id} has no finite isolated residual.")
+        if not isinstance(residual_bound, (int, float)) or not math.isfinite(residual_bound):
+            raise ValueError(f"{case_id} has no finite isolated residual bound.")
+        if residual_bound != 1.0 / 32768.0 or residual > residual_bound:
+            raise ValueError(f"{case_id} exceeds its isolated residual bound.")
+        if not expected_self_control:
+            residuals.append(float(residual))
+
+    parity_count = len(residuals)
+    recomputed = {
+        "caseCount": len(cases),
+        "parityCaseCount": parity_count,
+        "parityPassCount": sum(
+            case.get("strictPass") is True
+            for case in cases if case.get("selfControl") is False),
+        "sourceIdentityPassCount": sum(
+            case.get("sourceSampleIdentity") is True
+            for case in cases if case.get("selfControl") is False),
+        "selfControlCount": expected_self_control_count,
+        "selfControlPassCount": sum(
+            case.get("strictPass") is True
+            for case in cases if case.get("selfControl") is True),
+        "exactSolsticeRepeatCount": sum(
+            case.get("exactSolsticeRepeats") is True for case in cases),
+        "meanIsolatedResidualRms": sum(residuals) / parity_count,
+        "maxIsolatedResidualRms": max(residuals),
+        "residualBound": 1.0 / 32768.0,
+    }
+    if proof.get("sourceIdentityAnchorCase") != expected_ids[0]:
+        raise ValueError(
+            "The Room Reverb source identity anchor does not match the first parity row.")
+
+    expected_counts = {
+        "caseCount": 13,
+        "parityCaseCount": 12,
+        "parityPassCount": 12,
+        "sourceIdentityPassCount": 12,
+        "selfControlCount": 1,
+        "selfControlPassCount": 1,
+        "exactSolsticeRepeatCount": 13,
+    }
+    for key, expected in expected_counts.items():
+        if recomputed[key] != expected or proof.get(key) != recomputed[key]:
+            raise ValueError(
+                f"The Room Reverb {key} aggregate does not match the 13 case rows.")
+    for key in ("meanIsolatedResidualRms", "maxIsolatedResidualRms",
+                "residualBound"):
+        recorded = proof.get(key)
+        if not isinstance(recorded, (int, float)) or not math.isfinite(recorded):
+            raise ValueError(f"The Room Reverb {key} aggregate is not finite.")
+        if not math.isclose(
+                float(recorded), recomputed[key], rel_tol=1.0e-12, abs_tol=1.0e-15):
+            raise ValueError(
+                f"The Room Reverb {key} aggregate does not match the 13 case rows.")
+
+    status_counts = dict.fromkeys(EXPECTED_STATUS_COUNTS, 0)
+    for status, count in collections.Counter(
+            case.get("status") for case in cases).items():
+        if status in status_counts:
+            status_counts[status] = count
+    if campaign.get("caseCount") != len(cases):
+        raise ValueError("The Room Reverb campaign caseCount does not match its rows.")
+    if campaign.get("statusCounts") != status_counts:
+        raise ValueError("The Room Reverb status counts do not match its rows.")
+    if status_counts["mismatch"] != 0 or status_counts["blocked"] != 0:
+        raise ValueError("The Room Reverb campaign has mismatched or blocked rows.")
 
 
 def bind_campaign(run_dir, executable, filtered=False):
