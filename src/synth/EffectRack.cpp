@@ -631,9 +631,13 @@ struct DelayState
                 std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
             const auto delay = rate * (timing.sync ? beats * 60.0 / bpm : 2.0 * raw);
             if (kind == EffectType::GrainDelay)
-                target[ch] = std::floor (
-                    (timing.sync ? delay : rate * (1.0 / 15.0 + 2.0 * raw))
-                    + 1000.0);
+            {
+                constexpr double defaultGrainTime = 0.1157894730567932;
+                const auto position = timing.sync ? delay
+                    : rate * (1.0 / 15.0
+                              + 1.8 * std::max (0.0, raw - defaultGrainTime));
+                target[ch] = std::floor (position + 1000.0);
+            }
             else
             {
                 const auto offset = kind == EffectType::ModelDelay && measuredTransfer ? 0.0 : 1.0;
