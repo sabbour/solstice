@@ -606,13 +606,16 @@ class ParityRunTests(unittest.TestCase):
             case["metricsPass"] = True
             case["isolatedResidualRms"] = 0.0 if self_control else residual
             case["isolatedResidualBound"] = 1 / 32768
+            case["residualPass"] = True
             case["preset"]["pairedDrySha256"] = "D" * 64
             case["isolatedMetrics"] = [
-                {"name": "tail1LevelDb", "matches": True},
-                {"name": "tail1DecayDb", "matches": True},
-                {"name": "tail2LevelDb", "matches": True},
-                {"name": "tail2DecayDb", "matches": True},
+                {"name": name, "matches": True}
+                for name in parity_run.ROOM_REVERB_METRIC_NAMES
             ]
+            case["metrics"] = {
+                metric["name"]: copy.deepcopy(metric)
+                for metric in case["isolatedMetrics"]
+            }
             for engine in ("equator2", "pairedDry", "solstice"):
                 case["runs"][engine] = [
                     {"audioSha256": (source_hash if engine == "pairedDry"
@@ -651,6 +654,22 @@ class ParityRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "aggregate"):
             parity_run.validate_campaign(count_mismatch, filtered=True)
 
+        failed_metric = copy.deepcopy(campaign)
+        next(
+            metric for metric in
+            failed_metric["cases"][0]["isolatedMetrics"]
+            if metric["name"] == "band00Db")["matches"] = False
+        failed_metric["cases"][0]["metrics"]["band00Db"] = {
+            "matches": False
+        }
+        with self.assertRaisesRegex(ValueError, "failing isolated metric"):
+            parity_run.validate_campaign(failed_metric, filtered=True)
+
+        unknown_status = copy.deepcopy(campaign)
+        unknown_status["cases"][0]["status"] = "not-a-status"
+        with self.assertRaisesRegex(ValueError, "unknown row status"):
+            parity_run.validate_campaign(unknown_status, filtered=True)
+
         incomplete = copy.deepcopy(campaign)
         incomplete["cases"].pop()
         with self.assertRaisesRegex(ValueError, "exact 13"):
@@ -661,30 +680,59 @@ class ParityRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "aggregate"):
             parity_run.validate_campaign(residual, filtered=True)
 
+        equal_bound = copy.deepcopy(campaign)
+        for case in equal_bound["cases"]:
+            if not case["selfControl"]:
+                case["isolatedResidualRms"] = 1 / 32768
+        equal_bound["roomReverbProof"]["meanIsolatedResidualRms"] = (
+            1 / 32768)
+        equal_bound["roomReverbProof"]["maxIsolatedResidualRms"] = (
+            1 / 32768)
+        with self.assertRaisesRegex(ValueError, "below 1/32768"):
+            parity_run.validate_campaign(equal_bound, filtered=True)
+
         entries = []
         for case in campaign["cases"]:
+            runs = [
+                {
+                    "run": number,
+                    "equator2A": (
+                        f"{case['id']}-run-{number}-equator2.wav"),
+                    "solsticeB": (
+                        f"{case['id']}-run-{number}-solstice.wav"),
+                }
+                for number in range(1, len(case["runs"]["equator2"]) + 1)
+            ]
             entries.append({
                 "caseId": case["id"],
-                "pairCount": len(case["runs"]["equator2"]),
-                "runs": [
-                    {"run": number}
-                    for number in range(1, len(case["runs"]["equator2"]) + 1)
-                ],
+                "pairCount": len(runs),
+                "runs": runs,
             })
         for number, anchor in enumerate(campaign["anchors"], 1):
+            runs = [
+                {
+                    "run": run,
+                    "equator2A": f"anchor-{number}-run-{run}-equator2.wav",
+                    "solsticeB": f"anchor-{number}-run-{run}-solstice.wav",
+                }
+                for run in range(1, len(anchor["runs"]["equator2"]) + 1)
+            ]
             entries.append({
                 "caseId": f"anchor-wavetable-default-{number}",
-                "pairCount": len(anchor["runs"]["equator2"]),
-                "runs": [
-                    {"run": run}
-                    for run in range(1, len(anchor["runs"]["equator2"]) + 1)
-                ],
+                "pairCount": len(runs),
+                "runs": runs,
             })
         index = {"campaign": "campaign.json", "cases": entries}
         parity_run.validate_index(index, campaign, filtered=True)
         self.assertEqual(index["completedPairs"], 45)
         self.assertEqual(index["expectedPairs"], 45)
         self.assertEqual(index["wavFileCount"], 90)
+
+        duplicate_wav = copy.deepcopy(index)
+        duplicate_wav["cases"][1]["runs"][0]["solsticeB"] = (
+            duplicate_wav["cases"][0]["runs"][0]["equator2A"])
+        with self.assertRaisesRegex(ValueError, "path is reused"):
+            parity_run.validate_index(duplicate_wav, campaign, filtered=True)
 
         incomplete_pairs = copy.deepcopy(campaign)
         first = incomplete_pairs["cases"][0]
