@@ -712,7 +712,11 @@ struct SchroederReverbState
           lowCut (detail::BiquadResponse::Highpass,
                   detail::frequencyAngle (18.0, sampleRate), butterworth),
           directLowCut (detail::BiquadResponse::Highpass,
-                        detail::frequencyAngle (3.0, sampleRate), butterworth),
+                        detail::frequencyAngle (
+                            unit (decay, 0.7) == 0.0
+                                || unit (density, 0.14) == 0.0 ? 4.0 : 3.0,
+                            sampleRate),
+                        butterworth),
           dampingFilter (detail::BiquadResponse::Lowpass,
                          detail::frequencyAngle (dampingFrequencyHz, sampleRate),
                          butterworth),
@@ -824,11 +828,13 @@ struct SchroederReverbState
                     static_cast<double> (dryLeft) - dryRight);
                 const auto directLeft = directMid + directSide;
                 const auto directRight = directMid - directSide;
-                // The measured endpoints keep their direct path without the 3 Hz DC block.
+                // The measured endpoint settings keep their direct path unfiltered.
                 if (directLowCutEnabled)
                 {
-                    wetLeft += directLowCut.process (directLeft, directLowCutHistory[0]);
-                    wetRight += directLowCut.process (directRight, directLowCutHistory[1]);
+                    wetLeft += directLowCut.process (
+                        directLeft, directLowCutHistory[0]);
+                    wetRight += directLowCut.process (
+                        directRight, directLowCutHistory[1]);
                 }
                 else
                 {
