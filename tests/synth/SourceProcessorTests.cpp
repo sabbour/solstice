@@ -3016,7 +3016,7 @@ TEST_CASE("the compiler reports every unsupported active effect type and setting
 {
     const GeneratedAssets assets;
     const auto unsupported = graphDocument (0x3FU, "1", "1", "0", {
-        {"Effect 1 Type", "5"}, {"Effect 1 Enabled", "1"},
+        {"Effect 1 Type", "8"}, {"Effect 1 Enabled", "1"},
         {"Effect 6 Type", "17"}, {"Effect 6 Enabled", "1"},
         {"Effect 12 Type", "15"}, {"Effect 12 Enabled", "1"}
     });
