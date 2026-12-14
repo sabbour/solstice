@@ -58,17 +58,19 @@ All 42 cases pass. The six source cases, 15 filter cases, six routing cases, fiv
 With the x64 Release build of `solstice_tests_host_differential` ready, run from the repository root:
 
 ```powershell
-Remove-Item Env:SOLSTICE_DIFFERENTIAL_FILTER -ErrorAction SilentlyContinue
 $env:SOLSTICE_DIFFERENTIAL_OUTPUT = Join-Path (Get-Location) 'build\x64-release\equator2-differential-symmetric-42.json'
-& .\build\x64-release\tests\host\solstice_tests_host_differential.exe '--test-case=run the cross-family differential campaign'
+python tools\differential\parity_run.py
 ctest --preset x64-release -R '^(solstice_tests_(synth|host)|host_effect_matrix)$'
 ```
 
-To write aligned audio for local listening, set `SOLSTICE_DIFFERENTIAL_WAV_DIR` to a folder outside the repository.
-Set `SOLSTICE_DIFFERENTIAL_FILTER` to a case ID or family first.
-The harness writes 32-bit float stereo WAV pairs from the same post-latency trim that the metrics use.
-The `index.json` file links each pair to the case outcome and metrics.
-The repository does not store these WAV files.
+The runner writes each campaign run to a new folder `<UTC time>Z-<Git revision>` in `%USERPROFILE%\Documents\SolsticeParityWavs`.
+Use `--root` to select a different folder. If the run folder exists, the run stops and does not overwrite it.
+The run folder has a 32-bit float stereo WAV pair for each render of each case and anchor. Each pair uses the same post-latency trim that the metrics use.
+The run folder also has `campaign.json`, `index.json`, and `report.html`. The report has one row for each case and anchor, with the outcome, the first failed metric or the blocker, and the A and B WAV links.
+A case that stops before both engines render aligned audio shows `No WAV`.
+`SOLSTICE_DIFFERENTIAL_OUTPUT` writes a second copy of `campaign.json`.
+To run part of the campaign, add `--filter` with a case ID or family. The runner ignores an old `SOLSTICE_DIFFERENTIAL_FILTER` value.
+The repository does not store these files. Do not commit or upload them.
 
 The live comparison exits `1` for the mismatches and the blocked case. The portable fixture test matches all 556 frozen preset hashes across 146 settings. The native compiler accepts 238 and rejects 318. Compile acceptance does not show sound parity.
 

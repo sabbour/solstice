@@ -109,7 +109,7 @@ The independent engine must not read an external ROLI implementation library. It
 
 The repository must not contain ROLI binaries, factory presets, samples, wavetables, or other extracted assets. Render proof files contain scalar metrics and generated reference plots, not proprietary audio.
 
-The local proof runner can export aligned 32-bit float WAV pairs for listening. Each case has one Equator2 file and one Solstice file. Both files use the same trim, latency compensation, sample rate, channel order, and MIDI timeline. The runner also writes an HTML report with A/B audio controls, waveform and spectrum graphs, the case outcome, and the first failed metric. The HTML report reads local files only and does not upload audio. The WAV files and report stay in an ignored build or session directory.
+Every local real-host proof run exports an aligned 32-bit float WAV pair for each render of each case and anchor. Each pair has one Equator2 file and one Solstice file. Both files use the same trim, latency compensation, sample rate, channel order, and MIDI timeline. A case that stops before both engines render aligned audio has no WAV pair, and its report row shows the exact blocker. Each run also writes an HTML report with one row for each case and anchor, A/B audio controls, waveform and spectrum graphs, the case outcome, and the first failed metric. The HTML report reads local files only and does not upload audio. Each run writes the WAV files and the report to a new local folder outside Git. A run never overwrites the folder of an earlier run.
 
 ## Acceptance
 
@@ -123,8 +123,8 @@ The local proof runner can export aligned 32-bit float WAV pairs for listening. 
 8. The independent engine renders the same preset with the same MIDI twice and returns the same samples on the same sample rate and block size.
 9. The Solstice engine does not require ROLI Studio Player to be installed.
 10. The VST3 engine keeps all current state readback and real-host acceptance behavior.
-11. The local differential runner creates an HTML report for selected pass and mismatch cases. The report has synchronized A/B audio controls, waveform plots, metric plots, case metadata, and links to the scalar evidence.
-12. The HTML report and exported WAV files stay outside Git. The report opens from disk and plays the local aligned files without a network service.
+11. Each real-host differential campaign run creates an HTML report with one row for each case and anchor. Each row shows the outcome, the first failed metric or the exact blocker, and the A and B WAV links of each render. A case without aligned renders shows `No WAV`. The report has synchronized A/B audio controls, waveform plots, metric plots, case metadata, and links to the scalar evidence.
+12. The HTML report and exported WAV files stay outside Git. Each run writes a new folder and does not overwrite an earlier run. The report opens from disk and plays the local aligned files without a network service.
 
 ### Modulation rejection evidence
 

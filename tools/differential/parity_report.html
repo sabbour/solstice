@@ -1,0 +1,1266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'self' file:; style-src 'unsafe-inline'; media-src 'self' file:; img-src data:">
+<title>Solstice parity report</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: dark;
+  --chrome: #0e0e10;
+  --window: #131315;
+  --display: #0c0c0e;
+  --panel: #1b1b1e;
+  --well: #111113;
+  --raised: #232327;
+  --track: #2c2c31;
+  --hairline: #222226;
+  --ink: #f2f2ef;
+  --ink-2: #b8b8b4;
+  --caption: #8c8c88;
+  --a: #ff9a1f;
+  --b: #27cbdd;
+  --residual: #7b6dff;
+  --pass: #46cb75;
+  --fail: #f0302f;
+  --fail-ink: #ff6b68;
+  --block: #f7b84c;
+  --focus: #f2f2ef;
+  --radius: 6px;
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--window); color: var(--ink); font: 14px/1.45 var(--font); }
+a { color: var(--b); text-underline-offset: 2px; }
+a:hover { color: var(--ink); }
+code, .mono { font-family: var(--mono); font-size: 12.5px; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.skip { position: absolute; left: 8px; top: -48px; z-index: 10; padding: 8px 12px; background: var(--ink); color: var(--chrome); border-radius: var(--radius); }
+.skip:focus { top: 8px; }
+
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 14px 20px; background: var(--chrome); border-bottom: 1px solid var(--hairline); }
+.brand h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: 0.01em; }
+.brand p { margin: 2px 0 0; color: var(--caption); font-size: 12.5px; }
+.totals { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.total { display: flex; align-items: baseline; gap: 6px; padding: 4px 10px; border: 1px solid var(--track); border-radius: 999px; background: var(--well); }
+.total dt { color: var(--ink-2); font-size: 12.5px; }
+.total dd { margin: 0; font-family: var(--mono); font-weight: 600; }
+.total.tone-fail dd { color: var(--fail-ink); }
+.total.tone-block dd { color: var(--block); }
+.total.tone-pass dd { color: var(--pass); }
+.sources { margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; }
+
+.layout { display: grid; grid-template-columns: minmax(460px, 46%) minmax(0, 1fr); }
+.cases { position: sticky; top: 0; height: 100vh; border-right: 1px solid var(--hairline); background: var(--chrome); display: flex; flex-direction: column; min-height: 0; }
+.cases-head { padding: 12px; display: grid; gap: 8px; border-bottom: 1px solid var(--hairline); background: var(--chrome); }
+.segmented { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; background: var(--well); border: 1px solid var(--track); border-radius: var(--radius); }
+.segmented button { flex: 1 1 auto; min-height: 30px; padding: 4px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+.segmented button:hover { color: var(--ink); background: var(--raised); }
+.segmented button[aria-pressed="true"] { background: var(--track); color: var(--ink); box-shadow: inset 0 0 0 1px #3a3a40; }
+.search { width: 100%; min-height: 32px; padding: 5px 10px; background: var(--well); border: 1px solid var(--track); border-radius: var(--radius); }
+.search::placeholder { color: var(--caption); }
+.case-count { margin: 0; color: var(--caption); font-size: 12px; }
+.case-table-wrap { overflow: auto; flex: 1 1 auto; min-height: 0; }
+.case-table th, .case-table td { padding: 7px 10px; vertical-align: top; white-space: normal; }
+.case-table thead th { z-index: 1; background: var(--chrome); }
+.case-table tbody tr:hover { background: var(--panel); }
+.case-table tbody tr.current { background: var(--raised); box-shadow: inset 3px 0 0 var(--ink-2); }
+.case-table .col-outcome { width: 1%; white-space: nowrap; }
+.case-table .col-audio { width: 1%; white-space: nowrap; }
+.case-item { display: block; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.case-id { display: block; font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.case-item:hover .case-id { text-decoration: underline; text-underline-offset: 2px; }
+.case-sub { display: block; color: var(--caption); font-size: 12px; overflow-wrap: anywhere; }
+.outcome { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.result { display: block; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.result code { color: var(--ink); }
+.result.tone-fail code { color: var(--fail-ink); }
+.result.tone-block { color: var(--block); }
+.wav-runs { display: grid; gap: 4px; }
+.wav-run { display: flex; align-items: center; gap: 4px; }
+.wav-run .run-number { width: 16px; color: var(--caption); font-family: var(--mono); font-size: 11.5px; }
+.wav { display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 7px; border: 1px solid currentColor; border-radius: 999px; font-size: 11.5px; font-weight: 700; text-decoration: none; }
+.wav.engine-a { color: var(--a); }
+.wav.engine-b { color: var(--b); }
+.wav:hover { color: var(--chrome); }
+.wav.engine-a:hover { background: var(--a); }
+.wav.engine-b:hover { background: var(--b); }
+.no-wav { color: var(--caption); font-size: 12px; }
+.dot { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 1; margin-top: 1px; }
+.tone-pass.dot { background: rgba(70, 203, 117, 0.16); color: var(--pass); }
+.tone-quiet.dot { background: rgba(184, 184, 180, 0.12); color: var(--ink-2); }
+.tone-fail.dot { background: rgba(240, 48, 47, 0.2); color: var(--fail-ink); }
+.tone-block.dot { background: rgba(247, 184, 76, 0.18); color: var(--block); }
+.empty { padding: 16px; color: var(--caption); }
+.no-audio { margin: 0 0 16px; padding: 14px; border: 1px dashed var(--track); border-radius: var(--radius); color: var(--ink-2); }
+.transport button:disabled, .transport input:disabled { opacity: 0.4; cursor: not-allowed; }
+
+main { min-width: 0; padding: 0 20px 40px; }
+main:focus { outline: none; }
+.transport { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 -20px 16px; padding: 10px 20px; background: rgba(19, 19, 21, 0.94); border-bottom: 1px solid var(--hairline); backdrop-filter: blur(6px); }
+.play { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 16px 6px 12px; border: 0; border-radius: 999px; background: var(--ink); color: var(--chrome); font-weight: 600; cursor: pointer; }
+.play:hover { background: #ffffff; }
+.play svg { width: 14px; height: 14px; fill: currentColor; }
+.engines { display: flex; gap: 2px; padding: 2px; background: var(--well); border: 1px solid var(--track); border-radius: 999px; }
+.engines button { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 14px 4px 6px; border: 0; border-radius: 999px; background: transparent; color: var(--ink-2); cursor: pointer; }
+.engines button:hover { color: var(--ink); }
+.engines .letter { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-weight: 700; font-size: 12px; border: 1.5px solid currentColor; }
+#engine-a .letter { color: var(--a); }
+#engine-b .letter { color: var(--b); }
+#engine-a[aria-pressed="true"] { background: rgba(255, 154, 31, 0.16); color: var(--ink); box-shadow: inset 0 0 0 1px rgba(255, 154, 31, 0.55); }
+#engine-b[aria-pressed="true"] { background: rgba(39, 203, 221, 0.14); color: var(--ink); box-shadow: inset 0 0 0 1px rgba(39, 203, 221, 0.55); }
+#engine-a[aria-pressed="true"] .letter { background: var(--a); color: var(--chrome); border-color: var(--a); }
+#engine-b[aria-pressed="true"] .letter { background: var(--b); color: var(--chrome); border-color: var(--b); }
+.seek-wrap { display: flex; align-items: center; gap: 10px; flex: 1 1 260px; min-width: 200px; }
+.clock { font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+input[type="range"] { flex: 1 1 auto; accent-color: var(--ink); min-width: 120px; height: 28px; background: transparent; }
+.toggle { min-height: 32px; padding: 4px 12px; border: 1px solid var(--track); border-radius: 999px; background: var(--well); color: var(--ink-2); cursor: pointer; }
+.toggle:hover { color: var(--ink); }
+.toggle[aria-pressed="true"] { color: var(--ink); background: var(--track); border-color: #46464d; }
+.runs { display: flex; gap: 4px; align-items: center; }
+.runs .label { color: var(--caption); font-size: 12px; margin-right: 2px; }
+.transport-error { flex-basis: 100%; margin: 0; color: var(--fail-ink); font-size: 12.5px; }
+
+.case-head { display: grid; gap: 10px; margin-bottom: 16px; }
+.title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.title-row h2 { margin: 0; font-family: var(--mono); font-size: 19px; font-weight: 600; overflow-wrap: anywhere; }
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; border: 1px solid currentColor; }
+.badge.tone-pass { color: var(--pass); }
+.badge.tone-quiet { color: var(--ink-2); }
+.badge.tone-fail { color: var(--fail-ink); }
+.badge.tone-block { color: var(--block); }
+.meta { color: var(--caption); font-size: 12.5px; }
+.callout { padding: 12px 14px; border-radius: var(--radius); background: var(--panel); border-left: 3px solid var(--pass); }
+.callout.tone-fail { border-left-color: var(--fail); background: rgba(240, 48, 47, 0.08); }
+.callout.tone-block { border-left-color: var(--block); background: rgba(247, 184, 76, 0.07); }
+.callout.tone-quiet { border-left-color: var(--ink-2); }
+.callout h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.callout p { margin: 0; }
+.callout .values { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 18px; font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); }
+.levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 0; }
+.level { padding: 8px 12px; background: var(--panel); border-radius: var(--radius); border-top: 2px solid var(--track); }
+.level.engine-a { border-top-color: var(--a); }
+.level.engine-b { border-top-color: var(--b); }
+.level.residual { border-top-color: var(--residual); }
+.level dt { color: var(--caption); font-size: 12px; }
+.level dd { margin: 2px 0 0; font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.panel { margin-bottom: 16px; background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--radius); }
+.panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; padding: 10px 14px 0; }
+.panel-head h3 { margin: 0; font-size: 13.5px; font-weight: 600; }
+.panel-head p { margin: 0; color: var(--caption); font-size: 12px; }
+.plot { padding: 10px 14px 14px; }
+canvas { display: block; width: 100%; border-radius: 4px; background: var(--display); }
+#waveform { height: 270px; cursor: crosshair; touch-action: none; }
+#spectrum { height: 240px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--ink-2); }
+.legend li { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.swatch.a { background: var(--a); }
+.swatch.b { background: var(--b); }
+.swatch.residual { background: var(--residual); }
+.swatch.window { background: rgba(242, 242, 239, 0.25); height: 10px; }
+
+.table-wrap { overflow-x: auto; padding: 6px 0 4px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 14px; text-align: left; border-bottom: 1px solid var(--hairline); white-space: nowrap; }
+thead th { position: sticky; top: 0; font-size: 12px; font-weight: 600; color: var(--caption); background: var(--panel); }
+tbody th { font-weight: 400; }
+td.num { text-align: right; font-family: var(--mono); font-size: 12.5px; }
+thead th.num { text-align: right; }
+tr.fail td.num.diff { color: var(--fail-ink); }
+tr.first { background: rgba(240, 48, 47, 0.1); }
+tr.first th { box-shadow: inset 3px 0 0 var(--fail); }
+.tag { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: rgba(240, 48, 47, 0.2); color: var(--fail-ink); }
+.meter-wrap { display: flex; align-items: center; gap: 8px; min-width: 150px; }
+.meter { position: relative; flex: 1 1 auto; height: 8px; border-radius: 4px; background: var(--well); overflow: hidden; }
+.meter .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--pass); border-radius: 4px; }
+.meter .fill.over { background: var(--fail); }
+.meter .limit { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; background: var(--ink-2); }
+.ratio { width: 44px; text-align: right; font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 18px; margin: 0; padding: 12px 14px 14px; }
+.facts dt { color: var(--caption); font-size: 12.5px; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.files { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.keys { margin: 0; padding: 10px 14px 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 16px; font-size: 12.5px; color: var(--ink-2); }
+.keys div { display: flex; gap: 8px; align-items: baseline; }
+kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px solid var(--track); border-bottom-width: 2px; border-radius: 4px; background: var(--well); font-family: var(--mono); font-size: 11.5px; color: var(--ink); text-align: center; }
+
+@media (max-width: 1100px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .cases { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--hairline); }
+  .case-table-wrap { max-height: 46vh; }
+  .sources { margin-left: 0; }
+}
+@media (max-width: 600px) {
+  .top, main { padding-left: 12px; padding-right: 12px; }
+  .transport { margin: 0 -12px 14px; padding: 8px 12px; }
+  #waveform { height: 230px; }
+  #spectrum { height: 210px; }
+  .facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .facts dd { margin-bottom: 8px; }
+}
+@media (forced-colors: active) {
+  .case-table tbody tr.current, .segmented button[aria-pressed="true"], .engines button[aria-pressed="true"], .toggle[aria-pressed="true"] { outline: 2px solid Highlight; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#case-detail">Skip to the case</a>
+<header class="top">
+  <div class="brand">
+    <h1>Solstice parity report</h1>
+    <p id="summary"></p>
+  </div>
+  <dl class="totals" id="totals" aria-label="Case outcomes"></dl>
+  <nav class="sources" id="sources" aria-label="Source files"></nav>
+</header>
+<div class="layout">
+  <nav class="cases" aria-label="Cases">
+    <div class="cases-head">
+      <div class="segmented" id="filters" role="group" aria-label="Show cases by outcome"></div>
+      <label class="visually-hidden" for="search">Find a case</label>
+      <input class="search" id="search" type="search" placeholder="Find a case or family" autocomplete="off">
+      <p class="case-count" id="case-count" aria-live="polite"></p>
+    </div>
+    <div class="case-table-wrap">
+      <table class="case-table">
+        <caption class="visually-hidden">One row for each case and anchor run. A and B open the Equator2 and Solstice WAV files of each render run.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Case</th>
+            <th scope="col" class="col-outcome">Outcome</th>
+            <th scope="col">Metric or blocker</th>
+            <th scope="col" class="col-audio">WAV A / B</th>
+          </tr>
+        </thead>
+        <tbody id="case-list"></tbody>
+      </table>
+      <p class="empty" id="case-empty" hidden>No case agrees with the filter.</p>
+    </div>
+  </nav>
+  <main id="case-detail" tabindex="-1">
+    <section class="transport" aria-label="Playback">
+      <button class="play" id="play" type="button" aria-keyshortcuts="Space K">
+        <svg id="play-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z"/></svg>
+        <span id="play-label">Play</span>
+      </button>
+      <div class="engines" role="group" aria-label="Audible engine">
+        <button id="engine-a" type="button" aria-pressed="true" aria-keyshortcuts="A"><span class="letter" aria-hidden="true">A</span>Equator2</button>
+        <button id="engine-b" type="button" aria-pressed="false" aria-keyshortcuts="B"><span class="letter" aria-hidden="true">B</span>Solstice</button>
+      </div>
+      <div class="seek-wrap">
+        <label class="visually-hidden" for="seek">Playback position</label>
+        <input id="seek" type="range" min="0" max="1" step="0.001" value="0">
+        <span class="clock" id="clock" aria-hidden="true">0:00.000</span>
+      </div>
+      <button class="toggle" id="loop" type="button" aria-pressed="false" aria-keyshortcuts="L">Loop</button>
+      <div class="runs" id="runs" role="group" aria-label="Render run"></div>
+      <p class="transport-error" id="transport-error" role="alert" hidden></p>
+    </section>
+
+    <div id="detail"></div>
+
+    <div id="audio-panels">
+    <section class="panel" aria-labelledby="waveform-title">
+      <div class="panel-head">
+        <h3 id="waveform-title">Waveform</h3>
+        <p>Select a point to move the playback position. The outcome uses the metrics, not the sample difference.</p>
+      </div>
+      <div class="plot">
+        <canvas id="waveform" role="img" aria-label="Waveform"></canvas>
+        <ul class="legend">
+          <li><span class="swatch a"></span>A Equator2</li>
+          <li><span class="swatch b"></span>B Solstice</li>
+          <li><span class="swatch residual"></span>A − B sample difference</li>
+          <li><span class="swatch window"></span>Soft and loud measurement ranges</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="spectrum-title">
+      <div class="panel-head">
+        <h3 id="spectrum-title">Spectrum</h3>
+        <p>Third-octave mid level in dBFS. Each value is the mean power of Hann windows across the trim.</p>
+      </div>
+      <div class="plot">
+        <canvas id="spectrum" role="img" aria-label="Spectrum"></canvas>
+        <ul class="legend">
+          <li><span class="swatch a"></span>A Equator2</li>
+          <li><span class="swatch b"></span>B Solstice</li>
+        </ul>
+      </div>
+    </section>
+    </div>
+
+    <section class="panel" aria-labelledby="metrics-title">
+      <div class="panel-head">
+        <h3 id="metrics-title">Metrics</h3>
+        <p id="metric-summary"></p>
+        <button class="toggle" id="failed-only" type="button" aria-pressed="false">Show failed metrics only</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <caption class="visually-hidden">Scalar metrics for Equator2 and Solstice. The bar shows the difference as a part of the tolerance.</caption>
+          <thead>
+            <tr>
+              <th scope="col">Metric</th>
+              <th scope="col" class="num">A Equator2</th>
+              <th scope="col" class="num">B Solstice</th>
+              <th scope="col" class="num">Difference</th>
+              <th scope="col" class="num">Tolerance</th>
+              <th scope="col">Tolerance used</th>
+            </tr>
+          </thead>
+          <tbody id="metric-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="facts-title">
+      <div class="panel-head"><h3 id="facts-title">Case data</h3></div>
+      <dl class="facts" id="facts"></dl>
+    </section>
+
+    <section class="panel" aria-labelledby="keys-title">
+      <div class="panel-head"><h3 id="keys-title">Keyboard</h3></div>
+      <dl class="keys">
+        <div><dt><kbd>Space</kbd> <kbd>K</kbd></dt><dd>Play or pause</dd></div>
+        <div><dt><kbd>A</kbd> <kbd>B</kbd></dt><dd>Hear Equator2 or Solstice</dd></div>
+        <div><dt><kbd>X</kbd></dt><dd>Switch the engine</dd></div>
+        <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Move 0.1 s, with Shift 1 s</dd></div>
+        <div><dt><kbd>Home</kbd></dt><dd>Go to the start</dd></div>
+        <div><dt><kbd>L</kbd></dt><dd>Loop on or off</dd></div>
+        <div><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Previous or next case</dd></div>
+        <div><dt><kbd>1</kbd>–<kbd>9</kbd></dt><dd>Select a render run</dd></div>
+      </dl>
+    </section>
+  </main>
+</div>
+<p class="visually-hidden" id="announce" aria-live="polite"></p>
+<audio id="audio-a" preload="auto"></audio>
+<audio id="audio-b" preload="auto"></audio>
+<script id="report-data" type="application/json">__REPORT_DATA__</script>
+<script>
+(() => {
+  'use strict';
+  const data = JSON.parse(document.getElementById('report-data').textContent);
+  const $ = (id) => document.getElementById(id);
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const STATUS = {
+    'audible-pass': { label: 'Audible pass', tone: 'pass', icon: '✓' },
+    'metric-pass': { label: 'Metric pass', tone: 'pass', icon: '✓' },
+    'silence-pass': { label: 'Silence pass', tone: 'quiet', icon: '○' },
+    'mismatch': { label: 'Mismatch', tone: 'fail', icon: '✕' },
+    'blocked': { label: 'Blocked', tone: 'block', icon: '!' },
+    'anchor': { label: 'Anchor', tone: 'quiet', icon: '◆' },
+  };
+  const FILTERS = [
+    { id: 'all', label: 'All' },
+    { id: 'mismatch', label: 'Mismatch' },
+    { id: 'blocked', label: 'Blocked' },
+    { id: 'pass', label: 'Pass' },
+    { id: 'anchor', label: 'Anchor' },
+  ];
+  const ENGINE = { a: 'Equator2', b: 'Solstice' };
+  const length = data.frames / data.sampleRate;
+  const media = { a: $('audio-a'), b: $('audio-b') };
+  const state = { index: -1, run: 0, engine: 'a', filter: 'all', query: '', loop: false, failedOnly: false };
+  // analysis.js files in the case folders call parityAnalysis. A file URL cannot use fetch.
+  const analyses = new Map();
+  const analysisErrors = new Set();
+  const requested = new Set();
+  window.parityAnalysis = (id, runs) => {
+    analyses.set(id, runs);
+    const item = currentCase();
+    if (item && item.id === id) renderAnalysis();
+  };
+  let loadToken = 0;
+  let frameRequest = 0;
+  let waveLayer = null;
+
+  function h(tag, props, children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(props || {})) {
+      if (value == null || value === false) continue;
+      if (key === 'class') node.className = value;
+      else if (key === 'text') node.textContent = value;
+      else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+      else node.setAttribute(key, value === true ? '' : String(value));
+    }
+    for (const child of [].concat(children == null ? [] : children)) {
+      if (child == null || child === false) continue;
+      node.append(child.nodeType ? child : document.createTextNode(String(child)));
+    }
+    return node;
+  }
+  const statusOf = (item) => STATUS[item.status] || { label: item.status, tone: 'quiet', icon: '?' };
+  const currentCase = () => data.cases[state.index];
+  const currentRun = () => (currentCase() ? currentCase().runs[state.run] || null : null);
+  const currentAnalysis = () => {
+    const item = currentCase();
+    const run = currentRun();
+    const runs = item && run ? analyses.get(item.id) : null;
+    return runs ? runs.find((entry) => entry.run === run.run) || null : null;
+  };
+  const master = () => media[state.engine];
+  const follower = () => media[state.engine === 'a' ? 'b' : 'a'];
+  const isPlaying = () => !master().paused && !master().ended;
+
+  function number(value, digits) {
+    if (value == null || !Number.isFinite(value)) return '—';
+    const text = Math.abs(value).toFixed(digits);
+    return (value < 0 && Number(text) !== 0 ? '−' : '') + text;
+  }
+  const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+  const digitsFor = (name) => (name === 'onsetFrame' ? 0 : 3);
+  const unitFor = (name) => (name === 'onsetFrame' ? ' frames' : /Db$/.test(name) ? ' dB' : '');
+  function clockText(seconds) {
+    const safe = Math.max(0, seconds || 0);
+    const minutes = Math.floor(safe / 60);
+    return `${minutes}:${(safe - minutes * 60).toFixed(3).padStart(6, '0')}`;
+  }
+  function announce(text) {
+    const node = $('announce');
+    node.textContent = '';
+    window.setTimeout(() => { node.textContent = text; }, 30);
+  }
+
+  function renderHeader() {
+    const counts = data.counts || {};
+    const pairs = data.cases.reduce((sum, item) => sum + item.runs.length, 0);
+    const silent = data.cases.filter((item) => !item.runs.length).length;
+    $('summary').textContent = `Run ${data.runId || '—'}. ${plural(data.cases.length, 'row')}, ${plural(pairs, 'WAV pair')}, ${plural(silent, 'row')} without WAV. ${data.sampleRate} Hz, ${data.channels} channels, ${data.frames} frames.`;
+    const totals = $('totals');
+    for (const status of ['mismatch', 'blocked', 'audible-pass', 'metric-pass', 'silence-pass', 'anchor']) {
+      const info = STATUS[status];
+      totals.append(h('div', { class: `total tone-${info.tone}` }, [
+        h('dt', { text: info.label }), h('dd', { text: String(counts[status] || 0) }),
+      ]));
+    }
+    const links = data.links || {};
+    const sources = $('sources');
+    for (const [key, label] of [['index', 'index.json'], ['campaign', 'Campaign JSON'], ['design', 'Design'], ['manifest', 'Case manifest'], ['harness', 'Harness']]) {
+      if (links[key]) sources.append(h('a', { href: links[key], text: label }));
+    }
+  }
+
+  function renderFilters() {
+    const group = $('filters');
+    group.replaceChildren();
+    for (const filter of FILTERS) {
+      const count = filter.id === 'all' ? data.cases.length : data.cases.filter((item) => item.outcome === filter.id).length;
+      group.append(h('button', {
+        type: 'button', 'aria-pressed': String(state.filter === filter.id),
+        onclick: () => { state.filter = filter.id; renderFilters(); renderCaseList(); },
+      }, `${filter.label} ${count}`));
+    }
+  }
+
+  function visibleCases() {
+    return data.cases
+      .map((item, index) => ({ item, index }))
+      .filter(({ item }) => (state.filter === 'all' || item.outcome === state.filter)
+        && (!state.query || `${item.id} ${item.family || ''} ${item.status}`.toLowerCase().includes(state.query)));
+  }
+
+  function resultCell(item) {
+    if (item.firstFailedMetric) {
+      const metric = item.metrics.find((entry) => entry.name === item.firstFailedMetric);
+      const digits = digitsFor(item.firstFailedMetric);
+      return h('span', { class: 'result tone-fail' }, [
+        h('code', { text: item.firstFailedMetric }),
+        metric ? ` difference ${number(metric.difference, digits)}, tolerance ${number(metric.tolerance, digits)}` : null,
+      ]);
+    }
+    if (item.firstFailure) {
+      return h('span', { class: `result tone-${statusOf(item).tone}` }, [
+        h('code', { text: item.firstFailure.stage }), `: ${item.firstFailure.message}`,
+      ]);
+    }
+    if (item.kind === 'anchor') return h('span', { class: 'result', text: `Load-history anchor after ${plural(item.position ?? 0, 'case')}` });
+    const count = item.metrics.length;
+    return h('span', { class: 'result', text: item.status === 'silence-pass' ? 'Both engines are silent.' : `${plural(count, 'metric')} in tolerance` });
+  }
+
+  function audioCell(item) {
+    if (!item.runs.length) return h('span', { class: 'no-wav', text: 'No WAV' });
+    return h('div', { class: 'wav-runs' }, item.runs.map((run) => h('div', { class: 'wav-run' }, [
+      h('span', { class: 'run-number', 'aria-hidden': 'true', text: String(run.run) }),
+      h('a', { class: 'wav engine-a', href: run.equator2.href, target: '_blank', rel: 'noopener', title: run.equator2.file, 'aria-label': `Run ${run.run} A Equator2 WAV, ${run.equator2.file}`, text: 'A' }),
+      h('a', { class: 'wav engine-b', href: run.solstice.href, target: '_blank', rel: 'noopener', title: run.solstice.file, 'aria-label': `Run ${run.run} B Solstice WAV, ${run.solstice.file}`, text: 'B' }),
+    ])));
+  }
+
+  function renderCaseList() {
+    const list = $('case-list');
+    list.replaceChildren();
+    const shown = visibleCases();
+    for (const { item, index } of shown) {
+      const info = statusOf(item);
+      const current = index === state.index;
+      list.append(h('tr', { class: current ? 'current' : null }, [
+        h('th', { scope: 'row' }, h('button', {
+          type: 'button', class: 'case-item', 'data-index': index,
+          'aria-current': current ? 'true' : null,
+          onclick: () => selectCase(index),
+        }, [
+          h('span', { class: 'case-id', text: item.id }),
+          h('span', { class: 'case-sub', text: item.family || '' }),
+        ])),
+        h('td', { class: 'col-outcome' }, h('span', { class: 'outcome' }, [
+          h('span', { class: `dot tone-${info.tone}`, 'aria-hidden': 'true', text: info.icon }), info.label,
+        ])),
+        h('td', {}, resultCell(item)),
+        h('td', { class: 'col-audio' }, audioCell(item)),
+      ]));
+    }
+    $('case-empty').hidden = shown.length > 0;
+    $('case-count').textContent = `${shown.length} of ${data.cases.length} rows shown`;
+  }
+
+  function selectCase(index, options) {
+    const settings = Object.assign({ run: 0, keepTime: false, focusDetail: false }, options);
+    if (!data.cases[index]) return;
+    const sameCase = index === state.index;
+    state.index = index;
+    state.run = Math.max(0, Math.min(settings.run, data.cases[index].runs.length - 1));
+    renderCaseList();
+    renderDetail();
+    loadAudio(settings.keepTime && sameCase);
+    writeHash();
+    if (settings.focusDetail) $('case-detail').focus();
+  }
+
+  function selectRun(run) {
+    const item = currentCase();
+    if (!item || run < 0 || run >= item.runs.length || run === state.run) return;
+    state.run = run;
+    renderDetail();
+    loadAudio(true);
+    writeHash();
+    announce(`Run ${item.runs[run].run}`);
+  }
+
+  function step(delta) {
+    const shown = visibleCases().map(({ index }) => index);
+    if (!shown.length) return;
+    const at = shown.indexOf(state.index);
+    const next = at < 0 ? shown[0] : shown[Math.max(0, Math.min(shown.length - 1, at + delta))];
+    if (next !== state.index) {
+      selectCase(next);
+      const button = document.querySelector(`.case-item[data-index="${next}"]`);
+      if (button) button.scrollIntoView({ block: 'nearest' });
+      announce(`${data.cases[next].id}. ${statusOf(data.cases[next]).label}.`);
+    }
+  }
+
+  function writeHash() {
+    const item = currentCase();
+    if (!item) return;
+    const run = currentRun();
+    const hash = `#case=${encodeURIComponent(item.id)}${run ? `&run=${run.run}` : ''}`;
+    try { history.replaceState(null, '', hash); } catch (error) { /* A file URL can refuse a state change. */ }
+  }
+
+  function readHash() {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const id = params.get('case');
+    const index = data.cases.findIndex((item) => item.id === id);
+    if (index < 0) return false;
+    const runNumber = Number(params.get('run'));
+    const run = Math.max(0, data.cases[index].runs.findIndex((entry) => entry.run === runNumber));
+    selectCase(index, { run });
+    return true;
+  }
+
+  function metricLine(item, name) {
+    const metric = item.metrics.find((entry) => entry.name === name);
+    if (!metric) return null;
+    const digits = digitsFor(name);
+    const unit = unitFor(name);
+    return h('div', { class: 'values' }, [
+      h('span', { text: `A ${number(metric.equator2, digits)}${unit}` }),
+      h('span', { text: `B ${number(metric.solstice, digits)}${unit}` }),
+      h('span', { text: `Difference ${number(metric.difference, digits)}${unit}` }),
+      h('span', { text: `Tolerance ${number(metric.tolerance, digits)}${unit}` }),
+    ]);
+  }
+
+  function callout(item) {
+    const info = statusOf(item);
+    if (item.firstFailedMetric) {
+      return h('div', { class: `callout tone-${info.tone}` }, [
+        h('h3', { text: 'First failed metric' }),
+        h('p', {}, h('code', { text: item.firstFailedMetric })),
+        metricLine(item, item.firstFailedMetric),
+      ]);
+    }
+    if (item.firstFailure) {
+      return h('div', { class: `callout tone-${info.tone}` }, [
+        h('h3', { text: `First failure: ${item.firstFailure.stage}` }),
+        h('p', { text: item.firstFailure.message }),
+      ]);
+    }
+    if (item.kind === 'anchor') {
+      return h('div', { class: `callout tone-${info.tone}` }, [
+        h('h3', { text: 'Load-history anchor' }),
+        h('p', { text: `Both engines render the default wavetable preset after ${plural(item.position ?? 0, 'campaign case')}. Compare the anchors to find a change that comes from the load history.` }),
+      ]);
+    }
+    const change = item.audibleChange;
+    const text = item.status === 'silence-pass'
+      ? 'Both engines are silent in all renders.'
+      : 'All metrics are in tolerance.';
+    return h('div', { class: `callout tone-${info.tone}` }, [
+      h('h3', { text: info.label }),
+      h('p', { text }),
+      change ? h('p', { class: 'meta', text: `Equator2 moves ${change.metric} by ${number(change.difference, 3)}${unitFor(change.metric)} from control case ${change.controlCaseId}. The tolerance is ${number(change.tolerance, 3)}${unitFor(change.metric)}.` }) : null,
+    ]);
+  }
+
+  function renderDetail() {
+    const item = currentCase();
+    const run = currentRun();
+    const detail = $('detail');
+    detail.replaceChildren();
+    $('audio-panels').hidden = !run;
+    for (const id of ['play', 'engine-a', 'engine-b', 'seek', 'loop']) $(id).disabled = !run;
+    if (!item) {
+      detail.append(h('p', { class: 'empty', text: 'The index has no cases.' }));
+      return;
+    }
+    const info = statusOf(item);
+    const where = run ? `run ${run.run} of ${item.runs.length}` : null;
+    const missing = item.kind === 'anchor'
+      ? 'No WAV. The anchor stopped before both engines rendered aligned audio.'
+      : 'No WAV. The case stopped before both engines rendered aligned audio.';
+    detail.append(h('section', { class: 'case-head', 'aria-labelledby': 'case-title' }, [
+      h('div', { class: 'title-row' }, [
+        h('h2', { id: 'case-title', text: item.id }),
+        h('span', { class: `badge tone-${info.tone}` }, [h('span', { 'aria-hidden': 'true', text: info.icon }), info.label]),
+        h('span', { class: 'meta', text: [item.family, item.source, where].filter(Boolean).join(' · ') }),
+      ]),
+      callout(item),
+      run ? h('dl', { class: 'levels', id: 'levels' }) : h('p', { class: 'no-audio', text: missing }),
+    ]));
+    renderRuns();
+    renderMetrics();
+    renderFacts();
+    requestAnalysis(item);
+    renderAnalysis();
+  }
+
+  function analysisStatus() {
+    const item = currentCase();
+    if (!item || currentAnalysis()) return null;
+    if (analysisErrors.has(item.id)) return `The browser cannot load ${item.analysis}. Run parity_report.py again to write it.`;
+    if (analyses.has(item.id)) return 'The analysis file has no data for this run.';
+    return 'Loading the analysis.';
+  }
+
+  function requestAnalysis(item) {
+    if (!item.analysis || analyses.has(item.id) || requested.has(item.id)) return;
+    requested.add(item.id);
+    const script = document.createElement('script');
+    script.src = item.analysis;
+    script.addEventListener('error', () => {
+      analysisErrors.add(item.id);
+      const current = currentCase();
+      if (current && current.id === item.id) renderAnalysis();
+    });
+    document.head.append(script);
+  }
+
+  function renderAnalysis() {
+    const node = $('levels');
+    if (node) {
+      const analysis = currentAnalysis();
+      const levels = analysis ? analysis.levels : {};
+      node.replaceChildren(
+        h('div', { class: 'level engine-a' }, [h('dt', { text: 'A Equator2 RMS and peak' }), h('dd', { text: `${number(levels.aRmsDb, 2)} / ${number(levels.aPeakDb, 2)} dBFS` })]),
+        h('div', { class: 'level engine-b' }, [h('dt', { text: 'B Solstice RMS and peak' }), h('dd', { text: `${number(levels.bRmsDb, 2)} / ${number(levels.bPeakDb, 2)} dBFS` })]),
+        h('div', { class: 'level residual' }, [h('dt', { text: 'A − B RMS' }), h('dd', { text: `${number(levels.residualRmsDb, 2)} dBFS` })]),
+      );
+    }
+    drawSpectrum();
+    buildWaveLayer();
+    drawWaveform();
+  }
+
+  function drawMessage(canvas, text) {
+    const { context } = prepare(canvas);
+    context.fillStyle = cssVar('--caption');
+    context.font = `12px ${cssVar('--font')}`;
+    context.fillText(text, 12, 24);
+    canvas.setAttribute('aria-label', text);
+  }
+
+  function renderRuns() {
+    const group = $('runs');
+    group.replaceChildren();
+    const item = currentCase();
+    if (!item || !item.runs.length) return;
+    group.append(h('span', { class: 'label', 'aria-hidden': 'true', text: 'Run' }));
+    item.runs.forEach((entry, index) => {
+      group.append(h('button', {
+        type: 'button', class: 'toggle', 'aria-pressed': String(index === state.run),
+        'aria-label': `Run ${entry.run}`, onclick: () => selectRun(index),
+      }, String(entry.run)));
+    });
+  }
+
+  function renderMetrics() {
+    const item = currentCase();
+    const body = $('metric-rows');
+    body.replaceChildren();
+    const failed = item.metrics.filter((metric) => metric.matches === false).length;
+    $('metric-summary').textContent = item.metrics.length
+      ? `${plural(item.metrics.length, 'metric')}. ${failed} outside tolerance. The line marks the tolerance.`
+      : 'This case has no metric values.';
+    $('failed-only').setAttribute('aria-pressed', String(state.failedOnly));
+    const rows = item.metrics.filter((metric) => !state.failedOnly || metric.matches === false);
+    if (!rows.length && item.metrics.length) {
+      body.append(h('tr', {}, h('td', { colspan: '6', class: 'meta', text: 'No metric is outside its tolerance.' })));
+    }
+    for (const metric of rows) {
+      const digits = digitsFor(metric.name);
+      const first = metric.name === item.firstFailedMetric;
+      const ratio = metric.tolerance > 0 ? metric.difference / metric.tolerance : (metric.difference > 0 ? Infinity : 0);
+      const fill = h('span', { class: `fill${metric.matches === false ? ' over' : ''}` });
+      fill.style.width = `${(Math.min(Number.isFinite(ratio) ? ratio : 2, 2) / 2 * 100).toFixed(1)}%`;
+      body.append(h('tr', { class: [metric.matches === false ? 'fail' : '', first ? 'first' : ''].join(' ').trim() || null }, [
+        h('th', { scope: 'row' }, [h('code', { text: metric.name }), first ? h('span', { class: 'tag', text: 'First failure' }) : null]),
+        h('td', { class: 'num', text: number(metric.equator2, digits) }),
+        h('td', { class: 'num', text: number(metric.solstice, digits) }),
+        h('td', { class: 'num diff', text: number(metric.difference, digits) }),
+        h('td', { class: 'num', text: number(metric.tolerance, digits) }),
+        h('td', {}, h('div', { class: 'meter-wrap' }, [
+          h('div', { class: 'meter', 'aria-hidden': 'true' }, [fill, h('span', { class: 'limit' })]),
+          h('span', { class: 'ratio', text: Number.isFinite(ratio) ? `${Math.round(ratio * 100)}%` : '∞' }),
+        ])),
+      ]));
+    }
+  }
+
+  function caseLink(id) {
+    if (!id) return 'None';
+    const index = data.cases.findIndex((item) => item.id === id);
+    if (index < 0) return h('code', { text: id });
+    return h('a', { href: `#case=${encodeURIComponent(id)}&run=1` }, h('code', { text: id }));
+  }
+
+  function renderFacts() {
+    const item = currentCase();
+    const run = currentRun();
+    const audio = item.audio || {};
+    const code = (value) => (value ? h('code', { text: value }) : '—');
+    const facts = [
+      ['Family', item.family || '—'],
+      item.kind === 'anchor' ? ['Anchor position', `After ${plural(item.position ?? 0, 'campaign case')}`] : null,
+      ['Source', item.source || '—'],
+      ['Field IDs', item.fieldIds.length ? item.fieldIds.join(', ') : 'None'],
+      ['Control case', caseLink(item.controlCaseId)],
+      ['Stochastic', item.stochastic ? 'Yes' : 'No'],
+      ['Exact Solstice repeats', item.exactSolsticeRepeats == null ? '—' : item.exactSolsticeRepeats ? 'Yes' : 'No'],
+      ['Preset SHA-256', code(item.presetSha256)],
+      run ? ['A render SHA-256', code(run.equator2.renderSha256)] : null,
+      run ? ['B render SHA-256', code(run.solstice.renderSha256)] : null,
+      run ? ['Latency', `A ${run.equator2.latencyFrames ?? '—'} frames, B ${run.solstice.latencyFrames ?? '—'} frames`] : null,
+      ['Render', `${audio.sampleRate || data.sampleRate} Hz, block ${audio.blockSize || '—'}, pre-roll ${audio.preRollFrames ?? '—'} frames, ${data.frames} measured frames`],
+      ['Files', run ? h('span', { class: 'files' }, [
+        h('a', { href: run.equator2.href, text: `A ${run.equator2.file}` }),
+        h('a', { href: run.solstice.href, text: `B ${run.solstice.file}` }),
+        h('a', { href: run.folder, text: 'Case folder' }),
+      ]) : 'No WAV'],
+    ];
+    const list = $('facts');
+    list.replaceChildren();
+    for (const [term, value] of facts.filter(Boolean)) list.append(h('dt', { text: term }), h('dd', {}, value));
+  }
+
+  function prepare(canvas) {
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.max(1, canvas.clientWidth);
+    const height = Math.max(1, canvas.clientHeight);
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    const context = canvas.getContext('2d');
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    return { context, width, height, ratio };
+  }
+
+  const WAVE_AXIS = 20;
+
+  function buildWaveLayer() {
+    const run = currentRun();
+    const canvas = $('waveform');
+    if (!run || !canvas.clientWidth) return;
+    const analysis = currentAnalysis();
+    if (!analysis) {
+      waveLayer = null;
+      drawMessage(canvas, analysisStatus());
+      return;
+    }
+    const ratio = window.devicePixelRatio || 1;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    const layer = document.createElement('canvas');
+    layer.width = Math.round(width * ratio);
+    layer.height = Math.round(height * ratio);
+    const context = layer.getContext('2d');
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const lanes = [
+      { key: 'a', label: 'A Equator2', color: cssVar('--a') },
+      { key: 'b', label: 'B Solstice', color: cssVar('--b') },
+      { key: 'residual', label: 'A − B', color: cssVar('--residual') },
+    ];
+    const plotHeight = height - WAVE_AXIS;
+    const laneHeight = plotHeight / lanes.length;
+    const wave = analysis.waveform;
+    let scale = 0;
+    for (const key of ['a', 'b']) {
+      for (const value of wave[key].max) scale = Math.max(scale, value);
+      for (const value of wave[key].min) scale = Math.max(scale, -value);
+    }
+    scale = scale > 0 ? scale : 1;
+    const item = currentCase();
+    const audio = item.audio || {};
+    const toX = (frame) => (frame / data.frames) * width;
+    context.fillStyle = 'rgba(242, 242, 239, 0.05)';
+    context.font = `11px ${cssVar('--font')}`;
+    for (const [label, begin, end] of [['Soft', audio.softWindowStart, audio.softWindowEnd], ['Loud', audio.loudWindowStart, audio.loudWindowEnd]]) {
+      if (begin == null || end == null) continue;
+      context.fillStyle = 'rgba(242, 242, 239, 0.06)';
+      context.fillRect(toX(begin), 0, toX(end) - toX(begin), plotHeight);
+      context.fillStyle = cssVar('--caption');
+      context.fillText(label, toX(begin) + 4, plotHeight - 4);
+    }
+    lanes.forEach((lane, laneIndex) => {
+      const top = laneIndex * laneHeight;
+      const middle = top + laneHeight / 2;
+      const amplitude = (laneHeight / 2 - 4) / scale;
+      context.strokeStyle = cssVar('--hairline');
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(0, Math.round(middle) + 0.5);
+      context.lineTo(width, Math.round(middle) + 0.5);
+      if (laneIndex > 0) { context.moveTo(0, Math.round(top) + 0.5); context.lineTo(width, Math.round(top) + 0.5); }
+      context.stroke();
+      const values = wave[lane.key];
+      const columns = values.min.length;
+      const columnWidth = width / columns;
+      context.fillStyle = lane.color;
+      for (let column = 0; column < columns; column += 1) {
+        const high = Math.min(scale, values.max[column]);
+        const low = Math.max(-scale, values.min[column]);
+        const y = middle - high * amplitude;
+        context.fillRect(column * columnWidth, y, Math.max(1, columnWidth + 0.4), Math.max(1, (high - low) * amplitude));
+      }
+      const active = lane.key === state.engine;
+      context.font = `${active ? 600 : 400} 11.5px ${cssVar('--font')}`;
+      const text = lane.key === 'residual' ? lane.label : `${lane.label}${active ? ' · audible' : ''}`;
+      const textWidth = context.measureText(text).width;
+      context.fillStyle = 'rgba(12, 12, 14, 0.8)';
+      context.fillRect(4, top + 4, textWidth + 12, 18);
+      context.fillStyle = active ? lane.color : cssVar('--ink-2');
+      context.fillText(text, 10, top + 17);
+    });
+    context.fillStyle = cssVar('--caption');
+    context.font = `11px ${cssVar('--mono')}`;
+    const scaleText = `±${scale.toPrecision(3)}`;
+    context.fillText(scaleText, width - context.measureText(scaleText).width - 6, 15);
+    const onset = item.metrics.find((metric) => metric.name === 'onsetFrame');
+    if (onset) {
+      context.setLineDash([3, 3]);
+      [['equator2', 0, cssVar('--a')], ['solstice', 1, cssVar('--b')]].forEach(([key, laneIndex, color]) => {
+        if (onset[key] == null) return;
+        const x = Math.round(toX(onset[key])) + 0.5;
+        context.strokeStyle = color;
+        context.beginPath();
+        context.moveTo(x, laneIndex * laneHeight);
+        context.lineTo(x, (laneIndex + 1) * laneHeight);
+        context.stroke();
+      });
+      context.setLineDash([]);
+    }
+    context.fillStyle = cssVar('--caption');
+    context.strokeStyle = cssVar('--track');
+    const stepSeconds = length > 4 ? 1 : length > 1 ? 0.25 : 0.1;
+    for (let time = 0; time <= length + 1e-9; time += stepSeconds) {
+      const x = (time / length) * width;
+      context.beginPath();
+      context.moveTo(Math.round(x) + 0.5, plotHeight);
+      context.lineTo(Math.round(x) + 0.5, plotHeight + 4);
+      context.stroke();
+      const label = `${Number(time.toFixed(2))} s`;
+      const labelWidth = context.measureText(label).width;
+      context.fillText(label, Math.min(width - labelWidth - 2, Math.max(2, x - labelWidth / 2)), height - 4);
+    }
+    waveLayer = { canvas: layer, width, height };
+    const levels = analysis.levels || {};
+    canvas.setAttribute('aria-label', `Waveform of ${item.id}, run ${run.run}. Equator2 peak ${number(levels.aPeakDb, 1)} dBFS. Solstice peak ${number(levels.bPeakDb, 1)} dBFS. Sample difference ${number(levels.residualRmsDb, 1)} dBFS RMS.`);
+  }
+
+  function drawWaveform() {
+    const canvas = $('waveform');
+    if (!waveLayer || !canvas.clientWidth) return;
+    if (waveLayer.width !== canvas.clientWidth || waveLayer.height !== canvas.clientHeight) buildWaveLayer();
+    if (!waveLayer) return;
+    const { context, width, height } = prepare(canvas);
+    context.drawImage(waveLayer.canvas, 0, 0, width, height);
+    const position = Math.min(1, (master().currentTime || 0) / length);
+    const x = Math.round(position * width) + 0.5;
+    context.strokeStyle = cssVar('--ink');
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.moveTo(x, 0);
+    context.lineTo(x, height - WAVE_AXIS);
+    context.stroke();
+  }
+
+  function drawSpectrum() {
+    const run = currentRun();
+    const canvas = $('spectrum');
+    if (!run || !canvas.clientWidth) return;
+    const analysis = currentAnalysis();
+    if (!analysis) {
+      drawMessage(canvas, analysisStatus());
+      return;
+    }
+    const { context, width, height } = prepare(canvas);
+    const spectrum = analysis.spectrum;
+    const margin = { left: 44, right: 12, top: 12, bottom: 22 };
+    const plotWidth = width - margin.left - margin.right;
+    const plotHeight = height - margin.top - margin.bottom;
+    const lowHz = 20;
+    const highHz = data.sampleRate / 2;
+    const toX = (hz) => margin.left + (Math.log10(hz / lowHz) / Math.log10(highHz / lowHz)) * plotWidth;
+    const values = [...spectrum.a, ...spectrum.b].filter((value) => value != null && value > -140);
+    context.font = `11px ${cssVar('--mono')}`;
+    if (!values.length) {
+      context.fillStyle = cssVar('--caption');
+      context.fillText('Both engines are silent or the trim is too short for one window.', margin.left, margin.top + 20);
+      canvas.setAttribute('aria-label', 'Spectrum. No level is above the floor.');
+      return;
+    }
+    const top = Math.ceil((Math.max(...values) + 3) / 10) * 10;
+    const bottom = Math.max(top - 100, Math.floor((Math.min(...values) - 3) / 10) * 10);
+    const toY = (db) => margin.top + ((top - Math.max(bottom, Math.min(top, db))) / (top - bottom)) * plotHeight;
+    context.strokeStyle = cssVar('--hairline');
+    context.fillStyle = cssVar('--caption');
+    context.lineWidth = 1;
+    const gridStep = top - bottom > 60 ? 20 : 10;
+    for (let db = bottom; db <= top; db += gridStep) {
+      const y = Math.round(toY(db)) + 0.5;
+      context.beginPath();
+      context.moveTo(margin.left, y);
+      context.lineTo(width - margin.right, y);
+      context.stroke();
+      const label = number(db, 0);
+      context.fillText(label, margin.left - 6 - context.measureText(label).width, y + 4);
+    }
+    for (const hz of [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]) {
+      if (hz > highHz) continue;
+      const x = Math.round(toX(hz)) + 0.5;
+      context.beginPath();
+      context.moveTo(x, margin.top);
+      context.lineTo(x, margin.top + plotHeight);
+      context.stroke();
+      const label = hz >= 1000 ? `${hz / 1000}k` : String(hz);
+      context.fillText(label, x - context.measureText(label).width / 2, height - 6);
+    }
+    for (const [key, color] of [['a', cssVar('--a')], ['b', cssVar('--b')]]) {
+      const active = key === state.engine;
+      context.strokeStyle = color;
+      context.fillStyle = color;
+      context.lineWidth = active ? 2.25 : 1.5;
+      context.globalAlpha = active ? 1 : 0.85;
+      context.beginPath();
+      let open = false;
+      spectrum.frequencies.forEach((hz, index) => {
+        const value = spectrum[key][index];
+        if (value == null) { open = false; return; }
+        const x = toX(hz);
+        const y = toY(value);
+        if (open) context.lineTo(x, y); else context.moveTo(x, y);
+        open = true;
+      });
+      context.stroke();
+      spectrum.frequencies.forEach((hz, index) => {
+        const value = spectrum[key][index];
+        if (value == null) return;
+        context.beginPath();
+        context.arc(toX(hz), toY(value), active ? 2.5 : 2, 0, Math.PI * 2);
+        context.fill();
+      });
+      context.globalAlpha = 1;
+    }
+    let largest = null;
+    spectrum.frequencies.forEach((hz, index) => {
+      const a = spectrum.a[index];
+      const b = spectrum.b[index];
+      if (a == null || b == null || (a <= -140 && b <= -140)) return;
+      const difference = Math.abs(a - b);
+      if (!largest || difference > largest.difference) largest = { hz, difference };
+    });
+    canvas.setAttribute('aria-label', largest
+      ? `Spectrum of run ${run.run}. The largest band difference is ${number(largest.difference, 1)} dB at ${Math.round(largest.hz)} Hz.`
+      : 'Spectrum. No band has a level in both engines.');
+  }
+
+  function applyMute() {
+    media.a.muted = state.engine !== 'a';
+    media.b.muted = state.engine !== 'b';
+  }
+
+  function setTransportError(text) {
+    const node = $('transport-error');
+    node.hidden = !text;
+    node.textContent = text || '';
+  }
+
+  function loadAudio(keepTime) {
+    const run = currentRun();
+    if (!run) {
+      ++loadToken;
+      pauseAll();
+      setTransportError(null);
+      for (const element of Object.values(media)) {
+        element.removeAttribute('src');
+        element.load();
+      }
+      updateClock();
+      updatePlayButton();
+      return;
+    }
+    const time = keepTime ? master().currentTime || 0 : 0;
+    const resume = keepTime && isPlaying();
+    const token = ++loadToken;
+    let ready = 0;
+    pauseAll();
+    setTransportError(null);
+    for (const key of ['a', 'b']) {
+      const element = media[key];
+      element.addEventListener('loadedmetadata', () => {
+        if (token !== loadToken) return;
+        element.currentTime = Math.min(time, element.duration || time);
+        ready += 1;
+        if (ready === 2) {
+          updateClock();
+          if (resume) play();
+        }
+      }, { once: true });
+      element.src = key === 'a' ? run.equator2.href : run.solstice.href;
+      element.load();
+    }
+    applyMute();
+    updateClock();
+    updatePlayButton();
+  }
+
+  function pauseAll() {
+    media.a.pause();
+    media.b.pause();
+  }
+
+  async function play() {
+    const lead = master();
+    const other = follower();
+    if (lead.ended || lead.currentTime >= (lead.duration || length) - 0.002) seekTo(0);
+    other.currentTime = lead.currentTime;
+    other.playbackRate = 1;
+    applyMute();
+    try {
+      await Promise.all([lead.play(), other.play()]);
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+      pauseAll();
+      setTransportError(`The browser cannot play the WAV files. ${error ? error.message : ''}`.trim());
+    }
+  }
+
+  function togglePlay() {
+    if (!currentRun()) return;
+    if (isPlaying()) pauseAll(); else play();
+  }
+
+  function seekTo(seconds) {
+    if (!currentRun()) return;
+    const time = Math.max(0, Math.min(length, seconds));
+    for (const key of ['a', 'b']) {
+      const element = media[key];
+      if (element.readyState > 0) element.currentTime = Math.min(time, element.duration || time);
+    }
+    updateClock();
+    drawWaveform();
+  }
+
+  const seekBy = (delta) => seekTo((master().currentTime || 0) + delta);
+
+  function setEngine(engine) {
+    if (engine === state.engine) return;
+    const from = master();
+    const time = from.currentTime || 0;
+    const playing = isPlaying();
+    state.engine = engine;
+    const to = master();
+    // While both play, the follower stays within a few milliseconds. A paused pair gets the exact time.
+    if (!playing || Math.abs(to.currentTime - time) > 0.08) to.currentTime = time;
+    to.playbackRate = 1;
+    if (playing && to.paused) to.play().catch(() => {});
+    applyMute();
+    $('engine-a').setAttribute('aria-pressed', String(engine === 'a'));
+    $('engine-b').setAttribute('aria-pressed', String(engine === 'b'));
+    buildWaveLayer();
+    drawWaveform();
+    drawSpectrum();
+    announce(`Hear ${engine === 'a' ? 'A' : 'B'} ${ENGINE[engine]}`);
+  }
+
+  function updatePlayButton() {
+    const playing = isPlaying();
+    $('play-label').textContent = playing ? 'Pause' : 'Play';
+    $('play-icon').innerHTML = playing
+      ? '<path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/>'
+      : '<path d="M4 2.5v11l9.5-5.5z"/>';
+  }
+
+  function updateClock() {
+    const time = master().currentTime || 0;
+    const seek = $('seek');
+    seek.max = String(length);
+    seek.value = String(time);
+    seek.setAttribute('aria-valuetext', `${time.toFixed(2)} seconds of ${length.toFixed(2)}`);
+    $('clock').textContent = `${clockText(time)} / ${clockText(length)}`;
+  }
+
+  function tick() {
+    frameRequest = 0;
+    const lead = master();
+    const other = follower();
+    if (isPlaying()) {
+      lead.playbackRate = 1;
+      if (other.paused && !other.ended && other.readyState >= 2) other.play().catch(() => {});
+      const drift = other.currentTime - lead.currentTime;
+      // Large drift needs a seek. Small drift closes by a rate change on the muted element.
+      if (Math.abs(drift) > 0.08) { other.currentTime = lead.currentTime; other.playbackRate = 1; }
+      else if (Math.abs(drift) > 0.004) other.playbackRate = drift > 0 ? 0.97 : 1.03;
+      else other.playbackRate = 1;
+      frameRequest = requestAnimationFrame(tick);
+    }
+    updateClock();
+    drawWaveform();
+  }
+
+  function startTicking() {
+    if (!frameRequest) frameRequest = requestAnimationFrame(tick);
+  }
+
+  for (const key of ['a', 'b']) {
+    const element = media[key];
+    element.addEventListener('play', () => { updatePlayButton(); startTicking(); });
+    element.addEventListener('pause', () => { updatePlayButton(); updateClock(); drawWaveform(); });
+    element.addEventListener('ended', () => {
+      if (element !== master()) return;
+      if (state.loop) { seekTo(0); play(); } else { pauseAll(); updatePlayButton(); }
+    });
+    element.addEventListener('error', () => {
+      if (!element.getAttribute('src')) return;
+      const run = currentRun();
+      const file = run ? (key === 'a' ? run.equator2.file : run.solstice.file) : 'the WAV file';
+      setTransportError(`The browser cannot load ${file}. Use the WAV A and B links in the case table to open the file.`);
+    });
+  }
+
+  $('play').addEventListener('click', togglePlay);
+  $('engine-a').addEventListener('click', () => setEngine('a'));
+  $('engine-b').addEventListener('click', () => setEngine('b'));
+  $('loop').addEventListener('click', () => {
+    state.loop = !state.loop;
+    $('loop').setAttribute('aria-pressed', String(state.loop));
+  });
+  $('failed-only').addEventListener('click', () => { state.failedOnly = !state.failedOnly; renderMetrics(); });
+  $('seek').addEventListener('input', (event) => seekTo(Number(event.target.value)));
+  $('seek').addEventListener('keydown', (event) => {
+    const steps = { ArrowLeft: -0.1, ArrowDown: -0.1, ArrowRight: 0.1, ArrowUp: 0.1, PageDown: -1, PageUp: 1 };
+    let handled = true;
+    if (event.key in steps) seekBy(steps[event.key] * (event.shiftKey ? 10 : 1));
+    else if (event.key === 'Home') seekTo(0);
+    else if (event.key === 'End') seekTo(length);
+    else handled = false;
+    if (handled) { event.preventDefault(); event.stopPropagation(); }
+  });
+  $('search').addEventListener('input', (event) => { state.query = event.target.value.trim().toLowerCase(); renderCaseList(); });
+  $('case-list').addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const buttons = [...document.querySelectorAll('.case-item')];
+    const at = buttons.indexOf(document.activeElement);
+    const next = buttons[Math.max(0, Math.min(buttons.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)))];
+    if (next) next.focus();
+    event.preventDefault();
+    event.stopPropagation();
+  });
+
+  const waveform = $('waveform');
+  let scrubbing = false;
+  const scrub = (event) => {
+    const box = waveform.getBoundingClientRect();
+    seekTo(((event.clientX - box.left) / box.width) * length);
+  };
+  waveform.addEventListener('pointerdown', (event) => { scrubbing = true; waveform.setPointerCapture(event.pointerId); scrub(event); });
+  waveform.addEventListener('pointermove', (event) => { if (scrubbing) scrub(event); });
+  waveform.addEventListener('pointerup', () => { scrubbing = false; });
+  waveform.addEventListener('pointercancel', () => { scrubbing = false; });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    const target = event.target;
+    if (target.closest && target.closest('input[type="search"], input[type="text"], textarea, select')) return;
+    const control = target.closest && target.closest('button, a, input, summary');
+    const key = event.key;
+    if (key === ' ' && control) return;
+    if (key === ' ' || key === 'k' || key === 'K') togglePlay();
+    else if (key === 'a' || key === 'A') setEngine('a');
+    else if (key === 'b' || key === 'B') setEngine('b');
+    else if (key === 'x' || key === 'X') setEngine(state.engine === 'a' ? 'b' : 'a');
+    else if (key === 'ArrowLeft') seekBy(event.shiftKey ? -1 : -0.1);
+    else if (key === 'ArrowRight') seekBy(event.shiftKey ? 1 : 0.1);
+    else if (key === 'Home') seekTo(0);
+    else if (key === 'l' || key === 'L') $('loop').click();
+    else if (key === '[') step(-1);
+    else if (key === ']') step(1);
+    else if (/^[1-9]$/.test(key)) selectRun(Number(key) - 1);
+    else return;
+    event.preventDefault();
+  });
+
+  window.addEventListener('hashchange', () => {
+    if (readHash()) $('case-detail').focus();
+  });
+  if (window.ResizeObserver) {
+    let pending = 0;
+    new ResizeObserver(() => {
+      cancelAnimationFrame(pending);
+      pending = requestAnimationFrame(() => { buildWaveLayer(); drawWaveform(); drawSpectrum(); });
+    }).observe($('waveform'));
+  }
+
+  renderHeader();
+  renderFilters();
+  if (!readHash()) {
+    const first = ['mismatch', 'blocked'].map((outcome) => data.cases.findIndex((item) => item.outcome === outcome)).find((index) => index >= 0);
+    if (data.cases.length) selectCase(first == null ? 0 : first);
+    else { renderCaseList(); renderDetail(); }
+  }
+  updateClock();
+})();
+</script>
+</body>
+</html>
