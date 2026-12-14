@@ -372,11 +372,28 @@ std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate) noe
     auto frames = 1.0;
     for (std::size_t channel = 0; channel < 2; ++channel)
     {
-        const auto raw = unit (config.delay.length[1], 0.25);
+        const auto raw = unit (
+            config.type == EffectType::GrainDelay
+                ? config.grainDelay.time
+                : config.delay.length[
+                    config.type == EffectType::SimpleDelay || config.delay.link ? 1 : channel],
+            config.type == EffectType::GrainDelay ? 0.1157894730567932 : 0.25);
         const auto beats = delayBeats[static_cast<std::size_t> (
             std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
-        const auto seconds = config.delay.sync ? beats * 60.0 / minimumTempo : 2.0 * raw;
-        frames = std::max (frames, rate * seconds);
+        auto seconds = config.type == EffectType::GrainDelay
+            ? 1.0 / 15.0 + 2.0 * raw
+            : 2.0 * raw;
+        if (config.delay.sync)
+            seconds = beats * 60.0 / minimumTempo;
+        auto candidate = rate * seconds;
+        if (config.type == EffectType::GrainDelay)
+        {
+            const auto grainRate = 35.0 * unit (config.grainDelay.rate, 0.2);
+            const auto period = grainRate > 0.0 ? rate / grainRate : 0.0;
+            candidate = 1.5 * candidate + 1000.0
+                + 1.25 * period * unit (config.grainDelay.density, 0.6);
+        }
+        frames = std::max (frames, candidate);
     }
     return static_cast<std::size_t> (std::ceil (frames)) + 3;
 }
@@ -487,8 +504,8 @@ struct ModelTransfer
 struct DelayState
 {
     DelayState (const EffectSlotConfig& config, double sampleRate)
-        : line (delayStorageFrames (config, sampleRate)), kind (config.type), timing (config.delay),
-          rate (sampleRate)
+        : line (delayStorageFrames (config, sampleRate)),
+          kind (config.type), timing (config.delay), rate (sampleRate)
     {
         if (kind == EffectType::SimpleDelay)
             for (std::size_t ch = 0; ch < 2; ++ch)
