@@ -217,3 +217,7 @@ The Model Delay cases cover its model, Ping Pong, filters, Input Gain, Drive, Sl
 The isolated proof renders both engines from the same dry-input WAV samples. It requires equal target and input latency. It requires every source and routing readback value to match. Every case keeps both Equator2 and Solstice WAV repeats. The run writes 328 case WAV files and two dry-input WAV files.
 
 The proof uses an aligned residual of `max(RMS(r1 - n1), RMS(r2 - n2))`. The tolerance adds the two repeat residuals and `1/32768`. The strict result requires every metric and the residual to pass.
+
+The clean run at `3a749f4` renders all 82 cases and keeps 328 case WAV files and two dry-input WAV files. Model Delay passes 2 of 46 cases. Grain Delay passes 3 of 36 cases. Model Delay passes Dry / Wet `0` and Right Length `1`. Grain Delay passes Rate `0`, Wet `0`, and BPM Sync `1`.
+
+The Model misses group around the 29 `band00Db` cases, seven `band01Db` cases, and six `peakDb` cases. The Grain misses group around 28 `band00Db` cases and 15 window or stereo cases. The strict proof data in [delay-matrix.jsonl](delay-matrix.jsonl) keeps the first failed metric, residual, pairing state, and scalar metrics for each case.
