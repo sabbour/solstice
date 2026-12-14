@@ -21,6 +21,7 @@ def metric_name(name):
 
 def generated_section(rows):
     isolated_passes = sum(row["isolatedMetricFailures"] == 0 for row in rows)
+    end_to_end_passes = sum(row["endToEndMetricFailures"] == 0 for row in rows)
     onset_passes = sum(row["endToEndOnsetFailures"] == 0 for row in rows)
     full_failures = sum(row["endToEndMetricFailures"] for row in rows)
     lines = [
@@ -55,7 +56,8 @@ def generated_section(rows):
         [
             "",
             f"The generated run passes {isolated_passes}/{len(rows)} isolated cases and "
-            f"{onset_passes}/{len(rows)} end-to-end onset cases.",
+            f"{end_to_end_passes}/{len(rows)} end-to-end cases. Onset passes "
+            f"{onset_passes}/{len(rows)}.",
             f"The full end-to-end metric set contains {full_failures} baseline source misses.",
             "The stochastic window metrics use pooled render windows. The test does not treat those windows as independent repeats.",
             END,

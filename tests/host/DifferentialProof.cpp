@@ -1784,8 +1784,6 @@ TEST_CASE("run the cross-family differential campaign")
     const auto manifest = selectedManifest();
     if (manifest.empty())
         FAIL("SOLSTICE_DIFFERENTIAL_FILTER selected no cases.");
-    const bool chorusCampaign =
-        manifest.front().effect == differential::CaseEffect::Chorus;
     const auto runId = exportRunId();
     std::string exportError;
     const auto runDirectory = newRunDirectory (exportRoot(), runId, exportError);
@@ -1959,8 +1957,7 @@ TEST_CASE("run the cross-family differential campaign")
                   << completed.result.firstFailure << '\n';
     for (const auto* name : {"silence-pass", "metric-pass", "audible-pass", "mismatch", "blocked"})
         std::cout << name << ": " << static_cast<int> (totals->getProperty (name)) << '\n';
-    if (! chorusCampaign)
-        CHECK(static_cast<int> (totals->getProperty ("mismatch")) == 0);
+    CHECK(static_cast<int> (totals->getProperty ("mismatch")) == 0);
     CHECK(static_cast<int> (totals->getProperty ("blocked")) == 0);
     CHECK(completedPairs > 0);
 }
@@ -2019,7 +2016,7 @@ TEST_CASE("compare Chorus with symmetric metrics")
         }
     };
 
-    std::size_t cases = 0, isolatedPasses = 0, endToEndOnsetPasses = 0;
+    std::size_t cases = 0, isolatedPasses = 0, endToEndPasses = 0, endToEndOnsetPasses = 0;
     const differential::History history;
     juce::Array<juce::var> evidenceRows;
     for (const auto& item : items)
@@ -2054,16 +2051,21 @@ TEST_CASE("compare Chorus with symmetric metrics")
         collect (native, nativeFeatures);
         const auto endToEnd = differential::compareRenders (
             hostFeatures, nativeFeatures, history, history, true);
+        const auto endToEndFailures = std::count_if (
+            endToEnd.begin(), endToEnd.end(),
+            [] (const auto& metric) { return ! metric.matches(); });
         const auto endToEndOnsetFailures = std::count_if (
             endToEnd.begin(), endToEnd.end(), [] (const auto& metric)
             {
                 return metric.name == "onsetFrame" && ! metric.matches();
             });
         for (const auto& metric : endToEnd)
-            if (metric.name == "onsetFrame" && ! metric.matches())
+            if (! metric.matches())
                 std::cout << "  end-to-end " << metric.name << ": "
                           << metric.equator2 << " vs " << metric.solstice << "; "
                           << metric.difference() << " > " << metric.tolerance() << '\n';
+        if (endToEndFailures == 0)
+            ++endToEndPasses;
         if (endToEndOnsetFailures == 0)
             ++endToEndOnsetPasses;
 
@@ -2143,11 +2145,14 @@ TEST_CASE("compare Chorus with symmetric metrics")
         evidenceRows.add (juce::var (row.release()));
         std::cout << "Matrix: isolated "
                   << (isolatedFailures == 0 ? "pass" : "fail")
+                  << "; end-to-end "
+                  << (endToEndFailures == 0 ? "pass" : "fail")
                   << "; end-to-end onset "
                   << (endToEndOnsetFailures == 0 ? "pass" : "fail") << '\n';
     }
     CHECK(cases == 13);
     CHECK(isolatedPasses == cases);
+    CHECK(endToEndPasses == cases);
     CHECK(endToEndOnsetPasses == cases);
     REQUIRE(evidenceRows.size() == static_cast<int> (cases));
     if (const auto* evidenceOutput = std::getenv ("SOLSTICE_CHORUS_EVIDENCE_OUTPUT"))
@@ -2161,5 +2166,6 @@ TEST_CASE("compare Chorus with symmetric metrics")
         std::cout << "Evidence: " << output.getFullPathName() << '\n';
     }
     std::cout << "Chorus symmetric: isolated " << isolatedPasses << '/' << cases
+              << "; end-to-end " << endToEndPasses << '/' << cases
               << "; end-to-end onset " << endToEndOnsetPasses << '/' << cases << '\n';
 }

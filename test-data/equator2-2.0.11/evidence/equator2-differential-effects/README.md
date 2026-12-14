@@ -130,13 +130,13 @@ To isolate the transfer, send full-width White Noise to FX 1. Hold middle C from
 
 The pulse probe sends one-frame notes every 2048 frames with minimum Release. Each dry pulse has signal through frame 434 after its Note-on. The fully wet output keeps a direct gain of about `0.300365`. With minimum Depth and Speed, its first delayed signal above `0.005` begins 252 frames after the first Note-on. At the Note-on in frame 35840, it begins after 693 frames. At the same Note-on, Depth `0.3` and `1` move the start to frames 648 and 543.
 
-The native model interpolates between the measured mix gains. In the Pink Noise sweep, the full-mix gain relative to zero mix is `1.84` from 1.5 to 3 kHz and `0.59` from 3 to 6 kHz. The gain falls to `0.29` from 6 to 12 kHz, close to the gain of the direct path. The model filters the delay input with a 42 Hz high-pass and a fourth-order 3 kHz low-pass. Both filters use Butterworth responses. A 0.32 dB peaking filter at 2.25 kHz with Q 2 closes the fully wet band miss. The integrated source timeline uses a `1.035` full-mix endpoint.
+The native model interpolates between the measured mix gains. In the Pink Noise sweep, the full-mix gain relative to zero mix is `1.84` from 1.5 to 3 kHz and `0.59` from 3 to 6 kHz. The gain falls to `0.29` from 6 to 12 kHz, close to the gain of the direct path. The model filters the delay input with a 42 Hz high-pass and a fourth-order 3 kHz low-pass. Both filters use Butterworth responses. A 0.32 dB peaking filter at 2.25 kHz with Q 2 closes the fully wet band miss. The isolated transfer uses a `1.035` full-mix endpoint. The integrated active-mix gain is `1.07 + 0.05 × mix`. A 2.5 percent first-difference shelf trims the direct path above 12 kHz.
 
-For each channel, `f` is the filtered input. The fractional tap `v` reads the delay with `f` at the write position. The rack then stores `f + 0.2 × v`. With mix gains `a` and `b`, the output is `a × x + b × (0.300365 × x + 1.55 × v)`. See the [effect design](../../../../docs/design/full-synthesis.md#slice-g-effects) for delay and phase equations.
+For each channel, `f` is the filtered input. The fractional tap `v` reads the delay with `f` at the write position. The rack then stores `f + 0.2 × v`. The direct shelf `d` subtracts `0.025 × (x - previous x)` from `x`. With mix gains `a` and `b`, the output is `a × x + b × (0.300365 × d + 1.55 × v)`. See the [effect design](../../../../docs/design/full-synthesis.md#slice-g-effects) for delay and phase equations.
 
 The comparison uses the frozen 48 kHz format, 512-frame blocks, 98304 output frames, and fixed MIDI. The reference host processes one silent block before these frames. The isolated comparison feeds the empty Equator2 rack output to the native rack. Each comparison uses three fresh Equator2 renders and three native renders. The Chorus test has no load-history anchors.
 
-This run uses the integrated symmetric metric definitions. It keeps the frozen host timeline. The onset tolerance adds both repeat spreads and 64 frames. The stochastic window tolerance is `3 × sqrt(SE_eq² + SE_native²) + q`. The floor `q` is 0.05 dB for levels and 0.25 dB for bands and ratios. Pooled windows do not count as independent repeats.
+This run uses the integrated symmetric metric definitions. It keeps the frozen host timeline. The onset tolerance adds both repeat spreads and 64 frames. The stochastic window tolerance is `3 × sqrt(SE_eq² + SE_native²) + q`. The floor `q` is 0.05 dB for levels and 0.25 dB for bands and ratios. Pooled windows do not count as independent repeats. The Chorus test requires every isolated and end-to-end metric to match.
 
 Set `SOLSTICE_CHORUS_EVIDENCE_OUTPUT` to the tracked JSONL path. Run `solstice_tests_host_differential --test-case="compare Chorus with symmetric metrics"`. Then run `python tools/schema/update_chorus_evidence.py <jsonl> test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md`.
 
@@ -150,22 +150,22 @@ Each row records the complete isolated and end-to-end symmetric metrics from the
 
 | Case | Isolated failures | End-to-end onset | End-to-end metric failures | Worst end-to-end metric |
 | --- | ---: | --- | ---: | --- |
-| Type 4, defaults | 0 | pass | 1 | softLevelDb: 0.693729 / 0.411631 dB |
-| Depth 0 | 0 | pass | 3 | softLevelDb: 0.931479 / 0.348467 dB |
-| Depth 0.5 | 0 | pass | 1 | softLevelDb: 0.599538 / 0.395188 dB |
+| Type 4, defaults | 0 | pass | 0 | Onset: 64.000000 / 64.000000 frames |
+| Depth 0 | 0 | pass | 0 | Onset: 64.000000 / 64.000000 frames |
+| Depth 0.5 | 0 | pass | 0 | Onset: 64.000000 / 64.000000 frames |
 | Depth 1 | 0 | pass | 0 | Onset: 64.000000 / 64.000000 frames |
-| Speed 0 | 0 | pass | 1 | softLevelDb: 0.757143 / 0.391593 dB |
-| Speed 0.5 | 0 | pass | 1 | softLevelDb: 0.852238 / 0.487882 dB |
-| Speed 1 | 0 | pass | 1 | softLevelDb: 0.721062 / 0.225563 dB |
-| Stereo Width 0 | 0 | pass | 1 | softLevelDb: 0.655430 / 0.453306 dB |
-| Stereo Width 0.5 | 0 | pass | 1 | softLevelDb: 0.693729 / 0.411631 dB |
-| Stereo Width 1 | 0 | pass | 2 | softLevelDb: 0.804943 / 0.418350 dB |
-| Dry / Wet 0 | 0 | pass | 0 | windowBand03Db: 2.811419 / 4.078170 dB |
-| Dry / Wet 0.5 | 0 | pass | 4 | softLevelDb: 1.082498 / 0.605394 dB |
-| Dry / Wet 1 | 0 | pass | 7 | loudLevelDb: 1.646256 / 0.505309 dB |
+| Speed 0 | 0 | pass | 0 | Onset: 64.000000 / 64.000000 frames |
+| Speed 0.5 | 0 | pass | 0 | Onset: 64.000000 / 64.000000 frames |
+| Speed 1 | 0 | pass | 0 | Onset: 64.000000 / 64.000000 frames |
+| Stereo Width 0 | 0 | pass | 0 | Onset: 64.000000 / 64.000000 frames |
+| Stereo Width 0.5 | 0 | pass | 0 | Onset: 64.000000 / 64.000000 frames |
+| Stereo Width 1 | 0 | pass | 0 | Onset: 64.000000 / 64.000000 frames |
+| Dry / Wet 0 | 0 | pass | 0 | softLevelDb: 0.422599 / 1.189271 dB |
+| Dry / Wet 0.5 | 0 | pass | 0 | Onset: 64.000000 / 64.000000 frames |
+| Dry / Wet 1 | 0 | pass | 0 | Onset: 64.000000 / 64.000000 frames |
 
-The generated run passes 13/13 isolated cases and 13/13 end-to-end onset cases.
-The full end-to-end metric set contains 23 baseline source misses.
+The generated run passes 13/13 isolated cases and 13/13 end-to-end cases. Onset passes 13/13.
+The full end-to-end metric set contains 0 baseline source misses.
 The stochastic window metrics use pooled render windows. The test does not treat those windows as independent repeats.
 <!-- END GENERATED CHORUS EVIDENCE -->
 
