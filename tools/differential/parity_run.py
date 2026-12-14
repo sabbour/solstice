@@ -135,6 +135,14 @@ ROOM_REVERB_CASE_PAIR_COUNT = 39
 ROOM_REVERB_ANCHOR_PAIR_COUNT = 6
 ROOM_REVERB_PAIR_COUNT = 45
 ROOM_REVERB_WAV_COUNT = 90
+ROOM_REVERB_METRIC_NAMES = {
+    "outputRmsDb", "peakDb", "midRmsDb", "sideRmsDb", "gestureDb",
+    "onsetFrame", "loudLevelDb", "softLevelDb", "sideToMidDb",
+    "tail1LevelDb", "tail1DecayDb", "tail2LevelDb", "tail2DecayDb",
+    *{f"band{number:02d}Db" for number in range(11)},
+    *{f"envelope{number:02d}Db" for number in range(24)},
+    *{f"windowBand{number:02d}Db" for number in range(11)},
+}
 
 
 def git(*arguments):
@@ -350,6 +358,22 @@ def validate_index(index, campaign, filtered=False):
             if index["wavFileCount"] != ROOM_REVERB_WAV_COUNT:
                 raise ValueError(
                     "The Room Reverb filtered campaign needs 90 WAV files.")
+            wav_paths = set()
+            for entry in entries:
+                for run in entry.get("runs") or []:
+                    for key in ("equator2A", "solsticeB"):
+                        path = run.get(key)
+                        if not isinstance(path, str) or not path.endswith(".wav"):
+                            raise ValueError(
+                                f"{entry.get('caseId')} has no {key} WAV path.")
+                        if path in wav_paths:
+                            raise ValueError(
+                                f"The Room Reverb WAV path is reused: {path}.")
+                        wav_paths.add(path)
+            if len(wav_paths) != ROOM_REVERB_WAV_COUNT:
+                raise ValueError(
+                    "The Room Reverb index does not name 90 unique WAV files.")
+            index["wavFileCount"] = len(wav_paths)
     else:
         index["expectedPairs"] = EXPECTED_PAIR_COUNT
         index["minimumPairs"] = EXPECTED_PAIR_COUNT
@@ -415,17 +439,22 @@ def validate_room_reverb_campaign(campaign):
         isolated = case.get("isolatedMetrics")
         if not isinstance(isolated, list):
             raise ValueError(f"{case_id} has no isolated tail metrics.")
-        isolated_names = {
+        isolated_names_list = [
             metric.get("name") for metric in isolated
             if isinstance(metric, dict)
-        }
+        ]
+        isolated_names = set(isolated_names_list)
+        if len(isolated_names_list) != len(isolated_names) or not isolated_names:
+            raise ValueError(f"{case_id} has duplicate or empty isolated metrics.")
+        if isolated_names != ROOM_REVERB_METRIC_NAMES:
+            raise ValueError(f"{case_id} has an incomplete isolated metric set.")
         if not tail_names.issubset(isolated_names):
             raise ValueError(f"{case_id} has missing tail metrics.")
         if any(
-                metric.get("matches") is not True
-                for metric in isolated
-                if isinstance(metric, dict) and metric.get("name") in tail_names):
-            raise ValueError(f"{case_id} has a failing tail metric.")
+                not isinstance(metric, dict)
+                or metric.get("matches") is not True
+                for metric in isolated):
+            raise ValueError(f"{case_id} has a failing isolated metric.")
         for name in ("exactSolsticeRepeats", "exactReferenceRepeats",
                      "exactPairedInputRepeats", "exactIsolatedRepeats"):
             if case.get(name) is not True:
@@ -455,6 +484,8 @@ def validate_room_reverb_campaign(campaign):
             raise ValueError(f"{case_id} has no finite isolated residual bound.")
         if residual_bound != 1.0 / 32768.0 or residual > residual_bound:
             raise ValueError(f"{case_id} exceeds its isolated residual bound.")
+        if case.get("residualPass") is not True:
+            raise ValueError(f"{case_id} has no residual pass.")
         if not expected_self_control:
             residuals.append(float(residual))
 
@@ -506,16 +537,40 @@ def validate_room_reverb_campaign(campaign):
                 f"The Room Reverb {key} aggregate does not match the 13 case rows.")
 
     status_counts = dict.fromkeys(EXPECTED_STATUS_COUNTS, 0)
-    for status, count in collections.Counter(
-            case.get("status") for case in cases).items():
-        if status in status_counts:
-            status_counts[status] = count
+    observed_statuses = [case.get("status") for case in cases]
+    if any(status not in status_counts for status in observed_statuses):
+        raise ValueError("The Room Reverb campaign has an unknown row status.")
+    for status, count in collections.Counter(observed_statuses).items():
+        status_counts[status] = count
     if campaign.get("caseCount") != len(cases):
         raise ValueError("The Room Reverb campaign caseCount does not match its rows.")
     if campaign.get("statusCounts") != status_counts:
         raise ValueError("The Room Reverb status counts do not match its rows.")
     if status_counts["mismatch"] != 0 or status_counts["blocked"] != 0:
         raise ValueError("The Room Reverb campaign has mismatched or blocked rows.")
+    if recomputed["maxIsolatedResidualRms"] >= recomputed["residualBound"]:
+        raise ValueError(
+            "The Room Reverb maximum residual is not below 1/32768.")
+
+
+def validate_room_reverb_index_files(run_dir, index):
+    case_rows = {
+        entry.get("caseId"): entry for entry in index.get("cases") or []
+        if entry.get("caseId") in EXPECTED_ROOM_REVERB_CASE_IDS
+    }
+    if set(case_rows) != set(EXPECTED_ROOM_REVERB_CASE_IDS):
+        raise ValueError("The Room Reverb index is missing a case row.")
+    files = set()
+    for entry in index.get("cases") or []:
+        for run in entry.get("runs") or []:
+            for key in ("equator2A", "solsticeB"):
+                path = run.get(key)
+                resolved = run_dir / path if isinstance(path, str) else run_dir
+                if not resolved.is_file():
+                    raise ValueError(f"The Room Reverb WAV is missing: {path}.")
+                files.add(resolved.resolve())
+    if len(files) != ROOM_REVERB_WAV_COUNT:
+        raise ValueError("The Room Reverb run does not contain 90 WAV files.")
 
 
 def bind_campaign(run_dir, executable, filtered=False):
@@ -529,6 +584,9 @@ def bind_campaign(run_dir, executable, filtered=False):
         len(entry.get("runs") or []) for entry in index.get("cases", []))
     validate_campaign(campaign, filtered)
     validate_index(index, campaign, filtered)
+    if [case.get("id") for case in campaign["cases"]] == list(
+            EXPECTED_ROOM_REVERB_CASE_IDS):
+        validate_room_reverb_index_files(run_dir, index)
     campaign_path.write_text(json.dumps(campaign, separators=(",", ":")) + "\n",
                              encoding="utf-8")
     index_path.write_text(json.dumps(index, separators=(",", ":")) + "\n", encoding="utf-8")
