@@ -697,6 +697,8 @@ struct SchroederReverbState
           earlyPreDelayRight (delaySize (big ? 0.2 * delaySeconds : 0.0, sampleRate)),
           earlyLeft (delaySize (0.1, sampleRate)),
           earlyRight (delaySize (0.1, sampleRate)),
+          lateTapLeft (delaySize (big ? 0.2 : 0.0, sampleRate)),
+          lateTapRight (delaySize (big ? 0.2 : 0.0, sampleRate)),
           sampleRate (sampleRate),
           lowCut (detail::BiquadResponse::Highpass,
                   detail::frequencyAngle (18.0, sampleRate), butterworth),
@@ -806,6 +808,30 @@ struct SchroederReverbState
                     static_cast<double> (dryLeft) - dryRight);
                 wetLeft += directMid + directSide;
                 wetRight += directMid - directSide;
+                lateTapLeft.process (dryLeft);
+                lateTapRight.process (dryRight);
+                constexpr std::array<std::size_t, 4> tapFrames {
+                    2800, 3840, 4200, 6320
+                };
+                constexpr std::array<std::array<double, 4>, 4> tapMatrix {{
+                    {{-0.023704, -0.049043, -0.029870, -0.043538}},
+                    {{ 0.044005,  0.043568,  0.046473,  0.049932}},
+                    {{ 0.019445,  0.063179,  0.034026,  0.067515}},
+                    {{ 0.020861,  0.021501,  0.036915,  0.025166}}
+                }};
+                for (std::size_t tap = 0; tap < tapFrames.size(); ++tap)
+                {
+                    const auto delay = static_cast<std::size_t> (
+                        sampleRate * static_cast<double> (tapFrames[tap]) / 48000.0);
+                    const auto delayedLeftTap = lateTapLeft.tap (delay);
+                    const auto delayedRightTap = lateTapRight.tap (delay);
+                    wetLeft += late * (
+                        tapMatrix[tap][0] * delayedLeftTap
+                        + tapMatrix[tap][1] * delayedRightTap);
+                    wetRight += late * (
+                        tapMatrix[tap][2] * delayedLeftTap
+                        + tapMatrix[tap][3] * delayedRightTap);
+                }
             }
             if (big)
             {
@@ -832,6 +858,8 @@ struct SchroederReverbState
         earlyPreDelayRight.reset();
         earlyLeft.reset();
         earlyRight.reset();
+        lateTapLeft.reset();
+        lateTapRight.reset();
         lowCutHistory = {};
         dampingHistory = {};
         toneHistory = {};
@@ -853,7 +881,7 @@ struct SchroederReverbState
            tailWidthScale = 1.0;
     bool big;
     ReverbDelayLine preDelayLeft, preDelayRight, earlyPreDelayLeft, earlyPreDelayRight;
-    ReverbDelayLine earlyLeft, earlyRight;
+    ReverbDelayLine earlyLeft, earlyRight, lateTapLeft, lateTapRight;
     double sampleRate;
     detail::Biquad lowCut, dampingFilter, tone;
     std::array<detail::Biquad::History, 2> lowCutHistory {};

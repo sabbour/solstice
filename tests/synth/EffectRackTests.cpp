@@ -782,7 +782,30 @@ TEST_CASE("Big Reverb pre-delays the early path separately from the late path")
         return static_cast<std::size_t> (found - lanes.fx1Left.begin());
     };
     CHECK(firstReflection (1.0F, 0.0F) == 2400);
-    CHECK(firstReflection (0.0F, 1.0F) == 9134);
+    CHECK(firstReflection (0.0F, 1.0F) == 2800);
+}
+
+TEST_CASE("Big Reverb late taps contribute a cross-channel impulse")
+{
+    const auto render = [] (float lateGain)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& slot = config.slots[0];
+        slot.type = EffectType::BigReverb;
+        slot.enabled = true;
+        slot.bigReverb.earlyGain = 0.0F;
+        slot.bigReverb.lateGain = lateGain;
+        slot.bigReverb.dryWet = 1.0F;
+        LaneBuffer<8192> lanes;
+        lanes.fx1Left[0] = 1.0F;
+        process (config, lanes);
+        return lanes;
+    };
+    const auto dry = render (0.0F);
+    const auto wet = render (1.0F);
+    CHECK(wet.fx1Right[4200] - dry.fx1Right[4200]
+          == doctest::Approx (0.050321).epsilon (1.0e-3));
 }
 
 TEST_CASE("Room and Big Reverb Dry Wet follows the sample mix law")
