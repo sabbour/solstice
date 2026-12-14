@@ -820,3 +820,34 @@ TEST_CASE("Grain Delay Time moves its minimum grain tap from 1/15 second")
     CHECK(render (0.0) > 0.0);
     CHECK(render (1.0) == 0.0);
 }
+
+TEST_CASE("Grain Delay tempo sync uses the calculated beat delay")
+{
+    const auto firstEcho = [] (double bpm)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& effect = config.slots[0];
+        effect.type = EffectType::GrainDelay;
+        effect.enabled = true;
+        effect.delay.sync = true;
+        effect.grainDelay.time = 0.375;
+        effect.grainDelay.rate = 0.05;
+        effect.grainDelay.density = 1.0;
+        effect.grainDelay.dry = 0.0;
+        effect.grainDelay.wet = 1.0;
+        effect.grainDelay.pitch = 0.5;
+        effect.grainDelay.spread = 0.0;
+        effect.grainDelay.detune = 0.0;
+        LaneBuffer<20000> lanes;
+        lanes.fx1Left[0] = 1.0F;
+        process (config, lanes, 48000.0, bpm);
+        const auto found = std::find_if (
+            lanes.fx1Left.begin(), lanes.fx1Left.end(),
+            [] (float value) { return std::abs (value) > 1.0e-7F; });
+        return found == lanes.fx1Left.end()
+            ? std::size_t (-1) : static_cast<std::size_t> (found - lanes.fx1Left.begin());
+    };
+    CHECK(firstEcho (120.0) == 7000U);
+    CHECK(firstEcho (60.0) == 13000U);
+}
