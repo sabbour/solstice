@@ -725,6 +725,21 @@ TEST_CASE("Big Reverb Density raises the late stereo spread")
     CHECK(spread (1.0F) > 1.08 * spread (0.0F));
 }
 
+TEST_CASE("Big Reverb preserves its measured direct transfer gain")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::BigReverb;
+    slot.enabled = true;
+    slot.bigReverb.dryWet = 1.0F;
+    LaneBuffer<256> lanes;
+    lanes.fx1Left[0] = 1.0F;
+    process (config, lanes);
+    CHECK(lanes.fx1Left[0] == doctest::Approx (0.26184139).epsilon (1.0e-5));
+    CHECK(lanes.fx1Right[0] == doctest::Approx (-0.023803763).epsilon (1.0e-5));
+}
+
 TEST_CASE("Room and Big Reverb Dry Wet follows the sample mix law")
 {
     for (const auto type : {EffectType::RoomReverb, EffectType::BigReverb})

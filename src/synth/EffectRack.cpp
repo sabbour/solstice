@@ -792,9 +792,10 @@ struct SchroederReverbState
             wetRight = mid - side;
             if (big)
             {
-                const auto directMid = late * 0.0742 * (
+                constexpr auto directTransferScale = 1.4258019;
+                const auto directMid = directTransferScale * late * 0.0742 * (
                     static_cast<double> (dryLeft) + dryRight);
-                const auto directSide = late * 0.1484 * width * (
+                const auto directSide = directTransferScale * late * 0.1484 * width * (
                     static_cast<double> (dryLeft) - dryRight);
                 wetLeft += directMid + directSide;
                 wetRight += directMid - directSide;
