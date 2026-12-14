@@ -560,6 +560,7 @@ struct DelayState
             inputGain = std::pow (10.3, inputGainAmount);
             modelType = std::clamp (model.model, 0, 2);
             const auto slew = unit (model.slew, 0.5);
+            slewAmount = slew;
             tapSpeed = 1.0 / (1.0 + rate * 0.1 * slew);
             const auto filterFrequency = [] (double raw) { return 20.0 * std::pow (1037.5, raw); };
             highPassAmount = unit (model.highPass, 0.0);
@@ -638,6 +639,8 @@ struct DelayState
                               + 1.8 * std::max (0.0, raw - defaultGrainTime));
                 target[ch] = std::floor (position + 1000.0);
             }
+            else if (kind == EffectType::ModelDelay && modelType == 2)
+                target[ch] = delay / detail::pi;
             else
             {
                 const auto offset = kind == EffectType::ModelDelay && measuredTransfer ? 0.0 : 1.0;
@@ -645,7 +648,12 @@ struct DelayState
             }
         }
         if (line.valid == 0)
+        {
             tap = target;
+            if (kind == EffectType::ModelDelay && modelType == 1)
+                for (auto& value : tap)
+                    value *= 1.0 - 0.1 * std::pow (slewAmount, 4.0);
+        }
     }
 
     std::array<double, 2> grainOutput() noexcept
@@ -793,7 +801,7 @@ struct DelayState
     DelayTimingConfig timing;
     double rate, tempo = 0.0, tapSpeed = 1.0;
     std::array<double, 2> dry {}, wet {}, feedback {}, target {}, tap {};
-    double cross = 0.0, width = 1.0, driveAmount = 0.0, driveGain = 1.0;
+    double cross = 0.0, width = 1.0, driveAmount = 0.0, driveGain = 1.0, slewAmount = 0.5;
     double inputGain = 1.0, inputGainAmount = 0.0, highPassAmount = 0.0, lowPassAmount = 0.0;
     bool pingPong = false;
     bool measuredTransfer = false;
