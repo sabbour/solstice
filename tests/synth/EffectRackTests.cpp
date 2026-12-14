@@ -627,8 +627,8 @@ TEST_CASE("Model Delay uses the measured full-range transfer at 48 kHz")
     LaneBuffer<8> lanes;
     lanes.fx1Left[0] = 1.0F;
     process (config, lanes);
-    CHECK(lanes.fx1Left[1] == doctest::Approx (0.311253).epsilon (1.0e-5));
-    CHECK(lanes.fx1Left[2] == doctest::Approx (0.733237).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[1] == doctest::Approx (0.312647).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[2] == doctest::Approx (0.736433).epsilon (1.0e-5));
 }
 
 TEST_CASE("Model Delay uses the measured zero-length wet state")
@@ -645,8 +645,8 @@ TEST_CASE("Model Delay uses the measured zero-length wet state")
     lanes.fx1Left[0] = 1.0F;
     process (config, lanes);
     CHECK(lanes.fx1Left[0] == 0.5F);
-    CHECK(lanes.fx1Left[1] == doctest::Approx (0.0488938).epsilon (1.0e-5));
-    CHECK(lanes.fx1Left[2] == doctest::Approx (0.115116).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[1] == doctest::Approx (0.0491127).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[2] == doctest::Approx (0.115618).epsilon (1.0e-5));
 }
 
 TEST_CASE("Model Delay applies measured Input Gain softening")
@@ -667,10 +667,10 @@ TEST_CASE("Model Delay applies measured Input Gain softening")
         process (config, lanes);
         return std::array<float, 2> {lanes.fx1Left[1], lanes.fx1Left[2]};
     };
-    CHECK(render (0.5)[0] == doctest::Approx (0.915944).epsilon (1.0e-5));
-    CHECK(render (0.5)[1] == doctest::Approx (1.99242).epsilon (1.0e-5));
-    CHECK(render (1.0)[0] == doctest::Approx (1.72453).epsilon (1.0e-5));
-    CHECK(render (1.0)[1] == doctest::Approx (3.27188).epsilon (1.0e-5));
+    CHECK(render (0.5)[0] == doctest::Approx (0.919715).epsilon (1.0e-5));
+    CHECK(render (0.5)[1] == doctest::Approx (2.00028).epsilon (1.0e-5));
+    CHECK(render (1.0)[0] == doctest::Approx (1.72993).epsilon (1.0e-5));
+    CHECK(render (1.0)[1] == doctest::Approx (3.28339).epsilon (1.0e-5));
 }
 
 TEST_CASE("Model Delay keeps its transfer continuous across rates and near defaults")
@@ -694,7 +694,7 @@ TEST_CASE("Model Delay keeps its transfer continuous across rates and near defau
         return lanes.fx1Left[1];
     };
     const auto defaultValue = render (48000.0, 1.0, 0.0, 0.5);
-    CHECK(defaultValue == doctest::Approx (0.311253).epsilon (1.0e-5));
+    CHECK(defaultValue == doctest::Approx (0.312647).epsilon (1.0e-5));
     CHECK(std::isfinite (render (44100.0, 1.0, 0.0, 0.5)));
     CHECK(std::isfinite (render (96000.0, 1.0, 0.0, 0.5)));
     CHECK(render (48000.0, 1.0 - 1.0e-9, 0.0, 0.5)
@@ -723,11 +723,11 @@ TEST_CASE("Model Delay applies Drive after the measured transfer")
         process (config, lanes);
         return lanes.fx1Left[1];
     };
-    CHECK(driveRender (0.0) == doctest::Approx (0.311253).epsilon (1.0e-5));
+    CHECK(driveRender (0.0) == doctest::Approx (0.312647).epsilon (1.0e-5));
     CHECK(driveRender (0.5)
-        == doctest::Approx (0.692588).epsilon (1.0e-5));
+        == doctest::Approx (0.693988).epsilon (1.0e-5));
     CHECK(driveRender (1.0)
-        == doctest::Approx (1.89481).epsilon (1.0e-5));
+        == doctest::Approx (1.8974).epsilon (1.0e-5));
     CHECK(driveRender (1.0e-9)
         == doctest::Approx (driveRender (0.0)).epsilon (1.0e-8));
 }
