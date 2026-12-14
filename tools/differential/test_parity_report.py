@@ -19,6 +19,8 @@ import parity_run
 RATE = 48000
 FRAMES = parity_report.SPECTRUM_WINDOW * 2
 TEST_ROOT = parity_report.REPO / "build" / "differential-report-test"
+CAMPAIGN_42 = (parity_report.REPO / "test-data" / "equator2-2.0.11" / "evidence"
+               / "equator2-differential-symmetric-42.json")
 DATA_START = '<script id="report-data" type="application/json">'
 
 
@@ -78,7 +80,8 @@ def write_run(run_dir):
         "cases": [
             {"id": "mismatch-case", "status": "mismatch", "source": "pink-noise", "assets": [],
              "runs": {"equator2": engine_runs(2), "solstice": engine_runs(2)}},
-            {"id": "blocked-case", "status": "blocked", "firstFailure": blocker, "assets": []},
+            {"id": "blocked-case", "status": "blocked", "firstFailure": blocker,
+             "source": "white-noise", "assets": []},
             {"id": "asset-case", "status": "metric-pass", "source": "pink-noise",
              "assets": [{"kind": "wavetable", "id": "table", "inputs": []}],
              "runs": {"equator2": engine_runs(1), "solstice": engine_runs(1)}},
@@ -204,10 +207,47 @@ class ParityReportTests(unittest.TestCase):
 
     def test_public_bundle_leaves_out_asset_sources_and_unlisted_assets(self):
         self.assertIsNone(parity_report.public_exclusion({"source": "pink-noise", "assets": []}))
-        self.assertEqual(parity_report.public_exclusion({"source": "sampler", "assets": []}),
-                         parity_report.ASSET_REASON)
+        for source in ("sampler", "multisample", None):
+            self.assertEqual(parity_report.public_exclusion({"source": source, "assets": []}),
+                             parity_report.SOURCE_REASON)
         self.assertEqual(parity_report.public_exclusion({"source": "pink-noise"}),
                          parity_report.UNLISTED_REASON)
+
+    def test_public_bundle_of_the_42_case_campaign_has_39_rows_without_assets(self):
+        campaign = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
+        rows = [(case["id"], "case", case["status"]) for case in campaign["cases"]]
+        rows += [(f"anchor-{number}", "anchor", "anchor")
+                 for number in range(1, len(campaign["anchors"]) + 1)]
+        self.assertEqual(len(rows), 48)
+        run_dir = self.run_dir / "campaign-42"
+        entries = []
+        for case_id, kind, status in rows:
+            pair = {"run": 1, "equator2A": f"{case_id}/a.wav", "solsticeB": f"{case_id}/b.wav"}
+            write_wav(run_dir / pair["equator2A"], 0.5)
+            write_wav(run_dir / pair["solsticeB"], 0.25)
+            entries.append({"caseId": case_id, "kind": kind, "position": 0, "status": status,
+                            "metrics": {}, "runs": [pair]})
+        index = dict(self.index, cases=entries)
+        (run_dir / "index.json").write_text(json.dumps(index), encoding="utf-8")
+        (run_dir / "campaign.json").write_text(json.dumps(campaign), encoding="utf-8")
+
+        _, public, report = parity_report.write_report(run_dir, encoder=fake_mp3)
+
+        # The test reads the asset lists itself and does not use public_exclusion.
+        safe = {case["id"] for case in campaign["cases"]
+                if case["assets"] == [] and "noise" in case["source"]}
+        self.assertEqual(len(safe), 39)
+        left_out = {case["id"] for case in campaign["cases"]} - safe
+        self.assertEqual(left_out, {"source-wavetable-digital", "source-sampler-nylon-guitar",
+                                    "source-granular-textures"})
+        self.assertTrue(all(case["assets"] for case in campaign["cases"]
+                            if case["id"] in left_out))
+        self.assertEqual((report["public"]["included"], report["public"]["excluded"]), (39, 9))
+        folders = {path.name for path in public.parent.iterdir() if path.is_dir()}
+        self.assertEqual(folders, safe)
+        self.assertEqual({case["id"] for case in report_data(public.read_text("utf-8"))["cases"]},
+                         safe)
+        self.assertEqual([path for path in public.parent.rglob("*.wav")], [])
 
     def test_ffmpeg_encodes_an_mp3_file(self):
         try:

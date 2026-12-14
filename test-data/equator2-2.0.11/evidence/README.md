@@ -69,7 +69,7 @@ The run folder has a 32-bit float stereo WAV pair for each render of each case a
 The run folder also has `campaign.json`, `index.json`, and `report.html`. The report has one row for each case and anchor, with the outcome, the first failed metric or the blocker, and the A and B audio links.
 A case that stops before both engines render aligned audio shows `No audio`.
 The runner needs ffmpeg on `PATH`, or `--ffmpeg PATH`. ffmpeg writes a 320 kbps MP3 copy of each WAV file next to the WAV file. The report players use the MP3 files, and the plots use the WAV files.
-The `public` folder is a public-safe copy of the report. It has only the rows that use no asset file, the MP3 files of those rows, and no WAV files. Its page gives the number of rows that it leaves out and the reasons. `--no-web-audio` writes only `report.html`, and its players use the WAV files.
+The `public` folder is a public-safe copy of the report. It has only the noise rows that use no asset file, the MP3 files of those rows, and no WAV files. Its page gives the number of rows that it leaves out and the reasons. `--no-web-audio` writes only `report.html`, and its players use the WAV files.
 To write the reports again for a run folder, run `python tools\differential\parity_report.py <run folder>`.
 `SOLSTICE_DIFFERENTIAL_OUTPUT` writes a second copy of `campaign.json`.
 To run part of the campaign, add `--filter` with a case ID or family. The runner ignores an old `SOLSTICE_DIFFERENTIAL_FILTER` value.

@@ -52,8 +52,9 @@ SPECTRUM_MAX_WINDOWS = 12
 LEVEL_FLOOR_DB = -140.0
 WAVE_FORMAT_IEEE_FLOAT = 3
 PUBLIC_FOLDER = "public"
-ASSET_SOURCES = ("wavetable", "sampler", "granular")
+NOISE_SOURCES = ("white-noise", "pink-noise", "crackle-noise")
 ASSET_REASON = "The row uses local asset files, such as a wavetable or a sample instrument."
+SOURCE_REASON = "The row uses a source other than generated noise."
 UNLISTED_REASON = "The campaign file gives no asset list for the row."
 WEB_AUDIO_BITRATE = "320k"
 ENGINES = ("equator2", "solstice")
@@ -209,12 +210,18 @@ def mp3_path(recorded):
 
 
 def public_exclusion(record):
-    """Return the reason that the public bundle leaves out a campaign row, or None."""
+    """Return the reason that the public bundle leaves out a campaign row, or None.
+
+    Only a row with an empty asset list and a generated noise source goes into
+    the bundle, so a row with an unknown source stays out.
+    """
     assets = record.get("assets")
     if not isinstance(assets, list):
         return UNLISTED_REASON
-    if assets or record.get("source") in ASSET_SOURCES:
+    if assets:
         return ASSET_REASON
+    if record.get("source") not in NOISE_SOURCES:
+        return SOURCE_REASON
     return None
 
 
