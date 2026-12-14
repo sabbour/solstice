@@ -469,36 +469,66 @@ double loopGain (double raw, double fallback) noexcept
 
 struct ModelTransfer
 {
-    double process (double input) noexcept
+    void prepare (double sampleRate) noexcept
     {
-        // These coefficients come from the fixed 48 kHz Equator2 transfer render.
-        static constexpr std::array<double, 18> feed {{
-            0.315754227, 0.294969288, -0.739383902, -0.507992651, 0.550543539, 0.159671478,
-            -0.118441605, 0.074005077, -0.035044235, 0.005110158, 0.009168705,
-            -0.011790439, 0.008281455, -0.003404318, 0.000018137, -0.000745711,
-            -0.004527374, 0.003525794
+        constexpr double referenceRate = 48000.0;
+        static constexpr std::array<std::array<double, 6>, 9> referenceSections {{
+            {{0.315754227, 0.610074711720856, 0.3057081324231068, 1.0, 0.0, 0.0}},
+            {{1.0, 1.4594711015202584, 0.5962377802719777, 1.0, 0.0, 0.0}},
+            {{1.0, -0.9962062986410487, 0.4429082373926974, 1.0, 0.0, 0.0}},
+            {{1.0, -1.2950599704621226, 0.43338162035464545, 1.0, 0.0, 0.0}},
+            {{1.0, -0.46528538999705515, 0.42973660730430896, 1.0, 0.0, 0.0}},
+            {{1.0, 0.139839019933592, 0.42797676679259444, 1.0, 0.0, 0.0}},
+            {{1.0, 1.3801046136811534, 0.0, 1.0, 0.0, 0.0}},
+            {{1.0, 0.7008633785702023, 0.4308340342422752,
+              1.0, 0.5389047540424129, 0.4473231665618754}},
+            {{1.0, -1.9216716815452242, 0.921513387363145,
+              1.0, -1.9283496670424127, 0.9288399954633846}}
         }};
-        static constexpr std::array<double, 4> feedback {
-            1.389444913, -0.336966359, 0.362039190, -0.415491648
-        };
-        double output = feed[0] * input;
-        for (std::size_t i = 1; i < feed.size(); ++i)
-            output += feed[i] * inputHistory[i - 1];
-        for (std::size_t i = 0; i < feedback.size(); ++i)
-            output += feedback[i] * outputHistory[i];
-        for (std::size_t i = inputHistory.size() - 1; i > 0; --i)
-            inputHistory[i] = inputHistory[i - 1];
-        inputHistory[0] = input;
-        for (std::size_t i = outputHistory.size() - 1; i > 0; --i)
-            outputHistory[i] = outputHistory[i - 1];
-        outputHistory[0] = finiteSample (output);
-        return outputHistory[0];
+        const double scale = sampleRate / referenceRate;
+        for (std::size_t index = 0; index < sections.size(); ++index)
+            sections[index] = remap (referenceSections[index], scale);
     }
 
-    void reset() noexcept { inputHistory = {}; outputHistory = {}; }
+    double process (double input) noexcept
+    {
+        double output = input;
+        for (std::size_t index = 0; index < sections.size(); ++index)
+            output = sections[index].process (output, history[index]);
+        return finiteSample (output);
+    }
 
-    std::array<double, 17> inputHistory {};
-    std::array<double, 4> outputHistory {};
+    void reset() noexcept { history = {}; }
+
+private:
+    static detail::Biquad remap (
+        const std::array<double, 6>& reference, double scale) noexcept
+    {
+        detail::Biquad result;
+        const auto convert = [scale] (const std::array<double, 3>& digital)
+        {
+            const double constant = digital[0] + digital[1] + digital[2];
+            const double linear = 2.0 * (digital[0] - digital[2]);
+            const double quadratic = digital[0] - digital[1] + digital[2];
+            return std::array<double, 3> {{
+                constant + linear * scale + quadratic * scale * scale,
+                2.0 * constant - 2.0 * quadratic * scale * scale,
+                constant - linear * scale + quadratic * scale * scale
+            }};
+        };
+        const auto numerator = convert ({reference[0], reference[1], reference[2]});
+        const auto denominator = convert ({reference[3], reference[4], reference[5]});
+        const double normalization = denominator[0];
+        result.b0 = numerator[0] / normalization;
+        result.b1 = numerator[1] / normalization;
+        result.b2 = numerator[2] / normalization;
+        result.a1 = denominator[1] / normalization;
+        result.a2 = denominator[2] / normalization;
+        return result;
+    }
+
+    std::array<detail::Biquad, 9> sections {};
+    std::array<detail::Biquad::History, 9> history {};
 };
 
 struct DelayState
@@ -544,6 +574,8 @@ struct DelayState
             measuredTransfer = modelType == 0;
             if (measuredTransfer)
             {
+                transfer[0].prepare (rate);
+                transfer[1].prepare (rate);
                 // Correct the measured model 0 response without changing the delay timing.
                 modelCorrection[0] = detail::Biquad (
                     detail::BiquadResponse::Highpass,

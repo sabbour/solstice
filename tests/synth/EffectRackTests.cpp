@@ -587,10 +587,10 @@ TEST_CASE("Model Delay filters wet audio and can send feedback to the other chan
     effect.modelDelay.wet = 1.0;
     effect.modelDelay.feedback = 0.5;
     effect.modelDelay.pingPong = true;
-    effect.modelDelay.lowPass = 0.5;
+    effect.modelDelay.lowPass = 1.0;
     LaneBuffer<256> echoes;
     echoes.fx1Left[0] = 1.0F;
-    process (config, echoes, 1000.0);
+    process (config, echoes);
     CHECK(echoes.fx1Left[0] == 0.0F);
     CHECK(echoes.fx1Left[1] > 0.1F);
     CHECK(echoes.fx1Right[2] > 0.01F);
@@ -599,7 +599,7 @@ TEST_CASE("Model Delay filters wet audio and can send feedback to the other chan
     effect.modelDelay.drive = 1.0;
     LaneBuffer<256> driven;
     driven.fx1Left[0] = 0.01F;
-    process (config, driven, 1000.0);
+    process (config, driven);
     CHECK(driven.fx1Left[1] > 0.01F);
     CHECK(driven.fx1Right[2] > 0.01F);
 
@@ -701,10 +701,10 @@ TEST_CASE("Model Delay ping pong injects mono audio left and alternates feedback
     effect.modelDelay.wet = 1.0;
     effect.modelDelay.feedback = 0.5;
     effect.modelDelay.pingPong = true;
-    effect.modelDelay.lowPass = 0.5;
+    effect.modelDelay.lowPass = 1.0;
     LaneBuffer<8> lanes;
     lanes.fx1Left[0] = 1.0F;
-    process (config, lanes, 1000.0);
+    process (config, lanes);
     CHECK(lanes.fx1Left[1] > 0.1F);
     CHECK(lanes.fx1Right[1] == 0.0F);
     CHECK(lanes.fx1Left[2] > 0.0F);
