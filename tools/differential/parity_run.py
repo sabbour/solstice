@@ -10,7 +10,8 @@ the local computer. Do not commit or upload them.
 By default, ffmpeg also writes a 320 kbps MP3 copy of each WAV file for the
 players, and the tool writes the public-safe bundle `public/`. The bundle has
 only the rows that use no asset file. These files also stay on the local
-computer. Do not publish them.
+computer. A proof validation error keeps the local WAV report and writes no
+MP3 or public bundle. Do not publish the files.
 """
 
 import argparse
@@ -164,6 +165,21 @@ def validate_campaign(campaign, filtered=False):
     anchors = campaign.get("anchors")
     if not isinstance(cases, list) or not isinstance(anchors, list):
         raise ValueError("The campaign has no case and anchor arrays.")
+    expected_runner = parity_report.validate_campaign_provenance(
+        campaign.get("provenance"))
+    reference_hashes = {}
+
+    def validate_identities(row):
+        engines = row.get("engines")
+        if not isinstance(engines, dict):
+            engines = {}
+        reference = engines.get("equator2")
+        solstice = engines.get("solstice")
+        runner = solstice.get("runnerSha256") if isinstance(solstice, dict) else None
+        parity_report.validate_engine_identities(
+            row.get("id"), row.get("referenceEngine"), reference, runner,
+            expected_runner, reference_hashes)
+
     ids = [case.get("id") for case in cases]
     if len(ids) != len(set(ids)) or not all(ids):
         raise ValueError("The campaign has a missing or duplicate case ID.")
@@ -179,6 +195,7 @@ def validate_campaign(campaign, filtered=False):
         for case_id in ids
     }
     for case in cases:
+        validate_identities(case)
         if case.get("referenceEngine") != expected_reference[case["id"]]:
             raise ValueError(
                 f"{case['id']} does not record its exact reference engine identity.")
@@ -187,9 +204,10 @@ def validate_campaign(campaign, filtered=False):
             master_cases[0].get("status") != "metric-pass"
             or master_cases[0].get("controlCaseId")):
         raise ValueError("global-master-level needs a Studio Player control to be audible.")
-    if any(anchor.get("referenceEngine") != "Equator2.vst3 2.5.2"
-           for anchor in anchors):
-        raise ValueError("The campaign anchors do not record the Equator2 identity.")
+    for anchor in anchors:
+        validate_identities(anchor)
+        if anchor.get("referenceEngine") != "Equator2.vst3 2.5.2":
+            raise ValueError("The campaign anchors do not record the Equator2 identity.")
     anchor_values = [(anchor.get("id"), anchor.get("position")) for anchor in anchors]
     if any(not anchor.get("measured") for anchor in anchors):
         raise ValueError("The campaign has an unmeasured anchor.")
@@ -276,12 +294,6 @@ def bind_campaign(run_dir, executable, filtered=False):
     index_path.write_text(json.dumps(index, separators=(",", ":")) + "\n", encoding="utf-8")
     validate_campaign(campaign, filtered)
     validate_index(index, campaign, filtered)
-    runner_hashes = {
-        case.get("engines", {}).get("solstice", {}).get("runnerSha256")
-        for case in campaign["cases"]
-    }
-    if runner_hashes != {provenance["runnerSha256"]}:
-        raise ValueError("The campaign runner hash does not match the executable run by parity_run.")
     copy = os.environ.get("SOLSTICE_DIFFERENTIAL_OUTPUT")
     if copy:
         Path(copy).resolve().write_text(
@@ -327,7 +339,9 @@ def main(argv=None):
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"The campaign proof is incomplete: {error}", file=sys.stderr)
         proof_error = error
-    parity_report.print_outputs(*parity_report.write_report(run_dir, arguments.workers, encoder))
+    report_encoder = encoder if code == 0 and proof_error is None else None
+    parity_report.print_outputs(*parity_report.write_report(
+        run_dir, arguments.workers, report_encoder))
     return code or (1 if proof_error else 0)
 
 

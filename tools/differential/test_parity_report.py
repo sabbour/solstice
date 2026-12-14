@@ -23,6 +23,15 @@ TEST_ROOT = parity_report.REPO / "build" / "differential-report-test"
 CAMPAIGN_42 = (parity_report.REPO / "test-data" / "equator2-2.0.11" / "evidence"
                / "equator2-differential-symmetric-42.json")
 DATA_START = '<script id="report-data" type="application/json">'
+TEST_RUNNER = "A" * 64
+TEST_REFERENCE_HASH = "B" * 64
+TEST_PROVENANCE = {
+    "sourceRevision": "C" * 40,
+    "sourceDirty": False,
+    "manifestSha256": "D" * 64,
+    "runnerSha256": TEST_RUNNER,
+    "build": "built-from-source",
+}
 
 
 def write_wav(path, gain):
@@ -44,6 +53,17 @@ def report_data(html):
 
 def engine_runs(count):
     return [{"audioSha256": f"{run:064x}", "latencyFrames": 0, "peak": 0.5} for run in range(count)]
+
+
+def engine_evidence():
+    return {
+        "equator2": {
+            "plugin": "Equator2.vst3",
+            "version": "2.5.2",
+            "vst3Sha256": TEST_REFERENCE_HASH,
+        },
+        "solstice": {"runnerSha256": TEST_RUNNER},
+    }
 
 
 def write_run(run_dir):
@@ -82,20 +102,22 @@ def write_run(run_dir):
     }
     campaign = {
         "schema": parity_report.CAMPAIGN_SCHEMA, "caseCount": 3,
+        "provenance": copy.deepcopy(TEST_PROVENANCE),
         "cases": [
             {"id": "mismatch-case", "status": "mismatch", "source": "pink-noise", "assets": [],
              "runs": {"equator2": engine_runs(2), "solstice": engine_runs(2)},
-             "referenceEngine": "Equator2.vst3 2.5.2"},
+             "referenceEngine": "Equator2.vst3 2.5.2", "engines": engine_evidence()},
             {"id": "blocked-case", "status": "blocked", "firstFailure": blocker,
-             "source": "white-noise", "assets": [], "referenceEngine": "Equator2.vst3 2.5.2"},
+             "source": "white-noise", "assets": [], "referenceEngine": "Equator2.vst3 2.5.2",
+             "engines": engine_evidence()},
             {"id": "asset-case", "status": "metric-pass", "source": "pink-noise",
              "assets": [{"kind": "wavetable", "id": "table", "inputs": []}],
              "runs": {"equator2": engine_runs(1), "solstice": engine_runs(1)},
-             "referenceEngine": "Equator2.vst3 2.5.2"},
+             "referenceEngine": "Equator2.vst3 2.5.2", "engines": engine_evidence()},
         ],
         "anchors": [{"id": "anchor-wavetable-default", "position": 0, "measured": True,
                      "runs": {"equator2": engine_runs(1), "solstice": engine_runs(1)},
-                     "referenceEngine": "Equator2.vst3 2.5.2"}],
+                     "referenceEngine": "Equator2.vst3 2.5.2", "engines": engine_evidence()}],
     }
     for entry in index["cases"]:
         entry["pairCount"] = len(entry["runs"])
@@ -232,6 +254,46 @@ class ParityReportTests(unittest.TestCase):
                 {"source": "pink-noise", "assets": [{"kind": "instrument"}]}),
             parity_report.ASSET_REASON)
 
+    def test_public_bundle_requires_valid_provenance_and_row_identities(self):
+        mutations = {
+            "missing-provenance": lambda campaign: campaign.pop("provenance"),
+            "invalid-provenance": lambda campaign: campaign["provenance"].__setitem__(
+                "manifestSha256", "invalid"),
+            "reference-mismatch": lambda campaign: campaign["cases"][0]["engines"][
+                "equator2"].__setitem__("plugin", "Other.vst3"),
+            "runner-mismatch": lambda campaign: campaign["cases"][0]["engines"][
+                "solstice"].__setitem__("runnerSha256", "E" * 64),
+        }
+        for name, mutate in mutations.items():
+            with self.subTest(name=name):
+                run_dir = self.run_dir / name
+                _, campaign = write_run(run_dir)
+                mutate(campaign)
+                (run_dir / "campaign.json").write_text(
+                    json.dumps(campaign), encoding="utf-8")
+                public_dir = run_dir / parity_report.PUBLIC_FOLDER
+                public_dir.mkdir()
+                (public_dir / "stale.html").write_text("stale", encoding="utf-8")
+                wavs = sorted(path for path in run_dir.rglob("*.wav"))
+                encoder = mock.Mock(side_effect=fake_mp3)
+
+                output, public, report = parity_report.write_report(
+                    run_dir, workers=1, encoder=encoder)
+
+                self.assertEqual(public, None)
+                self.assertIsNone(report["public"])
+                self.assertTrue(output.is_file())
+                self.assertEqual(len(report["cases"]), 4)
+                self.assertFalse(public_dir.exists())
+                self.assertEqual(sorted(path for path in run_dir.rglob("*.wav")), wavs)
+                self.assertFalse(list(run_dir.rglob("*.mp3")))
+                self.assertTrue(all(
+                    run[engine]["mp3"] is None
+                    for case in report["cases"]
+                    for run in case["runs"]
+                    for engine in parity_report.ENGINES))
+                encoder.assert_not_called()
+
     def test_public_bundle_of_the_42_case_campaign_has_39_rows_without_assets(self):
         campaign = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
         rows = [(case["id"], "case", case["status"], len(case["runs"]["equator2"]))
@@ -357,16 +419,20 @@ class ParityRunTests(unittest.TestCase):
             with mock.patch.object(
                 parity_run, "git",
                 side_effect=lambda *arguments:
-                    "0123456789abcdef" if arguments[0] == "rev-parse" else "",
+                    "0123456789abcdef" * 2 + "01234567"
+                    if arguments[0] == "rev-parse" else "",
             ):
                 provenance = parity_run.campaign_provenance(executable)
-            self.assertEqual(provenance["sourceRevision"], "0123456789abcdef")
+            self.assertEqual(
+                provenance["sourceRevision"],
+                "0123456789abcdef" * 2 + "01234567")
             self.assertFalse(provenance["sourceDirty"])
             self.assertEqual(
                 provenance["manifestSha256"], parity_run.manifest_hash())
             self.assertEqual(
                 provenance["runnerSha256"], parity_run.file_hash(executable))
             self.assertEqual(provenance["build"], "built-from-source")
+            parity_report.validate_campaign_provenance(provenance)
 
     def test_full_campaign_requires_exact_ids_anchors_and_status_counts(self):
         campaign = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
@@ -387,6 +453,21 @@ class ParityRunTests(unittest.TestCase):
         changed_counts["statusCounts"]["metric-pass"] += 1
         with self.assertRaisesRegex(ValueError, "status counts changed"):
             parity_run.validate_campaign(changed_counts)
+
+        missing_provenance = copy.deepcopy(campaign)
+        del missing_provenance["provenance"]
+        with self.assertRaisesRegex(ValueError, "provenance"):
+            parity_run.validate_campaign(missing_provenance)
+
+        changed_runner = copy.deepcopy(campaign)
+        changed_runner["cases"][0]["engines"]["solstice"]["runnerSha256"] = "F" * 64
+        with self.assertRaisesRegex(ValueError, "runner hash"):
+            parity_run.validate_campaign(changed_runner)
+
+        changed_reference = copy.deepcopy(campaign)
+        changed_reference["anchors"][0]["engines"]["equator2"]["vst3Sha256"] = "E" * 64
+        with self.assertRaisesRegex(ValueError, "within the campaign"):
+            parity_run.validate_campaign(changed_reference)
 
     def test_full_campaign_requires_all_expected_wav_pairs(self):
         campaign = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
@@ -459,14 +540,17 @@ class ParityRunTests(unittest.TestCase):
                     side_effect=ValueError("status counts changed")),
                 mock.patch.object(
                     parity_run.parity_report, "write_report",
-                    return_value=(root / "report.html", None, {})),
+                    return_value=(root / "report.html", None, {})) as write_report,
+                mock.patch.object(
+                    parity_run.parity_report, "web_audio_encoder",
+                    return_value=fake_mp3),
                 mock.patch.object(parity_run.parity_report, "print_outputs") as print_outputs,
             ):
                 self.assertEqual(
-                    parity_run.main(
-                        ["--root", str(root), "--no-web-audio"]),
+                    parity_run.main(["--root", str(root)]),
                     1)
                 build_runner.assert_called_once_with()
+                write_report.assert_called_once_with(root / "run", None, None)
                 print_outputs.assert_called_once()
 
 
