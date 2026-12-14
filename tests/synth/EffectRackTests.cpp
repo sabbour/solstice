@@ -742,8 +742,8 @@ TEST_CASE("Big Reverb keeps independent late comb inputs")
     process (config, lanes);
     constexpr std::size_t leftComb = 1214;
     constexpr std::size_t rightComb = 1254;
-    CHECK(lanes.fx1Left[leftComb] != 0.0F);
-    CHECK(std::abs (lanes.fx1Right[rightComb]) < 1.0e-6F);
+    CHECK(lanes.fx1Left[leftComb] > 0.0F);
+    CHECK(std::abs (lanes.fx1Right[rightComb]) > 1.0e-5F);
 }
 
 TEST_CASE("Big Reverb preserves its measured direct transfer gain")

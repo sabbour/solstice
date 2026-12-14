@@ -61,11 +61,11 @@ Each valid case uses a fresh Equator2 Dry / Wet zero render as the rack input. I
 
 For case `c`, the isolated rack residual is `R(c) = RMS(E2(c) - Rack(E2(dry), c))`. A valid case must be audible, complete every paired and render-level transfer metric, and match every metric. The four required post-note-off metrics are `tail1LevelDb`, `tail1DecayDb`, `tail2LevelDb`, and `tail2DecayDb`. The residual must not exceed the measured repeat-noise sum plus the silence floor. The resulting bound is `0.000030517578125`.
 
-All 30 valid cases pass source identity, repeat checks, audibility, metric completeness, and tail completeness. None passes the strict parity criterion. All 30 residuals exceed the bound, and every case has at least one transfer metric mismatch. Big now feeds its late comb bank with independent left and right inputs. The four tail metric pass counts are `0`, `17`, `0`, and `3`, respectively.
+All 30 valid cases pass source identity, repeat checks, audibility, metric completeness, and tail completeness. None passes the strict parity criterion. All 30 residuals exceed the bound, and every case has at least one transfer metric mismatch. Big now feeds its late comb bank with independent left and right inputs and no allpass lattice. The four tail metric pass counts are `0`, `9`, `0`, and `4`, respectively.
 
 | Family | Valid cases | Strict passes | Mean residual | Maximum residual | Maximum residual ratio |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Big Reverb | 30 | 0 | 0.006743858929734700 | 0.015308045887736 | 0.865393241435494 |
+| Big Reverb | 30 | 0 | 0.006653554876514700 | 0.015136742894358 | 0.855709154139539 |
 
 The residual ratio remains diagnostic. It is no longer an acceptance threshold. This run proves the 30-case deterministic single-realization matrix. Independent noise realizations, end-to-end source parity, and the other 512 effect fixtures remain outside this proof.
 The [Utility Gain sweep](utility-gain.jsonl) adds three cases. Both engines mute at `0`. Both increase their own RMS by 36 dB from `0.5` to `1`. Their absolute RMS differs at both nonzero values.

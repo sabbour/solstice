@@ -758,11 +758,12 @@ struct SchroederReverbState
                 wetLeft += combs[0][comb]->process (leftInput);
                 wetRight += combs[1][comb]->process (rightInput);
             }
-            for (std::size_t allpass = 0; allpass < allpasses[0].size(); ++allpass)
-            {
-                wetLeft = allpasses[0][allpass]->process (static_cast<float> (wetLeft));
-                wetRight = allpasses[1][allpass]->process (static_cast<float> (wetRight));
-            }
+            if (! big)
+                for (std::size_t allpass = 0; allpass < allpasses[0].size(); ++allpass)
+                {
+                    wetLeft = allpasses[0][allpass]->process (static_cast<float> (wetLeft));
+                    wetRight = allpasses[1][allpass]->process (static_cast<float> (wetRight));
+                }
             if (big)
             {
                 constexpr std::array<double, 4> tapSeconds {
