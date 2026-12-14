@@ -393,9 +393,70 @@ def _same_run_hashes(case, key, expected_count):
             not isinstance(run, dict) or run.get("ok") is not True
             for run in values):
         raise ValueError(f"{case.get('id')} has failed {key} repeat evidence.")
-    if any(not value for value in hashes) or len(set(hashes)) != 1:
+    if any(
+            not isinstance(value, str)
+            or parity_report.SHA256_PATTERN.fullmatch(value) is None
+            for value in hashes):
+        raise ValueError(f"{case.get('id')} has an invalid {key} SHA-256 identity.")
+    if len(set(hashes)) != 1:
         raise ValueError(f"{case.get('id')} does not have exact {key} repeats.")
     return hashes[0]
+
+
+def _finite_number(metric, key, case_id):
+    value = metric.get(key)
+    if not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{case_id} has no finite {key} metric value.")
+    return float(value)
+
+
+def _validate_isolated_metric(case_id, metric):
+    if not isinstance(metric, dict):
+        raise ValueError(f"{case_id} has an invalid isolated metric.")
+    kind = metric.get("kind")
+    if kind not in {"paired", "statistic"}:
+        raise ValueError(f"{case_id} has an invalid isolated metric kind.")
+    equator2 = _finite_number(metric, "equator2", case_id)
+    solstice = _finite_number(metric, "solstice", case_id)
+    equator2_noise_name = (
+        "equator2StandardError" if kind == "statistic"
+        else "equator2RepeatNoise")
+    solstice_noise_name = (
+        "solsticeStandardError" if kind == "statistic"
+        else "solsticeRepeatNoise")
+    equator2_noise = _finite_number(metric, equator2_noise_name, case_id)
+    solstice_noise = _finite_number(metric, solstice_noise_name, case_id)
+    equator2_history = _finite_number(metric, "equator2LoadHistory", case_id)
+    solstice_history = _finite_number(metric, "solsticeLoadHistory", case_id)
+    minimum_tolerance = _finite_number(metric, "minimumTolerance", case_id)
+    difference = _finite_number(metric, "difference", case_id)
+    tolerance = _finite_number(metric, "tolerance", case_id)
+    if min(equator2_noise, solstice_noise, equator2_history,
+           solstice_history, minimum_tolerance, difference, tolerance) < 0.0:
+        raise ValueError(f"{case_id} has a negative isolated metric value.")
+    samples = metric.get("equator2Samples"), metric.get("solsticeSamples")
+    if any(not isinstance(value, int) or isinstance(value, bool) or value < 1
+           for value in samples):
+        raise ValueError(f"{case_id} has invalid isolated metric sample counts.")
+    expected_difference = abs(equator2 - solstice)
+    if kind == "statistic":
+        noise = 3.0 * math.sqrt(
+            equator2_noise * equator2_noise
+            + solstice_noise * solstice_noise)
+    else:
+        noise = equator2_noise + solstice_noise
+    expected_tolerance = (
+        noise + equator2_history + solstice_history + minimum_tolerance)
+    expected_match = expected_difference <= expected_tolerance
+    if not math.isclose(
+            difference, expected_difference, rel_tol=1.0e-12, abs_tol=1.0e-12):
+        raise ValueError(f"{case_id} has a contradictory isolated metric difference.")
+    if not math.isclose(
+            tolerance, expected_tolerance, rel_tol=1.0e-12, abs_tol=1.0e-12):
+        raise ValueError(f"{case_id} has a contradictory isolated metric tolerance.")
+    if metric.get("matches") is not expected_match:
+        raise ValueError(f"{case_id} has a contradictory isolated metric result.")
+    return expected_match
 
 
 def validate_room_reverb_campaign(campaign):
@@ -406,6 +467,9 @@ def validate_room_reverb_campaign(campaign):
     if not isinstance(proof, dict):
         raise ValueError("The Room Reverb campaign has no strict proof.")
     provenance = campaign.get("provenance") or {}
+    if provenance.get("sourceDirty") is not False:
+        raise ValueError(
+            "The Room Reverb proof must come from a clean source tree.")
     source_revision = provenance.get("sourceRevision")
     ancestry = subprocess.run(
         ["git", "-C", str(REPO), "merge-base", "--is-ancestor",
@@ -450,10 +514,7 @@ def validate_room_reverb_campaign(campaign):
             raise ValueError(f"{case_id} has an incomplete isolated metric set.")
         if not tail_names.issubset(isolated_names):
             raise ValueError(f"{case_id} has missing tail metrics.")
-        if any(
-                not isinstance(metric, dict)
-                or metric.get("matches") is not True
-                for metric in isolated):
+        if any(not _validate_isolated_metric(case_id, metric) for metric in isolated):
             raise ValueError(f"{case_id} has a failing isolated metric.")
         for name in ("exactSolsticeRepeats", "exactReferenceRepeats",
                      "exactPairedInputRepeats", "exactIsolatedRepeats"):
@@ -464,8 +525,10 @@ def validate_room_reverb_campaign(campaign):
         _same_run_hashes(case, "equator2", 3)
         paired_hash = _same_run_hashes(case, "pairedDry", 3)
         _same_run_hashes(case, "solstice", 3)
-        if not case.get("preset", {}).get("pairedDrySha256"):
-            raise ValueError(f"{case_id} has no paired input preset identity.")
+        paired_preset_hash = case.get("preset", {}).get("pairedDrySha256")
+        if (not isinstance(paired_preset_hash, str)
+                or parity_report.SHA256_PATTERN.fullmatch(paired_preset_hash) is None):
+            raise ValueError(f"{case_id} has no valid paired input preset identity.")
         if expected_self_control:
             if case.get("sourceSampleIdentity") is not False:
                 raise ValueError(f"{case_id} has the wrong source identity control state.")
@@ -482,7 +545,7 @@ def validate_room_reverb_campaign(campaign):
             raise ValueError(f"{case_id} has no finite isolated residual.")
         if not isinstance(residual_bound, (int, float)) or not math.isfinite(residual_bound):
             raise ValueError(f"{case_id} has no finite isolated residual bound.")
-        if residual_bound != 1.0 / 32768.0 or residual > residual_bound:
+        if residual < 0.0 or residual_bound != 1.0 / 32768.0 or residual >= residual_bound:
             raise ValueError(f"{case_id} exceeds its isolated residual bound.")
         if case.get("residualPass") is not True:
             raise ValueError(f"{case_id} has no residual pass.")

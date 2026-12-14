@@ -590,7 +590,7 @@ class ParityRunTests(unittest.TestCase):
             "blocked": 0,
         }
         residual = 1 / 32769
-        source_hash = "P" * 64
+        source_hash = "A" * 64
         for case in campaign["cases"]:
             case["status"] = "metric-pass"
             self_control = case["id"] == parity_run.ROOM_REVERB_SELF_CONTROL_ID
@@ -609,7 +609,22 @@ class ParityRunTests(unittest.TestCase):
             case["residualPass"] = True
             case["preset"]["pairedDrySha256"] = "D" * 64
             case["isolatedMetrics"] = [
-                {"name": name, "matches": True}
+                {
+                    "name": name,
+                    "kind": "paired",
+                    "equator2": 0.0,
+                    "solstice": 0.0,
+                    "equator2RepeatNoise": 0.0,
+                    "solsticeRepeatNoise": 0.0,
+                    "equator2LoadHistory": 0.0,
+                    "solsticeLoadHistory": 0.0,
+                    "minimumTolerance": 1.0,
+                    "equator2Samples": 1,
+                    "solsticeSamples": 1,
+                    "difference": 0.0,
+                    "tolerance": 1.0,
+                    "matches": True,
+                }
                 for name in parity_run.ROOM_REVERB_METRIC_NAMES
             ]
             case["metrics"] = {
@@ -619,7 +634,8 @@ class ParityRunTests(unittest.TestCase):
             for engine in ("equator2", "pairedDry", "solstice"):
                 case["runs"][engine] = [
                     {"audioSha256": (source_hash if engine == "pairedDry"
-                                     else engine[0] * 64),
+                                     else ("B" if engine == "equator2"
+                                           else "C") * 64),
                      "ok": True}
                     for _ in range(3)
                 ]
@@ -649,6 +665,23 @@ class ParityRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ancestor of branch HEAD"):
             parity_run.validate_campaign(dangling_revision, filtered=True)
 
+        dirty_source = copy.deepcopy(campaign)
+        dirty_source["provenance"]["sourceDirty"] = True
+        with self.assertRaisesRegex(ValueError, "clean source tree"):
+            parity_run.validate_campaign(dirty_source, filtered=True)
+
+        invalid_repeat_hash = copy.deepcopy(campaign)
+        invalid_repeat_hash["cases"][0]["runs"]["equator2"][0][
+            "audioSha256"] = "same"
+        with self.assertRaisesRegex(ValueError, "invalid equator2 SHA-256"):
+            parity_run.validate_campaign(invalid_repeat_hash, filtered=True)
+
+        invalid_paired_hash = copy.deepcopy(campaign)
+        invalid_paired_hash["cases"][0]["preset"]["pairedDrySha256"] = (
+            "not-a-hash")
+        with self.assertRaisesRegex(ValueError, "paired input preset identity"):
+            parity_run.validate_campaign(invalid_paired_hash, filtered=True)
+
         count_mismatch = copy.deepcopy(campaign)
         count_mismatch["roomReverbProof"]["parityPassCount"] -= 1
         with self.assertRaisesRegex(ValueError, "aggregate"):
@@ -662,7 +695,7 @@ class ParityRunTests(unittest.TestCase):
         failed_metric["cases"][0]["metrics"]["band00Db"] = {
             "matches": False
         }
-        with self.assertRaisesRegex(ValueError, "failing isolated metric"):
+        with self.assertRaisesRegex(ValueError, "isolated metric result"):
             parity_run.validate_campaign(failed_metric, filtered=True)
 
         unknown_status = copy.deepcopy(campaign)
@@ -688,8 +721,20 @@ class ParityRunTests(unittest.TestCase):
             1 / 32768)
         equal_bound["roomReverbProof"]["maxIsolatedResidualRms"] = (
             1 / 32768)
-        with self.assertRaisesRegex(ValueError, "below 1/32768"):
+        with self.assertRaisesRegex(ValueError, "isolated residual bound"):
             parity_run.validate_campaign(equal_bound, filtered=True)
+
+        self_control_bound = copy.deepcopy(campaign)
+        next(
+            case for case in self_control_bound["cases"]
+            if case["selfControl"])["isolatedResidualRms"] = 1 / 32768
+        with self.assertRaisesRegex(ValueError, "exceeds its isolated residual"):
+            parity_run.validate_campaign(self_control_bound, filtered=True)
+
+        negative_residual = copy.deepcopy(campaign)
+        negative_residual["cases"][0]["isolatedResidualRms"] = -1.0e-6
+        with self.assertRaisesRegex(ValueError, "exceeds its isolated residual"):
+            parity_run.validate_campaign(negative_residual, filtered=True)
 
         entries = []
         for case in campaign["cases"]:
