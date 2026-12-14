@@ -3,6 +3,10 @@
   "schemaVersion": 1,
   "differentialHarness": "v2-symmetric",
   "coverage": "case-only",
+  "fieldProofRequirements": {
+    "mutation": "One actual field mutation in an active reference context.",
+    "audibleControl": "An audible Equator2 control that changes for the mutation."
+  },
   "evidenceFile": "test-data/equator2-2.0.11/evidence/equator2-differential-symmetric-42.json",
   "caseCount": 42,
   "caseStatusCounts": {

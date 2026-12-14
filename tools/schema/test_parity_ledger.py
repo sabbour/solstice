@@ -126,6 +126,10 @@ class ParityLedgerTests(unittest.TestCase):
         self.assertEqual(result["nonSchemaFieldIds"], {"Source 1 Noise Width": ["audible", "blocked"]})
         self.assertEqual(result["fieldTotals"]["fieldsWithCaseOutcome"]["audible-pass"], 0)
         self.assertEqual(result["fieldTotals"]["fieldsProvenByThisInput"], 0)
+        self.assertEqual(result["fieldProofRequirements"], {
+            "mutation": "One actual field mutation in an active reference context.",
+            "audibleControl": "An audible Equator2 control that changes for the mutation.",
+        })
         self.assertEqual(result["cases"]["blocked"]["firstFailure"], report["cases"][1]["firstFailure"])
         self.assertEqual(symmetric_record(["blocked"], result)["status"], "blocked")
 
@@ -140,6 +144,10 @@ class ParityLedgerTests(unittest.TestCase):
         path = OUTPUT.with_name("equator2-differential-symmetric-42.json")
         report = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(report["caseCount"], 42)
+        self.assertEqual(report["statusCounts"], {
+            "silence-pass": 1, "metric-pass": 12, "audible-pass": 29,
+            "mismatch": 0, "blocked": 0,
+        })
         self.assertEqual([anchor["position"] for anchor in report["anchors"]],
                          [0, 10, 20, 30, 40, 42])
         expected = symmetric_ledger_input(
@@ -148,6 +156,9 @@ class ParityLedgerTests(unittest.TestCase):
         actual = OUTPUT.with_name("parity-ledger-symmetric-input.json").read_text(encoding="utf-8")
         self.assertEqual(actual, json.dumps(expected, indent=2) + "\n")
         linked = [row for row in self.rows if row["differential_harness"] == V2_HARNESS]
+        self.assertEqual(len(linked), 19)
+        self.assertEqual(expected["fieldTotals"]["linkedFields"], 19)
+        self.assertEqual(expected["fieldTotals"]["fieldsProvenByThisInput"], 0)
         self.assertEqual({row["schema_id"] for row in linked}, expected["fields"].keys())
         for row in linked:
             case_ids = expected["fields"][row["schema_id"]]

@@ -699,6 +699,10 @@ def symmetric_ledger_input(report, field_ids, evidence_file):
         "schemaVersion": 1,
         "differentialHarness": V2_HARNESS,
         "coverage": "case-only",
+        "fieldProofRequirements": {
+            "mutation": "One actual field mutation in an active reference context.",
+            "audibleControl": "An audible Equator2 control that changes for the mutation.",
+        },
         "evidenceFile": evidence_file,
         "caseCount": len(cases),
         "caseStatusCounts": dict(sorted(report["statusCounts"].items())),
