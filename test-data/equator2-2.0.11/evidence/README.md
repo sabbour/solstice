@@ -68,12 +68,12 @@ Use `--root` to select a different folder. If the run folder exists, the run sto
 The run folder has a 32-bit float stereo WAV pair for each render of each case and anchor. Each pair uses the same post-latency trim that the metrics use.
 The run folder also has `campaign.json`, `index.json`, and `report.html`. The report has one row for each case and anchor, with the outcome, the first failed metric or the blocker, and the A and B audio links.
 A case that stops before both engines render aligned audio shows `No audio`.
-The runner needs ffmpeg on `PATH`, or `--ffmpeg PATH`. ffmpeg writes a 320 kbps MP3 copy of each WAV file to the `site` folder of the run. The report players use the MP3 files, and the plots use the WAV files.
-The `site` folder is a static copy of the report with the MP3 files and no WAV files. `--no-web-audio` writes only `report.html`, and its players use the WAV files.
+The runner needs ffmpeg on `PATH`, or `--ffmpeg PATH`. ffmpeg writes a 320 kbps MP3 copy of each WAV file next to the WAV file. The report players use the MP3 files, and the plots use the WAV files.
+The `public` folder is a public-safe copy of the report. It has only the rows that use no asset file, the MP3 files of those rows, and no WAV files. Its page gives the number of rows that it leaves out and the reasons. `--no-web-audio` writes only `report.html`, and its players use the WAV files.
 To write the reports again for a run folder, run `python tools\differential\parity_report.py <run folder>`.
 `SOLSTICE_DIFFERENTIAL_OUTPUT` writes a second copy of `campaign.json`.
 To run part of the campaign, add `--filter` with a case ID or family. The runner ignores an old `SOLSTICE_DIFFERENTIAL_FILTER` value.
-The repository does not store these files. Do not commit or upload the WAV files. To publish a run on GitHub Pages, put only the content of the `site` folder on the `gh-pages` branch.
+The repository does not store these files. Do not commit, upload, or publish the WAV files, the MP3 files, or the `public` folder.
 
 The live comparison exits `1` for the mismatches and the blocked case. The portable fixture test matches all 556 frozen preset hashes across 146 settings. The native compiler accepts 238 and rejects 318. Compile acceptance does not show sound parity.
 

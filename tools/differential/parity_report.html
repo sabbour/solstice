@@ -217,6 +217,7 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
   <div class="brand">
     <h1>Solstice parity report</h1>
     <p id="summary"></p>
+    <p id="public-note" hidden></p>
   </div>
   <dl class="totals" id="totals" aria-label="Case outcomes"></dl>
   <nav class="sources" id="sources" aria-label="Source files"></nav>
@@ -437,6 +438,14 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
     const pairs = data.cases.reduce((sum, item) => sum + item.runs.length, 0);
     const silent = data.cases.filter((item) => !item.runs.length).length;
     $('summary').textContent = `Run ${data.runId || '—'}. ${plural(data.cases.length, 'row')}, ${plural(pairs, 'render pair')}, ${plural(silent, 'row')} without audio. ${data.sampleRate} Hz, ${data.channels} channels, ${data.frames} frames.`;
+    if (data.public) {
+      const reasons = data.public.reasons.map((item) => `${plural(item.count, 'row')}: ${item.reason}`).join(' ');
+      const note = $('public-note');
+      note.textContent = data.edition === 'public'
+        ? `Public bundle. It leaves out ${plural(data.public.excluded, 'row')} of the run. ${reasons}`
+        : `The public bundle has ${plural(data.public.included, 'row')} and leaves out ${plural(data.public.excluded, 'row')}. ${reasons}`;
+      note.hidden = false;
+    }
     const totals = $('totals');
     for (const status of ['mismatch', 'blocked', 'audible-pass', 'metric-pass', 'silence-pass', 'anchor']) {
       const info = STATUS[status];
@@ -789,6 +798,9 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
         run.solstice.mp3 ? h('a', { href: run.solstice.mp3, text: 'B MP3' }) : null,
         run.folder ? h('a', { href: run.folder, text: 'Case folder' }) : null,
       ]) : 'No audio'],
+      data.public && data.edition !== 'public'
+        ? ['Public bundle', item.publicExclusion ? `Left out. ${item.publicExclusion}` : 'Included']
+        : null,
     ];
     const list = $('facts');
     list.replaceChildren();
