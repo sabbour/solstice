@@ -1,4 +1,5 @@
 #include "DifferentialCampaign.h"
+#include "DifferentialArtifacts.h"
 
 #include <doctest/doctest.h>
 
@@ -25,6 +26,7 @@ differential::CaseResult completeEvidence (differential::CaseStatus status,
     details->setProperty ("assets", juce::Array<juce::var> {});
     details->setProperty ("midi", juce::Array<juce::var> {});
     details->setProperty ("audio", juce::var (std::make_unique<juce::DynamicObject>().release()));
+    details->setProperty ("audioFiles", differential::emptyAudioEvidence());
     details->setProperty ("engines", juce::var (std::make_unique<juce::DynamicObject>().release()));
     details->setProperty ("referenceEngine", "Test reference");
     details->setProperty ("requested", juce::var (std::make_unique<juce::DynamicObject>().release()));
@@ -139,6 +141,10 @@ TEST_CASE("differential evidence enforces the scalar ledger schema")
     first->setProperty ("fieldIds", fields);
     CHECK(validCampaignEvidence (evidence));
     first->removeProperty ("metrics");
+    CHECK_FALSE(validCampaignEvidence (evidence));
+    first->setProperty ("metrics", juce::var (std::make_unique<juce::DynamicObject>().release()));
+    CHECK(validCampaignEvidence (evidence));
+    first->removeProperty ("audioFiles");
     CHECK_FALSE(validCampaignEvidence (evidence));
 }
 

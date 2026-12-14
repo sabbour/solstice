@@ -1,6 +1,6 @@
 solstice_add_test(host SOURCES Smoke.cpp PresetReloadTests.cpp HostMidiTests.cpp
     LiveOutputTests.cpp LiveAudioEngineTests.cpp DifferentialMetricTests.cpp
-    DifferentialCampaign.cpp DifferentialCampaignTests.cpp)
+    DifferentialCampaign.cpp DifferentialCampaignTests.cpp DifferentialArtifactTests.cpp)
 target_link_libraries(solstice_tests_host PRIVATE solstice_preset)
 target_compile_definitions(solstice_tests_host PRIVATE
     SOLSTICE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
@@ -17,6 +17,7 @@ target_compile_definitions(solstice_tests_host_realhost PRIVATE
 solstice_add_test(host NAME host_differential
     SOURCES DifferentialProof.cpp DifferentialCampaign.cpp NO_CTEST)
 target_link_libraries(solstice_tests_host_differential PRIVATE solstice_preset solstice_synth)
+target_link_libraries(solstice_tests_host_differential PRIVATE solstice_version)
 target_compile_definitions(solstice_tests_host_differential PRIVATE
     SOLSTICE_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     _CRT_SECURE_NO_WARNINGS)

@@ -178,3 +178,28 @@ The follow-up found the Utility Pan, Utility Width, Utility Phase Shift L and R,
 The source check found the Pink, Noise Width, and Noise Density strings and the `NoiseView` editor class. It found no named DSP routine for the noise source. The held-note and width renders establish the source behavior.
 
 The output check found a `Limiter` string and Filter Waveshaper labels. The function names did not identify an output limiter. The gain fits show no output limiting in the tested paths.
+
+## Simple Delay
+
+The frozen manifest gives one type case and 22 setting cases. The eight settings cover Left and Right Length, BPM Sync, LR Link, Left and Right Feedback, and Left and Right Wet.
+
+The [35 control renders](simple-delay-controls.jsonl) measure timing, gain, feedback, and linked state. They use one generated White Noise note and keep the audio in memory. At 48 kHz, free times from `0.125` through `1` follow `2 * setting * sampleRate + 1` frames. Wet gain and feedback follow their stored values. The dry gain stays at 1.
+
+With sync on at 120 BPM, settings `0.25` and `0.5` give taps at 3001 and 16001 frames. Equator2 produces an unstable tail at free time zero. Solstice uses a one-frame minimum. The three highest sync settings produce no wet signal in the 393,216-frame probe.
+
+Equator2 always reads Delay Left Length from Delay Right Length for Simple Delay. It also reads each left gain or feedback setting from the right setting. The compiler and reference readback checks model this load state. Link off keeps the original left value in the preset and uses the returned right value for audio.
+
+The isolated rack uses the Equator2 empty-rack render as input. It compares the exact same source frames, readback state, and latency pairing. Its residual is `max(RMS(r1 - n1), RMS(r2 - n2))`. The tolerance is `RMS(r1 - r2) + RMS(n1 - n2) + 1/32768`.
+
+Run the 23 cases from the Release build:
+
+```powershell
+$env:SOLSTICE_DIFFERENTIAL_ARTIFACT_ROOT = Join-Path (Get-Location) 'build\x64-release\differential-artifacts'
+& .\build\x64-release\tests\host\solstice_tests_host_differential.exe '--test-case=run isolated Simple Delay transfer campaign'
+```
+
+The runner creates a new time-stamped folder. It keeps every Equator2 and Solstice WAV repeat. `report.html` has one A/B row for each of the 23 cases. `index.json` binds 23 rendered cases, 92 paired case WAV files, and two dry-input WAV files to the build commit, executable hash, source hashes, evidence, and report.
+
+The [Simple Delay matrix](simple-delay-matrix.jsonl) records all 23 cases. Every preset hash matches the frozen manifest. All 23 isolated cases pass every metric and the aligned residual. The end-to-end source comparison remains separate, because the empty-rack source has its own measured difference.
+
+The default isolated residual is `5.13319503268759e-8`. The largest isolated residual is `9.777332541885733e-8` at Right Feedback `0`. The tolerance is `0.000030517578125`.
