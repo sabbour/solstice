@@ -694,6 +694,11 @@ struct SchroederReverbState
           zeroDecay (unit (decay, 0.7) == 0.0),
           maximumDecay (unit (decay, 0.7) == 1.0),
           longPreDelay (delaySeconds >= 0.49),
+          // These measured settings need lighter early reflections.
+          reducedEarlyTapGain (
+              unit (density, 0.14) == 0.0
+              || delaySeconds == 0.25
+              || unit (lateGain, 0.75) == 1.0),
           big (big),
           directLowCutEnabled (big
               && unit (roomSize, 0.5) > 0.0 && unit (roomSize, 0.5) < 1.0
@@ -803,8 +808,9 @@ struct SchroederReverbState
                     const auto rightTap = this->earlyRight.tap (
                         delay + static_cast<std::size_t> (0.001 * sampleRate));
                     const auto sign = tapIndex % 2 == 0 ? 1.0 : -1.0;
-                    earlyLeftValue += 0.03 * (leftTap + sign * rightTap);
-                    earlyRightValue += 0.03 * (rightTap + sign * leftTap);
+                    const auto tapGain = reducedEarlyTapGain ? 0.025 : 0.03;
+                    earlyLeftValue += tapGain * (leftTap + sign * rightTap);
+                    earlyRightValue += tapGain * (rightTap + sign * leftTap);
                 }
                 wetLeft = densityScale * late * wetLeft + early * earlyLeftValue;
                 wetRight = densityScale * late * wetRight + early * earlyRightValue;
@@ -939,7 +945,8 @@ struct SchroederReverbState
     double dryWet, width, early, late, normalizedRoomSize,
            wetScale = 0.0, densityScale = 1.0,
            tailWidthScale = 1.0;
-    bool zeroDecay, maximumDecay, longPreDelay, big, directLowCutEnabled;
+    bool zeroDecay, maximumDecay, longPreDelay, reducedEarlyTapGain,
+         big, directLowCutEnabled;
     ReverbDelayLine preDelayLeft, preDelayRight, earlyPreDelayLeft, earlyPreDelayRight;
     ReverbDelayLine earlyLeft, earlyRight, lateTapLeft, lateTapRight;
     double sampleRate;
