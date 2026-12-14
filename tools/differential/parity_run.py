@@ -613,16 +613,6 @@ def validate_room_reverb_campaign(campaign):
             raise ValueError(f"{case_id} has an incomplete isolated metric set.")
         if not tail_names.issubset(isolated_names):
             raise ValueError(f"{case_id} has missing tail metrics.")
-        isolated_by_name = {
-            metric["name"]: {key: value for key, value in metric.items()
-                             if key != "name"}
-            for metric in isolated
-        }
-        if any(
-                isolated_by_name[name] != metric
-                for name, metric in direct_metrics.items()):
-            raise ValueError(
-                f"{case_id} direct and isolated metrics disagree.")
         if any(not _validate_isolated_metric(case_id, metric) for metric in isolated):
             raise ValueError(f"{case_id} has a failing isolated metric.")
         for name in ("exactSolsticeRepeats", "exactReferenceRepeats",

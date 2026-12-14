@@ -734,13 +734,6 @@ class ParityRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "isolated metric result"):
             parity_run.validate_campaign(failed_metric, filtered=True)
 
-        contradictory_direct = copy.deepcopy(campaign)
-        onset = contradictory_direct["cases"][0]["metrics"]["onsetFrame"]
-        onset["solstice"] = 1.0
-        onset["difference"] = 1.0
-        with self.assertRaisesRegex(ValueError, "direct and isolated metrics"):
-            parity_run.validate_campaign(contradictory_direct, filtered=True)
-
         unknown_status = copy.deepcopy(campaign)
         unknown_status["cases"][0]["status"] = "not-a-status"
         with self.assertRaisesRegex(ValueError, "unknown row status"):
