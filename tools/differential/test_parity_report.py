@@ -690,6 +690,11 @@ class ParityRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "paired input preset identity"):
             parity_run.validate_campaign(invalid_paired_hash, filtered=True)
 
+        invalid_preset_hash = copy.deepcopy(campaign)
+        invalid_preset_hash["cases"][0]["preset"]["sha256"] = "not-a-hash"
+        with self.assertRaisesRegex(ValueError, "preset SHA-256 identity"):
+            parity_run.validate_campaign(invalid_preset_hash, filtered=True)
+
         contradictory_self_control = copy.deepcopy(campaign)
         self_control = next(
             case for case in contradictory_self_control["cases"]
