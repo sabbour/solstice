@@ -231,13 +231,13 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
     </div>
     <div class="case-table-wrap">
       <table class="case-table">
-        <caption class="visually-hidden">One row for each case and anchor run. A and B open the Equator2 and Solstice WAV files of each render run.</caption>
+        <caption class="visually-hidden">One row for each case and anchor run. A and B open the Equator2 and Solstice audio files of each render run.</caption>
         <thead>
           <tr>
             <th scope="col">Case</th>
             <th scope="col" class="col-outcome">Outcome</th>
             <th scope="col">Metric or blocker</th>
-            <th scope="col" class="col-audio">WAV A / B</th>
+            <th scope="col" class="col-audio">Audio A / B</th>
           </tr>
         </thead>
         <tbody id="case-list"></tbody>
@@ -436,7 +436,7 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
     const counts = data.counts || {};
     const pairs = data.cases.reduce((sum, item) => sum + item.runs.length, 0);
     const silent = data.cases.filter((item) => !item.runs.length).length;
-    $('summary').textContent = `Run ${data.runId || '—'}. ${plural(data.cases.length, 'row')}, ${plural(pairs, 'WAV pair')}, ${plural(silent, 'row')} without WAV. ${data.sampleRate} Hz, ${data.channels} channels, ${data.frames} frames.`;
+    $('summary').textContent = `Run ${data.runId || '—'}. ${plural(data.cases.length, 'row')}, ${plural(pairs, 'render pair')}, ${plural(silent, 'row')} without audio. ${data.sampleRate} Hz, ${data.channels} channels, ${data.frames} frames.`;
     const totals = $('totals');
     for (const status of ['mismatch', 'blocked', 'audible-pass', 'metric-pass', 'silence-pass', 'anchor']) {
       const info = STATUS[status];
@@ -489,12 +489,20 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
     return h('span', { class: 'result', text: item.status === 'silence-pass' ? 'Both engines are silent.' : `${plural(count, 'metric')} in tolerance` });
   }
 
+  // The players use the MP3 copy when the report has one. The links open the WAV file when the page has it.
+  const playable = (file) => file.mp3 || file.href;
+  const fileLink = (file) => (file.href ? { href: file.href, format: 'WAV' } : { href: file.mp3, format: 'MP3' });
+
   function audioCell(item) {
-    if (!item.runs.length) return h('span', { class: 'no-wav', text: 'No WAV' });
+    if (!item.runs.length) return h('span', { class: 'no-wav', text: 'No audio' });
+    const link = (run, letter, engine, file) => {
+      const target = fileLink(file);
+      return h('a', { class: `wav engine-${letter.toLowerCase()}`, href: target.href, target: '_blank', rel: 'noopener', title: file.file, 'aria-label': `Run ${run.run} ${letter} ${engine} ${target.format}, ${file.file}`, text: letter });
+    };
     return h('div', { class: 'wav-runs' }, item.runs.map((run) => h('div', { class: 'wav-run' }, [
       h('span', { class: 'run-number', 'aria-hidden': 'true', text: String(run.run) }),
-      h('a', { class: 'wav engine-a', href: run.equator2.href, target: '_blank', rel: 'noopener', title: run.equator2.file, 'aria-label': `Run ${run.run} A Equator2 WAV, ${run.equator2.file}`, text: 'A' }),
-      h('a', { class: 'wav engine-b', href: run.solstice.href, target: '_blank', rel: 'noopener', title: run.solstice.file, 'aria-label': `Run ${run.run} B Solstice WAV, ${run.solstice.file}`, text: 'B' }),
+      link(run, 'A', 'Equator2', run.equator2),
+      link(run, 'B', 'Solstice', run.solstice),
     ])));
   }
 
@@ -639,8 +647,8 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
     const info = statusOf(item);
     const where = run ? `run ${run.run} of ${item.runs.length}` : null;
     const missing = item.kind === 'anchor'
-      ? 'No WAV. The anchor stopped before both engines rendered aligned audio.'
-      : 'No WAV. The case stopped before both engines rendered aligned audio.';
+      ? 'No audio. The anchor stopped before both engines rendered aligned audio.'
+      : 'No audio. The case stopped before both engines rendered aligned audio.';
     detail.append(h('section', { class: 'case-head', 'aria-labelledby': 'case-title' }, [
       h('div', { class: 'title-row' }, [
         h('h2', { id: 'case-title', text: item.id }),
@@ -775,10 +783,12 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
       run ? ['Latency', `A ${run.equator2.latencyFrames ?? '—'} frames, B ${run.solstice.latencyFrames ?? '—'} frames`] : null,
       ['Render', `${audio.sampleRate || data.sampleRate} Hz, block ${audio.blockSize || '—'}, pre-roll ${audio.preRollFrames ?? '—'} frames, ${data.frames} measured frames`],
       ['Files', run ? h('span', { class: 'files' }, [
-        h('a', { href: run.equator2.href, text: `A ${run.equator2.file}` }),
-        h('a', { href: run.solstice.href, text: `B ${run.solstice.file}` }),
-        h('a', { href: run.folder, text: 'Case folder' }),
-      ]) : 'No WAV'],
+        run.equator2.href ? h('a', { href: run.equator2.href, text: `A ${run.equator2.file}` }) : null,
+        run.solstice.href ? h('a', { href: run.solstice.href, text: `B ${run.solstice.file}` }) : null,
+        run.equator2.mp3 ? h('a', { href: run.equator2.mp3, text: 'A MP3' }) : null,
+        run.solstice.mp3 ? h('a', { href: run.solstice.mp3, text: 'B MP3' }) : null,
+        run.folder ? h('a', { href: run.folder, text: 'Case folder' }) : null,
+      ]) : 'No audio'],
     ];
     const list = $('facts');
     list.replaceChildren();
@@ -1057,7 +1067,7 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
           if (resume) play();
         }
       }, { once: true });
-      element.src = key === 'a' ? run.equator2.href : run.solstice.href;
+      element.src = playable(key === 'a' ? run.equator2 : run.solstice);
       element.load();
     }
     applyMute();
@@ -1082,7 +1092,7 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
     } catch (error) {
       if (error && error.name === 'AbortError') return;
       pauseAll();
-      setTransportError(`The browser cannot play the WAV files. ${error ? error.message : ''}`.trim());
+      setTransportError(`The browser cannot play the audio files. ${error ? error.message : ''}`.trim());
     }
   }
 
@@ -1174,8 +1184,8 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
     element.addEventListener('error', () => {
       if (!element.getAttribute('src')) return;
       const run = currentRun();
-      const file = run ? (key === 'a' ? run.equator2.file : run.solstice.file) : 'the WAV file';
-      setTransportError(`The browser cannot load ${file}. Use the WAV A and B links in the case table to open the file.`);
+      const file = run ? decodeURIComponent(playable(key === 'a' ? run.equator2 : run.solstice)) : 'the audio file';
+      setTransportError(`The browser cannot load ${file}. Use the A and B links in the case table to open the file.`);
     });
   }
 
