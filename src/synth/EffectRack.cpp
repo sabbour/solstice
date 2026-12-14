@@ -542,7 +542,8 @@ constexpr std::array<double, 16> modelMidOutputCorrection {{
     0.04807140, -0.04588374, 0.01964734, -0.01744593}};
 constexpr double modelZeroLengthMidGain = 0.3370586373;
 constexpr double modelZeroLengthSideGain = 0.2911189822;
-constexpr double modelPingPongFeedbackGain = 1.5;
+constexpr double modelPingPongLeftFeedbackGain = 2.25 / 2.45;
+constexpr double modelPingPongRightFeedbackGain = 2.45;
 
 struct DelayState
 {
@@ -774,7 +775,9 @@ struct DelayState
             for (std::size_t ch = 0; ch < 2; ++ch)
             {
                 const auto pingPongFeedback = modelOutputCorrection
-                    ? modelPingPongFeedbackGain : 1.0;
+                    ? (ch == 0 ? modelPingPongLeftFeedbackGain
+                               : modelPingPongRightFeedbackGain)
+                    : 1.0;
                 double signal = pingPong
                     ? (ch == 0 ? inputGain * 0.5 * (input[0] + input[1])
                                      + pingPongFeedback
