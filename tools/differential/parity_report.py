@@ -1,24 +1,31 @@
 #!/usr/bin/env python3
-"""Write a local HTML report for one run of aligned Equator2 and Solstice WAV pairs.
+"""Write an HTML report for one run of aligned Equator2 and Solstice WAV pairs.
 
 `solstice_tests_host_differential` writes each campaign run to a new run folder.
 The folder holds `index.json`, `campaign.json`, and one subfolder of WAV files
 for each rendered case. This tool writes `report.html` in the run folder and an
-`analysis.js` file in each case folder. The page refers to all files by relative
-paths, so it opens from disk without a network service.
+`analysis.js` file in each case folder. The plots come from the float WAV files.
+
+By default, ffmpeg also encodes a 320 kbps MP3 copy of each WAV file into the
+static site folder `site/`. The players of both pages use the MP3 files. The
+site folder has no WAV files and no links out of the folder, so you can publish
+it on the `gh-pages` branch. All pages use relative paths and open from disk.
 """
 
 import argparse
 import array
 import cmath
+import copy
 import json
 import math
 import operator
 import os
+import shutil
 import struct
+import subprocess
 import sys
 import urllib.parse
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 
@@ -41,6 +48,9 @@ SPECTRUM_WINDOW = 4096
 SPECTRUM_MAX_WINDOWS = 12
 LEVEL_FLOOR_DB = -140.0
 WAVE_FORMAT_IEEE_FLOAT = 3
+SITE_FOLDER = "site"
+WEB_AUDIO_BITRATE = "320k"
+ENGINES = ("equator2", "solstice")
 
 
 def read_float_wav(path):
@@ -179,10 +189,40 @@ def href(target, base):
 
 
 def resolve_audio(recorded, run_dir):
-    path = run_dir / recorded
+    path = (run_dir / recorded).resolve()
+    if run_dir not in path.parents:
+        raise ValueError(f"The index refers to a WAV file outside the run folder: {recorded}")
     if not path.is_file():
         raise FileNotFoundError(f"The WAV file is missing: {path}")
     return path
+
+
+def mp3_path(recorded):
+    """Return the MP3 copy of a WAV file, relative to the site folder."""
+    return Path(recorded).with_suffix(".mp3")
+
+
+def find_ffmpeg(path=None):
+    """Return the ffmpeg executable. Raise FileNotFoundError if it is not available."""
+    found = shutil.which(str(path or "ffmpeg"))
+    if found:
+        return found
+    problem = f"{path} is not an executable file" if path else "ffmpeg is not on PATH"
+    raise FileNotFoundError(
+        f"{problem}. Install ffmpeg or pass --ffmpeg PATH. The web report needs MP3 copies "
+        "of the WAV files. Use --no-web-audio to write only the local report.")
+
+
+def mp3_encoder(ffmpeg):
+    """Return a function that encodes one WAV file to a 320 kbps MP3 file with ffmpeg."""
+    def encode(source, target):
+        result = subprocess.run(
+            [ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(source),
+             "-codec:a", "libmp3lame", "-b:a", WEB_AUDIO_BITRATE, str(target)],
+            capture_output=True, text=True, check=False)
+        if result.returncode != 0:
+            raise RuntimeError(f"ffmpeg cannot encode {source}: {result.stderr.strip()}")
+    return encode
 
 
 def first_failed_metric(failure, metrics):
@@ -317,8 +357,12 @@ def new_case(entry, record):
     }
 
 
-def build_report(run_dir, workers=None):
-    """Join index.json and campaign.json, and write the analysis file of each case."""
+def build_report(run_dir, workers=None, web_audio=False):
+    """Join index.json and campaign.json, and write the analysis file of each case.
+
+    With `web_audio`, the players use the MP3 copies in the site folder. This
+    function does not write the MP3 files. `write_site` writes them.
+    """
     run_dir = Path(run_dir).resolve()
     index_path = run_dir / "index.json"
     index = load_json(index_path)
@@ -340,17 +384,16 @@ def build_report(run_dir, workers=None):
         pairs = []
         for item in sorted(entry.get("runs") or [], key=lambda value: int(value["run"])):
             run = int(item["run"])
-            equator2 = resolve_audio(item["equator2A"], run_dir)
-            solstice = resolve_audio(item["solsticeB"], run_dir)
-            case["runs"].append({
-                "run": run,
-                "equator2": dict(run_record(runs, "equator2", run),
-                                 href=href(equator2, run_dir), file=item["equator2A"]),
-                "solstice": dict(run_record(runs, "solstice", run),
-                                 href=href(solstice, run_dir), file=item["solsticeB"]),
-                "folder": href(equator2.parent, run_dir) + "/",
-            })
-            pairs.append((run, str(equator2), str(solstice)))
+            recorded = {"equator2": item["equator2A"], "solstice": item["solsticeB"]}
+            audio = {engine: resolve_audio(recorded[engine], run_dir) for engine in ENGINES}
+            files = {"run": run, "folder": href(audio["equator2"].parent, run_dir) + "/"}
+            for engine in ENGINES:
+                mp3 = run_dir / SITE_FOLDER / mp3_path(recorded[engine])
+                files[engine] = dict(run_record(runs, engine, run), file=recorded[engine],
+                                     href=href(audio[engine], run_dir),
+                                     mp3=href(mp3, run_dir) if web_audio else None)
+            case["runs"].append(files)
+            pairs.append((run, str(audio["equator2"]), str(audio["solstice"])))
         if pairs:
             output = Path(pairs[0][1]).parent / ANALYSIS_FILE
             case["analysis"] = href(output, run_dir)
@@ -392,15 +435,65 @@ def render_html(report):
     return template.replace(DATA_MARKER, data)
 
 
-def write_report(run_dir, workers=None):
-    """Write report.html in the run folder and return its path and data."""
+def site_data(report):
+    """Return the report data of the static site. All links stay in the site folder."""
+    site = copy.deepcopy(report)
+    site["links"] = {"index": "index.json", "campaign": "campaign.json"}
+    for case in site["cases"]:
+        for run in case["runs"]:
+            run["folder"] = None
+            for engine in ENGINES:
+                run[engine]["href"] = None
+                run[engine]["mp3"] = urllib.parse.quote(mp3_path(run[engine]["file"]).as_posix())
+    return site
+
+
+def write_site(run_dir, report, encoder, workers=None):
+    """Write the static site folder of a run and return the path of its index.html.
+
+    `encoder(source, target)` writes the MP3 copy of one WAV file. The site has
+    the MP3 files, the analysis files, index.json, campaign.json, and .nojekyll.
+    """
+    run_dir = Path(run_dir).resolve()
+    site_dir = run_dir / SITE_FOLDER
+    site_dir.mkdir(exist_ok=True)
+    jobs = []
+    for case in report["cases"]:
+        if case["analysis"]:
+            analysis = Path(urllib.parse.unquote(case["analysis"]))
+            (site_dir / analysis).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(run_dir / analysis, site_dir / analysis)
+        for run in case["runs"]:
+            for engine in ENGINES:
+                recorded = run[engine]["file"]
+                target = site_dir / mp3_path(recorded)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                jobs.append((run_dir / recorded, target))
+    with ThreadPoolExecutor(max_workers=workers or os.cpu_count()) as pool:
+        list(pool.map(lambda job: encoder(*job), jobs))
+
+    index = load_json(run_dir / "index.json")
+    shutil.copyfile(run_dir / "index.json", site_dir / "index.json")
+    shutil.copyfile(run_dir / index.get("campaign", "campaign.json"), site_dir / "campaign.json")
+    (site_dir / ".nojekyll").write_bytes(b"")
+    output = site_dir / "index.html"
+    output.write_text(render_html(site_data(report)), encoding="utf-8", newline="\n")
+    return output
+
+
+def write_report(run_dir, workers=None, encoder=None):
+    """Write report.html in the run folder. Return its path, the site path, and the data.
+
+    Without `encoder`, the players use the WAV files and there is no site folder.
+    """
     run_dir = Path(run_dir)
     if run_dir.name == "index.json":
         run_dir = run_dir.parent
-    report = build_report(run_dir, workers)
+    report = build_report(run_dir, workers, web_audio=encoder is not None)
+    site = write_site(run_dir, report, encoder, workers) if encoder else None
     output = run_dir.resolve() / "report.html"
     output.write_text(render_html(report), encoding="utf-8", newline="\n")
-    return output, report
+    return output, site, report
 
 
 def summary(report):
@@ -409,15 +502,38 @@ def summary(report):
     return f"Rows: {len(report['cases'])}. WAV pairs: {pairs}. Rows without WAV: {without}."
 
 
+def add_web_audio_arguments(parser):
+    parser.add_argument("--ffmpeg", help="ffmpeg executable (default: ffmpeg on PATH)")
+    parser.add_argument("--no-web-audio", action="store_true",
+                        help="do not write MP3 copies or the site folder; the players use WAV")
+
+
+def web_audio_encoder(arguments, parser):
+    """Return the MP3 encoder of the arguments, or None with --no-web-audio."""
+    if arguments.no_web_audio:
+        return None
+    try:
+        return mp3_encoder(find_ffmpeg(arguments.ffmpeg))
+    except FileNotFoundError as error:
+        parser.error(str(error))
+
+
+def print_outputs(output, site, report):
+    print(f"Report: {output}")
+    if site:
+        print(f"Site: {site}")
+    print(summary(report))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("run", help="run folder that contains index.json and campaign.json")
     parser.add_argument("--workers", type=int, default=None,
-                        help="number of analysis processes (default: one for each CPU)")
+                        help="number of analysis and encoder processes (default: one for each CPU)")
+    add_web_audio_arguments(parser)
     arguments = parser.parse_args(argv)
-    output, report = write_report(arguments.run, arguments.workers)
-    print(f"Report: {output}")
-    print(summary(report))
+    encoder = web_audio_encoder(arguments, parser)
+    print_outputs(*write_report(arguments.run, arguments.workers, encoder))
     return 0
 
 

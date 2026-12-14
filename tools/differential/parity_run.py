@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Run the real-host differential campaign and write its local listening report.
+"""Run the real-host differential campaign and write its listening reports.
 
 This is the one command for every campaign run. Each run writes a new folder
 `<root>/<UTC time>Z-<Git revision>` with aligned WAV pairs for every rendered
-case, `index.json`, `campaign.json`, and `report.html`. The files stay on the
-local computer. Do not commit or upload them.
+case, `index.json`, `campaign.json`, and the local `report.html`. The WAV files
+stay on the local computer. Do not commit or upload them.
+
+By default, ffmpeg also writes the static site folder `site/` with 320 kbps MP3
+copies for the players. The site folder is the only part of a run that you can
+publish on the `gh-pages` branch.
 """
 
 import argparse
@@ -59,8 +63,10 @@ def main(argv=None):
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE,
                         help="solstice_tests_host_differential executable")
     parser.add_argument("--workers", type=int, default=None,
-                        help="number of report analysis processes")
+                        help="number of report analysis and encoder processes")
+    parity_report.add_web_audio_arguments(parser)
     arguments = parser.parse_args(argv)
+    encoder = parity_report.web_audio_encoder(arguments, parser)
 
     root = arguments.root.resolve()
     identifier = run_id()
@@ -74,9 +80,7 @@ def main(argv=None):
     if not (run_dir / "index.json").is_file():
         print(f"The campaign stopped before it wrote {run_dir / 'index.json'}.", file=sys.stderr)
         return code or 1
-    output, report = parity_report.write_report(run_dir, arguments.workers)
-    print(f"Report: {output}")
-    print(parity_report.summary(report))
+    parity_report.print_outputs(*parity_report.write_report(run_dir, arguments.workers, encoder))
     return code
 
 

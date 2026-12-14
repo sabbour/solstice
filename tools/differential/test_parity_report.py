@@ -7,7 +7,9 @@ import math
 import struct
 import tempfile
 import unittest
+import urllib.parse
 from pathlib import Path
+from unittest import mock
 
 import parity_report
 import parity_run
@@ -26,6 +28,14 @@ def write_wav(path, gain):
     path.write_bytes(struct.pack(
         "<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(data), b"WAVE", b"fmt ", 16,
         parity_report.WAVE_FORMAT_IEEE_FLOAT, 2, RATE, RATE * 8, 8, 32, b"data", len(data)) + data)
+
+
+def fake_mp3(source, target):
+    target.write_bytes(b"ID3" + Path(source).name.encode())
+
+
+def report_data(html):
+    return json.loads(html.split(DATA_START, 1)[1].split("</script>", 1)[0])
 
 
 def engine_runs(count):
@@ -85,9 +95,11 @@ class ParityReportTests(unittest.TestCase):
         self.folder.cleanup()
 
     def test_report_has_one_row_for_each_case_anchor_and_blocker(self):
-        output, report = parity_report.write_report(self.run_dir / "index.json", workers=1)
+        output, site, report = parity_report.write_report(self.run_dir / "index.json", workers=1)
 
         self.assertEqual(output, self.run_dir.resolve() / "report.html")
+        self.assertIsNone(site)
+        self.assertFalse((self.run_dir / parity_report.SITE_FOLDER).exists())
         cases = {case["id"]: case for case in report["cases"]}
         self.assertEqual(list(cases), ["mismatch-case", "blocked-case", "anchor-wavetable-default-1"])
         self.assertEqual(report["counts"]["mismatch"], 1)
@@ -122,8 +134,63 @@ class ParityReportTests(unittest.TestCase):
         self.assertNotIn("http://", html)
         self.assertNotIn("https://", html)
         self.assertEqual(html.count("</script>"), template.count("</script>"))
-        data = html.split(DATA_START, 1)[1].split("</script>", 1)[0]
-        self.assertEqual(json.loads(data), report)
+        self.assertEqual(report_data(html), report)
+
+    def test_site_has_mp3_players_and_no_link_out_of_the_folder(self):
+        output, site, report = parity_report.write_report(self.run_dir, workers=2, encoder=fake_mp3)
+
+        site_dir = (self.run_dir / parity_report.SITE_FOLDER).resolve()
+        self.assertEqual(site, site_dir / "index.html")
+        files = [path for path in site_dir.rglob("*") if path.is_file()]
+        self.assertEqual([path for path in files if path.suffix == ".wav"], [])
+        self.assertEqual(len([path for path in files if path.suffix == ".mp3"]), 6)
+        self.assertTrue((site_dir / ".nojekyll").is_file())
+        self.assertTrue((site_dir / "index.json").is_file())
+        self.assertTrue((site_dir / "campaign.json").is_file())
+
+        def resolves(base, link):
+            self.assertNotIn(":", link)
+            self.assertFalse(link.startswith("/"))
+            target = (base / urllib.parse.unquote(link)).resolve()
+            self.assertTrue(target.is_file(), link)
+            return target
+
+        html = site.read_text(encoding="utf-8")
+        self.assertNotIn("../", html)
+        data = report_data(html)
+        self.assertEqual(set(data["links"]), {"index", "campaign"})
+        links = list(data["links"].values())
+        for case in data["cases"]:
+            links += [case["analysis"]] if case["analysis"] else []
+            for run in case["runs"]:
+                self.assertIsNone(run["folder"])
+                for engine in parity_report.ENGINES:
+                    self.assertIsNone(run[engine]["href"])
+                    self.assertTrue(run[engine]["mp3"].endswith(".mp3"))
+                    links.append(run[engine]["mp3"])
+        self.assertEqual(len(links), 10)
+        for link in links:
+            self.assertIn(site_dir, resolves(site_dir, link).parents)
+
+        # The local report plays the same MP3 files and keeps the WAV links.
+        for case in report["cases"]:
+            for run in case["runs"]:
+                for engine in parity_report.ENGINES:
+                    self.assertEqual(resolves(self.run_dir, run[engine]["href"]).suffix, ".wav")
+                    self.assertIn(site_dir, resolves(self.run_dir, run[engine]["mp3"]).parents)
+
+    def test_missing_ffmpeg_gives_an_explicit_error(self):
+        with mock.patch.object(parity_report.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(FileNotFoundError, "--ffmpeg PATH"):
+                parity_report.find_ffmpeg()
+            with self.assertRaisesRegex(FileNotFoundError, "--ffmpeg PATH"):
+                parity_report.find_ffmpeg("missing-ffmpeg.exe")
+
+    def test_wav_outside_the_run_folder_stops_the_report(self):
+        self.index["cases"][0]["runs"][0]["equator2A"] = "../outside.wav"
+        (self.run_dir / "index.json").write_text(json.dumps(self.index), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            parity_report.write_report(self.run_dir, workers=1)
 
     def test_outcome_disagreement_stops_the_report(self):
         self.campaign["cases"][0]["status"] = "metric-pass"
