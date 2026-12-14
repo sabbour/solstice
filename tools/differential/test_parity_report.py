@@ -581,6 +581,8 @@ class ParityRunTests(unittest.TestCase):
             case["id"] = case_id
             campaign["cases"].append(case)
         campaign["anchors"] = copy.deepcopy(source["anchors"][:3])
+        for anchor, position in zip(campaign["anchors"], (0, 10, 13)):
+            anchor["position"] = position
         campaign["caseCount"] = 13
         campaign["statusCounts"] = {
             "silence-pass": 0,
@@ -607,7 +609,8 @@ class ParityRunTests(unittest.TestCase):
             case["isolatedResidualRms"] = 0.0 if self_control else residual
             case["isolatedResidualBound"] = 1 / 32768
             case["residualPass"] = True
-            case["preset"]["pairedDrySha256"] = "D" * 64
+            case["preset"]["pairedDrySha256"] = (
+                case["preset"]["sha256"] if self_control else "D" * 64)
             case["isolatedMetrics"] = [
                 {
                     "name": name,
@@ -630,10 +633,15 @@ class ParityRunTests(unittest.TestCase):
             case["metrics"] = {
                 metric["name"]: copy.deepcopy(metric)
                 for metric in case["isolatedMetrics"]
+                if metric["name"] in
+                parity_run.ROOM_REVERB_DIRECT_METRIC_NAMES
             }
             for engine in ("equator2", "pairedDry", "solstice"):
                 case["runs"][engine] = [
-                    {"audioSha256": (source_hash if engine == "pairedDry"
+                    {"audioSha256": (
+                        source_hash
+                        if engine == "pairedDry"
+                        or self_control and engine == "equator2"
                                      else ("B" if engine == "equator2"
                                            else "C") * 64),
                      "ok": True}
@@ -682,6 +690,15 @@ class ParityRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "paired input preset identity"):
             parity_run.validate_campaign(invalid_paired_hash, filtered=True)
 
+        contradictory_self_control = copy.deepcopy(campaign)
+        self_control = next(
+            case for case in contradictory_self_control["cases"]
+            if case["selfControl"])
+        self_control["preset"]["pairedDrySha256"] = "A" * 64
+        with self.assertRaisesRegex(ValueError, "bind the paired input"):
+            parity_run.validate_campaign(
+                contradictory_self_control, filtered=True)
+
         count_mismatch = copy.deepcopy(campaign)
         count_mismatch["roomReverbProof"]["parityPassCount"] -= 1
         with self.assertRaisesRegex(ValueError, "aggregate"):
@@ -692,9 +709,6 @@ class ParityRunTests(unittest.TestCase):
             metric for metric in
             failed_metric["cases"][0]["isolatedMetrics"]
             if metric["name"] == "band00Db")["matches"] = False
-        failed_metric["cases"][0]["metrics"]["band00Db"] = {
-            "matches": False
-        }
         with self.assertRaisesRegex(ValueError, "isolated metric result"):
             parity_run.validate_campaign(failed_metric, filtered=True)
 
@@ -750,8 +764,10 @@ class ParityRunTests(unittest.TestCase):
             ]
             entries.append({
                 "caseId": case["id"],
+                "kind": "case",
                 "pairCount": len(runs),
                 "runs": runs,
+                "metrics": copy.deepcopy(case["metrics"]),
             })
         for number, anchor in enumerate(campaign["anchors"], 1):
             runs = [
@@ -764,6 +780,8 @@ class ParityRunTests(unittest.TestCase):
             ]
             entries.append({
                 "caseId": f"anchor-wavetable-default-{number}",
+                "kind": "anchor",
+                "position": anchor["position"],
                 "pairCount": len(runs),
                 "runs": runs,
             })
@@ -778,6 +796,19 @@ class ParityRunTests(unittest.TestCase):
             duplicate_wav["cases"][0]["runs"][0]["equator2A"])
         with self.assertRaisesRegex(ValueError, "path is reused"):
             parity_run.validate_index(duplicate_wav, campaign, filtered=True)
+
+        changed_index_metric = copy.deepcopy(index)
+        changed_index_metric["cases"][0]["metrics"]["onsetFrame"][
+            "matches"] = False
+        with self.assertRaisesRegex(ValueError, "index metrics differ"):
+            parity_run.validate_index(
+                changed_index_metric, campaign, filtered=True)
+
+        incomplete_anchor_schedule = copy.deepcopy(index)
+        incomplete_anchor_schedule["cases"][-3]["position"] = 11
+        with self.assertRaisesRegex(ValueError, "anchor schedule"):
+            parity_run.validate_index(
+                incomplete_anchor_schedule, campaign, filtered=True)
 
         incomplete_pairs = copy.deepcopy(campaign)
         first = incomplete_pairs["cases"][0]
