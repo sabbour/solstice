@@ -778,13 +778,19 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
     const run = currentRun();
     const audio = item.audio || {};
     const code = (value) => (value ? h('code', { text: value }) : '—');
+    const provenance = data.provenance || {};
     const facts = [
+      ['Source revision', code(provenance.sourceRevision)],
+      ['Manifest SHA-256', code(provenance.manifestSha256)],
+      ['Runner SHA-256', code(provenance.runnerSha256)],
+      ['WAV pairs', `${data.completedPairs ?? '—'} completed, ${data.minimumPairs ?? '—'} minimum, ${data.expectedPairs ?? '—'} expected`],
       ['Family', item.family || '—'],
       item.kind === 'anchor' ? ['Anchor position', `After ${plural(item.position ?? 0, 'campaign case')}`] : null,
       ['Source', item.source || '—'],
       ['Field IDs', item.fieldIds.length ? item.fieldIds.join(', ') : 'None'],
       ['Control case', caseLink(item.controlCaseId)],
       ['Stochastic', item.stochastic ? 'Yes' : 'No'],
+      ['Statistical basis', item.statisticalBasis || 'Not recorded'],
       ['Exact Solstice repeats', item.exactSolsticeRepeats == null ? '—' : item.exactSolsticeRepeats ? 'Yes' : 'No'],
       ['Preset SHA-256', code(item.presetSha256)],
       run ? ['A render SHA-256', code(run.equator2.renderSha256)] : null,

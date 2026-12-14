@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Run the real-host differential campaign and write its listening reports.
 
-This is the one command for every campaign run. Each run writes a new folder
-`<root>/<UTC time>Z-<Git revision>` with aligned WAV pairs for every rendered
-case, `index.json`, `campaign.json`, and the local `report.html`. The WAV files
-stay on the local computer. Do not commit or upload them.
+This is the one command for every campaign run. It builds the runner, records
+the source and executable hashes, and validates the full 42-case result. Each
+run writes a new folder `<root>/<UTC time>Z-<Git revision>` with aligned WAV
+pairs, `index.json`, `campaign.json`, and `report.html`. The WAV files stay on
+the local computer. Do not commit or upload them.
 
 By default, ffmpeg also writes a 320 kbps MP3 copy of each WAV file for the
 players, and the tool writes the public-safe bundle `public/`. The bundle has
@@ -222,19 +223,23 @@ def bind_campaign(run_dir, executable, filtered=False):
     index_path = run_dir / "index.json"
     campaign = json.loads(campaign_path.read_text(encoding="utf-8"))
     index = json.loads(index_path.read_text(encoding="utf-8"))
+    provenance = campaign_provenance(executable)
+    campaign["provenance"] = provenance
+    index["completedPairs"] = sum(
+        len(entry.get("runs") or []) for entry in index.get("cases", []))
+    index["expectedPairs"] = EXPECTED_PAIR_COUNT
+    index["minimumPairs"] = EXPECTED_PAIR_COUNT
+    campaign_path.write_text(json.dumps(campaign, separators=(",", ":")) + "\n",
+                             encoding="utf-8")
+    index_path.write_text(json.dumps(index, separators=(",", ":")) + "\n", encoding="utf-8")
     validate_campaign(campaign, filtered)
     validate_index(index, campaign, filtered)
-    provenance = campaign_provenance(executable)
     runner_hashes = {
         case.get("engines", {}).get("solstice", {}).get("runnerSha256")
         for case in campaign["cases"]
     }
     if runner_hashes != {provenance["runnerSha256"]}:
         raise ValueError("The campaign runner hash does not match the executable run by parity_run.")
-    campaign["provenance"] = provenance
-    campaign_path.write_text(json.dumps(campaign, separators=(",", ":")) + "\n",
-                             encoding="utf-8")
-    index_path.write_text(json.dumps(index, separators=(",", ":")) + "\n", encoding="utf-8")
     copy = os.environ.get("SOLSTICE_DIFFERENTIAL_OUTPUT")
     if copy:
         Path(copy).resolve().write_text(
@@ -274,13 +279,14 @@ def main(argv=None):
     if not (run_dir / "index.json").is_file():
         print(f"The campaign stopped before it wrote {run_dir / 'index.json'}.", file=sys.stderr)
         return code or 1
+    proof_error = None
     try:
         bind_campaign(run_dir, executable, filtered=bool(arguments.filter))
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"The campaign proof is incomplete: {error}", file=sys.stderr)
-        return code or 1
+        proof_error = error
     parity_report.print_outputs(*parity_report.write_report(run_dir, arguments.workers, encoder))
-    return code
+    return code or (1 if proof_error else 0)
 
 
 if __name__ == "__main__":
