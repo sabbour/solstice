@@ -585,10 +585,13 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                 break;
             }
             case EffectType::SimpleDelay:
+            {
+                const auto feedback = setting ("Simple Delay Right Feedback", 0.1);
+                const auto wet = setting ("Simple Delay Right Wet", 0.6);
                 slot.simpleDelay = {
-                    {setting ("Simple Delay Left Feedback", 0.1), setting ("Simple Delay Right Feedback", 0.1)},
-                    {setting ("Simple Delay Left Wet", 0.6), setting ("Simple Delay Right Wet", 0.6)}};
+                    {feedback, feedback}, {wet, wet}};
                 break;
+            }
             case EffectType::UtilityGain:
             {
                 constexpr float centeredPanGain = 0.9920253F;
@@ -625,6 +628,10 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
             result.diagnostics.push_back ({
                 RuntimePresetError::UnsupportedEffectSetting, 0, {}, i + 1});
     }
+    const auto storage = planSimpleDelayStorage (effects, maximumEffectSampleRate);
+    if (! storage.valid)
+        result.diagnostics.push_back ({
+            RuntimePresetError::EffectStorageLimitExceeded, 0, {}, storage.exceededSlot});
 }
 
 float addSample (float current, float input, float gain) noexcept
@@ -686,6 +693,9 @@ std::string RuntimePresetResult::errorMessage (const preset::PresetDocument& doc
     message += ".";
     if (first.error == RuntimePresetError::MissingAsset)
         message += " The asset " + first.assetId + " is unavailable.";
+    else if (first.error == RuntimePresetError::EffectStorageLimitExceeded)
+        message += " The Simple Delay storage exceeds the "
+            + std::to_string (maximumSimpleDelayRackFrames) + "-frame limit.";
     return message;
 }
 

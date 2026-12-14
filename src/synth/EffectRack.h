@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstddef>
+#include <exception>
 #include <memory>
 
 namespace solstice::synth
@@ -120,6 +121,10 @@ struct DelayTimingConfig
     bool link = true;
 };
 
+inline constexpr double maximumEffectSampleRate = 384000.0;
+inline constexpr std::size_t maximumSimpleDelayRingFrames = 12'288'003;
+inline constexpr std::size_t maximumSimpleDelayRackFrames = maximumSimpleDelayRingFrames;
+
 /** Simple Delay channel settings. The settings own no state and copy without failure on any thread. */
 struct SimpleDelayConfig
 {
@@ -158,6 +163,31 @@ struct EffectRackConfig
     std::array<EffectSlotConfig, 12> slots {};
 };
 
+/** One allocation preflight for all enabled Simple Delay rings. Any thread can copy it without failure. */
+struct SimpleDelayStoragePlan
+{
+    bool valid = false;
+    std::size_t totalFrames = 0;
+    std::size_t exceededSlot = 0;
+};
+
+/**
+ * Plans Simple Delay storage at one sample rate. It allocates no memory.
+ * The sample rate clamps to the processor limits. A false plan names the first slot over the rack budget.
+ */
+[[nodiscard]] SimpleDelayStoragePlan planSimpleDelayStorage (
+    const EffectRackConfig& config, double sampleRate) noexcept;
+
+/** An explicit allocation failure before the rack prepares any slot state. */
+class EffectRackStorageError final : public std::exception
+{
+public:
+    [[nodiscard]] const char* what() const noexcept override
+    {
+        return "Simple Delay storage exceeds the rack budget.";
+    }
+};
+
 /**
  * Processes the two fixed six-slot effect lanes.
  * The caller owns the buffers and keeps the rack through each audio callback.
@@ -166,7 +196,8 @@ struct EffectRackConfig
 class EffectRack
 {
 public:
-    // Control thread. Copies the settings and prepares fixed state. Construction can allocate.
+    // Control thread. Copies settings after a storage preflight. Construction can allocate.
+    // Construction throws EffectRackStorageError before allocation when Simple Delay exceeds its budget.
     explicit EffectRack (const EffectRackConfig& config, double sampleRate = 48000.0);
     ~EffectRack();
 

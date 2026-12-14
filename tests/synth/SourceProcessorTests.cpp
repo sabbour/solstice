@@ -2996,12 +2996,20 @@ TEST_CASE("the compiler models the measured delay length load state")
     document = graphEdit (*document, "Effect 1 Delay Left Length", "0.1");
     document = graphEdit (*document, "Effect 1 Delay Right Length", "0.7");
     document = graphEdit (*document, "Effect 1 LR Delay Link Enabled", "0");
+    document = graphEdit (*document, "Effect 1 Simple Delay Left Feedback", "0.2");
+    document = graphEdit (*document, "Effect 1 Simple Delay Right Feedback", "0.8");
+    document = graphEdit (*document, "Effect 1 Simple Delay Left Wet", "0.3");
+    document = graphEdit (*document, "Effect 1 Simple Delay Right Wet", "0.9");
     const auto compiled = compileRuntimePreset (*document, assets);
     REQUIRE(compiled.preset);
     const auto& length = compiled.preset->effects.slots[0].delay.length;
     CHECK(length[0] == doctest::Approx (0.7));
     CHECK(length[1] == doctest::Approx (0.7));
     CHECK_FALSE(compiled.preset->effects.slots[0].delay.link);
+    CHECK(compiled.preset->effects.slots[0].simpleDelay.feedback[0]
+          == doctest::Approx (0.8));
+    CHECK(compiled.preset->effects.slots[0].simpleDelay.wet[0]
+          == doctest::Approx (0.9));
 }
 
 TEST_CASE("the compiler reports every unsupported active effect type and setting")
@@ -3070,6 +3078,58 @@ TEST_CASE("the delay graph changes tempo and resets without audio allocations")
     countAllocations = false;
     CHECK(allocationCount == 0);
     CHECK_FALSE(std::any_of (output.left.begin(), output.left.end(), [] (float value) { return value != 0.0F; }));
+}
+
+TEST_CASE("twelve Simple Delay rings at 30 BPM and 384 kHz stop before allocation")
+{
+    using namespace solstice::synth;
+    EffectRackConfig config;
+    for (auto& slot : config.slots)
+    {
+        slot.type = EffectType::SimpleDelay;
+        slot.enabled = true;
+        slot.delay.length = {1.0, 1.0};
+        slot.delay.sync = true;
+        slot.delay.link = true;
+    }
+    EffectRackConfig one;
+    one.slots[0] = config.slots[0];
+    const auto single = planSimpleDelayStorage (one, 384000.0);
+    REQUIRE(single.valid);
+    CHECK(single.totalFrames == maximumSimpleDelayRingFrames);
+    const auto twelve = planSimpleDelayStorage (config, 384000.0);
+    CHECK_FALSE(twelve.valid);
+    CHECK(twelve.exceededSlot == 2);
+
+    bool rejected = false;
+    allocationCount = 0;
+    countAllocations = true;
+    try
+    {
+        EffectRack rack (config, 384000.0);
+    }
+    catch (const EffectRackStorageError&)
+    {
+        rejected = true;
+    }
+    countAllocations = false;
+    CHECK(rejected);
+    CHECK(allocationCount == 0);
+
+    auto document = graphDocument();
+    for (std::size_t slot = 1; slot <= config.slots.size(); ++slot)
+    {
+        document = graphEffect (*document, slot, preset::EffectType::SimpleDelay);
+        const auto prefix = "Effect " + std::to_string (slot) + " ";
+        document = graphEdit (*document, prefix + "Delay BPM Sync Enabled", "1");
+        document = graphEdit (*document, prefix + "Delay Right Length", "1");
+    }
+    const auto compiled = compileRuntimePreset (*document, GeneratedAssets {});
+    CHECK_FALSE(compiled.preset);
+    REQUIRE(compiled.diagnostics.size() == 1);
+    CHECK(compiled.diagnostics.front().error
+          == RuntimePresetError::EffectStorageLimitExceeded);
+    CHECK(compiled.diagnostics.front().effectSlot == 2);
 }
 
 TEST_CASE("a silent Utility Gain lane does not require its source asset")

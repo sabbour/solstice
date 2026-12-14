@@ -493,7 +493,7 @@ TEST_CASE("implemented effects accept a deterministic musical note and release t
     }
 }
 
-TEST_CASE("Simple Delay mixes each channel and keeps feedback across blocks in either lane")
+TEST_CASE("Simple Delay uses the measured right settings when Link is off in either lane")
 {
     EffectRackConfig config;
     config.routing = EffectRouting::Parallel;
@@ -502,14 +502,14 @@ TEST_CASE("Simple Delay mixes each channel and keeps feedback across blocks in e
         auto& effect = config.slots[slot];
         effect.type = EffectType::SimpleDelay;
         effect.enabled = true;
-        effect.delay.length = {0.0, 1.0};
+        effect.delay.length = {0.0, 0.125};
         effect.delay.link = false;
-        effect.simpleDelay.feedback = {0.5, 0.0};
-        effect.simpleDelay.wet = {0.75, 1.0};
+        effect.simpleDelay.feedback = {0.0, 0.5};
+        effect.simpleDelay.wet = {0.0, 1.0};
     }
     LaneBuffer<1024> first, second;
-    first.fx1Left[1023] = first.fx2Left[1023] = 1.0F;
-    first.fx1Right[0] = first.fx2Right[0] = -1.0F;
+    first.fx1Left[900] = first.fx2Left[900] = 1.0F;
+    first.fx1Right[900] = first.fx2Right[900] = -1.0F;
     EffectRack rack (config, 1000.0);
     const auto render = [&] (auto& lanes)
     {
@@ -518,11 +518,12 @@ TEST_CASE("Simple Delay mixes each channel and keeps feedback across blocks in e
     };
     render (first);
     render (second);
-    CHECK(first.fx1Left.back() == 1.0F);
-    CHECK(first.fx1Right.front() == -1.0F);
-    CHECK(second.fx1Left[0] == 0.75F);
-    CHECK(second.fx1Left[1] == 0.375F);
-    CHECK(second.fx1Right[2001 - 1024] == -1.0F);
+    CHECK(first.fx1Left[900] == 1.0F);
+    CHECK(first.fx1Right[900] == -1.0F);
+    CHECK(second.fx1Left[1151 - 1024] == 1.0F);
+    CHECK(second.fx1Right[1151 - 1024] == -1.0F);
+    CHECK(second.fx1Left[1402 - 1024] == 0.5F);
+    CHECK(second.fx1Right[1402 - 1024] == -0.5F);
     CHECK(second.fx1Left == second.fx2Left);
     CHECK(second.fx1Right == second.fx2Right);
 }

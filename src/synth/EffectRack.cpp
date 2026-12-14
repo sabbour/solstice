@@ -15,7 +15,6 @@ namespace solstice::synth
 namespace
 {
 constexpr double butterworth = 0.70710678118654752;
-constexpr double maximumSampleRate = 384000.0;
 
 double finiteValue (double value) noexcept
 {
@@ -45,7 +44,7 @@ double frequency (double normalized) noexcept
 
 double sampleRateOrDefault (double sampleRate) noexcept
 {
-    return std::isfinite (sampleRate) && sampleRate >= 1.0 && sampleRate <= maximumSampleRate
+    return std::isfinite (sampleRate) && sampleRate >= 1.0 && sampleRate <= maximumEffectSampleRate
         ? sampleRate : 48000.0;
 }
 
@@ -368,12 +367,12 @@ constexpr double minimumTempo = 30.0;
 constexpr std::array<double, 17> delayBeats {
     0.0, 1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 3.0 / 16.0, 1.0 / 4.0,
     3.0 / 8.0, 2.0 / 3.0, 1.0, 1.5, 2.0, 3.0, 16.0 / 3.0, 8.0, 12.0, 16.0};
-std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate)
+std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate) noexcept
 {
     auto frames = 1.0;
     for (std::size_t channel = 0; channel < 2; ++channel)
     {
-        const auto raw = unit (config.delay.length[config.delay.link ? 1 : channel], 0.25);
+        const auto raw = unit (config.delay.length[1], 0.25);
         const auto beats = delayBeats[static_cast<std::size_t> (
             std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
         const auto seconds = config.delay.sync ? beats * 60.0 / minimumTempo : 2.0 * raw;
@@ -381,6 +380,33 @@ std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate)
     }
     return static_cast<std::size_t> (std::ceil (frames)) + 3;
 }
+} // namespace
+
+SimpleDelayStoragePlan planSimpleDelayStorage (
+    const EffectRackConfig& config, double sampleRate) noexcept
+{
+    const auto rate = sampleRateOrDefault (sampleRate);
+    SimpleDelayStoragePlan plan;
+    for (std::size_t slot = 0; slot < config.slots.size(); ++slot)
+    {
+        const auto& effect = config.slots[slot];
+        if (! effect.enabled || effect.type != EffectType::SimpleDelay)
+            continue;
+        const auto frames = delayStorageFrames (effect, rate);
+        if (frames > maximumSimpleDelayRingFrames
+            || frames > maximumSimpleDelayRackFrames - plan.totalFrames)
+        {
+            plan.exceededSlot = slot + 1;
+            return plan;
+        }
+        plan.totalFrames += frames;
+    }
+    plan.valid = true;
+    return plan;
+}
+
+namespace
+{
 
 struct DelayLine
 {
@@ -427,9 +453,8 @@ struct DelayState
     {
         for (std::size_t ch = 0; ch < 2; ++ch)
         {
-            const auto linkedChannel = timing.link ? 1 : ch;
-            wet[ch] = unit (config.simpleDelay.wet[linkedChannel], 0.6);
-            feedback[ch] = unit (config.simpleDelay.feedback[linkedChannel], 0.1);
+            wet[ch] = unit (config.simpleDelay.wet[1], 0.6);
+            feedback[ch] = unit (config.simpleDelay.feedback[1], 0.1);
         }
         prepareTempo (120.0);
     }
@@ -442,7 +467,7 @@ struct DelayState
         tempo = bpm;
         for (std::size_t ch = 0; ch < 2; ++ch)
         {
-            const auto raw = unit (timing.length[timing.link ? 1 : ch], 0.25);
+            const auto raw = unit (timing.length[1], 0.25);
             const auto beats = delayBeats[static_cast<std::size_t> (
                 std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
             const auto delay = rate * (timing.sync ? beats * 60.0 / bpm : 2.0 * raw);
@@ -662,8 +687,11 @@ struct EffectRack::State
 };
 
 EffectRack::EffectRack (const EffectRackConfig& config, double sampleRate)
-    : state (std::make_unique<State> (config, sampleRate))
+    : state (nullptr)
 {
+    if (! planSimpleDelayStorage (config, sampleRate).valid)
+        throw EffectRackStorageError {};
+    state = std::make_unique<State> (config, sampleRate);
 }
 
 EffectRack::~EffectRack() = default;
