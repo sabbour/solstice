@@ -849,7 +849,7 @@ struct SchroederReverbState
                 };
                 // The endpoint tables keep the late tail aligned at the measured room limits.
                 constexpr std::array<std::size_t, 4> minimumRoomTapFrames {
-                    2800, 1904, 832, 6320
+                    7656, 1904, 832, 6320
                 };
                 constexpr std::array<std::size_t, 4> maximumRoomTapFrames {
                     4656, 6989, 6, 7630
