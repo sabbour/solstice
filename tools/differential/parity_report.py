@@ -16,6 +16,7 @@ from disk. All of these files stay in the local run folder. Do not publish them.
 
 import argparse
 import array
+import hashlib
 import cmath
 import copy
 import json
@@ -60,8 +61,8 @@ WEB_AUDIO_BITRATE = "320k"
 ENGINES = ("equator2", "solstice")
 
 
-def read_float_wav(path):
-    """Return (sample rate, channels, interleaved float samples) of a WAV file."""
+def read_float_wav_payload(path):
+    """Return (sample rate, channels, samples, raw data payload) of a WAV file."""
     data = Path(path).read_bytes()
     if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
         raise ValueError(f"{path} is not a RIFF WAVE file.")
@@ -86,7 +87,19 @@ def read_float_wav(path):
     values.frombytes(samples[: len(samples) - len(samples) % 4])
     if sys.byteorder != "little":
         values.byteswap()
+    return sample_rate, channels, values, samples
+
+
+def read_float_wav(path):
+    """Return (sample rate, channels, interleaved float samples) of a WAV file."""
+    sample_rate, channels, values, _ = read_float_wav_payload(path)
     return sample_rate, channels, values
+
+
+def wav_payload_hash(path):
+    """Return the SHA-256 of the data payload of one float WAV file."""
+    _, _, _, payload = read_float_wav_payload(path)
+    return hashlib.sha256(payload).hexdigest().upper()
 
 
 def waveform(samples, channels, columns):
@@ -285,6 +298,25 @@ def run_record(runs, engine, run):
     }
 
 
+def validate_index_runs(entry, record):
+    items = entry.get("runs") or []
+    numbers = [int(item["run"]) for item in items]
+    expected_numbers = list(range(1, len(items) + 1))
+    if numbers != expected_numbers:
+        raise ValueError(
+            f"{entry['caseId']} WAV run numbers are not exactly 1..N.")
+    if entry.get("pairCount") != len(items):
+        raise ValueError(f"{entry['caseId']} WAV pairCount does not match its runs.")
+    campaign_runs = record.get("runs") or {}
+    expected_pairs = (
+        min(len(campaign_runs.get(engine) or []) for engine in ENGINES)
+        if campaign_runs else 0
+    )
+    if len(items) != expected_pairs:
+        raise ValueError(
+            f"{entry['caseId']} has {len(items)} WAV pairs, expected {expected_pairs}.")
+
+
 def analyze_pair(equator2_path, solstice_path, meta):
     sample_rate, channels, frames = meta
     pair = []
@@ -368,6 +400,8 @@ def new_case(entry, record):
         "firstFailedMetric": first_failed_metric(failure, metrics),
         "metrics": metric_rows(metrics),
         "source": record.get("source"),
+        "referenceEngine": record.get("referenceEngine"),
+        "reference": (record.get("engines") or {}).get("equator2") or {},
         "stochastic": record.get("stochastic"),
         "independentStochasticRepeats": record.get("independentStochasticRepeats"),
         "statisticalBasis": (record.get("runs") or {}).get("statisticalBasis"),
@@ -423,6 +457,7 @@ def build_report(run_dir, workers=None, web_audio=False):
     cases, jobs = [], []
     for entry in index.get("cases", []):
         record = campaign_record(entry, records, anchors)
+        validate_index_runs(entry, record)
         case = new_case(entry, record)
         runs = record.get("runs") or {}
         pairs = []
@@ -433,7 +468,13 @@ def build_report(run_dir, workers=None, web_audio=False):
             files = {"run": run, "folder": href(audio["equator2"].parent, run_dir) + "/"}
             for engine in ENGINES:
                 mp3 = run_dir / mp3_path(recorded[engine])
+                payload_hash = item.get(f"{engine}TrimmedSha256")
+                actual_hash = wav_payload_hash(audio[engine])
+                if payload_hash != actual_hash:
+                    raise ValueError(
+                        f"{audio[engine]} payload SHA-256 does not match the index.")
                 files[engine] = dict(run_record(runs, engine, run), file=recorded[engine],
+                                     trimmedAudioSha256=payload_hash,
                                      href=href(audio[engine], run_dir),
                                      mp3=href(mp3, run_dir) if web_audio else None)
             case["runs"].append(files)

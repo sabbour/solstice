@@ -87,8 +87,8 @@ EXPECTED_ANCHORS = (
 )
 EXPECTED_STATUS_COUNTS = {
     "silence-pass": 1,
-    "metric-pass": 12,
-    "audible-pass": 29,
+    "metric-pass": 13,
+    "audible-pass": 28,
     "mismatch": 0,
     "blocked": 0,
 }
@@ -170,6 +170,26 @@ def validate_campaign(campaign, filtered=False):
     allowed = set(EXPECTED_CASE_IDS)
     if any(case_id not in allowed for case_id in ids):
         raise ValueError("The campaign has an unknown case ID.")
+    expected_reference = {
+        case_id: (
+            "ROLI Studio Player.vst3 1.4.1"
+            if case_id == "global-master-level"
+            else "Equator2.vst3 2.5.2"
+        )
+        for case_id in ids
+    }
+    for case in cases:
+        if case.get("referenceEngine") != expected_reference[case["id"]]:
+            raise ValueError(
+                f"{case['id']} does not record its exact reference engine identity.")
+    master_cases = [case for case in cases if case.get("id") == "global-master-level"]
+    if master_cases and (
+            master_cases[0].get("status") != "metric-pass"
+            or master_cases[0].get("controlCaseId")):
+        raise ValueError("global-master-level needs a Studio Player control to be audible.")
+    if any(anchor.get("referenceEngine") != "Equator2.vst3 2.5.2"
+           for anchor in anchors):
+        raise ValueError("The campaign anchors do not record the Equator2 identity.")
     anchor_values = [(anchor.get("id"), anchor.get("position")) for anchor in anchors]
     if any(not anchor.get("measured") for anchor in anchors):
         raise ValueError("The campaign has an unmeasured anchor.")
@@ -182,7 +202,7 @@ def validate_campaign(campaign, filtered=False):
     if campaign.get("caseCount") != len(EXPECTED_CASE_IDS):
         raise ValueError("The full campaign caseCount is not 42.")
     if campaign.get("statusCounts") != EXPECTED_STATUS_COUNTS:
-        raise ValueError("The full campaign status counts changed from 29 audible, 12 metric, and 1 silence.")
+        raise ValueError("The full campaign status counts changed from 28 audible, 13 metric, and 1 silence.")
 
 
 def validate_index(index, campaign, filtered=False):
@@ -198,6 +218,28 @@ def validate_index(index, campaign, filtered=False):
     actual = [entry.get("caseId") for entry in entries]
     if actual != expected:
         raise ValueError("The WAV index rows do not match the campaign cases and anchors.")
+    campaign_rows = {case["id"]: case for case in campaign["cases"]}
+    anchor_rows = {
+        f"anchor-wavetable-default-{number}": anchor
+        for number, anchor in enumerate(campaign["anchors"], 1)
+    }
+    for entry in entries:
+        runs = entry.get("runs")
+        if not isinstance(runs, list):
+            raise ValueError(f"{entry.get('caseId')} has no WAV run array.")
+        numbers = [int(item.get("run", 0)) for item in runs]
+        if numbers != list(range(1, len(runs) + 1)):
+            raise ValueError(f"{entry.get('caseId')} WAV runs are not exactly 1..N.")
+        if entry.get("pairCount") != len(runs):
+            raise ValueError(f"{entry.get('caseId')} pairCount does not match its runs.")
+        evidence = campaign_rows.get(entry["caseId"]) or anchor_rows[entry["caseId"]]
+        evidence_runs = evidence.get("runs") or {}
+        expected_pairs = min(
+            len(evidence_runs.get(engine) or []) for engine in parity_report.ENGINES
+        )
+        if len(runs) != expected_pairs:
+            raise ValueError(
+                f"{entry['caseId']} has {len(runs)} WAV pairs, expected {expected_pairs}.")
     completed = sum(len(entry.get("runs") or []) for entry in entries)
     index["completedPairs"] = completed
     if filtered:

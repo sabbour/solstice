@@ -10,9 +10,9 @@
   "evidenceFile": "test-data/equator2-2.0.11/evidence/equator2-differential-symmetric-42.json",
   "caseCount": 42,
   "caseStatusCounts": {
-    "audible-pass": 29,
+    "audible-pass": 28,
     "blocked": 0,
-    "metric-pass": 12,
+    "metric-pass": 13,
     "mismatch": 0,
     "silence-pass": 1
   },
@@ -389,7 +389,7 @@
     },
     "global-master-level": {
       "family": "global",
-      "status": "audible-pass",
+      "status": "metric-pass",
       "firstFailure": null
     }
   }

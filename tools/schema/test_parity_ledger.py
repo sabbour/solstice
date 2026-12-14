@@ -145,7 +145,7 @@ class ParityLedgerTests(unittest.TestCase):
         report = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(report["caseCount"], 42)
         self.assertEqual(report["statusCounts"], {
-            "silence-pass": 1, "metric-pass": 12, "audible-pass": 29,
+            "silence-pass": 1, "metric-pass": 13, "audible-pass": 28,
             "mismatch": 0, "blocked": 0,
         })
         self.assertEqual([anchor["position"] for anchor in report["anchors"]],

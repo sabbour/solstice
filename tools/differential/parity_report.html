@@ -795,6 +795,8 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
       ['Preset SHA-256', code(item.presetSha256)],
       run ? ['A render SHA-256', code(run.equator2.renderSha256)] : null,
       run ? ['B render SHA-256', code(run.solstice.renderSha256)] : null,
+      run ? ['A trimmed WAV SHA-256', code(run.equator2.trimmedAudioSha256)] : null,
+      run ? ['B trimmed WAV SHA-256', code(run.solstice.trimmedAudioSha256)] : null,
       run ? ['Latency', `A ${run.equator2.latencyFrames ?? '—'} frames, B ${run.solstice.latencyFrames ?? '—'} frames`] : null,
       ['Render', `${audio.sampleRate || data.sampleRate} Hz, block ${audio.blockSize || '—'}, pre-roll ${audio.preRollFrames ?? '—'} frames, ${data.frames} measured frames`],
       ['Files', run ? h('span', { class: 'files' }, [

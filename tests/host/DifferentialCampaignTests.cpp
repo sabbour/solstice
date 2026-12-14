@@ -26,6 +26,7 @@ differential::CaseResult completeEvidence (differential::CaseStatus status,
     details->setProperty ("midi", juce::Array<juce::var> {});
     details->setProperty ("audio", juce::var (std::make_unique<juce::DynamicObject>().release()));
     details->setProperty ("engines", juce::var (std::make_unique<juce::DynamicObject>().release()));
+    details->setProperty ("referenceEngine", "Test reference");
     details->setProperty ("requested", juce::var (std::make_unique<juce::DynamicObject>().release()));
     details->setProperty ("readback", juce::var (std::make_unique<juce::DynamicObject>().release()));
     details->setProperty ("runs", juce::var (std::make_unique<juce::DynamicObject>().release()));
@@ -71,6 +72,10 @@ TEST_CASE("differential manifest covers every implemented sound family")
     REQUIRE(pink->routes.size() == 1);
     CHECK(pink->routes.front().source == "Strike 1:0");
     CHECK(pink->parameters == std::vector<ParameterEdit> {{"Source 1 Noise Width", "0"}});
+    const auto master = std::find_if (manifest.begin(), manifest.end(),
+        [] (const auto& item) { return item.id == "global-master-level"; });
+    REQUIRE(master != manifest.end());
+    CHECK(master->controlCaseId.empty());
 }
 
 TEST_CASE("differential batch records every execution status")

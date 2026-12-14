@@ -55,7 +55,11 @@ def write_run(run_dir):
             solstice = f"{case_id}/run-{run}-solstice-b.wav"
             write_wav(run_dir / equator2, 0.5)
             write_wav(run_dir / solstice, 0.25)
-            pairs.append((case_id, {"run": run, "equator2A": equator2, "solsticeB": solstice}))
+            pairs.append((case_id, {
+                "run": run, "equator2A": equator2, "solsticeB": solstice,
+                "equator2TrimmedSha256": parity_report.wav_payload_hash(run_dir / equator2),
+                "solsticeTrimmedSha256": parity_report.wav_payload_hash(run_dir / solstice),
+            }))
     runs = lambda case_id: [entry for owner, entry in pairs if owner == case_id]
     blocker = {"stage": "load", "message": "Equator2 rejected the preset </script>."}
     index = {
@@ -80,16 +84,21 @@ def write_run(run_dir):
         "schema": parity_report.CAMPAIGN_SCHEMA, "caseCount": 3,
         "cases": [
             {"id": "mismatch-case", "status": "mismatch", "source": "pink-noise", "assets": [],
-             "runs": {"equator2": engine_runs(2), "solstice": engine_runs(2)}},
+             "runs": {"equator2": engine_runs(2), "solstice": engine_runs(2)},
+             "referenceEngine": "Equator2.vst3 2.5.2"},
             {"id": "blocked-case", "status": "blocked", "firstFailure": blocker,
-             "source": "white-noise", "assets": []},
+             "source": "white-noise", "assets": [], "referenceEngine": "Equator2.vst3 2.5.2"},
             {"id": "asset-case", "status": "metric-pass", "source": "pink-noise",
              "assets": [{"kind": "wavetable", "id": "table", "inputs": []}],
-             "runs": {"equator2": engine_runs(1), "solstice": engine_runs(1)}},
+             "runs": {"equator2": engine_runs(1), "solstice": engine_runs(1)},
+             "referenceEngine": "Equator2.vst3 2.5.2"},
         ],
         "anchors": [{"id": "anchor-wavetable-default", "position": 0, "measured": True,
-                     "runs": {"equator2": engine_runs(1), "solstice": engine_runs(1)}}],
+                     "runs": {"equator2": engine_runs(1), "solstice": engine_runs(1)},
+                     "referenceEngine": "Equator2.vst3 2.5.2"}],
     }
+    for entry in index["cases"]:
+        entry["pairCount"] = len(entry["runs"])
     (run_dir / "index.json").write_text(json.dumps(index), encoding="utf-8")
     (run_dir / "campaign.json").write_text(json.dumps(campaign), encoding="utf-8")
     return index, campaign
@@ -126,6 +135,7 @@ class ParityReportTests(unittest.TestCase):
         self.assertEqual(blocked["firstFailure"], self.campaign["cases"][1]["firstFailure"])
 
         mismatch = cases["mismatch-case"]
+        self.assertEqual(mismatch["referenceEngine"], "Equator2.vst3 2.5.2")
         self.assertEqual(mismatch["firstFailedMetric"], "rmsDb")
         self.assertEqual([run["run"] for run in mismatch["runs"]], [1, 2])
         for case in (mismatch, cases["asset-case"], cases["anchor-wavetable-default-1"]):
@@ -224,18 +234,30 @@ class ParityReportTests(unittest.TestCase):
 
     def test_public_bundle_of_the_42_case_campaign_has_39_rows_without_assets(self):
         campaign = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
-        rows = [(case["id"], "case", case["status"]) for case in campaign["cases"]]
-        rows += [(f"anchor-{number}", "anchor", "anchor")
-                 for number in range(1, len(campaign["anchors"]) + 1)]
+        rows = [(case["id"], "case", case["status"], len(case["runs"]["equator2"]))
+                for case in campaign["cases"]]
+        rows += [(f"anchor-{number}", "anchor", "anchor", len(anchor["runs"]["equator2"]))
+                 for number, anchor in enumerate(campaign["anchors"], 1)]
         self.assertEqual(len(rows), 48)
         run_dir = self.run_dir / "campaign-42"
         entries = []
-        for case_id, kind, status in rows:
-            pair = {"run": 1, "equator2A": f"{case_id}/a.wav", "solsticeB": f"{case_id}/b.wav"}
-            write_wav(run_dir / pair["equator2A"], 0.5)
-            write_wav(run_dir / pair["solsticeB"], 0.25)
+        for case_id, kind, status, count in rows:
+            runs = []
+            for number in range(1, count + 1):
+                pair = {
+                    "run": number,
+                    "equator2A": f"{case_id}/run-{number}-a.wav",
+                    "solsticeB": f"{case_id}/run-{number}-b.wav",
+                }
+                write_wav(run_dir / pair["equator2A"], 0.5)
+                write_wav(run_dir / pair["solsticeB"], 0.25)
+                pair["equator2TrimmedSha256"] = parity_report.wav_payload_hash(
+                    run_dir / pair["equator2A"])
+                pair["solsticeTrimmedSha256"] = parity_report.wav_payload_hash(
+                    run_dir / pair["solsticeB"])
+                runs.append(pair)
             entries.append({"caseId": case_id, "kind": kind, "position": 0, "status": status,
-                            "metrics": {}, "runs": [pair]})
+                            "metrics": {}, "pairCount": count, "runs": runs})
         index = dict(self.index, cases=entries)
         (run_dir / "index.json").write_text(json.dumps(index), encoding="utf-8")
         (run_dir / "campaign.json").write_text(json.dumps(campaign), encoding="utf-8")
@@ -296,6 +318,26 @@ class ParityReportTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             parity_report.write_report(self.run_dir, workers=1)
 
+    def test_wav_payload_hash_mismatch_stops_the_report(self):
+        item = self.index["cases"][0]["runs"][0]
+        item["equator2TrimmedSha256"] = "0" * 64
+        (self.run_dir / "index.json").write_text(json.dumps(self.index), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "payload SHA-256"):
+            parity_report.write_report(self.run_dir, workers=1)
+
+    def test_index_run_numbers_and_pair_count_must_match(self):
+        self.index["cases"][0]["runs"][1]["run"] = 2
+        self.index["cases"][0]["runs"][0]["run"] = 2
+        (self.run_dir / "index.json").write_text(json.dumps(self.index), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "exactly 1..N"):
+            parity_report.write_report(self.run_dir, workers=1)
+
+        self.index, _ = write_run(self.run_dir)
+        self.index["cases"][0]["pairCount"] = 1
+        (self.run_dir / "index.json").write_text(json.dumps(self.index), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "pairCount"):
+            parity_report.write_report(self.run_dir, workers=1)
+
 
 class ParityRunTests(unittest.TestCase):
     def test_environment_replaces_an_old_filter(self):
@@ -352,12 +394,17 @@ class ParityRunTests(unittest.TestCase):
         for case in campaign["cases"]:
             entries.append({
                 "caseId": case["id"],
-                "runs": list(range(len(case["runs"]["equator2"]))),
+                "pairCount": len(case["runs"]["equator2"]),
+                "runs": [{"run": number}
+                         for number in range(1, len(case["runs"]["equator2"]) + 1)],
             })
         for number, anchor in enumerate(campaign["anchors"], 1):
             entries.append({
                 "caseId": f"anchor-wavetable-default-{number}",
-                "runs": list(range(len(anchor["runs"]["equator2"]))),
+                "pairCount": len(anchor["runs"]["equator2"]),
+                "runs": [{"run": run_number}
+                         for run_number in range(
+                             1, len(anchor["runs"]["equator2"]) + 1)],
             })
         index = {"campaign": "campaign.json", "cases": entries}
         parity_run.validate_index(index, campaign)
@@ -366,8 +413,29 @@ class ParityRunTests(unittest.TestCase):
         self.assertEqual(index["minimumPairs"], parity_run.EXPECTED_PAIR_COUNT)
 
         index["cases"][0]["runs"].pop()
-        with self.assertRaisesRegex(ValueError, "135 WAV pairs"):
+        index["cases"][0]["pairCount"] -= 1
+        with self.assertRaisesRegex(ValueError, "expected 2"):
             parity_run.validate_index(index, campaign)
+
+        index["cases"][0]["runs"].append({"run": 2})
+        index["cases"][0]["pairCount"] = 2
+        index["cases"][0]["runs"][0]["run"] = 2
+        with self.assertRaisesRegex(ValueError, "exactly 1..N"):
+            parity_run.validate_index(index, campaign)
+
+        index["cases"][0]["runs"][0]["run"] = 1
+        index["cases"][0]["pairCount"] = 2
+        index["cases"][0]["pairCount"] = 1
+        with self.assertRaisesRegex(ValueError, "pairCount"):
+            parity_run.validate_index(index, campaign)
+
+        shortened = copy.deepcopy(campaign)
+        shortened["cases"][0]["runs"]["equator2"].pop()
+        shortened["cases"][0]["runs"]["solstice"].pop()
+        index["cases"][0]["pairCount"] = 1
+        index["cases"][0]["runs"].pop()
+        with self.assertRaisesRegex(ValueError, "135 WAV pairs"):
+            parity_run.validate_index(index, shortened)
 
     def test_failed_validation_still_writes_the_partial_report(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
