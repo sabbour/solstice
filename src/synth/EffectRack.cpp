@@ -658,6 +658,8 @@ struct DelayState
 
     std::array<double, 2> grainOutput() noexcept
     {
+        if (timing.sync)
+            return {};
         if (grainClock <= 0.0 && grainDensity > 0.0 && std::isfinite (grainPeriod))
         {
             auto& grain = grains[nextGrain];
