@@ -59,9 +59,9 @@ The Big matrix contains one type case, Room Size, Decay, Density, Damping Gain, 
 
 Each valid case uses a fresh Equator2 Dry / Wet zero render as the rack input. Its preset keeps the wet case UUID and all upstream source settings. All 30 paired dry inputs are full-render sample-equal across the matrix. Each reference, paired dry, isolated rack, and Solstice render has exact repeats. This scope is one deterministic source realization. Independent stochastic seeds remain outside this proof.
 
-For case `c`, the isolated rack residual is `R(c) = RMS(E2(c) - Rack(E2(dry), c))`. A valid case must be audible, complete every paired and render-level transfer metric, and match every metric. The four required post-note-off metrics are `tail1LevelDb`, `tail1DecayDb`, `tail2LevelDb`, and `tail2DecayDb`. The residual must not exceed the measured repeat-noise sum plus the silence floor. The resulting bound is `0.000030517578125`.
+For case `c`, the isolated rack residual is `R(c) = RMS(E2(c) - Rack(E2(dry), c))`. A valid case must be audible, complete every paired and render-level transfer metric, and match every metric. Each note-off tail has four consecutive 4,096-frame segments. Each segment records level and decay from its first half to its second half. The residual must not exceed the measured repeat-noise sum plus the silence floor. The resulting bound is `0.000030517578125`.
 
-All 30 valid cases pass source identity, repeat checks, audibility, metric completeness, and tail completeness. None passes the strict parity criterion. All 30 residuals exceed the bound, and every case has at least one transfer metric mismatch. Big now feeds its late comb bank with independent left and right inputs and no allpass lattice. The four tail metric pass counts are `0`, `9`, `0`, and `4`, respectively.
+The 30 Big cases complete the new 20-metric tail contract and still fail every strict case. Big feeds its late comb bank with independent left and right inputs and no allpass lattice. Tail 1 segment level and decay pass counts are `[0, 3, 13, 4]` and `[1, 1, 1, 0]`. Tail 2 counts are `[0, 1, 4, 5]` and `[0, 6, 2, 0]`.
 
 | Family | Valid cases | Strict passes | Mean residual | Maximum residual | Maximum residual ratio |
 | --- | ---: | ---: | ---: | ---: | ---: |

@@ -204,14 +204,11 @@ bool writeAlignedWav (
 class AlignedWavExporter
 {
 public:
-    AlignedWavExporter()
-    {
-        if (const auto* directory = std::getenv ("SOLSTICE_DIFFERENTIAL_WAV_DIR"))
-            if (*directory != '\0')
-                root = directory;
-    }
+    explicit AlignedWavExporter (std::filesystem::path directory)
+        : root (std::move (directory)) {}
 
     [[nodiscard]] bool active() const noexcept { return ! root.empty(); }
+    [[nodiscard]] const std::filesystem::path& directory() const noexcept { return root; }
 
     bool addPair (
         const std::string& id, const std::string& family, const std::string& outcome,
@@ -261,8 +258,45 @@ public:
         report->setProperty ("frames", static_cast<int> (frames));
         report->setProperty ("format", "32-bit float WAV");
         report->setProperty ("pairs", entries);
-        return juce::File (juce::String ((root / name).string())).replaceWithText (
-            juce::JSON::toString (juce::var (report.release()), true) + "\n");
+        const auto index = juce::File (juce::String ((root / name).string()))
+            .replaceWithText (
+                juce::JSON::toString (juce::var (report.release()), true) + "\n");
+        if (! index)
+            return false;
+
+        std::map<std::string, juce::Array<juce::var>> cases;
+        for (const auto& entry : entries)
+            cases[entry["id"].toString().toStdString()].add (entry);
+        juce::String html {
+            "<!doctype html><meta charset=\"utf-8\"><title>Reverb A/B report</title>"
+            "<style>body{font:14px sans-serif;margin:24px}table{border-collapse:collapse}"
+            "th,td{border:1px solid #aaa;padding:8px;text-align:left;vertical-align:top}"
+            "audio{display:block;max-width:320px}code{white-space:pre-wrap}</style>"
+            "<h1>Reverb A/B report</h1><p>Local-only evidence. No files are uploaded.</p>"
+            "<table><thead><tr><th>Case</th><th>Equator2</th><th>Solstice</th>"
+            "<th>Status and metric</th></tr></thead><tbody>"
+        };
+        const auto escape = [] (juce::String text)
+        {
+            return text.replace ("&", "&amp;").replace ("<", "&lt;").replace ("\"", "&quot;");
+        };
+        for (const auto& [id, runs] : cases)
+        {
+            html += "<tr><td><code>" + escape (juce::String (id)) + "</code></td><td>";
+            for (const auto& run : runs)
+                html += "<audio controls preload=\"none\" src=\""
+                    + escape (run["equator2"].toString()) + "\"></audio>";
+            html += "</td><td>";
+            for (const auto& run : runs)
+                html += "<audio controls preload=\"none\" src=\""
+                    + escape (run["solstice"].toString()) + "\"></audio>";
+            html += "</td><td><strong>" + escape (runs[0]["outcome"].toString())
+                + "</strong><br><code>" + escape (runs[0]["metric"].toString())
+                + "</code></td></tr>";
+        }
+        html += "</tbody></table>";
+        return juce::File (juce::String ((root / "report.html").string()))
+            .replaceWithText (html);
     }
 
 private:
@@ -2039,6 +2073,30 @@ void addPostNoteOffMetrics (
             {earlyDb, differential::levelToleranceDb});
         features.windows["tail" + std::to_string (tail + 1) + "DecayDb"].push_back (
             {lateDb - earlyDb, differential::levelToleranceDb});
+        for (std::size_t segment = 0; segment < 4; ++segment)
+        {
+            const auto offset = segment * decayFrames;
+            const auto half = decayFrames / 2;
+            const auto segmentRms = sampleRms (
+                render, startFrame + noteOffs[tail] + offset, decayFrames);
+            const auto firstHalf = sampleRms (
+                render, startFrame + noteOffs[tail] + offset, half);
+            const auto secondHalf = sampleRms (
+                render, startFrame + noteOffs[tail] + offset + half, half);
+            const auto firstHalfDb = 20.0 * std::log10 (
+                std::max (firstHalf, differential::silenceFloor));
+            const auto secondHalfDb = 20.0 * std::log10 (
+                std::max (secondHalf, differential::silenceFloor));
+            const auto prefix = "tail" + std::to_string (tail + 1)
+                + "Segment" + std::to_string (segment + 1);
+            features.windows[prefix + "LevelDb"].push_back ({
+                20.0 * std::log10 (
+                    std::max (segmentRms, differential::silenceFloor)),
+                differential::levelToleranceDb
+            });
+            features.windows[prefix + "DecayDb"].push_back (
+                {secondHalfDb - firstHalfDb, differential::levelToleranceDb});
+        }
     }
 }
 
@@ -2074,15 +2132,10 @@ std::vector<differential::MetricResult> compareSingleRealization (
     const std::vector<differential::Features>& equator2,
     const std::vector<differential::Features>& solstice)
 {
-    auto result = differential::compareRenders (
-        equator2, solstice, {}, {}, false);
-    std::set<std::string> names;
-    for (const auto& metric : result)
-        names.insert (metric.name);
-    const auto windows = differential::compareRenders (
-        equator2, solstice, {}, {}, true);
-    for (const auto& metric : windows)
-        if (names.insert (metric.name).second)
+    auto result = compareRenders (equator2, solstice, {}, {}, false);
+    const auto statistics = compareRenders (equator2, solstice, {}, {}, true);
+    for (const auto& metric : statistics)
+        if (metric.name != "onsetFrame")
             result.push_back (metric);
     return result;
 }
@@ -2121,8 +2174,16 @@ bool completeMetricSet (
 
 bool completeTailMetrics (const std::vector<differential::MetricResult>& metrics)
 {
-    constexpr std::array<std::string_view, 4> required {
-        "tail1LevelDb", "tail1DecayDb", "tail2LevelDb", "tail2DecayDb"
+    static const std::array<std::string_view, 20> required {
+        "tail1LevelDb", "tail1DecayDb", "tail2LevelDb", "tail2DecayDb",
+        "tail1Segment1LevelDb", "tail1Segment1DecayDb",
+        "tail1Segment2LevelDb", "tail1Segment2DecayDb",
+        "tail1Segment3LevelDb", "tail1Segment3DecayDb",
+        "tail1Segment4LevelDb", "tail1Segment4DecayDb",
+        "tail2Segment1LevelDb", "tail2Segment1DecayDb",
+        "tail2Segment2LevelDb", "tail2Segment2DecayDb",
+        "tail2Segment3LevelDb", "tail2Segment3DecayDb",
+        "tail2Segment4LevelDb", "tail2Segment4DecayDb"
     };
     return std::all_of (required.begin(), required.end(), [&] (std::string_view name)
     {
@@ -2354,7 +2415,12 @@ TEST_CASE("Big Reverb family matrix diagnostic")
 {
     using namespace differential;
     juce::ScopedJuceInitialiser_GUI juce;
-    AlignedWavExporter wavExport;
+    const auto runId = exportRunId() + "-reverb";
+    std::string exportError;
+    const auto runDirectory = newRunDirectory (exportRoot(), runId, exportError);
+    if (! runDirectory)
+        FAIL(exportError);
+    AlignedWavExporter wavExport (*runDirectory);
     juce::DynamicLibrary referenceModule;
     const auto reference = inspectReferencePlugin (
         referenceModule, referencePath, false);
@@ -2449,7 +2515,7 @@ TEST_CASE("Big Reverb family matrix diagnostic")
         std::string error;
         bool readbacksMatch = true;
         ReferenceReadback readback;
-        std::array<float, 6> performance {};
+        PerformanceReadback performance;
         entry.reference = renderReferenceBatch (
             reference, *entry.document, definition, midi, readback, performance,
             repeatCount, error, readbacksMatch);
@@ -2458,7 +2524,7 @@ TEST_CASE("Big Reverb family matrix diagnostic")
         if (! isDryWetSelfControl (item))
         {
             ReferenceReadback pairedDryReadback;
-            std::array<float, 6> pairedDryPerformance {};
+            PerformanceReadback pairedDryPerformance;
             bool pairedDryReadbacksMatch = true;
             entry.pairedDryReference = renderReferenceBatch (
                 reference, *entry.pairedDryDocument, definition, midi,
@@ -2753,7 +2819,7 @@ TEST_CASE("Big Reverb family matrix diagnostic")
         "deterministic single realization; fresh-instance repeats are determinism checks");
     report->setProperty (
         "metricPolicy",
-        "complete paired and render-level transfer metrics, including all four tail level and decay metrics");
+        "complete paired and render-level transfer metrics, including level and decay in four segments after both note-offs");
     report->setProperty (
         "sourceInputPolicy",
         "Each residual uses a fresh Equator2 Dry / Wet zero render from the same case UUID and source settings."
@@ -2776,11 +2842,13 @@ TEST_CASE("Big Reverb family matrix diagnostic")
     report->setProperty ("cases", evidence);
     const auto output = std::getenv ("SOLSTICE_REVERB_OUTPUT")
         ? juce::File (std::getenv ("SOLSTICE_REVERB_OUTPUT"))
-        : juce::File::getSpecialLocation (juce::File::currentExecutableFile)
-              .getSiblingFile ("reverb-family-matrix.json");
+        : juce::File (juce::String (runDirectory->wstring().c_str()))
+              .getChildFile ("reverb-family-matrix.json");
     REQUIRE(output.replaceWithText (juce::JSON::toString (juce::var (report.release()), true)
                                     + "\n"));
     REQUIRE(wavExport.writeIndex ("reverb-index.json"));
+    std::cout << "Local report: "
+              << wavExport.directory().generic_string() << '\n';
     CHECK(rendered.size() == selected.size());
 
 }
