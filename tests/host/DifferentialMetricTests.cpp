@@ -67,7 +67,7 @@ Features silence()
 CaseMeasurement pair (std::vector<Features> equator2, std::vector<Features> solstice,
                       bool stochastic = false)
 {
-    return {std::move (equator2), std::move (solstice), true, stochastic};
+    return {std::move (equator2), std::move (solstice), true, stochastic, stochastic};
 }
 } // namespace
 
@@ -198,21 +198,33 @@ TEST_CASE("differential tolerance absorbs an Equator2 first-load transient")
 TEST_CASE("differential statistics accept a new noise sequence and fail a 0.5 dB change")
 {
     const auto judged = judgeCase (
-        pair ({noise (1), noise (2), noise (3)}, {noise (4), noise (4), noise (4)}, true), {}, {});
+        pair ({noise (1), noise (2), noise (3)}, {noise (4), noise (5), noise (6)}, true), {}, {});
     CHECK(judged.status == CaseStatus::MetricPass);
     for (const auto& metric : judged.metrics)
         CHECK((metric.statistic || metric.name == "onsetFrame"));
     const auto level = std::find_if (judged.metrics.begin(), judged.metrics.end(),
         [] (const MetricResult& metric) { return metric.name == "softLevelDb"; });
     REQUIRE(level != judged.metrics.end());
-    CHECK(level->equator2Samples == 9);
+    CHECK(level->equator2Samples == 3);
     CHECK(level->solsticeSamples == 3);
 
     const auto louder = judgeCase (
-        pair ({noise (1), noise (2), noise (3)}, {noise (4, 0.5), noise (4, 0.5), noise (4, 0.5)}, true),
+        pair ({noise (1), noise (2), noise (3)},
+              {noise (4, 0.5), noise (5, 0.5), noise (6, 0.5)}, true),
         {}, {});
     CHECK(louder.status == CaseStatus::Mismatch);
     CHECK(louder.message == "loudLevelDb");
+}
+
+TEST_CASE("deterministic source windows do not claim statistical confidence")
+{
+    auto deterministic = pair ({tone(), tone()}, {tone(), tone()}, true);
+    deterministic.independentStochasticRepeats = false;
+    const auto judged = judgeCase (deterministic, {}, {});
+    CHECK(judged.status == CaseStatus::MetricPass);
+    REQUIRE_FALSE(judged.metrics.empty());
+    for (const auto& metric : judged.metrics)
+        CHECK_FALSE(metric.statistic);
 }
 
 TEST_CASE("differential judgement separates silence, determinism, and repeat blockers")
@@ -232,6 +244,12 @@ TEST_CASE("differential judgement separates silence, determinism, and repeat blo
     CHECK_FALSE(nonDeterministic.exactSolsticeRepeats);
     CHECK(judgeCase (nonDeterministic, {}, {}).stage == "determinism");
     CHECK(judgeCase (pair ({tone(), tone()}, {tone()}), {}, {}).stage == "repeat-policy");
+    CHECK(judgeCase (
+        pair ({noise (7), noise (7)}, {noise (8), noise (9)}, true), {}, {}).stage
+          == "statistical-independence");
+    CHECK(judgeCase (
+        pair ({noise (7), noise (8)}, {noise (9), noise (9)}, true), {}, {}).stage
+          == "statistical-independence");
 }
 
 TEST_CASE("differential audible change compares Equator2 case and control output")

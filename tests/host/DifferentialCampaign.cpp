@@ -380,9 +380,23 @@ Judgement judgeCase (const CaseMeasurement& measurement,
     if (equator2.size() < 2 || equator2.size() != solstice.size())
         return {CaseStatus::Blocked, "repeat-policy",
                 "Both engines need the same repeat count of two or more.", {}};
-    if (! measurement.exactSolsticeRepeats)
+    if (! measurement.independentStochasticRepeats && ! measurement.exactSolsticeRepeats)
         return {CaseStatus::Mismatch, "determinism",
                 "Solstice repeats are not sample-equal.", {}};
+    if (measurement.independentStochasticRepeats)
+    {
+        const auto distinct = [] (const std::vector<Features>& renders)
+        {
+            std::set<std::uint64_t> fingerprints;
+            for (const auto& render : renders)
+                if (! fingerprints.insert (render.fingerprint).second)
+                    return false;
+            return fingerprints.size() >= 2;
+        };
+        if (! distinct (equator2) || ! distinct (solstice))
+            return {CaseStatus::Blocked, "statistical-independence",
+                    "Stochastic repeats must have distinct independent render fingerprints.", {}};
+    }
     const auto silentCount = [] (const std::vector<Features>& renders)
     {
         return static_cast<std::size_t> (std::count_if (renders.begin(), renders.end(),
@@ -402,7 +416,8 @@ Judgement judgeCase (const CaseMeasurement& measurement,
                                     : "Solstice is silent and Equator2 is audible.", {}};
     Judgement judgement {CaseStatus::MetricPass, {}, {},
                          compareRenders (equator2, solstice, equator2History,
-                                         solsticeHistory, measurement.stochastic)};
+                                         solsticeHistory, measurement.stochastic,
+                                         measurement.independentStochasticRepeats)};
     if (judgement.metrics.empty())
         return {CaseStatus::Blocked, "measurement", "No comparable metrics.", {}};
     for (const auto& metric : judgement.metrics)
@@ -431,7 +446,9 @@ std::optional<MetricResult> audibleChange (const CaseMeasurement& measurement,
     // Both sides are Equator2 renders, so the load history counts once.
     const auto metrics = compareRenders (measurement.equator2, control.equator2,
                                          equator2History, {},
-                                         measurement.stochastic || control.stochastic);
+                                         measurement.stochastic || control.stochastic,
+                                         measurement.independentStochasticRepeats
+                                             && control.independentStochasticRepeats);
     for (const auto& metric : metrics)
         if (! metric.matches())
             return metric;
@@ -610,6 +627,12 @@ juce::var campaignEvidence (const BatchResult& result)
             juce::String (statusName (completed.result.status).data()));
         evidence->setProperty ("controlCaseId", juce::String (completed.definition.controlCaseId));
         evidence->setProperty ("stochastic", stochasticSource (completed.definition.source));
+        evidence->setProperty (
+            "independentStochasticRepeats",
+            completed.result.measurement
+                && completed.result.measurement->independentStochasticRepeats);
+        evidence->setProperty (
+            "stochasticSource", stochasticSource (completed.definition.source));
         juce::Array<juce::var> fields;
         for (const auto& field : completed.definition.fieldIds)
             fields.add (juce::String (field));

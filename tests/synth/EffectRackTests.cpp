@@ -265,3 +265,32 @@ TEST_CASE("Effect Filter attenuates high frequencies and supports Dry / Wet")
     process (config, dry);
     CHECK(dry.fx1Left == input);
 }
+
+TEST_CASE("implemented effects accept a deterministic musical note and release tail")
+{
+    for (const auto type : {EffectType::Bitcrusher, EffectType::SimpleDistortion,
+                            EffectType::Equalizer, EffectType::Filter,
+                            EffectType::UtilityGain})
+    {
+        CAPTURE(static_cast<int> (type));
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        config.slots[0].type = type;
+        config.slots[0].enabled = true;
+        LaneBuffer<4096> lanes;
+        for (std::size_t frame = 0; frame < 1024; ++frame)
+        {
+            const auto envelope = 1.0 - static_cast<double> (frame) / 1024.0;
+            lanes.fx1Left[frame] = static_cast<float> (
+                0.25 * envelope
+                * std::sin (2.0 * pi * 293.6648 * static_cast<double> (frame) / 48000.0));
+            lanes.fx1Right[frame] = -0.5F * lanes.fx1Left[frame];
+        }
+        process (config, lanes);
+        CHECK(hasAudio (lanes.fx1Left));
+        CHECK(std::all_of (lanes.fx1Left.begin(), lanes.fx1Left.end(),
+            [] (const float value) { return std::isfinite (value); }));
+        CHECK(std::all_of (lanes.fx1Right.begin(), lanes.fx1Right.end(),
+            [] (const float value) { return std::isfinite (value); }));
+    }
+}
