@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -100,13 +101,14 @@ struct RenderBatch
     std::vector<int> latency;
 };
 
+// Paths are relative to the run folder.
 struct ExportedPair
 {
-    std::string caseId;
     int run = 0;
     std::string equator2;
     std::string solstice;
 };
+using ExportedCases = std::map<std::string, std::vector<ExportedPair>>;
 
 const preset::ParameterRecord* parameterValue (
     const preset::PresetDocument& document, std::string_view id)
@@ -734,6 +736,156 @@ std::string exportFileName (std::string value)
     return value;
 }
 
+std::filesystem::path exportRoot()
+{
+    const auto* root = std::getenv ("SOLSTICE_DIFFERENTIAL_EXPORT_ROOT");
+    if (root != nullptr && *root != '\0')
+        return root;
+    return juce::File::getSpecialLocation (juce::File::userHomeDirectory)
+        .getChildFile ("Documents").getChildFile ("SolsticeParityWavs")
+        .getFullPathName().toWideCharPointer();
+}
+
+std::string exportRunId()
+{
+    const auto* id = std::getenv ("SOLSTICE_DIFFERENTIAL_RUN_ID");
+    if (id != nullptr && *id != '\0')
+        return id;
+    const auto now = std::time (nullptr);
+    std::tm utc {};
+    gmtime_s (&utc, &now);
+    std::array<char, 32> text {};
+    std::strftime (text.data(), text.size(), "%Y%m%d-%H%M%SZ", &utc);
+    return text.data();
+}
+
+// Creates root/runId. It refuses a run ID that is not one folder name and a folder
+// that already exists, so a run never replaces the audio of an earlier run.
+std::optional<std::filesystem::path> newRunDirectory (
+    const std::filesystem::path& root, const std::string& runId, std::string& error)
+{
+    if (runId.empty() || runId == "." || runId == ".."
+        || runId.find_first_of ("/\\:") != std::string::npos)
+    {
+        error = "The run ID must be one folder name: " + runId;
+        return std::nullopt;
+    }
+    const auto directory = root / runId;
+    std::error_code code;
+    if (! std::filesystem::create_directories (directory, code))
+    {
+        error = (code ? "The run folder could not be created: "
+                      : "The run folder already exists. Each run needs a new folder: ")
+            + directory.generic_string();
+        return std::nullopt;
+    }
+    return directory;
+}
+
+bool alignedRenders (const RenderBatch& batch)
+{
+    for (std::size_t run = 0; run < batch.renders.size(); ++run)
+    {
+        const auto& render = batch.renders[run];
+        const auto latency = batch.latency[run];
+        if (latency < 0 || static_cast<std::size_t> (latency) > latencyPadding
+            || render.frames != renderFrames || render.sampleRate != renderRate
+            || render.channels != 2)
+            return false;
+    }
+    return ! batch.renders.empty();
+}
+
+// Writes the measured range of each run after latency compensation.
+std::vector<ExportedPair> exportPairs (const std::filesystem::path& runDirectory,
+                                       const std::string& exportId,
+                                       const RenderBatch& host, const RenderBatch& native)
+{
+    std::vector<ExportedPair> pairs;
+    for (std::size_t run = 0; run < host.renders.size() && run < native.renders.size(); ++run)
+    {
+        const auto prefix = exportFileName (exportId) + "/run-" + std::to_string (run + 1);
+        ExportedPair pair {static_cast<int> (run + 1),
+                           prefix + "-equator2-a.wav", prefix + "-solstice-b.wav"};
+        writeFloatWav (runDirectory / pair.equator2, host.renders[run],
+            preRollFrames + static_cast<std::size_t> (host.latency[run]), frames);
+        writeFloatWav (runDirectory / pair.solstice, native.renders[run], preRollFrames, frames);
+        pairs.push_back (std::move (pair));
+    }
+    return pairs;
+}
+
+juce::var exportedRuns (const ExportedCases& exported, const std::string& id)
+{
+    juce::Array<juce::var> runs;
+    if (const auto found = exported.find (id); found != exported.end())
+        for (const auto& pair : found->second)
+        {
+            auto run = std::make_unique<juce::DynamicObject>();
+            run->setProperty ("run", pair.run);
+            run->setProperty ("equator2A", juce::String (pair.equator2));
+            run->setProperty ("solsticeB", juce::String (pair.solstice));
+            runs.add (juce::var (run.release()));
+        }
+    return runs;
+}
+
+// Lists every campaign case and every anchor run. An entry without aligned renders
+// has no runs, and its firstFailure gives the exact blocker.
+juce::var listeningIndex (const juce::var& campaign, const ExportedCases& exported,
+                          const std::string& runId)
+{
+    auto index = std::make_unique<juce::DynamicObject>();
+    index->setProperty ("format", "aligned-float32-wav-pairs-v2");
+    index->setProperty ("runId", juce::String (runId));
+    index->setProperty ("sampleRate", static_cast<int> (renderRate));
+    index->setProperty ("channels", 2);
+    index->setProperty ("frames", static_cast<int> (frames));
+    index->setProperty ("campaign", "campaign.json");
+    juce::Array<juce::var> entries;
+    if (const auto* cases = campaign["cases"].getArray())
+        for (const auto& item : *cases)
+        {
+            auto entry = std::make_unique<juce::DynamicObject>();
+            entry->setProperty ("caseId", item["id"]);
+            entry->setProperty ("kind", "case");
+            entry->setProperty ("family", item["family"]);
+            entry->setProperty ("status", item["status"]);
+            entry->setProperty ("firstFailure", item["firstFailure"]);
+            entry->setProperty ("metrics", item["metrics"]);
+            entry->setProperty ("runs",
+                exportedRuns (exported, item["id"].toString().toStdString()));
+            entries.add (juce::var (entry.release()));
+        }
+    if (const auto* anchors = campaign["anchors"].getArray())
+        for (int number = 0; number < anchors->size(); ++number)
+        {
+            const auto& anchor = anchors->getReference (number);
+            const auto id = anchor["id"].toString().toStdString() + "-" + std::to_string (number + 1);
+            const bool measured = anchor["measured"];
+            auto entry = std::make_unique<juce::DynamicObject>();
+            entry->setProperty ("caseId", juce::String (id));
+            entry->setProperty ("kind", "anchor");
+            entry->setProperty ("position", anchor["position"]);
+            entry->setProperty ("family", "Load history");
+            entry->setProperty ("status", measured ? "anchor" : "blocked");
+            if (measured)
+                entry->setProperty ("firstFailure", juce::var {});
+            else
+            {
+                auto failure = std::make_unique<juce::DynamicObject>();
+                failure->setProperty ("stage", anchor["stage"]);
+                failure->setProperty ("message", anchor["message"]);
+                entry->setProperty ("firstFailure", juce::var (failure.release()));
+            }
+            entry->setProperty ("metrics", juce::var (std::make_unique<juce::DynamicObject>().release()));
+            entry->setProperty ("runs", exportedRuns (exported, id));
+            entries.add (juce::var (entry.release()));
+        }
+    index->setProperty ("cases", entries);
+    return juce::var (index.release());
+}
+
 std::string lowercase (std::string text)
 {
     std::transform (text.begin(), text.end(), text.begin(),
@@ -1284,6 +1436,48 @@ TEST_CASE("aligned WAV export writes the requested float stereo trim")
     std::filesystem::remove (output);
 }
 
+TEST_CASE("each listening run gets a new folder")
+{
+    const auto root = std::filesystem::path (SOLSTICE_SOURCE_DIR)
+        / "build" / "x64-release" / "listening-run-test";
+    std::filesystem::remove_all (root);
+    std::string error;
+    const auto first = newRunDirectory (root, "20261213-000000Z-abc", error);
+    REQUIRE(first);
+    CHECK(std::filesystem::is_directory (*first));
+    CHECK_FALSE(newRunDirectory (root, "20261213-000000Z-abc", error));
+    CHECK(error.find ("already exists") != std::string::npos);
+    for (const auto* id : {"", "..", "a/b", "a\\b", "C:x"})
+        CHECK_FALSE(newRunDirectory (root, id, error));
+    std::filesystem::remove_all (root);
+}
+
+TEST_CASE("listening index lists every case, anchor, and blocker")
+{
+    const auto campaign = juce::JSON::parse (R"({
+        "cases": [
+            {"id": "rendered", "family": "Sources", "status": "metric-pass",
+             "firstFailure": null, "metrics": {}},
+            {"id": "stopped", "family": "Effects", "status": "blocked",
+             "firstFailure": {"stage": "solstice-compile", "message": "Route 2 cannot compile."},
+             "metrics": {}}],
+        "anchors": [{"id": "anchor-wavetable-default", "position": 0, "measured": true}]})");
+    const ExportedCases exported {
+        {"rendered", {{1, "rendered/run-1-equator2-a.wav", "rendered/run-1-solstice-b.wav"}}},
+        {"anchor-wavetable-default-1", {{1, "anchor/run-1-equator2-a.wav",
+                                         "anchor/run-1-solstice-b.wav"}}}};
+    const auto index = listeningIndex (campaign, exported, "run");
+    const auto* cases = index["cases"].getArray();
+    REQUIRE(cases != nullptr);
+    REQUIRE(cases->size() == 3);
+    CHECK((*cases)[0]["runs"][0]["solsticeB"].toString() == "rendered/run-1-solstice-b.wav");
+    CHECK((*cases)[1]["runs"].size() == 0);
+    CHECK((*cases)[1]["firstFailure"]["message"].toString() == "Route 2 cannot compile.");
+    CHECK((*cases)[2]["caseId"].toString() == "anchor-wavetable-default-1");
+    CHECK((*cases)[2]["status"].toString() == "anchor");
+    CHECK((*cases)[2]["runs"].size() == 1);
+}
+
 TEST_CASE("effect matrix fixtures")
 {
     const auto& manifest = differential::differentialManifest();
@@ -1355,12 +1549,20 @@ TEST_CASE("run the cross-family differential campaign")
     const auto manifest = selectedManifest();
     if (manifest.empty())
         FAIL("SOLSTICE_DIFFERENTIAL_FILTER selected no cases.");
-    const auto* wavDirectory = std::getenv ("SOLSTICE_DIFFERENTIAL_WAV_DIR");
-    std::vector<ExportedPair> exported;
+    const auto runId = exportRunId();
+    std::string exportError;
+    const auto runDirectory = newRunDirectory (exportRoot(), runId, exportError);
+    if (! runDirectory)
+        FAIL(exportError);
+    std::cout << "Run folder: " << runDirectory->generic_string() << '\n';
+    ExportedCases exported;
+    std::size_t anchorRuns = 0;
 
     const auto batch = executeBatch (manifest, [&] (const DifferentialCase& definition)
     {
         std::cerr << "Rendering " << definition.id << '\n';
+        const auto exportId = definition.id == anchorCase().id
+            ? definition.id + "-" + std::to_string (++anchorRuns) : definition.id;
         const auto& caseReference =
             studioPlayerReference (definition) ? studioPlayer : reference;
         auto evidence = emptyCaseEvidence (definition, caseReference);
@@ -1420,6 +1622,8 @@ TEST_CASE("run the cross-family differential campaign")
         if (! referenceError.empty())
             return CaseResult {CaseStatus::Blocked, "reference-render",
                                referenceError, evidence};
+        if (alignedRenders (host) && alignedRenders (native))
+            exported[exportId] = exportPairs (*runDirectory, exportId, host, native);
 
         evidence["readback"].getDynamicObject()->setProperty (
             "parameters", referenceParameterEvidence (readback, definition.fieldIds));
@@ -1460,37 +1664,25 @@ TEST_CASE("run the cross-family differential campaign")
             || ! collect (native, "solstice", measurement.solstice))
             return CaseResult {CaseStatus::Blocked, "measurement",
                                "A render has invalid audio, length, sample rate, or latency.", evidence};
-        if (wavDirectory != nullptr)
-        {
-            const auto directory = std::filesystem::path (wavDirectory)
-                / exportFileName (definition.id);
-            std::filesystem::create_directories (directory);
-            for (std::size_t run = 0; run < host.renders.size(); ++run)
-            {
-                const auto equator2Name = "run-" + std::to_string (run + 1) + "-equator2-a.wav";
-                const auto solsticeName = "run-" + std::to_string (run + 1) + "-solstice-b.wav";
-                writeFloatWav (directory / equator2Name, host.renders[run],
-                    preRollFrames + static_cast<std::size_t> (host.latency[run]), frames);
-                writeFloatWav (directory / solsticeName, native.renders[run],
-                    preRollFrames, frames);
-                exported.push_back ({
-                    definition.id, static_cast<int> (run + 1),
-                    (directory / equator2Name).generic_string(),
-                    (directory / solsticeName).generic_string()
-                });
-            }
-        }
         return CaseResult {CaseStatus::Blocked, {}, {}, evidence, std::move (measurement)};
     });
 
     const auto evidence = campaignEvidence (batch);
     REQUIRE(validCampaignEvidence (evidence));
-    const auto output = std::getenv ("SOLSTICE_DIFFERENTIAL_OUTPUT")
-        ? juce::File (std::getenv ("SOLSTICE_DIFFERENTIAL_OUTPUT"))
-        : juce::File::getSpecialLocation (juce::File::currentExecutableFile)
-              .getSiblingFile ("equator2-differential-campaign.json");
-    REQUIRE(output.replaceWithText (juce::JSON::toString (evidence, true) + "\n"));
-    std::cout << "Evidence: " << output.getFullPathName() << '\n';
+    const auto runFolder = juce::File (juce::String (runDirectory->wstring().c_str()));
+    const auto evidenceText = juce::JSON::toString (evidence, true) + "\n";
+    const auto campaignFile = runFolder.getChildFile ("campaign.json");
+    REQUIRE(campaignFile.replaceWithText (evidenceText));
+    std::cout << "Evidence: " << campaignFile.getFullPathName() << '\n';
+    if (const auto* copy = std::getenv ("SOLSTICE_DIFFERENTIAL_OUTPUT"); copy != nullptr && *copy != '\0')
+    {
+        REQUIRE(juce::File (copy).replaceWithText (evidenceText));
+        std::cout << "Evidence copy: " << juce::File (copy).getFullPathName() << '\n';
+    }
+    const auto wavIndex = runFolder.getChildFile ("index.json");
+    REQUIRE(wavIndex.replaceWithText (
+        juce::JSON::toString (listeningIndex (evidence, exported, runId), true) + "\n"));
+    std::cout << "Aligned WAV index: " << wavIndex.getFullPathName() << '\n';
     const auto* totals = evidence["statusCounts"].getDynamicObject();
     for (const auto& completed : batch.cases)
         std::cout << completed.definition.id << ": "
@@ -1499,44 +1691,6 @@ TEST_CASE("run the cross-family differential campaign")
                   << completed.result.firstFailure << '\n';
     for (const auto* name : {"silence-pass", "metric-pass", "audible-pass", "mismatch", "blocked"})
         std::cout << name << ": " << static_cast<int> (totals->getProperty (name)) << '\n';
-    if (wavDirectory != nullptr)
-    {
-        auto index = std::make_unique<juce::DynamicObject>();
-        index->setProperty ("format", "aligned-float32-wav-pairs-v1");
-        index->setProperty ("sampleRate", static_cast<int> (renderRate));
-        index->setProperty ("channels", 2);
-        index->setProperty ("frames", static_cast<int> (frames));
-        juce::Array<juce::var> pairs;
-        const auto* cases = evidence["cases"].getArray();
-        for (const auto& exportedPair : exported)
-        {
-            const auto completed = std::find_if (
-                cases->begin(), cases->end(), [&] (const auto& value)
-                {
-                    return value["id"].toString() == juce::String (exportedPair.caseId);
-                });
-            if (completed == cases->end())
-                continue;
-            const auto* completedObject = completed->getDynamicObject();
-            if (completedObject == nullptr)
-                continue;
-            auto pair = std::make_unique<juce::DynamicObject>();
-            pair->setProperty ("caseId", juce::String (exportedPair.caseId));
-            pair->setProperty ("run", exportedPair.run);
-            pair->setProperty ("equator2A", juce::String (exportedPair.equator2));
-            pair->setProperty ("solsticeB", juce::String (exportedPair.solstice));
-            pair->setProperty ("status", completedObject->getProperty ("status"));
-            pair->setProperty ("firstFailure",
-                completedObject->getProperty ("firstFailure"));
-            pair->setProperty ("metrics", completedObject->getProperty ("metrics"));
-            pairs.add (juce::var (pair.release()));
-        }
-        index->setProperty ("pairs", pairs);
-        const juce::File wavIndex (juce::File (wavDirectory).getChildFile ("index.json"));
-        REQUIRE(wavIndex.replaceWithText (
-            juce::JSON::toString (juce::var (index.release()), true) + "\n"));
-        std::cout << "Aligned WAV index: " << wavIndex.getFullPathName() << '\n';
-    }
     CHECK(static_cast<int> (totals->getProperty ("mismatch")) == 0);
     CHECK(static_cast<int> (totals->getProperty ("blocked")) == 0);
 }
