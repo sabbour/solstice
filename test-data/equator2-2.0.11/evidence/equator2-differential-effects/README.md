@@ -140,6 +140,8 @@ This run uses the integrated symmetric metric definitions. It keeps the frozen h
 
 Set `SOLSTICE_CHORUS_EVIDENCE_OUTPUT` to the tracked JSONL path. Run `solstice_tests_host_differential --test-case="compare Chorus with symmetric metrics"`. Then run `python tools/schema/update_chorus_evidence.py <jsonl> test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md`.
 
+Run `python tools\differential\parity_run.py --filter chorus` to create the local listening report with the shared runner. The proof requires all 13 case rows and 39 full-case A/B pairs. It writes the report under `Documents\SolsticeParityWavs`.
+
 All 556 frozen preset hashes match. The compiler accepts 251 cases and rejects 305. The 13 Chorus cases account for the increase from 238 accepts. The native repeats match sample for sample.
 
 <!-- BEGIN GENERATED CHORUS EVIDENCE -->

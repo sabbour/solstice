@@ -39,6 +39,7 @@ enum class CaseEffect
     Bitcrusher,
     SimpleDistortion,
     Equalizer,
+    Chorus,
     Filter,
     UtilityGain
 };
