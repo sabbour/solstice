@@ -2,7 +2,8 @@
 """Run the real-host differential campaign and write its listening reports.
 
 This is the one command for every campaign run. It builds the runner, records
-the source and executable hashes, and validates the full 42-case result. Each
+the source and executable hashes, and validates the full result. The default
+run has 42 cases. `--filter chorus` selects the 13 frozen Chorus cases. Each
 run writes a new folder `<root>/<UTC time>Z-<Git revision>` with aligned WAV
 pairs, `index.json`, `campaign.json`, and `report.html`. The WAV files stay on
 the local computer. Do not commit or upload them.
@@ -77,6 +78,21 @@ EXPECTED_CASE_IDS = (
     "mpe-glide-source-pitch",
     "global-preset-level",
     "global-master-level",
+)
+EXPECTED_CHORUS_CASE_IDS = (
+    "Chorus/slot-1/Effect 1 Type/4",
+    "Chorus/slot-1/Effect 1 Chorus Depth/0",
+    "Chorus/slot-1/Effect 1 Chorus Depth/0.5",
+    "Chorus/slot-1/Effect 1 Chorus Depth/1",
+    "Chorus/slot-1/Effect 1 Chorus Speed/0",
+    "Chorus/slot-1/Effect 1 Chorus Speed/0.5",
+    "Chorus/slot-1/Effect 1 Chorus Speed/1",
+    "Chorus/slot-1/Effect 1 Chorus Stereo Width/0",
+    "Chorus/slot-1/Effect 1 Chorus Stereo Width/0.5",
+    "Chorus/slot-1/Effect 1 Chorus Stereo Width/1",
+    "Chorus/slot-1/Effect 1 Chorus Dry / Wet/0",
+    "Chorus/slot-1/Effect 1 Chorus Dry / Wet/0.5",
+    "Chorus/slot-1/Effect 1 Chorus Dry / Wet/1",
 )
 EXPECTED_ANCHORS = (
     ("anchor-wavetable-default", 0),
@@ -183,9 +199,14 @@ def validate_campaign(campaign, filtered=False):
     ids = [case.get("id") for case in cases]
     if len(ids) != len(set(ids)) or not all(ids):
         raise ValueError("The campaign has a missing or duplicate case ID.")
-    allowed = set(EXPECTED_CASE_IDS)
+    chorus = ids == list(EXPECTED_CHORUS_CASE_IDS)
+    allowed = set(EXPECTED_CASE_IDS) | set(EXPECTED_CHORUS_CASE_IDS)
     if any(case_id not in allowed for case_id in ids):
         raise ValueError("The campaign has an unknown case ID.")
+    if chorus and not filtered:
+        raise ValueError("The Chorus matrix is a filtered family run.")
+    if any(case_id in EXPECTED_CHORUS_CASE_IDS for case_id in ids) and not chorus:
+        raise ValueError("The Chorus campaign does not contain the exact 13 frozen cases.")
     expected_reference = {
         case_id: (
             "ROLI Studio Player.vst3 1.4.1"
@@ -212,6 +233,8 @@ def validate_campaign(campaign, filtered=False):
     if any(not anchor.get("measured") for anchor in anchors):
         raise ValueError("The campaign has an unmeasured anchor.")
     if filtered:
+        if chorus and campaign.get("caseCount") != len(EXPECTED_CHORUS_CASE_IDS):
+            raise ValueError("The Chorus campaign caseCount is not 13.")
         return
     if ids != list(EXPECTED_CASE_IDS):
         raise ValueError("The full campaign case IDs do not match the exact 42-case manifest.")
@@ -287,13 +310,11 @@ def bind_campaign(run_dir, executable, filtered=False):
     campaign["provenance"] = provenance
     index["completedPairs"] = sum(
         len(entry.get("runs") or []) for entry in index.get("cases", []))
-    index["expectedPairs"] = EXPECTED_PAIR_COUNT
-    index["minimumPairs"] = EXPECTED_PAIR_COUNT
+    validate_campaign(campaign, filtered)
+    validate_index(index, campaign, filtered)
     campaign_path.write_text(json.dumps(campaign, separators=(",", ":")) + "\n",
                              encoding="utf-8")
     index_path.write_text(json.dumps(index, separators=(",", ":")) + "\n", encoding="utf-8")
-    validate_campaign(campaign, filtered)
-    validate_index(index, campaign, filtered)
     copy = os.environ.get("SOLSTICE_DIFFERENTIAL_OUTPUT")
     if copy:
         Path(copy).resolve().write_text(

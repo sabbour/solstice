@@ -139,7 +139,7 @@ The report validates campaign provenance before it writes public files. It also 
 
 The bundle holds `index.html` and the `analysis.js` file and MP3 files of each included row. It has no WAV files, no JSON files, and no links to source files or to other files outside the folder. Its page gives the number of rows that it leaves out and the reason for each. The tool deletes and writes the folder again on each valid report, so a row that an earlier report included cannot stay in it. The local `report.html` keeps every row, plays the MP3 copies next to the WAV files, and keeps the WAV links and source links as local evidence. Its detail pane tells whether the bundle has the row. The WAV files, the MP3 files, and the bundle stay in the run folder outside Git and are not published.
 
-The baseline and report fleet owns the export, the index format, and the report. Effect fleets do not add their own export code. They run `python tools\differential\parity_run.py --filter <family>`. The full command validates the exact 42 case IDs, six anchor positions, status counts, runner hash, source revision, manifest hash, and 136 completed WAV pairs. Thus all fleets get the same folder layout and the same report.
+The baseline and report fleet owns the export, the index format, and the report. Effect fleets do not add their own export code. They run `python tools\differential\parity_run.py --filter <family>`. `--filter chorus` selects the 13 frozen effect cases and requires 39 case pairs plus the anchor pairs. The full command validates the exact 42 case IDs, six anchor positions, status counts, runner hash, source revision, manifest hash, and 136 completed WAV pairs. Thus all fleets get the same folder layout and the same report.
 
 ## Build order
 

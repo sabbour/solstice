@@ -518,6 +518,54 @@ class ParityRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "135 WAV pairs"):
             parity_run.validate_index(index, shortened)
 
+    def test_chorus_campaign_requires_all_13_full_case_audio_rows(self):
+        source = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
+        pink = next(
+            case for case in source["cases"]
+            if case["id"] == "pink-noise-dry-strike"
+        )
+        campaign = copy.deepcopy(source)
+        campaign["cases"] = []
+        for case_id in parity_run.EXPECTED_CHORUS_CASE_IDS:
+            case = copy.deepcopy(pink)
+            case["id"] = case_id
+            campaign["cases"].append(case)
+        campaign["anchors"] = copy.deepcopy(source["anchors"][:3])
+        campaign["caseCount"] = 13
+        campaign["statusCounts"] = {}
+        parity_run.validate_campaign(campaign, filtered=True)
+        missing = copy.deepcopy(campaign)
+        missing["cases"].pop()
+        with self.assertRaisesRegex(ValueError, "exact 13"):
+            parity_run.validate_campaign(missing, filtered=True)
+
+        entries = []
+        for case in campaign["cases"]:
+            entries.append({
+                "caseId": case["id"],
+                "pairCount": len(case["runs"]["equator2"]),
+                "runs": [
+                    {"run": number}
+                    for number in range(1, len(case["runs"]["equator2"]) + 1)
+                ],
+            })
+        for number, anchor in enumerate(campaign["anchors"], 1):
+            entries.append({
+                "caseId": f"anchor-wavetable-default-{number}",
+                "pairCount": len(anchor["runs"]["equator2"]),
+                "runs": [
+                    {"run": run}
+                    for run in range(1, len(anchor["runs"]["equator2"]) + 1)
+                ],
+            })
+        index = {"campaign": "campaign.json", "cases": entries}
+        parity_run.validate_index(index, campaign, filtered=True)
+        self.assertEqual(len(campaign["cases"]), 13)
+        self.assertEqual(
+            sum(entry["pairCount"] for entry in entries[:13]), 39)
+        self.assertEqual(index["completedPairs"], 45)
+        self.assertEqual(index["expectedPairs"], 45)
+
     def test_failed_validation_still_writes_the_partial_report(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
             root = Path(root_name)

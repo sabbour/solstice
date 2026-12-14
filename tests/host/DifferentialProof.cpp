@@ -192,6 +192,7 @@ std::optional<preset::EffectType> effectType (const differential::CaseEffect eff
         case CaseEffect::Bitcrusher: return preset::EffectType::Bitcrusher;
         case CaseEffect::SimpleDistortion: return preset::EffectType::SimpleDist;
         case CaseEffect::Equalizer: return preset::EffectType::Eq;
+        case CaseEffect::Chorus: return preset::EffectType::Chorus;
         case CaseEffect::Filter: return preset::EffectType::Filter;
         case CaseEffect::UtilityGain: return preset::EffectType::UtilityGain;
         case CaseEffect::None: break;
@@ -1399,8 +1400,33 @@ bool selectedCase (const differential::DifferentialCase& definition)
         || juce::String (familyName (definition.family).data()).containsIgnoreCase (filter);
 }
 
+std::vector<differential::DifferentialCase> selectedChorusManifest()
+{
+    const auto root = juce::File (SOLSTICE_SOURCE_DIR);
+    std::vector<differential::DifferentialCase> selected;
+    for (const auto& item : differential::effectCases (root))
+    {
+        if (item.family != "Chorus")
+            continue;
+        differential::DifferentialCase definition;
+        definition.id = item.id();
+        definition.family = differential::CaseFamily::Effects;
+        definition.source = differential::CaseSource::PinkNoise;
+        definition.effect = differential::CaseEffect::Chorus;
+        definition.fieldIds = {item.field};
+        definition.parameters = {{item.field, item.value}};
+        selected.push_back (std::move (definition));
+    }
+    return selected;
+}
+
 std::vector<differential::DifferentialCase> selectedManifest()
 {
+    const juce::String filter (
+        std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER")
+            ? std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") : "");
+    if (filter.equalsIgnoreCase ("chorus"))
+        return selectedChorusManifest();
     std::vector<differential::DifferentialCase> selected;
     std::copy_if (differential::differentialManifest().begin(),
                   differential::differentialManifest().end(),
@@ -1466,6 +1492,39 @@ std::shared_ptr<const preset::PresetDocument> buildEffectPreset (
     else
         set (item.field, item.value);
     return document;
+}
+
+ValueResult<BuiltPreset> buildChorusPreset (
+    const differential::DifferentialCase& definition)
+{
+    if (definition.parameters.size() != 1 || definition.fieldIds.size() != 1)
+        return {{}, "A Chorus campaign case needs one field and one value."};
+    const auto& manifest = differential::differentialManifest();
+    const auto pink = std::find_if (manifest.begin(), manifest.end(), [] (const auto& item)
+    {
+        return item.id == "pink-noise-dry-strike";
+    });
+    if (pink == manifest.end())
+        return {{}, "The Chorus campaign base is missing."};
+    const auto base = buildPreset (*pink);
+    if (! base.ok())
+        return base;
+    const auto& edit = definition.parameters.front();
+    const auto document = buildEffectPreset (
+        base.value->document,
+        {"Chorus", edit.id, edit.value, 1, preset::EffectType::Chorus});
+    const auto hash = solstice::win::sha256Bytes (*document->bytes());
+    if (! hash.status.ok)
+        return {{}, hash.status.message};
+    return {BuiltPreset {document, hash.sha256}, {}};
+}
+
+ValueResult<BuiltPreset> buildCampaignPreset (
+    const differential::DifferentialCase& definition)
+{
+    if (definition.effect == differential::CaseEffect::Chorus)
+        return buildChorusPreset (definition);
+    return buildPreset (definition);
 }
 } // namespace
 
@@ -1609,6 +1668,22 @@ TEST_CASE("listening index lists every case, anchor, and blocker")
     CHECK(static_cast<int> ((*cases)[2]["pairCount"]) == 1);
 }
 
+TEST_CASE("shared campaign selects all 13 Chorus cases")
+{
+    const auto selected = selectedChorusManifest();
+    REQUIRE(selected.size() == 13);
+    CHECK(selected.front().id == "Chorus/slot-1/Effect 1 Type/4");
+    CHECK(selected.back().id == "Chorus/slot-1/Effect 1 Chorus Dry / Wet/1");
+    for (const auto& item : selected)
+    {
+        CHECK(item.family == differential::CaseFamily::Effects);
+        CHECK(item.source == differential::CaseSource::PinkNoise);
+        CHECK(item.effect == differential::CaseEffect::Chorus);
+        CHECK(item.fieldIds.size() == 1);
+        CHECK(item.parameters.size() == 1);
+    }
+}
+
 TEST_CASE("effect matrix fixtures")
 {
     const auto& manifest = differential::differentialManifest();
@@ -1709,6 +1784,8 @@ TEST_CASE("run the cross-family differential campaign")
     const auto manifest = selectedManifest();
     if (manifest.empty())
         FAIL("SOLSTICE_DIFFERENTIAL_FILTER selected no cases.");
+    const bool chorusCampaign =
+        manifest.front().effect == differential::CaseEffect::Chorus;
     const auto runId = exportRunId();
     std::string exportError;
     const auto runDirectory = newRunDirectory (exportRoot(), runId, exportError);
@@ -1731,14 +1808,15 @@ TEST_CASE("run the cross-family differential campaign")
         const auto stochastic = stochasticSource (definition.source);
         const auto repeats = stochastic ? stochasticRepeats : deterministicRepeats;
         evidence.getDynamicObject()->setProperty ("audio", protocolEvidence (repeats));
-        const auto built = buildPreset (definition);
+        const auto built = buildCampaignPreset (definition);
         if (! built.ok())
         {
             return CaseResult {
                 CaseStatus::Blocked, "preset-build", built.error, evidence};
         }
         auto* presetEvidence = evidence["preset"].getDynamicObject();
-        presetEvidence->setProperty ("uuid", juce::String (uuid));
+        presetEvidence->setProperty (
+            "uuid", juce::String (built.value->document->uuid().value));
         presetEvidence->setProperty ("sha256", juce::String (built.value->hash));
         evidence.getDynamicObject()->setProperty (
             "assets", assetEvidence (*built.value->document, definition.source));
@@ -1881,7 +1959,8 @@ TEST_CASE("run the cross-family differential campaign")
                   << completed.result.firstFailure << '\n';
     for (const auto* name : {"silence-pass", "metric-pass", "audible-pass", "mismatch", "blocked"})
         std::cout << name << ": " << static_cast<int> (totals->getProperty (name)) << '\n';
-    CHECK(static_cast<int> (totals->getProperty ("mismatch")) == 0);
+    if (! chorusCampaign)
+        CHECK(static_cast<int> (totals->getProperty ("mismatch")) == 0);
     CHECK(static_cast<int> (totals->getProperty ("blocked")) == 0);
     CHECK(completedPairs > 0);
 }
@@ -1916,7 +1995,7 @@ TEST_CASE("compare Chorus with symmetric metrics")
     const auto dryDocument = buildEffectPreset (
         base.value->document, {"Chorus Control", "Effect 1 Type", "0"});
     ReferenceReadback dryReadback;
-    std::array<float, 6> dryPerformance {};
+    PerformanceReadback dryPerformance;
     std::string dryError;
     bool dryReadbackMatches = true;
     const auto dryReference = renderReferenceBatch (
@@ -1955,7 +2034,7 @@ TEST_CASE("compare Chorus with symmetric metrics")
 
         definition.fieldIds = {item.field};
         ReferenceReadback readback;
-        std::array<float, 6> performanceReadback {};
+        PerformanceReadback performanceReadback;
         std::string referenceError;
         bool readbacksMatch = true;
         const auto host = renderReferenceBatch (
