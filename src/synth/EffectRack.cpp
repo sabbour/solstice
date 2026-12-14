@@ -526,23 +526,23 @@ struct DelayState
             const auto drive = unit (model.drive, 0.0);
             driveAmount = drive;
             driveGain = std::pow (10.6, drive);
-            inputGain = std::pow (10.3, unit (model.inputGain, 0.0));
+            inputGainAmount = unit (model.inputGain, 0.0);
+            inputGain = std::pow (10.3, inputGainAmount);
             modelType = std::clamp (model.model, 0, 2);
             const auto slew = unit (model.slew, 0.5);
             tapSpeed = 1.0 / (1.0 + rate * 0.1 * slew);
             const auto filterFrequency = [] (double raw) { return 20.0 * std::pow (1037.5, raw); };
-            if (const auto hp = unit (model.highPass, 0.0); hp > 0.0)
-                highPass = detail::Biquad (detail::BiquadResponse::Highpass,
-                    detail::frequencyAngle (filterFrequency (hp), rate), butterworth);
-            const auto lp = filterFrequency (unit (model.lowPass, 1.0));
-            if (lp < rate / 2.0)
-                lowPass = detail::Biquad (detail::BiquadResponse::Lowpass,
-                    detail::frequencyAngle (lp, rate), butterworth);
-            calibratedTransfer = rate == 48000.0 && modelType == 0
-                && unit (model.lowPass, 1.0) == 1.0
-                && unit (model.highPass, 0.0) == 0.0
-                && unit (model.tone, 1.0) == 1.0 && unit (model.slew, 0.5) == 0.5;
-            if (calibratedTransfer)
+            highPassAmount = unit (model.highPass, 0.0);
+            highPass = detail::Biquad (detail::BiquadResponse::Highpass,
+                detail::frequencyAngle (filterFrequency (highPassAmount), rate), butterworth);
+            const auto lowPassValue = unit (model.lowPass, 1.0);
+            lowPassAmount = 1.0 - std::pow (lowPassValue, 8.0);
+            lowPass = detail::Biquad (detail::BiquadResponse::Lowpass,
+                detail::frequencyAngle (
+                    filterFrequency (lowPassValue), rate),
+                butterworth);
+            measuredTransfer = modelType == 0;
+            if (measuredTransfer)
             {
                 // Correct the measured model 0 response without changing the delay timing.
                 modelCorrection[0] = detail::Biquad (
@@ -602,7 +602,7 @@ struct DelayState
                 target[ch] = std::floor (rate * (1.0 / 15.0 + 2.0 * raw) + 1000.0);
             else
             {
-                const auto offset = kind == EffectType::ModelDelay && calibratedTransfer ? 0.0 : 1.0;
+                const auto offset = kind == EffectType::ModelDelay && measuredTransfer ? 0.0 : 1.0;
                 target[ch] = offset + delay;
             }
         }
@@ -688,46 +688,40 @@ struct DelayState
                                : feedback[ch] * delayed[0])
                     : inputGain * input[ch] + feedback[ch]
                         * ((1.0 - cross) * delayed[ch] + cross * delayed[1 - ch]);
-                const auto saturate = inputGain > 1.0 || driveGain > 1.0 || modelType != 0;
                 const auto saturationAmount = 1.0 + 0.5 * modelType;
-                if (saturate && ! calibratedTransfer)
+                if (! measuredTransfer)
                 {
                     signal = std::tanh (signal * driveGain * saturationAmount) / saturationAmount;
+                    signal = highPass.process (signal, highHistory[ch]);
+                    next[ch] = tone.process (
+                        lowPass.process (signal, lowHistory[ch]), toneHistory[ch]);
                 }
-                if (calibratedTransfer)
+                else
                 {
+                    const auto high = highPass.process (signal, highHistory[ch]);
+                    signal += highPassAmount * (high - signal);
                     next[ch] = transfer[ch].process (signal);
                     for (std::size_t band = 0; band < modelCorrection.size(); ++band)
                         next[ch] = modelCorrection[band].process (
                             next[ch], modelCorrectionHistory[ch][band]);
                     next[ch] *= modelCorrectionGain;
-                    if (saturate)
-                    {
-                        const auto headroom = 1.0 + 0.6
-                            * std::max (0.0, std::abs (next[ch]) - 0.1);
-                        if (driveAmount > 0.0)
-                        {
-                            const auto scale = driveAmount <= 0.5
-                                ? 1.0 + (0.848 - 1.0) * (2.0 * driveAmount)
-                                : 0.848 + (2.122 - 0.848) * (2.0 * driveAmount - 1.0);
-                            const auto slope = driveAmount <= 0.5
-                                ? 1.0 + (3.8 - 1.0) * (2.0 * driveAmount)
-                                : 3.8 + (4.8 - 3.8) * (2.0 * driveAmount - 1.0);
-                            next[ch] = scale * std::tanh (slope * next[ch]);
-                        }
-                        else
-                        {
-                            const auto driven =
-                                next[ch] * driveGain * saturationAmount / headroom;
-                            next[ch] = driven / (1.0 + 0.12 * std::abs (driven))
-                                * headroom / saturationAmount;
-                        }
-                    }
-                }
-                else
-                {
-                    signal = highPass.process (signal, highHistory[ch]);
-                    next[ch] = tone.process (lowPass.process (signal, lowHistory[ch]), toneHistory[ch]);
+                    const auto low = lowPass.process (next[ch], lowHistory[ch]);
+                    next[ch] += lowPassAmount * (low - next[ch]);
+                    const auto headroom = 1.0 + 0.6
+                        * std::max (0.0, std::abs (next[ch]) - 0.1);
+                    const auto driven = next[ch] / headroom;
+                    const auto softened = driven / (1.0 + 0.12 * std::abs (driven))
+                        * headroom;
+                    next[ch] += inputGainAmount * (softened - next[ch]);
+                    const auto scale = driveAmount <= 0.5
+                        ? 1.0 + (0.848 - 1.0) * (2.0 * driveAmount)
+                        : 0.848 + (2.122 - 0.848) * (2.0 * driveAmount - 1.0);
+                    const auto slope = driveAmount <= 0.5
+                        ? 1.0 + (3.8 - 1.0) * (2.0 * driveAmount)
+                        : 3.8 + (4.8 - 3.8) * (2.0 * driveAmount - 1.0);
+                    const auto driveBlend = std::min (1.0, 2.0 * driveAmount);
+                    const auto shaped = scale * std::tanh (slope * next[ch]);
+                    next[ch] += driveBlend * (shaped - next[ch]);
                 }
             }
         else
@@ -764,9 +758,10 @@ struct DelayState
     DelayTimingConfig timing;
     double rate, tempo = 0.0, tapSpeed = 1.0;
     std::array<double, 2> dry {}, wet {}, feedback {}, target {}, tap {};
-    double cross = 0.0, width = 1.0, driveAmount = 0.0, driveGain = 1.0, inputGain = 1.0;
+    double cross = 0.0, width = 1.0, driveAmount = 0.0, driveGain = 1.0;
+    double inputGain = 1.0, inputGainAmount = 0.0, highPassAmount = 0.0, lowPassAmount = 0.0;
     bool pingPong = false;
-    bool calibratedTransfer = false;
+    bool measuredTransfer = false;
     int modelType = 0;
     detail::Biquad lowPass, highPass, tone;
     std::array<detail::Biquad::History, 2> lowHistory {}, highHistory {}, toneHistory {};
