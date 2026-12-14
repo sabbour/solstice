@@ -41,19 +41,19 @@ python tools/schema/parity_ledger.py --symmetric-input test-data/equator2-2.0.11
 
 ## Symmetric campaign results
 
-The [v2 run](equator2-differential-symmetric-42.json) compares Equator2 2.5.2 with the native Solstice processor. Case IDs, presets, MIDI, and asset hashes match the initial run at `5b2384c`. All six anchors give zero load-history spread in both engines.
+The [v2 run](equator2-differential-symmetric-42.json) compares Equator2 2.5.2 with the native Solstice processor. The `global-master-level` case uses ROLI Studio Player 1.4.1. Case IDs match the initial run at `5b2384c`. The Wavetable case now uses MIDI note 36, C2, instead of the initial middle C. The Granular case uses the controlled `t03-source1-noise-to-granular.equatorpreset` asset set: instrument `cb273f52-b8b0-4a0b-af1f-beb53bfba576` and 43 audio files. All six anchors give zero load-history spread in both engines.
 
 | Outcome | Cases | Example |
 | --- | ---: | --- |
 | Silence pass | 1 | Mixed routing: all six peaks are `0`, below `1/32768`. |
-| Metric pass | 12 | Direct Dry: onset is `1152` and `1088` frames. The difference is `64` frames, equal to its tolerance. |
-| Audible pass | 29 | Utility Gain: loud level is `−49.120882` and `−49.523957` dB. The difference is `0.403075` dB, below `1.380649` dB. Equator2 moves `14.703639` dB from its control, above `1.054245` dB. |
+| Metric pass | 13 | Direct Dry: onset is `1152` and `1088` frames. The difference is `64` frames, equal to its tolerance. |
+| Audible pass | 28 | Utility Gain: loud level is `−49.120882` and `−49.523957` dB. The difference is `0.403075` dB, below `1.380649` dB. Equator2 moves `14.703639` dB from its control, above `1.054245` dB. |
 | Mismatch | 0 | No case. |
 | Blocked | 0 | No case. |
 
-For each metric, the difference is the absolute difference of the two means. The [tolerance formula](../../../docs/design/differential-parity.md#decide-the-case-outcome) adds the repeat spreads or the pooled standard-error term, both load-history terms, and the metric floor. The floors stay at `0.05` dB for levels, `0.25` dB for shapes and stereo ratios, and `64` frames for onset.
+For each metric, the difference is the absolute difference of the two means. The [tolerance formula](../../../docs/design/differential-parity.md#decide-the-case-outcome) adds repeat spread or one standard error per independent render, both load-history terms, and the metric floor. Deterministic noise windows use their observed range. The floors stay at `0.05` dB for levels, `0.25` dB for shapes and stereo ratios, and `64` frames for onset.
 
-The campaign has 29 audible passes, 12 metric-only passes, and one silence pass. It has no mismatch or block. These are 42 case outcomes, not 42 behavior proofs or 42 field proofs. The six source cases, 15 filter cases, six routing cases, five effect cases, modulation cases, MPE cases, and global cases cover campaign contexts. Master Level remains outside the preset schema. Studio Player records its actual live readback. The native default master is 1.0. The ledger links 19 of the 458 IDs to v2 cases, and zero fields are proven by this input. The ledger keeps historical v1 links.
+The campaign has 28 audible passes, 13 metric-only passes, and one silence pass. It has no mismatch or block. These are 42 case outcomes, not 42 behavior proofs or 42 field proofs. The six source cases, 15 filter cases, six routing cases, five effect cases, modulation cases, MPE cases, and global cases cover campaign contexts. Master Level remains outside the preset schema. Studio Player records its actual live readback. The native default master is 1.0. `global-master-level` stays metric-only because its control and anchors use Equator2 2.5.2, not Studio Player. The ledger links 19 of the 458 IDs to v2 cases, and zero fields are proven by this input. The ledger keeps historical v1 links.
 
 With the x64 Release build of `solstice_tests_host_differential` ready, run from the repository root:
 
@@ -66,6 +66,8 @@ ctest --preset x64-release -R '^(solstice_tests_(synth|host)|host_effect_matrix)
 The runner builds the proof executable, then writes each campaign run to a new folder `<UTC time>Z-<Git revision>` in `%USERPROFILE%\Documents\SolsticeParityWavs`.
 Use `--root` to select a different folder. If the run folder exists, the run stops and does not overwrite it.
 The run folder has a 32-bit float stereo WAV pair for each render of each case and anchor. Each pair uses the same post-latency trim that the metrics use.
+Each run record keeps the full-render SHA-256 and the SHA-256 of the written trimmed WAV data payload.
+The index records the exact run sequence from 1 through each row's pair count. The report tool checks both payload hashes and the pair count.
 The run folder also has `campaign.json`, `index.json`, and `report.html`. The local report path is `<run folder>\report.html`. The public report path is `<run folder>\public\index.html`. The report has one row for each case and anchor, with the outcome, the first failed metric or the blocker, and the A and B audio links.
 A case that stops before both engines render aligned audio shows `No audio`.
 The runner needs ffmpeg on `PATH`, or `--ffmpeg PATH`. ffmpeg writes a 320 kbps MP3 copy of each WAV file next to the WAV file. The report players use the MP3 files, and the plots use the WAV files.
@@ -75,7 +77,7 @@ To write the reports again for a run folder, run `python tools\differential\pari
 To run part of the campaign, add `--filter` with a case ID or family. The runner ignores an old `SOLSTICE_DIFFERENTIAL_FILTER` value.
 The repository does not store these files. Do not commit, upload, or publish the WAV files, the MP3 files, or the `public` folder.
 
-The live comparison exits `1` for the mismatches and the blocked case. The portable fixture test matches all 556 frozen preset hashes across 146 settings. The native compiler accepts 238 and rejects 318. Compile acceptance does not show sound parity.
+The full campaign exits `0` after the exact 42 cases, six anchors, 136 pairs, and status counts pass. A mismatch, block, identity error, index error, or payload hash error gives a nonzero exit. The portable fixture test matches all 556 frozen preset hashes across 146 settings. The native compiler accepts 238 and rejects 318. Compile acceptance does not show sound parity.
 
 ## Export batches
 

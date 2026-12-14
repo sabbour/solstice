@@ -219,7 +219,6 @@ std::vector<DifferentialCase> makeManifest()
         auto item = base ("global-master-level", CaseFamily::Global,
                           {"Master Level"});
         item.performance = PerformanceFixture {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.5F};
-        item.controlCaseId = "routing-direct-dry";
         cases.push_back (std::move (item));
     }
     return cases;
@@ -561,11 +560,22 @@ void judgeBatch (BatchResult& batch)
             [&] (const CompletedCase& item) { return item.definition.id == controlId; });
         auto audible = std::make_unique<juce::DynamicObject>();
         audible->setProperty ("controlCaseId", juce::String (controlId));
+        const auto referenceIdentity = [] (const CaseResult& item)
+        {
+            if (const auto* details = item.evidence.getDynamicObject())
+                return details->getProperty ("referenceEngine").toString();
+            return juce::String {};
+        };
         if (controlId.empty() || control == batch.cases.end()
             || ! control->result.measurement)
         {
             audible->setProperty ("reason", controlId.empty()
                 ? "The case has no control." : "The control case did not render.");
+        }
+        else if (referenceIdentity (result) != referenceIdentity (control->result))
+        {
+            audible->setProperty (
+                "reason", "The case and control use different reference engines.");
         }
         else if (const auto change = audibleChange (*result.measurement,
                                                     *control->result.measurement,
@@ -684,7 +694,12 @@ juce::var campaignEvidence (const BatchResult& result)
             item->setProperty ("message", juce::String (anchor.result.firstFailure));
         }
         if (const auto* details = anchor.result.evidence.getDynamicObject())
+        {
+            item->setProperty (
+                "referenceEngine", details->getProperty ("referenceEngine"));
+            item->setProperty ("engines", details->getProperty ("engines"));
             item->setProperty ("runs", details->getProperty ("runs"));
+        }
         anchors.add (juce::var (item.release()));
     }
     report->setProperty ("anchors", anchors);

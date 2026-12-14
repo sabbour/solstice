@@ -114,6 +114,8 @@ struct ExportedPair
     int run = 0;
     std::string equator2;
     std::string solstice;
+    std::string equator2TrimmedSha256;
+    std::string solsticeTrimmedSha256;
 };
 using ExportedCases = std::map<std::string, std::vector<ExportedPair>>;
 
@@ -689,8 +691,8 @@ std::string hashRender (const RenderResult& render)
     return hash.status.ok ? hash.sha256 : std::string {};
 }
 
-void writeFloatWav (const std::filesystem::path& path, const RenderResult& render,
-                    std::size_t startFrame, std::size_t frameCount)
+std::string writeFloatWav (const std::filesystem::path& path, const RenderResult& render,
+                           std::size_t startFrame, std::size_t frameCount)
 {
     static_assert (std::numeric_limits<float>::is_iec559);
     static_assert (sizeof (float) == 4);
@@ -734,12 +736,18 @@ void writeFloatWav (const std::filesystem::path& path, const RenderResult& rende
     write32 (static_cast<std::uint32_t> (frameCount));
     output.write ("data", 4);
     write32 (static_cast<std::uint32_t> (dataBytes));
-    output.write (
+    const std::string_view payload {
         reinterpret_cast<const char*> (
             render.interleavedSamples.data() + startFrame * render.channels),
-        static_cast<std::streamsize> (dataBytes));
+        dataBytes
+    };
+    output.write (payload.data(), static_cast<std::streamsize> (dataBytes));
     if (! output)
         throw std::runtime_error ("The WAV output could not be written.");
+    const auto hash = solstice::win::sha256Bytes (payload);
+    if (! hash.status.ok)
+        throw std::runtime_error ("The WAV payload could not be hashed: " + hash.status.message);
+    return hash.sha256;
 }
 
 std::string exportFileName (std::string value)
@@ -821,10 +829,12 @@ std::vector<ExportedPair> exportPairs (const std::filesystem::path& runDirectory
     {
         const auto prefix = exportFileName (exportId) + "/run-" + std::to_string (run + 1);
         ExportedPair pair {static_cast<int> (run + 1),
-                           prefix + "-equator2-a.wav", prefix + "-solstice-b.wav"};
-        writeFloatWav (runDirectory / pair.equator2, host.renders[run],
+                           prefix + "-equator2-a.wav", prefix + "-solstice-b.wav", {}, {}};
+        pair.equator2TrimmedSha256 = writeFloatWav (
+            runDirectory / pair.equator2, host.renders[run],
             preRollFrames + static_cast<std::size_t> (host.latency[run]), frames);
-        writeFloatWav (runDirectory / pair.solstice, native.renders[run], preRollFrames, frames);
+        pair.solsticeTrimmedSha256 = writeFloatWav (
+            runDirectory / pair.solstice, native.renders[run], preRollFrames, frames);
         pairs.push_back (std::move (pair));
     }
     return pairs;
@@ -840,6 +850,10 @@ juce::var exportedRuns (const ExportedCases& exported, const std::string& id)
             run->setProperty ("run", pair.run);
             run->setProperty ("equator2A", juce::String (pair.equator2));
             run->setProperty ("solsticeB", juce::String (pair.solstice));
+            run->setProperty (
+                "equator2TrimmedSha256", juce::String (pair.equator2TrimmedSha256));
+            run->setProperty (
+                "solsticeTrimmedSha256", juce::String (pair.solsticeTrimmedSha256));
             runs.add (juce::var (run.release()));
         }
     return runs;
@@ -868,8 +882,9 @@ juce::var listeningIndex (const juce::var& campaign, const ExportedCases& export
             entry->setProperty ("status", item["status"]);
             entry->setProperty ("firstFailure", item["firstFailure"]);
             entry->setProperty ("metrics", item["metrics"]);
-            entry->setProperty ("runs",
-                exportedRuns (exported, item["id"].toString().toStdString()));
+            const auto runs = exportedRuns (exported, item["id"].toString().toStdString());
+            entry->setProperty ("pairCount", static_cast<int> (runs.size()));
+            entry->setProperty ("runs", runs);
             entries.add (juce::var (entry.release()));
         }
     if (const auto* anchors = campaign["anchors"].getArray())
@@ -894,7 +909,9 @@ juce::var listeningIndex (const juce::var& campaign, const ExportedCases& export
                 entry->setProperty ("firstFailure", juce::var (failure.release()));
             }
             entry->setProperty ("metrics", juce::var (std::make_unique<juce::DynamicObject>().release()));
-            entry->setProperty ("runs", exportedRuns (exported, id));
+            const auto runs = exportedRuns (exported, id);
+            entry->setProperty ("pairCount", static_cast<int> (runs.size()));
+            entry->setProperty ("runs", runs);
             entries.add (juce::var (entry.release()));
         }
     index->setProperty ("cases", entries);
@@ -1191,6 +1208,11 @@ juce::var emptyCaseEvidence (const differential::DifferentialCase& definition,
     equator2->setProperty ("version", juce::String (reference.version));
     equator2->setProperty ("vst3Sha256", juce::String (reference.hash));
     engines->setProperty ("equator2", juce::var (equator2.release()));
+    evidence->setProperty (
+        "referenceEngine",
+        juce::String (reference.studioPlayer
+            ? "ROLI Studio Player.vst3 " : "Equator2.vst3 ")
+        + juce::String (reference.version));
     auto solstice = std::make_unique<juce::DynamicObject>();
     static const auto executable = solstice::win::sha256File (
         juce::File::getSpecialLocation (juce::File::currentExecutableFile)
@@ -1454,7 +1476,7 @@ TEST_CASE("aligned WAV export writes the requested float stereo trim")
         / "build" / "x64-release" / "aligned-wav-export-test.wav";
     RenderResult render {{}, 48000, 2, 4,
         {1.0F, -1.0F, 0.25F, -0.5F, 0.75F, -0.75F, 0.0F, 0.5F}};
-    writeFloatWav (output, render, 1, 2);
+    const auto trimmedHash = writeFloatWav (output, render, 1, 2);
     std::ifstream input (output, std::ios::binary);
     REQUIRE(input.good());
     std::vector<char> bytes ((std::istreambuf_iterator<char> (input)),
@@ -1470,6 +1492,11 @@ TEST_CASE("aligned WAV export writes the requested float stereo trim")
     std::array<float, 4> samples {};
     std::memcpy (samples.data(), bytes.data() + 56, samples.size() * sizeof (float));
     CHECK(samples == std::array<float, 4> {0.25F, -0.5F, 0.75F, -0.75F});
+    const auto expectedHash = solstice::win::sha256Bytes (
+        std::string_view (bytes.data() + 56, samples.size() * sizeof (float)));
+    REQUIRE(expectedHash.status.ok);
+    CHECK(trimmedHash == expectedHash.sha256);
+    CHECK(trimmedHash != hashRender (render));
     input.close();
     std::filesystem::remove (output);
 }
@@ -1485,6 +1512,34 @@ TEST_CASE("differential performance evidence uses the native default master")
         differential::PerformanceFixture {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.5F});
     CHECK(halfMaster.master == 0.5F);
     CHECK(halfMaster.masterEnabled);
+}
+
+TEST_CASE("differential evidence keeps each actual reference engine identity")
+{
+    ReferencePlugin equator2;
+    equator2.version = "2.5.2";
+    equator2.hash = "equator2-hash";
+    const auto equator2Evidence = emptyCaseEvidence (
+        differential::differentialManifest().front(), equator2);
+    CHECK(equator2Evidence["referenceEngine"].toString()
+          == "Equator2.vst3 2.5.2");
+    CHECK(equator2Evidence["engines"]["equator2"]["plugin"].toString()
+          == "Equator2.vst3");
+
+    ReferencePlugin studioPlayer;
+    studioPlayer.version = "1.4.1";
+    studioPlayer.hash = "studio-player-hash";
+    studioPlayer.studioPlayer = true;
+    const auto studioPlayerEvidence = emptyCaseEvidence (
+        *std::find_if (
+            differential::differentialManifest().begin(),
+            differential::differentialManifest().end(),
+            [] (const auto& item) { return item.id == "global-master-level"; }),
+        studioPlayer);
+    CHECK(studioPlayerEvidence["referenceEngine"].toString()
+          == "ROLI Studio Player.vst3 1.4.1");
+    CHECK(studioPlayerEvidence["engines"]["equator2"]["plugin"].toString()
+          == "ROLI Studio Player.vst3");
 }
 
 TEST_CASE("aligned WAV export keeps completed pairs after a later repeat fails")
@@ -1504,6 +1559,8 @@ TEST_CASE("aligned WAV export keeps completed pairs after a later repeat fails")
     CHECK(pairs.size() == 1);
     CHECK(std::filesystem::is_regular_file (root / pairs.front().equator2));
     CHECK(std::filesystem::is_regular_file (root / pairs.front().solstice));
+    CHECK_FALSE(pairs.front().equator2TrimmedSha256.empty());
+    CHECK_FALSE(pairs.front().solsticeTrimmedSha256.empty());
     std::filesystem::remove_all (root);
 }
 
@@ -1542,11 +1599,14 @@ TEST_CASE("listening index lists every case, anchor, and blocker")
     REQUIRE(cases != nullptr);
     REQUIRE(cases->size() == 3);
     CHECK((*cases)[0]["runs"][0]["solsticeB"].toString() == "rendered/run-1-solstice-b.wav");
+    CHECK(static_cast<int> ((*cases)[0]["pairCount"]) == 1);
     CHECK((*cases)[1]["runs"].size() == 0);
+    CHECK(static_cast<int> ((*cases)[1]["pairCount"]) == 0);
     CHECK((*cases)[1]["firstFailure"]["message"].toString() == "Route 2 cannot compile.");
     CHECK((*cases)[2]["caseId"].toString() == "anchor-wavetable-default-1");
     CHECK((*cases)[2]["status"].toString() == "anchor");
     CHECK((*cases)[2]["runs"].size() == 1);
+    CHECK(static_cast<int> ((*cases)[2]["pairCount"]) == 1);
 }
 
 TEST_CASE("effect matrix fixtures")
