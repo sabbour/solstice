@@ -2891,6 +2891,7 @@ TEST_CASE("the compiler keeps stored settings and defaults for every supported t
     document = graphEffect (*document, 2, preset::EffectType::SimpleDist);
     document = graphEffect (*document, 3, preset::EffectType::Eq);
     document = graphEffect (*document, 4, preset::EffectType::Filter);
+    document = graphEffect (*document, 5, preset::EffectType::RoomReverb);
     const std::initializer_list<std::pair<const char*, const char*>> edits {
         {"Effect 1 Bitcrusher Drive", "0.11"}, {"Effect 1 Bitcrusher Crush", "0.22"},
         {"Effect 1 Bitcrusher Reduce", "0.33"}, {"Effect 1 Bitcrusher Tone", "0.44"},
@@ -2910,7 +2911,10 @@ TEST_CASE("the compiler keeps stored settings and defaults for every supported t
         {"Effect 4 Filter Comb Feedback", "0.69"}, {"Effect 4 Filter Waveshaper Bias", "0.7"},
         {"Effect 4 Filter Waveshaper Level", "0.81"}, {"Effect 4 Filter Tone Enabled", "1"},
         {"Effect 4 Filter Tone Post Mode Enabled", "1"}, {"Effect 4 Filter Tone HPF", "0.22"},
-        {"Effect 4 Filter Tone LPF", "0.92"}, {"Effect 4 Filter Dry / Wet", "0.63"}
+        {"Effect 4 Filter Tone LPF", "0.92"}, {"Effect 4 Filter Dry / Wet", "0.63"},
+        {"Effect 5 Room Reverb Delay", "0.12"}, {"Effect 5 Room Reverb Size", "0.34"},
+        {"Effect 5 Room Reverb Damping", "0.56"},
+        {"Effect 5 Room Reverb Dry / Wet", "0.78"}
     };
     for (const auto& edit : edits)
         document = graphEdit (*document, edit.first, edit.second);
@@ -2935,6 +2939,10 @@ TEST_CASE("the compiler keeps stored settings and defaults for every supported t
           == doctest::Approx (-0.58));
     CHECK(compiled.preset->effects.slots[3].filter.filter.tonePost);
     CHECK(compiled.preset->effects.slots[3].filter.dryWet == doctest::Approx (0.63F));
+    CHECK(compiled.preset->effects.slots[4].roomReverb.delay == doctest::Approx (0.12F));
+    CHECK(compiled.preset->effects.slots[4].roomReverb.size == doctest::Approx (0.34F));
+    CHECK(compiled.preset->effects.slots[4].roomReverb.damping == doctest::Approx (0.56F));
+    CHECK(compiled.preset->effects.slots[4].roomReverb.dryWet == doctest::Approx (0.78F));
 
     const auto defaults = compileRuntimePreset (*graphDocument (0x3FU, "1", "1", "0", {
         {"Effect 1 Type", "1"}, {"Effect 1 Enabled", "1"}
@@ -3016,7 +3024,7 @@ TEST_CASE("the compiler reports every unsupported active effect type and setting
 {
     const GeneratedAssets assets;
     const auto unsupported = graphDocument (0x3FU, "1", "1", "0", {
-        {"Effect 1 Type", "8"}, {"Effect 1 Enabled", "1"},
+        {"Effect 1 Type", "9"}, {"Effect 1 Enabled", "1"},
         {"Effect 6 Type", "17"}, {"Effect 6 Enabled", "1"},
         {"Effect 12 Type", "15"}, {"Effect 12 Enabled", "1"}
     });
@@ -3307,7 +3315,8 @@ TEST_CASE("the graph owns its configuration and repeats fixed blocks without all
     document = graphEffect (*document, 2, preset::EffectType::SimpleDist);
     document = graphEffect (*document, 3, preset::EffectType::Eq);
     document = graphEffect (*document, 4, preset::EffectType::Filter);
-    document = graphEffect (*document, 5, preset::EffectType::Chorus);
+    document = graphEffect (*document, 5, preset::EffectType::RoomReverb);
+    document = graphEffect (*document, 6, preset::EffectType::Chorus);
     auto compiled = compileRuntimePreset (*document, assets);
     REQUIRE(compiled.preset);
     const auto expected = renderGraph (*compiled.preset);

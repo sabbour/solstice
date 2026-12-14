@@ -505,6 +505,171 @@ struct DelayState
     std::array<double, 2> wet {}, feedback {}, target {}, tap {};
 };
 
+struct ReverbDelayLine
+{
+    explicit ReverbDelayLine (std::size_t delayFrames)
+        : data (std::max<std::size_t> (1, delayFrames)), delay (delayFrames)
+    {
+    }
+
+    float process (float input) noexcept
+    {
+        if (delay == 0)
+            return input;
+        const auto output = data[index];
+        data[index] = input;
+        if (++index >= data.size())
+            index = 0;
+        return output;
+    }
+
+    void reset() noexcept
+    {
+        std::fill (data.begin(), data.end(), 0.0F);
+        index = 0;
+    }
+
+    std::vector<float> data;
+    std::size_t delay, index = 0;
+};
+
+struct DampedComb
+{
+    DampedComb (std::size_t size, double feedback, double damping)
+        : delay (size), feedbackGain (feedback), dampingGain (damping)
+    {
+    }
+
+    float process (float input) noexcept
+    {
+        const auto output = delay.data[delay.index];
+        last = dampingGain * last + (1.0 - dampingGain) * output;
+        delay.data[delay.index] = finiteSample (
+            static_cast<double> (input) + feedbackGain * last);
+        if (++delay.index >= delay.data.size())
+            delay.index = 0;
+        return output;
+    }
+
+    void reset() noexcept
+    {
+        delay.reset();
+        last = 0.0;
+    }
+
+    ReverbDelayLine delay;
+    double feedbackGain, dampingGain, last = 0.0;
+};
+
+struct Allpass
+{
+    Allpass (std::size_t size, double gain)
+        : delay (size), gain (gain)
+    {
+    }
+
+    float process (float input) noexcept
+    {
+        const auto output = delay.data[delay.index];
+        delay.data[delay.index] = input + static_cast<float> (gain) * output;
+        if (++delay.index >= delay.data.size())
+            delay.index = 0;
+        return finiteSample (output - static_cast<double> (input));
+    }
+
+    void reset() noexcept { delay.reset(); }
+
+    ReverbDelayLine delay;
+    double gain;
+};
+
+struct RoomReverbState
+{
+    RoomReverbState (double sampleRate, double roomSize, double damping,
+                     double dryWet, double delaySeconds)
+        : dryWet (unit (dryWet, 0.25)),
+          preDelayLeft (delaySize (delaySeconds, sampleRate) + 1),
+          preDelayRight (delaySize (delaySeconds, sampleRate) + 1)
+    {
+        constexpr std::array<double, 8> combBases {
+            1116.0, 1188.0, 1277.0, 1356.0,
+            1422.0, 1491.0, 1557.0, 1617.0
+        };
+        constexpr std::array<double, 4> allpassBases {
+            556.0, 441.0, 341.0, 225.0
+        };
+        const auto size = unit (roomSize, 0.1);
+        const auto feedback = 0.7 + 0.28 * size;
+        const auto damp = 0.4 * std::clamp (damping, 0.0, 1.0);
+        for (std::size_t channel = 0; channel < 2; ++channel)
+        {
+            const auto spread = channel == 0 ? 0.0 : 23.0;
+            for (std::size_t comb = 0; comb < combs[channel].size(); ++comb)
+                combs[channel][comb] = std::make_unique<DampedComb> (
+                    static_cast<std::size_t> (
+                        sampleRate * (combBases[comb] + spread) / 44100.0),
+                    feedback, damp);
+            for (std::size_t allpass = 0; allpass < allpasses[channel].size(); ++allpass)
+                allpasses[channel][allpass] = std::make_unique<Allpass> (
+                    static_cast<std::size_t> (
+                        sampleRate * (allpassBases[allpass] + spread) / 44100.0),
+                    0.5);
+        }
+    }
+
+    void process (float* left, float* right, std::size_t frames) noexcept
+    {
+        for (std::size_t frame = 0; frame < frames; ++frame)
+        {
+            const auto dryLeft = left[frame], dryRight = right[frame];
+            const auto delayedLeft = preDelayLeft.process (dryLeft);
+            const auto delayedRight = preDelayRight.process (dryRight);
+            const auto input = static_cast<float> (
+                (static_cast<double> (delayedLeft) + delayedRight) * 0.015);
+            double wetLeft = 0.0, wetRight = 0.0;
+            for (std::size_t comb = 0; comb < combs[0].size(); ++comb)
+            {
+                wetLeft += combs[0][comb]->process (input);
+                wetRight += combs[1][comb]->process (input);
+            }
+            for (std::size_t allpass = 0; allpass < allpasses[0].size(); ++allpass)
+            {
+                wetLeft = allpasses[0][allpass]->process (static_cast<float> (wetLeft));
+                wetRight = allpasses[1][allpass]->process (static_cast<float> (wetRight));
+            }
+            const auto mid = 0.5 * (wetLeft + wetRight);
+            const auto side = 0.5 * (wetLeft - wetRight);
+            wetLeft = mid + side;
+            wetRight = mid - side;
+            left[frame] = finiteSample (dryLeft + 3.0 * dryWet * wetLeft);
+            right[frame] = finiteSample (dryRight + 3.0 * dryWet * wetRight);
+        }
+    }
+
+    void reset() noexcept
+    {
+        preDelayLeft.reset();
+        preDelayRight.reset();
+        for (auto& channel : combs)
+            for (auto& comb : channel)
+                comb->reset();
+        for (auto& channel : allpasses)
+            for (auto& allpass : channel)
+                allpass->reset();
+    }
+
+    static std::size_t delaySize (double seconds, double sampleRate) noexcept
+    {
+        return static_cast<std::size_t> (std::max (
+            0.0, std::clamp (seconds, 0.0, 1.0) * sampleRate));
+    }
+
+    double dryWet;
+    ReverbDelayLine preDelayLeft, preDelayRight;
+    std::array<std::array<std::unique_ptr<DampedComb>, 8>, 2> combs {};
+    std::array<std::array<std::unique_ptr<Allpass>, 4>, 2> allpasses {};
+};
+
 struct SlotState
 {
     EffectType type = EffectType::Empty;
@@ -516,6 +681,7 @@ struct SlotState
     std::unique_ptr<SimpleDistortionState> simpleDistortion;
     std::unique_ptr<EqualizerState> equalizer;
     std::unique_ptr<ChorusState> chorus;
+    std::unique_ptr<RoomReverbState> roomReverb;
     std::unique_ptr<FilterProcessor> filter;
     bool combFilter = false;
     std::array<detail::Biquad, 2> combTone;
@@ -542,6 +708,11 @@ struct SlotState
                 break;
             case EffectType::Chorus:
                 chorus = std::make_unique<ChorusState> (config.chorus, sampleRate);
+                break;
+            case EffectType::RoomReverb:
+                roomReverb = std::make_unique<RoomReverbState> (
+                    sampleRate, config.roomReverb.size, config.roomReverb.damping,
+                    config.roomReverb.dryWet, 0.1 * config.roomReverb.delay);
                 break;
             case EffectType::Filter:
             {
@@ -612,6 +783,9 @@ struct SlotState
             case EffectType::Chorus:
                 chorus->processBlock (left, right, frames);
                 break;
+            case EffectType::RoomReverb:
+                roomReverb->process (left, right, frames);
+                break;
             case EffectType::Filter:
                 for (std::size_t frame = 0; frame < frames; ++frame)
                 {
@@ -662,6 +836,8 @@ struct SlotState
             equalizer->reset();
         if (chorus)
             chorus->reset();
+        if (roomReverb)
+            roomReverb->reset();
         if (filter)
             filter->reset();
         combToneHistory = {};

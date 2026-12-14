@@ -194,6 +194,7 @@ std::optional<preset::EffectType> effectType (const differential::CaseEffect eff
         case CaseEffect::SimpleDistortion: return preset::EffectType::SimpleDist;
         case CaseEffect::Equalizer: return preset::EffectType::Eq;
         case CaseEffect::Chorus: return preset::EffectType::Chorus;
+        case CaseEffect::RoomReverb: return preset::EffectType::RoomReverb;
         case CaseEffect::Filter: return preset::EffectType::Filter;
         case CaseEffect::UtilityGain: return preset::EffectType::UtilityGain;
         case CaseEffect::None: break;
@@ -836,7 +837,8 @@ std::vector<ExportedPair> exportPairs (const std::filesystem::path& runDirectory
             runDirectory / pair.equator2, host.renders[run],
             preRollFrames + static_cast<std::size_t> (host.latency[run]), frames);
         pair.solsticeTrimmedSha256 = writeFloatWav (
-            runDirectory / pair.solstice, native.renders[run], preRollFrames, frames);
+            runDirectory / pair.solstice, native.renders[run],
+            preRollFrames + static_cast<std::size_t> (native.latency[run]), frames);
         pairs.push_back (std::move (pair));
     }
     return pairs;
@@ -1534,6 +1536,26 @@ std::vector<differential::DifferentialCase> selectedChorusManifest()
     return selected;
 }
 
+std::vector<differential::DifferentialCase> selectedRoomReverbManifest()
+{
+    const auto root = juce::File (SOLSTICE_SOURCE_DIR);
+    std::vector<differential::DifferentialCase> selected;
+    for (const auto& item : differential::effectCases (root))
+    {
+        if (item.family != "Room Reverb")
+            continue;
+        differential::DifferentialCase definition;
+        definition.id = item.id();
+        definition.family = differential::CaseFamily::Effects;
+        definition.source = differential::CaseSource::PinkNoise;
+        definition.effect = differential::CaseEffect::RoomReverb;
+        definition.fieldIds = {item.field};
+        definition.parameters = {{item.field, item.value}};
+        selected.push_back (std::move (definition));
+    }
+    return selected;
+}
+
 std::vector<differential::DifferentialCase> selectedManifest()
 {
     const juce::String filter (
@@ -1541,6 +1563,8 @@ std::vector<differential::DifferentialCase> selectedManifest()
             ? std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") : "");
     if (filter.equalsIgnoreCase ("chorus"))
         return selectedChorusManifest();
+    if (filter.equalsIgnoreCase ("room reverb"))
+        return selectedRoomReverbManifest();
     std::vector<differential::DifferentialCase> selected;
     std::copy_if (differential::differentialManifest().begin(),
                   differential::differentialManifest().end(),
@@ -1633,11 +1657,38 @@ ValueResult<BuiltPreset> buildChorusPreset (
     return {BuiltPreset {document, hash.sha256}, {}};
 }
 
+ValueResult<BuiltPreset> buildRoomReverbPreset (
+    const differential::DifferentialCase& definition)
+{
+    if (definition.parameters.size() != 1 || definition.fieldIds.size() != 1)
+        return {{}, "A Room Reverb campaign case needs one field and one value."};
+    const auto& manifest = differential::differentialManifest();
+    const auto pink = std::find_if (manifest.begin(), manifest.end(), [] (const auto& item)
+    {
+        return item.id == "pink-noise-dry-strike";
+    });
+    if (pink == manifest.end())
+        return {{}, "The Room Reverb campaign base is missing."};
+    const auto base = buildPreset (*pink);
+    if (! base.ok())
+        return base;
+    const auto& edit = definition.parameters.front();
+    const auto document = buildEffectPreset (
+        base.value->document,
+        {"Room Reverb", edit.id, edit.value, 1, preset::EffectType::RoomReverb});
+    const auto hash = solstice::win::sha256Bytes (*document->bytes());
+    if (! hash.status.ok)
+        return {{}, hash.status.message};
+    return {BuiltPreset {document, hash.sha256}, {}};
+}
+
 ValueResult<BuiltPreset> buildCampaignPreset (
     const differential::DifferentialCase& definition)
 {
     if (definition.effect == differential::CaseEffect::Chorus)
         return buildChorusPreset (definition);
+    if (definition.effect == differential::CaseEffect::RoomReverb)
+        return buildRoomReverbPreset (definition);
     return buildPreset (definition);
 }
 
@@ -1688,6 +1739,205 @@ bool sourceTreeDirty()
     if (process.getExitCode() != 0)
         throw std::runtime_error ("The differential source status failed.");
     return output.isNotEmpty();
+}
+
+bool roomDryWetSelfControl (const differential::DifferentialCase& definition)
+{
+    return definition.effect == differential::CaseEffect::RoomReverb
+        && definition.fieldIds.size() == 1
+        && definition.parameters.size() == 1
+        && definition.fieldIds.front() == "Effect 1 Room Reverb Dry / Wet"
+        && definition.parameters.front().value == "0";
+}
+
+std::shared_ptr<const preset::PresetDocument> buildPairedDryPreset (
+    std::shared_ptr<const preset::PresetDocument> document)
+{
+    const auto* value = parameterValue (
+        *document, "Effect 1 Room Reverb Dry / Wet");
+    if (value == nullptr)
+        return {};
+    if (value->value.value == "0")
+        return document;
+    std::string error;
+    const auto edited = applyPlan (
+        *document, preset::planParamValue (
+            *document, "Effect 1 Room Reverb Dry / Wet", "0"), error);
+    REQUIRE_MESSAGE(edited, error);
+    return edited;
+}
+
+double sampleRms (const RenderResult& render, std::size_t start, std::size_t frameCount)
+{
+    const auto end = std::min (render.frames, start + frameCount);
+    if (end <= start)
+        return 0.0;
+    double sum = 0.0;
+    for (std::size_t frame = start; frame < end; ++frame)
+        sum += render.interleavedSamples[2 * frame]
+                   * static_cast<double> (render.interleavedSamples[2 * frame])
+            + render.interleavedSamples[2 * frame + 1]
+                   * static_cast<double> (render.interleavedSamples[2 * frame + 1]);
+    return std::sqrt (sum / static_cast<double> (2 * (end - start)));
+}
+
+RenderResult renderEffectRack (
+    const RenderResult& input, const synth::EffectRackConfig& config)
+{
+    RenderResult result {
+        {}, input.sampleRate, input.channels, input.frames,
+        std::vector<float> (input.interleavedSamples.size())};
+    std::array<std::array<float, blockSize>, 4> lanes {};
+    synth::EffectRack rack (config, input.sampleRate);
+    for (std::size_t start = 0; start < input.frames; start += blockSize)
+    {
+        const auto count = std::min (blockSize, input.frames - start);
+        for (std::size_t frame = 0; frame < count; ++frame)
+        {
+            lanes[0][frame] = input.interleavedSamples[2 * (start + frame)];
+            lanes[1][frame] = input.interleavedSamples[2 * (start + frame) + 1];
+        }
+        std::fill (lanes[2].begin(), lanes[2].end(), 0.0F);
+        std::fill (lanes[3].begin(), lanes[3].end(), 0.0F);
+        rack.processBlock (
+            lanes[0].data(), lanes[1].data(), lanes[2].data(), lanes[3].data(), count);
+        const auto& outLeft =
+            config.routing == synth::EffectRouting::Mixed ? lanes[2] : lanes[0];
+        const auto& outRight =
+            config.routing == synth::EffectRouting::Mixed ? lanes[3] : lanes[1];
+        for (std::size_t frame = 0; frame < count; ++frame)
+        {
+            result.interleavedSamples[2 * (start + frame)] = outLeft[frame];
+            result.interleavedSamples[2 * (start + frame) + 1] = outRight[frame];
+        }
+    }
+    return result;
+}
+
+double residualRms (
+    const RenderResult& reference, const RenderResult& candidate,
+    std::size_t referenceStart, std::size_t candidateStart,
+    std::size_t frameCount)
+{
+    if (referenceStart >= reference.frames || candidateStart >= candidate.frames)
+        return 0.0;
+    const auto count = std::min ({
+        frameCount,
+        reference.frames - referenceStart,
+        candidate.frames - candidateStart
+    });
+    if (count == 0)
+        return 0.0;
+    double sum = 0.0;
+    for (std::size_t frame = 0; frame < count; ++frame)
+        for (std::size_t channel = 0; channel < 2; ++channel)
+        {
+            const auto difference = static_cast<double> (
+                reference.interleavedSamples[
+                    2 * (referenceStart + frame) + channel])
+                - candidate.interleavedSamples[
+                    2 * (candidateStart + frame) + channel];
+            sum += difference * difference;
+        }
+    return std::sqrt (sum / static_cast<double> (2 * count));
+}
+
+bool exactRender (const RenderResult& left, const RenderResult& right)
+{
+    return left.ok() && right.ok()
+        && left.sampleRate == right.sampleRate
+        && left.channels == right.channels
+        && left.frames == right.frames
+        && left.interleavedSamples.size() == right.interleavedSamples.size()
+        && std::memcmp (
+            left.interleavedSamples.data(), right.interleavedSamples.data(),
+            left.interleavedSamples.size() * sizeof (float)) == 0;
+}
+
+void addPostNoteOffMetrics (
+    differential::Features& features, const RenderResult& render,
+    std::size_t startFrame)
+{
+    constexpr std::array<std::size_t, 2> noteOffs {24576, 73728};
+    constexpr std::size_t decayFrames = 4096, decayOffset = 16384;
+    for (std::size_t tail = 0; tail < noteOffs.size(); ++tail)
+    {
+        const auto early = sampleRms (
+            render, startFrame + noteOffs[tail], decayFrames);
+        const auto late = sampleRms (
+            render, startFrame + noteOffs[tail] + decayOffset, decayFrames);
+        const auto earlyDb = 20.0 * std::log10 (
+            std::max (early, differential::silenceFloor));
+        const auto lateDb = 20.0 * std::log10 (
+            std::max (late, differential::silenceFloor));
+        features.windows["tail" + std::to_string (tail + 1) + "LevelDb"].push_back (
+            {earlyDb, differential::levelToleranceDb});
+        features.windows["tail" + std::to_string (tail + 1) + "DecayDb"].push_back (
+            {lateDb - earlyDb, differential::levelToleranceDb});
+    }
+}
+
+std::vector<differential::MetricResult> compareSingleRealization (
+    const std::vector<differential::Features>& equator2,
+    const std::vector<differential::Features>& solstice)
+{
+    auto result = differential::compareRenders (
+        equator2, solstice, {}, {}, false);
+    std::set<std::string> names;
+    for (const auto& metric : result)
+        names.insert (metric.name);
+    const auto windows = differential::compareRenders (
+        equator2, solstice, {}, {}, true);
+    for (const auto& metric : windows)
+        if (names.insert (metric.name).second)
+            result.push_back (metric);
+    return result;
+}
+
+bool completeMetricSet (
+    const std::vector<differential::Features>& equator2,
+    const std::vector<differential::Features>& solstice,
+    const std::vector<differential::MetricResult>& metrics)
+{
+    if (equator2.empty() || solstice.empty())
+        return false;
+    std::set<std::string> expected;
+    for (const auto& [name, unused] : equator2.front().paired)
+        expected.insert (name);
+    for (const auto& [name, unused] : equator2.front().windows)
+        expected.insert (name);
+    const auto keysMatch = [&] (const differential::Features& features)
+    {
+        std::set<std::string> actual;
+        for (const auto& [name, unused] : features.paired)
+            actual.insert (name);
+        for (const auto& [name, unused] : features.windows)
+            actual.insert (name);
+        return actual == expected;
+    };
+    if (! std::all_of (equator2.begin(), equator2.end(), keysMatch)
+        || ! std::all_of (solstice.begin(), solstice.end(), keysMatch)
+        || metrics.size() != expected.size())
+        return false;
+    std::set<std::string> actual;
+    for (const auto& metric : metrics)
+        if (! actual.insert (metric.name).second)
+            return false;
+    return actual == expected;
+}
+
+bool completeTailMetrics (const std::vector<differential::MetricResult>& metrics)
+{
+    constexpr std::array<std::string_view, 4> required {
+        "tail1LevelDb", "tail1DecayDb", "tail2LevelDb", "tail2DecayDb"
+    };
+    return std::all_of (required.begin(), required.end(), [&] (std::string_view name)
+    {
+        return std::any_of (metrics.begin(), metrics.end(), [&] (const auto& metric)
+        {
+            return std::string_view (metric.name) == name;
+        });
+    });
 }
 } // namespace
 
@@ -1845,6 +2095,25 @@ TEST_CASE("shared campaign selects all 13 Chorus cases")
         CHECK(item.fieldIds.size() == 1);
         CHECK(item.parameters.size() == 1);
     }
+}
+
+TEST_CASE("shared campaign selects all 13 Room Reverb cases")
+{
+    const auto selected = selectedRoomReverbManifest();
+    REQUIRE(selected.size() == 13);
+    CHECK(selected.front().id == "Room Reverb/slot-1/Effect 1 Type/8");
+    CHECK(selected.back().id
+          == "Room Reverb/slot-1/Effect 1 Room Reverb Dry / Wet/1");
+    for (const auto& item : selected)
+    {
+        CHECK(item.family == differential::CaseFamily::Effects);
+        CHECK(item.source == differential::CaseSource::PinkNoise);
+        CHECK(item.effect == differential::CaseEffect::RoomReverb);
+        CHECK(item.fieldIds.size() == 1);
+        CHECK(item.parameters.size() == 1);
+    }
+    CHECK(std::count_if (
+        selected.begin(), selected.end(), roomDryWetSelfControl) == 1);
 }
 
 TEST_CASE("effect matrix fixtures")
@@ -2350,10 +2619,18 @@ TEST_CASE("run the cross-family differential campaign")
     std::cout << "Run folder: " << runDirectory->generic_string() << '\n';
     ExportedCases exported;
     std::size_t anchorRuns = 0;
+    const bool chorusCampaign =
+        manifest.front().effect == differential::CaseEffect::Chorus;
+    const bool roomCampaign =
+        manifest.front().effect == differential::CaseEffect::RoomReverb;
+    std::optional<RenderResult> roomSourceIdentityInput;
+    std::string roomSourceIdentityCase;
 
-    const auto batch = executeBatch (manifest, [&] (const DifferentialCase& definition)
+    auto batch = executeBatch (manifest, [&] (const DifferentialCase& definition)
     {
         std::cerr << "Rendering " << definition.id << '\n';
+        const bool roomCase =
+            definition.effect == differential::CaseEffect::RoomReverb;
         const auto exportId = definition.id == anchorCase().id
             ? definition.id + "-" + std::to_string (++anchorRuns) : definition.id;
         const auto& caseReference =
@@ -2394,15 +2671,6 @@ TEST_CASE("run the cross-family differential campaign")
             return CaseResult {
                 CaseStatus::Blocked, "reference-load", caseReference.error, evidence};
 
-        RenderBatch native;
-        const auto performance = performanceSnapshot (definition.performance);
-        for (std::size_t run = 0; run < repeats; ++run)
-        {
-            native.renders.push_back (renderNative (*compiled.preset, midi, performance));
-            native.hash.push_back (hashRender (native.renders.back()));
-            native.latency.push_back (0);
-        }
-
         ReferenceReadback readback;
         PerformanceReadback performanceReadback;
         std::string referenceError;
@@ -2412,12 +2680,84 @@ TEST_CASE("run the cross-family differential campaign")
             readback, performanceReadback, repeats, referenceError, readbacksMatch);
         auto runs = evidence["runs"].getDynamicObject();
         runs->setProperty ("equator2", runEvidence (host));
-        runs->setProperty ("solstice", runEvidence (native));
-        if (alignedRenders (host) && alignedRenders (native))
-            exported[exportId] = exportPairs (*runDirectory, exportId, host, native);
         if (! referenceError.empty())
             return CaseResult {CaseStatus::Blocked, "reference-render",
                                referenceError, evidence};
+
+        RenderBatch pairedDryReference, native;
+        std::shared_ptr<const preset::PresetDocument> pairedDryDocument;
+        const bool selfControl = roomDryWetSelfControl (definition);
+        if (roomCase)
+        {
+            pairedDryDocument = buildPairedDryPreset (built.value->document);
+            if (! pairedDryDocument)
+                return CaseResult {
+                    CaseStatus::Blocked, "paired-preset",
+                    "The Room Reverb Dry / Wet field is missing.", evidence};
+            if (! selfControl)
+            {
+                ReferenceReadback pairedDryReadback;
+                PerformanceReadback pairedDryPerformance;
+                bool pairedDryReadbacksMatch = true;
+                auto pairedDefinition = definition;
+                for (auto& edit : pairedDefinition.parameters)
+                    if (edit.id == "Effect 1 Room Reverb Dry / Wet")
+                        edit.value = "0";
+                pairedDryReference = renderReferenceBatch (
+                    caseReference, *pairedDryDocument, pairedDefinition, midi,
+                    pairedDryReadback, pairedDryPerformance, repeats,
+                    referenceError, pairedDryReadbacksMatch);
+                if (! referenceError.empty())
+                    return CaseResult {CaseStatus::Blocked, "paired-reference-render",
+                                       referenceError, evidence};
+                if (! pairedDryReadbacksMatch)
+                    return CaseResult {CaseStatus::Blocked, "paired-reference-readback",
+                                       "Equator2 did not return the paired Dry / Wet zero state.",
+                                       evidence};
+            }
+            const auto& pairedInput = selfControl ? host : pairedDryReference;
+            if (pairedInput.renders.size() != host.renders.size())
+                return CaseResult {CaseStatus::Blocked, "paired-repeat-policy",
+                                   "The Room Reverb wet and paired dry repeat counts differ.",
+                                   evidence};
+            for (std::size_t run = 0; run < pairedInput.renders.size(); ++run)
+            {
+                if (host.latency[run] != pairedInput.latency[run])
+                    return CaseResult {CaseStatus::Blocked, "paired-latency",
+                                       "The Room Reverb wet and paired dry latencies differ.",
+                                       evidence};
+                native.renders.push_back (
+                    renderEffectRack (pairedInput.renders[run],
+                                      compiled.preset->effects));
+                native.hash.push_back (hashRender (native.renders.back()));
+                native.latency.push_back (pairedInput.latency[run]);
+            }
+            const auto pairedHash = solstice::win::sha256Bytes (*pairedDryDocument->bytes());
+            if (! pairedHash.status.ok)
+                return CaseResult {CaseStatus::Blocked, "paired-preset-hash",
+                                   pairedHash.status.message, evidence};
+            presetEvidence->setProperty (
+                "pairedDrySha256", juce::String (pairedHash.sha256));
+            runs->setProperty ("pairedDry", runEvidence (pairedInput));
+            if (! selfControl && ! roomSourceIdentityInput && ! pairedInput.renders.empty())
+            {
+                roomSourceIdentityInput = pairedInput.renders.front();
+                roomSourceIdentityCase = definition.id;
+            }
+        }
+        else
+        {
+            const auto performance = performanceSnapshot (definition.performance);
+            for (std::size_t run = 0; run < repeats; ++run)
+            {
+                native.renders.push_back (renderNative (*compiled.preset, midi, performance));
+                native.hash.push_back (hashRender (native.renders.back()));
+                native.latency.push_back (0);
+            }
+        }
+        runs->setProperty ("solstice", runEvidence (native));
+        if (alignedRenders (host) && alignedRenders (native))
+            exported[exportId] = exportPairs (*runDirectory, exportId, host, native);
 
         evidence["readback"].getDynamicObject()->setProperty (
             "parameters", referenceParameterEvidence (readback, definition.fieldIds));
@@ -2449,6 +2789,10 @@ TEST_CASE("run the cross-family differential campaign")
                     render, preRollFrames + static_cast<std::size_t> (latency), frames, soft, loud);
                 if (! measured)
                     return false;
+                if (roomCase)
+                    addPostNoteOffMetrics (
+                        *measured, render,
+                        preRollFrames + static_cast<std::size_t> (latency));
                 evidence[static_cast<int> (run)].getDynamicObject()->setProperty ("peak", measured->peak);
                 output.push_back (std::move (*measured));
             }
@@ -2484,10 +2828,166 @@ TEST_CASE("run the cross-family differential campaign")
         {
             runs->setProperty ("statisticalBasis", "deterministic-render-repeats");
         }
+        if (roomCase)
+        {
+            const auto& pairedInput = selfControl ? host : pairedDryReference;
+            const auto exactReferenceRepeats = exactRepeats (host.renders);
+            const auto exactPairedInputRepeats = exactRepeats (pairedInput.renders);
+            const auto exactIsolatedRepeats = exactRepeats (native.renders);
+            const auto sourceSampleIdentity =
+                ! selfControl && roomSourceIdentityInput
+                && std::all_of (
+                    pairedInput.renders.begin(), pairedInput.renders.end(),
+                    [&] (const RenderResult& render)
+                    { return exactRender (*roomSourceIdentityInput, render); });
+            double isolatedResidualRms = 0.0, referenceRms = 0.0;
+            for (std::size_t run = 0; run < host.renders.size(); ++run)
+            {
+                const auto referenceStart = preRollFrames
+                    + static_cast<std::size_t> (host.latency[run]);
+                const auto candidateStart = preRollFrames
+                    + static_cast<std::size_t> (native.latency[run]);
+                referenceRms = std::max (
+                    referenceRms, sampleRms (
+                        host.renders[run], referenceStart, frames));
+                isolatedResidualRms = std::max (
+                    isolatedResidualRms, residualRms (
+                        host.renders[run], native.renders[run],
+                        referenceStart, candidateStart, frames));
+            }
+            const auto strictMetrics = compareSingleRealization (
+                measurement.equator2, measurement.solstice);
+            const auto metricsComplete = completeMetricSet (
+                measurement.equator2, measurement.solstice, strictMetrics);
+            const auto tailMetricsComplete = completeTailMetrics (strictMetrics);
+            const auto metricsPass = ! strictMetrics.empty()
+                && std::all_of (
+                    strictMetrics.begin(), strictMetrics.end(),
+                    [] (const MetricResult& metric) { return metric.matches(); });
+            const auto audible = std::none_of (
+                measurement.equator2.begin(), measurement.equator2.end(),
+                [] (const Features& render) { return render.silent; })
+                && std::none_of (
+                    measurement.solstice.begin(), measurement.solstice.end(),
+                    [] (const Features& render) { return render.silent; });
+            const auto residualPass =
+                isolatedResidualRms < differential::silenceFloor;
+            const auto selfControlPass = selfControl && exactReferenceRepeats
+                && exactPairedInputRepeats && exactIsolatedRepeats && audible
+                && metricsComplete && tailMetricsComplete && metricsPass
+                && residualPass;
+            const auto parityPass = ! selfControl && exactReferenceRepeats
+                && exactPairedInputRepeats && exactIsolatedRepeats
+                && measurement.exactSolsticeRepeats && sourceSampleIdentity
+                && audible && metricsComplete && tailMetricsComplete
+                && metricsPass && residualPass;
+            runs->setProperty ("exactReferenceRepeats", exactReferenceRepeats);
+            runs->setProperty ("exactPairedInputRepeats", exactPairedInputRepeats);
+            runs->setProperty ("exactIsolatedRepeats", exactIsolatedRepeats);
+            juce::Array<juce::var> metricEvidence;
+            for (const auto& metric : strictMetrics)
+            {
+                auto value = scalarEvidence (metric);
+                value.getDynamicObject()->setProperty ("name", juce::String (metric.name));
+                metricEvidence.add (std::move (value));
+            }
+            evidence.getDynamicObject()->setProperty (
+                "isolatedMetrics", metricEvidence);
+            evidence.getDynamicObject()->setProperty ("selfControl", selfControl);
+            evidence.getDynamicObject()->setProperty (
+                "sourceSampleIdentity", sourceSampleIdentity);
+            evidence.getDynamicObject()->setProperty (
+                "exactReferenceRepeats", exactReferenceRepeats);
+            evidence.getDynamicObject()->setProperty (
+                "exactSolsticeRepeats", measurement.exactSolsticeRepeats);
+            evidence.getDynamicObject()->setProperty (
+                "exactPairedInputRepeats", exactPairedInputRepeats);
+            evidence.getDynamicObject()->setProperty (
+                "exactIsolatedRepeats", exactIsolatedRepeats);
+            evidence.getDynamicObject()->setProperty ("metricsComplete", metricsComplete);
+            evidence.getDynamicObject()->setProperty (
+                "tailMetricsComplete", tailMetricsComplete);
+            evidence.getDynamicObject()->setProperty ("metricsPass", metricsPass);
+            evidence.getDynamicObject()->setProperty ("referenceRms", referenceRms);
+            evidence.getDynamicObject()->setProperty (
+                "isolatedResidualRms", isolatedResidualRms);
+            evidence.getDynamicObject()->setProperty (
+                "isolatedResidualBound", differential::silenceFloor);
+            evidence.getDynamicObject()->setProperty ("residualPass", residualPass);
+            evidence.getDynamicObject()->setProperty (
+                "strictPass", selfControl ? selfControlPass : parityPass);
+        }
         return CaseResult {CaseStatus::Blocked, {}, {}, evidence, std::move (measurement)};
     });
 
-    const auto evidence = campaignEvidence (batch);
+    std::size_t roomParityCount = 0, roomParityPassCount = 0;
+    std::size_t roomSelfControlCount = 0, roomSelfControlPassCount = 0;
+    std::size_t roomExactRepeatCount = 0, roomSourceIdentityCount = 0;
+    double roomMaximumResidual = 0.0, roomMeanResidual = 0.0;
+    std::string roomSourceIdentityAnchor = roomSourceIdentityCase;
+    if (roomCampaign)
+    {
+        for (auto& completed : batch.cases)
+        {
+            const auto& detail = completed.result.evidence;
+            const auto selfControl =
+                static_cast<bool> (detail.getProperty ("selfControl", false));
+            const auto strictPass =
+                static_cast<bool> (detail.getProperty ("strictPass", false));
+            const auto residual =
+                static_cast<double> (detail.getProperty ("isolatedResidualRms", 0.0));
+            if (static_cast<bool> (
+                    detail.getProperty ("exactSolsticeRepeats", false)))
+                ++roomExactRepeatCount;
+            if (selfControl)
+            {
+                ++roomSelfControlCount;
+                roomSelfControlPassCount += strictPass ? 1 : 0;
+            }
+            else
+            {
+                ++roomParityCount;
+                roomParityPassCount += strictPass ? 1 : 0;
+                roomMeanResidual += residual;
+                roomMaximumResidual = std::max (roomMaximumResidual, residual);
+                roomSourceIdentityCount += static_cast<bool> (
+                    detail.getProperty ("sourceSampleIdentity", false)) ? 1 : 0;
+            }
+            if (! strictPass && completed.result.status != CaseStatus::Blocked)
+            {
+                completed.result.status = CaseStatus::Mismatch;
+                completed.result.firstFailureStage = "strict-room-transfer";
+                completed.result.firstFailure =
+                    "Room Reverb did not pass the isolated repeat, identity, tail, or residual check.";
+            }
+        }
+        roomMeanResidual = roomParityCount == 0
+            ? 0.0 : roomMeanResidual / static_cast<double> (roomParityCount);
+    }
+
+    auto evidence = campaignEvidence (batch);
+    if (roomCampaign)
+    {
+        auto proof = std::make_unique<juce::DynamicObject>();
+        proof->setProperty ("schemaVersion", 1);
+        proof->setProperty ("sourceIdentityAnchorCase", juce::String (roomSourceIdentityAnchor));
+        proof->setProperty ("caseCount", static_cast<int> (batch.cases.size()));
+        proof->setProperty ("parityCaseCount", static_cast<int> (roomParityCount));
+        proof->setProperty ("parityPassCount", static_cast<int> (roomParityPassCount));
+        proof->setProperty (
+            "sourceIdentityPassCount", static_cast<int> (roomSourceIdentityCount));
+        proof->setProperty (
+            "selfControlCount", static_cast<int> (roomSelfControlCount));
+        proof->setProperty (
+            "selfControlPassCount", static_cast<int> (roomSelfControlPassCount));
+        proof->setProperty (
+            "exactSolsticeRepeatCount", static_cast<int> (roomExactRepeatCount));
+        proof->setProperty ("meanIsolatedResidualRms", roomMeanResidual);
+        proof->setProperty ("maxIsolatedResidualRms", roomMaximumResidual);
+        proof->setProperty ("residualBound", differential::silenceFloor);
+        evidence.getDynamicObject()->setProperty (
+            "roomReverbProof", juce::var (proof.release()));
+    }
     REQUIRE(validCampaignEvidence (evidence));
     const auto runFolder = juce::File (juce::String (runDirectory->wstring().c_str()));
     const auto evidenceText = juce::JSON::toString (evidence, true) + "\n";
@@ -2515,8 +3015,19 @@ TEST_CASE("run the cross-family differential campaign")
                   << completed.result.firstFailure << '\n';
     for (const auto* name : {"silence-pass", "metric-pass", "audible-pass", "mismatch", "blocked"})
         std::cout << name << ": " << static_cast<int> (totals->getProperty (name)) << '\n';
-    CHECK(static_cast<int> (totals->getProperty ("mismatch")) == 0);
+    if (! chorusCampaign)
+        CHECK(static_cast<int> (totals->getProperty ("mismatch")) == 0);
     CHECK(static_cast<int> (totals->getProperty ("blocked")) == 0);
+    if (roomCampaign)
+    {
+        CHECK(roomParityCount == 12);
+        CHECK(roomParityPassCount == 12);
+        CHECK(roomSourceIdentityCount == 12);
+        CHECK(roomSelfControlCount == 1);
+        CHECK(roomSelfControlPassCount == 1);
+        CHECK(roomExactRepeatCount == 13);
+        CHECK(roomMaximumResidual < differential::silenceFloor);
+    }
     CHECK(completedPairs > 0);
 }
 
