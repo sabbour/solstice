@@ -691,8 +691,10 @@ struct SchroederReverbState
           early (std::clamp (earlyGain, 0.0, 1.0)),
           late (std::clamp (lateGain, 0.0, 1.0)),
           big (big),
-          preDelayLeft (delaySize (delaySeconds, sampleRate)),
-          preDelayRight (delaySize (delaySeconds, sampleRate)),
+          preDelayLeft (delaySize (delaySeconds, sampleRate) + (big ? 0 : 1)),
+          preDelayRight (delaySize (delaySeconds, sampleRate) + (big ? 0 : 1)),
+          earlyPreDelayLeft (delaySize (big ? 0.2 * delaySeconds : 0.0, sampleRate)),
+          earlyPreDelayRight (delaySize (big ? 0.2 * delaySeconds : 0.0, sampleRate)),
           earlyLeft (delaySize (0.1, sampleRate)),
           earlyRight (delaySize (0.1, sampleRate)),
           sampleRate (sampleRate),
@@ -762,8 +764,8 @@ struct SchroederReverbState
                 constexpr std::array<double, 4> tapSeconds {
                     0.017, 0.031, 0.053, 0.079
                 };
-                earlyLeft.process (delayedLeft);
-                earlyRight.process (delayedRight);
+                earlyLeft.process (earlyPreDelayLeft.process (dryLeft));
+                earlyRight.process (earlyPreDelayRight.process (dryRight));
                 double earlyLeftValue = 0.0, earlyRightValue = 0.0;
                 for (std::size_t tapIndex = 0; tapIndex < tapSeconds.size(); ++tapIndex)
                 {
@@ -821,6 +823,8 @@ struct SchroederReverbState
     {
         preDelayLeft.reset();
         preDelayRight.reset();
+        earlyPreDelayLeft.reset();
+        earlyPreDelayRight.reset();
         earlyLeft.reset();
         earlyRight.reset();
         lowCutHistory = {};
@@ -843,7 +847,8 @@ struct SchroederReverbState
     double dryWet, width, early, late, wetScale = 0.0, densityScale = 1.0,
            tailWidthScale = 1.0;
     bool big;
-    ReverbDelayLine preDelayLeft, preDelayRight, earlyLeft, earlyRight;
+    ReverbDelayLine preDelayLeft, preDelayRight, earlyPreDelayLeft, earlyPreDelayRight;
+    ReverbDelayLine earlyLeft, earlyRight;
     double sampleRate;
     detail::Biquad lowCut, dampingFilter, tone;
     std::array<detail::Biquad::History, 2> lowCutHistory {};

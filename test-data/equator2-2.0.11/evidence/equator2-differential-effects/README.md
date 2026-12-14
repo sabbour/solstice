@@ -65,7 +65,7 @@ All 30 valid cases pass source identity, repeat checks, audibility, metric compl
 
 | Family | Valid cases | Strict passes | Mean residual | Maximum residual | Maximum residual ratio |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Big Reverb | 30 | 0 | 0.007054887392925333 | 0.016036230877974 | 0.906558937807727 |
+| Big Reverb | 30 | 0 | 0.006917606668017967 | 0.015586676554143 | 0.881144768268745 |
 
 The residual ratio remains diagnostic. It is no longer an acceptance threshold. This run proves the 30-case deterministic single-realization matrix. Independent noise realizations, end-to-end source parity, and the other 512 effect fixtures remain outside this proof.
 The [Utility Gain sweep](utility-gain.jsonl) adds three cases. Both engines mute at `0`. Both increase their own RMS by 36 dB from `0.5` to `1`. Their absolute RMS differs at both nonzero values.
