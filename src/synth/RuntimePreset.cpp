@@ -512,6 +512,24 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
             return static_cast<float> (std::clamp (raw (field, fallback), 0.0, 1.0));
         };
         bool supportedSettings = true;
+        const auto setting = [&] (const char* field, double fallback)
+        {
+            return std::clamp (raw (field, fallback), 0.0, 1.0);
+        };
+        const auto toggle = [&] (const char* field, bool fallback)
+        {
+            const auto value = raw (field, fallback ? 1.0 : 0.0);
+            supportedSettings = supportedSettings && (value == 0.0 || value == 1.0);
+            return value == 1.0;
+        };
+        if (slot.type == EffectType::SimpleDelay)
+            slot.delay.sync = toggle ("Delay BPM Sync Enabled", false);
+        if (slot.type == EffectType::SimpleDelay)
+        {
+            const auto right = setting ("Delay Right Length", 0.25);
+            slot.delay.length = {right, right};
+            slot.delay.link = toggle ("LR Delay Link Enabled", true);
+        }
         switch (slot.type)
         {
             case EffectType::Bitcrusher:
@@ -566,6 +584,11 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                 slot.filter.dryWet = unit ("Filter Dry / Wet", 1.0);
                 break;
             }
+            case EffectType::SimpleDelay:
+                slot.simpleDelay = {
+                    {setting ("Simple Delay Left Feedback", 0.1), setting ("Simple Delay Right Feedback", 0.1)},
+                    {setting ("Simple Delay Left Wet", 0.6), setting ("Simple Delay Right Wet", 0.6)}};
+                break;
             case EffectType::UtilityGain:
             {
                 constexpr float centeredPanGain = 0.9920253F;
@@ -1145,7 +1168,8 @@ void PresetProcessor::processBlock (
     }
 
     effects.processBlock (outputBuses[0].left.data(), outputBuses[0].right.data(),
-                          outputBuses[1].left.data(), outputBuses[1].right.data(), frameCount);
+                          outputBuses[1].left.data(), outputBuses[1].right.data(), frameCount,
+                          performance.tempoBpm);
 
     output = outputBuses[0];
     mix (output, outputBuses[1], 1.0F, frameCount);

@@ -164,9 +164,10 @@ public:
 
     // Dedicated offline thread. Renders timed MIDI for the requested frame count.
     // A live or unloaded session and invalid event offsets return an error.
+    // A finite positive tempo supplies the offline clock. Zero leaves the clock unset.
     [[nodiscard]] RenderResult renderMidi (
         const std::vector<MidiRenderEvent>& events,
-        std::size_t frames = 48000U * 2U);
+        std::size_t frames = 48000U * 2U, double tempoBpm = 0.0);
 
     // Dedicated offline thread. Renders timed MIDI from timeline frame 0 with a
     // stopped-transport play head at the given tempo and 4/4 time. It does not add

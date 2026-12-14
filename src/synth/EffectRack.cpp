@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <vector>
@@ -14,6 +15,7 @@ namespace solstice::synth
 namespace
 {
 constexpr double butterworth = 0.70710678118654752;
+constexpr double maximumSampleRate = 384000.0;
 
 double finiteValue (double value) noexcept
 {
@@ -43,7 +45,7 @@ double frequency (double normalized) noexcept
 
 double sampleRateOrDefault (double sampleRate) noexcept
 {
-    return std::isfinite (sampleRate) && sampleRate >= 1.0 && sampleRate <= 384000.0
+    return std::isfinite (sampleRate) && sampleRate >= 1.0 && sampleRate <= maximumSampleRate
         ? sampleRate : 48000.0;
 }
 
@@ -362,6 +364,122 @@ struct ChorusState
     std::array<double, 2> previousInput {};
 };
 
+constexpr double minimumTempo = 30.0;
+constexpr std::array<double, 17> delayBeats {
+    0.0, 1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 3.0 / 16.0, 1.0 / 4.0,
+    3.0 / 8.0, 2.0 / 3.0, 1.0, 1.5, 2.0, 3.0, 16.0 / 3.0, 8.0, 12.0, 16.0};
+std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate)
+{
+    auto frames = 1.0;
+    for (std::size_t channel = 0; channel < 2; ++channel)
+    {
+        const auto raw = unit (config.delay.length[config.delay.link ? 1 : channel], 0.25);
+        const auto beats = delayBeats[static_cast<std::size_t> (
+            std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
+        const auto seconds = config.delay.sync ? beats * 60.0 / minimumTempo : 2.0 * raw;
+        frames = std::max (frames, rate * seconds);
+    }
+    return static_cast<std::size_t> (std::ceil (frames)) + 3;
+}
+
+struct DelayLine
+{
+    explicit DelayLine (std::size_t frames)
+        : history (std::max<std::size_t> (frames, 3))
+    {
+    }
+
+    double read (std::size_t channel, double frames) const noexcept
+    {
+        const auto size = history.size();
+        frames = std::clamp (frames, 1.0, static_cast<double> (size - 2));
+        const auto offset = static_cast<std::size_t> (frames);
+        const auto fraction = frames - static_cast<double> (offset);
+        const auto index = head >= offset ? head - offset : head + size - offset;
+        const auto next = (index == 0 ? size : index) - 1;
+        // Unwritten samples read as silence, including after a reset or at a longer tap.
+        const double a = offset <= valid ? history[index][channel] : 0.0;
+        const double b = offset < valid ? history[next][channel] : 0.0;
+        return a + fraction * (b - a);
+    }
+
+    void write (double left, double right) noexcept
+    {
+        history[head] = {finiteSample (left), finiteSample (right)};
+        const auto size = history.size();
+        if (++head == size)
+            head = 0;
+        if (valid < size)
+            ++valid;
+    }
+
+    void reset() noexcept { head = valid = 0; }
+
+    std::vector<std::array<float, 2>> history;
+    std::size_t head = 0, valid = 0;
+};
+
+struct DelayState
+{
+    DelayState (const EffectSlotConfig& config, double sampleRate)
+        : line (delayStorageFrames (config, sampleRate)), timing (config.delay),
+          rate (sampleRate)
+    {
+        for (std::size_t ch = 0; ch < 2; ++ch)
+        {
+            const auto linkedChannel = timing.link ? 1 : ch;
+            wet[ch] = unit (config.simpleDelay.wet[linkedChannel], 0.6);
+            feedback[ch] = unit (config.simpleDelay.feedback[linkedChannel], 0.1);
+        }
+        prepareTempo (120.0);
+    }
+
+    void prepareTempo (double bpm) noexcept
+    {
+        bpm = std::isfinite (bpm) && bpm > 0.0 ? std::max (minimumTempo, bpm) : 120.0;
+        if (tempo == bpm || (tempo != 0.0 && ! timing.sync))
+            return;
+        tempo = bpm;
+        for (std::size_t ch = 0; ch < 2; ++ch)
+        {
+            const auto raw = unit (timing.length[timing.link ? 1 : ch], 0.25);
+            const auto beats = delayBeats[static_cast<std::size_t> (
+                std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
+            const auto delay = rate * (timing.sync ? beats * 60.0 / bpm : 2.0 * raw);
+            target[ch] = 1.0 + delay;
+        }
+        if (line.valid == 0)
+            tap = target;
+    }
+
+    void process (float& left, float& right) noexcept
+    {
+        const std::array<double, 2> input {finiteValue (left), finiteValue (right)};
+        std::array<double, 2> delayed {};
+        for (std::size_t ch = 0; ch < 2; ++ch)
+        {
+            tap[ch] = target[ch];
+            delayed[ch] = line.read (ch, tap[ch]);
+        }
+        line.write (
+            input[0] + feedback[0] * delayed[0],
+            input[1] + feedback[1] * delayed[1]);
+        left = finiteSample (input[0] + wet[0] * delayed[0]);
+        right = finiteSample (input[1] + wet[1] * delayed[1]);
+    }
+
+    void reset() noexcept
+    {
+        line.reset();
+        tap = target;
+    }
+
+    DelayLine line;
+    DelayTimingConfig timing;
+    double rate, tempo = 0.0;
+    std::array<double, 2> wet {}, feedback {}, target {}, tap {};
+};
+
 struct SlotState
 {
     EffectType type = EffectType::Empty;
@@ -377,6 +495,7 @@ struct SlotState
     bool combFilter = false;
     std::array<detail::Biquad, 2> combTone;
     std::array<detail::Biquad::History, 4> combToneHistory {};
+    std::unique_ptr<DelayState> delay;
 
     void configure (const EffectSlotConfig& config, double sampleRate)
     {
@@ -417,6 +536,9 @@ struct SlotState
                 dryWet = unit (config.filter.dryWet, 1.0);
                 break;
             }
+            case EffectType::SimpleDelay:
+                delay = std::make_unique<DelayState> (config, sampleRate);
+                break;
             case EffectType::UtilityGain:
                 utilityGain = std::max (0.0F, config.utilityGain);
                 utilityStereo = config.utilityStereo;
@@ -426,7 +548,7 @@ struct SlotState
         }
     }
 
-    void processBlock (float* left, float* right, std::size_t frames) noexcept
+    void processBlock (float* left, float* right, std::size_t frames, double bpm) noexcept
     {
         if (! enabled)
             return;
@@ -487,6 +609,11 @@ struct SlotState
                         (1.0 - dryWet) * dryRight + dryWet * right[frame]);
                 }
                 break;
+            case EffectType::SimpleDelay:
+                delay->prepareTempo (bpm);
+                for (std::size_t frame = 0; frame < frames; ++frame)
+                    delay->process (left[frame], right[frame]);
+                break;
             case EffectType::UtilityGain:
                 for (std::size_t frame = 0; frame < frames; ++frame)
                 {
@@ -513,6 +640,8 @@ struct SlotState
         if (filter)
             filter->reset();
         combToneHistory = {};
+        if (delay)
+            delay->reset();
     }
 };
 } // namespace
@@ -546,12 +675,12 @@ void EffectRack::reset() noexcept
 }
 
 void EffectRack::processBlock (float* fx1Left, float* fx1Right, float* fx2Left, float* fx2Right,
-                               std::size_t frames) noexcept
+                               std::size_t frames, double tempoBpm) noexcept
 {
     if (state->bypass)
         return;
     for (std::size_t slot = 0; slot < 6; ++slot)
-        state->slots[slot].processBlock (fx1Left, fx1Right, frames);
+        state->slots[slot].processBlock (fx1Left, fx1Right, frames, tempoBpm);
     if (state->routing == EffectRouting::Mixed)
         for (std::size_t frame = 0; frame < frames; ++frame)
         {
@@ -561,6 +690,6 @@ void EffectRack::processBlock (float* fx1Left, float* fx1Right, float* fx2Left, 
             fx1Right[frame] = 0.0F;
         }
     for (std::size_t slot = 6; slot < 12; ++slot)
-        state->slots[slot].processBlock (fx2Left, fx2Right, frames);
+        state->slots[slot].processBlock (fx2Left, fx2Right, frames, tempoBpm);
 }
 } // namespace solstice::synth

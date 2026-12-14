@@ -624,13 +624,13 @@ public:
         juce::AudioBuffer<float>& buffer,
         juce::MidiBuffer& midi,
         const std::array<juce::AudioParameterFloat*, 6>& parameters,
-        const double hostRate) noexcept
+        const double hostRate, const double tempoBpm) noexcept
     {
         constexpr std::size_t maximumLocalEvents = 64;
         std::array<synth::AdditionalMidiEvent, maximumLocalEvents> local;
         const auto localCount = collectLocalMidi (
             midi, local.data(), local.size());
-        renderBlock (buffer, midi, parameters, local.data(), localCount);
+        renderBlock (buffer, midi, parameters, local.data(), localCount, tempoBpm);
         if (hostRate != captureRate_)
         {
             captureRate_ = hostRate;
@@ -746,7 +746,7 @@ public:
         juce::MidiBuffer& midi,
         const std::array<juce::AudioParameterFloat*, 6>& parameters,
         const synth::AdditionalMidiEvent* additional,
-        const std::size_t additionalCount) noexcept
+        const std::size_t additionalCount, const double tempoBpm) noexcept
     {
         if (auto* ready =
                 readyPointer_.exchange (
@@ -790,7 +790,9 @@ public:
             parameters[2]->get(),
             parameters[3]->get(),
             parameters[4]->get(),
-            parameters[5]->get(), true};
+            parameters[5]->get(),
+            true,
+            tempoBpm};
         if (auto* engine =
                 activePointer.load (std::memory_order_acquire))
         {
@@ -1392,7 +1394,12 @@ void SolsticeAudioProcessor::processBlock (
     for (std::size_t index = 0; index < parameters.size(); ++index)
         parameters[index] = static_cast<juce::AudioParameterFloat*> (
             getParameters()[static_cast<int> (index)]);
-    impl_->processBlock (buffer, midi, parameters, getSampleRate());
+    auto tempoBpm = 120.0;
+    if (const auto* clock = getPlayHead())
+        if (const auto position = clock->getPosition())
+            if (const auto bpm = position->getBpm())
+                tempoBpm = *bpm;
+    impl_->processBlock (buffer, midi, parameters, getSampleRate(), tempoBpm);
 }
 
 bool SolsticeAudioProcessor::hasEditor() const

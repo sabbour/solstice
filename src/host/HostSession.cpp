@@ -336,8 +336,10 @@ RenderResult HostSession::renderFixedMidi()
 
 RenderResult HostSession::renderMidi (
     const std::vector<MidiRenderEvent>& events,
-    const std::size_t frames)
+    const std::size_t frames, double tempoBpm)
 {
+    if (tempoBpm > 0.0)
+        return renderTimeline (events, frames, tempoBpm);
     return renderBlocks (events, frames, true, nullptr);
 }
 
