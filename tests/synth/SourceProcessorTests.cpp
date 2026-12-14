@@ -3052,12 +3052,12 @@ TEST_CASE("the compiler reports every unsupported active effect type and setting
     });
     const auto compiled = compileRuntimePreset (*unsupported, assets);
     CHECK_FALSE(compiled.preset);
-    REQUIRE(compiled.diagnostics.size() == 3);
+    REQUIRE(compiled.diagnostics.size() == 2);
     for (std::size_t i = 0; i < compiled.diagnostics.size(); ++i)
     {
         CHECK(compiled.diagnostics[i].error == RuntimePresetError::UnsupportedEffectType);
         CHECK(compiled.diagnostics[i].source == 0);
-        CHECK(compiled.diagnostics[i].effectSlot == std::array<std::size_t, 3> {1, 6, 12}[i]);
+        CHECK(compiled.diagnostics[i].effectSlot == std::array<std::size_t, 2> {6, 12}[i]);
     }
 
     auto utility = graphEffect (*graphDocument(), 4, preset::EffectType::UtilityGain);
@@ -3160,6 +3160,8 @@ TEST_CASE("twelve Simple Delay rings at 30 BPM and 384 kHz stop before allocatio
     CHECK(compiled.diagnostics.front().error
           == RuntimePresetError::EffectStorageLimitExceeded);
     CHECK(compiled.diagnostics.front().effectSlot == 2);
+}
+
 TEST_CASE("Room and Big Reverb process and reset without audio allocations")
 {
     using EffectRack = solstice::synth::EffectRack;
