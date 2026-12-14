@@ -469,7 +469,7 @@ double loopGain (double raw, double fallback) noexcept
 
 struct ModelTransfer
 {
-    void prepare (double sampleRate) noexcept
+    void prepare (double sampleRate, bool pingPong = false) noexcept
     {
         constexpr double referenceRate = 48000.0;
         static constexpr std::array<std::array<double, 6>, 9> referenceSections {{
@@ -487,7 +487,8 @@ struct ModelTransfer
         }};
         const double scale = sampleRate / referenceRate;
         for (std::size_t index = 0; index < sections.size(); ++index)
-            sections[index] = remap (referenceSections[index], scale);
+            sections[index] = remap (pingPong ? removeLowShelf (referenceSections[index])
+                                              : referenceSections[index], scale);
     }
 
     double process (double input) noexcept
@@ -501,6 +502,32 @@ struct ModelTransfer
     void reset() noexcept { history = {}; }
 
 private:
+    // Returns the real roots of a0 + a1 z^-1 + a2 z^-2, larger root first.
+    static bool realRoots (double a0, double a1, double a2, double& high, double& low) noexcept
+    {
+        const auto discriminant = a1 * a1 - 4.0 * a0 * a2;
+        if (a0 == 0.0 || discriminant < 0.0)
+            return false;
+        high = (-a1 + std::sqrt (discriminant)) / (2.0 * a0);
+        low = (-a1 - std::sqrt (discriminant)) / (2.0 * a0);
+        return true;
+    }
+
+    // The measured fit puts the input and output DC blockers into one low shelf with a zero
+    // outside the unit circle. Ping Pong models those blockers and the per-pass high pass
+    // directly, so it removes that shelf, keeps its gain at Nyquist, and keeps the other
+    // root pair of the section.
+    static std::array<double, 6> removeLowShelf (std::array<double, 6> reference) noexcept
+    {
+        double zero = 0.0, otherZero = 0.0, pole = 0.0, otherPole = 0.0;
+        if (! realRoots (reference[0], reference[1], reference[2], zero, otherZero) || zero <= 1.0
+            || ! realRoots (reference[3], reference[4], reference[5], pole, otherPole))
+            return reference;
+        const auto gain = reference[0] * (1.0 + zero) / (1.0 + pole);
+        return {{gain, -gain * otherZero, 0.0,
+                 reference[3], -reference[3] * otherPole, 0.0}};
+    }
+
     static detail::Biquad remap (
         const std::array<double, 6>& reference, double scale) noexcept
     {
@@ -542,8 +569,11 @@ constexpr std::array<double, 16> modelMidOutputCorrection {{
     0.04807140, -0.04588374, 0.01964734, -0.01744593}};
 constexpr double modelZeroLengthMidGain = 0.3370586373;
 constexpr double modelZeroLengthSideGain = 0.2911189822;
-constexpr double modelPingPongLeftFeedbackGain = 2.25 / 2.45;
-constexpr double modelPingPongRightFeedbackGain = 2.45;
+constexpr double modelPingPongFeedbackGain = 0.8;
+// Equator2 runs one RBJ high pass per delay pass. Its lowest cutoff is 20 Hz and its
+// fixed resonance of 0.5 gives 1 / (2 Q) = 0.11786893 + 0.589344649 * 0.5.
+constexpr double modelPassHighPassHz = 20.0;
+constexpr double modelPassHighPassQ = 0.5 / (0.11786893 + 0.589344649 * 0.5);
 
 struct DelayState
 {
@@ -597,9 +627,10 @@ struct DelayState
             if (measuredTransfer)
             {
                 modelSideDecay = std::exp (-1.0 / rate);
+                modelDcCoefficient = 1.0 - std::exp (-2.0 * detail::pi * 10.0 / rate);
                 modelOutputCorrection = std::abs (rate - 48000.0) < 0.5;
-                transfer[0].prepare (rate);
-                transfer[1].prepare (rate);
+                transfer[0].prepare (rate, pingPong);
+                transfer[1].prepare (rate, pingPong);
                 // Correct the measured model 0 response without changing the delay timing.
                 modelCorrection[0] = detail::Biquad (
                     detail::BiquadResponse::Highpass,
@@ -611,6 +642,13 @@ struct DelayState
                     detail::BiquadResponse::Peaking,
                     detail::frequencyAngle (4238.302065, rate), 0.1, 1.13404);
                 modelCorrectionGain = std::pow (10.0, -0.988445501 / 20.0);
+                if (pingPong)
+                {
+                    // Ping Pong replaces the fitted low end with the Equator2 pass filter.
+                    modelCorrection[0] = detail::Biquad (detail::BiquadResponse::Highpass,
+                        detail::frequencyAngle (modelPassHighPassHz, rate), modelPassHighPassQ);
+                    modelCorrection[1] = {};
+                }
             }
             if (modelType != 0)
             {
@@ -719,6 +757,28 @@ struct DelayState
         return {gain * output[0], gain * output[1]};
     }
 
+    // Equator2 model 0 shares one DC state between its left and right samples.
+    // This removes only mid-channel DC and leaks low frequencies to the other side.
+    void blockSharedDc (std::array<double, 2>& value, double& state) const noexcept
+    {
+        for (auto& sample : value)
+        {
+            sample -= state;
+            state += modelDcCoefficient * sample;
+        }
+    }
+
+    static double correctModelMid (double value, std::array<double, 15>& history) noexcept
+    {
+        auto corrected = modelMidOutputCorrection[0] * value;
+        for (std::size_t index = 1; index < modelMidOutputCorrection.size(); ++index)
+            corrected += modelMidOutputCorrection[index] * history[index - 1];
+        for (std::size_t index = history.size(); index > 1; --index)
+            history[index - 1] = history[index - 2];
+        history[0] = value;
+        return corrected;
+    }
+
     void process (float& left, float& right) noexcept
     {
         if (kind == EffectType::SimpleDelay)
@@ -752,6 +812,14 @@ struct DelayState
         std::array<double, 2> next = input;
         if (kind == EffectType::ModelDelay)
         {
+            // Ping Pong writes the right line from the left output at unity gain.
+            auto mono = 0.5 * (input[0] + input[1]);
+            if (pingPong && measuredTransfer)
+            {
+                auto blocked = input;
+                blockSharedDc (blocked, modelInputDcState);
+                mono = 0.5 * (blocked[0] + blocked[1]);
+            }
             if (longTransferEnabled)
             {
                 for (std::size_t output = 0; output < 2; ++output)
@@ -774,16 +842,10 @@ struct DelayState
             else
             for (std::size_t ch = 0; ch < 2; ++ch)
             {
-                const auto pingPongFeedback = modelOutputCorrection
-                    ? (ch == 0 ? modelPingPongLeftFeedbackGain
-                               : modelPingPongRightFeedbackGain)
-                    : 1.0;
                 double signal = pingPong
-                    ? (ch == 0 ? inputGain * 0.5 * (input[0] + input[1])
-                                     + pingPongFeedback
-                                         * feedback[ch] * delayed[1]
-                               : pingPongFeedback
-                                     * feedback[ch] * delayed[0])
+                    ? (ch == 0 ? inputGain * mono
+                                     + modelPingPongFeedbackGain * feedback[0] * delayed[1]
+                               : delayed[0])
                     : inputGain * input[ch] + feedback[ch]
                         * ((1.0 - cross) * delayed[ch] + cross * delayed[1 - ch]);
                 const auto saturationAmount = 1.0 + 0.5 * modelType;
@@ -803,6 +865,8 @@ struct DelayState
                         next[ch] = modelCorrection[band].process (
                             next[ch], modelCorrectionHistory[ch][band]);
                     next[ch] *= modelCorrectionGain;
+                    if (pingPong && modelOutputCorrection)
+                        next[ch] = correctModelMid (next[ch], modelPingPongHistory[ch]);
                     const auto low = lowPass.process (next[ch], lowHistory[ch]);
                     next[ch] += lowPassAmount * (low - next[ch]);
                     const auto headroom = 1.0 + 0.6
@@ -836,14 +900,7 @@ struct DelayState
             if (modelOutputCorrection && ! longTransferEnabled
                 && cross == 0.0
                 && lowPassAmount <= 1.0e-8 && highPassAmount <= 1.0e-8)
-            {
-                correctedMid = modelMidOutputCorrection[0] * mid;
-                for (std::size_t index = 1; index < modelMidOutputCorrection.size(); ++index)
-                    correctedMid += modelMidOutputCorrection[index] * modelMidHistory[index - 1];
-                for (std::size_t index = modelMidHistory.size(); index > 1; --index)
-                    modelMidHistory[index - 1] = modelMidHistory[index - 2];
-                modelMidHistory[0] = mid;
-            }
+                correctedMid = correctModelMid (mid, modelMidHistory);
             if (modelOutputCorrection && ! longTransferEnabled && cross == 0.0
                 && lowPassAmount <= 1.0e-8 && highPassAmount <= 1.0e-8)
             {
@@ -858,6 +915,8 @@ struct DelayState
             }
             delayed = {correctedMid + correctedSide, correctedMid - correctedSide};
         }
+        else if (kind == EffectType::ModelDelay && measuredTransfer)
+            blockSharedDc (delayed, modelOutputDcState);
         left = finiteSample (dry[0] * input[0] + wet[0] * delayed[0]);
         right = finiteSample (dry[1] * input[1] + wet[1] * delayed[1]);
     }
@@ -874,6 +933,8 @@ struct DelayState
         longInput = {};
         modelMidHistory = {};
         modelSideState = 0.0;
+        modelInputDcState = modelOutputDcState = 0.0;
+        modelPingPongHistory = {};
         grains = {};
         seed = 1;
         grainClock = 0.0;
@@ -899,7 +960,9 @@ struct DelayState
     double modelCorrectionGain = 1.0;
     double modelSideState = 0.0;
     double modelSideDecay = 0.0;
+    double modelDcCoefficient = 0.0, modelInputDcState = 0.0, modelOutputDcState = 0.0;
     std::array<double, 15> modelMidHistory {};
+    std::array<std::array<double, 15>, 2> modelPingPongHistory {};
     std::array<ModelTransfer, 2> transfer;
     std::array<std::array<double, 2>, modelLongTransferTaps - 1> longInput {};
     struct Grain

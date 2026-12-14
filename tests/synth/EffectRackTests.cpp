@@ -748,9 +748,38 @@ TEST_CASE("Model Delay ping pong injects mono audio left and alternates feedback
     lanes.fx1Left[0] = 1.0F;
     process (config, lanes);
     CHECK(lanes.fx1Left[1] > 0.1F);
-    CHECK(lanes.fx1Right[1] == 0.0F);
+    CHECK(std::abs (lanes.fx1Right[1]) < 1.0e-3F);
     CHECK(lanes.fx1Left[2] > 0.0F);
     CHECK(lanes.fx1Right[2] > 0.01F);
+}
+
+TEST_CASE("Model Delay ping pong right line repeats the left output without feedback")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::ModelDelay;
+    effect.enabled = true;
+    effect.delay.length = {0.02, 0.02};
+    effect.modelDelay.wet = 1.0;
+    effect.modelDelay.feedback = 0.0;
+    effect.modelDelay.pingPong = true;
+    LaneBuffer<8192> lanes;
+    lanes.fx1Left[0] = 1.0F;
+    process (config, lanes);
+    constexpr std::size_t length = 1920;
+    const auto energy = [] (const std::array<float, 8192>& samples, std::size_t pass)
+    {
+        double sum = 0.0;
+        for (std::size_t i = pass * length; i < (pass + 1) * length; ++i)
+            sum += double (samples[i]) * samples[i];
+        return sum;
+    };
+    const auto firstLeft = energy (lanes.fx1Left, 1);
+    CHECK(firstLeft > 0.01);
+    CHECK(energy (lanes.fx1Right, 1) < 1.0e-3 * firstLeft);
+    CHECK(energy (lanes.fx1Right, 2) > 0.1 * firstLeft);
+    CHECK(energy (lanes.fx1Left, 3) < 0.05 * firstLeft);
 }
 
 TEST_CASE("Grain Delay keeps independent dry and wet paths and resets its grains and history")
