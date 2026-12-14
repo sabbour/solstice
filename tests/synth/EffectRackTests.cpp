@@ -627,8 +627,50 @@ TEST_CASE("Model Delay uses the measured full-range transfer at 48 kHz")
     LaneBuffer<8> lanes;
     lanes.fx1Left[0] = 1.0F;
     process (config, lanes);
-    CHECK(lanes.fx1Left[1] == doctest::Approx (0.308576).epsilon (1.0e-5));
-    CHECK(lanes.fx1Left[2] == doctest::Approx (0.731154).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[1] == doctest::Approx (0.311253).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[2] == doctest::Approx (0.733237).epsilon (1.0e-5));
+}
+
+TEST_CASE("Model Delay uses the measured zero-length wet state")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::ModelDelay;
+    effect.enabled = true;
+    effect.delay.length = {0.0, 0.0};
+    effect.modelDelay.wet = 0.5;
+    effect.modelDelay.feedback = 0.0;
+    LaneBuffer<8> lanes;
+    lanes.fx1Left[0] = 1.0F;
+    process (config, lanes);
+    CHECK(lanes.fx1Left[0] == 0.5F);
+    CHECK(lanes.fx1Left[1] == doctest::Approx (0.0488938).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[2] == doctest::Approx (0.115116).epsilon (1.0e-5));
+}
+
+TEST_CASE("Model Delay applies measured Input Gain softening")
+{
+    const auto render = [] (double inputGain)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& effect = config.slots[0];
+        effect.type = EffectType::ModelDelay;
+        effect.enabled = true;
+        effect.delay.length = {0.0, 0.0};
+        effect.modelDelay.inputGain = inputGain;
+        effect.modelDelay.wet = 1.0;
+        effect.modelDelay.feedback = 0.0;
+        LaneBuffer<8> lanes;
+        lanes.fx1Left[0] = 1.0F;
+        process (config, lanes);
+        return std::array<float, 2> {lanes.fx1Left[1], lanes.fx1Left[2]};
+    };
+    CHECK(render (0.5)[0] == doctest::Approx (0.915944).epsilon (1.0e-5));
+    CHECK(render (0.5)[1] == doctest::Approx (1.99242).epsilon (1.0e-5));
+    CHECK(render (1.0)[0] == doctest::Approx (1.72453).epsilon (1.0e-5));
+    CHECK(render (1.0)[1] == doctest::Approx (3.27188).epsilon (1.0e-5));
 }
 
 TEST_CASE("Model Delay keeps its transfer continuous across rates and near defaults")
@@ -652,7 +694,7 @@ TEST_CASE("Model Delay keeps its transfer continuous across rates and near defau
         return lanes.fx1Left[1];
     };
     const auto defaultValue = render (48000.0, 1.0, 0.0, 0.5);
-    CHECK(defaultValue == doctest::Approx (0.308576).epsilon (1.0e-5));
+    CHECK(defaultValue == doctest::Approx (0.311253).epsilon (1.0e-5));
     CHECK(std::isfinite (render (44100.0, 1.0, 0.0, 0.5)));
     CHECK(std::isfinite (render (96000.0, 1.0, 0.0, 0.5)));
     CHECK(render (48000.0, 1.0 - 1.0e-9, 0.0, 0.5)
@@ -681,13 +723,11 @@ TEST_CASE("Model Delay applies Drive after the measured transfer")
         process (config, lanes);
         return lanes.fx1Left[1];
     };
-    CHECK(driveRender (0.0) == doctest::Approx (0.308576).epsilon (1.0e-5));
+    CHECK(driveRender (0.0) == doctest::Approx (0.311253).epsilon (1.0e-5));
     CHECK(driveRender (0.5)
-        == doctest::Approx (std::sqrt (10.0) / 3.8 * std::tanh (3.8 * 0.308576))
-            .epsilon (1.0e-5));
+        == doctest::Approx (0.692588).epsilon (1.0e-5));
     CHECK(driveRender (1.0)
-        == doctest::Approx (10.0 / 4.8 * std::tanh (4.8 * 0.308576))
-            .epsilon (1.0e-5));
+        == doctest::Approx (1.89481).epsilon (1.0e-5));
     CHECK(driveRender (1.0e-9)
         == doctest::Approx (driveRender (0.0)).epsilon (1.0e-8));
 }

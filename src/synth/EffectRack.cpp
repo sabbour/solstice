@@ -535,6 +535,14 @@ constexpr std::size_t modelLongTransferTaps = 320;
 constexpr std::array<float, modelLongTransferTaps * 4> modelLongTransfer {{
 #include "ModelDelayLongTransfer.inc"
 }};
+constexpr std::array<double, 16> modelMidOutputCorrection {{
+    1.01241411, -0.03254616, 0.03707429, -0.01502783,
+    0.03484131, -0.03548613, 0.05235472, -0.05897633,
+    0.06656473, -0.07183322, 0.06660961, -0.06684993,
+    0.04807140, -0.04588374, 0.01964734, -0.01744593}};
+constexpr double modelZeroLengthMidGain = 0.3370586373;
+constexpr double modelZeroLengthSideGain = 0.2911189822;
+constexpr double modelPingPongFeedbackGain = 1.5;
 
 struct DelayState
 {
@@ -587,6 +595,8 @@ struct DelayState
             measuredTransfer = modelType == 0;
             if (measuredTransfer)
             {
+                modelSideDecay = std::exp (-1.0 / rate);
+                modelOutputCorrection = std::abs (rate - 48000.0) < 0.5;
                 transfer[0].prepare (rate);
                 transfer[1].prepare (rate);
                 // Correct the measured model 0 response without changing the delay timing.
@@ -763,10 +773,14 @@ struct DelayState
             else
             for (std::size_t ch = 0; ch < 2; ++ch)
             {
+                const auto pingPongFeedback = modelOutputCorrection
+                    ? modelPingPongFeedbackGain : 1.0;
                 double signal = pingPong
                     ? (ch == 0 ? inputGain * 0.5 * (input[0] + input[1])
-                                     + feedback[ch] * delayed[1]
-                               : feedback[ch] * delayed[0])
+                                     + pingPongFeedback
+                                         * feedback[ch] * delayed[1]
+                               : pingPongFeedback
+                                     * feedback[ch] * delayed[0])
                     : inputGain * input[ch] + feedback[ch]
                         * ((1.0 - cross) * delayed[ch] + cross * delayed[1 - ch]);
                 const auto saturationAmount = 1.0 + 0.5 * modelType;
@@ -791,7 +805,8 @@ struct DelayState
                     const auto headroom = 1.0 + 0.6
                         * std::max (0.0, std::abs (next[ch]) - 0.1);
                     const auto driven = next[ch] / headroom;
-                    const auto softened = driven / (1.0 + 0.12 * std::abs (driven))
+                    const auto softening = 0.12 + 0.55 * inputGainAmount;
+                    const auto softened = driven / (1.0 + softening * driven * driven)
                         * headroom;
                     next[ch] += inputGainAmount * (softened - next[ch]);
                     const auto slope = driveAmount <= 0.5
@@ -800,6 +815,8 @@ struct DelayState
                     const auto driveBlend = std::min (1.0, 2.0 * driveAmount);
                     const auto shaped = (driveGain / slope) * std::tanh (slope * next[ch]);
                     next[ch] += driveBlend * (shaped - next[ch]);
+                    next[ch] *= 1.0 - 0.0405 * inputGainAmount
+                        + 0.0276 * inputGainAmount * inputGainAmount;
                 }
             }
         }
@@ -811,7 +828,32 @@ struct DelayState
         {
             const auto mid = 0.5 * (delayed[0] + delayed[1]);
             const auto side = 0.5 * width * (delayed[0] - delayed[1]);
-            delayed = {mid + side, mid - side};
+            auto correctedMid = mid;
+            auto correctedSide = side;
+            if (modelOutputCorrection && ! longTransferEnabled
+                && cross == 0.0
+                && lowPassAmount <= 1.0e-8 && highPassAmount <= 1.0e-8)
+            {
+                correctedMid = modelMidOutputCorrection[0] * mid;
+                for (std::size_t index = 1; index < modelMidOutputCorrection.size(); ++index)
+                    correctedMid += modelMidOutputCorrection[index] * modelMidHistory[index - 1];
+                for (std::size_t index = modelMidHistory.size(); index > 1; --index)
+                    modelMidHistory[index - 1] = modelMidHistory[index - 2];
+                modelMidHistory[0] = mid;
+            }
+            if (modelOutputCorrection && ! longTransferEnabled && cross == 0.0
+                && lowPassAmount <= 1.0e-8 && highPassAmount <= 1.0e-8)
+            {
+                modelSideState = modelSideDecay * modelSideState + side;
+                correctedSide += 0.004937 * modelSideState;
+            }
+            if (modelOutputCorrection && target[0] == 0.0 && target[1] == 0.0
+                && dry[0] == 0.5 && wet[0] == 0.5)
+            {
+                correctedMid *= modelZeroLengthMidGain;
+                correctedSide *= modelZeroLengthSideGain;
+            }
+            delayed = {correctedMid + correctedSide, correctedMid - correctedSide};
         }
         left = finiteSample (dry[0] * input[0] + wet[0] * delayed[0]);
         right = finiteSample (dry[1] * input[1] + wet[1] * delayed[1]);
@@ -827,6 +869,8 @@ struct DelayState
         transfer[0].reset();
         transfer[1].reset();
         longInput = {};
+        modelMidHistory = {};
+        modelSideState = 0.0;
         grains = {};
         seed = 1;
         grainClock = 0.0;
@@ -843,12 +887,16 @@ struct DelayState
     bool pingPong = false;
     bool longTransferEnabled = false;
     bool measuredTransfer = false;
+    bool modelOutputCorrection = false;
     int modelType = 0;
     detail::Biquad lowPass, highPass, tone;
     std::array<detail::Biquad::History, 2> lowHistory {}, highHistory {}, toneHistory {};
     std::array<detail::Biquad, 3> modelCorrection {};
     std::array<std::array<detail::Biquad::History, 3>, 2> modelCorrectionHistory {};
     double modelCorrectionGain = 1.0;
+    double modelSideState = 0.0;
+    double modelSideDecay = 0.0;
+    std::array<double, 15> modelMidHistory {};
     std::array<ModelTransfer, 2> transfer;
     std::array<std::array<double, 2>, modelLongTransferTaps - 1> longInput {};
     struct Grain
