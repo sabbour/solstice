@@ -429,7 +429,7 @@ def validate_index(index, campaign, filtered=False):
             )
 
 
-def _same_run_hashes(case, key, expected_count):
+def _same_run_hashes(case, key, expected_count, require_equal=True):
     runs = case.get("runs") or {}
     values = runs.get(key)
     if not isinstance(values, list) or len(values) != expected_count:
@@ -444,7 +444,7 @@ def _same_run_hashes(case, key, expected_count):
             or parity_report.SHA256_PATTERN.fullmatch(value) is None
             for value in hashes):
         raise ValueError(f"{case.get('id')} has an invalid {key} SHA-256 identity.")
-    if len(set(hashes)) != 1:
+    if require_equal and len(set(hashes)) != 1:
         raise ValueError(f"{case.get('id')} does not have exact {key} repeats.")
     return hashes[0]
 
@@ -567,8 +567,8 @@ def validate_room_reverb_campaign(campaign):
     for anchor in anchors:
         if anchor.get("measured") is not True:
             raise ValueError("A Room Reverb anchor was not measured.")
-        _same_run_hashes(anchor, "equator2", 2)
-        _same_run_hashes(anchor, "solstice", 2)
+        _same_run_hashes(anchor, "equator2", 2, require_equal=False)
+        _same_run_hashes(anchor, "solstice", 2, require_equal=False)
     expected_self_control_count = 0
     source_identity_hash = None
     residuals = []

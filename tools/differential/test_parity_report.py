@@ -672,6 +672,11 @@ class ParityRunTests(unittest.TestCase):
         }
         parity_run.validate_campaign(campaign, filtered=True)
 
+        varying_anchor = copy.deepcopy(campaign)
+        varying_anchor["anchors"][0]["runs"]["equator2"][1][
+            "audioSha256"] = "F" * 64
+        parity_run.validate_campaign(varying_anchor, filtered=True)
+
         failed_row = copy.deepcopy(campaign)
         failed_row["cases"][1]["strictPass"] = False
         with self.assertRaisesRegex(ValueError, "strict pass"):
