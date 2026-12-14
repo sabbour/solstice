@@ -135,6 +135,11 @@ ROOM_REVERB_CASE_PAIR_COUNT = 39
 ROOM_REVERB_ANCHOR_PAIR_COUNT = 6
 ROOM_REVERB_PAIR_COUNT = 45
 ROOM_REVERB_WAV_COUNT = 90
+ROOM_REVERB_DIRECT_METRIC_NAMES = {
+    "onsetFrame", "loudLevelDb", "softLevelDb", "sideToMidDb",
+    "tail1LevelDb", "tail1DecayDb", "tail2LevelDb", "tail2DecayDb",
+    *{f"windowBand{number:02d}Db" for number in range(11)},
+}
 ROOM_REVERB_METRIC_NAMES = {
     "outputRmsDb", "peakDb", "midRmsDb", "sideRmsDb", "gestureDb",
     "onsetFrame", "loudLevelDb", "softLevelDb", "sideToMidDb",
@@ -337,6 +342,12 @@ def validate_index(index, campaign, filtered=False):
         index["expectedPairs"] = expected_pairs
         index["minimumPairs"] = expected_pairs
         if room_reverb:
+            for entry in entries:
+                if entry.get("caseId") in EXPECTED_ROOM_REVERB_CASE_IDS:
+                    case = campaign_rows[entry["caseId"]]
+                    if entry.get("metrics") != case.get("metrics"):
+                        raise ValueError(
+                            f"{entry['caseId']} index metrics differ from campaign metrics.")
             room_case_ids = set(EXPECTED_ROOM_REVERB_CASE_IDS)
             case_pairs = sum(
                 len(entry.get("runs") or []) for entry in entries
@@ -374,6 +385,25 @@ def validate_index(index, campaign, filtered=False):
                 raise ValueError(
                     "The Room Reverb index does not name 90 unique WAV files.")
             index["wavFileCount"] = len(wav_paths)
+            anchors = [
+                entry for entry in entries
+                if entry.get("kind") == "anchor"
+                and entry.get("caseId", "").startswith("anchor-wavetable-default-")
+            ]
+            expected_anchors = (
+                ("anchor-wavetable-default-1", 0),
+                ("anchor-wavetable-default-2", 10),
+                ("anchor-wavetable-default-3", 13),
+            )
+            if [(entry.get("caseId"), entry.get("position"))
+                    for entry in anchors] != list(expected_anchors):
+                raise ValueError(
+                    "The Room Reverb index anchor schedule is incomplete.")
+            if any(
+                    entry.get("pairCount") != 2 or len(entry.get("runs") or []) != 2
+                    for entry in anchors):
+                raise ValueError(
+                    "Each Room Reverb anchor needs exactly two pairs.")
     else:
         index["expectedPairs"] = EXPECTED_PAIR_COUNT
         index["minimumPairs"] = EXPECTED_PAIR_COUNT
@@ -482,6 +512,21 @@ def validate_room_reverb_campaign(campaign):
     expected_ids = list(EXPECTED_ROOM_REVERB_CASE_IDS)
     if [case.get("id") for case in cases] != expected_ids:
         raise ValueError("The Room Reverb campaign case IDs changed.")
+    anchors = campaign.get("anchors")
+    expected_anchors = [
+        ("anchor-wavetable-default", 0),
+        ("anchor-wavetable-default", 10),
+        ("anchor-wavetable-default", 13),
+    ]
+    if (not isinstance(anchors, list)
+            or [(anchor.get("id"), anchor.get("position"))
+                for anchor in anchors] != expected_anchors):
+        raise ValueError("The Room Reverb anchor schedule changed.")
+    for anchor in anchors:
+        if anchor.get("measured") is not True:
+            raise ValueError("A Room Reverb anchor was not measured.")
+        _same_run_hashes(anchor, "equator2", 2)
+        _same_run_hashes(anchor, "solstice", 2)
     expected_self_control_count = 0
     source_identity_hash = None
     residuals = []
@@ -493,6 +538,14 @@ def validate_room_reverb_campaign(campaign):
         expected_self_control_count += int(expected_self_control)
         if case.get("strictPass") is not True:
             raise ValueError(f"{case_id} has no strict pass.")
+        direct_metrics = case.get("metrics")
+        if not isinstance(direct_metrics, dict) or set(direct_metrics) != (
+                ROOM_REVERB_DIRECT_METRIC_NAMES):
+            raise ValueError(f"{case_id} has an incomplete direct metric set.")
+        if any(
+                not _validate_isolated_metric(case_id, metric)
+                for metric in direct_metrics.values()):
+            raise ValueError(f"{case_id} has a failing direct metric.")
         if case.get("metricsComplete") is not True or case.get("metricsPass") is not True:
             raise ValueError(f"{case_id} has incomplete or failing transfer metrics.")
         if case.get("tailMetricsComplete") is not True:
@@ -522,7 +575,7 @@ def validate_room_reverb_campaign(campaign):
                 raise ValueError(f"{case_id} does not have exact {name}.")
         if case.get("audio", {}).get("repeatsPerEngine") != 3:
             raise ValueError(f"{case_id} does not have three repeats per engine.")
-        _same_run_hashes(case, "equator2", 3)
+        equator2_hash = _same_run_hashes(case, "equator2", 3)
         paired_hash = _same_run_hashes(case, "pairedDry", 3)
         _same_run_hashes(case, "solstice", 3)
         paired_preset_hash = case.get("preset", {}).get("pairedDrySha256")
@@ -532,6 +585,10 @@ def validate_room_reverb_campaign(campaign):
         if expected_self_control:
             if case.get("sourceSampleIdentity") is not False:
                 raise ValueError(f"{case_id} has the wrong source identity control state.")
+            if (paired_preset_hash != case.get("preset", {}).get("sha256")
+                    or paired_hash != equator2_hash):
+                raise ValueError(
+                    f"{case_id} does not bind the paired input to its source.")
         else:
             if case.get("sourceSampleIdentity") is not True:
                 raise ValueError(f"{case_id} does not pass source sample identity.")
