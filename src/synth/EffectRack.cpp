@@ -579,14 +579,14 @@ struct DelayState
                 // Correct the measured model 0 response without changing the delay timing.
                 modelCorrection[0] = detail::Biquad (
                     detail::BiquadResponse::Highpass,
-                    detail::frequencyAngle (13.4966233, rate), 0.730782305);
+                    detail::frequencyAngle (2.437635853, rate), 0.1);
                 modelCorrection[1] = detail::Biquad (
                     detail::BiquadResponse::Peaking,
-                    detail::frequencyAngle (41.8351972, rate), 5.0, 9.42270113);
+                    detail::frequencyAngle (24.270633312, rate), 0.667496342, 8.378862565);
                 modelCorrection[2] = detail::Biquad (
                     detail::BiquadResponse::Peaking,
-                    detail::frequencyAngle (3999.99303, rate), 0.20000163, 0.451258859);
-                modelCorrectionGain = std::pow (10.0, -0.207289091 / 20.0);
+                    detail::frequencyAngle (4238.302065, rate), 0.1, 1.13404);
+                modelCorrectionGain = std::pow (10.0, -1.028445501 / 20.0);
             }
             if (modelType != 0)
             {
