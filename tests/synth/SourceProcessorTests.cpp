@@ -2988,6 +2988,22 @@ TEST_CASE("the compiler reads Chorus settings for the active slot and uses omitt
     CHECK(chorus.dryWet == 0.25F);
 }
 
+TEST_CASE("the compiler models the measured delay length load state")
+{
+    const GeneratedAssets assets;
+    auto document = graphEffect (
+        *graphDocument(), 1, preset::EffectType::SimpleDelay);
+    document = graphEdit (*document, "Effect 1 Delay Left Length", "0.1");
+    document = graphEdit (*document, "Effect 1 Delay Right Length", "0.7");
+    document = graphEdit (*document, "Effect 1 LR Delay Link Enabled", "0");
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    const auto& length = compiled.preset->effects.slots[0].delay.length;
+    CHECK(length[0] == doctest::Approx (0.7));
+    CHECK(length[1] == doctest::Approx (0.7));
+    CHECK_FALSE(compiled.preset->effects.slots[0].delay.link);
+}
+
 TEST_CASE("the compiler reports every unsupported active effect type and setting")
 {
     const GeneratedAssets assets;
@@ -3029,6 +3045,31 @@ TEST_CASE("a bypassed effect rack ignores unsupported effect settings and routin
     REQUIRE(bypassed.preset);
     CHECK(bypassed.diagnostics.empty());
     CHECK(bypassed.preset->effects.bypass);
+}
+
+TEST_CASE("the delay graph changes tempo and resets without audio allocations")
+{
+    using solstice::synth::EffectType;
+    auto runtime = compileRuntimePreset (*graphDocument(), GeneratedAssets {});
+    REQUIRE(runtime.preset);
+    auto& slot = runtime.preset->effects.slots[5];
+    slot.type = EffectType::SimpleDelay;
+    slot.enabled = true;
+    slot.delay.sync = true;
+    PresetProcessor processor (*runtime.preset, 384000.0);
+    StereoBlock output;
+    PerformanceSnapshot performance;
+    performance.tempoBpm = 30.0;
+    allocationCount = 0;
+    countAllocations = true;
+    processor.processBlock (output, &graphNote, 1, StereoBlock::frames, performance);
+    performance.tempoBpm = 180.0;
+    processor.processBlock (output, nullptr, 0, StereoBlock::frames, performance);
+    processor.reset();
+    processor.processBlock (output, nullptr, 0, StereoBlock::frames, performance);
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+    CHECK_FALSE(std::any_of (output.left.begin(), output.left.end(), [] (float value) { return value != 0.0F; }));
 }
 
 TEST_CASE("a silent Utility Gain lane does not require its source asset")

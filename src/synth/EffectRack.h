@@ -112,6 +112,21 @@ struct EffectFilterConfig
     float dryWet = 1.0F;
 };
 
+/** Shared delay times and switches. The settings own no state and copy without failure on any thread. */
+struct DelayTimingConfig
+{
+    std::array<double, 2> length {0.25, 0.25};
+    bool sync = false;
+    bool link = true;
+};
+
+/** Simple Delay channel settings. The settings own no state and copy without failure on any thread. */
+struct SimpleDelayConfig
+{
+    std::array<double, 2> feedback {0.1, 0.1};
+    std::array<double, 2> wet {0.6, 0.6};
+};
+
 /**
  * One compiled effect slot. The slot owns copied values and has no state.
  * Any thread can copy it without failure.
@@ -125,6 +140,8 @@ struct EffectSlotConfig
     SimpleDistortionConfig simpleDistortion;
     EqualizerConfig equalizer;
     EffectFilterConfig filter;
+    DelayTimingConfig delay;
+    SimpleDelayConfig simpleDelay;
     // Utility coefficients map left and right input to each output before lane gain.
     std::array<std::array<float, 2>, 2> utilityStereo {{{1.0F, 0.0F}, {0.0F, 1.0F}}};
     ChorusConfig chorus;
@@ -159,8 +176,9 @@ public:
     // Audio thread. Overwrites four distinct buffers of at least frames samples.
     // Mixed transfers FX 1 into FX 2 and clears FX 1. Parallel keeps them separate.
     // Empty and disabled slots pass audio unchanged. Bypass leaves both inputs unchanged.
+    // Invalid tempo uses 120 BPM. Tempo changes do not allocate or clear a delay tail.
     void processBlock (float* fx1Left, float* fx1Right, float* fx2Left, float* fx2Right,
-                       std::size_t frames) noexcept;
+                       std::size_t frames, double tempoBpm = 120.0) noexcept;
 
 private:
     struct State;

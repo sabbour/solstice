@@ -160,6 +160,7 @@ struct PerformanceSnapshot
     // Normalized Volume value. It applies only when masterEnabled is true.
     float master = 1.0F;
     bool masterEnabled = false;
+    double tempoBpm = 120.0;
 };
 
 /** Identifies a compile error. Any thread can copy this value without failure. */

@@ -24,11 +24,12 @@ struct LaneBuffer
 using Lanes = LaneBuffer<>;
 
 template<std::size_t Frames>
-void process (const EffectRackConfig& config, LaneBuffer<Frames>& lanes)
+void process (const EffectRackConfig& config, LaneBuffer<Frames>& lanes, double rate = 48000.0,
+              double bpm = 120.0)
 {
-    EffectRack rack (config);
+    EffectRack rack (config, rate);
     rack.processBlock (lanes.fx1Left.data(), lanes.fx1Right.data(),
-                       lanes.fx2Left.data(), lanes.fx2Right.data(), lanes.fx1Left.size());
+                       lanes.fx2Left.data(), lanes.fx2Right.data(), lanes.fx1Left.size(), bpm);
 }
 
 template<std::size_t Frames>
@@ -467,7 +468,7 @@ TEST_CASE("implemented effects accept a deterministic musical note and release t
 {
     for (const auto type : {EffectType::Bitcrusher, EffectType::SimpleDistortion,
                             EffectType::Equalizer, EffectType::Filter,
-                            EffectType::UtilityGain})
+                            EffectType::SimpleDelay, EffectType::UtilityGain})
     {
         CAPTURE(static_cast<int> (type));
         EffectRackConfig config;
@@ -489,5 +490,86 @@ TEST_CASE("implemented effects accept a deterministic musical note and release t
             [] (const float value) { return std::isfinite (value); }));
         CHECK(std::all_of (lanes.fx1Right.begin(), lanes.fx1Right.end(),
             [] (const float value) { return std::isfinite (value); }));
+    }
+}
+
+TEST_CASE("Simple Delay mixes each channel and keeps feedback across blocks in either lane")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    for (const auto slot : {0U, 11U})
+    {
+        auto& effect = config.slots[slot];
+        effect.type = EffectType::SimpleDelay;
+        effect.enabled = true;
+        effect.delay.length = {0.0, 1.0};
+        effect.delay.link = false;
+        effect.simpleDelay.feedback = {0.5, 0.0};
+        effect.simpleDelay.wet = {0.75, 1.0};
+    }
+    LaneBuffer<1024> first, second;
+    first.fx1Left[1023] = first.fx2Left[1023] = 1.0F;
+    first.fx1Right[0] = first.fx2Right[0] = -1.0F;
+    EffectRack rack (config, 1000.0);
+    const auto render = [&] (auto& lanes)
+    {
+        rack.processBlock (lanes.fx1Left.data(), lanes.fx1Right.data(), lanes.fx2Left.data(),
+                           lanes.fx2Right.data(), lanes.fx1Left.size());
+    };
+    render (first);
+    render (second);
+    CHECK(first.fx1Left.back() == 1.0F);
+    CHECK(first.fx1Right.front() == -1.0F);
+    CHECK(second.fx1Left[0] == 0.75F);
+    CHECK(second.fx1Left[1] == 0.375F);
+    CHECK(second.fx1Right[2001 - 1024] == -1.0F);
+    CHECK(second.fx1Left == second.fx2Left);
+    CHECK(second.fx1Right == second.fx2Right);
+}
+
+TEST_CASE("Simple Delay follows tempo with linked left and right taps")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::SimpleDelay;
+    effect.enabled = true;
+    effect.delay.length = {0.0, 0.375};
+    effect.delay.sync = true;
+    effect.simpleDelay.wet = {1.0, 1.0};
+    effect.simpleDelay.feedback = {0.0, 0.0};
+    for (const auto [bpm, delay] : {std::pair {60.0, 251U}, {120.0, 126U}})
+    {
+        LaneBuffer<1024> audio;
+        audio.fx1Left[0] = 1.0F;
+        audio.fx1Right[0] = -0.5F;
+        process (config, audio, 1000.0, bpm);
+        CHECK_FALSE(std::any_of (audio.fx1Left.begin() + 1, audio.fx1Left.begin() + delay,
+                                 [] (float value) { return value != 0.0F; }));
+        CHECK(audio.fx1Left[delay] == 1.0F);
+        CHECK(audio.fx1Right[delay] == -0.5F);
+    }
+}
+
+TEST_CASE("Delay rack prepares all twelve rings at the active sample rate")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    for (auto& slot : config.slots)
+    {
+        slot.type = EffectType::SimpleDelay;
+        slot.enabled = true;
+        slot.delay.length = {0.25, 0.25};
+        slot.simpleDelay.feedback = {0.0, 0.0};
+        slot.simpleDelay.wet = {1.0, 1.0};
+    }
+    for (const double rate : {44100.0, 48000.0, 96000.0})
+    {
+        LaneBuffer<4096> audio;
+        audio.fx1Left[0] = 1.0F;
+        EffectRack rack (config, rate);
+        rack.processBlock (audio.fx1Left.data(), audio.fx1Right.data(),
+                          audio.fx2Left.data(), audio.fx2Right.data(), audio.fx1Left.size(), 120.0);
+        CHECK(audio.fx1Left[0] == 1.0F);
     }
 }
