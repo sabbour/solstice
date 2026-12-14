@@ -308,6 +308,24 @@ class ParityRunTests(unittest.TestCase):
         self.assertEqual(selected["SOLSTICE_DIFFERENTIAL_FILTER"], "chorus")
         self.assertEqual(base["SOLSTICE_DIFFERENTIAL_FILTER"], "old")
 
+    def test_provenance_records_source_manifest_and_runner_hashes(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            executable = Path(root_name) / "runner.exe"
+            executable.write_bytes(b"built-runner")
+            with mock.patch.object(
+                parity_run, "git",
+                side_effect=lambda *arguments:
+                    "0123456789abcdef" if arguments[0] == "rev-parse" else "",
+            ):
+                provenance = parity_run.campaign_provenance(executable)
+            self.assertEqual(provenance["sourceRevision"], "0123456789abcdef")
+            self.assertFalse(provenance["sourceDirty"])
+            self.assertEqual(
+                provenance["manifestSha256"], parity_run.manifest_hash())
+            self.assertEqual(
+                provenance["runnerSha256"], parity_run.file_hash(executable))
+            self.assertEqual(provenance["build"], "built-from-source")
+
     def test_full_campaign_requires_exact_ids_anchors_and_status_counts(self):
         campaign = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
         parity_run.validate_campaign(campaign)
@@ -366,7 +384,7 @@ class ParityRunTests(unittest.TestCase):
             with (
                 mock.patch.object(parity_run, "DEFAULT_EXE", executable),
                 mock.patch.object(parity_run, "run_id", return_value="run"),
-                mock.patch.object(parity_run, "build_runner"),
+                mock.patch.object(parity_run, "build_runner") as build_runner,
                 mock.patch.object(parity_run.subprocess, "run", side_effect=run),
                 mock.patch.object(
                     parity_run, "bind_campaign",
@@ -380,6 +398,7 @@ class ParityRunTests(unittest.TestCase):
                     parity_run.main(
                         ["--root", str(root), "--no-web-audio"]),
                     1)
+                build_runner.assert_called_once_with()
                 print_outputs.assert_called_once()
 
 
