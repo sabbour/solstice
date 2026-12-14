@@ -21,6 +21,7 @@ Read `docs/ARCHITECTURE.md`, `docs/specs/README.md` and the feature spec that yo
 - Review findings must identify a reproducible failure, user harm, data-loss path, or architecture break. Do not add ceremony or blocker labels without direct evidence.
 - Use `docs/specs/CONTROL_MATRIX.md` and `preset-schema/2.0.11.document.json` as generated views from the same source.
 - Never commit ROLI binaries, factory samples, or proprietary extracted assets.
+- Keep parity WAV files, MP3 files, and web bundles in local run folders outside Git. Do not publish them.
 - Document each public header: ownership and lifetime, the thread that can call each function, and the failure contract. In source files, add comments only for behavior that is not obvious from the code.
 - Write code comments, commit messages, docs, issue text, pull request text, and UI strings in Simple Technical English. Remove all fine print. See `Writing` in `CONTRIBUTING.md`.
 - Write designs and specs for a human reader. Explain what the work delivers, the problem, and the reason for each decision in connected paragraphs. Do not stitch rule-compliant sentences into a list. Start from `docs/specs/TEMPLATE.md` or `docs/design/TEMPLATE.md`.

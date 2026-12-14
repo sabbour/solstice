@@ -6,9 +6,10 @@ This is the one command for every campaign run. Each run writes a new folder
 case, `index.json`, `campaign.json`, and the local `report.html`. The WAV files
 stay on the local computer. Do not commit or upload them.
 
-By default, ffmpeg also writes the static site folder `site/` with 320 kbps MP3
-copies for the players. The site folder is the only part of a run that you can
-publish on the `gh-pages` branch.
+By default, ffmpeg also writes a 320 kbps MP3 copy of each WAV file for the
+players, and the tool writes the public-safe bundle `public/`. The bundle has
+only the rows that use no asset file. These files also stay on the local
+computer. Do not publish them.
 """
 
 import argparse

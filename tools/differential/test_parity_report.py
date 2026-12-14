@@ -4,6 +4,7 @@
 import array
 import json
 import math
+import shutil
 import struct
 import tempfile
 import unittest
@@ -44,8 +45,9 @@ def engine_runs(count):
 
 def write_run(run_dir):
     pairs = []
-    for case_id in ("mismatch-case", "anchor-wavetable-default-1"):
-        for run in (1, 2) if case_id == "mismatch-case" else (1,):
+    rendered = {"mismatch-case": (1, 2), "asset-case": (1,), "anchor-wavetable-default-1": (1,)}
+    for case_id, numbers in rendered.items():
+        for run in numbers:
             equator2 = f"{case_id}/run-{run}-equator2-a.wav"
             solstice = f"{case_id}/run-{run}-solstice-b.wav"
             write_wav(run_dir / equator2, 0.5)
@@ -64,17 +66,22 @@ def write_run(run_dir):
              "runs": runs("mismatch-case")},
             {"caseId": "blocked-case", "kind": "case", "family": "Effects", "status": "blocked",
              "firstFailure": blocker, "metrics": {}, "runs": []},
+            {"caseId": "asset-case", "kind": "case", "family": "Sources", "status": "metric-pass",
+             "firstFailure": None, "metrics": {}, "runs": runs("asset-case")},
             {"caseId": "anchor-wavetable-default-1", "kind": "anchor", "position": 0,
              "family": "Load history", "status": "anchor", "firstFailure": None, "metrics": {},
              "runs": runs("anchor-wavetable-default-1")},
         ],
     }
     campaign = {
-        "schema": parity_report.CAMPAIGN_SCHEMA, "caseCount": 2,
+        "schema": parity_report.CAMPAIGN_SCHEMA, "caseCount": 3,
         "cases": [
-            {"id": "mismatch-case", "status": "mismatch", "source": "Sampler",
+            {"id": "mismatch-case", "status": "mismatch", "source": "pink-noise", "assets": [],
              "runs": {"equator2": engine_runs(2), "solstice": engine_runs(2)}},
-            {"id": "blocked-case", "status": "blocked", "firstFailure": blocker},
+            {"id": "blocked-case", "status": "blocked", "firstFailure": blocker, "assets": []},
+            {"id": "asset-case", "status": "metric-pass", "source": "pink-noise",
+             "assets": [{"kind": "wavetable", "id": "table", "inputs": []}],
+             "runs": {"equator2": engine_runs(1), "solstice": engine_runs(1)}},
         ],
         "anchors": [{"id": "anchor-wavetable-default", "position": 0, "measured": True,
                      "runs": {"equator2": engine_runs(1), "solstice": engine_runs(1)}}],
@@ -95,15 +102,18 @@ class ParityReportTests(unittest.TestCase):
         self.folder.cleanup()
 
     def test_report_has_one_row_for_each_case_anchor_and_blocker(self):
-        output, site, report = parity_report.write_report(self.run_dir / "index.json", workers=1)
+        output, public, report = parity_report.write_report(self.run_dir / "index.json", workers=1)
 
         self.assertEqual(output, self.run_dir.resolve() / "report.html")
-        self.assertIsNone(site)
-        self.assertFalse((self.run_dir / parity_report.SITE_FOLDER).exists())
+        self.assertIsNone(public)
+        self.assertIsNone(report["public"])
+        self.assertFalse((self.run_dir / parity_report.PUBLIC_FOLDER).exists())
         cases = {case["id"]: case for case in report["cases"]}
-        self.assertEqual(list(cases), ["mismatch-case", "blocked-case", "anchor-wavetable-default-1"])
+        self.assertEqual(list(cases),
+                         ["mismatch-case", "blocked-case", "asset-case", "anchor-wavetable-default-1"])
         self.assertEqual(report["counts"]["mismatch"], 1)
         self.assertEqual(report["counts"]["blocked"], 1)
+        self.assertEqual(report["counts"]["metric-pass"], 1)
         self.assertEqual(report["counts"]["anchor"], 1)
 
         blocked = cases["blocked-case"]
@@ -114,13 +124,15 @@ class ParityReportTests(unittest.TestCase):
         mismatch = cases["mismatch-case"]
         self.assertEqual(mismatch["firstFailedMetric"], "rmsDb")
         self.assertEqual([run["run"] for run in mismatch["runs"]], [1, 2])
-        for case in (mismatch, cases["anchor-wavetable-default-1"]):
+        for case in (mismatch, cases["asset-case"], cases["anchor-wavetable-default-1"]):
             links = [case["analysis"]] + [run[engine]["href"] for run in case["runs"]
-                                          for engine in ("equator2", "solstice")]
+                                          for engine in parity_report.ENGINES]
             for link in links:
                 self.assertNotIn(":", link)
                 self.assertFalse(link.startswith("/"))
                 self.assertTrue((self.run_dir / link).is_file(), link)
+            self.assertTrue(all(run[engine]["mp3"] is None for run in case["runs"]
+                                for engine in parity_report.ENGINES))
 
         analysis = (self.run_dir / mismatch["analysis"]).read_text(encoding="ascii")
         prefix = 'window.parityAnalysis("mismatch-case",'
@@ -136,17 +148,26 @@ class ParityReportTests(unittest.TestCase):
         self.assertEqual(html.count("</script>"), template.count("</script>"))
         self.assertEqual(report_data(html), report)
 
-    def test_site_has_mp3_players_and_no_link_out_of_the_folder(self):
-        output, site, report = parity_report.write_report(self.run_dir, workers=2, encoder=fake_mp3)
+    def test_public_bundle_has_only_rows_without_assets(self):
+        public_dir = (self.run_dir / parity_report.PUBLIC_FOLDER).resolve()
+        stale = public_dir / "asset-case" / "run-1-equator2-a.mp3"
+        stale.parent.mkdir(parents=True)
+        stale.write_bytes(b"old")
 
-        site_dir = (self.run_dir / parity_report.SITE_FOLDER).resolve()
-        self.assertEqual(site, site_dir / "index.html")
-        files = [path for path in site_dir.rglob("*") if path.is_file()]
-        self.assertEqual([path for path in files if path.suffix == ".wav"], [])
-        self.assertEqual(len([path for path in files if path.suffix == ".mp3"]), 6)
-        self.assertTrue((site_dir / ".nojekyll").is_file())
-        self.assertTrue((site_dir / "index.json").is_file())
-        self.assertTrue((site_dir / "campaign.json").is_file())
+        output, public, report = parity_report.write_report(self.run_dir, workers=2, encoder=fake_mp3)
+
+        self.assertEqual(public, public_dir / "index.html")
+        files = sorted(path.relative_to(public_dir).as_posix()
+                       for path in public_dir.rglob("*") if path.is_file())
+        self.assertEqual(files, [
+            "index.html", "mismatch-case/analysis.js",
+            "mismatch-case/run-1-equator2-a.mp3", "mismatch-case/run-1-solstice-b.mp3",
+            "mismatch-case/run-2-equator2-a.mp3", "mismatch-case/run-2-solstice-b.mp3",
+        ])
+        self.assertEqual(report["public"], {"included": 2, "excluded": 2, "reasons": [
+            {"reason": parity_report.ASSET_REASON, "count": 1},
+            {"reason": parity_report.UNLISTED_REASON, "count": 1},
+        ]})
 
         def resolves(base, link):
             self.assertNotIn(":", link)
@@ -155,29 +176,52 @@ class ParityReportTests(unittest.TestCase):
             self.assertTrue(target.is_file(), link)
             return target
 
-        html = site.read_text(encoding="utf-8")
+        html = public.read_text(encoding="utf-8")
         self.assertNotIn("../", html)
         data = report_data(html)
-        self.assertEqual(set(data["links"]), {"index", "campaign"})
-        links = list(data["links"].values())
+        self.assertEqual(data["edition"], "public")
+        self.assertEqual(data["links"], {})
+        self.assertEqual([case["id"] for case in data["cases"]], ["mismatch-case", "blocked-case"])
+        self.assertEqual((data["counts"]["mismatch"], data["counts"]["metric-pass"],
+                          data["counts"]["anchor"]), (1, 0, 0))
+        self.assertNotIn(".wav", json.dumps(data))
         for case in data["cases"]:
-            links += [case["analysis"]] if case["analysis"] else []
             for run in case["runs"]:
                 self.assertIsNone(run["folder"])
                 for engine in parity_report.ENGINES:
                     self.assertIsNone(run[engine]["href"])
-                    self.assertTrue(run[engine]["mp3"].endswith(".mp3"))
-                    links.append(run[engine]["mp3"])
-        self.assertEqual(len(links), 10)
-        for link in links:
-            self.assertIn(site_dir, resolves(site_dir, link).parents)
+                    self.assertIn(public_dir, resolves(public_dir, run[engine]["mp3"]).parents)
 
-        # The local report plays the same MP3 files and keeps the WAV links.
+        # The local report plays an MP3 copy next to the WAV file of every rendered row.
+        self.assertEqual(report["edition"], "local")
         for case in report["cases"]:
             for run in case["runs"]:
                 for engine in parity_report.ENGINES:
-                    self.assertEqual(resolves(self.run_dir, run[engine]["href"]).suffix, ".wav")
-                    self.assertIn(site_dir, resolves(self.run_dir, run[engine]["mp3"]).parents)
+                    wav = resolves(self.run_dir, run[engine]["href"])
+                    self.assertEqual(resolves(self.run_dir, run[engine]["mp3"]),
+                                     wav.with_suffix(".mp3"))
+        self.assertEqual(report_data(output.read_text(encoding="utf-8")), report)
+
+    def test_public_bundle_leaves_out_asset_sources_and_unlisted_assets(self):
+        self.assertIsNone(parity_report.public_exclusion({"source": "pink-noise", "assets": []}))
+        self.assertEqual(parity_report.public_exclusion({"source": "sampler", "assets": []}),
+                         parity_report.ASSET_REASON)
+        self.assertEqual(parity_report.public_exclusion({"source": "pink-noise"}),
+                         parity_report.UNLISTED_REASON)
+
+    def test_ffmpeg_encodes_an_mp3_file(self):
+        try:
+            import imageio_ffmpeg
+            ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        except (ImportError, RuntimeError):
+            ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            self.skipTest("ffmpeg is not available.")
+        target = self.run_dir / "encoded.mp3"
+        encode = parity_report.mp3_encoder(parity_report.find_ffmpeg(ffmpeg))
+        encode(self.run_dir / self.index["cases"][0]["runs"][0]["equator2A"], target)
+        header = target.read_bytes()[:3]
+        self.assertTrue(header == b"ID3" or header[0] == 0xFF, header)
 
     def test_missing_ffmpeg_gives_an_explicit_error(self):
         with mock.patch.object(parity_report.shutil, "which", return_value=None):

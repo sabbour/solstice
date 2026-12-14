@@ -6,10 +6,12 @@ The folder holds `index.json`, `campaign.json`, and one subfolder of WAV files
 for each rendered case. This tool writes `report.html` in the run folder and an
 `analysis.js` file in each case folder. The plots come from the float WAV files.
 
-By default, ffmpeg also encodes a 320 kbps MP3 copy of each WAV file into the
-static site folder `site/`. The players of both pages use the MP3 files. The
-site folder has no WAV files and no links out of the folder, so you can publish
-it on the `gh-pages` branch. All pages use relative paths and open from disk.
+By default, ffmpeg also encodes a 320 kbps MP3 copy of each WAV file next to
+the WAV file, and the players use the MP3 files. The tool then writes the
+public-safe bundle `public/`. The bundle has only the rows that use no asset
+file, such as a wavetable or a sample instrument, and has no WAV files. Its page
+tells how many rows it leaves out and why. All pages use relative paths and open
+from disk. All of these files stay in the local run folder. Do not publish them.
 """
 
 import argparse
@@ -25,6 +27,7 @@ import struct
 import subprocess
 import sys
 import urllib.parse
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
@@ -48,7 +51,10 @@ SPECTRUM_WINDOW = 4096
 SPECTRUM_MAX_WINDOWS = 12
 LEVEL_FLOOR_DB = -140.0
 WAVE_FORMAT_IEEE_FLOAT = 3
-SITE_FOLDER = "site"
+PUBLIC_FOLDER = "public"
+ASSET_SOURCES = ("wavetable", "sampler", "granular")
+ASSET_REASON = "The row uses local asset files, such as a wavetable or a sample instrument."
+UNLISTED_REASON = "The campaign file gives no asset list for the row."
 WEB_AUDIO_BITRATE = "320k"
 ENGINES = ("equator2", "solstice")
 
@@ -198,8 +204,18 @@ def resolve_audio(recorded, run_dir):
 
 
 def mp3_path(recorded):
-    """Return the MP3 copy of a WAV file, relative to the site folder."""
+    """Return the path of the MP3 copy of a WAV file. It is in the same folder."""
     return Path(recorded).with_suffix(".mp3")
+
+
+def public_exclusion(record):
+    """Return the reason that the public bundle leaves out a campaign row, or None."""
+    assets = record.get("assets")
+    if not isinstance(assets, list):
+        return UNLISTED_REASON
+    if assets or record.get("source") in ASSET_SOURCES:
+        return ASSET_REASON
+    return None
 
 
 def find_ffmpeg(path=None):
@@ -209,8 +225,8 @@ def find_ffmpeg(path=None):
         return found
     problem = f"{path} is not an executable file" if path else "ffmpeg is not on PATH"
     raise FileNotFoundError(
-        f"{problem}. Install ffmpeg or pass --ffmpeg PATH. The web report needs MP3 copies "
-        "of the WAV files. Use --no-web-audio to write only the local report.")
+        f"{problem}. Install ffmpeg or pass --ffmpeg PATH. The players and the public bundle "
+        "use MP3 copies of the WAV files. Use --no-web-audio to write only the local report.")
 
 
 def mp3_encoder(ffmpeg):
@@ -352,16 +368,35 @@ def new_case(entry, record):
         "presetSha256": (record.get("preset") or {}).get("sha256"),
         "exactSolsticeRepeats": (record.get("runs") or {}).get("exactSolsticeRepeats"),
         "audio": record.get("audio") or {},
+        "publicExclusion": public_exclusion(record),
         "analysis": None,
         "runs": [],
+    }
+
+
+def status_counts(cases):
+    counts = {status: 0 for status in STATUSES}
+    for case in cases:
+        counts[case["status"]] = counts.get(case["status"], 0) + 1
+    return counts
+
+
+def public_summary(cases):
+    reasons = Counter(case["publicExclusion"] for case in cases if case["publicExclusion"])
+    excluded = sum(reasons.values())
+    return {
+        "included": len(cases) - excluded,
+        "excluded": excluded,
+        "reasons": [{"reason": reason, "count": count} for reason, count in reasons.items()],
     }
 
 
 def build_report(run_dir, workers=None, web_audio=False):
     """Join index.json and campaign.json, and write the analysis file of each case.
 
-    With `web_audio`, the players use the MP3 copies in the site folder. This
-    function does not write the MP3 files. `write_site` writes them.
+    With `web_audio`, the players use the MP3 copies next to the WAV files, and
+    the data tells which rows the public bundle has. `encode_mp3s` writes the
+    MP3 files.
     """
     run_dir = Path(run_dir).resolve()
     index_path = run_dir / "index.json"
@@ -388,7 +423,7 @@ def build_report(run_dir, workers=None, web_audio=False):
             audio = {engine: resolve_audio(recorded[engine], run_dir) for engine in ENGINES}
             files = {"run": run, "folder": href(audio["equator2"].parent, run_dir) + "/"}
             for engine in ENGINES:
-                mp3 = run_dir / SITE_FOLDER / mp3_path(recorded[engine])
+                mp3 = run_dir / mp3_path(recorded[engine])
                 files[engine] = dict(run_record(runs, engine, run), file=recorded[engine],
                                      href=href(audio[engine], run_dir),
                                      mp3=href(mp3, run_dir) if web_audio else None)
@@ -407,19 +442,18 @@ def build_report(run_dir, workers=None, web_audio=False):
         with ProcessPoolExecutor(max_workers=workers) as pool:
             list(pool.map(write_analysis, jobs))
 
-    counts = {status: 0 for status in STATUSES}
-    for case in cases:
-        counts[case["status"]] = counts.get(case["status"], 0) + 1
     links = {"index": href(index_path, run_dir), "campaign": href(campaign_path, run_dir)}
     links.update({name: href(path, run_dir) for name, path in SOURCE_LINKS.items()})
     return {
         "format": INDEX_FORMAT,
+        "edition": "local",
         "runId": index.get("runId"),
         "sampleRate": index["sampleRate"],
         "channels": index["channels"],
         "frames": index["frames"],
         "campaignCaseCount": campaign.get("caseCount"),
-        "counts": counts,
+        "counts": status_counts(cases),
+        "public": public_summary(cases) if web_audio else None,
         "links": links,
         "cases": cases,
     }
@@ -435,77 +469,91 @@ def render_html(report):
     return template.replace(DATA_MARKER, data)
 
 
-def site_data(report):
-    """Return the report data of the static site. All links stay in the site folder."""
-    site = copy.deepcopy(report)
-    site["links"] = {"index": "index.json", "campaign": "campaign.json"}
-    for case in site["cases"]:
+def public_data(report):
+    """Return the data of the public bundle: rows without asset files and no WAV links."""
+    public = copy.deepcopy(report)
+    public["edition"] = "public"
+    public["links"] = {}
+    public["cases"] = [case for case in public["cases"] if case["publicExclusion"] is None]
+    public["counts"] = status_counts(public["cases"])
+    for case in public["cases"]:
         for run in case["runs"]:
             run["folder"] = None
             for engine in ENGINES:
                 run[engine]["href"] = None
-                run[engine]["mp3"] = urllib.parse.quote(mp3_path(run[engine]["file"]).as_posix())
-    return site
+                run[engine]["file"] = mp3_path(run[engine]["file"]).as_posix()
+    return public
 
 
-def write_site(run_dir, report, encoder, workers=None):
-    """Write the static site folder of a run and return the path of its index.html.
+def encode_mp3s(run_dir, report, encoder, workers=None):
+    """Write the MP3 copy of each WAV file of the report next to the WAV file.
 
-    `encoder(source, target)` writes the MP3 copy of one WAV file. The site has
-    the MP3 files, the analysis files, index.json, campaign.json, and .nojekyll.
+    `encoder(source, target)` writes the MP3 copy of one WAV file.
     """
     run_dir = Path(run_dir).resolve()
-    site_dir = run_dir / SITE_FOLDER
-    site_dir.mkdir(exist_ok=True)
-    jobs = []
-    for case in report["cases"]:
-        if case["analysis"]:
-            analysis = Path(urllib.parse.unquote(case["analysis"]))
-            (site_dir / analysis).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(run_dir / analysis, site_dir / analysis)
-        for run in case["runs"]:
-            for engine in ENGINES:
-                recorded = run[engine]["file"]
-                target = site_dir / mp3_path(recorded)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                jobs.append((run_dir / recorded, target))
+    jobs = [(run_dir / run[engine]["file"], run_dir / mp3_path(run[engine]["file"]))
+            for case in report["cases"] for run in case["runs"] for engine in ENGINES]
     with ThreadPoolExecutor(max_workers=workers or os.cpu_count()) as pool:
         list(pool.map(lambda job: encoder(*job), jobs))
 
-    index = load_json(run_dir / "index.json")
-    shutil.copyfile(run_dir / "index.json", site_dir / "index.json")
-    shutil.copyfile(run_dir / index.get("campaign", "campaign.json"), site_dir / "campaign.json")
-    (site_dir / ".nojekyll").write_bytes(b"")
-    output = site_dir / "index.html"
-    output.write_text(render_html(site_data(report)), encoding="utf-8", newline="\n")
+
+def write_public(run_dir, report):
+    """Write the public bundle of a run again and return the path of its index.html.
+
+    The bundle has index.html and the analysis and MP3 files of the rows that use
+    no asset file. Call `encode_mp3s` first.
+    """
+    run_dir = Path(run_dir).resolve()
+    public_dir = run_dir / PUBLIC_FOLDER
+    if public_dir.exists():
+        shutil.rmtree(public_dir)
+    public_dir.mkdir()
+    public = public_data(report)
+    for case in public["cases"]:
+        links = [case["analysis"]] + [run[engine]["mp3"]
+                                      for run in case["runs"] for engine in ENGINES]
+        for link in filter(None, links):
+            relative = Path(urllib.parse.unquote(link))
+            (public_dir / relative).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(run_dir / relative, public_dir / relative)
+    output = public_dir / "index.html"
+    output.write_text(render_html(public), encoding="utf-8", newline="\n")
     return output
 
 
 def write_report(run_dir, workers=None, encoder=None):
-    """Write report.html in the run folder. Return its path, the site path, and the data.
+    """Write report.html in the run folder. Return its path, the bundle path, and the data.
 
-    Without `encoder`, the players use the WAV files and there is no site folder.
+    With `encoder`, the tool also writes the MP3 copies and the public bundle.
+    Without it, the players use the WAV files and there is no public bundle.
     """
     run_dir = Path(run_dir)
     if run_dir.name == "index.json":
         run_dir = run_dir.parent
     report = build_report(run_dir, workers, web_audio=encoder is not None)
-    site = write_site(run_dir, report, encoder, workers) if encoder else None
+    public = None
+    if encoder:
+        encode_mp3s(run_dir, report, encoder, workers)
+        public = write_public(run_dir, report)
     output = run_dir.resolve() / "report.html"
     output.write_text(render_html(report), encoding="utf-8", newline="\n")
-    return output, site, report
+    return output, public, report
 
 
 def summary(report):
     pairs = sum(len(case["runs"]) for case in report["cases"])
     without = sum(1 for case in report["cases"] if not case["runs"])
-    return f"Rows: {len(report['cases'])}. WAV pairs: {pairs}. Rows without WAV: {without}."
+    text = f"Rows: {len(report['cases'])}. WAV pairs: {pairs}. Rows without WAV: {without}."
+    if report["public"]:
+        text += (f" Public bundle rows: {report['public']['included']}."
+                 f" Rows left out: {report['public']['excluded']}.")
+    return text
 
 
 def add_web_audio_arguments(parser):
     parser.add_argument("--ffmpeg", help="ffmpeg executable (default: ffmpeg on PATH)")
     parser.add_argument("--no-web-audio", action="store_true",
-                        help="do not write MP3 copies or the site folder; the players use WAV")
+                        help="do not write MP3 copies or the public bundle; the players use WAV")
 
 
 def web_audio_encoder(arguments, parser):
@@ -518,10 +566,10 @@ def web_audio_encoder(arguments, parser):
         parser.error(str(error))
 
 
-def print_outputs(output, site, report):
+def print_outputs(output, public, report):
     print(f"Report: {output}")
-    if site:
-        print(f"Site: {site}")
+    if public:
+        print(f"Public bundle: {public}")
     print(summary(report))
 
 
