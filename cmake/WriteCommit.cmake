@@ -11,7 +11,18 @@ if (NOT result EQUAL 0)
     set(commit "")
 endif()
 
-set(content "#pragma once\n\nnamespace solstice\n{\n// The seven-character Git commit of the build. It is empty when the build has no Git commit.\ninline constexpr char buildCommit[] = \"${commit}\";\n}\n")
+execute_process(
+    COMMAND git rev-parse HEAD
+    WORKING_DIRECTORY "${SOURCE_DIR}"
+    OUTPUT_VARIABLE fullCommit
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+    RESULT_VARIABLE fullResult)
+if (NOT fullResult EQUAL 0)
+    set(fullCommit "")
+endif()
+
+set(content "#pragma once\n\nnamespace solstice\n{\n// The seven-character Git commit of the build. It is empty when the build has no Git commit.\ninline constexpr char buildCommit[] = \"${commit}\";\n// The full Git commit of the build. It is empty when the build has no Git commit.\ninline constexpr char buildCommitFull[] = \"${fullCommit}\";\n}\n")
 set(existing "")
 if (EXISTS "${OUTPUT}")
     file(READ "${OUTPUT}" existing)

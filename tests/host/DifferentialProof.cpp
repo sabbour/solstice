@@ -1677,6 +1677,18 @@ juce::var sourceHashEvidence (std::initializer_list<const char*> paths)
     return files;
 }
 
+bool sourceTreeDirty()
+{
+    juce::ChildProcess process;
+    if (! process.start (juce::StringArray {
+             "git", "-C", juce::String (SOLSTICE_SOURCE_DIR),
+             "status", "--porcelain", "--untracked-files=no"}))
+        throw std::runtime_error ("The differential source status could not start.");
+    const auto output = process.readAllProcessOutput().trim();
+    if (process.getExitCode() != 0)
+        throw std::runtime_error ("The differential source status failed.");
+    return output.isNotEmpty();
+}
 } // namespace
 
 TEST_CASE("aligned WAV export writes the requested float stereo trim")
@@ -1947,9 +1959,35 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
             && (filter.isEmpty() || juce::String (item.family).containsIgnoreCase (filter)
                 || juce::String (item.id()).containsIgnoreCase (filter)))
             selected.push_back (item);
+    const auto addLinkOff = [&] (const std::string& field, const std::string& value)
+    {
+        differential::EffectCase item {
+            "Simple Delay Link Off", field, value, 1, preset::EffectType::SimpleDelay,
+            {
+                {"Effect 1 LR Delay Link Enabled", "0"},
+                {"Effect 1 Delay Left Length", "0"},
+                {"Effect 1 Delay Right Length", "1"},
+                {"Effect 1 Simple Delay Left Feedback", "0"},
+                {"Effect 1 Simple Delay Right Feedback", "0.5"},
+                {"Effect 1 Simple Delay Left Wet", "0"},
+                {"Effect 1 Simple Delay Right Wet", "1"}
+            }};
+        item.context.erase (field);
+        if (filter.isEmpty()
+            || juce::String (item.family).containsIgnoreCase (filter)
+            || juce::String (item.id()).containsIgnoreCase (filter))
+            selected.push_back (std::move (item));
+    };
+    addLinkOff ("Effect 1 Delay Left Length", "0.25");
+    addLinkOff ("Effect 1 Simple Delay Left Feedback", "1");
+    addLinkOff ("Effect 1 Simple Delay Left Wet", "0.75");
     REQUIRE_FALSE(selected.empty());
     if (filter.isEmpty())
-        REQUIRE(selected.size() == 23);
+    {
+        REQUIRE(selected.size() == 26);
+        REQUIRE(std::count_if (selected.begin(), selected.end(),
+            [] (const auto& item) { return item.family == "Simple Delay"; }) == 23);
+    }
     const auto dryItem = differential::EffectCase {
         "Delay rack input", "Effect 1 Type", "0", 1, preset::EffectType::Empty};
     auto dryDefinition = delayDefinition (dryItem);
@@ -1979,12 +2017,16 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
         CAPTURE(item.id());
         std::cerr << "Rendering " << item.id() << '\n';
         const auto document = buildEffectPreset (base.value->document, item);
+        const auto presetHash = solstice::win::sha256Bytes (*document->bytes());
+        REQUIRE_MESSAGE(presetHash.status.ok, presetHash.status.message);
         const auto definition = delayDefinition (item);
         const auto compiled = synth::compileRuntimePreset (*document, assets);
         if (! compiled.preset)
         {
             auto row = std::make_unique<juce::DynamicObject>();
             row->setProperty ("case", juce::String (item.id()));
+            row->setProperty ("presetUuid", juce::String (document->uuid().value));
+            row->setProperty ("presetSha256", juce::String (presetHash.sha256));
             row->setProperty ("status", "native-rejected");
             row->setProperty ("error", juce::String (compiled.errorMessage (*document)));
             row->setProperty ("audioFiles", differential::emptyAudioEvidence());
@@ -2008,6 +2050,8 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
         {
             auto row = std::make_unique<juce::DynamicObject>();
             row->setProperty ("case", juce::String (item.id()));
+            row->setProperty ("presetUuid", juce::String (document->uuid().value));
+            row->setProperty ("presetSha256", juce::String (presetHash.sha256));
             row->setProperty ("status", "render-unavailable");
             row->setProperty (
                 "error", juce::String (referenceError.empty()
@@ -2070,6 +2114,8 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
         REQUIRE(passed);
         auto row = std::make_unique<juce::DynamicObject>();
         row->setProperty ("case", juce::String (item.id()));
+        row->setProperty ("presetUuid", juce::String (document->uuid().value));
+        row->setProperty ("presetSha256", juce::String (presetHash.sha256));
         row->setProperty ("family", juce::String (item.family));
         row->setProperty ("field", juce::String (item.field));
         row->setProperty ("value", juce::String (item.value));
@@ -2092,6 +2138,14 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
             native.renders, native.latency, preRollFrames, frames);
         REQUIRE(audio["equator2"].getArray()->size() == deterministicRepeats);
         REQUIRE(audio["solstice"].getArray()->size() == deterministicRepeats);
+        const auto* audioRuns = audio["runs"].getArray();
+        REQUIRE(audioRuns != nullptr);
+        REQUIRE(audioRuns->size() == deterministicRepeats);
+        for (const auto& audioRun : *audioRuns)
+            for (const auto* field : {
+                     "equator2WavSha256", "solsticeWavSha256",
+                     "equator2TrimmedSha256", "solsticeTrimmedSha256"})
+                REQUIRE(audioRun[field].toString().length() == 64);
         for (const auto& engine : {"equator2", "solstice"})
             for (const auto& path : *audio[engine].getArray())
                 REQUIRE(audioPaths.insert (path.toString().toStdString()).second);
@@ -2122,13 +2176,23 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
     REQUIRE(rendered > 0);
     if (filter.isEmpty())
     {
-        REQUIRE(evidence.size() == 23);
-        REQUIRE(rendered == 23);
-        REQUIRE(audioPaths.size() == 92);
+        REQUIRE(evidence.size() == selected.size());
+        std::size_t baseRows = 0, baseWavs = 0;
+        for (const auto& row : evidence)
+            if (row["family"].toString() == "Simple Delay")
+            {
+                ++baseRows;
+                baseWavs += row["audioFiles"]["equator2"].size();
+                baseWavs += row["audioFiles"]["solstice"].size();
+            }
+        REQUIRE(baseRows == 23);
+        REQUIRE(baseWavs == 92);
+        REQUIRE(rendered == selected.size());
+        REQUIRE(audioPaths.size() == static_cast<std::size_t> (rendered * 4));
         REQUIRE(
             artifacts.audioDirectory.findChildFiles (
                 juce::File::findFiles, false, "*.wav").size()
-            == 94);
+            == audioPaths.size() + 2);
         const auto dryFiles = artifacts.audioDirectory.findChildFiles (
             juce::File::findFiles, false, "Delay_rack_input-*.wav");
         REQUIRE(dryFiles.size() == 2);
@@ -2155,8 +2219,11 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
             ++count;
         return count;
     };
-    REQUIRE(occurrences ("class=\"case-row\"") == 23);
-    REQUIRE(occurrences ("<audio controls") == 92);
+    if (filter.isEmpty())
+    {
+        REQUIRE(occurrences ("class=\"case-row\"") == evidence.size());
+        REQUIRE(occurrences ("<audio controls") == audioPaths.size());
+    }
     const auto runnerPath =
         juce::File::getSpecialLocation (juce::File::currentExecutableFile);
     const auto runnerHash = solstice::win::sha256File (
@@ -2170,9 +2237,11 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
     REQUIRE_MESSAGE(reportHash.status.ok, reportHash.status.message);
     auto index = std::make_unique<juce::DynamicObject>();
     index->setProperty ("schema", "solstice.differential-run-index");
-    index->setProperty ("schemaVersion", 1);
+    index->setProperty ("schemaVersion", 2);
     index->setProperty ("campaign", "simple-delay-isolated");
-    index->setProperty ("sourceCommit", juce::String (solstice::buildCommit));
+    index->setProperty ("sourceCommit", juce::String (solstice::buildCommitFull));
+    index->setProperty ("sourceCommitShort", juce::String (solstice::buildCommit));
+    index->setProperty ("sourceDirty", sourceTreeDirty());
     index->setProperty ("selectedCases", static_cast<int> (selected.size()));
     index->setProperty ("renderedCases", rendered);
     index->setProperty ("reportRows", evidence.size());
@@ -2184,6 +2253,47 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
     index->setProperty ("evidenceSha256", juce::String (evidenceHash.sha256));
     index->setProperty ("report", reportFile.getFileName());
     index->setProperty ("reportSha256", juce::String (reportHash.sha256));
+    auto referenceEvidence = std::make_unique<juce::DynamicObject>();
+    referenceEvidence->setProperty ("plugin", "Equator2.vst3");
+    referenceEvidence->setProperty ("version", juce::String (reference.version));
+    referenceEvidence->setProperty (
+        "vst3Sha256", juce::String (reference.hash));
+    index->setProperty ("referenceEngine",
+        juce::String ("Equator2.vst3 ") + juce::String (reference.version));
+    index->setProperty ("reference", juce::var (referenceEvidence.release()));
+    const auto midiHash = solstice::win::sha256Bytes (
+        juce::JSON::toString (midiEvidence (midi)).toStdString());
+    REQUIRE_MESSAGE(midiHash.status.ok, midiHash.status.message);
+    const auto manifestHash = solstice::win::sha256File (
+        root.getChildFile (
+            "test-data/equator2-2.0.11/evidence/equator2-differential-effects/"
+            "equator2-effect-fixtures.jsonl")
+            .getFullPathName().toStdString());
+    REQUIRE_MESSAGE(manifestHash.status.ok, manifestHash.status.message);
+    auto inputs = std::make_unique<juce::DynamicObject>();
+    inputs->setProperty ("manifestSha256", juce::String (manifestHash.sha256));
+    inputs->setProperty ("midiSha256", juce::String (midiHash.sha256));
+    juce::Array<juce::var> dryInputHashes;
+    for (const auto& hash : dry.hash)
+        dryInputHashes.add (juce::String (hash));
+    inputs->setProperty ("dryInputAudioSha256", dryInputHashes);
+    inputs->setProperty ("dryInputAudio", dryAudio);
+    index->setProperty ("inputs", juce::var (inputs.release()));
+    juce::Array<juce::var> caseBindings;
+    for (const auto& row : evidence)
+    {
+        auto binding = std::make_unique<juce::DynamicObject>();
+        for (const auto* field : {
+                 "case", "family", "field", "value", "status",
+                 "presetUuid", "presetSha256", "sameInputConstruction",
+                 "inputReadbackMatches", "targetLatencyFrames",
+                 "dryInputLatencyFrames", "dryInputAudioSha256",
+                 "residualRms", "residualTolerance"})
+            binding->setProperty (field, row[field]);
+        binding->setProperty ("audioFiles", row["audioFiles"]);
+        caseBindings.add (juce::var (binding.release()));
+    }
+    index->setProperty ("cases", caseBindings);
     auto runner = std::make_unique<juce::DynamicObject>();
     runner->setProperty ("path", runnerPath.getFullPathName());
     runner->setProperty ("sha256", juce::String (runnerHash.sha256));
@@ -2191,6 +2301,12 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
     index->setProperty (
         "sources", sourceHashEvidence ({
             "src/synth/EffectRack.cpp",
+            "src/synth/EffectRack.h",
+            "src/synth/RuntimePreset.cpp",
+            "src/synth/RuntimePreset.h",
+            "src/host/HostSession.cpp",
+            "src/host/HostSession.h",
+            "src/plugin/SolsticeAudioProcessor.cpp",
             "tests/host/DifferentialProof.cpp",
             "tests/host/DifferentialArtifacts.h",
             "tests/host/DifferentialArtifactTests.cpp",
