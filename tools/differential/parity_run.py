@@ -38,6 +38,12 @@ MANIFEST_FILES = (
     REPO / "tests/host/DifferentialCampaign.cpp",
     REPO / "tests/host/DifferentialCampaign.h",
 )
+EFFECT_FIXTURE_PATH = (
+    REPO / "test-data/equator2-2.0.11/evidence"
+    / "equator2-differential-effects/equator2-effect-fixtures.jsonl")
+ROOM_PAIRED_FIXTURE_PATH = (
+    REPO / "test-data/equator2-2.0.11/evidence"
+    / "equator2-differential-effects/room-reverb-paired-fixtures.json")
 EXPECTED_CASE_IDS = (
     "source-wavetable-digital",
     "source-sampler-nylon-guitar",
@@ -310,6 +316,8 @@ def validate_index(index, campaign, filtered=False):
         f"anchor-wavetable-default-{number}": anchor
         for number, anchor in enumerate(campaign["anchors"], 1)
     }
+    room_reverb = [case.get("id") for case in campaign["cases"]] == list(
+        EXPECTED_ROOM_REVERB_CASE_IDS)
     for entry in entries:
         runs = entry.get("runs")
         if not isinstance(runs, list):
@@ -327,10 +335,18 @@ def validate_index(index, campaign, filtered=False):
         if len(runs) != expected_pairs:
             raise ValueError(
                 f"{entry['caseId']} has {len(runs)} WAV pairs, expected {expected_pairs}.")
+        if room_reverb and entry["caseId"] in campaign_rows:
+            for run_number, run in enumerate(runs):
+                equator2_hash = (
+                    evidence_runs.get("equator2") or [])[run_number].get("audioSha256")
+                solstice_hash = (
+                    evidence_runs.get("solstice") or [])[run_number].get("audioSha256")
+                if (run.get("equator2TrimmedSha256") != equator2_hash
+                        or run.get("solsticeTrimmedSha256") != solstice_hash):
+                    raise ValueError(
+                        f"{entry['caseId']} WAV hashes differ from its render hashes.")
     completed = sum(len(entry.get("runs") or []) for entry in entries)
     index["completedPairs"] = completed
-    room_reverb = [case.get("id") for case in campaign["cases"]] == list(
-        EXPECTED_ROOM_REVERB_CASE_IDS)
     index["wavFileCount"] = completed * 2
     if filtered:
         expected_pairs = sum(
@@ -468,6 +484,12 @@ def _validate_isolated_metric(case_id, metric):
     if any(not isinstance(value, int) or isinstance(value, bool) or value < 1
            for value in samples):
         raise ValueError(f"{case_id} has invalid isolated metric sample counts.")
+    name = metric.get("name")
+    expected_samples = 1 if name and name.startswith("tail") else (
+        6 if name == "sideToMidDb" or
+        (name and name.startswith("windowBand")) else 3)
+    if samples != (expected_samples, expected_samples):
+        raise ValueError(f"{case_id} has unexpected {name} sample counts.")
     expected_difference = abs(equator2 - solstice)
     if kind == "statistic":
         noise = 3.0 * math.sqrt(
@@ -487,6 +509,25 @@ def _validate_isolated_metric(case_id, metric):
     if metric.get("matches") is not expected_match:
         raise ValueError(f"{case_id} has a contradictory isolated metric result.")
     return expected_match
+
+
+def room_fixture_hashes():
+    primary = {}
+    with EFFECT_FIXTURE_PATH.open(encoding="utf-8") as source:
+        for line in source:
+            row = json.loads(line)
+            case_id = row.get("case")
+            if case_id in EXPECTED_ROOM_REVERB_CASE_IDS:
+                primary[case_id] = row.get("presetSha256")
+    paired_data = json.loads(ROOM_PAIRED_FIXTURE_PATH.read_text(encoding="utf-8"))
+    paired = {
+        row.get("case"): row.get("pairedDryPresetSha256")
+        for row in paired_data.get("cases") or []
+    }
+    expected = set(EXPECTED_ROOM_REVERB_CASE_IDS)
+    if set(primary) != expected or set(paired) != expected:
+        raise ValueError("The frozen Room Reverb preset hashes are incomplete.")
+    return primary, paired
 
 
 def validate_room_reverb_campaign(campaign):
@@ -512,6 +553,7 @@ def validate_room_reverb_campaign(campaign):
     expected_ids = list(EXPECTED_ROOM_REVERB_CASE_IDS)
     if [case.get("id") for case in cases] != expected_ids:
         raise ValueError("The Room Reverb campaign case IDs changed.")
+    expected_primary_hashes, expected_paired_hashes = room_fixture_hashes()
     anchors = campaign.get("anchors")
     expected_anchors = [
         ("anchor-wavetable-default", 0),
@@ -542,9 +584,13 @@ def validate_room_reverb_campaign(campaign):
         if not isinstance(direct_metrics, dict) or set(direct_metrics) != (
                 ROOM_REVERB_DIRECT_METRIC_NAMES):
             raise ValueError(f"{case_id} has an incomplete direct metric set.")
+        if any(not isinstance(metric, dict)
+               for metric in direct_metrics.values()):
+            raise ValueError(f"{case_id} has an invalid direct metric.")
         if any(
-                not _validate_isolated_metric(case_id, metric)
-                for metric in direct_metrics.values()):
+                not _validate_isolated_metric(
+                    case_id, dict(metric, name=name))
+                for name, metric in direct_metrics.items()):
             raise ValueError(f"{case_id} has a failing direct metric.")
         if case.get("metricsComplete") is not True or case.get("metricsPass") is not True:
             raise ValueError(f"{case_id} has incomplete or failing transfer metrics.")
@@ -567,6 +613,16 @@ def validate_room_reverb_campaign(campaign):
             raise ValueError(f"{case_id} has an incomplete isolated metric set.")
         if not tail_names.issubset(isolated_names):
             raise ValueError(f"{case_id} has missing tail metrics.")
+        isolated_by_name = {
+            metric["name"]: {key: value for key, value in metric.items()
+                             if key != "name"}
+            for metric in isolated
+        }
+        if any(
+                isolated_by_name[name] != metric
+                for name, metric in direct_metrics.items()):
+            raise ValueError(
+                f"{case_id} direct and isolated metrics disagree.")
         if any(not _validate_isolated_metric(case_id, metric) for metric in isolated):
             raise ValueError(f"{case_id} has a failing isolated metric.")
         for name in ("exactSolsticeRepeats", "exactReferenceRepeats",
@@ -582,10 +638,14 @@ def validate_room_reverb_campaign(campaign):
         if (not isinstance(preset_hash, str)
                 or parity_report.SHA256_PATTERN.fullmatch(preset_hash) is None):
             raise ValueError(f"{case_id} has no valid preset SHA-256 identity.")
+        if preset_hash != expected_primary_hashes[case_id]:
+            raise ValueError(f"{case_id} does not match its frozen preset SHA-256.")
         paired_preset_hash = case.get("preset", {}).get("pairedDrySha256")
         if (not isinstance(paired_preset_hash, str)
                 or parity_report.SHA256_PATTERN.fullmatch(paired_preset_hash) is None):
             raise ValueError(f"{case_id} has no valid paired input preset identity.")
+        if paired_preset_hash != expected_paired_hashes[case_id]:
+            raise ValueError(f"{case_id} does not match its frozen paired input SHA-256.")
         if expected_self_control:
             if case.get("sourceSampleIdentity") is not False:
                 raise ValueError(f"{case_id} has the wrong source identity control state.")
@@ -692,6 +752,13 @@ def validate_room_reverb_index_files(run_dir, index):
                 resolved = run_dir / path if isinstance(path, str) else run_dir
                 if not resolved.is_file():
                     raise ValueError(f"The Room Reverb WAV is missing: {path}.")
+                expected_hash = run.get(
+                    "equator2TrimmedSha256" if key == "equator2A"
+                    else "solsticeTrimmedSha256")
+                actual_hash = parity_report.wav_payload_hash(resolved)
+                if actual_hash != expected_hash:
+                    raise ValueError(
+                        f"The Room Reverb WAV payload hash differs: {path}.")
                 files.add(resolved.resolve())
     if len(files) != ROOM_REVERB_WAV_COUNT:
         raise ValueError("The Room Reverb run does not contain 90 WAV files.")

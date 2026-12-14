@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "case": "Room Reverb/slot-1/Effect 1 Type/8",
+      "pairedDryPresetSha256": "7FE2E6CF7AADD457FF63697833A41D0C7CAC4B56C5B6A0BD307357755EA0C717"
+    },
+    {
+      "case": "Room Reverb/slot-1/Effect 1 Room Reverb Delay/0",
+      "pairedDryPresetSha256": "A0CF106281D50273064679FCDAA0C2B4399B78DC17BFA75E3F9F98111627A4FD"
+    },
+    {
+      "case": "Room Reverb/slot-1/Effect 1 Room Reverb Delay/0.5",
+      "pairedDryPresetSha256": "050E6EFC85DEED3B68ADC0D4FA329456437E715233D52B360063B0B0B7B904E8"
+    },
+    {
+      "case": "Room Reverb/slot-1/Effect 1 Room Reverb Delay/1",
+      "pairedDryPresetSha256": "186AD5487B460ED8838D8D8BABE7601A97AAE87856DCF0BF462D5D74EC22C9D9"
+    },
+    {
+      "case": "Room Reverb/slot-1/Effect 1 Room Reverb Size/0",
+      "pairedDryPresetSha256": "E08E344B7D1C8EF11353FD2B73DD533740B73DA74E5AB6AFB246A2644705A91A"
+    },
+    {
+      "case": "Room Reverb/slot-1/Effect 1 Room Reverb Size/0.5",
+      "pairedDryPresetSha256": "7AC7DC84D9A55B40297F804C67D6D7BF74DB2E8C06E7631F4BEC683A27A3D5C8"
+    },
+    {
+      "case": "Room Reverb/slot-1/Effect 1 Room Reverb Size/1",
+      "pairedDryPresetSha256": "9088A685E7342E8A7C79E531610523A67FD43DB0D6A3A5BC4E7F34AB22E3B240"
+    },
+    {
+      "case": "Room Reverb/slot-1/Effect 1 Room Reverb Damping/0",
+      "pairedDryPresetSha256": "52881E336A89A1906D55903C5422C91626B1ED36FE1529EA2BD7A7F2BAB475FC"
+    },
+    {
+      "case": "Room Reverb/slot-1/Effect 1 Room Reverb Damping/0.5",
+      "pairedDryPresetSha256": "690279FFEDCB3323FB05E045B3CBC8BE97196158808178CFA56ABFD9EC89C392"
+    },
+    {
+      "case": "Room Reverb/slot-1/Effect 1 Room Reverb Damping/1",
+      "pairedDryPresetSha256": "BA5315E5BB5EF2CF15DFD2E12AD44D972B117FC78A2D9E162971004606A69D93"
+    },
+    {
+      "case": "Room Reverb/slot-1/Effect 1 Room Reverb Dry / Wet/0",
+      "pairedDryPresetSha256": "48035A4ECE4FA235B14E9367F7C803C26385B38019EF493328828A5A5E4D6CA9"
+    },
+    {
+      "case": "Room Reverb/slot-1/Effect 1 Room Reverb Dry / Wet/0.5",
+      "pairedDryPresetSha256": "70F0171317909AD196890D7305A142EAE2C6B63ACE41B48855905B0EC3B1F30C"
+    },
+    {
+      "case": "Room Reverb/slot-1/Effect 1 Room Reverb Dry / Wet/1",
+      "pairedDryPresetSha256": "B84A957E69F5A9309253993D340F3A98CB09D15BAB160C20452BDEA1435C079C"
+    }
+  ]
+}
