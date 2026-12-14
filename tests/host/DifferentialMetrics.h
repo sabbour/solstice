@@ -372,14 +372,16 @@ inline History loadHistory (const std::vector<Features>& anchorRenders)
 }
 
 // Compare two render sets. Paired metrics use the repeat spread of each set.
-// Statistics pool the windows of distinct renders and use a 3-sigma standard
-// error. Stochastic sets compare statistics and onset only, because a new noise
-// sequence changes peak, envelope, and whole-render spectrum detail.
+// Statistics use one mean per independent render and a 3-sigma standard error.
+// Deterministic repeats use their window range without a statistical claim.
+// Noise sets compare window metrics and onset because each sequence changes peak,
+// envelope, and whole-render spectrum detail.
 inline std::vector<MetricResult> compareRenders (const std::vector<Features>& equator2,
                                                  const std::vector<Features>& solstice,
                                                  const History& equator2History,
                                                  const History& solsticeHistory,
-                                                 bool stochastic)
+                                                 bool stochastic,
+                                                 bool independentStochasticRepeats = false)
 {
     std::vector<MetricResult> results;
     if (equator2.empty() || solstice.empty())
@@ -428,7 +430,7 @@ inline std::vector<MetricResult> compareRenders (const std::vector<Features>& eq
     {
         MetricResult metric;
         metric.name = name;
-        metric.statistic = true;
+        metric.statistic = independentStochasticRepeats;
         const auto pool = [&] (const std::vector<Features>& renders, std::vector<double>& values)
         {
             std::set<std::uint64_t> seen;
@@ -437,11 +439,18 @@ inline std::vector<MetricResult> compareRenders (const std::vector<Features>& eq
                 const auto found = render.windows.find (name);
                 if (found == render.windows.end() || ! seen.insert (render.fingerprint).second)
                     continue;
+                const auto count = static_cast<double> (found->second.size());
+                double sum = 0.0;
                 for (const auto& value : found->second)
                 {
-                    values.push_back (value.value);
+                    sum += value.value;
                     metric.minimumTolerance = std::max (metric.minimumTolerance, value.minimumTolerance);
                 }
+                if (independentStochasticRepeats)
+                    values.push_back (sum / count);
+                else
+                    for (const auto& value : found->second)
+                        values.push_back (value.value);
             }
         };
         std::vector<double> a, b;
@@ -451,8 +460,10 @@ inline std::vector<MetricResult> compareRenders (const std::vector<Features>& eq
             continue;
         metric.equator2 = detail::mean (a);
         metric.solstice = detail::mean (b);
-        metric.equator2Noise = detail::standardError (a);
-        metric.solsticeNoise = detail::standardError (b);
+        metric.equator2Noise = independentStochasticRepeats
+            ? detail::standardError (a) : detail::spread (a);
+        metric.solsticeNoise = independentStochasticRepeats
+            ? detail::standardError (b) : detail::spread (b);
         metric.equator2History = history (equator2History, name);
         metric.solsticeHistory = history (solsticeHistory, name);
         metric.equator2Samples = a.size();

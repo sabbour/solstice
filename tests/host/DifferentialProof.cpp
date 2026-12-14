@@ -27,6 +27,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <string>
@@ -77,6 +78,12 @@ struct ReferenceReadback
 {
     std::map<juce::String, juce::String> parameters;
     std::vector<std::array<juce::String, 3>> routes;
+};
+
+struct PerformanceReadback
+{
+    std::array<float, 6> values {};
+    bool masterAvailable = false;
 };
 
 struct ReferenceState
@@ -564,11 +571,9 @@ ValueResult<ReferenceReadback> applyStudioPlayerPreset (
     return {std::move (result), {}};
 }
 
-ValueResult<std::array<float, 6>> applyPerformance (
+ValueResult<PerformanceReadback> applyPerformance (
     HostSession& session, const std::optional<differential::PerformanceFixture>& fixture)
 {
-    if (! fixture)
-        return {std::array<float, 6> {}, {}};
     const auto listed = session.listParameters();
     if (! listed.ok())
         return {{}, listed.error};
@@ -587,40 +592,50 @@ ValueResult<std::array<float, 6>> applyPerformance (
             return {{}, "VST3 parameter is missing: " + std::string (macroNames[index]) + "."};
         macros[index] = {found->index, found->id};
     }
+    const differential::PerformanceFixture defaults;
+    const auto& requested = fixture ? *fixture : defaults;
     const std::array<float, 5> macroValues {
-        fixture->macro1, fixture->macro2, fixture->macro3,
-        fixture->macro4, fixture->macro5
+        requested.macro1, requested.macro2, requested.macro3,
+        requested.macro4, requested.macro5
     };
-    for (std::size_t i = 0; i < macros.size(); ++i)
+    for (std::size_t i = 0; fixture && i < macros.size(); ++i)
     {
         const auto applied = session.setParameterValue (macros[i], macroValues[i]);
         if (! applied.ok())
             return {{}, applied.error};
     }
-    std::array<float, 6> readback {};
+    PerformanceReadback readback;
     for (std::size_t i = 0; i < macros.size(); ++i)
     {
         const auto read = session.readParameterValue (macros[i]);
         if (! read.ok())
             return {{}, read.error};
-        readback[i] = read.value;
+        readback.values[i] = read.value;
     }
-    readback.back() = 1.0F;
-    if (fixture->master == 1.0F)
-        return {readback, {}};
     const auto volume = std::find_if (
         listed.parameters.begin(), listed.parameters.end(),
-        [] (const auto& parameter) { return parameter.name == "Volume"; });
+        [] (const auto& parameter)
+        {
+            return parameter.name == "Volume" || parameter.name == "Master";
+        });
     if (volume == listed.parameters.end())
-        return {{}, "VST3 parameter is missing: Volume."};
+    {
+        if (fixture && requested.master != 1.0F)
+            return {{}, "VST3 parameter is missing: Volume or Master."};
+        return {readback, {}};
+    }
     const PerformanceParameter master {volume->index, volume->id};
-    const auto applied = session.setParameterValue (master, fixture->master);
-    if (! applied.ok())
-        return {{}, applied.error};
+    if (fixture && requested.master != 1.0F)
+    {
+        const auto applied = session.setParameterValue (master, requested.master);
+        if (! applied.ok())
+            return {{}, applied.error};
+    }
     const auto read = session.readParameterValue (master);
     if (! read.ok())
         return {{}, read.error};
-    readback.back() = read.value;
+    readback.values.back() = read.value;
+    readback.masterAvailable = true;
     return {readback, {}};
 }
 
@@ -1125,13 +1140,32 @@ juce::var performanceEvidence (const std::array<float, 6>& values)
     return juce::var (performance.release());
 }
 
+juce::var performanceEvidence (const PerformanceReadback& readback)
+{
+    auto performance = std::make_unique<juce::DynamicObject>();
+    constexpr std::array<std::string_view, 6> names {
+        "macro1", "macro2", "macro3", "macro4", "macro5", "master"
+    };
+    for (std::size_t index = 0; index < names.size(); ++index)
+    {
+        const auto name = juce::String (
+            names[index].data(), static_cast<int> (names[index].size()));
+        if (index == names.size() - 1 && ! readback.masterAvailable)
+            performance->setProperty (name, juce::var {});
+        else
+            performance->setProperty (name, readback.values[index]);
+    }
+    performance->setProperty ("masterAvailable", readback.masterAvailable);
+    return juce::var (performance.release());
+}
+
 std::array<float, 6> performanceValues (
     const std::optional<differential::PerformanceFixture>& fixture)
 {
-    if (! fixture)
-        return {};
-    return {fixture->macro1, fixture->macro2, fixture->macro3,
-            fixture->macro4, fixture->macro5, fixture->master};
+    const differential::PerformanceFixture defaults;
+    const auto& values = fixture ? *fixture : defaults;
+    return {values.macro1, values.macro2, values.macro3,
+            values.macro4, values.macro5, values.master};
 }
 
 bool routesMatch (const preset::PresetDocument& document, const ReferenceReadback& readback)
@@ -1174,7 +1208,7 @@ juce::var emptyCaseEvidence (const differential::DifferentialCase& definition,
 
 bool readbackMatches (const preset::PresetDocument& document,
                       const differential::DifferentialCase& definition,
-                      const ReferenceReadback& readback, const std::array<float, 6>& performance)
+                      const ReferenceReadback& readback, const PerformanceReadback& performance)
 {
     for (const auto& field : definition.fieldIds)
         if (const auto expected = parameterValue (document, field))
@@ -1185,13 +1219,19 @@ bool readbackMatches (const preset::PresetDocument& document,
                     != doctest::Approx (std::stod (expected->value.value)).epsilon (1e-6))
                 return false;
         }
-    if (definition.performance)
+    const auto requested = performanceValues (definition.performance);
+    for (std::size_t i = 0; i < requested.size(); ++i)
     {
-        const auto requested = performanceValues (definition.performance);
-        for (std::size_t i = 0; i < requested.size(); ++i)
-            if (std::abs (requested[i] - performance[i]) > 1.0e-5F)
-                return false;
+        if (i == requested.size() - 1
+            && ! performance.masterAvailable
+            && definition.id != "global-master-level")
+            continue;
+        if (! (i == requested.size() - 1 && ! performance.masterAvailable)
+            && std::abs (requested[i] - performance.values[i]) > 1.0e-5F)
+            return false;
     }
+    if (definition.id == "global-master-level" && ! performance.masterAvailable)
+        return false;
     return routesMatch (document, readback);
 }
 
@@ -1200,13 +1240,10 @@ RenderBatch renderReferenceBatch (
     const differential::DifferentialCase& definition,
     const std::vector<solstice::host::MidiRenderEvent>& events,
     ReferenceReadback& firstReadback,
-    std::array<float, 6>& performanceReadback, std::size_t repeats, std::string& error,
+    PerformanceReadback& performanceReadback, std::size_t repeats, std::string& error,
     bool& readbacksMatch)
 {
     RenderBatch batch;
-    batch.renders.resize (repeats);
-    batch.hash.resize (repeats);
-    batch.latency.resize (repeats, -1);
     for (std::size_t run = 0; run < repeats; ++run)
     {
         auto loaded = plugin.studioPlayer
@@ -1270,17 +1307,18 @@ RenderBatch renderReferenceBatch (
             }
             solstice::host::pumpMessages (500);
         }
-        batch.renders[run] = std::async (std::launch::async, [&]
+        auto rendered = std::async (std::launch::async, [&]
         {
             return loaded.session->renderTimeline (events, renderFrames, beatsPerMinute);
         }).get();
-        batch.latency[run] = loaded.session->latencyFrames();
-        if (! batch.renders[run].ok())
+        if (! rendered.ok())
         {
-            error = batch.renders[run].error;
+            error = rendered.error;
             return batch;
         }
-        batch.hash[run] = hashRender (batch.renders[run]);
+        batch.renders.push_back (std::move (rendered));
+        batch.latency.push_back (loaded.session->latencyFrames());
+        batch.hash.push_back (hashRender (batch.renders.back()));
     }
     return batch;
 }
@@ -1434,6 +1472,39 @@ TEST_CASE("aligned WAV export writes the requested float stereo trim")
     CHECK(samples == std::array<float, 4> {0.25F, -0.5F, 0.75F, -0.75F});
     input.close();
     std::filesystem::remove (output);
+}
+
+TEST_CASE("differential performance evidence uses the native default master")
+{
+    const auto values = performanceValues (std::nullopt);
+    CHECK(values == std::array<float, 6> {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F});
+    const auto snapshot = performanceSnapshot (std::nullopt);
+    CHECK(snapshot.master == 1.0F);
+    CHECK_FALSE(snapshot.masterEnabled);
+    const auto halfMaster = performanceSnapshot (
+        differential::PerformanceFixture {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.5F});
+    CHECK(halfMaster.master == 0.5F);
+    CHECK(halfMaster.masterEnabled);
+}
+
+TEST_CASE("aligned WAV export keeps completed pairs after a later repeat fails")
+{
+    const auto root = std::filesystem::path (SOLSTICE_SOURCE_DIR)
+        / "build" / "x64-release" / "partial-pair-test";
+    std::filesystem::remove_all (root);
+    RenderBatch host;
+    host.renders.emplace_back (RenderResult {
+        {}, renderRate, 2, renderFrames, std::vector<float> (renderFrames * 2)});
+    host.latency.push_back (0);
+    RenderBatch native;
+    native.renders = host.renders;
+    native.renders.push_back (host.renders.front());
+    native.latency = {0, 0};
+    const auto pairs = exportPairs (root, "partial-case", host, native);
+    CHECK(pairs.size() == 1);
+    CHECK(std::filesystem::is_regular_file (root / pairs.front().equator2));
+    CHECK(std::filesystem::is_regular_file (root / pairs.front().solstice));
+    std::filesystem::remove_all (root);
 }
 
 TEST_CASE("each listening run gets a new folder")
@@ -1610,7 +1681,7 @@ TEST_CASE("run the cross-family differential campaign")
         }
 
         ReferenceReadback readback;
-        std::array<float, 6> performanceReadback {};
+        PerformanceReadback performanceReadback;
         std::string referenceError;
         bool readbacksMatch = true;
         const auto host = renderReferenceBatch (
@@ -1619,11 +1690,11 @@ TEST_CASE("run the cross-family differential campaign")
         auto runs = evidence["runs"].getDynamicObject();
         runs->setProperty ("equator2", runEvidence (host));
         runs->setProperty ("solstice", runEvidence (native));
+        if (alignedRenders (host) && alignedRenders (native))
+            exported[exportId] = exportPairs (*runDirectory, exportId, host, native);
         if (! referenceError.empty())
             return CaseResult {CaseStatus::Blocked, "reference-render",
                                referenceError, evidence};
-        if (alignedRenders (host) && alignedRenders (native))
-            exported[exportId] = exportPairs (*runDirectory, exportId, host, native);
 
         evidence["readback"].getDynamicObject()->setProperty (
             "parameters", referenceParameterEvidence (readback, definition.fieldIds));
@@ -1664,6 +1735,32 @@ TEST_CASE("run the cross-family differential campaign")
             || ! collect (native, "solstice", measurement.solstice))
             return CaseResult {CaseStatus::Blocked, "measurement",
                                "A render has invalid audio, length, sample rate, or latency.", evidence};
+        if (measurement.stochastic)
+        {
+            const auto independent = [] (const std::vector<Features>& renders)
+            {
+                std::set<std::uint64_t> fingerprints;
+                return std::all_of (renders.begin(), renders.end(), [&] (const auto& render)
+                {
+                    return fingerprints.insert (render.fingerprint).second;
+                });
+            };
+            if (! independent (measurement.equator2)
+                || ! independent (measurement.solstice))
+            {
+                runs->setProperty (
+                    "statisticalBasis", "deterministic-window-distribution");
+            }
+            else
+            {
+                measurement.independentStochasticRepeats = true;
+                runs->setProperty ("statisticalBasis", "independent-seeded-renders");
+            }
+        }
+        else
+        {
+            runs->setProperty ("statisticalBasis", "deterministic-render-repeats");
+        }
         return CaseResult {CaseStatus::Blocked, {}, {}, evidence, std::move (measurement)};
     });
 
@@ -1683,6 +1780,10 @@ TEST_CASE("run the cross-family differential campaign")
     REQUIRE(wavIndex.replaceWithText (
         juce::JSON::toString (listeningIndex (evidence, exported, runId), true) + "\n"));
     std::cout << "Aligned WAV index: " << wavIndex.getFullPathName() << '\n';
+    const std::size_t completedPairs = std::accumulate (
+        exported.begin(), exported.end(), std::size_t {0},
+        [] (const std::size_t total, const auto& item) { return total + item.second.size(); });
+    std::cout << "Aligned WAV pairs: " << completedPairs << '\n';
     const auto* totals = evidence["statusCounts"].getDynamicObject();
     for (const auto& completed : batch.cases)
         std::cout << completed.definition.id << ": "
@@ -1693,4 +1794,5 @@ TEST_CASE("run the cross-family differential campaign")
         std::cout << name << ": " << static_cast<int> (totals->getProperty (name)) << '\n';
     CHECK(static_cast<int> (totals->getProperty ("mismatch")) == 0);
     CHECK(static_cast<int> (totals->getProperty ("blocked")) == 0);
+    CHECK(completedPairs > 0);
 }

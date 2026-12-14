@@ -110,6 +110,7 @@ struct CaseMeasurement
     std::vector<Features> solstice;
     bool exactSolsticeRepeats = false;
     bool stochastic = false;
+    bool independentStochasticRepeats = false;
 };
 
 struct CaseResult
