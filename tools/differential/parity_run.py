@@ -578,6 +578,10 @@ def validate_room_reverb_campaign(campaign):
         equator2_hash = _same_run_hashes(case, "equator2", 3)
         paired_hash = _same_run_hashes(case, "pairedDry", 3)
         _same_run_hashes(case, "solstice", 3)
+        preset_hash = case.get("preset", {}).get("sha256")
+        if (not isinstance(preset_hash, str)
+                or parity_report.SHA256_PATTERN.fullmatch(preset_hash) is None):
+            raise ValueError(f"{case_id} has no valid preset SHA-256 identity.")
         paired_preset_hash = case.get("preset", {}).get("pairedDrySha256")
         if (not isinstance(paired_preset_hash, str)
                 or parity_report.SHA256_PATTERN.fullmatch(paired_preset_hash) is None):
