@@ -87,11 +87,13 @@ The effect chain accepts the effect types that the preset schema defines. It use
 
 Slots 1 to 6 process FX 1, and slots 7 to 12 process FX 2. Empty slots and powered-off slots pass audio unchanged. The output VCAs apply to FX 1, FX 2, and Dry before the lanes. Dry bypasses the effect rack.
 
-The runtime effect rack processes Bitcrusher, Simple Distortion, five-band EQ, Chorus, Filter, and Utility Gain. Bitcrusher and Simple Distortion use the Source Level curve for Level. Bitcrusher applies Level to the wet signal before the Dry / Wet mix. Simple Distortion applies Level after the mix. Each active slot uses stored settings and the native defaults for records that the preset omits.
+The runtime effect rack processes Bitcrusher, Simple Distortion, five-band EQ, Chorus, Filter, Utility Gain, and Simple Delay. Bitcrusher and Simple Distortion use the [Source Level curve](FIELD_VALUES.md#sources) for Level. Bitcrusher sets wet level before the Dry / Wet mix. Simple Distortion sets level after the Dry / Wet mix. The EQ uses the documented frequency, Q, and gain mappings for its five bands. Filter applies the shared filter responses and its Dry / Wet value. Each active slot uses stored settings and the native defaults for records that the preset omits.
 
 Depth sets the Chorus delay range. Speed sets the modulation rate. Stereo Width changes the phase of the right delay relative to the left delay. At zero Dry / Wet, Chorus passes both channels unchanged. The wet path uses a band limit and a small gain correction near 2.25 kHz. Chorus keeps separate state in each slot. A processor reset clears the delay and restarts the modulation.
 
-Utility Gain uses the stored gain curve and a center gain of `0.9920253`. Width sets the side gain to twice the stored value and keeps the mid gain. Output Config selects stereo, left twice, right twice, or swapped channels. Phase Shift L and R invert their output channels after this selection. Non-centered Pan returns a compile error. An active effect outside these six types also returns a compile error.
+Utility Gain uses the stored gain curve and a center gain of `0.9920253`. Width sets the side gain to twice the stored value and keeps the mid gain. Output Config selects stereo, left twice, right twice, or swapped channels. Phase Shift L and R invert their output channels after this selection. Non-centered Pan returns a compile error. An active effect outside these seven types also returns a compile error.
+
+Simple Delay adds the wet signal to the unchanged dry signal. Each channel has its own time, feedback, and wet gain. When Link is on, both channels use the right channel settings. Delay tails continue across blocks. Reset discards the tails without reallocating the delay lines.
 
 Mixed adds the processed FX 1 signal to the FX 2 input before slots 7 to 12. Its output contains the second lane and Dry. A Utility Gain mute in the second lane also cuts the FX 1 path in Mixed. Parallel keeps the lane inputs separate and mixes both outputs with Dry. The two feedback configurations return a compile error.
 
