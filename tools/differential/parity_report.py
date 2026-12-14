@@ -11,7 +11,9 @@ the WAV file, and the players use the MP3 files. The tool then writes the
 public-safe bundle `public/`. The bundle has only the rows that use no asset
 file, such as a wavetable or a sample instrument, and has no WAV files. Its page
 tells how many rows it leaves out and why. All pages use relative paths and open
-from disk. All of these files stay in the local run folder. Do not publish them.
+from disk. The tool writes the bundle only after campaign provenance and row
+identities pass validation. Otherwise, it keeps the local WAV report. All of
+these files stay in the local run folder. Do not publish them.
 """
 
 import argparse
@@ -23,6 +25,7 @@ import json
 import math
 import operator
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -59,6 +62,12 @@ SOURCE_REASON = "The row uses a source other than generated noise."
 UNLISTED_REASON = "The campaign file gives no asset list for the row."
 WEB_AUDIO_BITRATE = "320k"
 ENGINES = ("equator2", "solstice")
+REFERENCE_IDENTITIES = {
+    "Equator2.vst3 2.5.2": ("Equator2.vst3", "2.5.2"),
+    "ROLI Studio Player.vst3 1.4.1": ("ROLI Studio Player.vst3", "1.4.1"),
+}
+SHA256_PATTERN = re.compile(r"^[0-9a-fA-F]{64}$")
+REVISION_PATTERN = re.compile(r"^[0-9a-fA-F]{40}$")
 
 
 def read_float_wav_payload(path):
@@ -238,6 +247,50 @@ def public_exclusion(record):
     return None
 
 
+def require_sha256(value, label):
+    if not isinstance(value, str) or SHA256_PATTERN.fullmatch(value) is None:
+        raise ValueError(f"{label} is not a SHA-256 identity.")
+    return value.upper()
+
+
+def validate_campaign_provenance(provenance):
+    """Validate campaign provenance and return its runner SHA-256."""
+    if not isinstance(provenance, dict):
+        raise ValueError("The campaign provenance is missing or invalid.")
+    revision = provenance.get("sourceRevision")
+    if not isinstance(revision, str) or REVISION_PATTERN.fullmatch(revision) is None:
+        raise ValueError("The campaign provenance has no valid source revision.")
+    if not isinstance(provenance.get("sourceDirty"), bool):
+        raise ValueError("The campaign provenance has no valid dirty state.")
+    require_sha256(provenance.get("manifestSha256"), "The campaign manifest hash")
+    runner = require_sha256(provenance.get("runnerSha256"), "The campaign runner hash")
+    if provenance.get("build") != "built-from-source":
+        raise ValueError("The campaign provenance does not record a source build.")
+    return runner
+
+
+def validate_engine_identities(row_id, reference_engine, reference, runner, expected_runner,
+                               reference_hashes):
+    """Validate one row's exact reference identity and source-built runner hash."""
+    expected = (
+        REFERENCE_IDENTITIES.get(reference_engine)
+        if isinstance(reference_engine, str) else None)
+    if expected is None:
+        raise ValueError(f"{row_id} has no allowed reference engine identity.")
+    if not isinstance(reference, dict):
+        raise ValueError(f"{row_id} has no reference engine details.")
+    if (reference.get("plugin"), reference.get("version")) != expected:
+        raise ValueError(f"{row_id} reference details do not match its identity.")
+    reference_hash = require_sha256(
+        reference.get("vst3Sha256"), f"{row_id} reference VST3 hash")
+    previous_hash = reference_hashes.setdefault(reference_engine, reference_hash)
+    if previous_hash != reference_hash:
+        raise ValueError(f"{row_id} changes the reference VST3 identity within the campaign.")
+    actual_runner = require_sha256(runner, f"{row_id} runner hash")
+    if actual_runner != expected_runner:
+        raise ValueError(f"{row_id} runner hash does not match campaign provenance.")
+
+
 def find_ffmpeg(path=None):
     """Return the ffmpeg executable. Raise FileNotFoundError if it is not available."""
     found = shutil.which(str(path or "ffmpeg"))
@@ -389,6 +442,15 @@ def new_case(entry, record):
     failure = entry.get("firstFailure") or None
     status = entry["status"]
     kind = entry.get("kind", "case")
+    engines = record.get("engines")
+    if not isinstance(engines, dict):
+        engines = {}
+    reference = engines.get("equator2")
+    if not isinstance(reference, dict):
+        reference = {}
+    solstice = engines.get("solstice")
+    if not isinstance(solstice, dict):
+        solstice = {}
     return {
         "id": entry["caseId"],
         "kind": kind,
@@ -401,7 +463,8 @@ def new_case(entry, record):
         "metrics": metric_rows(metrics),
         "source": record.get("source"),
         "referenceEngine": record.get("referenceEngine"),
-        "reference": (record.get("engines") or {}).get("equator2") or {},
+        "reference": reference,
+        "runnerSha256": solstice.get("runnerSha256"),
         "stochastic": record.get("stochastic"),
         "independentStochasticRepeats": record.get("independentStochasticRepeats"),
         "statisticalBasis": (record.get("runs") or {}).get("statisticalBasis"),
@@ -432,6 +495,26 @@ def public_summary(cases):
         "excluded": excluded,
         "reasons": [{"reason": reason, "count": count} for reason, count in reasons.items()],
     }
+
+
+def validate_public_report(report):
+    """Validate all evidence needed before writing a public bundle."""
+    expected_runner = validate_campaign_provenance(report.get("provenance"))
+    reference_hashes = {}
+    for case in report.get("cases") or []:
+        if case.get("publicExclusion") is not None:
+            continue
+        validate_engine_identities(
+            case.get("id"), case.get("referenceEngine"), case.get("reference"),
+            case.get("runnerSha256"), expected_runner, reference_hashes)
+
+
+def set_web_audio_links(report, run_dir):
+    for case in report["cases"]:
+        for run in case["runs"]:
+            for engine in ENGINES:
+                path = run_dir / mp3_path(run[engine]["file"])
+                run[engine]["mp3"] = href(path, run_dir)
 
 
 def build_report(run_dir, workers=None, web_audio=False):
@@ -467,7 +550,6 @@ def build_report(run_dir, workers=None, web_audio=False):
             audio = {engine: resolve_audio(recorded[engine], run_dir) for engine in ENGINES}
             files = {"run": run, "folder": href(audio["equator2"].parent, run_dir) + "/"}
             for engine in ENGINES:
-                mp3 = run_dir / mp3_path(recorded[engine])
                 payload_hash = item.get(f"{engine}TrimmedSha256")
                 actual_hash = wav_payload_hash(audio[engine])
                 if payload_hash != actual_hash:
@@ -476,7 +558,7 @@ def build_report(run_dir, workers=None, web_audio=False):
                 files[engine] = dict(run_record(runs, engine, run), file=recorded[engine],
                                      trimmedAudioSha256=payload_hash,
                                      href=href(audio[engine], run_dir),
-                                     mp3=href(mp3, run_dir) if web_audio else None)
+                                     mp3=None)
             case["runs"].append(files)
             pairs.append((run, str(audio["equator2"]), str(audio["solstice"])))
         if pairs:
@@ -494,7 +576,7 @@ def build_report(run_dir, workers=None, web_audio=False):
 
     links = {"index": href(index_path, run_dir), "campaign": href(campaign_path, run_dir)}
     links.update({name: href(path, run_dir) for name, path in SOURCE_LINKS.items()})
-    return {
+    result = {
         "format": INDEX_FORMAT,
         "edition": "local",
         "runId": index.get("runId"),
@@ -507,10 +589,18 @@ def build_report(run_dir, workers=None, web_audio=False):
         "expectedPairs": index.get("expectedPairs"),
         "completedPairs": index.get("completedPairs"),
         "minimumPairs": index.get("minimumPairs"),
-        "public": public_summary(cases) if web_audio else None,
+        "public": None,
         "links": links,
         "cases": cases,
     }
+    if web_audio:
+        try:
+            validate_public_report(result)
+        except ValueError:
+            return result
+        set_web_audio_links(result, run_dir)
+        result["public"] = public_summary(cases)
+    return result
 
 
 def render_html(report):
@@ -525,6 +615,7 @@ def render_html(report):
 
 def public_data(report):
     """Return the data of the public bundle: rows without asset files and no WAV links."""
+    validate_public_report(report)
     public = copy.deepcopy(report)
     public["edition"] = "public"
     public["links"] = {}
@@ -551,6 +642,12 @@ def encode_mp3s(run_dir, report, encoder, workers=None):
         list(pool.map(lambda job: encoder(*job), jobs))
 
 
+def remove_public(run_dir):
+    public_dir = Path(run_dir).resolve() / PUBLIC_FOLDER
+    if public_dir.exists():
+        shutil.rmtree(public_dir)
+
+
 def write_public(run_dir, report):
     """Write the public bundle of a run again and return the path of its index.html.
 
@@ -559,10 +656,9 @@ def write_public(run_dir, report):
     """
     run_dir = Path(run_dir).resolve()
     public_dir = run_dir / PUBLIC_FOLDER
-    if public_dir.exists():
-        shutil.rmtree(public_dir)
-    public_dir.mkdir()
+    remove_public(run_dir)
     public = public_data(report)
+    public_dir.mkdir()
     for case in public["cases"]:
         links = [case["analysis"]] + [run[engine]["mp3"]
                                       for run in case["runs"] for engine in ENGINES]
@@ -578,15 +674,16 @@ def write_public(run_dir, report):
 def write_report(run_dir, workers=None, encoder=None):
     """Write report.html in the run folder. Return its path, the bundle path, and the data.
 
-    With `encoder`, the tool also writes the MP3 copies and the public bundle.
-    Without it, the players use the WAV files and there is no public bundle.
+    With `encoder`, valid evidence also gets MP3 copies and a public bundle.
+    Without it, or with invalid evidence, the players use the WAV files.
     """
     run_dir = Path(run_dir)
     if run_dir.name == "index.json":
         run_dir = run_dir.parent
+    remove_public(run_dir)
     report = build_report(run_dir, workers, web_audio=encoder is not None)
     public = None
-    if encoder:
+    if encoder and report["public"] is not None:
         encode_mp3s(run_dir, report, encoder, workers)
         public = write_public(run_dir, report)
     output = run_dir.resolve() / "report.html"
