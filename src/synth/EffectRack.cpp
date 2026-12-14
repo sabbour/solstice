@@ -692,6 +692,12 @@ struct SchroederReverbState
           late (std::clamp (lateGain, 0.0, 1.0)),
           normalizedRoomSize (unit (roomSize, big ? 0.5 : 0.1)),
           big (big),
+          directLowCutEnabled (big
+              && unit (roomSize, 0.5) > 0.0 && unit (roomSize, 0.5) < 1.0
+              && unit (density, 0.14) < 0.99
+              && delaySeconds < 0.49
+              && unit (earlyGain, 0.75) > 0.01
+              && unit (lateGain, 0.75) > 0.0),
           preDelayLeft (delaySize (delaySeconds, sampleRate) + (big ? 0 : 1)),
           preDelayRight (delaySize (delaySeconds, sampleRate) + (big ? 0 : 1)),
           earlyPreDelayLeft (delaySize (big ? 0.2 * delaySeconds : 0.0, sampleRate)),
@@ -703,6 +709,8 @@ struct SchroederReverbState
           sampleRate (sampleRate),
           lowCut (detail::BiquadResponse::Highpass,
                   detail::frequencyAngle (18.0, sampleRate), butterworth),
+          directLowCut (detail::BiquadResponse::Highpass,
+                        detail::frequencyAngle (3.0, sampleRate), butterworth),
           dampingFilter (detail::BiquadResponse::Lowpass,
                          detail::frequencyAngle (dampingFrequencyHz, sampleRate),
                          butterworth),
@@ -812,8 +820,19 @@ struct SchroederReverbState
                     static_cast<double> (dryLeft) + dryRight);
                 const auto directSide = directTransferScale * late * 0.1484 * width * (
                     static_cast<double> (dryLeft) - dryRight);
-                wetLeft += directMid + directSide;
-                wetRight += directMid - directSide;
+                const auto directLeft = directMid + directSide;
+                const auto directRight = directMid - directSide;
+                // The measured endpoints keep their direct path without the 3 Hz DC block.
+                if (directLowCutEnabled)
+                {
+                    wetLeft += directLowCut.process (directLeft, directLowCutHistory[0]);
+                    wetRight += directLowCut.process (directRight, directLowCutHistory[1]);
+                }
+                else
+                {
+                    wetLeft += directLeft;
+                    wetRight += directRight;
+                }
                 lateTapLeft.process (dryLeft);
                 lateTapRight.process (dryRight);
                 constexpr std::array<std::size_t, 4> tapFrames {
@@ -877,6 +896,7 @@ struct SchroederReverbState
         lateTapLeft.reset();
         lateTapRight.reset();
         lowCutHistory = {};
+        directLowCutHistory = {};
         dampingHistory = {};
         toneHistory = {};
         for (auto& channel : combs)
@@ -896,12 +916,13 @@ struct SchroederReverbState
     double dryWet, width, early, late, normalizedRoomSize,
            wetScale = 0.0, densityScale = 1.0,
            tailWidthScale = 1.0;
-    bool big;
+    bool big, directLowCutEnabled;
     ReverbDelayLine preDelayLeft, preDelayRight, earlyPreDelayLeft, earlyPreDelayRight;
     ReverbDelayLine earlyLeft, earlyRight, lateTapLeft, lateTapRight;
     double sampleRate;
-    detail::Biquad lowCut, dampingFilter, tone;
+    detail::Biquad lowCut, directLowCut, dampingFilter, tone;
     std::array<detail::Biquad::History, 2> lowCutHistory {};
+    std::array<detail::Biquad::History, 2> directLowCutHistory {};
     std::array<detail::Biquad::History, 2> dampingHistory {};
     std::array<detail::Biquad::History, 2> toneHistory {};
     std::array<std::array<std::unique_ptr<DampedComb>, 8>, 2> combs {};

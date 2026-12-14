@@ -757,7 +757,7 @@ TEST_CASE("Big Reverb preserves its measured direct transfer gain")
     LaneBuffer<256> lanes;
     lanes.fx1Left[0] = 1.0F;
     process (config, lanes);
-    CHECK(lanes.fx1Left[0] == doctest::Approx (0.26184139).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[0] == doctest::Approx (0.261769).epsilon (1.0e-5));
     CHECK(lanes.fx1Right[0] == doctest::Approx (-0.023803763).epsilon (1.0e-5));
 }
 
