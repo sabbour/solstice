@@ -351,6 +351,37 @@ class ParityRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "135 WAV pairs"):
             parity_run.validate_index(index, campaign)
 
+    def test_failed_validation_still_writes_the_partial_report(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            root = Path(root_name)
+            executable = root / "runner.exe"
+            executable.write_bytes(b"runner")
+
+            def run(*_arguments, **_keywords):
+                folder = root / "run"
+                folder.mkdir()
+                (folder / "index.json").write_text("{}", encoding="utf-8")
+                return mock.Mock(returncode=1)
+
+            with (
+                mock.patch.object(parity_run, "DEFAULT_EXE", executable),
+                mock.patch.object(parity_run, "run_id", return_value="run"),
+                mock.patch.object(parity_run, "build_runner"),
+                mock.patch.object(parity_run.subprocess, "run", side_effect=run),
+                mock.patch.object(
+                    parity_run, "bind_campaign",
+                    side_effect=ValueError("status counts changed")),
+                mock.patch.object(
+                    parity_run.parity_report, "write_report",
+                    return_value=(root / "report.html", None, {})),
+                mock.patch.object(parity_run.parity_report, "print_outputs") as print_outputs,
+            ):
+                self.assertEqual(
+                    parity_run.main(
+                        ["--root", str(root), "--no-web-audio"]),
+                    1)
+                print_outputs.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

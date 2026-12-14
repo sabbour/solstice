@@ -369,6 +369,8 @@ def new_case(entry, record):
         "metrics": metric_rows(metrics),
         "source": record.get("source"),
         "stochastic": record.get("stochastic"),
+        "independentStochasticRepeats": record.get("independentStochasticRepeats"),
+        "statisticalBasis": (record.get("runs") or {}).get("statisticalBasis"),
         "fieldIds": record.get("fieldIds") or [],
         "controlCaseId": record.get("controlCaseId"),
         "audibleChange": record.get("audibleChange"),
