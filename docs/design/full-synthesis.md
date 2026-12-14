@@ -107,6 +107,8 @@ The scalar report feeds the 458-field ledger by `fieldIds`. A branch adds a case
 
 The [frozen effect manifest](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/equator2-effect-fixtures.jsonl) adds 556 preset recipes across the effect rack. CTest entry `host_effect_matrix` rebuilds the presets and compares their hashes with the manifest. It reports native compile acceptance apart from render results. The 42-case run keeps its own case set and does not replace the effect sweeps.
 
+The Room Reverb transfer proof runs 13 frozen effect cases in one filtered campaign. Twelve cases vary the effect type or one stored setting at its minimum, midpoint, and maximum. The `Dry / Wet` zero case is a separate self-control. Each valid case uses a fresh Equator2 `Dry / Wet` zero render as the exact source input for the Solstice rack. The proof requires exact repeats, one source sample identity across the 12 valid cases, complete tail level and decay metrics, and an isolated residual below `1/32768`. The shared report keeps the source revision, runner and plug-in hashes, scalar metrics, and aligned A/B WAV pairs outside Git.
+
 The [first v1 result](../../test-data/equator2-2.0.11/evidence/equator2-differential.json) uses Equator2 2.5.2. Its output RMS difference was `0.016194631807302` at the v1 tolerance of `0.000030517578125`.
 
 MPE tests use the same pitch, strike, glide, slide, pressure, and lift event sequence across engines. The graph and the audio test share the same normalized point model. Slide coordinate conversion happens at compile time for the Solstice engine and on load for the VST3 reference.

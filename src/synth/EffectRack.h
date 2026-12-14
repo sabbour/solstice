@@ -103,6 +103,15 @@ struct ChorusConfig
     float dryWet = 0.25F;
 };
 
+/** One compiled Room Reverb setting group. Any thread can copy it without failure. */
+struct RoomReverbConfig
+{
+    float delay = 0.15F;
+    float size = 0.1F;
+    float damping = 0.7F;
+    float dryWet = 0.25F;
+};
+
 /**
  * One compiled Effect Filter. It owns copied settings and no audio state.
  * Any thread can copy it without failure.
@@ -144,6 +153,7 @@ struct EffectSlotConfig
     BitcrusherConfig bitcrusher;
     SimpleDistortionConfig simpleDistortion;
     EqualizerConfig equalizer;
+    RoomReverbConfig roomReverb;
     EffectFilterConfig filter;
     DelayTimingConfig delay;
     SimpleDelayConfig simpleDelay;

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <tuple>
 
 namespace
@@ -467,7 +468,8 @@ TEST_CASE("Effect Filter attenuates high frequencies and supports Dry / Wet")
 TEST_CASE("implemented effects accept a deterministic musical note and release tail")
 {
     for (const auto type : {EffectType::Bitcrusher, EffectType::SimpleDistortion,
-                            EffectType::Equalizer, EffectType::Filter,
+                            EffectType::Equalizer, EffectType::Chorus,
+                            EffectType::RoomReverb, EffectType::Filter,
                             EffectType::SimpleDelay, EffectType::UtilityGain})
     {
         CAPTURE(static_cast<int> (type));
@@ -572,5 +574,103 @@ TEST_CASE("Delay rack prepares all twelve rings at the active sample rate")
         rack.processBlock (audio.fx1Left.data(), audio.fx1Right.data(),
                           audio.fx2Left.data(), audio.fx2Right.data(), audio.fx1Left.size(), 120.0);
         CHECK(audio.fx1Left[0] == 1.0F);
+    }
+}
+
+TEST_CASE("Room Reverb supports dry output, a tail, lanes, and reset")
+{
+    EffectRackConfig dryConfig;
+    dryConfig.routing = EffectRouting::Parallel;
+    auto& drySlot = dryConfig.slots[0];
+    drySlot.type = EffectType::RoomReverb;
+    drySlot.enabled = true;
+    drySlot.roomReverb.dryWet = 0.0F;
+    LaneBuffer<256> dry;
+    sine (dry.fx1Left, 1000.0, 48000.0);
+    dry.fx1Right = dry.fx1Left;
+    const auto input = dry;
+    process (dryConfig, dry);
+    CHECK(dry.fx1Left == input.fx1Left);
+    CHECK(dry.fx1Right == input.fx1Right);
+
+    EffectRackConfig wetConfig;
+    wetConfig.routing = EffectRouting::Parallel;
+    auto& wetSlot = wetConfig.slots[0];
+    wetSlot.type = EffectType::RoomReverb;
+    wetSlot.enabled = true;
+    wetSlot.roomReverb.delay = 0.0F;
+    wetSlot.roomReverb.dryWet = 1.0F;
+    LaneBuffer<16384> first;
+    first.fx1Left[0] = 1.0F;
+    EffectRack rack (wetConfig);
+    rack.processBlock (first.fx1Left.data(), first.fx1Right.data(),
+                       first.fx2Left.data(), first.fx2Right.data(),
+                       first.fx1Left.size());
+    REQUIRE(hasAudio (first.fx1Left));
+    CHECK(std::any_of (
+        first.fx1Left.begin() + 1, first.fx1Left.end(),
+        [] (float sample) { return sample != 0.0F; }));
+
+    rack.reset();
+    LaneBuffer<16384> afterReset;
+    rack.processBlock (afterReset.fx1Left.data(), afterReset.fx1Right.data(),
+                       afterReset.fx2Left.data(), afterReset.fx2Right.data(),
+                       afterReset.fx1Left.size());
+    CHECK_FALSE(hasAudio (afterReset.fx1Left));
+    CHECK_FALSE(hasAudio (afterReset.fx1Right));
+
+    EffectRackConfig secondLane;
+    secondLane.routing = EffectRouting::Parallel;
+    secondLane.slots[6].type = EffectType::RoomReverb;
+    secondLane.slots[6].enabled = true;
+    LaneBuffer<16384> lanes;
+    lanes.fx2Left[0] = 1.0F;
+    process (secondLane, lanes);
+    CHECK_FALSE(hasAudio (lanes.fx1Left));
+    CHECK(hasAudio (lanes.fx2Left));
+}
+
+TEST_CASE("Room Reverb uses unity feedforward through its allpass chain")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::RoomReverb;
+    slot.enabled = true;
+    slot.roomReverb.delay = 0.0F;
+    slot.roomReverb.dryWet = 1.0F;
+    LaneBuffer<2048> lanes;
+    lanes.fx1Left[0] = 1.0F;
+    process (config, lanes);
+    constexpr std::size_t firstReflection = 1215;
+    CHECK(lanes.fx1Left[firstReflection] == doctest::Approx (0.045).epsilon (1.0e-4));
+    CHECK(lanes.fx1Right[firstReflection] == 0.0F);
+}
+
+TEST_CASE("Room Reverb Dry Wet follows the sample mix law")
+{
+    const auto render = [] (float dryWet)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& slot = config.slots[0];
+        slot.type = EffectType::RoomReverb;
+        slot.enabled = true;
+        slot.roomReverb.dryWet = dryWet;
+        auto lanes = std::make_unique<LaneBuffer<16384>>();
+        sine (lanes->fx1Left, 440.0, 48000.0);
+        lanes->fx1Right = lanes->fx1Left;
+        process (config, *lanes);
+        return lanes;
+    };
+    const auto dry = render (0.0F);
+    const auto half = render (0.5F);
+    const auto wet = render (1.0F);
+    for (std::size_t frame = 0; frame < dry->fx1Left.size(); ++frame)
+    {
+        CHECK(half->fx1Left[frame] == doctest::Approx (
+            0.5F * (dry->fx1Left[frame] + wet->fx1Left[frame])).epsilon (1.0e-5));
+        CHECK(half->fx1Right[frame] == doctest::Approx (
+            0.5F * (dry->fx1Right[frame] + wet->fx1Right[frame])).epsilon (1.0e-5));
     }
 }

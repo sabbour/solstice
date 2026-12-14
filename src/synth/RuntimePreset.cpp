@@ -573,6 +573,13 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                     unit ("Chorus Stereo Width", slot.chorus.stereoWidth),
                     unit ("Chorus Dry / Wet", slot.chorus.dryWet)};
                 break;
+            case EffectType::RoomReverb:
+                slot.roomReverb = {
+                    unit ("Room Reverb Delay", 0.15),
+                    unit ("Room Reverb Size", 0.1),
+                    unit ("Room Reverb Damping", 0.7),
+                    unit ("Room Reverb Dry / Wet", 0.25)};
+                break;
             case EffectType::Filter:
             {
                 const auto typeValue = raw ("Filter Type", 7.0);

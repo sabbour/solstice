@@ -3,7 +3,8 @@
 
 This is the one command for every campaign run. It builds the runner, records
 the source and executable hashes, and validates the full result. The default
-run has 42 cases. `--filter chorus` selects the 13 frozen Chorus cases. Each
+run has 42 cases. `--filter chorus` selects 13 frozen Chorus cases. `--filter
+"Room Reverb"` selects 13 frozen Room cases. Each
 run writes a new folder `<root>/<UTC time>Z-<Git revision>` with aligned WAV
 pairs, `index.json`, `campaign.json`, and `report.html`. The WAV files stay on
 the local computer. Do not commit or upload them.
@@ -93,6 +94,21 @@ EXPECTED_CHORUS_CASE_IDS = (
     "Chorus/slot-1/Effect 1 Chorus Dry / Wet/0",
     "Chorus/slot-1/Effect 1 Chorus Dry / Wet/0.5",
     "Chorus/slot-1/Effect 1 Chorus Dry / Wet/1",
+)
+EXPECTED_ROOM_REVERB_CASE_IDS = (
+    "Room Reverb/slot-1/Effect 1 Type/8",
+    "Room Reverb/slot-1/Effect 1 Room Reverb Delay/0",
+    "Room Reverb/slot-1/Effect 1 Room Reverb Delay/0.5",
+    "Room Reverb/slot-1/Effect 1 Room Reverb Delay/1",
+    "Room Reverb/slot-1/Effect 1 Room Reverb Size/0",
+    "Room Reverb/slot-1/Effect 1 Room Reverb Size/0.5",
+    "Room Reverb/slot-1/Effect 1 Room Reverb Size/1",
+    "Room Reverb/slot-1/Effect 1 Room Reverb Damping/0",
+    "Room Reverb/slot-1/Effect 1 Room Reverb Damping/0.5",
+    "Room Reverb/slot-1/Effect 1 Room Reverb Damping/1",
+    "Room Reverb/slot-1/Effect 1 Room Reverb Dry / Wet/0",
+    "Room Reverb/slot-1/Effect 1 Room Reverb Dry / Wet/0.5",
+    "Room Reverb/slot-1/Effect 1 Room Reverb Dry / Wet/1",
 )
 EXPECTED_ANCHORS = (
     ("anchor-wavetable-default", 0),
@@ -200,13 +216,19 @@ def validate_campaign(campaign, filtered=False):
     if len(ids) != len(set(ids)) or not all(ids):
         raise ValueError("The campaign has a missing or duplicate case ID.")
     chorus = ids == list(EXPECTED_CHORUS_CASE_IDS)
-    allowed = set(EXPECTED_CASE_IDS) | set(EXPECTED_CHORUS_CASE_IDS)
+    room_reverb = ids == list(EXPECTED_ROOM_REVERB_CASE_IDS)
+    allowed = (set(EXPECTED_CASE_IDS) | set(EXPECTED_CHORUS_CASE_IDS)
+               | set(EXPECTED_ROOM_REVERB_CASE_IDS))
     if any(case_id not in allowed for case_id in ids):
         raise ValueError("The campaign has an unknown case ID.")
     if chorus and not filtered:
         raise ValueError("The Chorus matrix is a filtered family run.")
     if any(case_id in EXPECTED_CHORUS_CASE_IDS for case_id in ids) and not chorus:
         raise ValueError("The Chorus campaign does not contain the exact 13 frozen cases.")
+    if room_reverb and not filtered:
+        raise ValueError("The Room Reverb matrix is a filtered family run.")
+    if any(case_id in EXPECTED_ROOM_REVERB_CASE_IDS for case_id in ids) and not room_reverb:
+        raise ValueError("The Room Reverb campaign does not contain the exact 13 frozen cases.")
     expected_reference = {
         case_id: (
             "ROLI Studio Player.vst3 1.4.1"
@@ -235,6 +257,29 @@ def validate_campaign(campaign, filtered=False):
     if filtered:
         if chorus and campaign.get("caseCount") != len(EXPECTED_CHORUS_CASE_IDS):
             raise ValueError("The Chorus campaign caseCount is not 13.")
+        if room_reverb:
+            proof = campaign.get("roomReverbProof")
+            if not isinstance(proof, dict):
+                raise ValueError("The Room Reverb campaign has no strict proof.")
+            expected = {
+                "caseCount": 13,
+                "parityCaseCount": 12,
+                "parityPassCount": 12,
+                "sourceIdentityPassCount": 12,
+                "selfControlCount": 1,
+                "selfControlPassCount": 1,
+                "exactSolsticeRepeatCount": 13,
+            }
+            for key, value in expected.items():
+                if proof.get(key) != value:
+                    raise ValueError(f"The Room Reverb strict proof {key} is not {value}.")
+            if float(proof.get("maxIsolatedResidualRms", 1.0)) >= 1.0 / 32768.0:
+                raise ValueError("The Room Reverb isolated residual is not below 1/32768.")
+            if float(proof.get("residualBound", 0.0)) != 1.0 / 32768.0:
+                raise ValueError("The Room Reverb residual bound is not 1/32768.")
+            statuses = campaign.get("statusCounts") or {}
+            if statuses.get("mismatch") != 0 or statuses.get("blocked") != 0:
+                raise ValueError("The Room Reverb campaign has mismatched or blocked cases.")
         return
     if ids != list(EXPECTED_CASE_IDS):
         raise ValueError("The full campaign case IDs do not match the exact 42-case manifest.")

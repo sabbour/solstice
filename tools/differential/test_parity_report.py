@@ -566,6 +566,74 @@ class ParityRunTests(unittest.TestCase):
         self.assertEqual(index["completedPairs"], 45)
         self.assertEqual(index["expectedPairs"], 45)
 
+    def test_room_reverb_requires_strict_13_case_transfer_proof(self):
+        source = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
+        pink = next(
+            case for case in source["cases"]
+            if case["id"] == "pink-noise-dry-strike"
+        )
+        campaign = copy.deepcopy(source)
+        campaign["cases"] = []
+        for case_id in parity_run.EXPECTED_ROOM_REVERB_CASE_IDS:
+            case = copy.deepcopy(pink)
+            case["id"] = case_id
+            campaign["cases"].append(case)
+        campaign["anchors"] = copy.deepcopy(source["anchors"][:3])
+        campaign["caseCount"] = 13
+        campaign["statusCounts"] = {
+            "silence-pass": 0,
+            "metric-pass": 13,
+            "audible-pass": 0,
+            "mismatch": 0,
+            "blocked": 0,
+        }
+        campaign["roomReverbProof"] = {
+            "caseCount": 13,
+            "parityCaseCount": 12,
+            "parityPassCount": 12,
+            "sourceIdentityPassCount": 12,
+            "selfControlCount": 1,
+            "selfControlPassCount": 1,
+            "exactSolsticeRepeatCount": 13,
+            "maxIsolatedResidualRms": 1 / 32769,
+            "residualBound": 1 / 32768,
+        }
+        parity_run.validate_campaign(campaign, filtered=True)
+
+        incomplete = copy.deepcopy(campaign)
+        incomplete["cases"].pop()
+        with self.assertRaisesRegex(ValueError, "exact 13"):
+            parity_run.validate_campaign(incomplete, filtered=True)
+
+        residual = copy.deepcopy(campaign)
+        residual["roomReverbProof"]["maxIsolatedResidualRms"] = 1 / 32768
+        with self.assertRaisesRegex(ValueError, "below 1/32768"):
+            parity_run.validate_campaign(residual, filtered=True)
+
+        entries = []
+        for case in campaign["cases"]:
+            entries.append({
+                "caseId": case["id"],
+                "pairCount": len(case["runs"]["equator2"]),
+                "runs": [
+                    {"run": number}
+                    for number in range(1, len(case["runs"]["equator2"]) + 1)
+                ],
+            })
+        for number, anchor in enumerate(campaign["anchors"], 1):
+            entries.append({
+                "caseId": f"anchor-wavetable-default-{number}",
+                "pairCount": len(anchor["runs"]["equator2"]),
+                "runs": [
+                    {"run": run}
+                    for run in range(1, len(anchor["runs"]["equator2"]) + 1)
+                ],
+            })
+        index = {"campaign": "campaign.json", "cases": entries}
+        parity_run.validate_index(index, campaign, filtered=True)
+        self.assertEqual(index["completedPairs"], 45)
+        self.assertEqual(index["expectedPairs"], 45)
+
     def test_failed_validation_still_writes_the_partial_report(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
             root = Path(root_name)
