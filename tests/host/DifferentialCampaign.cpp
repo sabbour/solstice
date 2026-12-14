@@ -1,3 +1,4 @@
+#include "DifferentialArtifacts.h"
 #include "DifferentialCampaign.h"
 
 #include <algorithm>
@@ -238,7 +239,7 @@ bool validCaseEvidence (const juce::var& value)
         if (! hasProperty (*object, key))
             return false;
     for (const auto key : {"preset", "assets", "midi", "audio", "engines",
-                           "requested", "readback", "runs", "metrics"})
+                           "requested", "readback", "runs", "metrics", "audioFiles"})
         if (! hasProperty (*object, key))
             return false;
     const auto* fields = object->getProperty ("fieldIds").getArray();
@@ -252,7 +253,13 @@ bool validCaseEvidence (const juce::var& value)
     if (object->getProperty ("assets").getArray() == nullptr
         || object->getProperty ("midi").getArray() == nullptr
         || object->getProperty ("preset").getDynamicObject() == nullptr
-        || object->getProperty ("metrics").getDynamicObject() == nullptr)
+        || object->getProperty ("metrics").getDynamicObject() == nullptr
+        || object->getProperty ("audioFiles").getDynamicObject() == nullptr)
+        return false;
+    const auto* audioFiles = object->getProperty ("audioFiles").getDynamicObject();
+    if (audioFiles == nullptr
+        || audioFiles->getProperty ("equator2").getArray() == nullptr
+        || audioFiles->getProperty ("solstice").getArray() == nullptr)
         return false;
     const auto status = object->getProperty ("status").toString().toStdString();
     if (status == "silence-pass" || status == "metric-pass" || status == "audible-pass")
@@ -672,6 +679,8 @@ juce::var campaignEvidence (const BatchResult& result)
             if (! hasProperty (*evidence, key))
                 evidence->setProperty (
                     key, juce::var (std::make_unique<juce::DynamicObject>().release()));
+        if (! hasProperty (*evidence, "audioFiles"))
+            evidence->setProperty ("audioFiles", emptyAudioEvidence());
         for (const auto key : {"assets", "midi"})
             if (! hasProperty (*evidence, key))
                 evidence->setProperty (key, juce::Array<juce::var> {});
@@ -699,6 +708,14 @@ juce::var campaignEvidence (const BatchResult& result)
                 "referenceEngine", details->getProperty ("referenceEngine"));
             item->setProperty ("engines", details->getProperty ("engines"));
             item->setProperty ("runs", details->getProperty ("runs"));
+            item->setProperty ("metrics", details->getProperty ("metrics"));
+            item->setProperty ("audioFiles", details->getProperty ("audioFiles"));
+            item->setProperty ("status", anchor.result.measurement ? "rendered" : "blocked");
+        }
+        else
+        {
+            item->setProperty ("audioFiles", emptyAudioEvidence());
+            item->setProperty ("status", "blocked");
         }
         anchors.add (juce::var (item.release()));
     }
