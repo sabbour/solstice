@@ -2,6 +2,7 @@
 """Tests for the local differential listening report."""
 
 import array
+import copy
 import json
 import math
 import shutil
@@ -167,6 +168,10 @@ class ParityReportTests(unittest.TestCase):
             "mismatch-case/run-1-equator2-a.mp3", "mismatch-case/run-1-solstice-b.mp3",
             "mismatch-case/run-2-equator2-a.mp3", "mismatch-case/run-2-solstice-b.mp3",
         ])
+        self.assertFalse(any(path.suffix in {".wav", ".json"} for path in public_dir.rglob("*")
+                             if path.is_file()))
+        self.assertFalse(any(part in {"asset-case", "anchor-wavetable-default-1"} for path in
+                             public_dir.rglob("*") for part in path.parts if path.is_file()))
         self.assertEqual(report["public"], {"included": 2, "excluded": 2, "reasons": [
             {"reason": parity_report.ASSET_REASON, "count": 1},
             {"reason": parity_report.UNLISTED_REASON, "count": 1},
@@ -212,6 +217,10 @@ class ParityReportTests(unittest.TestCase):
                              parity_report.SOURCE_REASON)
         self.assertEqual(parity_report.public_exclusion({"source": "pink-noise"}),
                          parity_report.UNLISTED_REASON)
+        self.assertEqual(
+            parity_report.public_exclusion(
+                {"source": "pink-noise", "assets": [{"kind": "instrument"}]}),
+            parity_report.ASSET_REASON)
 
     def test_public_bundle_of_the_42_case_campaign_has_39_rows_without_assets(self):
         campaign = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
@@ -298,6 +307,49 @@ class ParityRunTests(unittest.TestCase):
         selected = parity_run.campaign_environment(base, Path("root"), "run", "chorus")
         self.assertEqual(selected["SOLSTICE_DIFFERENTIAL_FILTER"], "chorus")
         self.assertEqual(base["SOLSTICE_DIFFERENTIAL_FILTER"], "old")
+
+    def test_full_campaign_requires_exact_ids_anchors_and_status_counts(self):
+        campaign = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
+        parity_run.validate_campaign(campaign)
+
+        changed_id = copy.deepcopy(campaign)
+        changed_id["cases"][0]["id"] += "-old"
+        with self.assertRaisesRegex(ValueError, "unknown case ID"):
+            parity_run.validate_campaign(changed_id)
+
+        changed_anchor = copy.deepcopy(campaign)
+        changed_anchor["anchors"][2]["position"] = 21
+        with self.assertRaisesRegex(ValueError, "exact positions"):
+            parity_run.validate_campaign(changed_anchor)
+
+        changed_counts = copy.deepcopy(campaign)
+        changed_counts["statusCounts"]["audible-pass"] -= 1
+        changed_counts["statusCounts"]["metric-pass"] += 1
+        with self.assertRaisesRegex(ValueError, "status counts changed"):
+            parity_run.validate_campaign(changed_counts)
+
+    def test_full_campaign_requires_all_expected_wav_pairs(self):
+        campaign = json.loads(CAMPAIGN_42.read_text(encoding="utf-8"))
+        entries = []
+        for case in campaign["cases"]:
+            entries.append({
+                "caseId": case["id"],
+                "runs": list(range(len(case["runs"]["equator2"]))),
+            })
+        for number, anchor in enumerate(campaign["anchors"], 1):
+            entries.append({
+                "caseId": f"anchor-wavetable-default-{number}",
+                "runs": list(range(len(anchor["runs"]["equator2"]))),
+            })
+        index = {"campaign": "campaign.json", "cases": entries}
+        parity_run.validate_index(index, campaign)
+        self.assertEqual(index["completedPairs"], parity_run.EXPECTED_PAIR_COUNT)
+        self.assertEqual(index["expectedPairs"], parity_run.EXPECTED_PAIR_COUNT)
+        self.assertEqual(index["minimumPairs"], parity_run.EXPECTED_PAIR_COUNT)
+
+        index["cases"][0]["runs"].pop()
+        with self.assertRaisesRegex(ValueError, "135 WAV pairs"):
+            parity_run.validate_index(index, campaign)
 
 
 if __name__ == "__main__":
