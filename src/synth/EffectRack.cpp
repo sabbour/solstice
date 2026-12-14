@@ -555,7 +555,7 @@ struct DelayState
             width = unit (model.width, 1.0);
             const auto drive = unit (model.drive, 0.0);
             driveAmount = drive;
-            driveGain = std::pow (10.6, drive);
+            driveGain = std::pow (10.0, drive);
             inputGainAmount = unit (model.inputGain, 0.0);
             inputGain = std::pow (10.3, inputGainAmount);
             modelType = std::clamp (model.model, 0, 2);
@@ -747,14 +747,11 @@ struct DelayState
                     const auto softened = driven / (1.0 + 0.12 * std::abs (driven))
                         * headroom;
                     next[ch] += inputGainAmount * (softened - next[ch]);
-                    const auto scale = driveAmount <= 0.5
-                        ? 1.0 + (0.848 - 1.0) * (2.0 * driveAmount)
-                        : 0.848 + (2.122 - 0.848) * (2.0 * driveAmount - 1.0);
                     const auto slope = driveAmount <= 0.5
                         ? 1.0 + (3.8 - 1.0) * (2.0 * driveAmount)
                         : 3.8 + (4.8 - 3.8) * (2.0 * driveAmount - 1.0);
                     const auto driveBlend = std::min (1.0, 2.0 * driveAmount);
-                    const auto shaped = scale * std::tanh (slope * next[ch]);
+                    const auto shaped = (driveGain / slope) * std::tanh (slope * next[ch]);
                     next[ch] += driveBlend * (shaped - next[ch]);
                 }
             }

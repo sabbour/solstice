@@ -683,9 +683,9 @@ TEST_CASE("Model Delay applies Drive after the measured transfer")
     };
     CHECK(driveRender (0.0) == doctest::Approx (0.317150388));
     CHECK(driveRender (0.5)
-        == doctest::Approx (0.848 * std::tanh (3.8 * 0.317150388)));
+        == doctest::Approx (std::sqrt (10.0) / 3.8 * std::tanh (3.8 * 0.317150388)));
     CHECK(driveRender (1.0)
-        == doctest::Approx (2.122 * std::tanh (4.8 * 0.317150388)));
+        == doctest::Approx (10.0 / 4.8 * std::tanh (4.8 * 0.317150388)));
     CHECK(driveRender (1.0e-9)
         == doctest::Approx (driveRender (0.0)).epsilon (1.0e-8));
 }
