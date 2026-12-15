@@ -847,6 +847,20 @@ TEST_CASE("The document model names the source and version and shows the banner 
     CHECK(model.bannerText.isEmpty());
     CHECK(model.canSaveAs);
     CHECK(model.canSave);
+
+    // A native compile failure keeps the previous sound, so the selected preset must not look loaded.
+    solstice::ui::HostStatusModel engine;
+    engine.state = solstice::ui::HostState::Error;
+    engine.detail = "Solstice cannot load Mine. Effect 12 (Compressor) is unsupported.";
+    engine.presetBlocked = true;
+    model = app::documentModel(session, "Mine", engine);
+    CHECK(model.bannerText == "Failed to load Mine");
+    CHECK(model.bannerReason == engine.detail);
+    CHECK(model.bannerTone == solstice::ui::StatusTone::Error);
+
+    // An error that does not block the preset keeps the source banner.
+    engine.presetBlocked = false;
+    CHECK(app::documentModel(session, "Mine", engine).bannerText.isEmpty());
 }
 
 TEST_CASE("Factory, copy, and play-only presets give the help notice that matches their edit access")

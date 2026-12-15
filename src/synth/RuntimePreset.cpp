@@ -805,20 +805,57 @@ std::string RuntimePresetResult::errorMessage (const preset::PresetDocument& doc
         }
     }
 
-    std::string message = "The Solstice preset cannot compile";
-    if (first.source != 0)
-        message += " for source " + std::to_string (first.source);
-    else if (first.effectSlot != 0)
-        message += " for effect " + std::to_string (first.effectSlot);
-    else if (first.route != 0)
-        message += " for route " + std::to_string (first.route);
-    message += ".";
-    if (first.error == RuntimePresetError::MissingAsset)
-        message += " The asset " + first.assetId + " is unavailable.";
-    else if (first.error == RuntimePresetError::EffectStorageLimitExceeded)
-        message += " The Simple Delay storage exceeds the "
-            + std::to_string (maximumSimpleDelayRackFrames) + "-frame limit.";
-    return message;
+    const auto parameter = [&document] (const std::string& id) -> std::optional<double>
+    {
+        for (const auto& item : document.parameters())
+            if (item.id == id)
+                return parsedNumber (item.value.value);
+        return std::nullopt;
+    };
+    const auto source = "Source " + std::to_string (first.source);
+    const auto effect = [&] (std::size_t slot)
+    {
+        static constexpr std::array<std::string_view, 17> names {
+            "Empty", "Bitcrusher", "Simple Distortion", "Equalizer", "Chorus",
+            "Simple Delay", "Model Delay", "Grain Delay", "Room Reverb", "Big Reverb",
+            "Filter", "Compressor", "Model Distortion", "Flanger", "Phaser",
+            "Noise Gate", "Utility Gain"};
+        auto text = "Effect " + std::to_string (slot);
+        const auto type = parameter (text + " Type");
+        if (type && *type >= 0.0 && *type < static_cast<double> (names.size()) && *type == std::floor (*type))
+            text += " (" + std::string (names[static_cast<std::size_t> (*type)]) + ")";
+        return text;
+    };
+    switch (first.error)
+    {
+        case RuntimePresetError::MissingAsset:
+            return source + " needs the asset " + first.assetId + ", which is unavailable.";
+        case RuntimePresetError::UnsupportedSourceType:
+            return source + " has an unsupported source type.";
+        case RuntimePresetError::UnsupportedEffectType:
+            return effect (first.effectSlot) + " is unsupported.";
+        case RuntimePresetError::UnsupportedEffectSetting:
+            return effect (first.effectSlot) + " has an unsupported setting.";
+        case RuntimePresetError::EffectStorageLimitExceeded:
+            return effect (first.effectSlot) + " exceeds the Simple Delay storage limit of "
+                + std::to_string (maximumSimpleDelayRackFrames) + " frames.";
+        case RuntimePresetError::UnsupportedEffectRouting:
+            return "The effect routing type is unsupported.";
+        case RuntimePresetError::UnsupportedFilterRouting:
+            return "The filter routing type is unsupported.";
+        case RuntimePresetError::UnsupportedEnvelopeRule:
+            return "The Amp Envelope repeat, sync, or slope rule is unsupported.";
+        case RuntimePresetError::UnsupportedCurveShape:
+            for (const char* slope : {"Attack", "Decay", "Release"})
+                if (parameter (std::string ("Amp Envelope ") + slope + " Slope").value_or (0.0) != 0.0)
+                    return "The Amp Envelope curve shape is unsupported.";
+            return "An MPE expression curve has an unsupported shape.";
+        default:
+            break;
+    }
+    if (first.route != 0)
+        return "Modulation route " + std::to_string (first.route) + " is unsupported.";
+    return "The Solstice preset cannot compile.";
 }
 
 static RuntimePresetResult compileParameters (const preset::PresetDocument& document,

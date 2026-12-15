@@ -496,7 +496,7 @@ private:
                      const HostPresetContext& context);
     void showError(std::string detail);
     void showNativeEngineError(std::string detail);
-    void showStatus(ui::HostState state, juce::String text, juce::String detail = {});
+    void showStatus(ui::HostState state, juce::String text, juce::String detail = {}, bool presetBlocked = false);
 
     juce::ApplicationProperties& settings_;
     solstice::win::RuntimeLog* log_ = nullptr;
@@ -549,6 +549,8 @@ private:
     bool preserveAudioOnLoadError_ = false;
     // True while the status shows a Solstice engine error. The next adopted Solstice engine shows Ready again.
     bool nativeErrorShown_ = false;
+    // The file name, without the extension, of the preset of the latest Solstice engine request.
+    std::string nativePresetName_;
     bool pianoReady_ = false;
     bool activePreservesLiveValues_ = false;
     bool pendingPreservesLiveValues_ = true;

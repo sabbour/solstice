@@ -1544,6 +1544,7 @@ TEST_CASE("engine compile failure keeps the accepted audio engine")
         [&statuses](const solstice::ui::HostStatusModel& status)
         { statuses.push_back(status); });
     REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.setPresetContext({"Creep Bell.equatorpreset", "2.0.11", "editable"});
     service.loadBundle("C:\\Current.vst3", false);
     pumpUntilLoaded(loadCount, 1);
     service.reloadActionForTesting(
@@ -1564,18 +1565,24 @@ TEST_CASE("engine compile failure keeps the accepted audio engine")
     const auto failed = service.audioEngineStatus();
     CHECK(failed.activeEngine == app::AudioEngine::RoliStudioPlayer);
     CHECK(failed.generation == ready.generation);
-    CHECK(failed.error == "The requested asset is unavailable.");
+    CHECK(failed.error == "Solstice cannot load Creep Bell. The requested asset is unavailable.");
     CHECK(publishCount == 0);
     CHECK(openAudioCount == 1);
     CHECK(service.pianoReady());
-    // The previous engine keeps playing, so the status must show that the selected preset is not heard.
+    // The previous engine keeps playing, so the status must name the preset that is not heard and the reason.
     REQUIRE_FALSE(statuses.empty());
     CHECK(statuses.back().state == solstice::ui::HostState::Error);
     CHECK(statuses.back().text == "Solstice Error");
-    CHECK(statuses.back().detail == "The requested asset is unavailable.");
+    CHECK(statuses.back().detail == "Solstice cannot load Creep Bell. The requested asset is unavailable.");
+    CHECK(statuses.back().presetBlocked);
 
     compiles = true;
+    service.setPresetContext({"init MPE.equatorpreset", "2.0.11", "editable"});
     REQUIRE(service.selectAudioEngine(app::AudioEngine::Solstice).ok());
+    // The error of Creep Bell must not stay on screen while init MPE compiles.
+    CHECK(statuses.back().state == solstice::ui::HostState::Loading);
+    CHECK(statuses.back().detail == "Loading init MPE.");
+    CHECK_FALSE(statuses.back().presetBlocked);
     pumpUntil([&publishCount] { return publishCount == 1; },
               "published native engine");
     service.engineSwapStepForTesting();

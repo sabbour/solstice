@@ -469,7 +469,7 @@ void PluginEditorEngine::updateStatus()
     if (state.candidatePending)
         next = {editor::EngineState::Loading, "Loading preset", {}};
     else if (! state.error.empty())
-        next = {editor::EngineState::Error, "Preset error", state.error};
+        next = {editor::EngineState::Error, "Preset error", state.error, true};
     else
         next = {editor::EngineState::Ready, "Solstice", {}};
     status_ = std::move (next);

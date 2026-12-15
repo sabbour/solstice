@@ -126,6 +126,12 @@ int pitchBendValue(
         8192 + static_cast<int>(
             std::lround(juce::jlimit(-1.0, 1.0, scaled) * 8191.0)));
 }
+
+// A new preset without a file has no name in the preset context.
+std::string presetLabel(const std::string& name)
+{
+    return name.empty() ? std::string("the preset") : name;
+}
 } // namespace
 
 std::filesystem::path resolvePluginPath(
@@ -417,6 +423,11 @@ host::HostResult HostService::requestAudioEngine(
     if (! liveEdit || audioEnginePhase_ != AudioEnginePhase::Ready)
         audioEnginePhase_ = AudioEnginePhase::Loading;
     audioEngineError_.clear();
+    nativePresetName_ = std::filesystem::u8path(nextPresetContext_.basename).stem().u8string();
+    // An error of the previous preset must not show as the state of the next preset.
+    if (engine == AudioEngine::Solstice && nativeErrorShown_ && ! liveEdit)
+        showStatus(ui::HostState::Loading, "Solstice Loading",
+                   juce::String::fromUTF8(("Loading " + presetLabel(nativePresetName_) + ".").c_str()));
 
     if (engineSwapGeneration_ != 0)
     {
@@ -1906,18 +1917,20 @@ void HostService::showError(std::string detail)
 void HostService::showNativeEngineError(std::string detail)
 {
     // The previous engine keeps playing, so the status must tell the user that the selected preset is not heard.
+    detail = "Solstice cannot load " + presetLabel(nativePresetName_) + ". " + detail;
     audioEnginePhase_ = AudioEnginePhase::Error;
     audioEngineError_ = detail;
     nativeErrorShown_ = true;
     if (log_ != nullptr)
         log_->write("native_engine", {{ "outcome", "error" }, { "error", detail }});
-    showStatus(ui::HostState::Error, "Solstice Error", juce::String(std::move(detail)));
+    showStatus(ui::HostState::Error, "Solstice Error", juce::String::fromUTF8(detail.c_str()), true);
 }
 
 void HostService::showStatus(
     const ui::HostState state,
     juce::String text,
-    juce::String detail)
+    juce::String detail,
+    const bool presetBlocked)
 {
     if (log_ != nullptr)
         log_->write("host_status", {
@@ -1926,7 +1939,7 @@ void HostService::showStatus(
             { "outcome", state == ui::HostState::Error ? "error" : "changed" }
         });
     if (statusCallback_ != nullptr)
-        statusCallback_({state, std::move(text), std::move(detail)});
+        statusCallback_({state, std::move(text), std::move(detail), presetBlocked});
 }
 
 std::vector<std::pair<std::string, std::string>> HostService::logFields(

@@ -232,7 +232,8 @@ void EditorController::refresh()
 void EditorController::updateDocumentModel()
 {
     const auto pathName = session_.path() ? session_.path()->stem().wstring() : std::wstring(L"init MPE");
-    attachment_->view.shell().setDocument(documentModel(session_, juce::String(pathName.c_str())));
+    attachment_->view.shell().setDocument(documentModel(
+        session_, juce::String(pathName.c_str()), attachment_->view.shell().hostStatus()));
 }
 
 void EditorController::continueAfterUnsaved(std::function<void()> action)

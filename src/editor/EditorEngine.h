@@ -22,12 +22,17 @@ enum class EngineState
     Error
 };
 
-/** One copyable sound status. Only the message thread writes and reads it. */
+/**
+ * One copyable sound status. Only the message thread writes and reads it.
+ * presetBlocked is true when the engine rejected the current preset, so the
+ * previous sound continues. detail then gives the reason.
+ */
 struct EngineStatus
 {
     EngineState state { EngineState::Loading };
     std::string text;
     std::string detail;
+    bool presetBlocked { false };
 };
 
 /** Performance values that do not edit preset bytes. */

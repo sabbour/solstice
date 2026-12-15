@@ -46,7 +46,7 @@ juce::String sourceText(const PresetSession& session)
 }
 } // namespace
 
-ui::DocumentModel documentModel(const PresetSession& session, juce::String name)
+ui::DocumentModel documentModel(const PresetSession& session, juce::String name, const ui::HostStatusModel& engine)
 {
     ui::DocumentModel model;
     model.name = std::move(name);
@@ -59,6 +59,14 @@ ui::DocumentModel documentModel(const PresetSession& session, juce::String name)
         return model;
     if (const auto notice = presetNotice(session))
         model.notices.push_back(*notice);
+    if (engine.state == ui::HostState::Error && engine.presetBlocked)
+    {
+        // The previous sound continues, so the banner must not show the selected preset as loaded.
+        model.bannerText = "Failed to load " + model.name;
+        model.bannerReason = engine.detail;
+        model.bannerTone = ui::StatusTone::Error;
+        return model;
+    }
 
     switch (presetAccess(*document))
     {

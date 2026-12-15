@@ -241,7 +241,8 @@ void DesktopEditorEngine::setStatusCallback(
                         ? solstice::editor::EngineState::Error
                         : solstice::editor::EngineState::Loading,
                 model.text.toStdString(),
-                model.detail.toStdString()
+                model.detail.toStdString(),
+                model.presetBlocked
             };
             if (callback)
                 callback(status_);

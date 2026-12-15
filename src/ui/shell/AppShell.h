@@ -55,13 +55,16 @@ enum class HostState
  * The badge help gives the detail: in the Ready state after the text in the
  * value, and in the Error state as the reason of the notice. A value type. Any thread can make and copy
  * it. It cannot fail. The default model is the state before the app sets a
- * status: Loading with the text "VST3 Loading".
+ * status: Loading with the text "VST3 Loading". presetBlocked is true when
+ * the engine rejected the current preset and the previous sound continues. The
+ * detail then names the preset and the first rule that blocks it.
  */
 struct HostStatusModel
 {
     HostState state { HostState::Loading };
     juce::String text { "VST3 Loading" };
     juce::String detail;
+    bool presetBlocked { false };
 };
 
 /** Returns the badge tone of a state: Ready is Success, Loading is Caption, and Error is Error. Any thread can call it. */

@@ -6,6 +6,13 @@ target_compile_definitions(solstice_tests_host PRIVATE
     SOLSTICE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 solstice_add_test(host
+    NAME host_local_presets
+    SOURCES LocalPresetTests.cpp
+    LABELS localassets)
+target_link_libraries(solstice_tests_host_local_presets PRIVATE solstice_preset solstice_win)
+set_tests_properties(solstice_tests_host_local_presets PROPERTIES SKIP_RETURN_CODE 77)
+
+solstice_add_test(host
     NAME host_realhost
     SOURCES RealHost.cpp
     LABELS realhost)
