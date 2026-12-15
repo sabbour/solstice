@@ -2892,6 +2892,7 @@ TEST_CASE("the compiler keeps stored settings and defaults for every supported t
     document = graphEffect (*document, 3, preset::EffectType::Eq);
     document = graphEffect (*document, 4, preset::EffectType::Filter);
     document = graphEffect (*document, 5, preset::EffectType::RoomReverb);
+    document = graphEffect (*document, 6, preset::EffectType::BigReverb);
     const std::initializer_list<std::pair<const char*, const char*>> edits {
         {"Effect 1 Bitcrusher Drive", "0.11"}, {"Effect 1 Bitcrusher Crush", "0.22"},
         {"Effect 1 Bitcrusher Reduce", "0.33"}, {"Effect 1 Bitcrusher Tone", "0.44"},
@@ -2914,7 +2915,17 @@ TEST_CASE("the compiler keeps stored settings and defaults for every supported t
         {"Effect 4 Filter Tone LPF", "0.92"}, {"Effect 4 Filter Dry / Wet", "0.63"},
         {"Effect 5 Room Reverb Delay", "0.12"}, {"Effect 5 Room Reverb Size", "0.34"},
         {"Effect 5 Room Reverb Damping", "0.56"},
-        {"Effect 5 Room Reverb Dry / Wet", "0.78"}
+        {"Effect 5 Room Reverb Dry / Wet", "0.78"},
+        {"Effect 6 Big Reverb Room Size", "0.13"},
+        {"Effect 6 Big Reverb Decay", "0.24"},
+        {"Effect 6 Big Reverb Density", "0.35"},
+        {"Effect 6 Big Reverb Damping Gain", "0.46"},
+        {"Effect 6 Big Reverb Damping Frequency", "0.57"},
+        {"Effect 6 Big Reverb Pre Delay", "0.68"},
+        {"Effect 6 Big Reverb Early Gain", "0.79"},
+        {"Effect 6 Big Reverb Late Gain", "0.8"},
+        {"Effect 6 Big Reverb Stereo Width", "0.91"},
+        {"Effect 6 Big Reverb Dry / Wet", "0.92"}
     };
     for (const auto& edit : edits)
         document = graphEdit (*document, edit.first, edit.second);
@@ -2943,6 +2954,17 @@ TEST_CASE("the compiler keeps stored settings and defaults for every supported t
     CHECK(compiled.preset->effects.slots[4].roomReverb.size == doctest::Approx (0.34F));
     CHECK(compiled.preset->effects.slots[4].roomReverb.damping == doctest::Approx (0.56F));
     CHECK(compiled.preset->effects.slots[4].roomReverb.dryWet == doctest::Approx (0.78F));
+    CHECK(compiled.preset->effects.slots[5].bigReverb.roomSize == doctest::Approx (0.13F));
+    CHECK(compiled.preset->effects.slots[5].bigReverb.decay == doctest::Approx (0.24F));
+    CHECK(compiled.preset->effects.slots[5].bigReverb.density == doctest::Approx (0.35F));
+    CHECK(compiled.preset->effects.slots[5].bigReverb.dampingGain == doctest::Approx (0.46F));
+    CHECK(compiled.preset->effects.slots[5].bigReverb.dampingFrequency
+          == doctest::Approx (0.57F));
+    CHECK(compiled.preset->effects.slots[5].bigReverb.preDelay == doctest::Approx (0.68F));
+    CHECK(compiled.preset->effects.slots[5].bigReverb.earlyGain == doctest::Approx (0.79F));
+    CHECK(compiled.preset->effects.slots[5].bigReverb.lateGain == doctest::Approx (0.8F));
+    CHECK(compiled.preset->effects.slots[5].bigReverb.stereoWidth == doctest::Approx (0.91F));
+    CHECK(compiled.preset->effects.slots[5].bigReverb.dryWet == doctest::Approx (0.92F));
 
     const auto defaults = compileRuntimePreset (*graphDocument (0x3FU, "1", "1", "0", {
         {"Effect 1 Type", "1"}, {"Effect 1 Enabled", "1"}
@@ -3045,12 +3067,12 @@ TEST_CASE("the compiler reports every unsupported active effect type and setting
     });
     const auto compiled = compileRuntimePreset (*unsupported, assets);
     CHECK_FALSE(compiled.preset);
-    REQUIRE(compiled.diagnostics.size() == 3);
+    REQUIRE(compiled.diagnostics.size() == 2);
     for (std::size_t i = 0; i < compiled.diagnostics.size(); ++i)
     {
         CHECK(compiled.diagnostics[i].error == RuntimePresetError::UnsupportedEffectType);
         CHECK(compiled.diagnostics[i].source == 0);
-        CHECK(compiled.diagnostics[i].effectSlot == std::array<std::size_t, 3> {1, 6, 12}[i]);
+        CHECK(compiled.diagnostics[i].effectSlot == std::array<std::size_t, 2> {6, 12}[i]);
     }
 
     auto utility = graphEffect (*graphDocument(), 4, preset::EffectType::UtilityGain);
@@ -3158,6 +3180,33 @@ TEST_CASE("twelve Simple Delay rings at 30 BPM and 384 kHz stop before allocatio
     CHECK(compiled.diagnostics.front().error
           == RuntimePresetError::EffectStorageLimitExceeded);
     CHECK(compiled.diagnostics.front().effectSlot == 2);
+}
+
+TEST_CASE("Room and Big Reverb process and reset without audio allocations")
+{
+    using EffectRack = solstice::synth::EffectRack;
+    for (const auto type : {
+             solstice::synth::EffectType::RoomReverb,
+             solstice::synth::EffectType::BigReverb})
+    {
+        CAPTURE(static_cast<int> (type));
+        solstice::synth::EffectRackConfig config;
+        config.routing = solstice::synth::EffectRouting::Parallel;
+        config.slots[0].type = type;
+        config.slots[0].enabled = true;
+        std::array<float, 512> left {}, right {}, otherLeft {}, otherRight {};
+        left[0] = 1.0F;
+        EffectRack rack (config);
+        countAllocations = true;
+        allocationCount = 0;
+        rack.processBlock (left.data(), right.data(),
+                           otherLeft.data(), otherRight.data(), left.size());
+        rack.reset();
+        rack.processBlock (left.data(), right.data(),
+                           otherLeft.data(), otherRight.data(), left.size());
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+    }
 }
 
 TEST_CASE("a silent Utility Gain lane does not require its source asset")

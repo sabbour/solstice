@@ -113,6 +113,11 @@ struct CaseMeasurement
     bool exactSolsticeRepeats = false;
     bool stochastic = false;
     bool independentStochasticRepeats = false;
+    // The campaign runner owns these buffers only when local WAV export is enabled.
+    std::vector<solstice::host::RenderResult> equator2Renders;
+    std::vector<solstice::host::RenderResult> solsticeRenders;
+    std::vector<int> equator2Latencies;
+    std::vector<int> solsticeLatencies;
 };
 
 struct CaseResult

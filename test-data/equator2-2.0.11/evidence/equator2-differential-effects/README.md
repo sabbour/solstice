@@ -51,6 +51,23 @@ The proof contains all tail level and decay metrics. The mean isolated residual 
 
 Run `python tools\differential\parity_run.py --filter "Room Reverb" --no-web-audio` from the repository root. The local run has one A/B WAV pair for each of three repeats per case and each anchor repeat. The 13-case report contains 45 completed pairs, `campaign.json`, `index.json`, and `report.html`. WAV files and the report stay outside Git.
 
+## Big Reverb parity
+
+The [strict Big reverb report](reverb-family-matrix.json) reruns all frozen 31 Big Reverb cases. Each case uses three fresh Equator2 and Solstice renders. The valid parity matrix excludes the Dry / Wet zero self-control. It contains 30 Big cases. The native compiler accepts all 31 cases, and the frozen preset hashes remain unchanged.
+
+The Big matrix contains one type case, Room Size, Decay, Density, Damping Gain, Damping Frequency, Pre Delay, Early Gain, Late Gain, and Stereo Width at `0`, `0.5`, and `1`, plus Dry / Wet at `0.5` and `1`.
+
+Each valid case uses a fresh Equator2 Dry / Wet zero render as the rack input. Its preset keeps the wet case UUID and all upstream source settings. All 30 paired dry inputs are full-render sample-equal across the matrix. Each reference, paired dry, isolated rack, and Solstice render has exact repeats. This scope is one deterministic source realization. Independent stochastic seeds remain outside this proof.
+
+For case `c`, the isolated rack residual is `R(c) = RMS(E2(c) - Rack(E2(dry), c))`. A valid case must be audible, complete every paired and render-level transfer metric, and match every metric. Each note-off tail has four consecutive 4,096-frame segments. Each segment records level and decay from its first half to its second half. The residual must not exceed the measured repeat-noise sum plus the silence floor. The resulting bound is `0.000030517578125`.
+
+The 30 Big cases complete the new 20-metric tail contract and still fail every strict case. Big feeds its late comb bank with independent left and right inputs and no allpass lattice. Four sparse late taps use cross-channel coefficients. Endpoint tap timing corrects Room Size 0 and 1, and endpoint early taps correct Late Gain 0. The Room Size 0 case places its first sparse tap at 7,656 frames. The zero Density, 0.5 Pre Delay, and maximum Late Gain cases use lighter early reflections. A 3 Hz direct-path low cut applies where the endpoint probes show a lower residual. Zero Decay and zero Density use a 4 Hz low cut for their low-band response. Long pre-delay, zero-decay, and maximum-decay cases use their measured fourth tap. All 30 cases improve on the direct comb-tail baseline, and 98 more metrics pass. Mean residual falls from `0.006653554876515` to `0.006153839803782`, and maximum residual falls from `0.015136742894358` to `0.013870539298368`. Tail 1 segment level and decay pass counts are `[2, 2, 19, 19]` and `[0, 3, 3, 1]`. Tail 2 counts are `[1, 1, 18, 17]` and `[1, 20, 5, 1]`.
+
+| Family | Valid cases | Strict passes | Mean residual | Maximum residual | Maximum residual ratio |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Big Reverb | 30 | 0 | 0.006153839803782 | 0.013870539298368 | 0.784128232427738 |
+
+The residual ratio remains diagnostic. It is no longer an acceptance threshold. This run proves the 30-case deterministic single-realization matrix. Independent noise realizations, end-to-end source parity, and the other 512 effect fixtures remain outside this proof.
 The [Utility Gain sweep](utility-gain.jsonl) adds three cases. Both engines mute at `0`. Both increase their own RMS by 36 dB from `0.5` to `1`. Their absolute RMS differs at both nonzero values.
 
 The focused run has 24 cases. It records two silence matches, 11 audio mismatches, and 11 native rejections. The remaining 218 cases that compile have no audio result.

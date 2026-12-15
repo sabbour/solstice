@@ -587,6 +587,19 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                     unit ("Room Reverb Damping", 0.7),
                     unit ("Room Reverb Dry / Wet", 0.25)};
                 break;
+            case EffectType::BigReverb:
+                slot.bigReverb = {
+                    unit ("Big Reverb Room Size", 0.5),
+                    unit ("Big Reverb Decay", 0.7),
+                    unit ("Big Reverb Density", 0.14),
+                    unit ("Big Reverb Damping Gain", 0.8),
+                    unit ("Big Reverb Damping Frequency", 0.78),
+                    unit ("Big Reverb Pre Delay", 0.33),
+                    unit ("Big Reverb Early Gain", 0.75),
+                    unit ("Big Reverb Late Gain", 0.75),
+                    unit ("Big Reverb Stereo Width", 0.6),
+                    unit ("Big Reverb Dry / Wet", 0.4)};
+                break;
             case EffectType::Filter:
             {
                 const auto typeValue = raw ("Filter Type", 7.0);
