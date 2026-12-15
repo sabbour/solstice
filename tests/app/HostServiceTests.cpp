@@ -1516,9 +1516,14 @@ TEST_CASE("engine compile failure keeps the accepted audio engine")
         ++openAudioCount;
         return solstice::host::HostResult {};
     };
+    bool compiles = false;
     hooks.compileEngine =
-        [] (const solstice::preset::PresetDocument&, double)
+        [&compiles] (const solstice::preset::PresetDocument&, double)
         {
+            if (compiles)
+                return solstice::host::LiveAudioEngineResult {
+                    std::make_unique<TestAudioEngine>(), {}
+                };
             return solstice::host::LiveAudioEngineResult {
                 nullptr, "The requested asset is unavailable."
             };
@@ -1530,9 +1535,14 @@ TEST_CASE("engine compile failure keeps the accepted audio engine")
             ++publishCount;
             return solstice::host::HostResult {};
         };
+    hooks.acceptEngine = [] (std::uint64_t) { return true; };
 
     app::PresetSession presetSession;
     app::HostService service(testSettings.get(), std::move(hooks));
+    std::vector<solstice::ui::HostStatusModel> statuses;
+    service.setStatusCallback(
+        [&statuses](const solstice::ui::HostStatusModel& status)
+        { statuses.push_back(status); });
     REQUIRE(service.setDocument(presetSession.document()).ok());
     service.loadBundle("C:\\Current.vst3", false);
     pumpUntilLoaded(loadCount, 1);
@@ -1558,6 +1568,20 @@ TEST_CASE("engine compile failure keeps the accepted audio engine")
     CHECK(publishCount == 0);
     CHECK(openAudioCount == 1);
     CHECK(service.pianoReady());
+    // The previous engine keeps playing, so the status must show that the selected preset is not heard.
+    REQUIRE_FALSE(statuses.empty());
+    CHECK(statuses.back().state == solstice::ui::HostState::Error);
+    CHECK(statuses.back().text == "Solstice Error");
+    CHECK(statuses.back().detail == "The requested asset is unavailable.");
+
+    compiles = true;
+    REQUIRE(service.selectAudioEngine(app::AudioEngine::Solstice).ok());
+    pumpUntil([&publishCount] { return publishCount == 1; },
+              "published native engine");
+    service.engineSwapStepForTesting();
+    CHECK(service.audioEngineStatus().activeEngine == app::AudioEngine::Solstice);
+    CHECK(statuses.back().state == solstice::ui::HostState::Ready);
+    CHECK(statuses.back().text == "Solstice Ready");
 }
 
 TEST_CASE("engine candidate swaps once after callback adoption")

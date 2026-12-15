@@ -783,6 +783,8 @@ std::string RuntimePresetResult::errorMessage (const preset::PresetDocument& doc
         return "The Solstice preset cannot compile.";
 
     const auto& first = diagnostics.front();
+    if (first.error == RuntimePresetError::InvalidDocument)
+        return "The Solstice engine cannot play preset format " + document.version().value + ".";
     if (first.route != 0 && first.route <= document.connections().size())
     {
         const auto& connection = document.connections()[first.route - 1];
@@ -1081,7 +1083,15 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
 RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document, const AssetResolver& assets)
 {
     if (! document.valid())
-        return {std::nullopt, {{RuntimePresetError::InvalidDocument, 0, {}}}};
+    {
+        // Most factory presets use an older format. The compiler reads the same 2.0.11 copy that Save As writes.
+        if (! preset::playable (document))
+            return {std::nullopt, {{RuntimePresetError::InvalidDocument, 0, {}}}};
+        const auto upgraded = preset::upgradeTo2011 (document);
+        if (! upgraded.valid())
+            return {std::nullopt, {{RuntimePresetError::InvalidDocument, 0, {}}}};
+        return compileRuntimePreset (*upgraded.document, assets);
+    }
 
     Parameters parameters;
     for (const auto& parameter : document.parameters())

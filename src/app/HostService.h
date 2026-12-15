@@ -495,6 +495,7 @@ private:
                      const char* outcome,
                      const HostPresetContext& context);
     void showError(std::string detail);
+    void showNativeEngineError(std::string detail);
     void showStatus(ui::HostState state, juce::String text, juce::String detail = {});
 
     juce::ApplicationProperties& settings_;
@@ -546,6 +547,8 @@ private:
     bool reloadActive_ = false;
     bool audioOpen_ = false;
     bool preserveAudioOnLoadError_ = false;
+    // True while the status shows a Solstice engine error. The next adopted Solstice engine shows Ready again.
+    bool nativeErrorShown_ = false;
     bool pianoReady_ = false;
     bool activePreservesLiveValues_ = false;
     bool pendingPreservesLiveValues_ = true;

@@ -402,6 +402,56 @@ TEST_CASE("native compile reports a missing active asset")
     CHECK(result.error.find ("unavailable") != std::string::npos);
 }
 
+TEST_CASE("native compile plays two different older-format presets")
+{
+    // Equator2 factory presets use older formats. The native engine must hear each one, not keep the last valid one.
+    const auto older = [] (const std::string& level)
+    {
+        const auto plan = solstice::preset::planParamValue (
+            *noiseDocument(), "Source 1 Level", level);
+        REQUIRE(plan.valid());
+        const auto edited = solstice::preset::apply (*noiseDocument(), plan.plan);
+        REQUIRE(edited.valid());
+        auto bytes = *edited.document->bytes();
+        const auto version = bytes.find ("version=\"2.0.11\"");
+        REQUIRE(version != std::string::npos);
+        bytes.replace (version, std::string_view {"version=\"2.0.11\""}.size(), "version=\"2.0.9\"");
+        const auto parsed = solstice::preset::parse (std::move (bytes));
+        REQUIRE_FALSE(parsed.document->valid());
+        REQUIRE(solstice::preset::playable (*parsed.document));
+        return parsed.document;
+    };
+    const auto render = [] (const solstice::preset::PresetDocument& document)
+    {
+        auto compiled = solstice::host::compilePresetEngine (document, 48000.0, {}, {});
+        REQUIRE(compiled.ok());
+        compiled.engine->prepare (48000.0, 512);
+        juce::AudioBuffer<float> buffer (2, 512);
+        for (int block = 0; block < 8; ++block)
+        {
+            juce::MidiBuffer midi;
+            if (block == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, 60, 100.0F), 0);
+            compiled.engine->processBlock (buffer, midi);
+        }
+        return buffer.getRMSLevel (0, 0, 512);
+    };
+
+    const auto loud = render (*older ("1"));
+    const auto quiet = render (*older ("0.3"));
+    CHECK(loud > 0.01F);
+    CHECK(quiet > 0.001F);
+    CHECK(quiet < loud * 0.7F);
+
+    auto unsupported = *noiseDocument()->bytes();
+    unsupported.replace (unsupported.find ("version=\"2.0.11\""),
+        std::string_view {"version=\"2.0.11\""}.size(), "version=\"1.9.0\"");
+    const auto old = solstice::preset::parse (std::move (unsupported));
+    const auto rejected = solstice::host::compilePresetEngine (*old.document, 48000.0, {}, {});
+    CHECK_FALSE(rejected.ok());
+    CHECK(rejected.error == "The Solstice engine cannot play preset format 1.9.0.");
+}
+
 TEST_CASE("native settings edit changes a held note without a new note")
 {
     auto running = compileNoise();

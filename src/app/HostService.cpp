@@ -508,8 +508,7 @@ void HostService::publishCompiledEngine(
     }
     if (! result.ok())
     {
-        audioEnginePhase_ = AudioEnginePhase::Error;
-        audioEngineError_ = std::move(result.error);
+        showNativeEngineError(std::move(result.error));
         return;
     }
 
@@ -522,8 +521,7 @@ void HostService::publishCompiledEngine(
                 std::move(result.engine), audioSettings());
         if (! opened.ok())
         {
-            audioEnginePhase_ = AudioEnginePhase::Error;
-            audioEngineError_ = opened.error;
+            showNativeEngineError(opened.error);
             return;
         }
         audioOpen_ = true;
@@ -533,6 +531,7 @@ void HostService::publishCompiledEngine(
         audioEnginePhase_ = AudioEnginePhase::Ready;
         audioEngineError_.clear();
         pianoReady_ = true;
+        nativeErrorShown_ = false;
         updateNativePerformance();
         showStatus(ui::HostState::Ready, "Solstice Ready");
         return;
@@ -546,8 +545,7 @@ void HostService::publishCompiledEngine(
             std::move(result.engine), generation, keepNotes);
     if (! published.ok())
     {
-        audioEnginePhase_ = AudioEnginePhase::Error;
-        audioEngineError_ = published.error;
+        showNativeEngineError(published.error);
         return;
     }
     engineSwapGeneration_ = generation;
@@ -584,6 +582,11 @@ void HostService::completeEngineSwap()
     {
         audioEnginePhase_ = AudioEnginePhase::Ready;
         audioEngineError_.clear();
+        if (nativeErrorShown_ && adoptedEngine == AudioEngine::Solstice)
+        {
+            nativeErrorShown_ = false;
+            showStatus(ui::HostState::Ready, "Solstice Ready");
+        }
     }
     else
     {
@@ -1898,6 +1901,17 @@ void HostService::showError(std::string detail)
     }
     showStatus(ui::HostState::Error, "VST3 Error",
                juce::String(std::move(detail)));
+}
+
+void HostService::showNativeEngineError(std::string detail)
+{
+    // The previous engine keeps playing, so the status must tell the user that the selected preset is not heard.
+    audioEnginePhase_ = AudioEnginePhase::Error;
+    audioEngineError_ = detail;
+    nativeErrorShown_ = true;
+    if (log_ != nullptr)
+        log_->write("native_engine", {{ "outcome", "error" }, { "error", detail }});
+    showStatus(ui::HostState::Error, "Solstice Error", juce::String(std::move(detail)));
 }
 
 void HostService::showStatus(

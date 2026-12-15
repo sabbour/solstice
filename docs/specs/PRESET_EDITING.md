@@ -34,6 +34,8 @@ The Solstice engine plays the preset in the app without the ROLI plugin. With th
 
 The Solstice engine does not yet play every field of the format. When it plays the preset, the editor disables each control whose field the engine does not read, for example the LFO, Multi-mod, and Math settings. Help on a disabled control gives the reason and tells you to select the ROLI Studio Player engine to hear the setting. A test of the editor checks each control of the shown preset: an active control must have a field that the Solstice compiler reads, and each other control must be disabled with that reason. When you select the ROLI Studio Player engine, all controls are active again, because the plugin reads every field.
 
+Most Equator2 factory presets use an older format. The Solstice engine plays a preset in format 2.0.6 through 2.0.10 from the same 2.0.11 copy that **Save As** writes, so each selected preset changes the sound. If the engine cannot compile a selected preset, for example because it has a modulation route that the engine does not play, the status shows `Solstice Error` and the reason. The previous sound continues until you select a preset that the engine can play or select the ROLI Studio Player engine.
+
 ### Change the preset structure
 
 The values of a preset are only part of its sound. The structure of the preset decides which effects it has and which modulation routes connect its controls. It also decides which type each source uses and which wavetable each source plays. Solstice lets you change this structure as well as the values. The audition plays each change when you release the control.

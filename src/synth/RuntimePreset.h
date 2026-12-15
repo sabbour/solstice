@@ -211,7 +211,8 @@ struct RuntimePresetResult
 };
 
 /**
- * Compiles one valid preset on the control thread. It reads no files.
+ * Compiles one preset on the control thread. It reads no files. An older format
+ * that preset::upgradeTo2011 supports compiles from its 2.0.11 copy. Other formats give InvalidDocument.
  * The compiler applies mute and solo before it resolves assets on audible paths.
  * If compilation reports an error, the result has no runtime preset.
  * Allocation and resolver exceptions propagate.
