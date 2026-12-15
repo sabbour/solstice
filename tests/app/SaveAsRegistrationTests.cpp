@@ -443,109 +443,83 @@ std::string olderPresetBytes(const std::string& versionText, const std::string& 
 }
 } // namespace
 
-TEST_CASE("Save As upgrades a supported older Factory Library preset to an editable 2.0.11 copy")
+TEST_CASE("A supported older Factory Library preset opens as an editable 2.0.11 document")
 {
     Fixture fixture;
     const auto factoryFile = fixture.folder / "Factory" / "Collection" / "Factory Old.equatorpreset";
     const auto sourceBytes = olderPresetBytes("2.0.9", "Keys,5D", "Factory older");
     write(factoryFile, sourceBytes);
     REQUIRE(fixture.session.open(factoryFile).ok);
-    REQUIRE(fixture.session.canSaveAs());
-    CHECK_FALSE(fixture.session.editable());
+    CHECK(fixture.session.editable());
+    CHECK(fixture.session.canSave());
+    CHECK(fixture.session.canSaveAs());
+    CHECK_FALSE(fixture.session.unsaved());
+    CHECK(fixture.session.document()->version().value == "2.0.11");
+    CHECK(fixture.session.upgradedFrom() == "2.0.9");
     const auto oldUuid = fixture.session.document()->uuid().value;
-    const auto oldRevision = fixture.session.revision();
-
-    app::PresetHistory history;
-    history.observe(fixture.session);
 
     const auto docModel = app::documentModel(fixture.session, "Factory Old");
-    CHECK(docModel.canSaveAs);
-    CHECK(docModel.bannerTone == ui::StatusTone::Warning);
-    CHECK(docModel.bannerReason.contains("Save As"));
+    CHECK(docModel.bannerTone == ui::StatusTone::Information);
+    CHECK(docModel.bannerText.contains("version 2.0.9"));
+    CHECK(docModel.bannerReason.contains("Factory preset."));
+    CHECK(docModel.bannerReason.contains("Format 2.0.9 opens as format 2.0.11."));
+    CHECK(docModel.notices.empty());
 
     fixture.parts.openSaveAs({});
     REQUIRE(fixture.shell.modal() == &fixture.panel);
-    CHECK(fixture.panel.model().upgrade);
-    CHECK(fixture.panel.warningLine().isVisible());
-    CHECK(fixture.panel.warningLine().getText() == ui::SaveAsPanel::upgradeText);
     CHECK(fixture.panel.saveButton().getButtonText() == "Save As");
-
     fixture.panel.saveButton().onClick();
+
     CHECK(fixture.shell.modal() == nullptr);
-    CHECK(fixture.refreshes == 1);
-    CHECK(fixture.libraryRefreshes == 1);
     CHECK(fixture.reloads == 1);
-    CHECK(fixture.reloadedDocument == fixture.session.document());
+    CHECK(fixture.libraryRefreshes == 1);
     CHECK(fixture.session.editable());
-    CHECK_FALSE(fixture.session.unsaved());
-    CHECK(fixture.session.revision() > oldRevision);
+    CHECK(fixture.session.upgradedFrom().empty());
     CHECK(fixture.session.document()->version().value == "2.0.11");
     CHECK(fixture.session.document()->uuid().value != oldUuid);
-    REQUIRE(fixture.session.path().has_value());
     CHECK(fixture.session.path() == fixture.folder / "Presets" / "MPE" / "Factory Old.equatorpreset");
     CHECK(read(factoryFile) == sourceBytes);
-
-    history.observe(fixture.session);
-    CHECK_FALSE(history.canUndo());
-    CHECK_FALSE(history.canRedo());
 }
 
-TEST_CASE("Save As upgrades a supported older preset in My presets only under a new name")
+TEST_CASE("Save writes format 2.0.11 over a supported older preset and keeps its UUID")
 {
     Fixture fixture;
     const auto myFile = fixture.folder / "Presets" / "MPE" / "My Old.equatorpreset";
     const auto sourceBytes = olderPresetBytes("2.0.10", "Pad,5D", "User older");
     write(myFile, sourceBytes);
     REQUIRE(fixture.session.open(myFile).ok);
-    REQUIRE(fixture.session.canSaveAs());
-    CHECK_FALSE(fixture.session.editable());
+    REQUIRE(fixture.session.editable());
     const auto oldUuid = fixture.session.document()->uuid().value;
+    const auto savedDigest = fixture.session.savedDigest();
 
-    fixture.parts.openSaveAs({});
-    REQUIRE(fixture.shell.modal() == &fixture.panel);
-    CHECK(fixture.panel.model().upgrade);
-    CHECK(fixture.panel.model().mode == ui::SaveAsMode::SaveAs);
-    CHECK_FALSE(fixture.panel.model().available);
-    CHECK(fixture.panel.errorLine().isVisible());
-    CHECK(fixture.panel.warningLine().getText() == ui::SaveAsPanel::upgradeText);
-    CHECK(fixture.panel.saveButton().getButtonText() == "Save As");
+    // A change on disk after open blocks Save, so the upgrade cannot hide another edit.
+    const auto changedBytes = olderPresetBytes("2.0.10", "Pad,5D", "Changed outside");
+    write(myFile, changedBytes);
+    CHECK_FALSE(fixture.session.save().ok);
+    CHECK(read(myFile) == changedBytes);
+    write(myFile, sourceBytes);
 
-    // Clicking Save As with the colliding name writes nothing and keeps the panel open.
-    fixture.panel.saveButton().onClick();
-    CHECK(fixture.shell.modal() == &fixture.panel);
-    CHECK(fixture.reloads == 0);
-    CHECK(read(myFile) == sourceBytes);
-
-    auto request = fixture.panel.model().request;
-    request.name = "My Old Copy";
-    fixture.request(request);
-    REQUIRE(fixture.panel.model().available);
-    fixture.panel.saveButton().onClick();
-
-    CHECK(fixture.shell.modal() == nullptr);
-    CHECK(fixture.reloads == 1);
-    CHECK(fixture.libraryRefreshes == 1);
-    CHECK(fixture.session.editable());
-    CHECK(fixture.session.document()->version().value == "2.0.11");
-    CHECK(fixture.session.document()->uuid().value != oldUuid);
-    CHECK(fixture.session.path() == fixture.folder / "Presets" / "MPE" / "My Old Copy.equatorpreset");
-    CHECK(read(myFile) == sourceBytes);
+    REQUIRE(fixture.session.save().ok);
+    CHECK(read(myFile) == *fixture.session.document()->bytes());
+    CHECK(read(myFile).find("version=\"2.0.11\"") != std::string::npos);
+    CHECK(fixture.session.document()->uuid().value == oldUuid);
+    CHECK(fixture.session.upgradedFrom().empty());
+    CHECK(fixture.session.savedDigest() != savedDigest);
+    CHECK_FALSE(fixture.session.unsaved());
 }
 
-TEST_CASE("Save As upgrades a supported older preset from an external folder and leaves the source untouched")
+TEST_CASE("Save As copies a supported older preset from an external folder and leaves the source untouched")
 {
     Fixture fixture;
     const auto externalFile = fixture.folder / "External" / "External Old.equatorpreset";
     const auto sourceBytes = olderPresetBytes("2.0.6", "Bass,2D", "External older");
     write(externalFile, sourceBytes);
     REQUIRE(fixture.session.open(externalFile).ok);
-    REQUIRE(fixture.session.canSaveAs());
-    CHECK_FALSE(fixture.session.editable());
+    CHECK(fixture.session.editable());
     const auto oldUuid = fixture.session.document()->uuid().value;
 
     fixture.parts.openSaveAs({});
     REQUIRE(fixture.shell.modal() == &fixture.panel);
-    CHECK(fixture.panel.model().upgrade);
     fixture.panel.saveButton().onClick();
 
     CHECK(fixture.shell.modal() == nullptr);
@@ -558,7 +532,7 @@ TEST_CASE("Save As upgrades a supported older preset from an external folder and
     CHECK(read(externalFile) == sourceBytes);
 }
 
-TEST_CASE("Cancel on an older preset upgrade writes nothing and keeps the older preset open")
+TEST_CASE("Cancel on Save As of an older preset writes nothing and keeps it open")
 {
     Fixture fixture;
     const auto externalFile = fixture.folder / "External" / "Cancel Old.equatorpreset";
@@ -573,8 +547,9 @@ TEST_CASE("Cancel on an older preset upgrade writes nothing and keeps the older 
     CHECK(fixture.shell.modal() == nullptr);
     CHECK(fixture.reloads == 0);
     CHECK(fixture.libraryRefreshes == 0);
-    CHECK_FALSE(fixture.session.editable());
-    CHECK(fixture.session.document()->version().value == "2.0.8");
+    CHECK(fixture.session.editable());
+    CHECK(fixture.session.upgradedFrom() == "2.0.8");
+    CHECK(fixture.session.path() == externalFile);
     CHECK_FALSE(std::filesystem::exists(fixture.folder / "Presets" / "MPE" / "Cancel Old.equatorpreset"));
     CHECK(read(externalFile) == sourceBytes);
 }
@@ -603,30 +578,4 @@ TEST_CASE("Stale revision in Save As writes nothing when another preset opens")
     CHECK(fixture.session.path() == secondFile);
     CHECK(fixture.session.document()->uuid().value == secondUuid);
     CHECK_FALSE(std::filesystem::exists(fixture.folder / "Presets" / "MPE" / "First Old.equatorpreset"));
-}
-
-TEST_CASE("Target collision on an upgrade keeps the existing file and never offers Update")
-{
-    Fixture fixture;
-    const auto existing = fixture.folder / "Presets" / "MPE" / "Colliding.equatorpreset";
-    const auto existingBytes = presetBytes("Keys,5D", "Existing 2.0.11");
-    write(existing, existingBytes);
-    const auto externalFile = fixture.folder / "External" / "Colliding.equatorpreset";
-    const auto sourceBytes = olderPresetBytes("2.0.9", "Keys,5D", "Older");
-    write(externalFile, sourceBytes);
-    REQUIRE(fixture.session.open(externalFile).ok);
-
-    fixture.parts.openSaveAs({});
-    REQUIRE(fixture.shell.modal() == &fixture.panel);
-    CHECK(fixture.panel.model().upgrade);
-    CHECK(fixture.panel.model().mode == ui::SaveAsMode::SaveAs);
-    CHECK_FALSE(fixture.panel.model().available);
-    CHECK(fixture.panel.saveButton().getButtonText() == "Save As");
-    CHECK(fixture.panel.errorLine().isVisible());
-
-    fixture.panel.saveButton().onClick();
-    CHECK(fixture.shell.modal() == &fixture.panel);
-    CHECK(read(existing) == existingBytes);
-    CHECK(read(externalFile) == sourceBytes);
-    CHECK(fixture.reloads == 0);
 }

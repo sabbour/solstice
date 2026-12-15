@@ -54,8 +54,6 @@ public:
     static constexpr const char* titleText { "SAVE AS" };
     /** The replacement warning for an existing name. */
     static constexpr const char* warningText { "A preset with this name exists. Update replaces it." };
-    /** The upgrade notice for a supported older preset. */
-    static constexpr const char* upgradeText { "Save a 2.0.11 copy. The original stays unchanged." };
 
     /** Makes the panel with an empty model. */
     SaveAsPanel();

@@ -1256,7 +1256,7 @@ TEST_CASE("a locked preset gives its lock reason and keeps the real dependency s
     REQUIRE_FALSE(session.editable());
     wiring.sync();
     checkLocked(ui::HelpNoticeKind::PlayOnly,
-                "Open a format 2.0.11 preset to edit.");
+                "Open a preset in format 2.0.6 to 2.0.11 to edit.");
 }
 
 TEST_CASE("structural edits make one commit, one reload, and exact-byte undo/redo")

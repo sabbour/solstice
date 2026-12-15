@@ -652,6 +652,28 @@ TEST_CASE("A restored document uses its saved digest for the unsaved marker and 
     CHECK(read(path) == outside);
 }
 
+TEST_CASE("A restored supported older preset is editable and keeps the digest of its file")
+{
+    TempDirectory directory("restored-older");
+    const auto path = directory.path() / "Older.equatorpreset";
+    const auto older = replaceOnce(fixture(), "2.0.11", "2.0.9");
+    write(path, older);
+    const auto digest = solstice::win::sha256Bytes(older).sha256;
+
+    app::PresetSession session(directory.path() / "factory");
+    REQUIRE(session.restoreDocument(
+        preset::parse(older).document, path, app::PresetSource::UserFile, digest).ok);
+    CHECK(session.editable());
+    CHECK(session.document()->version().value == "2.0.11");
+    CHECK(session.upgradedFrom() == "2.0.9");
+    CHECK(session.savedDigest() == digest);
+    CHECK_FALSE(session.unsaved());
+
+    REQUIRE(session.save().ok);
+    CHECK(read(path) == *session.document()->bytes());
+    CHECK(session.upgradedFrom().empty());
+}
+
 TEST_CASE("Save of a restored document makes its deleted folder again, and a folder that cannot be made fails")
 {
     TempDirectory directory("restored-missing-folder");

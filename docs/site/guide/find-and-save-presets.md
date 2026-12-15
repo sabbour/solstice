@@ -43,4 +43,5 @@ Select `SAVE` to write the open preset. Select `SAVE AS` to set the name, the ty
 | --- | --- | --- | --- |
 | User preset | 2.0.11 | Editable | `SAVE` overwrites the file. `SAVE AS` writes a new copy. |
 | Factory preset | 2.0.11 | Read-only | Banner shows `Save As` to write an editable copy in My presets. |
-| Older preset | Before 2.0.11 | Play-only | Plays through ROLI Studio Player with read-only controls. |
+| Older preset | 2.0.6 to 2.0.10 | Editable | Opens as format 2.0.11. A setting that the older format does not store has no value until you set it. `SAVE` writes the file in format 2.0.11. `SAVE AS` writes a 2.0.11 copy and keeps the original. |
+| Other formats | Before 2.0.6 | Play-only | Plays with read-only controls. |

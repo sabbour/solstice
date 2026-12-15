@@ -180,7 +180,7 @@ TEST_CASE("Library type uses the last root tag instead of the folder")
     const auto scan = app::scanLibrary(factory, user);
 
     CHECK(rowNamed(scan, "Tagged Standard").type == ui::PresetKind::Standard);
-    CHECK(rowNamed(scan, "Tagged Standard").access == ui::PresetAccess::PlayOnly);
+    CHECK(rowNamed(scan, "Tagged Standard").access == ui::PresetAccess::Editable);
 }
 
 TEST_CASE("A missing root does not hide the other root")
