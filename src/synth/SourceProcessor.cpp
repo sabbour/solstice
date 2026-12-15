@@ -1390,7 +1390,7 @@ private:
             grain.age += 1.0;
         }
 
-        if (voice.envelopeStage != EnvelopeStage::Release && grainIntervalStep > 0.0)
+        if (voice.active && grainIntervalStep > 0.0)
         {
             if (voice.grainClock >= 1.0)
             {

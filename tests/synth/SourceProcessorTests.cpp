@@ -1103,6 +1103,18 @@ TEST_CASE("granular position and window controls change the rendered grains")
         config.grainRateHz = 0.0F;
         CHECK(rms (render (config, on, 24, 1000.0).left) == 0.0);
     }
+    SUBCASE("the scan and grain launches continue until the Amp Envelope release ends")
+    {
+        config.grainScanRate = 0.75F;
+        config.releaseSeconds = 0.016F;
+        const auto held = render (config, on, 32, 1000.0);
+        const auto released = render (config, {on.front(), {MidiEvent::Type::NoteOff, 5, 60, 0}}, 32, 1000.0);
+        REQUIRE(held.left[9] > 0.0F);
+        REQUIRE(held.left[17] > 0.0F);
+        CHECK(released.left[9] == doctest::Approx (0.75F * held.left[9]));
+        CHECK(released.left[17] == doctest::Approx (0.25F * held.left[17]));
+        CHECK(released.left[25] == 0.0F);
+    }
     SUBCASE("size changes grain duration")
     {
         config.grainSizeSeconds = 0.004F;

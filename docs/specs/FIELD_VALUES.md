@@ -303,6 +303,8 @@ The family tables cover 434 IDs. This table gives the known values and the open 
 
 Each Granular voice starts its scan at Position. The Amp Envelope route to `Source N:24` adds its weighted curve to Scan Rate. The engine limits the sum to `0..1` before it advances the scan. The scan wraps inside the sample region. Each new grain uses the current position. Grain Direction changes playback inside a grain without a change to scan speed.
 
+At note-off, the voice continues to scan the sample and start grains until the Amp Envelope release ends. This keeps long releases audible after the last grain from the held note ends.
+
 In Creep Bell, Slide 1 sets the level of a bipolar triangle in LFO 1. Each note starts its own 4 Hz cycle. With Update Grain Pitch off, each new grain takes its pitch from that cycle and its pitch variation from Press 1. Slide 1 also moves Filter 1 Cutoff and the Big Reverb mix. The shared reverb uses the highest Slide 1 curve value across the voices.
 
 Macro 1 raises Source 2 Level from zero and moves Filter 2 Cutoff. Solstice prepares the built-in `sine` wavetable before the note starts. Macro 2 increases Granular Rate and decreases Grain Size. Macro 3 changes the attacks of the Amp Envelope and Envelope 2. Macros 4 and 5 change Chorus Speed and Dry / Wet. The engine applies each amount to the stored value before it converts the result to gain, time, or frequency.
