@@ -166,7 +166,7 @@ public:
         const std::lock_guard<std::mutex> guard (inputLock);
         const auto now =
             juce::Time::getMillisecondCounterHiRes() * 0.001;
-        const auto active = router.feedback();
+        const auto active = router.feedbackSnapshot();
         for (std::size_t index = 0; index < active.noteCount; ++index)
         {
             const auto& note = active.notes[index];
@@ -201,7 +201,7 @@ public:
         const std::lock_guard<std::mutex> guard (inputLock);
         const auto now =
             juce::Time::getMillisecondCounterHiRes() * 0.001;
-        const auto active = router.feedback();
+        const auto active = router.feedbackSnapshot();
         for (std::size_t index = 0; index < active.noteCount; ++index)
         {
             const auto& note = active.notes[index];

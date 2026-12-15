@@ -965,6 +965,26 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
         1, 61, 100, 127, 24.0, 127, 64
     }).accepted);
     CHECK(commands.size() == 10);
+
+    REQUIRE(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::Start,
+        3, 67, 100, 0, 0.0, 64, 64
+    }).accepted);
+    REQUIRE(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::Update,
+        3, 67, 100, 0, 0.0, 64, 64
+    }).accepted);
+    REQUIRE(commands.size() == 14);
+    CHECK(commands[11].kind
+          == solstice::host::HostMidiCommand::Kind::Pressure);
+    CHECK(commands[12].kind
+          == solstice::host::HostMidiCommand::Kind::PitchBend);
+    CHECK(commands[12].value == 8192);
+    CHECK(commands[13].kind
+          == solstice::host::HostMidiCommand::Kind::Slide);
+    CHECK(commands[13].value == 64);
 }
 
 TEST_CASE("the output level text comes from the plugin Volume parameter")

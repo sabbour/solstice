@@ -1011,7 +1011,9 @@ host::HostMidiCommandResult HostService::pianoGesture(
         return result;
     }
 
-    if (action.press != 0
+    const auto start =
+        action.phase == ui::PianoGesturePhase::Start;
+    if ((!start || action.press != 0)
         && ! send({host::HostMidiCommand::Kind::Pressure,
                    voiceId, action.note, action.press}))
     {
@@ -1019,7 +1021,7 @@ host::HostMidiCommandResult HostService::pianoGesture(
         ignoredPianoVoices_.insert(voiceId);
         return result;
     }
-    if (action.glide != 0.0
+    if ((!start || action.glide != 0.0)
         && ! send({host::HostMidiCommand::Kind::PitchBend,
                    voiceId, action.note,
                    pitchBendValue(
@@ -1030,7 +1032,7 @@ host::HostMidiCommandResult HostService::pianoGesture(
         ignoredPianoVoices_.insert(voiceId);
         return result;
     }
-    if (action.slide != 64
+    if ((!start || action.slide != 64)
         && ! send({host::HostMidiCommand::Kind::Slide,
                    voiceId, action.note, action.slide}))
     {

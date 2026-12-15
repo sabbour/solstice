@@ -457,6 +457,43 @@ TEST_CASE("external MIDI feedback keeps normalized velocities")
     CHECK(feedback.notes[0].liftVelocity == 64);
 }
 
+TEST_CASE("engine replay snapshots do not consume Lift feedback")
+{
+    HostMidiRouter router;
+    router.receiveExternal (
+        "seaboard",
+        juce::MidiMessage::noteOn (
+            2, 60, static_cast<juce::uint8> (100)));
+    router.receiveExternal (
+        "seaboard",
+        juce::MidiMessage::channelPressureChange (2, 90));
+    router.receiveExternal (
+        "seaboard",
+        juce::MidiMessage::pitchWheel (2, 12288));
+    router.receiveExternal (
+        "seaboard",
+        juce::MidiMessage::controllerEvent (2, 74, 110));
+    router.receiveExternal (
+        "seaboard",
+        juce::MidiMessage::noteOff (
+            2, 60, static_cast<juce::uint8> (55)));
+
+    const auto replay = router.feedbackSnapshot();
+    REQUIRE(replay.noteCount == 1);
+    CHECK_FALSE(replay.notes[0].active);
+    CHECK(replay.notes[0].strikeVelocity == 100);
+    CHECK(replay.notes[0].pressure == 90);
+    CHECK(replay.notes[0].pitchBend == 12288);
+    CHECK(replay.notes[0].slide == 110);
+    CHECK(replay.notes[0].liftVelocity == 55);
+
+    const auto piano = router.feedback();
+    REQUIRE(piano.noteCount == 1);
+    CHECK_FALSE(piano.notes[0].active);
+    CHECK(piano.notes[0].liftVelocity == 55);
+    CHECK(router.feedback().noteCount == 0);
+}
+
 TEST_CASE("local MIDI plays nothing when all member channels are busy")
 {
     HostMidiRouter router;
