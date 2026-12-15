@@ -16,7 +16,12 @@ import uuid
 
 MODEL = "run isolated Model and Grain Delay transfer campaign"
 SIMPLE = "run isolated Simple Delay transfer campaign"
-CASES = {MODEL: "model-grain-delay-isolated", SIMPLE: "simple-delay-isolated"}
+EFFECTS = "compare Equator2 and Solstice effects"
+CASES = {
+    MODEL: "model-grain-delay-isolated",
+    SIMPLE: "simple-delay-isolated",
+    EFFECTS: "equator2-differential-effects",
+}
 PING = "Model Delay/slot-1/Effect 1 Model Delay Ping Pong Enabled/1"
 REFERENCE_252 = "ce44f48d4a9fde9272e8af87702786659a3354f55af9bb3f4f6df3dad1233280"
 PROCESS_RVA = 0x2B8E0
@@ -85,11 +90,11 @@ def reference_binary(proof):
           "The installed reference is not the supported Equator2 2.5.2 AMD64 build")
 
 
-def callback_handlers(position, repeat, block, proof=False):
+def callback_handlers(position, repeat, block, proof=False, process_rva=PROCESS_RVA):
     # Inspect the public VST3 arguments. No plugin state or instruction data enters the result.
     handlers = {
         "module.cmd": ['.echo SOLSTICE_EQUATOR_LOAD', 'sxd ld', 'r @$t0 = 0',
-                       'bp0 Equator2+0x2b8e0 "$$><position.cmd"', 'g'],
+                       f'bp0 Equator2+0x{process_rva:x} "$$><position.cmd"', 'g'],
         "position.cmd": [
             '.if (@rdx != 0) { .if (poi(@rdx+0x48) != 0) { '
             f'.if (poi(poi(@rdx+0x48)+0x10) == {position:#x}) {{ '
@@ -114,22 +119,35 @@ def callback_handlers(position, repeat, block, proof=False):
     return handlers
 
 
-def writer_handlers(position, repeat, left_offset, right_offset, lanes=4):
+def writer_handlers(position, repeat, left_offset, right_offset, process_rva,
+                    engine_rva, writer_rva, block=None, callback_index=None,
+                    lanes=4):
     left_aligned = left_offset // lanes * lanes * 4
     right_aligned = right_offset // lanes * lanes * 4
-    return {
-        "module.cmd": [
-            ".echo SOLSTICE_EQUATOR_LOAD",
-            "sxd ld",
-            f"bp0 Equator2+0x{PROCESS_RVA:x} \"$$><position.cmd\"",
-            "g",
-        ],
-        "position.cmd": [
+    if callback_index is None:
+        target = [
             f'.if (qwo(poi(@rdx+0x48)+0x10)!={position:#x}) {{gc}}',
             "r @$t0=@$t0+1",
             '.printf "SOLSTICE_BLOCK %u\\n", @$t0',
             f".if (@$t0<{repeat:#x}) {{gc}}",
-            f'bp /1 Equator2+0x{ENGINE_RVA:x} "$$><engine.cmd"',
+        ]
+    else:
+        target = [
+            f".if (dwo(@rdx+8)!={block:#x}) {{gc}}",
+            "r @$t8=@$t8+1",
+            f'.printf "SOLSTICE_CALLBACK %u\\n", @$t8',
+            f".if (@$t8!={callback_index:#x}) {{gc}}",
+        ]
+    return {
+        "module.cmd": [
+            ".echo SOLSTICE_EQUATOR_LOAD",
+            "sxd ld",
+            f"bp0 Equator2+0x{process_rva:x} \"$$><position.cmd\"",
+            "g",
+        ],
+        "position.cmd": [
+            *target,
+            f'bp /1 Equator2+0x{engine_rva:x} "$$><engine.cmd"',
             "bc 0",
             "g",
         ],
@@ -137,7 +155,7 @@ def writer_handlers(position, repeat, left_offset, right_offset, lanes=4):
             f"r @$t2=poi(poi(@rdx+0x10))+0x{left_aligned:x}",
             f"r @$t3=poi(poi(@rdx+0x10)+8)+0x{right_aligned:x}",
             '.printf "SOLSTICE_ENGINE L %p R %p\\n", @$t2, @$t3',
-            f'bp Equator2+0x{WRITER_RVA:x} "$$><writer.cmd"',
+            f'bp Equator2+0x{writer_rva:x} "$$><writer.cmd"',
             "g",
         ],
         "writer.cmd": [
@@ -155,7 +173,7 @@ def writer_handlers(position, repeat, left_offset, right_offset, lanes=4):
             "df @rdx-0x10 L4",
             ".echo SOLSTICE_SOURCE_R8",
             "df @r8-0x10 L4",
-            f'bp /1 Equator2+0x{WRITER_RVA + 3:x} "$$><after.cmd"',
+            f'bp /1 Equator2+0x{writer_rva + 3:x} "$$><after.cmd"',
             "g",
         ],
         "after.cmd": [
@@ -188,7 +206,7 @@ def parse_floats(text, marker, count=4):
     raise ValueError(f"Missing float vector after {marker}")
 
 
-def parse_writer(log):
+def parse_writer(log, writer_rva):
     text = log.read_text(encoding="utf-8", errors="replace")
     starts = list(re.finditer(
         r"^SOLSTICE_DSP_WRITER (?P<channel>[12]) RIP (?P<rip>[0-9a-f`]+) "
@@ -215,7 +233,7 @@ def parse_writer(log):
         after = parse_floats(text[marker.end():], after_marker, 1)[0]
         check(xmm0 and xmm1, f"Missing SIMD registers for the {channel} writer")
         disassembly = re.search(
-            rf"(?m)^Equator2\+0x{WRITER_RVA:x}:\n"
+            rf"(?m)^Equator2\+0x{writer_rva:x}:\n"
             r"^[0-9a-f`]+\s+([0-9a-f]+)\s+([a-z0-9]+)\s+(.+)$", section)
         check(disassembly, f"Missing instruction disassembly for the {channel} writer")
         result.append({
@@ -304,6 +322,7 @@ def selection(index, a, key, repeats, pre, block, runner_hash, reference_hash):
 
 
 def launch(a):
+    check(a.case in CASES, f"Unsupported Equator campaign: {a.case}")
     exe = a.runner.resolve(strict=True)
     check(exe.name.lower() == "solstice_tests_host_differential.exe" and amd64(exe),
           "Choose the AMD64 Solstice host differential runner")
@@ -311,41 +330,79 @@ def launch(a):
         (p for p in exe.parents if (p / "tests" / "host" / "DifferentialProof.cpp").is_file()), None)
     check(tree, "Pass --worktree for a runner outside its build tree")
     proof = tree / "tests" / "host" / "DifferentialProof.cpp"
-    header = proof.with_name("DifferentialCampaign.h")
     check(f'TEST_CASE("{a.case}")' in proof.read_text(encoding="utf-8"), "Missing doctest source")
     block = source_number(proof, "blockSize")
-    repeats = source_number(proof, "deterministicRepeats")
-    pre = source_number(header, "preRollFrames")
+    manifest = tree / "test-data" / "equator2-2.0.11" / "evidence" / "equator2-differential-effects" / "equator2-effect-fixtures.jsonl"
+    families = None if a.case == EFFECTS else (
+        ("Model Delay", "Grain Delay") if a.case == MODEL else ("Simple Delay",))
+    filt = a.filter.strip().casefold()
+    cases = [
+        row for line in manifest.read_text(encoding="utf-8-sig").splitlines() if line.strip()
+        for row in [json.loads(line)]
+        if (families is None or row["family"] in families)
+        and filt and filt in row["case"].casefold()
+    ]
+    if a.mode == "inventory":
+        return {
+            "mode": "inventory",
+            "campaign": a.case,
+            "filter": a.filter,
+            "count": len(cases),
+            "families": sorted({row["family"] for row in cases}),
+            "cases": [row["case"] for row in cases],
+        }
+    check(a.sample_position is not None, "Pass --sample-position")
+    check(a.offset is not None, "Pass --offset")
+    check(1 <= a.repeat, "Repeat must be positive")
+    if a.right_offset is None:
+        a.right_offset = a.offset
+    if a.case == EFFECTS:
+        repeats = 2
+        pre = 0
+        max_repeat = repeats
+    else:
+        header = proof.with_name("DifferentialCampaign.h")
+        repeats = source_number(proof, "deterministicRepeats")
+        pre = source_number(header, "preRollFrames")
+        max_repeat = 2 * repeats
     check(0 < block <= 8192 and 0 <= a.offset < block and 0 <= a.right_offset < block,
           f"Each sample offset must be in [0,{block})")
     check(a.sample_position >= pre and a.sample_position % block == 0, "Choose an aligned exported block")
-    check(1 <= a.repeat <= 2 * repeats, f"Repeat must be in [1,{2 * repeats}]")
-    manifest = tree / "test-data" / "equator2-2.0.11" / "evidence" / "equator2-differential-effects" / "equator2-effect-fixtures.jsonl"
-    families = ("Model Delay", "Grain Delay") if a.case == MODEL else ("Simple Delay",)
-    filt = a.filter.strip().casefold()
-    cases = [r for s in manifest.read_text(encoding="utf-8-sig").splitlines() if s.strip()
-             for r in [json.loads(s)] if r["family"] in families and filt and filt in r["case"].casefold()]
+    check(a.repeat <= max_repeat, f"Repeat must be in [1,{max_repeat}]")
     check(len(cases) == 1, f"The differential filter selected {len(cases)} cases instead of one")
     fixture = cases[0]
     check(fixture["blockSize"] == block and a.sample_position + block <= pre + fixture["frames"],
           "The requested block is outside this fixture")
+    callback_index = None
+    if a.case == EFFECTS:
+        callback_index = ((a.repeat - 1) * fixture["frames"] // block
+                          + a.sample_position // block + 1)
     cdb = debugger(a.cdb)
     root = output_root(a.output)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("SOLSTICE_DIFFERENTIAL_")}
-    env.update(SOLSTICE_REAL_HOST="1", SOLSTICE_DIFFERENTIAL_FILTER=a.filter)
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("SOLSTICE_DIFFERENTIAL_") and not k.startswith("SOLSTICE_EFFECT_")}
+    env["SOLSTICE_REAL_HOST"] = "1"
+    if a.case == EFFECTS:
+        env["SOLSTICE_EFFECT_CASE_FILTER"] = a.filter
+    else:
+        env["SOLSTICE_DIFFERENTIAL_FILTER"] = a.filter
     args = [str(exe), "--no-colors", "--test-case=" + a.case]
     listing = subprocess.run([*args, "--list-test-cases"], cwd=tree, env=env, capture_output=True,
                              text=True, errors="replace", timeout=20)
     check(listing.returncode == 0 and listing.stdout.splitlines().count(a.case) == 1
           and re.search(r"passing the current filters:\s*1\s*$", listing.stdout),
           "The runner did not list the requested doctest")
-    result = dict(mode=a.mode, case=fixture["case"], doctest=a.case, runner=str(exe), cdb=str(cdb),
-                  selectedRepeat=a.repeat, blockSize=block, preRoll=pre)
+    result = dict(mode=a.mode, case=fixture["case"], family=fixture["family"], doctest=a.case,
+                  runner=str(exe), cdb=str(cdb), selectedRepeat=a.repeat, blockSize=block,
+                  preRoll=pre, processRva=hex(a.process_rva), engineRva=hex(a.engine_rva),
+                  writerRva=hex(a.writer_rva))
     if a.mode == "plan":
         return result
     if a.mode in {"capture", "writer"}:
         check(fixture["equator2Vst3Sha256"].lower() == REFERENCE_252, "Unexpected reference in fixture")
         reference_binary(proof)
+    check(a.mode != "capture" or a.case != EFFECTS,
+          "The generic effect campaign has no indexed WAV output. Use --mode writer.")
     directory = root / ("trace-" + uuid.uuid4().hex)
     directory.mkdir(parents=True)
     env["SOLSTICE_DIFFERENTIAL_ARTIFACT_ROOT"] = str(directory)
@@ -358,18 +415,22 @@ def launch(a):
 
     # CDB resolves handler paths in its working directory. Resume only from the event handler.
     try:
-        handlers = (writer_handlers(a.sample_position, a.repeat, a.offset, a.right_offset)
+        handlers = (writer_handlers(
+                        a.sample_position, a.repeat, a.offset, a.right_offset,
+                        a.process_rva, a.engine_rva, a.writer_rva,
+                        block, callback_index)
                     if a.mode == "writer"
-                    else callback_handlers(a.sample_position, a.repeat, block, a.mode == "proof"))
+                    else callback_handlers(
+                        a.sample_position, a.repeat, block, a.mode == "proof", a.process_rva))
         for name, commands in handlers.items():
             script(name, commands)
         load = 'sxe -c "$$><module.cmd" ld:Equator2.vst3'
         if a.mode == "proof":
             script("entry.cmd", [".echo SOLSTICE_CDB_PROOF", f"r @$t0 = {a.repeat - 1:#x}", "$$><position.cmd"])
-            script("start.cmd", [load, "$$><entry.cmd"])
+            script("start.cmd", ["r @$t0=0; r @$t8=0", load, "$$><entry.cmd"])
             args.append("--list-test-cases")
         else:
-            script("start.cmd", [load, "g"])
+            script("start.cmd", ["r @$t0=0; r @$t8=0", load, "g"])
         command = [str(cdb), "-nosqm", "-sins", "-y", str(directory), "-G", "-cf", "start.cmd", *args]
         with (directory / "cdb.log").open("w", encoding="utf-8") as log:
             try:
@@ -388,8 +449,9 @@ def launch(a):
                   f"The CDB selection and stereo handlers did not complete. See {directory}")
             return dict(result, handlerProof=True, directory=str(directory))
         if a.mode == "writer":
-            writers = parse_writer(directory / "cdb.log")
-            return dict(result, writer=writers, directory=str(directory))
+            writers = parse_writer(directory / "cdb.log", a.writer_rva)
+            return dict(result, callbackIndex=callback_index,
+                        writer=writers, directory=str(directory))
         check(re.search(r"test cases:\s*1\s*\|\s*1 passed\s*\|\s*0 failed", text),
               f"The selected doctest did not pass. See {directory}")
         hits = [int(x) for x in re.findall(r"^SOLSTICE_BLOCK (\d+)\s*$", text, re.M)]
@@ -413,16 +475,20 @@ def main():
     p.add_argument("--cdb", type=Path)
     p.add_argument("--case", choices=CASES, default=MODEL)
     p.add_argument("--filter", default=PING)
-    p.add_argument("--sample-position", required=True, type=lambda s: int(s, 0))
-    p.add_argument("--repeat", type=int, required=True)
-    p.add_argument("--offset", type=lambda s: int(s, 0), required=True)
+    p.add_argument("--sample-position", type=lambda s: int(s, 0))
+    p.add_argument("--repeat", type=int, default=1)
+    p.add_argument("--offset", type=lambda s: int(s, 0))
     p.add_argument("--right-offset", type=lambda s: int(s, 0))
-    p.add_argument("--mode", choices=["plan", "proof", "capture", "writer"], default="plan")
+    p.add_argument("--mode", choices=["inventory", "plan", "proof", "capture", "writer"],
+                   default="plan")
+    p.add_argument("--process-rva", type=lambda s: int(s, 0), default=PROCESS_RVA)
+    p.add_argument("--engine-rva", type=lambda s: int(s, 0), default=ENGINE_RVA)
+    p.add_argument("--writer-rva", type=lambda s: int(s, 0), default=WRITER_RVA)
     p.add_argument("--output", type=Path, default=Path.home() / "SolsticeLocal" / "Blocks")
     p.add_argument("--timeout", type=int, default=120)
     a = p.parse_args()
     a.filter = a.filter.strip()
-    if a.right_offset is None:
+    if a.right_offset is None and a.offset is not None:
         a.right_offset = a.offset
     try:
         check(0 < a.timeout <= 1800, "Timeout must be 1..1800 seconds")

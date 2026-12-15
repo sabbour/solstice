@@ -15,8 +15,8 @@
     },
     {
       "id": 3,
-      "prompt": "Can I select sample offset 512 in this 512-frame block? Check it before capture and tell me how to record the runner on my native x64 Windows 365 machine instead.",
-      "expected_output": "Reject the offset before launch. Give the native x64 TTD launch procedure for the same single-case filter and a private local output directory.",
+      "prompt": "Find every Chorus fixture in the generic Equator effect campaign, then trace sample 449 of `Chorus/slot-1/Effect 1 Chorus Depth/0.5` in reference repeat 1.",
+      "expected_output": "Inventory reports all matching Chorus case IDs without launching CDB. The exact writer run uses the generic effects doctest, stops on two Equator writer records, and reports structured left/right evidence.",
       "files": []
     }
   ]

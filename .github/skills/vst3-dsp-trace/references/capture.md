@@ -2,6 +2,10 @@
 
 The isolated Model/Grain and Simple Delay doctests render the empty rack twice. They then render the selected reference setting twice. For one selected fixture, ordinals 1 and 2 mean dry repeats. Ordinals 3 and 4 mean reference repeats 1 and 2.
 
+The generic `compare Equator2 and Solstice effects` doctest renders one selected reference fixture twice. Ordinals 1 and 2 are reference repeats. Its manifest contains the current 556 Equator effect fixtures across all supported effect families.
+
+Use `--mode inventory` with a broad filter to discover exact fixture IDs. Inventory does not launch CDB or render audio. Use the exact `case` from the inventory for `plan`, `proof`, or `writer`.
+
 The unit for `--sample-position` is a project sample frame, not a byte offset. Supply the start of a complete processing block. The helper uses the worktree block size, pre-roll, latency, and WAV identity. For this runner, a block contains 512 frames and pre-roll contains 4096 frames.
 
 At the pinned 2.5.2 `process` entry, `Equator2+0x2b8e0`, the helper reads the VST3 `ProcessData`. `ProcessContext+0x10` supplies the live project sample position. The selected output bus must have two distinct float32 channel pointers. The helper requires all four position hits and a single selected stereo output.
@@ -9,6 +13,8 @@ At the pinned 2.5.2 `process` entry, `Equator2+0x2b8e0`, the helper reads the VS
 The aligned WAV frame is `project frame - pre-roll - latency`. The helper reads each channel after the render. The index binds the output to the same executable and version. The selected sample offsets identify positions in the output blocks.
 
 `writer` mode uses software breakpoints at the pinned 2.5.2 audio routine. It breaks on engine method `Equator2+0x6d58b0`, derives the stereo block pointers from its route table, and stops on `Equator2+0x87fb2`. That instruction stores one four-sample `xmm1` sum with `movups`. The handler records `rdx` and `r8` input vectors, register state, and the stack. It resumes to the next instruction, records the selected scalar output, then repeats for the other channel. This mode does not depend on x64 hardware data breakpoints, which do not fire reliably through x64 emulation on ARM64.
+
+The three RVAs can be overridden after a static or live check. This supports another Equator build when the VST3 process, engine, and final writer addresses change. The fixture inventory and campaign selection remain automatic.
 
 # CDB
 
