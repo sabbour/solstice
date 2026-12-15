@@ -739,14 +739,40 @@ TEST_CASE("Model Delay uses the measured full-range transfer at 48 kHz")
     auto& effect = config.slots[0];
     effect.type = EffectType::ModelDelay;
     effect.enabled = true;
-    effect.delay.length = {0.0, 0.0};
+    effect.delay.length = {0.02, 0.02};
     effect.modelDelay.wet = 1.0;
     effect.modelDelay.feedback = 0.0;
-    LaneBuffer<8> lanes;
-    lanes.fx1Left[0] = 1.0F;
+    LaneBuffer<2048> lanes;
+    lanes.fx1Left[0] = 0.1F;
     process (config, lanes);
-    CHECK(lanes.fx1Left[1] == doctest::Approx (0.312647).epsilon (1.0e-5));
-    CHECK(lanes.fx1Left[2] == doctest::Approx (0.736433).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[1919] == 0.0F);
+    CHECK(lanes.fx1Left[1920] == doctest::Approx (0.0318756).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[1921] == doctest::Approx (0.0732050).epsilon (1.0e-5));
+    CHECK(lanes.fx1Right[1921] == doctest::Approx (-0.000275188).epsilon (1.0e-5));
+}
+
+TEST_CASE("Model Delay Ping Pong returns the right channel after DC removal")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::ModelDelay;
+    effect.enabled = true;
+    effect.delay.length = {0.02, 0.02};
+    effect.modelDelay.wet = 1.0;
+    effect.modelDelay.pingPong = true;
+    LaneBuffer<4096> direct, feedback;
+    direct.fx1Left[0] = feedback.fx1Left[0] = 0.1F;
+    effect.modelDelay.feedback = 0.0;
+    process (config, direct);
+    effect.modelDelay.feedback = 0.5;
+    process (config, feedback);
+
+    constexpr std::size_t echo = 1920;
+    CHECK(feedback.fx1Left[echo + 1] == direct.fx1Left[echo + 1]);
+    // The shared DC state sends a small right signal back before the third echo.
+    CHECK(feedback.fx1Left[2 * echo + 3] - direct.fx1Left[2 * echo + 3]
+          == doctest::Approx (-0.0000326765).epsilon (1.0e-4));
 }
 
 TEST_CASE("Model Delay uses the measured zero-length wet state")
@@ -763,8 +789,8 @@ TEST_CASE("Model Delay uses the measured zero-length wet state")
     lanes.fx1Left[0] = 1.0F;
     process (config, lanes);
     CHECK(lanes.fx1Left[0] == 0.5F);
-    CHECK(lanes.fx1Left[1] == doctest::Approx (0.0491127).epsilon (1.0e-5));
-    CHECK(lanes.fx1Left[2] == doctest::Approx (0.115618).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[1] == doctest::Approx (0.0399467).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[2] == doctest::Approx (0.0878986).epsilon (1.0e-5));
 }
 
 TEST_CASE("Model Delay applies measured Input Gain softening")
@@ -785,10 +811,10 @@ TEST_CASE("Model Delay applies measured Input Gain softening")
         process (config, lanes);
         return std::array<float, 2> {lanes.fx1Left[1], lanes.fx1Left[2]};
     };
-    CHECK(render (0.5)[0] == doctest::Approx (0.919715).epsilon (1.0e-5));
-    CHECK(render (0.5)[1] == doctest::Approx (2.00028).epsilon (1.0e-5));
-    CHECK(render (1.0)[0] == doctest::Approx (1.72993).epsilon (1.0e-5));
-    CHECK(render (1.0)[1] == doctest::Approx (3.28339).epsilon (1.0e-5));
+    CHECK(render (0.5)[0] == doctest::Approx (0.385371).epsilon (1.0e-5));
+    CHECK(render (0.5)[1] == doctest::Approx (0.808205).epsilon (1.0e-5));
+    CHECK(render (1.0)[0] == doctest::Approx (0.390068).epsilon (1.0e-5));
+    CHECK(render (1.0)[1] == doctest::Approx (0.814348).epsilon (1.0e-5));
 }
 
 TEST_CASE("Model Delay keeps its transfer continuous across rates and near defaults")
@@ -812,7 +838,7 @@ TEST_CASE("Model Delay keeps its transfer continuous across rates and near defau
         return lanes.fx1Left[1];
     };
     const auto defaultValue = render (48000.0, 1.0, 0.0, 0.5);
-    CHECK(defaultValue == doctest::Approx (0.312647).epsilon (1.0e-5));
+    CHECK(defaultValue == doctest::Approx (0.262424).epsilon (1.0e-5));
     CHECK(std::isfinite (render (44100.0, 1.0, 0.0, 0.5)));
     CHECK(std::isfinite (render (96000.0, 1.0, 0.0, 0.5)));
     CHECK(render (48000.0, 1.0 - 1.0e-9, 0.0, 0.5)
@@ -841,11 +867,11 @@ TEST_CASE("Model Delay applies Drive after the measured transfer")
         process (config, lanes);
         return lanes.fx1Left[1];
     };
-    CHECK(driveRender (0.0) == doctest::Approx (0.312647).epsilon (1.0e-5));
+    CHECK(driveRender (0.0) == doctest::Approx (0.262424).epsilon (1.0e-5));
     CHECK(driveRender (0.5)
-        == doctest::Approx (0.693988).epsilon (1.0e-5));
+        == doctest::Approx (0.772871).epsilon (1.0e-5));
     CHECK(driveRender (1.0)
-        == doctest::Approx (1.8974).epsilon (1.0e-5));
+        == doctest::Approx (1.53246).epsilon (1.0e-5));
     CHECK(driveRender (1.0e-9)
         == doctest::Approx (driveRender (0.0)).epsilon (1.0e-8));
 }
@@ -898,6 +924,48 @@ TEST_CASE("Model Delay ping pong right line repeats the left output without feed
     CHECK(energy (lanes.fx1Right, 1) < 1.0e-3 * firstLeft);
     CHECK(energy (lanes.fx1Right, 2) > 0.1 * firstLeft);
     CHECK(energy (lanes.fx1Left, 3) < 0.05 * firstLeft);
+}
+
+TEST_CASE("Model Delay ping pong separates mono injection from crossfeed")
+{
+    constexpr std::size_t length = 1920;
+    const auto render = [] (bool rightInput, double feedback)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& effect = config.slots[0];
+        effect.type = EffectType::ModelDelay;
+        effect.enabled = true;
+        effect.delay.length = {0.02, 0.02};
+        effect.modelDelay.wet = 1.0;
+        effect.modelDelay.feedback = feedback;
+        effect.modelDelay.pingPong = true;
+        LaneBuffer<8192> lanes;
+        lanes.fx1Left[0] = rightInput ? 0.0F : 1.0F;
+        lanes.fx1Right[0] = rightInput ? 1.0F : 0.0F;
+        process (config, lanes);
+        return lanes;
+    };
+    const auto energy = [] (const std::array<float, 8192>& samples, std::size_t pass)
+    {
+        double sum = 0.0;
+        for (std::size_t i = pass * length; i < (pass + 1) * length; ++i)
+            sum += double (samples[i]) * samples[i];
+        return sum;
+    };
+    const auto leftInput = render (false, 0.0);
+    const auto rightInput = render (true, 0.0);
+    const auto firstLeft = energy (leftInput.fx1Left, 1);
+    CHECK(firstLeft > 0.01);
+    CHECK(energy (rightInput.fx1Left, 1) > 0.01);
+    CHECK(energy (leftInput.fx1Right, 1) < 1.0e-3 * firstLeft);
+    CHECK(energy (leftInput.fx1Right, 2) > 0.1 * firstLeft);
+    CHECK(energy (rightInput.fx1Right, 1) < 1.0e-3 * firstLeft);
+    CHECK(energy (rightInput.fx1Right, 2) > 0.1 * firstLeft);
+    CHECK(energy (leftInput.fx1Left, 3) < 1.0e-3 * firstLeft);
+
+    const auto feedback = render (false, 0.5);
+    CHECK(energy (feedback.fx1Left, 3) > 0.01 * firstLeft);
 }
 
 TEST_CASE("Grain Delay keeps independent dry and wet paths and resets its grains and history")

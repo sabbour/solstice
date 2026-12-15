@@ -20,6 +20,27 @@ Solstice now clears the direct FX 1 output in Mixed mode. Both engines return si
 
 The [frozen input manifest](equator2-effect-fixtures.jsonl) lists all 556 cases and their native compile results. The [default renders](family-defaults.json) record the first result for each family. Each RMS mismatch has a tolerance of `0.000030517578125`.
 
+### Active workstream
+
+Updated from the integrated `synth/issue-237-integration` build on 2026-12-15. Each local render writes `index.json`, `report.html`, and aligned A/B WAV files outside Git. The report command regenerates the same report from the local run.
+
+Each family follows one cycle: select a representative and a control, confirm or reject one cause, make one supported change, run the focused proof, run the family sweep, record pass or mismatch or blocked, and advance. Producer tracing runs only for one named unresolved mechanism. It stops as producer found or producer unresolved. It does not repeat a confirmed common route writer.
+
+| Area | Cases | Pass | Mismatch | Blocked | State | Audio and report | Plan and next step |
+| --- | ---: | ---: | ---: | ---: | --- | --- | --- |
+| Foundation | 42 + 6 anchors | 25 audible, 15 metric, 1 silence | 0 | 1 | Held on reference readback | Fresh integrated report: 48 rows, 136 pairs in `20261215-082005Z-e258ea21e367-dirty`. | Remove the global-master block, then restore the zero-block gate. |
+| Chorus | 13 | 13 | 0 | 0 | Merged #279 | 39 case pairs plus anchors. Run `python tools\differential\parity_run.py --filter chorus`. | Hold. Trace only on regression. |
+| Simple Delay | 23 + 3 Link-off | 26 | 0 | 0 | Merged #280 | 104 A/B WAV files plus 2 dry inputs. Run the isolated Simple Delay campaign. | Hold. |
+| Room Reverb | 12 + 1 self-control | 13 | 0 | 0 | Merged #281 | 45 pairs, 90 WAV files. Run `python tools\differential\parity_run.py --filter "Room Reverb"`. | Hold. |
+| Model Delay | 46 | 34 metric passes | 12 | 0 | Full family completed twice with no protected regressions | Full 82-row reports at `model-grain-delay-isolated-20261215T031925_776-0800` and `model-grain-delay-isolated-20261215T033426_203-0800`; each has 328 case WAV files and 2 dry inputs. Both runs use EffectRack source hash `B9BFC9CE4A36788CA7CBCC8AD7FE8EB550E11C0CAC71AE5DB45B113C5B5D9D6A`. | Resolve the 12 remaining mismatches one at a time. |
+| Grain Delay | 36 | 3 metrics, 874 / 1,512 | 33 | 0 | Exact, hold | Included in the same fresh 82-row report. | Resume after the Model Delay transfer fix. |
+| Big Reverb | 30 + 1 self-control | 1 control | 30 strict | 0 | Late-tail unresolved | Fresh 31-row report at `20261215-081404Z-reverb`; maximum residual is `0.0138705`. | Confirm one tail mechanism, then run the focused control and all 30 strict cases. |
+| Compressor | 22 | Reference captured | Native not rendered | 0 | Queued | 22 setting transfers plus 1 empty control; each has `.f32` audio and metadata. | Add the native DSP, then render the full 22-case family report. |
+| Field ledger | 458 | 0 proven | — | 439 unlinked | Diagnostic | `python tools/schema/parity_ledger.py --summary`; no A/B audio in the ledger. | Prove active mutations with generated or owned assets. |
+| Musical campaign | Not started | — | — | — | Queued | Local report only after implementation. | Add generated tones, chord, pad, bass, pluck, and tails. |
+
+The report stays outside Git. Do not copy WAV, MP3, or public report bundles into the repository. The committed ledger stores scalar evidence, source and runner hashes, and local report commands.
+
 The base compiler accepts 231 cases and rejects 325 cases. The rejected cases include 304 active effects from unimplemented families and nine non-neutral Utility settings. Eight cases select an unimplemented feedback routing mode. Four cases use the unsupported Strike route to Utility Gain.
 
 | Family | Settings | Cases | First result | RMS difference |
