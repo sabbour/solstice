@@ -25,6 +25,8 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <iomanip>
+#include <iomanip>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -1121,6 +1123,29 @@ juce::var listeningIndex (const juce::var& campaign, const ExportedCases& export
     return juce::var (index.release());
 }
 
+void writeCapturedRender (const std::filesystem::path& root, std::string name,
+                           const RenderResult& render, int latency)
+{
+    std::replace_if (name.begin(), name.end(),
+        [] (char value) { return ! std::isalnum (static_cast<unsigned char> (value)); }, '-');
+    const auto file = root / (name + ".f32");
+    std::ofstream output (file, std::ios::binary);
+    REQUIRE(output.is_open());
+    output.write (reinterpret_cast<const char*> (render.interleavedSamples.data()),
+                  static_cast<std::streamsize> (
+                      render.interleavedSamples.size() * sizeof (float)));
+    REQUIRE(output.good());
+    auto metadata = std::make_unique<juce::DynamicObject>();
+    metadata->setProperty ("file", juce::String (file.filename().u8string()));
+    metadata->setProperty ("sampleRate", static_cast<std::int64_t> (render.sampleRate));
+    metadata->setProperty ("channels", static_cast<std::int64_t> (render.channels));
+    metadata->setProperty ("frames", static_cast<std::int64_t> (render.frames));
+    metadata->setProperty ("latencyFrames", latency);
+    const auto text = juce::JSON::toString (juce::var (metadata.release()), true);
+    juce::File (juce::String ((root / (name + ".json")).u8string()))
+        .replaceWithText (text);
+}
+
 std::string lowercase (std::string text)
 {
     std::transform (text.begin(), text.end(), text.begin(),
@@ -2199,6 +2224,22 @@ bool completeTailMetrics (const std::vector<differential::MetricResult>& metrics
         });
     });
 }
+
+std::pair<RenderResult, int> renderEffectReference (
+    const ReferencePlugin& plugin, const preset::PresetDocument& document,
+    const std::vector<solstice::host::MidiRenderEvent>& events)
+{
+    auto loaded = HostSession::loadEquator2Reference (plugin.plugin);
+    REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+    const auto readback = applyReferencePreset (*loaded.session, document);
+    REQUIRE_MESSAGE(readback.ok(), readback.error);
+    auto render = std::async (std::launch::async, [&]
+    {
+        return loaded.session->renderTimeline (events, renderFrames, beatsPerMinute);
+    }).get();
+    REQUIRE_MESSAGE(render.ok(), render.error);
+    return {std::move (render), loaded.session->latencyFrames()};
+}
 } // namespace
 
 TEST_CASE("aligned WAV export writes the requested float stereo trim")
@@ -2944,6 +2985,47 @@ TEST_CASE("effect matrix fixtures")
               << "; native compile rejected: " << 556 - accepted << '\n';
     CHECK(chorusCases == 13);
     CHECK(chorusMin.size() == 4);
+}
+
+TEST_CASE("capture Equator2 Compressor transfer")
+{
+    const auto* capture = std::getenv ("SOLSTICE_COMPRESSOR_CAPTURE");
+    REQUIRE_MESSAGE(capture != nullptr,
+        "Set SOLSTICE_COMPRESSOR_CAPTURE to a path inside the worktree.");
+    REQUIRE_MESSAGE(capture[0] != '\0',
+        "Set SOLSTICE_COMPRESSOR_CAPTURE to a nonempty worktree path.");
+    const std::filesystem::path captureRoot (capture);
+    std::filesystem::create_directories (captureRoot);
+
+    const auto& manifest = differential::differentialManifest();
+    const auto pink = std::find_if (manifest.begin(), manifest.end(), [] (const auto& item)
+    {
+        return item.id == "pink-noise-dry-strike";
+    });
+    REQUIRE(pink != manifest.end());
+    const auto base = buildPreset (*pink);
+    REQUIRE_MESSAGE(base.ok(), base.error);
+
+    juce::ScopedJuceInitialiser_GUI juce;
+    juce::DynamicLibrary module;
+    const auto reference = inspectReferencePlugin (module);
+    REQUIRE_MESSAGE(reference.error.empty(), reference.error);
+    const auto events = differential::fixedMidi (differential::MidiFixture::Velocity);
+    const auto empty = buildEffectPreset (
+        base.value->document, {"Transfer", "Effect 1 Type", "0", 1, preset::EffectType::Empty});
+    auto [dry, dryLatency] = renderEffectReference (reference, *empty, events);
+    writeCapturedRender (captureRoot, "empty", dry, dryLatency);
+
+    for (const auto& item : differential::effectCases (juce::File (SOLSTICE_SOURCE_DIR)))
+    {
+        if (item.family != "Compressor")
+            continue;
+        CAPTURE(item.id());
+        const auto document = buildEffectPreset (base.value->document, item);
+        auto [render, latency] = renderEffectReference (reference, *document, events);
+        writeCapturedRender (captureRoot, item.id(), render, latency);
+        std::cout << "Captured " << item.id() << '\n';
+    }
 }
 
 TEST_CASE("run isolated Simple Delay transfer campaign")
