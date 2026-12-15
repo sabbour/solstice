@@ -1,0 +1,23 @@
+{
+  "skill_name": "vst3-dsp-trace",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "On my ARM64 PC, prove the x64 CDB handler works with the release runner. Select Ping Pong 1 at project frame 0x7000, repeat 3, offsets 32 left and 33 right. Do not render or attach.",
+      "expected_output": "Plan and bounded proof succeed with the AMD64 CDB and runner. The third render is reference repeat one. No audio or live instrument is opened.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Capture the private Ping Pong 1 writer at project frame 0x7000, reference repeat 3, sample 449 in both channels. Return the instruction, input vectors, output samples, registers, and stack.",
+      "expected_output": "The new runner uses the pinned 2.5.2 Equator2 process and engine breakpoints. JSON contains two writer records, each with movups at module RVA 0x87fb2, input vectors, output sample, registers, stack and a private CDB log path.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Find every Chorus fixture in the generic Equator effect campaign, then trace sample 449 of `Chorus/slot-1/Effect 1 Chorus Depth/0.5` in reference repeat 1.",
+      "expected_output": "Inventory reports all matching Chorus case IDs without launching CDB. The exact writer run uses the generic effects doctest, stops on two Equator writer records, and reports structured left/right evidence.",
+      "files": []
+    }
+  ]
+}
