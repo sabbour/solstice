@@ -4,15 +4,17 @@ The isolated Model/Grain and Simple Delay doctests render the empty rack twice. 
 
 The unit for `--sample-position` is a project sample frame, not a byte offset. Supply the start of a complete processing block. The helper uses the worktree block size, pre-roll, latency, and WAV identity. For this runner, a block contains 512 frames and pre-roll contains 4096 frames.
 
-At the pinned 2.5.2 `process` entry, `Equator2+0x2b8e0`, the helper reads the public VST3 `ProcessData`. `ProcessContext+0x10` supplies the live project sample position. The selected output bus must have two distinct float32 channel pointers. The helper requires all four position hits and a single selected stereo output.
+At the pinned 2.5.2 `process` entry, `Equator2+0x2b8e0`, the helper reads the VST3 `ProcessData`. `ProcessContext+0x10` supplies the live project sample position. The selected output bus must have two distinct float32 channel pointers. The helper requires all four position hits and a single selected stereo output.
 
-The aligned WAV frame is `project frame - pre-roll - latency`. The helper reads each channel after the render. The index binds the output to the same executable and version. The selected sample offsets identify positions in these host-owned blocks, not hardware write watches.
+The aligned WAV frame is `project frame - pre-roll - latency`. The helper reads each channel after the render. The index binds the output to the same executable and version. The selected sample offsets identify positions in the output blocks.
+
+`writer` mode uses software breakpoints at the pinned 2.5.2 audio routine. It breaks on engine method `Equator2+0x6d58b0`, derives the stereo block pointers from its route table, and stops on `Equator2+0x87fb2`. That instruction stores one four-sample `xmm1` sum with `movups`. The handler records `rdx` and `r8` input vectors, register state, and the stack. It resumes to the next instruction, records the selected scalar output, then repeats for the other channel. This mode does not depend on x64 hardware data breakpoints, which do not fire reliably through x64 emulation on ARM64.
 
 # CDB
 
 The helper checks the PE machine type of CDB and the runner. It searches the Windows SDK and the WinDbg package. On an ARM64 host, select the package's `amd64\cdb.exe`, not `arm64\cdb.exe`. Use `--cdb` to select an installed AMD64 copy.
 
-The startup command installs the load-event handler. Separate local `.cmd` files handle module load, process entry, and the stereo check. Resuming the target ends the event handler. Commands after an inline resume can disappear from the original CDB command stream. The helper deletes its command files after the run.
+The startup command installs the load-event handler. Separate local `.cmd` files handle module load, process entry, engine entry, the writer, and post-store capture. Resuming the target ends the event handler. Commands after an inline resume can disappear from the original CDB command stream. The helper deletes its command files after the run. It keeps the CDB log under the private output directory.
 
 # Native x64 Windows 365 fallback
 

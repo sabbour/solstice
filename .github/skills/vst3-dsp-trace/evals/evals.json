@@ -9,8 +9,8 @@
     },
     {
       "id": 2,
-      "prompt": "Get the returned stereo block for the second dry repeat at 0x7000 with both offsets 19. Launch a new offline runner. Tell me where it wrote the two channels, not their sample values.",
-      "expected_output": "A fresh local case index and two complete float32 channel blocks. Return the dry phase, repeat two, aligned frame and local directory, without sample data.",
+      "prompt": "Capture the private Ping Pong 1 writer at project frame 0x7000, reference repeat 3, sample 449 in both channels. Return the instruction, input vectors, output samples, registers, and stack.",
+      "expected_output": "The new runner uses the pinned 2.5.2 Equator2 process and engine breakpoints. JSON contains two writer records, each with movups at module RVA 0x87fb2, input vectors, output sample, registers, stack and a private CDB log path.",
       "files": []
     },
     {

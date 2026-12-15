@@ -19,6 +19,9 @@ SIMPLE = "run isolated Simple Delay transfer campaign"
 CASES = {MODEL: "model-grain-delay-isolated", SIMPLE: "simple-delay-isolated"}
 PING = "Model Delay/slot-1/Effect 1 Model Delay Ping Pong Enabled/1"
 REFERENCE_252 = "ce44f48d4a9fde9272e8af87702786659a3354f55af9bb3f4f6df3dad1233280"
+PROCESS_RVA = 0x2B8E0
+ENGINE_RVA = 0x6D58B0
+WRITER_RVA = 0x87FB2
 
 
 def check(ok, text):
@@ -109,6 +112,133 @@ def callback_handlers(position, repeat, block, proof=False):
             for expr, value in fields.items():
                 handlers[name] = [line.replace(expr, value) for line in handlers[name]]
     return handlers
+
+
+def writer_handlers(position, repeat, left_offset, right_offset, lanes=4):
+    left_aligned = left_offset // lanes * lanes * 4
+    right_aligned = right_offset // lanes * lanes * 4
+    return {
+        "module.cmd": [
+            ".echo SOLSTICE_EQUATOR_LOAD",
+            "sxd ld",
+            f"bp0 Equator2+0x{PROCESS_RVA:x} \"$$><position.cmd\"",
+            "g",
+        ],
+        "position.cmd": [
+            f'.if (qwo(poi(@rdx+0x48)+0x10)!={position:#x}) {{gc}}',
+            "r @$t0=@$t0+1",
+            '.printf "SOLSTICE_BLOCK %u\\n", @$t0',
+            f".if (@$t0<{repeat:#x}) {{gc}}",
+            f'bp /1 Equator2+0x{ENGINE_RVA:x} "$$><engine.cmd"',
+            "bc 0",
+            "g",
+        ],
+        "engine.cmd": [
+            f"r @$t2=poi(poi(@rdx+0x10))+0x{left_aligned:x}",
+            f"r @$t3=poi(poi(@rdx+0x10)+8)+0x{right_aligned:x}",
+            '.printf "SOLSTICE_ENGINE L %p R %p\\n", @$t2, @$t3',
+            f'bp Equator2+0x{WRITER_RVA:x} "$$><writer.cmd"',
+            "g",
+        ],
+        "writer.cmd": [
+            "r @$t5=2",
+            ".if (@rcx==@$t2) {r @$t5=1}",
+            ".if (@rcx!=@$t2) {.if (@rcx!=@$t3) {gc}}",
+            '.printf "SOLSTICE_DSP_WRITER %u RIP %p RCX %p RDX %p R8 %p L %p R %p\\n", '
+            "@$t5, @rip, @rcx, @rdx, @r8, @$t2, @$t3",
+            "ub @rip L12",
+            "u @rip L4",
+            "r",
+            "rX",
+            "k L20",
+            ".echo SOLSTICE_SOURCE_RDX",
+            "df @rdx-0x10 L4",
+            ".echo SOLSTICE_SOURCE_R8",
+            "df @r8-0x10 L4",
+            f'bp /1 Equator2+0x{WRITER_RVA + 3:x} "$$><after.cmd"',
+            "g",
+        ],
+        "after.cmd": [
+            '.if (@$t5==1) {.echo SOLSTICE_SAMPLE_AFTER_LEFT; '
+            f"df @$t2+0x{(left_offset % lanes) * 4:x} L1}}",
+            '.if (@$t5==2) {.echo SOLSTICE_SAMPLE_AFTER_RIGHT; '
+            f"df @$t3+0x{(right_offset % lanes) * 4:x} L1; q}}",
+            "g",
+        ],
+    }
+
+
+def parse_floats(text, marker, count=4):
+    lines = text.split(marker, 1)[1].splitlines()
+    values = []
+    for line in lines[1:]:
+        stripped = line.strip()
+        if not stripped:
+            if values:
+                break
+            continue
+        if re.match(r"^[0-9a-f`]+\s", stripped):
+            values.extend(float(value) for value in stripped.split()[1:]
+                          if math.isfinite(float(value)))
+            if len(values) >= count:
+                return values[:count]
+            continue
+        if values:
+            break
+    raise ValueError(f"Missing float vector after {marker}")
+
+
+def parse_writer(log):
+    text = log.read_text(encoding="utf-8", errors="replace")
+    starts = list(re.finditer(
+        r"^SOLSTICE_DSP_WRITER (?P<channel>[12]) RIP (?P<rip>[0-9a-f`]+) "
+        r"RCX (?P<rcx>[0-9a-f`]+) RDX (?P<rdx>[0-9a-f`]+) R8 (?P<r8>[0-9a-f`]+) "
+        r"L (?P<left>[0-9a-f`]+) R (?P<right>[0-9a-f`]+)$", text, re.M))
+    check(len(starts) == 2, f"Expected left and right DSP writer hits, got {len(starts)}")
+    result = []
+    for i, marker in enumerate(starts):
+        end = starts[i + 1].start() if i + 1 < len(starts) else len(text)
+        section = text[marker.end():end]
+        xmm0 = re.search(r"^xmm0=(.*)$", section, re.M)
+        xmm1 = re.search(r"^xmm1=(.*)$", section, re.M)
+        stack = re.findall(r"^\s*(?:AMD64|ARM64EC)\s+[0-9a-f`]+\s+[0-9a-f`]+\s+(.+)$",
+                           section, re.M)
+        registers = {}
+        for name in ("rax", "rbx", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "rip", "rsp", "rbp"):
+            found = re.search(rf"(?m)\b{re.escape(name)}=([0-9a-f]+)", section)
+            if found:
+                registers[name] = "0x" + found[1]
+        rdx_source = parse_floats(section, "SOLSTICE_SOURCE_RDX")
+        r8_source = parse_floats(section, "SOLSTICE_SOURCE_R8")
+        channel = "left" if marker["channel"] == "1" else "right"
+        after_marker = "SOLSTICE_SAMPLE_AFTER_" + channel.upper()
+        after = parse_floats(text[marker.end():], after_marker, 1)[0]
+        check(xmm0 and xmm1, f"Missing SIMD registers for the {channel} writer")
+        disassembly = re.search(
+            rf"(?m)^Equator2\+0x{WRITER_RVA:x}:\n"
+            r"^[0-9a-f`]+\s+([0-9a-f]+)\s+([a-z0-9]+)\s+(.+)$", section)
+        check(disassembly, f"Missing instruction disassembly for the {channel} writer")
+        result.append({
+            "channel": channel,
+            "address": "0x" + marker["rip"].replace("`", ""),
+            "destination": "0x" + marker["rcx"].replace("`", ""),
+            "vector": {"left": "0x" + marker["left"].replace("`", ""),
+                       "right": "0x" + marker["right"].replace("`", "")},
+            "instruction": {
+                "bytes": disassembly[1],
+                "mnemonic": disassembly[2],
+                "operands": disassembly[3].strip(),
+            },
+            "registers": registers,
+            "xmm0": [float(value) for value in xmm0[1].split()],
+            "xmm1": [float(value) for value in xmm1[1].split()],
+            "sourceRdx": rdx_source,
+            "sourceR8": r8_source,
+            "sampleAfter": after,
+            "stack": stack[:20],
+            "log": str(log),
+        })
+    return result
 
 
 def wav_block(path, start, count):
@@ -213,7 +343,7 @@ def launch(a):
                   selectedRepeat=a.repeat, blockSize=block, preRoll=pre)
     if a.mode == "plan":
         return result
-    if a.mode == "capture":
+    if a.mode in {"capture", "writer"}:
         check(fixture["equator2Vst3Sha256"].lower() == REFERENCE_252, "Unexpected reference in fixture")
         reference_binary(proof)
     directory = root / ("trace-" + uuid.uuid4().hex)
@@ -228,7 +358,10 @@ def launch(a):
 
     # CDB resolves handler paths in its working directory. Resume only from the event handler.
     try:
-        for name, commands in callback_handlers(a.sample_position, a.repeat, block, a.mode == "proof").items():
+        handlers = (writer_handlers(a.sample_position, a.repeat, a.offset, a.right_offset)
+                    if a.mode == "writer"
+                    else callback_handlers(a.sample_position, a.repeat, block, a.mode == "proof"))
+        for name, commands in handlers.items():
             script(name, commands)
         load = 'sxe -c "$$><module.cmd" ld:Equator2.vst3'
         if a.mode == "proof":
@@ -239,8 +372,12 @@ def launch(a):
             script("start.cmd", [load, "g"])
         command = [str(cdb), "-nosqm", "-sins", "-y", str(directory), "-G", "-cf", "start.cmd", *args]
         with (directory / "cdb.log").open("w", encoding="utf-8") as log:
-            subprocess.run(command, cwd=directory, env=env, stdout=log, stderr=subprocess.STDOUT,
-                           stdin=subprocess.DEVNULL, check=True, timeout=a.timeout)
+            try:
+                subprocess.run(command, cwd=directory, env=env, stdout=log, stderr=subprocess.STDOUT,
+                               stdin=subprocess.DEVNULL, check=True, timeout=a.timeout)
+            except subprocess.CalledProcessError:
+                if a.mode != "writer":
+                    raise
         text = (directory / "cdb.log").read_text(encoding="utf-8", errors="replace")
         marker = "SOLSTICE_CDB_PROOF" if a.mode == "proof" else "SOLSTICE_EQUATOR_LOAD"
         check(marker in {s.strip() for s in text.splitlines()}, f"CDB did not execute {marker}. See {directory}")
@@ -250,6 +387,9 @@ def launch(a):
             check(f"SOLSTICE_BLOCK {a.repeat}" in text.splitlines() and "SOLSTICE_STEREO32" in text.splitlines(),
                   f"The CDB selection and stereo handlers did not complete. See {directory}")
             return dict(result, handlerProof=True, directory=str(directory))
+        if a.mode == "writer":
+            writers = parse_writer(directory / "cdb.log")
+            return dict(result, writer=writers, directory=str(directory))
         check(re.search(r"test cases:\s*1\s*\|\s*1 passed\s*\|\s*0 failed", text),
               f"The selected doctest did not pass. See {directory}")
         hits = [int(x) for x in re.findall(r"^SOLSTICE_BLOCK (\d+)\s*$", text, re.M)]
@@ -277,7 +417,7 @@ def main():
     p.add_argument("--repeat", type=int, required=True)
     p.add_argument("--offset", type=lambda s: int(s, 0), required=True)
     p.add_argument("--right-offset", type=lambda s: int(s, 0))
-    p.add_argument("--mode", choices=["plan", "proof", "capture"], default="plan")
+    p.add_argument("--mode", choices=["plan", "proof", "capture", "writer"], default="plan")
     p.add_argument("--output", type=Path, default=Path.home() / "SolsticeLocal" / "Blocks")
     p.add_argument("--timeout", type=int, default=120)
     a = p.parse_args()
