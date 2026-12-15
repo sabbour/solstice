@@ -358,18 +358,19 @@ TEST_CASE("A preset row shows the MPE or Standard icon from the stored type and 
     Fixture fixture("browser");
     auto& page = fixture.page;
 
-    const auto checkType = [&](std::size_t index, ui::Icon icon, const juce::String& label)
+    const auto checkType = [&](std::size_t index, ui::Icon icon, const juce::String& label, std::uint32_t ink)
     {
         CAPTURE(index);
         auto& item = row(page, fixture.rowId(index));
         REQUIRE(item.model().marker.has_value());
         CHECK(item.model().marker->icon == icon);
         CHECK(item.model().marker->label == label);
+        CHECK(item.model().marker->colour == ink);
         CHECK(item.getDescription().startsWith(label));
         CHECK(item.getTooltip().contains(label));
     };
-    checkType(0, ui::Icon::Keys, "MPE preset");
-    checkType(1, ui::Icon::StandardKeys, "Standard preset");
+    checkType(0, ui::Icon::Keys, "MPE preset", ui::tokens::colour::press);
+    checkType(1, ui::Icon::StandardKeys, "Standard preset", ui::tokens::colour::glide);
 
     // The stored type sets the icon, not the name. A row with no stored type shows no icon.
     auto model = page.model();
@@ -377,7 +378,7 @@ TEST_CASE("A preset row shows the MPE or Standard icon from the stored type and 
     model.library.rows[0].type.reset();
     page.setModel(model);
     CHECK(model.library.rows[8].name == "Init MPE");
-    checkType(8, ui::Icon::StandardKeys, "Standard preset");
+    checkType(8, ui::Icon::StandardKeys, "Standard preset", ui::tokens::colour::glide);
     auto& untyped = row(page, fixture.rowId(0));
     CHECK_FALSE(untyped.model().marker.has_value());
     CHECK_FALSE(untyped.getDescription().contains("MPE preset"));

@@ -185,7 +185,7 @@ void ListRow::paint(juce::Graphics& graphics)
         const auto size = tokens::size::icon;
         drawIcon(graphics, model_.marker->icon,
                  content.removeFromLeft(size).withSizeKeepingCentre(size, size).toFloat(),
-                 colour(model_.enabled ? tokens::colour::primaryInk : tokens::colour::disabledInk));
+                 colour(model_.enabled ? model_.marker->colour : tokens::colour::disabledInk));
         content.removeFromLeft(tokens::space::sm);
     }
 

@@ -144,6 +144,7 @@ struct RowMarker
 {
     Icon icon { Icon::Keys };
     juce::String label; // for example "MPE preset"
+    std::uint32_t colour { tokens::colour::primaryInk }; // a token from tokens::colour. A disabled row uses disabledInk.
 };
 
 /** View model for ListRow. */

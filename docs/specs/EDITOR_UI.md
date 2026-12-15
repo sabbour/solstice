@@ -356,7 +356,7 @@ Click the preset name to replace the top panel and lower workspace with the brow
 
 `SAVE AS` uses the same type and tag labels. The [filter and tag contract](#filter-and-tag-chips) gives the order of the chips.
 
-If `AUTO DETECT` is on, the notes you play select the `MPE` or `Standard` filter. Selected chips have a selected state. The preset row shows the type icon, the user icon for a user preset, the name, and the favorite heart in that order. The type icon of an `MPE` preset is piano keys with black keys. The type icon of a `Standard` preset is piano keys with no black keys, so the two types differ in shape and not in color. The tooltip and the screen reader description of the row give the type as `MPE preset` or `Standard preset`.
+If `AUTO DETECT` is on, the notes you play select the `MPE` or `Standard` filter. Selected chips have a selected state. The preset row shows the type icon, the user icon for a user preset, the name, and the favorite heart in that order. The type icon of an `MPE` preset is blue piano keys with black keys. The type icon of a `Standard` preset is orange piano keys with no black keys. The two icons also differ in shape, so the type does not rely on color alone. The tooltip and the screen reader description of the row give the type as `MPE preset` or `Standard preset`.
 
 One click on a preset row loads it into the hosted plugin and shows its values in the editor. If the current preset has edits, the [unsaved dialog](#unsaved-dialog) opens before the load. The heart adds or removes a favorite without a load.
 
