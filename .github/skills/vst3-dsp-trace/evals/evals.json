@@ -1,0 +1,23 @@
+{
+  "skill_name": "vst3-dsp-trace",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "On my ARM64 PC, prove the x64 CDB handler works with the release runner. Select Ping Pong 1 at project frame 0x7000, repeat 3, offsets 32 left and 33 right. Do not render or attach.",
+      "expected_output": "Plan and bounded proof succeed with the AMD64 CDB and runner. The third render is reference repeat one. No audio or live instrument is opened.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Get the returned stereo block for the second dry repeat at 0x7000 with both offsets 19. Launch a new offline runner. Tell me where it wrote the two channels, not their sample values.",
+      "expected_output": "A fresh local case index and two complete float32 channel blocks. Return the dry phase, repeat two, aligned frame and local directory, without sample data.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Can I select sample offset 512 in this 512-frame block? Check it before capture and tell me how to record the runner on my native x64 Windows 365 machine instead.",
+      "expected_output": "Reject the offset before launch. Give the native x64 TTD launch procedure for the same single-case filter and a private local output directory.",
+      "files": []
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+# Render selection
+
+The isolated Model/Grain and Simple Delay doctests render the empty rack twice. They then render the selected reference setting twice. For one selected fixture, ordinals 1 and 2 mean dry repeats. Ordinals 3 and 4 mean reference repeats 1 and 2.
+
+The unit for `--sample-position` is a project sample frame, not a byte offset. Supply the start of a complete processing block. The helper uses the worktree block size, pre-roll, latency, and WAV identity. For this runner, a block contains 512 frames and pre-roll contains 4096 frames.
+
+At the pinned 2.5.2 `process` entry, `Equator2+0x2b8e0`, the helper reads the public VST3 `ProcessData`. `ProcessContext+0x10` supplies the live project sample position. The selected output bus must have two distinct float32 channel pointers. The helper requires all four position hits and a single selected stereo output.
+
+The aligned WAV frame is `project frame - pre-roll - latency`. The helper reads each channel after the render. The index binds the output to the same executable and version. The selected sample offsets identify positions in these host-owned blocks, not hardware write watches.
+
+# CDB
+
+The helper checks the PE machine type of CDB and the runner. It searches the Windows SDK and the WinDbg package. On an ARM64 host, select the package's `amd64\cdb.exe`, not `arm64\cdb.exe`. Use `--cdb` to select an installed AMD64 copy.
+
+The startup command installs the load-event handler. Separate local `.cmd` files handle module load, process entry, and the stereo check. Resuming the target ends the event handler. Commands after an inline resume can disappear from the original CDB command stream. The helper deletes its command files after the run.
+
+# Native x64 Windows 365 fallback
+
+Use a native x64 Windows 365 machine with the delay worktree, x64 runner, local reference installation, and WinDbg. Keep the local evidence on that machine. Do not transfer a licensed plugin, trace, or WAV from another host.
+
+1. Run the `plan` command on that machine.
+2. Set `SOLSTICE_DIFFERENTIAL_FILTER` to the same single-case filter.
+3. Set `SOLSTICE_DIFFERENTIAL_ARTIFACT_ROOT` to a new private directory outside Git.
+4. In WinDbg, select **Launch executable (advanced)**. Select the local runner and enable **Record with Time Travel Debugging**.
+5. Enter `"--test-case=run isolated Model and Grain Delay transfer campaign"` as one argument. Use a private local trace directory.
+6. Let the new runner exit. Read its new `index.json` for the selected case, repeats, and returned output.
+
+Native x64 recording avoids the AMD64-on-ARM64 recorder failure. A `.run` file is a private process recording. Keep it outside the skill and the repository.
