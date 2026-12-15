@@ -215,3 +215,21 @@ An unfiltered `index.json` binds 23 base rows and 92 base case WAV files. It als
 The [Simple Delay matrix](simple-delay-matrix.jsonl) records all 23 cases. Every preset hash matches the frozen manifest. All 23 isolated cases pass every metric and the aligned residual. The end-to-end source comparison remains separate, because the empty-rack source has its own measured difference.
 
 The default isolated residual is `5.13319503268759e-8`. The largest isolated residual is `9.777332541885733e-8` at Right Feedback `0`. The tolerance is `0.000030517578125`.
+
+## Model and Grain Delay
+
+The frozen matrix has 46 Model Delay cases and 36 Grain Delay cases. It keeps the control renders that prove the fixed source and routing state.
+
+The Model Delay cases cover its model, Ping Pong, filters, Input Gain, Drive, Slew, Feedback, Crossover, Tone, Width, Dry / Wet, times, Sync, and Link. The Grain Delay cases cover Time, Rate, Density, Tilt, Spread, Detune, Pitch, Width, Dry, Wet, Feedback, and Sync.
+
+The isolated proof renders both engines from the same dry-input WAV samples. It requires equal target and input latency. It requires every source and routing readback value to match. Every case keeps both Equator2 and Solstice WAV repeats. The run writes 328 case WAV files and two dry-input WAV files.
+
+The proof uses an aligned residual of `max(RMS(r1 - n1), RMS(r2 - n2))`. The tolerance adds the two repeat residuals and `1/32768`. The strict result requires every metric and the residual to pass.
+
+The clean run at `281bcbf` renders all 82 cases and keeps 328 case WAV files and two dry-input WAV files. Model Delay passes 1541 of 1932 scalar metrics and two of 46 cases. Grain Delay passes 874 of 1512 scalar metrics and three of 36 cases. The Grain result and every Grain WAV are exact.
+
+Three isolated Input Gain `1` repeats give the same 37 of 42 scalar passes and the same `0.030484229245142 dB` peak difference. The Model 2 peak changes across reference renders. Four clean or isolated runs give six, seven, six, and seven scalar passes for that case. The native Model 2 output stays sample-equal across the isolated repeats.
+
+The matched wet route subtracts the shared dry-input render from Ping Pong `1`. Three isolated repeats keep the same Equator2 and Solstice WAV hashes. The side RMS difference falls from `0.781958315234995 dB` to `0.029959556528034 dB` against a `0.05 dB` tolerance. The right-from-left and left-from-right gains keep the two-way product at `2.25`. Both wet channels peak in correlation at zero sample offset, so the test adds no phase shift.
+
+The Model misses group around 28 `band00Db` cases, eight `band01Db` cases, and seven residual cases. The Grain misses group around 28 `band00Db` cases and four window or stereo cases. The strict proof data in [delay-matrix.jsonl](delay-matrix.jsonl) keeps the first failed metric, residual, pairing state, and scalar metrics for each case.

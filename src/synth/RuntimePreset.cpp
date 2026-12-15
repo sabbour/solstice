@@ -522,9 +522,16 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
             supportedSettings = supportedSettings && (value == 0.0 || value == 1.0);
             return value == 1.0;
         };
-        if (slot.type == EffectType::SimpleDelay)
+        if (slot.type == EffectType::SimpleDelay || slot.type == EffectType::ModelDelay
+            || slot.type == EffectType::GrainDelay)
             slot.delay.sync = toggle ("Delay BPM Sync Enabled", false);
         if (slot.type == EffectType::SimpleDelay)
+        {
+            const auto right = setting ("Delay Right Length", 0.25);
+            slot.delay.length = {right, right};
+            slot.delay.link = toggle ("LR Delay Link Enabled", true);
+        }
+        else if (slot.type == EffectType::ModelDelay)
         {
             const auto right = setting ("Delay Right Length", 0.25);
             slot.delay.length = {right, right};
@@ -599,6 +606,40 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                     {feedback, feedback}, {wet, wet}};
                 break;
             }
+            case EffectType::ModelDelay:
+            {
+                const auto model = raw ("Model Delay Model");
+                const auto validModel = model == 0.0 || model == 1.0 || model == 2.0;
+                supportedSettings = supportedSettings && validModel;
+                slot.modelDelay = {
+                    validModel ? static_cast<int> (model) : 0,
+                    toggle ("Model Delay Ping Pong Enabled", false),
+                    setting ("Model Delay LPF Frequency", 1.0),
+                    setting ("Model Delay HPF Frequency", 0.0),
+                    setting ("Model Delay Input Gain", 0.0),
+                    setting ("Model Delay Drive", 0.0),
+                    setting ("Model Delay Slew", 0.5),
+                    setting ("Model Delay Feedback", 0.1),
+                    setting ("Model Delay Crossover", 0.0),
+                    setting ("Model Delay Tone", 1.0),
+                    setting ("Model Delay Width", 1.0),
+                    setting ("Model Delay Dry / Wet", 0.5)};
+                break;
+            }
+            case EffectType::GrainDelay:
+                slot.grainDelay = {
+                    setting ("Grain Delay Time", 0.1157894730567932),
+                    setting ("Grain Delay Rate", 0.2),
+                    setting ("Grain Delay Density", 0.6),
+                    setting ("Grain Delay Tilt", 0.5),
+                    setting ("Grain Delay Spread", 0.5),
+                    setting ("Grain Delay Detune", 0.0),
+                    setting ("Grain Delay Pitch", 1.0),
+                    setting ("Grain Delay Width", 0.4),
+                    setting ("Grain Delay Dry", 1.0),
+                    setting ("Grain Delay Wet", 0.4),
+                    setting ("Grain Delay Feedback", 0.15)};
+                break;
             case EffectType::UtilityGain:
             {
                 constexpr float centeredPanGain = 0.9920253F;

@@ -194,6 +194,16 @@ The proof rejects a base row count other than 23 or a base WAV count other than 
 
 The host proof requires the target and dry renders to report the same latency. It requires every source and routing readback value to match. It also validates the tested field, the effect type, and every context field. The proof fails if either engine renders from a different input state.
 
+#### Model and Grain Delay
+
+Model Delay uses the stored Link rule for its times. It adds input drive, filters, stereo feedback, and three models. Grain Delay reads overlapping windows from a delay line and gives the dry and wet paths separate gains.
+
+The [Model and Grain ledger](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md#model-and-grain-delay) links 46 Model cases and 36 Grain cases. The proof keeps the same source, routing, and latency checks as the Simple Delay proof. It keeps every case row and A/B render.
+
+The unfiltered proof selects exactly 82 cases. It rejects a different case count, a blocked case, or a metric and residual mismatch. Each case uses a 98,304-frame aligned range. The run writes 328 case WAV files and two dry-input WAV files.
+
+The host proof requires the target and dry renders to report the same latency. It requires every source and routing readback value to match. It also validates the tested field, the effect type, and every context field. The proof fails if either engine renders from a different input state.
+
 ### Slice H: source and modulation feedback
 
 Branch `ui/source-feedback`. Add dimmed disabled panels, animated source waveforms, and knob modulation spans. Update the visual contract and snapshots.

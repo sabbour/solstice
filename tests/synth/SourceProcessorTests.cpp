@@ -3020,6 +3020,21 @@ TEST_CASE("the compiler models the measured delay length load state")
           == doctest::Approx (0.9));
 }
 
+TEST_CASE("the compiler models the measured Model Delay length load state")
+{
+    const GeneratedAssets assets;
+    auto document = graphEffect (*graphDocument(), 1, preset::EffectType::ModelDelay);
+    document = graphEdit (*document, "Effect 1 Delay Left Length", "0.1");
+    document = graphEdit (*document, "Effect 1 Delay Right Length", "0.7");
+    document = graphEdit (*document, "Effect 1 LR Delay Link Enabled", "0");
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    const auto& length = compiled.preset->effects.slots[0].delay.length;
+    CHECK(length[0] == doctest::Approx (0.7));
+    CHECK(length[1] == doctest::Approx (0.7));
+    CHECK_FALSE(compiled.preset->effects.slots[0].delay.link);
+}
+
 TEST_CASE("the compiler reports every unsupported active effect type and setting")
 {
     const GeneratedAssets assets;
@@ -3068,10 +3083,15 @@ TEST_CASE("the delay graph changes tempo and resets without audio allocations")
     using solstice::synth::EffectType;
     auto runtime = compileRuntimePreset (*graphDocument(), GeneratedAssets {});
     REQUIRE(runtime.preset);
-    auto& slot = runtime.preset->effects.slots[5];
-    slot.type = EffectType::SimpleDelay;
-    slot.enabled = true;
-    slot.delay.sync = true;
+    constexpr std::array types {
+        EffectType::SimpleDelay, EffectType::ModelDelay, EffectType::GrainDelay};
+    for (std::size_t i = 0; i < types.size(); ++i)
+    {
+        auto& slot = runtime.preset->effects.slots[5 + i];
+        slot.type = types[i];
+        slot.enabled = true;
+        slot.delay.sync = true;
+    }
     PresetProcessor processor (*runtime.preset, 384000.0);
     StereoBlock output;
     PerformanceSnapshot performance;

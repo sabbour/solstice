@@ -372,11 +372,28 @@ std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate) noe
     auto frames = 1.0;
     for (std::size_t channel = 0; channel < 2; ++channel)
     {
-        const auto raw = unit (config.delay.length[1], 0.25);
+        const auto raw = unit (
+            config.type == EffectType::GrainDelay
+                ? config.grainDelay.time
+                : config.delay.length[
+                    config.type == EffectType::SimpleDelay || config.delay.link ? 1 : channel],
+            config.type == EffectType::GrainDelay ? 0.1157894730567932 : 0.25);
         const auto beats = delayBeats[static_cast<std::size_t> (
             std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
-        const auto seconds = config.delay.sync ? beats * 60.0 / minimumTempo : 2.0 * raw;
-        frames = std::max (frames, rate * seconds);
+        auto seconds = config.type == EffectType::GrainDelay
+            ? 1.0 / 15.0 + 2.0 * raw
+            : 2.0 * raw;
+        if (config.delay.sync)
+            seconds = beats * 60.0 / minimumTempo;
+        auto candidate = rate * seconds;
+        if (config.type == EffectType::GrainDelay)
+        {
+            const auto grainRate = 35.0 * unit (config.grainDelay.rate, 0.2);
+            const auto period = grainRate > 0.0 ? rate / grainRate : 0.0;
+            candidate = 1.5 * candidate + 1000.0
+                + 1.25 * period * unit (config.grainDelay.density, 0.6);
+        }
+        frames = std::max (frames, candidate);
     }
     return static_cast<std::size_t> (std::ceil (frames)) + 3;
 }
@@ -445,16 +462,219 @@ struct DelayLine
     std::size_t head = 0, valid = 0;
 };
 
+double loopGain (double raw, double fallback) noexcept
+{
+    return std::min (0.999, unit (raw, fallback));
+}
+
+struct ModelTransfer
+{
+    void prepare (double sampleRate, bool pingPong = false) noexcept
+    {
+        constexpr double referenceRate = 48000.0;
+        static constexpr std::array<std::array<double, 6>, 9> referenceSections {{
+            {{0.315754227, 0.610074711720856, 0.3057081324231068, 1.0, 0.0, 0.0}},
+            {{1.0, 1.4594711015202584, 0.5962377802719777, 1.0, 0.0, 0.0}},
+            {{1.0, -0.9962062986410487, 0.4429082373926974, 1.0, 0.0, 0.0}},
+            {{1.0, -1.2950599704621226, 0.43338162035464545, 1.0, 0.0, 0.0}},
+            {{1.0, -0.46528538999705515, 0.42973660730430896, 1.0, 0.0, 0.0}},
+            {{1.0, 0.139839019933592, 0.42797676679259444, 1.0, 0.0, 0.0}},
+            {{1.0, 1.3801046136811534, 0.0, 1.0, 0.0, 0.0}},
+            {{1.0, 0.7008633785702023, 0.4308340342422752,
+              1.0, 0.5389047540424129, 0.4473231665618754}},
+            {{1.0, -1.9216716815452242, 0.921513387363145,
+              1.0, -1.9283496670424127, 0.9288399954633846}}
+        }};
+        const double scale = sampleRate / referenceRate;
+        for (std::size_t index = 0; index < sections.size(); ++index)
+            sections[index] = remap (pingPong ? removeLowShelf (referenceSections[index])
+                                              : referenceSections[index], scale);
+    }
+
+    double process (double input) noexcept
+    {
+        double output = input;
+        for (std::size_t index = 0; index < sections.size(); ++index)
+            output = sections[index].process (output, history[index]);
+        return finiteSample (output);
+    }
+
+    void reset() noexcept { history = {}; }
+
+private:
+    // Returns the real roots of a0 + a1 z^-1 + a2 z^-2, larger root first.
+    static bool realRoots (double a0, double a1, double a2, double& high, double& low) noexcept
+    {
+        const auto discriminant = a1 * a1 - 4.0 * a0 * a2;
+        if (a0 == 0.0 || discriminant < 0.0)
+            return false;
+        high = (-a1 + std::sqrt (discriminant)) / (2.0 * a0);
+        low = (-a1 - std::sqrt (discriminant)) / (2.0 * a0);
+        return true;
+    }
+
+    // The measured fit puts the input and output DC blockers into one low shelf with a zero
+    // outside the unit circle. Ping Pong models those blockers and the per-pass high pass
+    // directly, so it removes that shelf, keeps its gain at Nyquist, and keeps the other
+    // root pair of the section.
+    static std::array<double, 6> removeLowShelf (std::array<double, 6> reference) noexcept
+    {
+        double zero = 0.0, otherZero = 0.0, pole = 0.0, otherPole = 0.0;
+        if (! realRoots (reference[0], reference[1], reference[2], zero, otherZero) || zero <= 1.0
+            || ! realRoots (reference[3], reference[4], reference[5], pole, otherPole))
+            return reference;
+        const auto gain = reference[0] * (1.0 + zero) / (1.0 + pole);
+        return {{gain, -gain * otherZero, 0.0,
+                 reference[3], -reference[3] * otherPole, 0.0}};
+    }
+
+    static detail::Biquad remap (
+        const std::array<double, 6>& reference, double scale) noexcept
+    {
+        detail::Biquad result;
+        const auto convert = [scale] (const std::array<double, 3>& digital)
+        {
+            const double constant = digital[0] + digital[1] + digital[2];
+            const double linear = 2.0 * (digital[0] - digital[2]);
+            const double quadratic = digital[0] - digital[1] + digital[2];
+            return std::array<double, 3> {{
+                constant + linear * scale + quadratic * scale * scale,
+                2.0 * constant - 2.0 * quadratic * scale * scale,
+                constant - linear * scale + quadratic * scale * scale
+            }};
+        };
+        const auto numerator = convert ({reference[0], reference[1], reference[2]});
+        const auto denominator = convert ({reference[3], reference[4], reference[5]});
+        const double normalization = denominator[0];
+        result.b0 = numerator[0] / normalization;
+        result.b1 = numerator[1] / normalization;
+        result.b2 = numerator[2] / normalization;
+        result.a1 = denominator[1] / normalization;
+        result.a2 = denominator[2] / normalization;
+        return result;
+    }
+
+    std::array<detail::Biquad, 9> sections {};
+    std::array<detail::Biquad::History, 9> history {};
+};
+
+constexpr std::size_t modelLongTransferTaps = 320;
+constexpr std::array<float, modelLongTransferTaps * 4> modelLongTransfer {{
+#include "ModelDelayLongTransfer.inc"
+}};
+constexpr std::array<double, 16> modelMidOutputCorrection {{
+    1.01241411, -0.03254616, 0.03707429, -0.01502783,
+    0.03484131, -0.03548613, 0.05235472, -0.05897633,
+    0.06656473, -0.07183322, 0.06660961, -0.06684993,
+    0.04807140, -0.04588374, 0.01964734, -0.01744593}};
+constexpr double modelZeroLengthMidGain = 0.3370586373;
+constexpr double modelZeroLengthSideGain = 0.2911189822;
+constexpr double modelPingPongFeedbackGain = 0.8;
+// Equator2 runs one RBJ high pass per delay pass. Its lowest cutoff is 20 Hz and its
+// fixed resonance of 0.5 gives 1 / (2 Q) = 0.11786893 + 0.589344649 * 0.5.
+constexpr double modelPassHighPassHz = 20.0;
+constexpr double modelPassHighPassQ = 0.5 / (0.11786893 + 0.589344649 * 0.5);
+
 struct DelayState
 {
     DelayState (const EffectSlotConfig& config, double sampleRate)
-        : line (delayStorageFrames (config, sampleRate)), timing (config.delay),
-          rate (sampleRate)
+        : line (delayStorageFrames (config, sampleRate)),
+          kind (config.type), timing (config.delay), rate (sampleRate)
     {
-        for (std::size_t ch = 0; ch < 2; ++ch)
+        if (kind == EffectType::SimpleDelay)
+            for (std::size_t ch = 0; ch < 2; ++ch)
+            {
+                dry[ch] = 1.0;
+                wet[ch] = unit (config.simpleDelay.wet[1], 0.6);
+                feedback[ch] = unit (config.simpleDelay.feedback[1], 0.1);
+            }
+        else if (kind == EffectType::ModelDelay)
         {
-            wet[ch] = unit (config.simpleDelay.wet[1], 0.6);
-            feedback[ch] = unit (config.simpleDelay.feedback[1], 0.1);
+            const auto& model = config.modelDelay;
+            wet.fill (unit (model.wet, 0.5));
+            dry.fill (1.0 - wet[0]);
+            feedback.fill (loopGain (model.feedback, 0.1));
+            pingPong = model.pingPong;
+            cross = pingPong ? 1.0 : unit (model.crossover, 0.0);
+            width = unit (model.width, 1.0);
+            const auto drive = unit (model.drive, 0.0);
+            driveAmount = drive;
+            driveGain = std::pow (10.0, drive);
+            inputGainAmount = unit (model.inputGain, 0.0);
+            inputGain = std::pow (10.3, inputGainAmount);
+            modelType = std::clamp (model.model, 0, 2);
+            longTransferEnabled = modelType == 0
+                && timing.length[0] >= 0.9 && timing.length[1] >= 0.9
+                && ! model.pingPong && inputGainAmount == 0.0 && drive == 0.0
+                && unit (model.crossover, 0.0) == 0.0
+                && unit (model.width, 1.0) == 1.0
+                && unit (model.lowPass, 1.0) == 1.0
+                && unit (model.highPass, 0.0) == 0.0;
+            const auto slew = unit (model.slew, 0.5);
+            slewAmount = slew;
+            tapSpeed = 1.0 / (1.0 + rate * 0.1 * slew);
+            const auto filterFrequency = [] (double raw) { return 20.0 * std::pow (1037.5, raw); };
+            highPassAmount = unit (model.highPass, 0.0);
+            highPass = detail::Biquad (detail::BiquadResponse::Highpass,
+                detail::frequencyAngle (filterFrequency (highPassAmount), rate), butterworth);
+            const auto lowPassValue = unit (model.lowPass, 1.0);
+            lowPassAmount = 1.0 - std::pow (lowPassValue, 8.0);
+            lowPass = detail::Biquad (detail::BiquadResponse::Lowpass,
+                detail::frequencyAngle (
+                    filterFrequency (lowPassValue), rate),
+                butterworth);
+            measuredTransfer = modelType == 0;
+            if (measuredTransfer)
+            {
+                modelSideDecay = std::exp (-1.0 / rate);
+                modelDcCoefficient = 1.0 - std::exp (-2.0 * detail::pi * 10.0 / rate);
+                modelOutputCorrection = std::abs (rate - 48000.0) < 0.5;
+                transfer[0].prepare (rate, pingPong);
+                transfer[1].prepare (rate, pingPong);
+                // Correct the measured model 0 response without changing the delay timing.
+                modelCorrection[0] = detail::Biquad (
+                    detail::BiquadResponse::Highpass,
+                    detail::frequencyAngle (2.65, rate), 0.1);
+                modelCorrection[1] = detail::Biquad (
+                    detail::BiquadResponse::Peaking,
+                    detail::frequencyAngle (24.270633312, rate), 0.667496342, 8.378862565);
+                modelCorrection[2] = detail::Biquad (
+                    detail::BiquadResponse::Peaking,
+                    detail::frequencyAngle (4238.302065, rate), 0.1, 1.13404);
+                modelCorrectionGain = std::pow (10.0, -0.988445501 / 20.0);
+                if (pingPong)
+                {
+                    // Ping Pong replaces the fitted low end with the Equator2 pass filter.
+                    modelCorrection[0] = detail::Biquad (detail::BiquadResponse::Highpass,
+                        detail::frequencyAngle (modelPassHighPassHz, rate), modelPassHighPassQ);
+                    modelCorrection[1] = {};
+                }
+            }
+            if (modelType != 0)
+            {
+                const auto cutoff = (modelType == 1 ? 12000.0 : 6000.0)
+                    * std::pow (0.05, 1.0 - unit (model.tone, 1.0));
+                tone = detail::Biquad (detail::BiquadResponse::Lowpass,
+                    detail::frequencyAngle (cutoff, rate), butterworth);
+            }
+        }
+        else
+        {
+            const auto& grain = config.grainDelay;
+            timing.length.fill (unit (grain.time, 0.1157894730567932));
+            timing.link = true;
+            dry.fill (mixerGain (static_cast<float> (unit (grain.dry, 1.0))));
+            wet.fill (mixerGain (static_cast<float> (unit (grain.wet, 0.4))));
+            feedback.fill (loopGain (grain.feedback, 0.15));
+            width = unit (grain.width, 0.4);
+            const auto grainRate = 35.0 * unit (grain.rate, 0.2);
+            grainPeriod = grainRate > 0.0 ? rate / grainRate
+                                           : std::numeric_limits<double>::infinity();
+            grainDensity = unit (grain.density, 0.6);
+            grainTilt = unit (grain.tilt, 0.5);
+            grainSpread = unit (grain.spread, 0.5);
+            grainDetune = unit (grain.detune, 0.0);
+            grainPitch = 2.0 * (unit (grain.pitch, 1.0) - 0.5);
         }
         prepareTempo (120.0);
     }
@@ -467,42 +687,294 @@ struct DelayState
         tempo = bpm;
         for (std::size_t ch = 0; ch < 2; ++ch)
         {
-            const auto raw = unit (timing.length[1], 0.25);
+            const auto raw = unit (
+                timing.length[kind == EffectType::SimpleDelay || timing.link ? 1 : ch], 0.25);
             const auto beats = delayBeats[static_cast<std::size_t> (
                 std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
             const auto delay = rate * (timing.sync ? beats * 60.0 / bpm : 2.0 * raw);
-            target[ch] = 1.0 + delay;
+            if (kind == EffectType::GrainDelay)
+            {
+                constexpr double defaultGrainTime = 0.1157894730567932;
+                const auto position = timing.sync ? delay
+                    : rate * (1.0 / 15.0
+                              + 1.8 * std::max (0.0, raw - defaultGrainTime));
+                target[ch] = std::floor (position + 1000.0);
+            }
+            else if (kind == EffectType::ModelDelay && modelType == 2)
+                target[ch] = delay / detail::pi;
+            else
+            {
+                const auto offset = kind == EffectType::ModelDelay && measuredTransfer ? 0.0 : 1.0;
+                target[ch] = offset + delay;
+            }
         }
         if (line.valid == 0)
+        {
             tap = target;
+            if (kind == EffectType::ModelDelay && modelType == 1)
+                for (auto& value : tap)
+                    value *= 1.0 - 0.1 * std::pow (slewAmount, 4.0);
+        }
+    }
+
+    std::array<double, 2> grainOutput() noexcept
+    {
+        if (timing.sync)
+            return {};
+        if (grainClock <= 0.0 && grainDensity > 0.0 && std::isfinite (grainPeriod))
+        {
+            auto& grain = grains[nextGrain];
+            nextGrain = (nextGrain + 1) % grains.size();
+            const auto random = [&]
+            {
+                seed = 1664525U * seed + 1013904223U;
+                return static_cast<double> (seed >> 8) / 8388608.0 - 1.0;
+            };
+            grain = {0.0, std::max (2.0, grainPeriod * grainDensity),
+                     std::exp2 (grainPitch + grainDetune * random() / 6.0),
+                     random() * grainSpread, random() * width};
+            grainClock += grainPeriod;
+        }
+        grainClock -= 1.0;
+        std::array<double, 2> output {};
+        double windowSum = 0.0;
+        for (auto& grain : grains)
+        {
+            if (grain.age >= grain.duration)
+                continue;
+            const auto phase = grain.age / grain.duration;
+            const auto peak = 0.1 + 0.8 * grainTilt;
+            const auto shape = phase < peak ? phase / peak : (1.0 - phase) / (1.0 - peak);
+            const auto window = shape * shape * (3.0 - 2.0 * shape);
+            const auto frames = target[0] * (1.0 + 0.5 * grain.offset)
+                + std::max (0.0, grain.step - 1.0) * grain.duration
+                + (1.0 - grain.step) * grain.age++;
+            output[0] += (1.0 - std::max (0.0, grain.pan)) * window * line.read (0, frames);
+            output[1] += (1.0 + std::min (0.0, grain.pan)) * window * line.read (1, frames);
+            windowSum += window;
+        }
+        const auto gain = grainDensity / std::max (1.0, windowSum);
+        return {gain * output[0], gain * output[1]};
+    }
+
+    // Equator2 model 0 shares one DC state between its left and right samples.
+    // This removes only mid-channel DC and leaks low frequencies to the other side.
+    void blockSharedDc (std::array<double, 2>& value, double& state) const noexcept
+    {
+        for (auto& sample : value)
+        {
+            sample -= state;
+            state += modelDcCoefficient * sample;
+        }
+    }
+
+    static double correctModelMid (double value, std::array<double, 15>& history) noexcept
+    {
+        auto corrected = modelMidOutputCorrection[0] * value;
+        for (std::size_t index = 1; index < modelMidOutputCorrection.size(); ++index)
+            corrected += modelMidOutputCorrection[index] * history[index - 1];
+        for (std::size_t index = history.size(); index > 1; --index)
+            history[index - 1] = history[index - 2];
+        history[0] = value;
+        return corrected;
     }
 
     void process (float& left, float& right) noexcept
     {
+        if (kind == EffectType::SimpleDelay)
+        {
+            const std::array<double, 2> input {finiteValue (left), finiteValue (right)};
+            std::array<double, 2> delayed {};
+            for (std::size_t ch = 0; ch < 2; ++ch)
+            {
+                tap[ch] = target[ch];
+                delayed[ch] = line.read (ch, tap[ch]);
+            }
+            line.write (
+                input[0] + feedback[0] * delayed[0],
+                input[1] + feedback[1] * delayed[1]);
+            left = finiteSample (input[0] + wet[0] * delayed[0]);
+            right = finiteSample (input[1] + wet[1] * delayed[1]);
+            return;
+        }
+
         const std::array<double, 2> input {finiteValue (left), finiteValue (right)};
         std::array<double, 2> delayed {};
-        for (std::size_t ch = 0; ch < 2; ++ch)
+        if (kind == EffectType::GrainDelay)
+            delayed = grainOutput();
+        else
+            for (std::size_t ch = 0; ch < 2; ++ch)
+            {
+                tap[ch] += (target[ch] - tap[ch]) * tapSpeed;
+                delayed[ch] = line.read (ch, tap[ch]);
+            }
+
+        std::array<double, 2> next = input;
+        if (kind == EffectType::ModelDelay)
         {
-            tap[ch] = target[ch];
-            delayed[ch] = line.read (ch, tap[ch]);
+            // Ping Pong writes the right line from the left output at unity gain.
+            auto mono = 0.5 * (input[0] + input[1]);
+            if (pingPong && measuredTransfer)
+            {
+                auto blocked = input;
+                blockSharedDc (blocked, modelInputDcState);
+                mono = 0.5 * (blocked[0] + blocked[1]);
+            }
+            if (longTransferEnabled)
+            {
+                for (std::size_t output = 0; output < 2; ++output)
+                {
+                    const auto* taps = modelLongTransfer.data()
+                        + output * modelLongTransferTaps * 2;
+                    next[output] = 0.0;
+                    for (std::size_t channel = 0; channel < 2; ++channel)
+                    {
+                        for (std::size_t index = 0; index < modelLongTransferTaps; ++index)
+                            next[output] += taps[channel * modelLongTransferTaps + index]
+                                * (index == 0 ? input[channel] : longInput[index - 1][channel]);
+                    }
+                    next[output] += feedback[output] * delayed[output];
+                }
+                for (std::size_t index = modelLongTransferTaps - 2; index > 0; --index)
+                    longInput[index] = longInput[index - 1];
+                longInput[0] = input;
+            }
+            else
+            for (std::size_t ch = 0; ch < 2; ++ch)
+            {
+                double signal = pingPong
+                    ? (ch == 0 ? inputGain * mono
+                                     + modelPingPongFeedbackGain * feedback[0] * delayed[1]
+                               : delayed[0])
+                    : inputGain * input[ch] + feedback[ch]
+                        * ((1.0 - cross) * delayed[ch] + cross * delayed[1 - ch]);
+                const auto saturationAmount = 1.0 + 0.5 * modelType;
+                if (! measuredTransfer)
+                {
+                    signal = std::tanh (signal * driveGain * saturationAmount) / saturationAmount;
+                    signal = highPass.process (signal, highHistory[ch]);
+                    next[ch] = tone.process (
+                        lowPass.process (signal, lowHistory[ch]), toneHistory[ch]);
+                }
+                else
+                {
+                    const auto high = highPass.process (signal, highHistory[ch]);
+                    signal += highPassAmount * (high - signal);
+                    next[ch] = transfer[ch].process (signal);
+                    for (std::size_t band = 0; band < modelCorrection.size(); ++band)
+                        next[ch] = modelCorrection[band].process (
+                            next[ch], modelCorrectionHistory[ch][band]);
+                    next[ch] *= modelCorrectionGain;
+                    if (pingPong && modelOutputCorrection)
+                        next[ch] = correctModelMid (next[ch], modelPingPongHistory[ch]);
+                    const auto low = lowPass.process (next[ch], lowHistory[ch]);
+                    next[ch] += lowPassAmount * (low - next[ch]);
+                    const auto headroom = 1.0 + 0.6
+                        * std::max (0.0, std::abs (next[ch]) - 0.1);
+                    const auto driven = next[ch] / headroom;
+                    const auto softening = 0.12 + 0.55 * inputGainAmount;
+                    const auto softened = driven / (1.0 + softening * driven * driven)
+                        * headroom;
+                    next[ch] += inputGainAmount * (softened - next[ch]);
+                    const auto slope = driveAmount <= 0.5
+                        ? 1.0 + (3.8 - 1.0) * (2.0 * driveAmount)
+                        : 3.8 + (4.8 - 3.8) * (2.0 * driveAmount - 1.0);
+                    const auto driveBlend = std::min (1.0, 2.0 * driveAmount);
+                    const auto shaped = (driveGain / slope) * std::tanh (slope * next[ch]);
+                    next[ch] += driveBlend * (shaped - next[ch]);
+                    next[ch] *= 1.0 - 0.0405 * inputGainAmount
+                        + 0.0276 * inputGainAmount * inputGainAmount;
+                }
+            }
         }
-        line.write (
-            input[0] + feedback[0] * delayed[0],
-            input[1] + feedback[1] * delayed[1]);
-        left = finiteSample (input[0] + wet[0] * delayed[0]);
-        right = finiteSample (input[1] + wet[1] * delayed[1]);
+        else
+            for (std::size_t ch = 0; ch < 2; ++ch)
+                next[ch] += feedback[ch] * delayed[ch];
+        line.write (next[0], next[1]);
+        if (kind == EffectType::ModelDelay && ! pingPong)
+        {
+            const auto mid = 0.5 * (delayed[0] + delayed[1]);
+            const auto side = 0.5 * width * (delayed[0] - delayed[1]);
+            auto correctedMid = mid;
+            auto correctedSide = side;
+            if (modelOutputCorrection && ! longTransferEnabled
+                && cross == 0.0
+                && lowPassAmount <= 1.0e-8 && highPassAmount <= 1.0e-8)
+                correctedMid = correctModelMid (mid, modelMidHistory);
+            if (modelOutputCorrection && ! longTransferEnabled && cross == 0.0
+                && lowPassAmount <= 1.0e-8 && highPassAmount <= 1.0e-8)
+            {
+                modelSideState = modelSideDecay * modelSideState + side;
+                correctedSide += 0.004937 * modelSideState;
+            }
+            if (modelOutputCorrection && target[0] == 0.0 && target[1] == 0.0
+                && dry[0] == 0.5 && wet[0] == 0.5)
+            {
+                correctedMid *= modelZeroLengthMidGain;
+                correctedSide *= modelZeroLengthSideGain;
+            }
+            delayed = {correctedMid + correctedSide, correctedMid - correctedSide};
+        }
+        else if (kind == EffectType::ModelDelay && measuredTransfer)
+            blockSharedDc (delayed, modelOutputDcState);
+        left = finiteSample (dry[0] * input[0] + wet[0] * delayed[0]);
+        right = finiteSample (dry[1] * input[1] + wet[1] * delayed[1]);
     }
 
     void reset() noexcept
     {
         line.reset();
         tap = target;
+        lowHistory = highHistory = toneHistory = {};
+        for (auto& history : modelCorrectionHistory)
+            history = {};
+        transfer[0].reset();
+        transfer[1].reset();
+        longInput = {};
+        modelMidHistory = {};
+        modelSideState = 0.0;
+        modelInputDcState = modelOutputDcState = 0.0;
+        modelPingPongHistory = {};
+        grains = {};
+        seed = 1;
+        grainClock = 0.0;
+        nextGrain = 0;
     }
 
     DelayLine line;
+    EffectType kind;
     DelayTimingConfig timing;
-    double rate, tempo = 0.0;
-    std::array<double, 2> wet {}, feedback {}, target {}, tap {};
+    double rate, tempo = 0.0, tapSpeed = 1.0;
+    std::array<double, 2> dry {}, wet {}, feedback {}, target {}, tap {};
+    double cross = 0.0, width = 1.0, driveAmount = 0.0, driveGain = 1.0, slewAmount = 0.5;
+    double inputGain = 1.0, inputGainAmount = 0.0, highPassAmount = 0.0, lowPassAmount = 0.0;
+    bool pingPong = false;
+    bool longTransferEnabled = false;
+    bool measuredTransfer = false;
+    bool modelOutputCorrection = false;
+    int modelType = 0;
+    detail::Biquad lowPass, highPass, tone;
+    std::array<detail::Biquad::History, 2> lowHistory {}, highHistory {}, toneHistory {};
+    std::array<detail::Biquad, 3> modelCorrection {};
+    std::array<std::array<detail::Biquad::History, 3>, 2> modelCorrectionHistory {};
+    double modelCorrectionGain = 1.0;
+    double modelSideState = 0.0;
+    double modelSideDecay = 0.0;
+    double modelDcCoefficient = 0.0, modelInputDcState = 0.0, modelOutputDcState = 0.0;
+    std::array<double, 15> modelMidHistory {};
+    std::array<std::array<double, 15>, 2> modelPingPongHistory {};
+    std::array<ModelTransfer, 2> transfer;
+    std::array<std::array<double, 2>, modelLongTransferTaps - 1> longInput {};
+    struct Grain
+    {
+        double age, duration, step, offset, pan;
+    };
+    std::array<Grain, 4> grains {};
+    double grainPeriod = 1.0, grainClock = 0.0;
+    double grainDensity = 0.0, grainTilt = 0.5, grainSpread = 0.5, grainDetune = 0.0;
+    double grainPitch = 0.0;
+    std::size_t nextGrain = 0;
+    std::uint32_t seed = 1;
 };
 
 struct ReverbDelayLine
@@ -733,6 +1205,8 @@ struct SlotState
                 break;
             }
             case EffectType::SimpleDelay:
+            case EffectType::ModelDelay:
+            case EffectType::GrainDelay:
                 delay = std::make_unique<DelayState> (config, sampleRate);
                 break;
             case EffectType::UtilityGain:
@@ -809,6 +1283,8 @@ struct SlotState
                 }
                 break;
             case EffectType::SimpleDelay:
+            case EffectType::ModelDelay:
+            case EffectType::GrainDelay:
                 delay->prepareTempo (bpm);
                 for (std::size_t frame = 0; frame < frames; ++frame)
                     delay->process (left[frame], right[frame]);
