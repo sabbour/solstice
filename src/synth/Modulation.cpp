@@ -13,6 +13,15 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
     };
     if (releaseStart < 0.0)
     {
+        if (previousAttack >= 0.0F && previousAttack != settings.attackSeconds)
+        {
+            // A live Attack edit keeps the current stage and its progress.
+            if (elapsed < previousAttack)
+                elapsed *= static_cast<double> (settings.attackSeconds) / previousAttack;
+            else
+                elapsed = elapsed - previousAttack + settings.attackSeconds;
+        }
+        previousAttack = settings.attackSeconds;
         const double decayTime = elapsed - settings.attackSeconds;
         double value = settings.sustainLevel;
         if (decayTime < 0.0)
@@ -39,6 +48,17 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
 float WeightedCurve::offset (float value) const noexcept
 {
     return weight == 0.0F ? 0.0F : evaluateModulationRoute (curve, weight, value);
+}
+
+float WeightedCurve::apply (float base, float value) const noexcept
+{
+    return std::clamp (base + offset (value), 0.0F, 1.0F);
+}
+
+float WeightedCurve::attackSeconds (float base, float value) const noexcept
+{
+    const auto attack = apply (base, value);
+    return static_cast<float> (0.0001 + 31.9999 * attack * attack);
 }
 
 float ContinuousModulation::offset (float strikeValue, float envelopeValue) const noexcept

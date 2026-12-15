@@ -77,7 +77,8 @@ public:
     LocalAssetResolver& operator=(LocalAssetResolver&&) = delete;
 
     /**
-     * Returns an owned immutable table for id, or null when the file is missing, changed, or invalid.
+     * Returns the built-in sine table or an owned immutable file table for id.
+     * A missing, changed, or invalid file returns null.
      * Call this off the audio thread. Allocation and decoder exceptions propagate.
      */
     [[nodiscard]] const DecodedWavetable* resolveWavetable(std::string_view id) const override;

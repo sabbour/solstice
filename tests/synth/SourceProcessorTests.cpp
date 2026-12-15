@@ -1561,6 +1561,161 @@ bool hasAudio (const std::array<float, StereoBlock::frames>& channel)
 }
 } // namespace
 
+TEST_CASE("a level route resolves a silent wavetable before the first macro change")
+{
+    GeneratedAssets assets;
+    const auto base = graphDocument (0x01U, "1", "0", "0", {{"Source 1 Level", "0"}});
+    const auto compile = [&] (std::string_view weight)
+    {
+        auto bytes = *base->bytes();
+        bytes.insert (bytes.find ("</MODMATRIX>"), connection ("Macro:0", "Source 1:0", weight));
+        const auto parsed = preset::parse (std::move (bytes));
+        REQUIRE(parsed.valid());
+        return compileRuntimePreset (*parsed.document, assets);
+    };
+    assets.available = false;
+    REQUIRE(compile ("0").preset);
+    REQUIRE(compile ("-1").preset);
+    CHECK(assets.requests == 0);
+    const auto blocked = compile ("0.5");
+    REQUIRE_FALSE(blocked.preset);
+    REQUIRE(blocked.diagnostics.size() == 1);
+    CHECK(blocked.diagnostics.front().error == RuntimePresetError::MissingAsset);
+    CHECK(blocked.diagnostics.front().assetId == "graph-wt");
+    assets.available = true;
+    const auto compiled = compile ("0.5");
+    REQUIRE(compiled.preset);
+    PresetProcessor processor (*compiled.preset, 48000.0);
+    StereoBlock block;
+    processor.processBlock (block, &graphNote, 1);
+    CHECK_FALSE(hasAudio (block.left));
+    processor.processBlock (block, nullptr, 0, StereoBlock::frames, {1.0F});
+    CHECK(hasAudio (block.left));
+    processor.processBlock (block);
+    CHECK_FALSE(hasAudio (block.left));
+}
+
+TEST_CASE("Slide and Press change the next grain on their own channel")
+{
+    GeneratedAssets assets;
+    for (auto& channel : assets.audio.channels)
+        for (std::size_t i = 0; i < channel.size(); ++i)
+            channel[i] = static_cast<float> (i) / channel.size();
+    const auto base = graphDocument (0x04U, "0", "0", "0", {
+        {"Source 3 Granular Rate", "1"}, {"Source 3 Granular Grain Size", "0.04"},
+        {"Source 3 Granular Grain Direction", "1"}, {"Source 3 Granular Scan Rate", "0.5"},
+        {"Source 3 Granular Pitch Random Depth", "0"}, {"Source 3 Granular Start Position Random Depth", "0"},
+        {"LFO 1 Level", "0"}, {"LFO 1 Frequency", "0.1"}, {"LFO 1 Polarity", "1"},
+        {"LFO 1 Wave Shape", "4"}, {"LFO 1 Fade", "0"}, {"LFO 1 Trigger", "1"},
+        {"LFO 1 BPM Sync Enabled", "0"}
+    });
+    auto bytes = *base->bytes();
+    bytes.insert (bytes.find ("</MODMATRIX>"),
+        connection ("Slide 1:0", "LFO 1:1") + connection ("LFO 1:0", "Source 3:1", "0.25")
+        + connection ("Press 1:0", "Source 3:20", "0.5"));
+    const auto parsed = preset::parse (std::move (bytes));
+    REQUIRE(parsed.valid());
+    auto compiled = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    auto& runtime = *compiled.preset;
+    REQUIRE(runtime.modulationRouteCount == 3);
+    const auto unmodulated = renderGraph (runtime);
+    for (const auto type : {MidiEvent::Type::ControlChange, MidiEvent::Type::ChannelPressure})
+    {
+        MidiEvent events[] {graphNote, {type, 120, 0, 0, 2, 74, 127}};
+        CHECK(renderGraph (runtime, events, 2).left == unmodulated.left);
+        events[1].channel = 1;
+        const auto changed = renderGraph (runtime, events, 2);
+        CHECK(std::equal (changed.left.begin(), changed.left.begin() + 496, unmodulated.left.begin()));
+        CHECK(changed.left != unmodulated.left);
+        if (type == MidiEvent::Type::ControlChange)
+        {
+            runtime.lfo1Hz = 20.0F;
+            CHECK(renderGraph (runtime, events, 2).left != changed.left);
+            runtime.lfo1Hz = 4.0F;
+        }
+    }
+}
+
+TEST_CASE("performance routes apply the same normalized values as preset edits")
+{
+    GeneratedAssets assets;
+    for (auto& channel : assets.audio.channels)
+    {
+        channel.resize (32768);
+        for (std::size_t i = 0; i < channel.size(); ++i)
+            channel[i] = static_cast<float> (std::sin (0.033 * i));
+    }
+    const auto base = graphDocument (0x05U, "0", "0", "0", {
+        {"Source 1 Level", "0"}, {"Source 3 Granular Rate", "0.25"}, {"Source 3 Granular Grain Size", "0.5"},
+        {"Source 3 to Filter 1 Mixer Gain", "1"}, {"Source 3 to FX 1 Mixer Gain", "0"},
+        {"Filter Routing Type", "0"}, {"Input 1 to FX 1 Mixer Gain", "1"},
+        {"Filter 1 Enabled", "1"}, {"Filter 1 Cutoff", "0.25"}, {"Filter 2 Enabled", "1"},
+        {"Filter 2 Type", "9"}, {"Filter 2 Cutoff", "0"}, {"Effect Routing Type", "0"},
+        {"Amp Envelope Attack", "0"}, {"Envelope 2 Attack", "0"}, {"Envelope 2 Level", "1"}
+    });
+    auto effects = graphEffect (*base, 5, preset::EffectType::Chorus);
+    effects = graphEffect (*effects, 9, preset::EffectType::BigReverb);
+    effects = graphEdit (*effects, "Effect 5 Chorus Speed", "0.125");
+    effects = graphEdit (*effects, "Effect 5 Chorus Dry / Wet", "0");
+    effects = graphEdit (*effects, "Effect 9 Big Reverb Dry / Wet", "0");
+    auto bytes = *effects->bytes();
+    bytes.insert (bytes.find ("</MODMATRIX>"),
+        connection ("Macro:0", "Source 1:0", "0.5") + connection ("Macro:0", "Filter 2:0", "0.25")
+        + connection ("Macro:1", "Source 3:15", "0.5") + connection ("Macro:1", "Source 3:17", "-0.25")
+        + connection ("Macro:2", "Amp Envelope:0", "0.015625") + connection ("Macro:2", "Envelope 2:0", "0.03125")
+        + connection ("Envelope 2:0", "Filter 1:0", "0.125")
+        + connection ("Macro:3", "Effect 5:14", "0.5") + connection ("Macro:4", "Effect 5:16", "0.5")
+        + connection ("Slide 1:0", "Effect 9:57", "0.5") + connection ("Slide 1:0", "Filter 1:0", "0.25"));
+    const auto parsed = preset::parse (std::move (bytes));
+    REQUIRE(parsed.valid());
+    auto compiled = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    auto& runtime = *compiled.preset;
+    REQUIRE(runtime.modulationRouteCount == 11);
+    const PerformanceSnapshot performance {1.0F, 0.5F, 1.0F, 0.25F, 0.75F};
+    const MidiEvent events[] {graphNote, {MidiEvent::Type::ControlChange, 244, 0, 0, 1, 74, 127}};
+    const auto play = [&]
+    {
+        PresetProcessor processor (runtime, 48000.0);
+        StereoBlock block;
+        allocationCount = 0;
+        countAllocations = true;
+        processor.processBlock (block, events, 2, StereoBlock::frames, performance);
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+        return block.left;
+    };
+    const auto reference = play();
+    REQUIRE(hasAudio (reference));
+    for (std::size_t i = 0; i < runtime.modulationRouteCount; ++i)
+    {
+        CAPTURE(i);
+        auto& weight = runtime.modulationRoutes[i].weight;
+        const auto saved = std::exchange (weight, 0.0F);
+        const auto muted = play();
+        CHECK(muted != reference);
+        if (i >= 9)
+            CHECK(std::equal (reference.begin(), reference.begin() + 244, muted.begin()));
+        weight = saved;
+    }
+    auto edited = graphEdit (*effects, "Source 1 Level", "0.5");
+    edited = graphEdit (*edited, "Filter 2 Cutoff", "0.25");
+    edited = graphEdit (*edited, "Source 3 Granular Rate", "0.5");
+    edited = graphEdit (*edited, "Source 3 Granular Grain Size", "0.375");
+    edited = graphEdit (*edited, "Amp Envelope Attack", "0.015625");
+    edited = graphEdit (*edited, "Envelope 2 Attack", "0.03125");
+    edited = graphEdit (*edited, "Effect 5 Chorus Speed", "0.25");
+    edited = graphEdit (*edited, "Effect 5 Chorus Dry / Wet", "0.375");
+    bytes = *edited->bytes();
+    bytes.insert (bytes.find ("</MODMATRIX>"), connection ("Envelope 2:0", "Filter 1:0", "0.125"));
+    const auto fixed = preset::parse (std::move (bytes));
+    REQUIRE(fixed.valid());
+    const auto expected = compileRuntimePreset (*fixed.document, assets);
+    REQUIRE(expected.preset);
+    CHECK(renderGraph (*expected.preset).left == renderGraph (runtime, performance).left);
+}
+
 TEST_CASE("each live performance control drives a shared pitch route")
 {
     const GeneratedAssets assets;
@@ -2316,6 +2471,12 @@ TEST_CASE("Envelope 2 follows each note through decay and releases from its curr
     CHECK(held.next (shape, 8, false) == 0.8125F);
     CHECK(held.next (shape, 8, false) == 0.578125F);
     CHECK(held.next (shape, 8, false) == 0.25F);
+    auto slower = shape;
+    slower.attackSeconds = 4.0F;
+    CHECK(held.next (slower, 8, false) == 0.25F);
+    solstice::synth::VoiceEnvelope attacking;
+    CHECK(attacking.next (shape, 8, false) == 0.0F);
+    CHECK(attacking.next (slower, 8, false) == 0.5F);
 }
 
 TEST_CASE("Strike and Envelope 2 move the active source controls and Filter 1 without allocation")

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -317,6 +318,21 @@ LocalAssetResolver::~LocalAssetResolver() = default;
 
 const DecodedWavetable* LocalAssetResolver::resolveWavetable(std::string_view id) const
 {
+    if (id == "sine")
+    {
+        // The built-in table has no catalog UUID. Keep the wavetable path for unison and detune.
+        static const auto sine = []
+        {
+            DecodedWavetable table;
+            table.id = "sine";
+            table.cycleLength = 2048;
+            table.samples.resize(table.cycleLength);
+            for (std::size_t i = 0; i < table.samples.size(); ++i)
+                table.samples[i] = static_cast<float>(std::sin(6.283185307179586 * i / table.cycleLength));
+            return table;
+        }();
+        return &sine;
+    }
     const std::string key(id);
     const auto cached = impl_->wavetables.find(key);
     if (cached != impl_->wavetables.end())

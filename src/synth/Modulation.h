@@ -49,6 +49,7 @@ struct EnvelopeSettings
     float releaseSeconds = 0.0F;
     float decayExponent = 1.0F;
     float releaseExponent = 1.0F;
+    float normalizedAttack = 0.0F;
 };
 
 /** One note owns this envelope. A new note starts with a fresh value. */
@@ -62,6 +63,7 @@ public:
 private:
     double elapsed = 0.0;
     double releaseStart = -1.0;
+    float previousAttack = -1.0F;
 };
 
 /** A copied route. The audio thread evaluates it without allocation. An empty curve adds zero. */
@@ -70,6 +72,10 @@ struct WeightedCurve
     ModulationCurve curve;
     float weight = 0.0F;
     [[nodiscard]] float offset (float value) const noexcept;
+    // Audio thread. Adds the offset in preset units and limits the result to 0 through 1.
+    [[nodiscard]] float apply (float base, float value) const noexcept;
+    // Audio thread. Converts the adjusted Attack setting to seconds without allocation.
+    [[nodiscard]] float attackSeconds (float base, float value) const noexcept;
 };
 
 /** Both routes belong to one destination. The audio thread sums them before it limits the result. */

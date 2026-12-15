@@ -356,6 +356,8 @@ public:
         bool looping = false;
         double grainClock = 1.0;
         double grainScanOffset = 0.0;
+        double lfoPhase = 0.0;
+        float slideValue = 0.0F;
         bool firstGrain = true;
         std::array<Grain, grainsPerVoice> grains {};
         std::size_t crackleFrames = 0;
@@ -524,9 +526,26 @@ public:
         for (std::size_t i = 0; i < performanceValues.size(); ++i)
             performanceValues[i] = std::isfinite (performance[i])
                 ? std::clamp (performance[i], 0.0F, 1.0F) : 0.0F;
+        const auto& routes = config.performance;
+        if (routes.level.weight != 0.0F)
+            updateLevel (mixerGain (routes.level.apply (routes.normalizedLevel, performanceValues[0])));
+        if (routes.grainRate.weight != 0.0F || routes.grainSize.weight != 0.0F)
+        {
+            const auto rate = 1.0F + 99.0F * routes.grainRate.apply (routes.normalizedRate, performanceValues[1]);
+            const auto size = 0.1F + 15.9F * routes.grainSize.apply (routes.normalizedSize, performanceValues[1]);
+            updateGrains (rate, size / rate);
+        }
+        const auto previousAttack = config.attackSeconds;
+        if (routes.attack.weight != 0.0F)
+            config.attackSeconds = routes.attack.attackSeconds (routes.normalizedAttack, performanceValues[2]);
         for (auto& voice : voices)
             if (voice.active)
-                updateVoicePitch (voice);
+            {
+                if (previousAttack != config.attackSeconds && voice.envelopeStage == EnvelopeStage::Attack)
+                    updateVoiceTiming (voice);
+                else
+                    updateVoicePitch (voice);
+            }
     }
 
     std::array<SourceVoiceFrame, mpeVoiceCount> renderPresetFrame (
@@ -562,7 +581,9 @@ public:
             auto& out = output[i];
             out.serial = voice.serial;
             out.note = voice.note;
-            out.cutoffOffset = modulation.filter1Cutoff.offset (voice.strikeValue, envelope2);
+            out.slide = voice.slideValue;
+            out.cutoffOffset = modulation.filter1Cutoff.offset (voice.strikeValue, envelope2)
+                + modulation.slideCutoff.offset (out.slide);
             out.left = frame.left;
             out.right = frame.right;
             for (std::size_t bus = 0; bus < out.outputGains.size(); ++bus)
@@ -646,6 +667,7 @@ public:
             voice.strikeInput = held->strikeInput;
             voice.envelope2 = held->envelope2;
             voice.mpe = held->mpe;
+            voice.slideValue = transferCurveValue (config.mpe.curves.slide[0], voice.mpe.slide);
             updateVoicePitch (voice);
         }
     }
@@ -761,23 +783,31 @@ private:
             };
         }
 
-        grainIntervalStep = std::min (1.0, config.grainRateHz / sampleRate);
-        grainSpan = std::max (2.0, std::round (config.grainSizeSeconds * sampleRate) - 1.0);
-        grainGain = 1.0F / std::clamp (config.grainRateHz * config.grainSizeSeconds,
-                                       1.0F, static_cast<float> (grainsPerVoice));
-
-        const float level = config.level
-            * (config.source == SourceType::Sampler
-                ? samplerLevelGain * (config.normalizeSample ? 3.9810717F : 1.0F)
-                : 1.0F);
-        leftBaseGain = level * sourcePanGain (-config.pan);
-        rightBaseGain = level * sourcePanGain (config.pan);
+        updateGrains (config.grainRateHz, config.grainSizeSeconds);
+        updateLevel (config.level);
 
         if (updateVoices)
         {
             for (auto& voice : voices)
                 updateVoiceTiming (voice);
         }
+    }
+
+    void updateGrains (float rate, float seconds) noexcept
+    {
+        grainIntervalStep = std::min (1.0, rate / sampleRate);
+        grainSpan = std::max (2.0, std::round (seconds * sampleRate) - 1.0);
+        grainGain = 1.0F / std::clamp (rate * seconds, 1.0F, static_cast<float> (grainsPerVoice));
+    }
+
+    void updateLevel (float gain) noexcept
+    {
+        const float level = gain
+            * (config.source == SourceType::Sampler
+                ? samplerLevelGain * (config.normalizeSample ? 3.9810717F : 1.0F)
+                : 1.0F);
+        leftBaseGain = level * sourcePanGain (-config.pan);
+        rightBaseGain = level * sourcePanGain (config.pan);
     }
 
     void updateVoicePitch (Voice& voice) const noexcept
@@ -876,6 +906,7 @@ private:
             return;
 
         voice.strikeValue = transferCurveValue (config.mpe.curves.strike[0], voice.strikeInput);
+        voice.slideValue = transferCurveValue (config.mpe.curves.slide[0], voice.mpe.slide);
         updateVoicePitch (voice);
         if (voice.envelopeStage == EnvelopeStage::Release)
         {
@@ -1079,6 +1110,7 @@ private:
         selected->mpe.strike = selected->velocity;
         selected->mpe.slide =
             config.mpeSlideRelative ? 0.0F : 64.0F / 127.0F;
+        selected->slideValue = transferCurveValue (config.mpe.curves.slide[0], selected->mpe.slide);
         selected->sample = sample;
         selected->inPreset = inPreset;
         selected->routedAttack = routedAttack;
@@ -1176,7 +1208,10 @@ private:
         for (auto& voice : voices)
             if (voice.active && voice.envelopeStage != EnvelopeStage::Release
                 && voice.channel == channel)
+            {
                 voice.mpe.slide = std::clamp (position, -1.0F, 1.0F);
+                voice.slideValue = transferCurveValue (config.mpe.curves.slide[0], voice.mpe.slide);
+            }
     }
 
     void pressure (const int channel, const int value) noexcept
@@ -1279,7 +1314,19 @@ private:
         const bool reverse = config.grainDirection == GrainDirection::Reverse
             || (config.grainDirection == GrainDirection::Random
                 && noiseSample (voice.noiseState) < 2.0F * config.grainReverseChance - 1.0F);
-        const auto pitch = std::exp2 (static_cast<double> (pitchRandom * config.grainRandomDepth));
+        const auto press = transferCurveValue (config.mpe.curves.press[0], voice.mpe.press);
+        const auto depth = config.mpe.pressPitchRandom.apply (config.grainRandomDepth, press);
+        double octaves = pitchRandom * depth;
+        if (config.mpe.lfoPitch.weight != 0.0F)
+        {
+            // With Update Grain Pitch off, each launch keeps the current pitch through its window.
+            const auto level = config.mpe.slideLfoLevel.apply (config.mpe.lfoLevel, voice.slideValue);
+            const auto triangle = static_cast<float> (1.0 - 4.0 * std::abs (voice.lfoPhase - 0.5));
+            const auto& route = config.mpe.lfoPitch;
+            const auto value = evaluateModulationCurve (route.curve, 0.5F + 0.5F * level * triangle);
+            octaves += 4.0 * route.weight * (2.0F * value - 1.0F);
+        }
+        const auto pitch = std::exp2 (octaves);
         const auto& region = *voice.sample;
         const auto last = static_cast<double> (region.end - region.start - 1);
         const auto step = voice.sampleStep * pitch;
@@ -1351,6 +1398,11 @@ private:
                 startGrain (voice, grainPeak);
             }
             voice.grainClock += grainIntervalStep;
+            if (config.mpe.lfoPitch.weight != 0.0F)
+            {
+                voice.lfoPhase += config.mpe.lfoHz / sampleRate;
+                voice.lfoPhase -= std::floor (voice.lfoPhase);
+            }
             const auto scan = std::clamp (config.grainScanRate + config.ampEnvelopeScan.offset (ampLevel), 0.0F, 1.0F);
             voice.grainScanOffset += 4.0 * (scan - 0.5);
             const auto length = static_cast<double> (region.end - region.start);

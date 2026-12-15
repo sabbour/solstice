@@ -261,6 +261,11 @@ public:
     // Control thread. Clears every stateful effect. It cannot fail or allocate.
     void reset() noexcept;
 
+    // Audio thread. Sets normalized controls in a zero-based slot without clearing its history.
+    // Ignore absent effects and invalid slots. These calls cannot fail or allocate.
+    void setChorus (std::size_t slot, float speed, float mix) noexcept;
+    void setBigReverbMix (std::size_t slot, float mix) noexcept;
+
     // Audio thread. Overwrites four distinct buffers of at least frames samples.
     // Mixed transfers FX 1 into FX 2 and clears FX 1. Parallel keeps them separate.
     // Empty and disabled slots pass audio unchanged. Bypass leaves both inputs unchanged.

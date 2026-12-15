@@ -1,6 +1,6 @@
 add_library(solstice_synth STATIC
     AssetDecoder.cpp
-    EffectRack.cpp
+    EffectRackModulation.cpp
     FilterProcessor.cpp
     LocalAssetResolver.cpp
     LiveOutput.cpp

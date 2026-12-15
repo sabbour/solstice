@@ -44,12 +44,14 @@ std::shared_ptr<const preset::PresetDocument> sessionDocument(std::string bytes)
     return preset::upgradeTo2011(*parsed.document).document;
 }
 
-Render render(host::LiveAudioEngine& engine)
+Render render(host::LiveAudioEngine& engine, bool expression = false)
 {
     constexpr double sampleRate = 48000.0;
     constexpr int block = 512;
     constexpr int blocks = 94;
     engine.prepare(sampleRate, block);
+    if (expression)
+        engine.setPerformance({0.6F, 0.35F, 0.12F, 0.7F, 0.8F}, 1.0F);
     juce::AudioBuffer<float> buffer(2, block);
     Render result;
     double energy = 0.0;
@@ -58,6 +60,11 @@ Render render(host::LiveAudioEngine& engine)
         juce::MidiBuffer midi;
         if (index == 0)
             midi.addEvent(juce::MidiMessage::noteOn(2, 60, static_cast<juce::uint8>(100)), 0);
+        if (expression && index == 2)
+        {
+            midi.addEvent(juce::MidiMessage::controllerEvent(2, 74, 127), 64);
+            midi.addEvent(juce::MidiMessage::channelPressureChange(2, 120), 100);
+        }
         if (index == blocks / 2)
             midi.addEvent(juce::MidiMessage::noteOff(2, 60), 0);
         buffer.clear();
@@ -114,17 +121,17 @@ TEST_CASE("Alumin Sub Bass, Creep Bell and init MPE produce distinct native audi
     }
 }
 
-TEST_CASE("each envelope and Strike route changes the installed bass or bell sound")
+TEST_CASE("each expression and macro route changes the installed bass or bell sound")
 {
     const auto documents = solstice::win::knownFolder(solstice::win::KnownFolder::PublicDocuments);
     if (!documents.status.ok)
         std::exit(77);
     const auto factory = documents.path / "ROLI" / "Equator2" / "Factory Library" / "Presets";
-    const auto play = [](const preset::PresetDocument& document)
+    const auto play = [](const preset::PresetDocument& document, bool expression)
     {
         auto compiled = host::compilePresetEngine(document, 48000.0);
         REQUIRE_MESSAGE(compiled.ok(), compiled.error);
-        const auto audio = render(*compiled.engine);
+        const auto audio = render(*compiled.engine, expression);
         REQUIRE(audio.rms > 1.0e-4);
         return audio.hash;
     };
@@ -134,7 +141,8 @@ TEST_CASE("each envelope and Strike route changes the installed bass or bell sou
         const char* source;
         const char* destination;
     };
-    const auto checkRoutes = [&](const std::filesystem::path& path, std::initializer_list<Route> routes)
+    const auto checkRoutes = [&](const std::filesystem::path& path, std::initializer_list<Route> routes,
+                                 bool expression = false)
     {
         INFO(path.filename().u8string());
         auto bytes = readFile(path);
@@ -142,8 +150,8 @@ TEST_CASE("each envelope and Strike route changes the installed bass or bell sou
             std::exit(77);
         const auto document = sessionDocument(std::move(*bytes));
         REQUIRE(document != nullptr);
-        const auto reference = play(*document);
-        REQUIRE(play(*document) == reference);
+        const auto reference = play(*document, expression);
+        REQUIRE(play(*document, expression) == reference);
         for (const auto& route : routes)
         {
             CAPTURE(route.number);
@@ -155,7 +163,7 @@ TEST_CASE("each envelope and Strike route changes the installed bass or bell sou
             REQUIRE(plan.valid());
             const auto muted = preset::apply(*document, std::move(plan.plan));
             REQUIRE(muted.valid());
-            CHECK(play(*muted.document) != reference);
+            CHECK(play(*muted.document, expression) != reference);
         }
     };
     checkRoutes(factory / "Electric Himalaya" / "MPE" / "Alumin Sub Bass.equatorpreset",
@@ -164,4 +172,12 @@ TEST_CASE("each envelope and Strike route changes the installed bass or bell sou
                 {{4, "Strike 1:0", "Envelope 2:4"}, {10, "Envelope 2:0", "Source 1:18"},
                  {12, "Amp Envelope:0", "Source 1:24"},
                  {22, "Strike 1:0", "Filter 1:0"}, {24, "Envelope 2:0", "Filter 1:0"}});
+    checkRoutes(factory / "Rozz3r" / "MPE" / "Creep Bell.equatorpreset",
+                {{1, "Macro:2", "Amp Envelope:0"}, {3, "Macro:2", "Envelope 2:0"},
+                 {5, "Slide 1:0", "LFO 1:1"}, {7, "LFO 1:0", "Source 1:1"},
+                 {8, "Macro:1", "Source 1:15"}, {9, "Macro:1", "Source 1:17"},
+                 {11, "Press 1:0", "Source 1:20"}, {13, "Macro:0", "Source 2:0"},
+                 {19, "Macro:3", "Effect 5:14"}, {20, "Macro:4", "Effect 5:16"},
+                 {21, "Slide 1:0", "Effect 9:57"}, {23, "Slide 1:0", "Filter 1:0"},
+                 {25, "Macro:0", "Filter 2:0"}}, true);
 }

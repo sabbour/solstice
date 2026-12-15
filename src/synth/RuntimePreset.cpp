@@ -117,23 +117,30 @@ bool hasSolo (const RuntimePreset& preset) noexcept
     });
 }
 
-bool hasSend (const RuntimePreset& preset, const RuntimeSource& source, bool soloActive) noexcept
+bool hasSend (const RuntimePreset& preset, std::size_t index, bool soloActive) noexcept
 {
-    if (! source.enabled || source.muted || (soloActive && ! source.solo)
-        || source.config.level <= 0.0F)
+    const auto& source = preset.sources[index];
+    if (! source.enabled || source.muted || (soloActive && ! source.solo))
         return false;
+    bool levelCanSound = source.config.level > 0.0F;
     auto maximumAmpEnvelope = source.config.envelopeLevel;
     for (std::size_t route = 0; route < preset.modulationRouteCount; ++route)
     {
         const auto& modulation = preset.modulationRoutes[route];
-        if (modulation.source != RuntimeModulationSource::Strike
-            || modulation.destination != RuntimeModulationDestination::AmpEnvelopeLevel)
+        const auto sourceLevel = modulation.destination == RuntimeModulationDestination::SourceLevel
+                              && modulation.target == index;
+        if (! sourceLevel && modulation.destination != RuntimeModulationDestination::AmpEnvelopeLevel)
             continue;
         auto routeMaximum = 0.0F;
         for (std::size_t point = 0; point < modulation.curve.pointCount; ++point)
             routeMaximum = std::max (
                 routeMaximum,
                 modulation.weight * modulation.curve.points[point].y);
+        if (sourceLevel)
+        {
+            levelCanSound |= routeMaximum > 0.0F;
+            continue;
+        }
         maximumAmpEnvelope = std::max (
             maximumAmpEnvelope,
             std::clamp (
@@ -157,6 +164,8 @@ bool hasSend (const RuntimePreset& preset, const RuntimeSource& source, bool sol
         for (std::size_t point = 0; point < curve.pointCount; ++point)
             addStrike (curve.points[point].x);
     }
+    if (! levelCanSound)
+        return false;
     const auto outputCanSound = [&preset, maximumAmpEnvelope] (std::size_t output)
     {
         if (preset.outputGains[output] > 0.0F)
@@ -241,7 +250,8 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
     config.pitchSemitones = source.coarseSemitones + 0.01F * source.fineCents;
     config.pitchKeytracking = raw ("Pitch Keytracking Enabled", 1.0) > 0.5;
     config.pan = static_cast<float> (std::clamp (raw ("Pan"), -1.0, 1.0));
-    config.level = mixerGain (raw ("Level", index == 0 ? 0.659695 : 0.661516));
+    config.performance.normalizedLevel = unit ("Level", index == 0 ? 0.659695 : 0.661516);
+    config.level = mixerGain (config.performance.normalizedLevel);
     for (std::size_t i = 0; i < source.sends.size(); ++i)
         source.sends[i] = unit ("to " + std::string (busNames[i]) + " Mixer Gain");
 
@@ -276,8 +286,10 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
         config.source = SourceType::Granular;
         config.grainPosition = unit ("Granular Position");
         config.grainScanRate = unit ("Granular Scan Rate", 0.5);
-        config.grainRateHz = 1.0F + 99.0F * unit ("Granular Rate", 15.0 / 99.0);
-        const auto spanInIntervals = 0.1F + 15.9F * unit ("Granular Grain Size", 7.9 / 15.9);
+        config.performance.normalizedRate = unit ("Granular Rate", 15.0 / 99.0);
+        config.performance.normalizedSize = unit ("Granular Grain Size", 7.9 / 15.9);
+        config.grainRateHz = 1.0F + 99.0F * config.performance.normalizedRate;
+        const auto spanInIntervals = 0.1F + 15.9F * config.performance.normalizedSize;
         config.grainSizeSeconds = spanInIntervals / config.grainRateHz;
         config.grainTilt = unit ("Granular Grain Tilt", 0.5);
         config.grainShape = unit ("Granular Grain Shape", 0.5);
@@ -306,20 +318,23 @@ std::optional<RuntimeModulationDestination> outputDestination (
     return std::nullopt;
 }
 
-std::optional<std::size_t> sourceDestination (
-    std::string_view destination, std::string_view suffix) noexcept
+std::optional<std::size_t> slotDestination (
+    std::string_view destination, std::string_view suffix, std::string_view prefix = "Source ") noexcept
 {
-    constexpr std::string_view prefix {"Source "};
     if (destination.size() <= prefix.size() + suffix.size()
         || destination.substr (0, prefix.size()) != prefix
         || destination.substr (destination.size() - suffix.size()) != suffix)
         return std::nullopt;
     const auto numberText = destination.substr (
         prefix.size(), destination.size() - prefix.size() - suffix.size());
-    if (numberText.size() != 1
-        || numberText[0] < '1' || numberText[0] > '6')
+    if (numberText.size() > 2 || numberText.front() == '0')
         return std::nullopt;
-    return static_cast<std::size_t> (numberText[0] - '1');
+    unsigned slot = 0;
+    const auto end = numberText.data() + numberText.size();
+    const auto parsed = std::from_chars (numberText.data(), end, slot);
+    if (parsed.ec != std::errc {} || parsed.ptr != end || slot > (prefix == "Effect " ? 12U : 6U))
+        return std::nullopt;
+    return slot - 1;
 }
 
 bool inheritedBaseSetting (const preset::ModMatrixConnection& connection, const Parameters& parameters)
@@ -514,6 +529,7 @@ std::optional<EnvelopeSettings> compileEnvelope (const Parameters& parameters, c
         time ("Release", 0.005),
         std::exp2 (2.0F * static_cast<float> (decaySlope)),
         std::exp2 (2.0F * static_cast<float> (releaseSlope)),
+        static_cast<float> (std::clamp (number (parameters, prefix + "Attack"), 0.0, 1.0)),
     };
 }
 
@@ -997,6 +1013,14 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     const auto envelope2 = compileEnvelope (parameters, "Envelope 2 ");
     if (envelope2)
         runtime.envelope2 = *envelope2;
+    const auto triggeredTriangle = [&]
+    {
+        return number (parameters, "LFO 1 Wave Shape", 3.0) == 4.0
+            && number (parameters, "LFO 1 Polarity") == 1.0
+            && number (parameters, "LFO 1 Trigger", 1.0) == 1.0
+            && number (parameters, "LFO 1 BPM Sync Enabled") == 0.0
+            && number (parameters, "LFO 1 Fade") == 0.0;
+    };
     std::set<std::pair<std::string_view, std::string_view>> routes;
     for (std::size_t route = 0;
          route < document.connections().size() && route < runtime.modulationRoutes.size();
@@ -1008,10 +1032,17 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         std::size_t target = 0;
         bool baseSetting = false;
         const auto output = outputDestination (connection.destination);
-        const auto targetSource = sourceDestination (connection.destination, ":1");
-        const auto wavetable = sourceDestination (connection.destination, ":4");
-        const auto tilt = sourceDestination (connection.destination, ":18");
-        const auto scan = sourceDestination (connection.destination, ":24");
+        const auto volume = slotDestination (connection.destination, ":0");
+        const auto targetSource = slotDestination (connection.destination, ":1");
+        const auto wavetable = slotDestination (connection.destination, ":4");
+        const auto rate = slotDestination (connection.destination, ":15");
+        const auto size = slotDestination (connection.destination, ":17");
+        const auto tilt = slotDestination (connection.destination, ":18");
+        const auto random = slotDestination (connection.destination, ":20");
+        const auto scan = slotDestination (connection.destination, ":24");
+        const auto chorusSpeed = slotDestination (connection.destination, ":14", "Effect ");
+        const auto chorusMix = slotDestination (connection.destination, ":16", "Effect ");
+        const auto reverbMix = slotDestination (connection.destination, ":57", "Effect ");
         if (connection.source == "Amp Envelope:0" && output)
         {
             source = RuntimeModulationSource::AmpEnvelope;
@@ -1043,6 +1074,69 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             const auto type = runtime.sources[target].config.source;
             baseSetting = (wavetable && type != SourceType::WavetableAsset)
                        || (tilt && type != SourceType::Granular);
+        }
+        else if (connection.source == "Slide 1:0" && connection.destination == "Filter 1:0")
+        {
+            source = RuntimeModulationSource::Slide;
+            destination = RuntimeModulationDestination::Filter1Cutoff;
+        }
+        else if (connection.source == "Slide 1:0" && connection.destination == "LFO 1:1" && triggeredTriangle())
+        {
+            source = RuntimeModulationSource::Slide;
+            destination = RuntimeModulationDestination::Lfo1Level;
+        }
+        else if (connection.source == "LFO 1:0" && targetSource && triggeredTriangle()
+                 && runtime.sources[*targetSource].config.source == SourceType::Granular
+                 && number (parameters, "Source " + std::to_string (*targetSource + 1) + " Granular Update Grain Pitch") == 0.0)
+        {
+            runtime.lfo1Level = static_cast<float> (std::clamp (number (parameters, "LFO 1 Level", 1.0), 0.0, 1.0));
+            runtime.lfo1Hz = static_cast<float> (40.0 * std::clamp (number (parameters, "LFO 1 Frequency", 0.1), 0.0, 1.0));
+            source = RuntimeModulationSource::Lfo1;
+            destination = RuntimeModulationDestination::SourceCoarse;
+            target = *targetSource;
+        }
+        else if (connection.source == "Press 1:0" && random)
+        {
+            source = RuntimeModulationSource::Press;
+            destination = RuntimeModulationDestination::GranularPitchRandom;
+            target = *random;
+            baseSetting = runtime.sources[target].config.source != SourceType::Granular;
+        }
+        else if (connection.source == "Macro:0" && (volume || connection.destination == "Filter 2:0"))
+        {
+            source = RuntimeModulationSource::Macro1;
+            destination = volume ? RuntimeModulationDestination::SourceLevel : RuntimeModulationDestination::Filter2Cutoff;
+            target = volume.value_or (0);
+        }
+        else if (connection.source == "Macro:1" && (rate || size))
+        {
+            source = RuntimeModulationSource::Macro2;
+            destination = rate ? RuntimeModulationDestination::GranularRate : RuntimeModulationDestination::GranularSize;
+            target = rate.value_or (size.value_or (0));
+            baseSetting = runtime.sources[target].config.source != SourceType::Granular;
+        }
+        else if (connection.source == "Macro:2" && (connection.destination == "Amp Envelope:0"
+                 || connection.destination == "Envelope 2:0"))
+        {
+            source = RuntimeModulationSource::Macro3;
+            destination = connection.destination == "Amp Envelope:0"
+                ? RuntimeModulationDestination::AmpAttack : RuntimeModulationDestination::Envelope2Attack;
+        }
+        else if ((connection.source == "Macro:3" && chorusSpeed) || (connection.source == "Macro:4" && chorusMix))
+        {
+            source = chorusSpeed ? RuntimeModulationSource::Macro4 : RuntimeModulationSource::Macro5;
+            destination = chorusSpeed ? RuntimeModulationDestination::ChorusSpeed : RuntimeModulationDestination::ChorusMix;
+            target = chorusSpeed.value_or (chorusMix.value_or (0));
+            const auto& slot = runtime.effects.slots[target];
+            baseSetting = ! slot.enabled || slot.type != EffectType::Chorus;
+        }
+        else if (connection.source == "Slide 1:0" && reverbMix)
+        {
+            source = RuntimeModulationSource::Slide;
+            destination = RuntimeModulationDestination::BigReverbMix;
+            target = *reverbMix;
+            const auto& slot = runtime.effects.slots[target];
+            baseSetting = ! slot.enabled || slot.type != EffectType::BigReverb;
         }
         else if (connection.source == "Glidetracking:0" && targetSource)
         {
@@ -1114,7 +1208,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         // Keep the stored setting when an older file routes a control outside the live graph.
         if (baseSetting)
             continue;
-        if (source == RuntimeModulationSource::Envelope2 && ! envelope2)
+        if ((source == RuntimeModulationSource::Envelope2 || destination == RuntimeModulationDestination::Envelope2Attack)
+            && ! envelope2)
         {
             if (! connection.inherited)
                 result.diagnostics.push_back ({RuntimePresetError::UnsupportedEnvelope2Rule, 0, {}});
@@ -1131,7 +1226,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     for (std::size_t i = 0; i < runtime.sources.size(); ++i)
     {
         auto& source = runtime.sources[i];
-        if (! hasSend (runtime, source, soloActive))
+        if (! hasSend (runtime, i, soloActive))
             continue;
 
         auto& config = source.config;
@@ -1302,7 +1397,10 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
         }
     }
     if (effectsIdentity == previous.effectsIdentity)
+    {
         std::swap (effects, previous.effects);
+        lastSlide = previous.lastSlide;
+    }
 }
 
 PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate)
@@ -1321,6 +1419,16 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     std::transform (preset.outputGains.begin(), preset.outputGains.end(),
                     outputModulation.bases.begin(), mixerGain);
     outputModulation.envelope2 = preset.envelope2;
+    for (std::size_t i = 0; i < effectModulation.size(); ++i)
+    {
+        const auto& slot = preset.effects.slots[i];
+        if (! slot.enabled)
+            continue;
+        auto& control = effectModulation[i];
+        control.type = slot.type;
+        control.baseSpeed = slot.chorus.speed;
+        control.baseMix = slot.type == EffectType::Chorus ? slot.chorus.dryWet : slot.bigReverb.dryWet;
+    }
     for (std::size_t route = 0; route < preset.modulationRouteCount; ++route)
     {
         const auto& modulation = preset.modulationRoutes[route];
@@ -1336,24 +1444,42 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         }
         else if (modulation.destination == RuntimeModulationDestination::Envelope2Level)
             outputModulation.strikeEnvelope2 = {modulation.curve, modulation.weight};
+        else if (modulation.destination == RuntimeModulationDestination::Envelope2Attack)
+            envelope2Attack = {modulation.curve, modulation.weight};
+        else if (modulation.destination == RuntimeModulationDestination::Filter2Cutoff)
+            filter2Cutoff = {modulation.curve, modulation.weight};
         else if (modulation.destination == RuntimeModulationDestination::Filter1Cutoff)
         {
             auto& cutoff = outputModulation.filter1Cutoff;
-            auto& input = modulation.source == RuntimeModulationSource::Strike ? cutoff.strike : cutoff.envelope2;
+            auto& input = modulation.source == RuntimeModulationSource::Slide ? outputModulation.slideCutoff
+                        : modulation.source == RuntimeModulationSource::Strike ? cutoff.strike : cutoff.envelope2;
             input = {modulation.curve, modulation.weight};
+        }
+        else if (modulation.destination == RuntimeModulationDestination::ChorusSpeed
+                 || modulation.destination == RuntimeModulationDestination::ChorusMix
+                 || modulation.destination == RuntimeModulationDestination::BigReverbMix)
+        {
+            auto& control = effectModulation[modulation.target];
+            auto& input = modulation.destination == RuntimeModulationDestination::ChorusSpeed
+                ? control.speed : control.mix;
+            input = {modulation.curve, modulation.weight};
+            slideReverb |= control.type == EffectType::BigReverb && modulation.weight != 0.0F;
         }
     }
     const bool soloActive = hasSolo (preset);
     for (std::size_t i = 0; i < sources.size(); ++i)
     {
         const auto& source = preset.sources[i];
-        if (hasSend (preset, source, soloActive))
+        if (hasSend (preset, i, soloActive))
         {
             auto config = source.config;
             config.noiseSeedSalt = static_cast<std::uint32_t> (i) * 0x9E3779B9U;
             config.mpeSlideRelative = preset.mpeSlideRelative;
             config.mpePitchBendRange = preset.mpePitchBendRange;
             config.mpe.curves = preset.mpeCurves;
+            config.mpe.lfoLevel = preset.lfo1Level;
+            config.mpe.lfoHz = preset.lfo1Hz;
+            config.performance.normalizedAttack = preset.ampEnvelope.normalizedAttack;
             for (std::size_t route = 0;
                  route < preset.modulationRouteCount;
                  ++route)
@@ -1380,6 +1506,20 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                 else if (modulation.target == i
                          && modulation.destination == RuntimeModulationDestination::GranularScanRate)
                     config.ampEnvelopeScan = {modulation.curve, modulation.weight};
+                else if (modulation.destination == RuntimeModulationDestination::AmpAttack)
+                    config.performance.attack = {modulation.curve, modulation.weight};
+                else if (modulation.destination == RuntimeModulationDestination::Lfo1Level)
+                    config.mpe.slideLfoLevel = {modulation.curve, modulation.weight};
+                else if (modulation.target == i && modulation.source == RuntimeModulationSource::Lfo1)
+                    config.mpe.lfoPitch = {modulation.curve, modulation.weight};
+                else if (modulation.target == i && modulation.destination == RuntimeModulationDestination::GranularPitchRandom)
+                    config.mpe.pressPitchRandom = {modulation.curve, modulation.weight};
+                else if (modulation.target == i && modulation.destination == RuntimeModulationDestination::SourceLevel)
+                    config.performance.level = {modulation.curve, modulation.weight};
+                else if (modulation.target == i && modulation.destination == RuntimeModulationDestination::GranularRate)
+                    config.performance.grainRate = {modulation.curve, modulation.weight};
+                else if (modulation.target == i && modulation.destination == RuntimeModulationDestination::GranularSize)
+                    config.performance.grainSize = {modulation.curve, modulation.weight};
                 else if (modulation.source == RuntimeModulationSource::Glide
                          && modulation.destination
                              == RuntimeModulationDestination::SourceCoarse
@@ -1418,6 +1558,7 @@ void PresetProcessor::reset() noexcept
     for (auto& source : sources)
         source.reset();
     filterVoiceSerials = {};
+    lastSlide = 0.0F;
     effects->reset();
 }
 
@@ -1445,6 +1586,33 @@ void PresetProcessor::processBlock (
             ? std::clamp (performance.x, 0.0F, 1.0F) : 0.0F,
         std::isfinite (performance.y)
             ? std::clamp (performance.y, 0.0F, 1.0F) : 0.0F};
+    if (envelope2Attack.weight != 0.0F)
+        outputModulation.envelope2.attackSeconds = envelope2Attack.attackSeconds (
+            outputModulation.envelope2.normalizedAttack, performanceValues[2]);
+    const auto cutoff2 = filter2Cutoff.offset (performanceValues[0]);
+    for (std::size_t i = 0; i < effectModulation.size(); ++i)
+    {
+        const auto& control = effectModulation[i];
+        if (control.type == EffectType::Chorus)
+            effects->setChorus (i, control.speed.apply (control.baseSpeed, performanceValues[3]),
+                                control.mix.apply (control.baseMix, performanceValues[4]));
+    }
+    std::size_t effectStart = 0;
+    const auto processEffectsTo = [&] (std::size_t end)
+    {
+        if (effectStart == end)
+            return;
+        for (std::size_t i = 0; i < effectModulation.size(); ++i)
+        {
+            const auto& control = effectModulation[i];
+            if (control.type == EffectType::BigReverb)
+                effects->setBigReverbMix (i, control.mix.apply (control.baseMix, lastSlide));
+        }
+        effects->processBlock (outputBuses[0].left.data() + effectStart, outputBuses[0].right.data() + effectStart,
+                               outputBuses[1].left.data() + effectStart, outputBuses[1].right.data() + effectStart,
+                               end - effectStart, performance.tempoBpm);
+        effectStart = end;
+    };
     for (auto& bus : outputBuses)
         bus = {};
     std::array<std::size_t, 6> activeSources {};
@@ -1469,11 +1637,15 @@ void PresetProcessor::processBlock (
     std::size_t eventIndex = 0;
     for (std::size_t frame = 0; frame < frameCount; ++frame)
     {
+        float slide = -1.0F;
         const auto first = eventIndex;
         while (events != nullptr && eventIndex < eventCount && events[eventIndex].sampleOffset <= frame)
         {
             if (events[eventIndex].type == MidiEvent::Type::Reset)
+            {
                 filterVoiceSerials = {};
+                slide = 0.0F;
+            }
             ++eventIndex;
         }
         std::array<VoiceMix, mpeVoiceCount> voices {};
@@ -1487,6 +1659,8 @@ void PresetProcessor::processBlock (
                 const auto& input = frames[voice];
                 if (input.serial == 0)
                     continue;
+                if (slideReverb)
+                    slide = std::max (slide, std::max (0.0F, input.slide));
                 auto& mix = voices[voice];
                 mix.serial = input.serial;
                 mix.note = input.note;
@@ -1498,6 +1672,12 @@ void PresetProcessor::processBlock (
                     mix.right[bus] += input.right * sourceSends[source][bus];
                 }
             }
+        }
+        // The rack is shared. Use the strongest voice and keep its last value for the tail.
+        if (slideReverb && slide >= 0.0F && slide != lastSlide)
+        {
+            processEffectsTo (frame);
+            lastSlide = slide;
         }
         for (std::size_t voice = 0; voice < voices.size(); ++voice)
         {
@@ -1523,8 +1703,7 @@ void PresetProcessor::processBlock (
                 {
                     if (filterVoiceSerials[voice] != mix.serial)
                         lane->reset (mix.note);
-                    if (filter == 0)
-                        lane->modulateCutoff (mix.cutoffOffset);
+                    lane->modulateCutoff (filter == 0 ? mix.cutoffOffset : cutoff2);
                     lane->processBlock (&mix.left[filter], &mix.right[filter], 1);
                 }
             }
@@ -1554,9 +1733,7 @@ void PresetProcessor::processBlock (
         }
     }
 
-    effects->processBlock (outputBuses[0].left.data(), outputBuses[0].right.data(),
-                          outputBuses[1].left.data(), outputBuses[1].right.data(), frameCount,
-                          performance.tempoBpm);
+    processEffectsTo (frameCount);
 
     output = outputBuses[0];
     mix (output, outputBuses[1], 1.0F, frameCount);

@@ -101,6 +101,8 @@ struct MpeSourceModulation
     ModulationCurve glidePitch;
     float glidePitchWeight = 0.0F;
     bool glidePitchRouted = false;
+    WeightedCurve slideLfoLevel, lfoPitch, pressPitchRandom;
+    float lfoLevel = 0.0F, lfoHz = 4.0F;
 };
 
 /**
@@ -113,6 +115,9 @@ struct PerformanceSourceModulation
     std::array<ModulationCurve, 5> sourcePitchCurves {};
     std::array<float, 5> sourcePitchWeights {};
     std::array<bool, 5> sourcePitchRouted {};
+    WeightedCurve level, grainRate, grainSize, attack;
+    float normalizedLevel = 0.0F, normalizedAttack = 0.0F;
+    float normalizedRate = 0.0F, normalizedSize = 0.0F;
 };
 
 /**
@@ -221,6 +226,7 @@ struct SourceOutputModulation
     EnvelopeSettings envelope2;
     WeightedCurve strikeEnvelope2;
     ContinuousModulation filter1Cutoff;
+    WeightedCurve slideCutoff;
     bool usesEnvelope2 = false;
 };
 
@@ -231,6 +237,7 @@ struct SourceVoiceFrame
     int note = 60;
     float left = 0.0F, right = 0.0F;
     float cutoffOffset = 0.0F;
+    float slide = 0.0F;
     std::array<float, 3> outputGains {};
 };
 

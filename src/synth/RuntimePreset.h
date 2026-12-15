@@ -76,6 +76,7 @@ enum class RuntimeModulationSource
     Slide,
     Press,
     Lift,
+    Lfo1,
     Macro1,
     Macro2,
     Macro3,
@@ -95,7 +96,18 @@ enum class RuntimeModulationDestination
     Filter1Cutoff,
     WavetablePosition,
     GranularTilt,
-    GranularScanRate
+    GranularScanRate,
+    Lfo1Level,
+    Filter2Cutoff,
+    SourceLevel,
+    GranularRate,
+    GranularSize,
+    GranularPitchRandom,
+    AmpAttack,
+    Envelope2Attack,
+    ChorusSpeed,
+    ChorusMix,
+    BigReverbMix
 };
 
 /**
@@ -132,6 +144,7 @@ struct RuntimePreset
     std::array<float, 3> outputGains {};
     float presetGain = 1.0F;
     EnvelopeSettings ampEnvelope, envelope2;
+    float lfo1Level = 0.0F, lfo1Hz = 4.0F;
     MpeTransferCurves mpeCurves;
     bool mpeSlideRelative = true;
     float mpePitchBendRange = 48.0F;
@@ -283,6 +296,16 @@ private:
     std::array<std::array<float, 3>, 2> filterSends;
     FilterRouting filterRouting;
     SourceOutputModulation outputModulation;
+    WeightedCurve filter2Cutoff, envelope2Attack;
+    struct EffectModulation
+    {
+        WeightedCurve speed, mix;
+        float baseSpeed = 0.0F, baseMix = 0.0F;
+        EffectType type = EffectType::Empty;
+    };
+    std::array<EffectModulation, 12> effectModulation {};
+    bool slideReverb = false;
+    float lastSlide = 0.0F;
     float presetGain = 1.0F;
 };
 } // namespace solstice::synth
