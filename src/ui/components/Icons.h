@@ -39,7 +39,8 @@ enum class Icon
     Redo,
     Analyzer,
     MidiReset,
-    Keys,
+    Keys,         // piano keys with black keys: an MPE preset
+    StandardKeys, // piano keys with no black keys: a Standard preset
     Book,
     External,
     File,

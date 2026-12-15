@@ -535,6 +535,9 @@ ListRowModel rowModel(const PresetRowModel& row, bool loaded)
     }
 
     model.title = toString(row.name);
+    if (row.type.has_value())
+        model.marker = *row.type == PresetKind::Mpe ? RowMarker { Icon::Keys, "MPE preset" }
+                                                    : RowMarker { Icon::StandardKeys, "Standard preset" };
     model.trailingWidth = geometry::firstRow.height + tokens::space::xs;
     if (row.access == PresetAccess::PlayOnly)
     {

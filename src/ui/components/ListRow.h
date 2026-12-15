@@ -12,8 +12,10 @@
 namespace solstice::ui
 {
 /**
- * One row of a list. It shows an optional checkbox, the title, the detail
- * line, and a status badge at the right end. A selected row has the selected
+ * One row of a list. It shows an optional checkbox, an optional marker icon,
+ * the title, the detail line, and a status badge at the right end. The marker
+ * label is in the tooltip and the accessible description, so the icon does
+ * not rely on sight alone. A selected row has the selected
  * surface and a bar at its left edge, so selection does not rely on color
  * alone. An invalid row has an error outline. A model trailing width keeps
  * the text and the badge out of an area at the right end. The owner can put

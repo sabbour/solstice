@@ -72,6 +72,7 @@ juce_add_binary_data(solstice_ui_icons
         ${solstice_icon_dir}/import.svg
         ${solstice_icon_dir}/info.svg
         ${solstice_icon_dir}/keys.svg
+        ${solstice_icon_dir}/keys-standard.svg
         ${solstice_icon_dir}/menu.svg
         ${solstice_icon_dir}/midi-reset.svg
         ${solstice_icon_dir}/redo.svg

@@ -352,6 +352,42 @@ TEST_CASE("An unreadable row shows its file and error and sends no load, and a p
     CHECK(readOnly.loads() == std::vector<std::string> { readOnly.rowId(0) });
 }
 
+TEST_CASE("A preset row shows the MPE or Standard icon from the stored type and names the type for screen readers")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture("browser");
+    auto& page = fixture.page;
+
+    const auto checkType = [&](std::size_t index, ui::Icon icon, const juce::String& label)
+    {
+        CAPTURE(index);
+        auto& item = row(page, fixture.rowId(index));
+        REQUIRE(item.model().marker.has_value());
+        CHECK(item.model().marker->icon == icon);
+        CHECK(item.model().marker->label == label);
+        CHECK(item.getDescription().startsWith(label));
+        CHECK(item.getTooltip().contains(label));
+    };
+    checkType(0, ui::Icon::Keys, "MPE preset");
+    checkType(1, ui::Icon::StandardKeys, "Standard preset");
+
+    // The stored type sets the icon, not the name. A row with no stored type shows no icon.
+    auto model = page.model();
+    model.library.rows[8].type = ui::PresetKind::Standard;
+    model.library.rows[0].type.reset();
+    page.setModel(model);
+    CHECK(model.library.rows[8].name == "Init MPE");
+    checkType(8, ui::Icon::StandardKeys, "Standard preset");
+    auto& untyped = row(page, fixture.rowId(0));
+    CHECK_FALSE(untyped.model().marker.has_value());
+    CHECK_FALSE(untyped.getDescription().contains("MPE preset"));
+    CHECK(untyped.getTooltip() == "Afterglow Pad");
+
+    // The play-only row keeps its version badge next to the type.
+    Fixture readOnly("read-only");
+    CHECK(row(readOnly.page, readOnly.rowId(9)).getDescription().startsWith("MPE preset, 1.5.0"));
+}
+
 TEST_CASE("In an open playlist, Up and Down load the previous or next entry in playlist order")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;

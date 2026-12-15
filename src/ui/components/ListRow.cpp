@@ -78,7 +78,8 @@ void ListRow::setModel(ListRowModel model)
     model_ = std::move(model);
     setComponentID(model_.id);
     setTitle(model_.title);
-    juce::StringArray description { model_.detail, model_.statusText };
+    const auto markerLabel = model_.marker.has_value() ? model_.marker->label : juce::String();
+    juce::StringArray description { markerLabel, model_.detail, model_.statusText };
     description.removeEmptyStrings();
     auto text = description.joinIntoString(", ");
     if (model_.help.has_value())
@@ -88,7 +89,9 @@ void ListRow::setModel(ListRowModel model)
     }
     setDescription(text);
     setEnabled(model_.enabled);
-    setTooltip(model_.detail.isNotEmpty() ? model_.title + "\n" + model_.detail : model_.title);
+    juce::StringArray tooltip { model_.title, markerLabel, model_.detail };
+    tooltip.removeEmptyStrings();
+    setTooltip(tooltip.joinIntoString("\n"));
     setControlFlags(*this, false, model_.invalid, model_.busy, model_.compact);
 
     check_.setVisible(model_.checkable);
@@ -175,6 +178,16 @@ void ListRow::paint(juce::Graphics& graphics)
 
     if (model_.checkable)
         content.removeFromLeft(tokens::size::checkboxSize + tokens::space::md);
+
+    if (model_.marker.has_value())
+    {
+        // The full icon size keeps the inner lines of a type icon readable in a compact row.
+        const auto size = tokens::size::icon;
+        drawIcon(graphics, model_.marker->icon,
+                 content.removeFromLeft(size).withSizeKeepingCentre(size, size).toFloat(),
+                 colour(model_.enabled ? tokens::colour::primaryInk : tokens::colour::disabledInk));
+        content.removeFromLeft(tokens::space::sm);
+    }
 
     if (badge_.isVisible())
         content.setRight(badge_.getX() - tokens::space::md);

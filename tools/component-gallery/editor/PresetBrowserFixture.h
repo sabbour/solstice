@@ -55,6 +55,9 @@ inline ui::PresetBrowserModel presetBrowserLibrary()
         library.rows.push_back(presetBrowserRow(name, PresetLocation::User, PresetAccess::Editable));
     library.rows[1].favorite = true;
     library.rows[4].favorite = true;
+    // A mix of MPE and Standard rows shows both type icons.
+    for (const auto index : { 1, 3, 7 })
+        library.rows[static_cast<std::size_t>(index)].type = ui::PresetKind::Standard;
     library.rows.push_back(presetBrowserRow("Init MPE", PresetLocation::Factory, PresetAccess::Editable));
     library.rows.push_back(presetBrowserRow("Old Format Keys", PresetLocation::User, PresetAccess::PlayOnly, "1.5.0"));
     library.status.fileCount = library.rows.size();
