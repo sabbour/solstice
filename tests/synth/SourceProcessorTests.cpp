@@ -2289,6 +2289,102 @@ TEST_CASE("Amp Envelope output routes keep held and releasing voice envelopes se
     }
 }
 
+TEST_CASE("Envelope 2 follows each note through decay and releases from its current value")
+{
+    const solstice::synth::EnvelopeSettings shape {1.0F, 0.25F, 0.5F, 0.25F, 0.25F, 2.0F, 0.5F};
+    solstice::synth::VoiceEnvelope held, released;
+    CHECK(held.next (shape, 8, false) == 0.0F);
+    CHECK(held.next (shape, 8, false) == 0.5F);
+    CHECK(held.next (shape, 8, false) == 1.0F);
+    CHECK(released.next (shape, 8, false) == 0.0F);
+    CHECK(released.next (shape, 8, true) == 0.5F);
+    CHECK(released.next (shape, 8, true) == doctest::Approx (0.5 * (1.0 - std::sqrt (0.5))));
+    CHECK(released.next (shape, 8, true) == 0.0F);
+    CHECK(held.next (shape, 8, false) == 0.953125F);
+    CHECK(held.next (shape, 8, false) == 0.8125F);
+    CHECK(held.next (shape, 8, false) == 0.578125F);
+    CHECK(held.next (shape, 8, false) == 0.25F);
+}
+
+TEST_CASE("Strike and Envelope 2 move the active source controls and Filter 1 without allocation")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x05U, "1", "1", "0", {
+        {"Source 1 Wavetable Morph", "1"}, {"Filter 1 Enabled", "1"}, {"Filter 1 Cutoff", "0.35"},
+        {"Envelope 2 Level", "0.25"}, {"Envelope 2 Attack", "0.01"}, {"Envelope 2 Decay Slope", "-0.5"},
+        {"Output to Dry Mixer Gain", "0"}, {"Output to FX 1 Mixer Gain", "0"}
+    });
+    auto bytes = *base->bytes();
+    bytes.insert (bytes.find ("</MODMATRIX>"),
+        connection ("Strike 1:0", "Envelope 2:4", "0.5")
+        + connection ("Envelope 2:0", "Source 1:4", "-0.65")
+        + connection ("Strike 1:0", "Source 1:4", "0.1")
+        + connection ("Envelope 2:0", "Source 3:18", "-0.3")
+        + connection ("Strike 1:0", "Source 3:18", "0.2")
+        + connection ("Strike 1:0", "Filter 1:0", "0.15")
+        + connection ("Envelope 2:0", "Filter 1:0", "0.35")
+        + connection ("Envelope 2:0", "Source 3:4") // Inactive on a Granular source.
+        + connection ("Amp Envelope:0", "Output Mixer Gain:2")
+        + connection ("Amp Envelope:0", "Output Mixer Gain:0"));
+    const auto parsed = preset::parse (std::move (bytes));
+    REQUIRE(parsed.valid());
+    auto compiled = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    auto& runtime = *compiled.preset;
+    REQUIRE(runtime.modulationRouteCount == 9);
+    CHECK(runtime.envelope2.decayExponent == 0.5F);
+    CHECK(runtime.modulationRoutes[3].target == 2);
+    PresetProcessor processor (runtime, 48000.0);
+    StereoBlock reference;
+    allocationCount = 0;
+    countAllocations = true;
+    processor.processBlock (reference, &graphNote, 1);
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+    REQUIRE(hasAudio (reference.left));
+    for (std::size_t i = 0; i < runtime.modulationRouteCount; ++i)
+    {
+        CAPTURE(i);
+        auto& weight = runtime.modulationRoutes[i].weight;
+        const auto saved = std::exchange (weight, 0.0F);
+        CHECK(renderGraph (runtime).left != reference.left);
+        weight = saved;
+    }
+    processor.reset();
+    StereoBlock reset;
+    processor.processBlock (reset, &graphNote, 1);
+    CHECK(reset.left == reference.left);
+}
+
+TEST_CASE("overlapping notes keep separate Envelope 2 and Filter 1 state")
+{
+    const GeneratedAssets assets;
+    auto bytes = *graphDocument (0x01U, "1", "1", "0", {
+        {"Filter 1 Enabled", "1"}, {"Filter 1 Cutoff", "0.3"}, {"Filter 1 Keytracking", "0.4"},
+        {"Source 1 Wavetable Morph", "1"}, {"Envelope 2 Attack", "0.012"},
+        {"Envelope 2 Release", "0"}, {"Amp Envelope Release", "0.2"}
+    })->bytes();
+    bytes.insert (bytes.find ("</MODMATRIX>"),
+        connection ("Envelope 2:0", "Source 1:4", "-0.5")
+        + connection ("Strike 1:0", "Filter 1:0", "0.25")
+        + connection ("Envelope 2:0", "Filter 1:0", "0.3"));
+    const auto parsed = preset::parse (std::move (bytes));
+    REQUIRE(parsed.valid());
+    const auto compiled = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE(compiled.preset);
+    constexpr MidiEvent second {MidiEvent::Type::NoteOn, 80, 64, 52, 2};
+    constexpr MidiEvent off {MidiEvent::Type::NoteOff, 160, 60, 0};
+    constexpr std::array together {graphNote, second, off};
+    constexpr std::array first {graphNote, off};
+    const auto mix = renderGraph (*compiled.preset, together.data(), together.size());
+    const auto released = renderGraph (*compiled.preset, first.data(), first.size());
+    const auto held = renderGraph (*compiled.preset, &second, 1);
+    REQUIRE(hasAudio (held.left));
+    REQUIRE(hasAudio (released.left));
+    for (std::size_t i = second.sampleOffset; i < StereoBlock::frames; ++i)
+        CHECK(mix.left[i] == doctest::Approx (released.left[i] + held.left[i]).epsilon (0.00001));
+}
+
 TEST_CASE("the compiler reports unsupported Amp Envelope rules and slopes")
 {
     const GeneratedAssets assets;

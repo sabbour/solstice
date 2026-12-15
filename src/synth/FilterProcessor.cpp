@@ -242,6 +242,7 @@ struct FilterProcessor::State
             else if (response == Response::Bandpass)
                 responseGain = 1.055;
             cutoff = bounded (config.cutoffHz, 20.0, 15000.0, 1000.0);
+            baseCutoff = cutoff;
             if (type == FilterType::LP12)
                 cutoff *= 1.0;
             else if (type == FilterType::SvLP12)
@@ -285,8 +286,19 @@ struct FilterProcessor::State
         startupFrames = type == FilterType::LP12 || type == FilterType::LP24
             || type == FilterType::Notch || type == FilterType::SvLP12
             || type == FilterType::SvLP24 ? 128 : 0;
-        if (keytracking != 0.0 && note != tunedNote)
+        if (cutoffOffset != 0.0 || (keytracking != 0.0 && note != tunedNote))
+        {
+            cutoffOffset = 0.0;
             tune (note);
+        }
+    }
+
+    void modulateCutoff (float offset) noexcept
+    {
+        if (baseCutoff == 0.0 || offset == cutoffOffset)
+            return;
+        cutoffOffset = bounded (offset, -1.0, 1.0, 0.0);
+        tune (tunedNote);
     }
 
     void continueFrom (const State& previous, int note) noexcept
@@ -388,7 +400,10 @@ private:
     void tune (int note) noexcept
     {
         tunedNote = note;
-        const double w = angle (cutoff * std::exp2 (keytracking * (note - 60) / 12.0), sampleRate);
+        auto frequency = cutoff;
+        if (cutoffOffset != 0.0)
+            frequency *= std::clamp (baseCutoff * std::pow (750.0, cutoffOffset), 20.0, 15000.0) / baseCutoff;
+        const double w = angle (frequency * std::exp2 (keytracking * (note - 60) / 12.0), sampleRate);
         if (stateVariable)
             sv = {StateVariable (w, q), StateVariable (w, secondQ)};
         else
@@ -408,6 +423,7 @@ private:
     FilterType type;
     bool toneEnabled, tonePost;
     double sampleRate, cutoff = 0.0, q = butterworth, secondQ = butterworth, keytracking = 0.0;
+    double baseCutoff = 0.0, cutoffOffset = 0.0;
     double responseGain = 1.0;
     double midGain = 1.0, sideGain = 1.0;
     int tunedNote = 60;
@@ -440,6 +456,12 @@ void FilterProcessor::reset (int note) noexcept
 {
     if (state)
         state->reset (std::clamp (note, 0, 127));
+}
+
+void FilterProcessor::modulateCutoff (float offset) noexcept
+{
+    if (state)
+        state->modulateCutoff (offset);
 }
 
 void FilterProcessor::continueFrom (const FilterProcessor& previous, int note) noexcept

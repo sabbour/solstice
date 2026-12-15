@@ -324,6 +324,9 @@ public:
         int channel = 1;
         float velocity = 0.0F;
         float strikeInput = 0.0F;
+        float strikeValue = 0.0F;
+        VoiceEnvelope envelope2;
+        float sourceOffset = 0.0F;
         std::size_t samplesSinceNote = 0;
         bool local = false;
         MpeVoiceValues mpe;
@@ -539,6 +542,15 @@ public:
             auto& voice = voices[i];
             if (! voice.active)
                 continue;
+            float envelope2 = 0.0F;
+            if (modulation.usesEnvelope2)
+            {
+                const auto level = std::clamp (modulation.envelope2.level
+                    + modulation.strikeEnvelope2.offset (voice.strikeValue), 0.0F, 1.0F);
+                envelope2 = level * voice.envelope2.next (modulation.envelope2, sampleRate,
+                    voice.envelopeStage == EnvelopeStage::Release);
+            }
+            voice.sourceOffset = config.sourceControl.offset (voice.strikeValue, envelope2);
             const auto envelope = advanceEnvelope (voice);
             const auto level = static_cast<float> (envelope * ampEnvelopeLevel (voice));
             const auto frame = renderFilteredVoice (voice, envelope > 0.0
@@ -547,6 +559,7 @@ public:
             auto& out = output[i];
             out.serial = voice.serial;
             out.note = voice.note;
+            out.cutoffOffset = modulation.filter1Cutoff.offset (voice.strikeValue, envelope2);
             out.left = frame.left;
             out.right = frame.right;
             for (std::size_t bus = 0; bus < out.outputGains.size(); ++bus)
@@ -628,6 +641,7 @@ public:
             startVoice (voice, held->serial, held->channel, held->note, velocity, held->local,
                         held->inPreset, held->routedEnvelope, held->routedAttack, sample);
             voice.strikeInput = held->strikeInput;
+            voice.envelope2 = held->envelope2;
             voice.mpe = held->mpe;
             updateVoicePitch (voice);
         }
@@ -649,37 +663,62 @@ private:
             && before.start == after.start && before.end == after.end;
     }
 
+    struct CyclePair
+    {
+        const float* first = nullptr;
+        const float* next = nullptr;
+        float blend = 0.0F;
+    };
+
+    CyclePair selectCycles (const float* data, std::size_t stride, float value) const noexcept
+    {
+        const auto last = config.wavetable->waveformCount() - 1;
+        auto position = value * static_cast<double> (last);
+        if (! config.wavetableMorph)
+            position = std::round (position);
+        const auto index = static_cast<std::size_t> (position);
+        return {data + index * stride, data + std::min (index + 1, last) * stride,
+                static_cast<float> (position - static_cast<double> (index))};
+    }
+
     void prepareWavetable (const DecodedWavetable* table)
     {
-        firstCycle = nullptr;
+        cycles = {};
         wavetableBands.clear();
         if (table == nullptr || table->waveformCount() == 0)
             return;
         cycleLength = table->cycleLength;
-        const auto last = table->waveformCount() - 1;
-        auto position = config.wavetablePosition * static_cast<double> (last);
-        if (! config.wavetableMorph)
-            position = std::round (position);
-        const auto index = static_cast<std::size_t> (position);
-        firstCycle = table->samples.data() + index * cycleLength;
-        nextCycle = table->samples.data() + std::min (index + 1, last) * cycleLength;
-        cycleBlend = static_cast<float> (position - static_cast<double> (index));
+        movingPosition = config.sourceControl.strike.weight != 0.0F
+            || config.sourceControl.envelope2.weight != 0.0F;
+        cycles = selectCycles (table->samples.data(), cycleLength, config.wavetablePosition);
         if (cycleLength != storedCycleSize)
             return;
 
-        wavetableBands.resize ((wavetableBandSteps.size() + 1) * storedCycleSize);
+        // A moving position needs the pitch bands of each cycle before the callback starts.
+        const auto count = movingPosition ? table->waveformCount() : 1;
+        wavetableBands.resize (count * bandStride);
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const auto* cycle = table->samples.data() + i * cycleLength;
+            prepareBands (wavetableBands.data() + i * bandStride,
+                          movingPosition ? CyclePair {cycle, cycle, 0.0F} : cycles);
+        }
+        cycles = {wavetableBands.data(), nullptr, 0.0F};
+    }
+
+    static void prepareBands (float* bands, CyclePair pair)
+    {
         double mean = 0.0;
         for (std::size_t i = 0; i < storedCycleSize; ++i)
         {
-            wavetableBands[i] = interpolate (firstCycle[i], nextCycle[i], cycleBlend);
-            mean += wavetableBands[i];
+            bands[i] = interpolate (pair.first[i], pair.next[i], pair.blend);
+            mean += bands[i];
         }
         mean /= static_cast<double> (storedCycleSize);
         for (std::size_t i = 0; i < storedCycleSize; ++i)
-            wavetableBands[i] -= static_cast<float> (mean);
+            bands[i] -= static_cast<float> (mean);
 
-        std::vector<std::complex<double>> spectrum (
-            wavetableBands.begin(), wavetableBands.begin() + storedCycleSize);
+        std::vector<std::complex<double>> spectrum (bands, bands + storedCycleSize);
         transformCycle (spectrum, false);
         std::vector<std::complex<double>> filtered (spectrum.size());
         for (std::size_t band = 0; band < wavetableBandSteps.size(); ++band)
@@ -690,7 +729,7 @@ private:
             std::fill (filtered.begin() + lastHarmonic + 1, filtered.end() - lastHarmonic, 0.0);
             transformCycle (filtered, true);
             for (std::size_t i = 0; i < storedCycleSize; ++i)
-                wavetableBands[(band + 1) * storedCycleSize + i] =
+                bands[(band + 1) * storedCycleSize + i] =
                     static_cast<float> (filtered[i].real() / storedCycleSize);
         }
     }
@@ -721,7 +760,6 @@ private:
 
         grainIntervalStep = std::min (1.0, config.grainRateHz / sampleRate);
         grainSpan = std::max (2.0, std::round (config.grainSizeSeconds * sampleRate) - 1.0);
-        grainPeak = 0.1 + 0.8 * static_cast<double> (config.grainTilt);
         grainGain = 1.0F / std::clamp (config.grainRateHz * config.grainSizeSeconds,
                                        1.0F, static_cast<float> (grainsPerVoice));
 
@@ -834,6 +872,7 @@ private:
         if (! voice.active)
             return;
 
+        voice.strikeValue = transferCurveValue (config.mpe.curves.strike[0], voice.strikeInput);
         updateVoicePitch (voice);
         if (voice.envelopeStage == EnvelopeStage::Release)
         {
@@ -1033,6 +1072,7 @@ private:
         // Preserve the MIDI midpoint when expanding to the Strike curve's 14-bit range.
         const auto strike = velocity == 127 ? 16383 : 128 * velocity + 2 * std::max (0, velocity - 64);
         selected->strikeInput = static_cast<float> (strike) / 16383.0F;
+        selected->strikeValue = transferCurveValue (config.mpe.curves.strike[0], selected->strikeInput);
         selected->mpe.strike = selected->velocity;
         selected->mpe.slide =
             config.mpeSlideRelative ? 0.0F : 64.0F / 127.0F;
@@ -1149,15 +1189,8 @@ private:
     {
         auto level = config.envelopeLevel;
         if (config.mpe.strikeAmpEnvelopeRouted)
-        {
-            const auto expression = std::clamp (
-                transferCurveValue (
-                    config.mpe.curves.strike[0], voice.strikeInput),
-                0.0F, 1.0F);
-            level += evaluateModulationCurve (
-                config.mpe.strikeAmpEnvelope, expression)
+            level += evaluateModulationCurve (config.mpe.strikeAmpEnvelope, voice.strikeValue)
                 * config.mpe.strikeAmpEnvelopeWeight;
-        }
         return std::clamp (level, 0.0F, 1.0F);
     }
 
@@ -1230,7 +1263,7 @@ private:
         return frame;
     }
 
-    void startGrain (Voice& voice) const noexcept
+    void startGrain (Voice& voice, double grainPeak) const noexcept
     {
         const auto grain = std::find_if (voice.grains.begin(), voice.grains.end(),
                                         [] (const Grain& g) { return g.age >= g.span; });
@@ -1269,6 +1302,7 @@ private:
     StereoFrame renderGrains (Voice& voice) const noexcept
     {
         const auto& region = *voice.sample;
+        const auto grainPeak = 0.1 + 0.8 * std::clamp (config.grainTilt + voice.sourceOffset, 0.0F, 1.0F);
         StereoFrame output;
         for (auto& grain : voice.grains)
         {
@@ -1304,7 +1338,7 @@ private:
             if (voice.grainClock >= 1.0)
             {
                 voice.grainClock -= 1.0;
-                startGrain (voice);
+                startGrain (voice, grainPeak);
             }
             voice.grainClock += grainIntervalStep;
         }
@@ -1368,29 +1402,34 @@ private:
     StereoFrame renderWavetable (Voice& voice, bool audible) const noexcept
     {
         StereoFrame output;
+        auto pair = cycles;
+        if (movingPosition && pair.first != nullptr)
+        {
+            const auto position = std::clamp (config.wavetablePosition + voice.sourceOffset, 0.0F, 1.0F);
+            pair = wavetableBands.empty()
+                ? selectCycles (config.wavetable->samples.data(), cycleLength, position)
+                : selectCycles (wavetableBands.data(), bandStride, position);
+        }
         for (int i = 0; i < config.wavetableUnison; ++i)
         {
             const auto index = static_cast<std::size_t> (i);
             const auto& oscillator = wavetableOscillators[index];
             auto& phase = voice.phases[index];
-            if (audible && firstCycle != nullptr)
+            if (audible && pair.first != nullptr)
             {
                 const auto warped = phase + config.wavetableSymmetry * phase * (1.0 - phase);
-                float sample;
-                if (wavetableBands.empty())
+                const auto read = wavetableBands.empty() ? WavetableRead {} : voice.wavetableReads[index];
+                const auto sampleAt = [&] (const float* cycle)
                 {
-                    sample = readCycle (firstCycle, cycleLength, warped);
-                    if (cycleBlend > 0.0F)
-                        sample = interpolate (sample, readCycle (nextCycle, cycleLength, warped), cycleBlend);
-                }
-                else
-                {
-                    const auto& read = voice.wavetableReads[index];
-                    const auto* wider = wavetableBands.data() + read.band * cycleLength;
-                    sample = readCycle (wider, cycleLength, warped);
+                    const auto* wider = cycle + read.band * cycleLength;
+                    auto sample = readCycle (wider, cycleLength, warped);
                     if (read.blend > 0.0F)
                         sample = interpolate (sample, readCycle (wider + cycleLength, cycleLength, warped), read.blend);
-                }
+                    return sample;
+                };
+                auto sample = sampleAt (pair.first);
+                if (pair.blend > 0.0F)
+                    sample = interpolate (sample, sampleAt (pair.next), pair.blend);
                 output.left += sample * oscillator.left;
                 output.right += sample * oscillator.right;
             }
@@ -1514,15 +1553,14 @@ private:
 
     SourceProcessorConfig config {};
     std::vector<PreparedRegion> regions;
-    const float* firstCycle = nullptr;
-    const float* nextCycle = nullptr;
+    static constexpr auto bandStride = (wavetableBandSteps.size() + 1) * storedCycleSize;
+    CyclePair cycles;
+    bool movingPosition = false;
     std::size_t cycleLength = 0;
-    float cycleBlend = 0.0F;
     std::vector<float> wavetableBands;
     std::array<WavetableOscillator, maxUnison> wavetableOscillators {};
     double grainIntervalStep = 0.0;
     double grainSpan = 0.0;
-    double grainPeak = 0.5;
     float grainGain = 1.0F;
     float whiteNoiseThreshold = 0.0F;
     double sampleRate = defaultSampleRate;

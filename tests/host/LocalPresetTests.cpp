@@ -10,6 +10,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -111,4 +112,55 @@ TEST_CASE("Alumin Sub Bass, Creep Bell and init MPE produce distinct native audi
         }
         renders.push_back(rendered);
     }
+}
+
+TEST_CASE("each Envelope 2 and Strike route changes the installed bass or bell sound")
+{
+    const auto documents = solstice::win::knownFolder(solstice::win::KnownFolder::PublicDocuments);
+    if (!documents.status.ok)
+        std::exit(77);
+    const auto factory = documents.path / "ROLI" / "Equator2" / "Factory Library" / "Presets";
+    const auto play = [](const preset::PresetDocument& document)
+    {
+        auto compiled = host::compilePresetEngine(document, 48000.0);
+        REQUIRE_MESSAGE(compiled.ok(), compiled.error);
+        const auto audio = render(*compiled.engine);
+        REQUIRE(audio.rms > 1.0e-4);
+        return audio.hash;
+    };
+    struct Route
+    {
+        std::size_t number;
+        const char* source;
+        const char* destination;
+    };
+    const auto checkRoutes = [&](const std::filesystem::path& path, std::initializer_list<Route> routes)
+    {
+        INFO(path.filename().u8string());
+        auto bytes = readFile(path);
+        if (!bytes)
+            std::exit(77);
+        const auto document = sessionDocument(std::move(*bytes));
+        REQUIRE(document != nullptr);
+        const auto reference = play(*document);
+        REQUIRE(play(*document) == reference);
+        for (const auto& route : routes)
+        {
+            CAPTURE(route.number);
+            REQUIRE(document->connections().size() >= route.number);
+            const auto& connection = document->connections()[route.number - 1];
+            REQUIRE(connection.source == route.source);
+            REQUIRE(connection.destination == route.destination);
+            auto plan = preset::planModMatrixWeight(*document, route.number - 1, "0.0");
+            REQUIRE(plan.valid());
+            const auto muted = preset::apply(*document, std::move(plan.plan));
+            REQUIRE(muted.valid());
+            CHECK(play(*muted.document) != reference);
+        }
+    };
+    checkRoutes(factory / "Electric Himalaya" / "MPE" / "Alumin Sub Bass.equatorpreset",
+                {{15, "Envelope 2:0", "Source 1:4"}});
+    checkRoutes(factory / "Rozz3r" / "MPE" / "Creep Bell.equatorpreset",
+                {{4, "Strike 1:0", "Envelope 2:4"}, {10, "Envelope 2:0", "Source 1:18"},
+                 {22, "Strike 1:0", "Filter 1:0"}, {24, "Envelope 2:0", "Filter 1:0"}});
 }

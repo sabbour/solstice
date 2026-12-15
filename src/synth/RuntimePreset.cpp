@@ -249,7 +249,7 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
     if (type == static_cast<int> (preset::SourceType::Wavetable))
     {
         config.source = SourceType::WavetableAsset;
-        config.wavetablePosition = unit ("Wavetable Position");
+        config.wavetablePosition = unit ("Wavetable Position", raw ("Oscillator Wavetable Position"));
         config.wavetableMorph = raw ("Wavetable Morph", 1.0) > 0.5;
         config.wavetableSymmetry = static_cast<float> (std::clamp (raw ("Wavetable Symmetry"), -1.0, 1.0));
         config.wavetableUnison = static_cast<int> (std::round (9.0F * unit ("Wavetable Unison"))) + 1;
@@ -305,11 +305,10 @@ std::optional<RuntimeModulationDestination> outputDestination (
     return std::nullopt;
 }
 
-std::optional<std::size_t> sourceCoarseDestination (
-    std::string_view destination) noexcept
+std::optional<std::size_t> sourceDestination (
+    std::string_view destination, std::string_view suffix) noexcept
 {
     constexpr std::string_view prefix {"Source "};
-    constexpr std::string_view suffix {":1"};
     if (destination.size() <= prefix.size() + suffix.size()
         || destination.substr (0, prefix.size()) != prefix
         || destination.substr (destination.size() - suffix.size()) != suffix)
@@ -490,27 +489,30 @@ void compileMpeCurves (
     }
 }
 
-std::optional<RuntimeAmpEnvelope> compileAmpEnvelope (const Parameters& parameters)
+std::optional<EnvelopeSettings> compileEnvelope (const Parameters& parameters, const std::string& prefix)
 {
-    if (number (parameters, "Amp Envelope Repeat Type") != 0.0
-        || number (parameters, "Amp Envelope BPM Sync Enabled") != 0.0)
+    if (number (parameters, prefix + "Repeat Type") != 0.0
+        || number (parameters, prefix + "BPM Sync Enabled") != 0.0)
         return std::nullopt;
-    if (number (parameters, "Amp Envelope Attack Slope") != 0.0
-        || std::abs (number (parameters, "Amp Envelope Decay Slope")) > 1.0
-        || std::abs (number (parameters, "Amp Envelope Release Slope")) > 1.0)
+    const auto decaySlope = number (parameters, prefix + "Decay Slope");
+    const auto releaseSlope = number (parameters, prefix + "Release Slope");
+    if (number (parameters, prefix + "Attack Slope") != 0.0
+        || std::abs (decaySlope) > 1.0 || std::abs (releaseSlope) > 1.0)
         return std::nullopt;
 
-    const auto time = [&] (const std::string& field, double offset)
+    const auto time = [&] (const char* field, double offset)
     {
-        const auto raw = std::clamp (number (parameters, field), 0.0, 1.0);
+        const auto raw = std::clamp (number (parameters, prefix + field), 0.0, 1.0);
         return static_cast<float> (offset + (32.0 - offset) * raw * raw);
     };
-    return RuntimeAmpEnvelope {
-        static_cast<float> (std::clamp (number (parameters, "Amp Envelope Level", 1.0), 0.0, 1.0)),
-        time ("Amp Envelope Attack", 0.0001),
-        time ("Amp Envelope Decay", 0.0001),
-        static_cast<float> (std::clamp (number (parameters, "Amp Envelope Sustain", 1.0), 0.0, 1.0)),
-        time ("Amp Envelope Release", 0.005),
+    return EnvelopeSettings {
+        static_cast<float> (std::clamp (number (parameters, prefix + "Level", 1.0), 0.0, 1.0)),
+        time ("Attack", 0.0001),
+        time ("Decay", 0.0001),
+        static_cast<float> (std::clamp (number (parameters, prefix + "Sustain", 1.0), 0.0, 1.0)),
+        time ("Release", 0.005),
+        std::exp2 (2.0F * static_cast<float> (decaySlope)),
+        std::exp2 (2.0F * static_cast<float> (releaseSlope)),
     };
 }
 
@@ -889,6 +891,8 @@ std::string RuntimePresetResult::errorMessage (const preset::PresetDocument& doc
             return "The filter routing type is unsupported.";
         case RuntimePresetError::UnsupportedEnvelopeRule:
             return "The Amp Envelope repeat, sync, or slope rule is unsupported.";
+        case RuntimePresetError::UnsupportedEnvelope2Rule:
+            return "The Envelope 2 repeat, sync, or slope rule is unsupported.";
         case RuntimePresetError::UnsupportedCurveShape:
             for (const char* slope : {"Attack", "Decay", "Release"})
                 if (parameter (std::string ("Amp Envelope ") + slope + " Slope").value_or (0.0) != 0.0)
@@ -951,7 +955,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         number (parameters, "Slide Absolute To Relative Mode Enabled", 1.0) > 0.5;
     compileMpeCurves (document, runtime, result);
 
-    const auto ampEnvelope = compileAmpEnvelope (parameters);
+    const auto ampEnvelope = compileEnvelope (parameters, "Amp Envelope ");
     if (! ampEnvelope)
     {
         const bool unsupportedShape =
@@ -966,8 +970,6 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     else
     {
         runtime.ampEnvelope = *ampEnvelope;
-        const auto decay = std::exp2 (2.0F * static_cast<float> (number (parameters, "Amp Envelope Decay Slope")));
-        const auto release = std::exp2 (2.0F * static_cast<float> (number (parameters, "Amp Envelope Release Slope")));
         for (auto& source : runtime.sources)
         {
             source.config.envelopeLevel = runtime.ampEnvelope.level;
@@ -975,8 +977,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             source.config.decaySeconds = runtime.ampEnvelope.decaySeconds;
             source.config.sustainLevel = runtime.ampEnvelope.sustainLevel;
             source.config.releaseSeconds = runtime.ampEnvelope.releaseSeconds;
-            source.config.decayExponent = decay;
-            source.config.releaseExponent = release;
+            source.config.decayExponent = runtime.ampEnvelope.decayExponent;
+            source.config.releaseExponent = runtime.ampEnvelope.releaseExponent;
         }
     }
     runtime.outputGains[0] = static_cast<float> (std::clamp (
@@ -991,6 +993,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         result.diagnostics.push_back ({
             RuntimePresetError::RouteLimitExceeded, 0, {}, 0, runtime.modulationRoutes.size() + 1});
     }
+    const auto envelope2 = compileEnvelope (parameters, "Envelope 2 ");
+    if (envelope2)
+        runtime.envelope2 = *envelope2;
     std::set<std::pair<std::string_view, std::string_view>> routes;
     for (std::size_t route = 0;
          route < document.connections().size() && route < runtime.modulationRoutes.size();
@@ -1002,17 +1007,33 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         std::size_t target = 0;
         bool baseSetting = false;
         const auto output = outputDestination (connection.destination);
-        const auto targetSource = sourceCoarseDestination (connection.destination);
+        const auto targetSource = sourceDestination (connection.destination, ":1");
+        const auto wavetable = sourceDestination (connection.destination, ":4");
+        const auto tilt = sourceDestination (connection.destination, ":18");
         if (connection.source == "Amp Envelope:0" && output)
         {
             source = RuntimeModulationSource::AmpEnvelope;
             destination = *output;
         }
-        else if (connection.source == "Strike 1:0"
-                 && connection.destination == "Amp Envelope:4")
+        else if (connection.source == "Strike 1:0" && (connection.destination == "Amp Envelope:4"
+                 || connection.destination == "Envelope 2:4"))
         {
             source = RuntimeModulationSource::Strike;
-            destination = RuntimeModulationDestination::AmpEnvelopeLevel;
+            destination = connection.destination == "Amp Envelope:4"
+                ? RuntimeModulationDestination::AmpEnvelopeLevel : RuntimeModulationDestination::Envelope2Level;
+        }
+        else if ((connection.source == "Envelope 2:0" || connection.source == "Strike 1:0")
+                 && (connection.destination == "Filter 1:0" || wavetable || tilt))
+        {
+            source = connection.source == "Envelope 2:0"
+                ? RuntimeModulationSource::Envelope2 : RuntimeModulationSource::Strike;
+            destination = wavetable ? RuntimeModulationDestination::WavetablePosition
+                        : tilt ? RuntimeModulationDestination::GranularTilt
+                               : RuntimeModulationDestination::Filter1Cutoff;
+            target = wavetable.value_or (tilt.value_or (0));
+            const auto type = runtime.sources[target].config.source;
+            baseSetting = (wavetable && type != SourceType::WavetableAsset)
+                       || (tilt && type != SourceType::Granular);
         }
         else if (connection.source == "Glidetracking:0" && targetSource)
         {
@@ -1084,6 +1105,12 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         // Keep the stored setting when an older file routes a control outside the live graph.
         if (baseSetting)
             continue;
+        if (source == RuntimeModulationSource::Envelope2 && ! envelope2)
+        {
+            if (! connection.inherited)
+                result.diagnostics.push_back ({RuntimePresetError::UnsupportedEnvelope2Rule, 0, {}});
+            continue;
+        }
         runtime.modulationRoutes[runtime.modulationRouteCount++] = {
             source, destination, target,
             static_cast<float> (*weight), curve.curve};
@@ -1284,9 +1311,12 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                 lanes[filter] = std::make_unique<FilterProcessor> (preset.filters[filter], sampleRate);
     std::transform (preset.outputGains.begin(), preset.outputGains.end(),
                     outputModulation.bases.begin(), mixerGain);
+    outputModulation.envelope2 = preset.envelope2;
     for (std::size_t route = 0; route < preset.modulationRouteCount; ++route)
     {
         const auto& modulation = preset.modulationRoutes[route];
+        if (modulation.source == RuntimeModulationSource::Envelope2)
+            outputModulation.usesEnvelope2 = true;
         if (modulation.source == RuntimeModulationSource::AmpEnvelope
             && static_cast<std::size_t> (modulation.destination) < outputModulation.routed.size())
         {
@@ -1294,6 +1324,14 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             outputModulation.routed[destination] = true;
             outputModulation.curves[destination] = modulation.curve;
             outputModulation.weights[destination] = modulation.weight;
+        }
+        else if (modulation.destination == RuntimeModulationDestination::Envelope2Level)
+            outputModulation.strikeEnvelope2 = {modulation.curve, modulation.weight};
+        else if (modulation.destination == RuntimeModulationDestination::Filter1Cutoff)
+        {
+            auto& cutoff = outputModulation.filter1Cutoff;
+            auto& input = modulation.source == RuntimeModulationSource::Strike ? cutoff.strike : cutoff.envelope2;
+            input = {modulation.curve, modulation.weight};
         }
     }
     const bool soloActive = hasSolo (preset);
@@ -1319,6 +1357,16 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                     config.mpe.strikeAmpEnvelope = modulation.curve;
                     config.mpe.strikeAmpEnvelopeWeight = modulation.weight;
                     config.mpe.strikeAmpEnvelopeRouted = true;
+                }
+                else if (modulation.target == i
+                         && ((modulation.destination == RuntimeModulationDestination::WavetablePosition
+                              && config.source == SourceType::WavetableAsset)
+                             || (modulation.destination == RuntimeModulationDestination::GranularTilt
+                                 && config.source == SourceType::Granular)))
+                {
+                    auto& input = modulation.source == RuntimeModulationSource::Strike
+                        ? config.sourceControl.strike : config.sourceControl.envelope2;
+                    input = {modulation.curve, modulation.weight};
                 }
                 else if (modulation.source == RuntimeModulationSource::Glide
                          && modulation.destination
@@ -1402,6 +1450,7 @@ void PresetProcessor::processBlock (
     {
         std::uint64_t serial = 0;
         int note = 60;
+        float cutoffOffset = 0.0F;
         std::array<float, 5> left {}, right {};
         std::array<float, 3> gains {};
     };
@@ -1429,6 +1478,7 @@ void PresetProcessor::processBlock (
                 auto& mix = voices[voice];
                 mix.serial = input.serial;
                 mix.note = input.note;
+                mix.cutoffOffset = input.cutoffOffset;
                 mix.gains = input.outputGains;
                 for (std::size_t bus = 0; bus < mix.left.size(); ++bus)
                 {
@@ -1461,6 +1511,8 @@ void PresetProcessor::processBlock (
                 {
                     if (filterVoiceSerials[voice] != mix.serial)
                         lane->reset (mix.note);
+                    if (filter == 0)
+                        lane->modulateCutoff (mix.cutoffOffset);
                     lane->processBlock (&mix.left[filter], &mix.right[filter], 1);
                 }
             }

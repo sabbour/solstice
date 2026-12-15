@@ -54,6 +54,10 @@ public:
     // It cannot fail or allocate.
     void continueFrom (const FilterProcessor& previous, int note) noexcept;
 
+    // Audio thread. Adds a normalized offset to the stored cutoff without a history reset.
+    // Nonfinite offsets restore the base cutoff. It cannot fail or allocate.
+    void modulateCutoff (float offset) noexcept;
+
     // Audio thread. Borrows and overwrites two distinct arrays of at least frames samples.
     // A disabled lane leaves them unchanged. It cannot fail or allocate.
     void processBlock (float* left, float* right, std::size_t frames) noexcept;

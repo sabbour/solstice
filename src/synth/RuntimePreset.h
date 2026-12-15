@@ -64,26 +64,13 @@ struct RuntimeSource
     std::array<float, 5> sends {};
 };
 
-/**
- * The shared Amp Envelope timing and output level from one preset.
- * The control thread owns the copied values. Audio code reads them through source configurations.
- * Values are finite and clamped before the compiler returns a runtime preset.
- */
-struct RuntimeAmpEnvelope
-{
-    float level = 1.0F;
-    float attackSeconds = 0.0F;
-    float decaySeconds = 0.0F;
-    float sustainLevel = 1.0F;
-    float releaseSeconds = 0.0F;
-};
-
 inline constexpr std::size_t maxRuntimeRoutes = 128;
 
 /** The route sources accepted by the runtime compiler. */
 enum class RuntimeModulationSource
 {
     AmpEnvelope,
+    Envelope2,
     Strike,
     Glide,
     Slide,
@@ -103,7 +90,11 @@ enum class RuntimeModulationDestination
     OutputFx2,
     OutputDry,
     AmpEnvelopeLevel,
-    SourceCoarse
+    SourceCoarse,
+    Envelope2Level,
+    Filter1Cutoff,
+    WavetablePosition,
+    GranularTilt
 };
 
 /**
@@ -139,7 +130,7 @@ struct RuntimePreset
     FilterRouting filterRouting = FilterRouting::Parallel;
     std::array<float, 3> outputGains {};
     float presetGain = 1.0F;
-    RuntimeAmpEnvelope ampEnvelope;
+    EnvelopeSettings ampEnvelope, envelope2;
     MpeTransferCurves mpeCurves;
     bool mpeSlideRelative = true;
     float mpePitchBendRange = 48.0F;
@@ -178,6 +169,7 @@ enum class RuntimePresetError
     UnsupportedEffectSetting,
     EffectStorageLimitExceeded,
     UnsupportedEnvelopeRule,
+    UnsupportedEnvelope2Rule,
     UnsupportedCurveShape,
     UnsupportedRoute,
     DuplicateRoute,

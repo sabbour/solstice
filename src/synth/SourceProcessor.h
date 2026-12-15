@@ -166,6 +166,7 @@ struct SourceProcessorConfig
     float mpePitchBendRange = 48.0F; // Positive semitone limit.
     MpeSourceModulation mpe;
     PerformanceSourceModulation performance;
+    ContinuousModulation sourceControl; // Wavetable Position or Granular Grain Tilt for the active type.
     FilterConfig filter; // Copied settings for the filter before the source sends.
 
     // Control thread. Returns false if this source requires an asset and has no usable asset.
@@ -215,6 +216,10 @@ struct SourceOutputModulation
     std::array<ModulationCurve, 3> curves {};
     std::array<float, 3> weights {};
     std::array<bool, 3> routed {};
+    EnvelopeSettings envelope2;
+    WeightedCurve strikeEnvelope2;
+    ContinuousModulation filter1Cutoff;
+    bool usesEnvelope2 = false;
 };
 
 /** One source contribution to a preset voice. The audio thread copies it without failure. */
@@ -223,6 +228,7 @@ struct SourceVoiceFrame
     std::uint64_t serial = 0;
     int note = 60;
     float left = 0.0F, right = 0.0F;
+    float cutoffOffset = 0.0F;
     std::array<float, 3> outputGains {};
 };
 

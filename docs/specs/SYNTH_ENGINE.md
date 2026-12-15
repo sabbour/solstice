@@ -70,7 +70,9 @@ The five MPE curve families use the native `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, 
 
 The processor accepts channel-aware Note-on, Note-off, Pitch Bend, CC 74, Channel Pressure, and Reset events with sample offsets. Each voice keeps Strike, Glide, Slide, Press, and Lift values. Note-on and Note-off keep the note velocity. Glide, Slide, and Press messages update only voices on the message channel.
 
-The MPE runtime slice wires `Glidetracking:0` to `Source N:1` and `Strike 1:0` to `Amp Envelope:4`. Glide bends the pitch of each source by the proven 48-semitone MPE range. Strike changes the level of the shared Amp Envelope output route. The compiler rejects every other MPE source and destination.
+Glide (`Glidetracking:0` to `Source N:1`) bends source pitch over a 48-semitone range. Strike 1 changes the level of the Amp Envelope (`Amp Envelope:4`) or Envelope 2 (`Envelope 2:4`). Each note starts its own Envelope 2. It uses the same unsynced ADS-R settings and slope rules as the Amp Envelope. At note-off, Envelope 2 starts its release from its current value. Its release does not stop the voice.
+
+Strike 1 and Envelope 2 can both move Filter 1 Cutoff (`Filter 1:0`), Wavetable Position (`Source N:4`), and Granular Grain Tilt (`Source N:18`). The engine applies the Strike expression curve before the route curve. It adds the weighted route values to the normalized base setting and limits the sum to 0 through 1. Cutoff then follows the logarithmic frequency scale. Each voice reads the current wavetable cycles or grain window without a change to other notes. If a preset omits Wavetable Position, the engine reads the older Oscillator Wavetable Position field.
 
 ### Process voices and effects
 

@@ -39,6 +39,47 @@ struct ModulationCurve
     std::size_t pointCount = 0;
 };
 
+/** Copied ADS-R settings. The compiler bounds the levels, times, and exponents before audio starts. */
+struct EnvelopeSettings
+{
+    float level = 1.0F;
+    float attackSeconds = 0.0F;
+    float decaySeconds = 0.0F;
+    float sustainLevel = 1.0F;
+    float releaseSeconds = 0.0F;
+    float decayExponent = 1.0F;
+    float releaseExponent = 1.0F;
+};
+
+/** One note owns this envelope. A new note starts with a fresh value. */
+class VoiceEnvelope
+{
+public:
+    // Audio thread. Borrows compiled settings for one frame at a positive rate.
+    // Returns the unscaled envelope. Release starts at the current value. Cannot fail or allocate.
+    [[nodiscard]] float next (const EnvelopeSettings& settings, double rate, bool released) noexcept;
+
+private:
+    double elapsed = 0.0;
+    double releaseStart = -1.0;
+};
+
+/** A copied route. The audio thread evaluates it without allocation. An empty curve adds zero. */
+struct WeightedCurve
+{
+    ModulationCurve curve;
+    float weight = 0.0F;
+    [[nodiscard]] float offset (float value) const noexcept;
+};
+
+/** Both routes belong to one destination. The audio thread sums them before it limits the result. */
+struct ContinuousModulation
+{
+    WeightedCurve strike, envelope2;
+    // Audio thread. Returns a normalized offset without allocation or failure.
+    [[nodiscard]] float offset (float strikeValue, float envelopeValue) const noexcept;
+};
+
 /**
  * The result of one curve compilation.
  * The result owns copied points and a fixed error. Any thread can copy it without failure.

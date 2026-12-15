@@ -5,6 +5,47 @@
 
 namespace solstice::synth
 {
+float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool released) noexcept
+{
+    const auto progress = [] (double fraction, float exponent)
+    {
+        return exponent == 1.0F ? fraction : std::pow (fraction, exponent);
+    };
+    if (releaseStart < 0.0)
+    {
+        const double decayTime = elapsed - settings.attackSeconds;
+        double value = settings.sustainLevel;
+        if (decayTime < 0.0)
+            value = elapsed / settings.attackSeconds;
+        else if (decayTime < settings.decaySeconds)
+            value = 1.0 + (settings.sustainLevel - 1.0)
+                * progress (decayTime / settings.decaySeconds, settings.decayExponent);
+        if (! released)
+        {
+            elapsed += 1.0 / rate;
+            return static_cast<float> (value);
+        }
+        releaseStart = value;
+        elapsed = 0.0;
+    }
+    if (elapsed >= settings.releaseSeconds)
+        return 0.0F;
+    const auto value = releaseStart
+        * (1.0 - progress (elapsed / settings.releaseSeconds, settings.releaseExponent));
+    elapsed += 1.0 / rate;
+    return static_cast<float> (value);
+}
+
+float WeightedCurve::offset (float value) const noexcept
+{
+    return weight == 0.0F ? 0.0F : evaluateModulationRoute (curve, weight, value);
+}
+
+float ContinuousModulation::offset (float strikeValue, float envelopeValue) const noexcept
+{
+    return strike.offset (strikeValue) + envelope2.offset (envelopeValue);
+}
+
 bool ModulationCurveResult::valid() const noexcept
 {
     return error == ModulationCurveError::None;
