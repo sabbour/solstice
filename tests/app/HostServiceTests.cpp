@@ -833,6 +833,8 @@ TEST_CASE("a pending reload failure keeps its error")
           == solstice::ui::HostState::Error);
     CHECK(statuses.back().detail
           == juce::String("Pending reload failed."));
+    CHECK(statuses.back().presetBlocked);
+    CHECK_FALSE(service.pianoReady());
 }
 
 TEST_CASE("UI piano gestures map to one local MPE voice")
@@ -935,19 +937,30 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
     app::PresetSession session;
     REQUIRE(service.reloadDocument(
         session.document(), {}, true).ok());
-    CHECK(service.pianoReady());
+    CHECK_FALSE(service.pianoReady());
     CHECK(commands.size() == 6);
-    CHECK(service.pianoGesture({
+    CHECK_FALSE(service.pianoGesture({
         "Keytracking Piano",
         solstice::ui::PianoGesturePhase::Update,
         2, 62, 100, 127, 24.0, 127, 64
     }).accepted);
-    CHECK(service.pianoGesture({
+    CHECK_FALSE(service.pianoGesture({
         "Keytracking Piano",
         solstice::ui::PianoGesturePhase::End,
         2, 62, 100, 127, 24.0, 127, 64
     }).accepted);
-    CHECK(commands.size() == 10);
+    CHECK(commands.size() == 6);
+    service.reloadActionForTesting(
+        service.generation(),
+        { solstice::host::PresetReloadAction::Kind::Done,
+          service.generation(), currentState, {} });
+    REQUIRE(service.pianoReady());
+    CHECK(service.pianoGesture({
+        "Keytracking Piano",
+        solstice::ui::PianoGesturePhase::Start,
+        3, 64, 100, 0, 0.0, 64, 64
+    }).accepted);
+    CHECK(commands.size() == 7);
 
     CHECK_FALSE(service.pianoGesture({
         "Keytracking Piano",
@@ -964,7 +977,7 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
         solstice::ui::PianoGesturePhase::End,
         1, 61, 100, 127, 24.0, 127, 64
     }).accepted);
-    CHECK(commands.size() == 10);
+    CHECK(commands.size() == 7);
 
     REQUIRE(service.pianoGesture({
         "Keytracking Piano",
@@ -976,15 +989,15 @@ TEST_CASE("UI piano gestures map to one local MPE voice")
         solstice::ui::PianoGesturePhase::Update,
         3, 67, 100, 0, 0.0, 64, 64
     }).accepted);
-    REQUIRE(commands.size() == 14);
-    CHECK(commands[11].kind
+    REQUIRE(commands.size() == 11);
+    CHECK(commands[8].kind
           == solstice::host::HostMidiCommand::Kind::Pressure);
-    CHECK(commands[12].kind
+    CHECK(commands[9].kind
           == solstice::host::HostMidiCommand::Kind::PitchBend);
-    CHECK(commands[12].value == 8192);
-    CHECK(commands[13].kind
+    CHECK(commands[9].value == 8192);
+    CHECK(commands[10].kind
           == solstice::host::HostMidiCommand::Kind::Slide);
-    CHECK(commands[13].value == 64);
+    CHECK(commands[10].value == 64);
 }
 
 TEST_CASE("the output level text comes from the plugin Volume parameter")
@@ -1168,7 +1181,7 @@ TEST_CASE("single-field edit keeps piano ready and logs reload mismatches withou
         CHECK(refreshCount == 1);
         REQUIRE(service.reloadDocument(
             session.document(), {}, false).ok());
-        CHECK(service.pianoReady());
+        CHECK_FALSE(service.pianoReady());
         service.reloadActionForTesting(
             service.generation(),
             { solstice::host::PresetReloadAction::Kind::Done,
@@ -1588,7 +1601,7 @@ TEST_CASE("engine compile failure keeps the accepted audio engine")
     CHECK(failed.error == "Solstice cannot load Creep Bell. The requested asset is unavailable.");
     CHECK(publishCount == 0);
     CHECK(openAudioCount == 1);
-    CHECK(service.pianoReady());
+    CHECK_FALSE(service.pianoReady());
     // The previous engine keeps playing, so the status must name the preset that is not heard and the reason.
     REQUIRE_FALSE(statuses.empty());
     CHECK(statuses.back().state == solstice::ui::HostState::Error);
@@ -1607,6 +1620,7 @@ TEST_CASE("engine compile failure keeps the accepted audio engine")
               "published native engine");
     service.engineSwapStepForTesting();
     CHECK(service.audioEngineStatus().activeEngine == app::AudioEngine::Solstice);
+    CHECK(service.pianoReady());
     CHECK(statuses.back().state == solstice::ui::HostState::Ready);
     CHECK(statuses.back().text == "Solstice Ready");
 }
@@ -1882,7 +1896,7 @@ TEST_CASE("engine compile cannot publish a stale document revision")
 
     CHECK(publishCount == 0);
     CHECK(service.audioEngineStatus().error
-          == "The preset changed before the engine candidate was ready.");
+          == "Solstice cannot load the preset. The preset changed before the engine candidate was ready.");
 }
 
 TEST_CASE("live macro updates the pending ROLI candidate")

@@ -454,14 +454,15 @@ private:
         std::shared_ptr<const solstice::preset::PresetDocument> document,
         std::vector<host::PresetReadbackField> expectedFields,
         bool preserveLiveValues,
-        int settlePolls,
-        bool isReplacement);
+        int settlePolls);
     void finishReload();
     void finishAcceptedReload(
         const std::filesystem::path& bundle,
         bool saveSelection,
         const std::vector<host::PresetFieldMismatch>& mismatches);
     void pollRoliSwap();
+    void beginPresetTransition(bool nativeEngine);
+    void finishPresetTransition();
     [[nodiscard]] host::HostResult writeMacroValues();
     [[nodiscard]] host::HostResult readMacroValues();
     void updateNativePerformance() noexcept;
@@ -551,10 +552,10 @@ private:
     bool nativeErrorShown_ = false;
     // The file name, without the extension, of the preset of the latest Solstice engine request.
     std::string nativePresetName_;
+    bool presetTransitionActive_ = false;
     bool pianoReady_ = false;
     bool activePreservesLiveValues_ = false;
     bool pendingPreservesLiveValues_ = true;
-    bool pendingIsReplacement_ = false;
     bool roliSwapPending_ = false;
     std::vector<host::PresetFieldMismatch> roliSwapMismatches_;
     std::uint64_t roliSwapGeneration_ = 0;

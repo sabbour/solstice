@@ -138,14 +138,31 @@ public:
     void close();
 
     // Message thread. Sends one local command to the live MIDI collector.
-    // A closed session and busy channel return accepted false.
+    // A closed session, suspended input, and busy channel return accepted false.
     [[nodiscard]] HostMidiCommandResult sendLocalMidi (
         const HostMidiCommand& command);
 
     // MIDI callback thread. Records synthetic physical input at any time.
-    // It forwards input only while live audio is open. It does not reject messages.
+    // It forwards input only while live audio is open and rejects input while
+    // the engine is suspended. It does not report an error.
     void receiveExternalMidi (std::string_view sourceId,
                               const juce::MidiMessage& message);
+
+    /**
+     * Suspends local and external MIDI on the message thread.
+     *
+     * It releases every current note to the active engine and clears held-note
+     * state. New MIDI events perform no work until resumeMidi. It cannot fail.
+     */
+    void suspendMidi();
+
+    /**
+     * Resumes local and external MIDI on the message thread.
+     *
+     * It performs no replay. The active engine receives only later events.
+     * It cannot fail.
+     */
+    void resumeMidi();
 
     // Message thread. Returns one independent feedback copy.
     [[nodiscard]] HostMidiFeedbackSnapshot feedback() const;

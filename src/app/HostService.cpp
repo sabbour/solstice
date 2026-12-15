@@ -356,6 +356,8 @@ host::HostResult HostService::reloadDocument(
     if (! hasSession() && ! nativeEngine)
         return {};
     const bool isReplacement = expectedFields.empty();
+    if (isReplacement && ! nativeEngine)
+        beginPresetTransition(nativeEngine);
     if (nativeEngine && isReplacement)
     {
         clearDebounce();
@@ -372,7 +374,6 @@ host::HostResult HostService::reloadDocument(
         clearDebounce();
         if (reloadActive_)
         {
-            pendingIsReplacement_ = true;
             pendingExpectedFields_.clear();
             pendingDocument_ = document_;
             pendingPresetContext_ = nextPresetContext_;
@@ -381,7 +382,7 @@ host::HostResult HostService::reloadDocument(
             return {};
         }
 
-        startReload(document_, {}, preserveLiveValues, 0, true);
+        startReload(document_, {}, preserveLiveValues, 0);
         return {};
     }
 
@@ -415,7 +416,6 @@ host::HostResult HostService::requestAudioEngine(
 
     const auto requestRevision = ++engineRequestRevision_;
     latestEngineRequest_.store(requestRevision, std::memory_order_release);
-    // A settings edit on the running native engine keeps the Ready state, so the UI does not show a load.
     const bool liveEdit = settingsEdit
         && activeAudioEngine_ == AudioEngine::Solstice;
     nativeEditRequest_ = liveEdit ? requestRevision : 0;
@@ -424,10 +424,8 @@ host::HostResult HostService::requestAudioEngine(
         audioEnginePhase_ = AudioEnginePhase::Loading;
     audioEngineError_.clear();
     nativePresetName_ = std::filesystem::u8path(nextPresetContext_.basename).stem().u8string();
-    // An error of the previous preset must not show as the state of the next preset.
-    if (engine == AudioEngine::Solstice && nativeErrorShown_ && ! liveEdit)
-        showStatus(ui::HostState::Loading, "Solstice Loading",
-                   juce::String::fromUTF8(("Loading " + presetLabel(nativePresetName_) + ".").c_str()));
+    if (! liveEdit)
+        beginPresetTransition(engine == AudioEngine::Solstice);
 
     if (engineSwapGeneration_ != 0)
     {
@@ -457,12 +455,14 @@ host::HostResult HostService::requestAudioEngine(
         {
             audioEnginePhase_ = AudioEnginePhase::Ready;
             audioEngineError_.clear();
+            finishPresetTransition();
+            showStatus(ui::HostState::Ready, "VST3 Ready");
             return {};
         }
         if (reloadActive_)
             return {};
         loadingBundle_ = activeBundle_;
-        startReload(document_, {}, true, 1, true);
+        startReload(document_, {}, true, 1);
         return {};
     }
 
@@ -512,9 +512,8 @@ void HostService::publishCompiledEngine(
     if (document_ == nullptr
         || document_->revision() != documentRevision)
     {
-        audioEnginePhase_ = AudioEnginePhase::Error;
-        audioEngineError_ =
-            "The preset changed before the engine candidate was ready.";
+        showNativeEngineError(
+            "The preset changed before the engine candidate was ready.");
         return;
     }
     if (! result.ok())
@@ -541,7 +540,7 @@ void HostService::publishCompiledEngine(
         requestedAudioEngine_ = engine;
         audioEnginePhase_ = AudioEnginePhase::Ready;
         audioEngineError_.clear();
-        pianoReady_ = true;
+        finishPresetTransition();
         nativeErrorShown_ = false;
         updateNativePerformance();
         showStatus(ui::HostState::Ready, "Solstice Ready");
@@ -593,7 +592,8 @@ void HostService::completeEngineSwap()
     {
         audioEnginePhase_ = AudioEnginePhase::Ready;
         audioEngineError_.clear();
-        if (nativeErrorShown_ && adoptedEngine == AudioEngine::Solstice)
+        finishPresetTransition();
+        if (adoptedEngine == AudioEngine::Solstice)
         {
             nativeErrorShown_ = false;
             showStatus(ui::HostState::Ready, "Solstice Ready");
@@ -606,7 +606,7 @@ void HostService::completeEngineSwap()
             && hasSession() && ! activeBundle_.empty())
         {
             loadingBundle_ = activeBundle_;
-            startReload(document_, {}, true, 1, true);
+            startReload(document_, {}, true, 1);
         }
     }
 }
@@ -949,9 +949,10 @@ ui::LiveMacros HostService::liveMacros() const
     ui::LiveMacros result;
     result.values = liveMacroValues_;
     result.available =
-        (activeAudioEngine_ == AudioEngine::RoliStudioPlayer
-         && performanceParameters_.has_value() && hasSession())
-        || (activeAudioEngine_ == AudioEngine::Solstice && audioOpen_);
+        pianoReady_
+        && ((activeAudioEngine_ == AudioEngine::RoliStudioPlayer
+             && performanceParameters_.has_value() && hasSession())
+            || (activeAudioEngine_ == AudioEngine::Solstice && audioOpen_));
     return result;
 }
 
@@ -1069,6 +1070,8 @@ void HostService::receiveExternalMidi(
     const std::string_view sourceId,
     const juce::MidiMessage& message)
 {
+    if (! pianoReady_)
+        return;
     liveAudio_->receiveExternalMidi(sourceId, message);
 }
 
@@ -1289,7 +1292,7 @@ void HostService::finishPluginLoad(
 
     startReload(
         document_, {}, false,
-        host::presetReloadFirstLoadSettlePolls, true);
+        host::presetReloadFirstLoadSettlePolls);
 }
 
 void HostService::runReloadAction(
@@ -1453,7 +1456,7 @@ void HostService::finishAcceptedReload(
         requestedAudioEngine_ = AudioEngine::RoliStudioPlayer;
         audioEnginePhase_ = AudioEnginePhase::Ready;
         audioEngineError_.clear();
-        pianoReady_ = true;
+        finishPresetTransition();
         preserveAudioOnLoadError_ = false;
 
         if (saveSelection)
@@ -1546,7 +1549,7 @@ void HostService::onDebounceTimer()
         static_cast<void>(selectAudioEngine(AudioEngine::Solstice));
     else
         startReload(
-            std::move(document), std::move(fields), preserve, 0, false);
+            std::move(document), std::move(fields), preserve, 0);
 }
 
 void HostService::clearDebounce()
@@ -1600,7 +1603,6 @@ void HostService::stopAndClose(const bool keepLiveAudio)
     roliSwapMismatches_.clear();
     activePresetContext_ = {};
     pendingDocument_.reset();
-    pendingIsReplacement_ = false;
     pendingPresetContext_ = {};
     activeExpectedFields_.clear();
     pendingExpectedFields_.clear();
@@ -1610,8 +1612,7 @@ void HostService::startReload(
     std::shared_ptr<const solstice::preset::PresetDocument> document,
     std::vector<host::PresetReadbackField> expectedFields,
     const bool preserveLiveValues,
-    const int settlePolls,
-    const bool isReplacement)
+    const int settlePolls)
 {
     if (document == nullptr || ! hasSession())
         return;
@@ -1623,15 +1624,6 @@ void HostService::startReload(
         activePresetContext_.version = document->version().value;
     logHostCall("reload", "start", activePresetContext_);
 
-    if (isReplacement && ! audioOpen_)
-    {
-        ignoredPianoVoices_.insert(
-            activePianoVoices_.begin(),
-            activePianoVoices_.end());
-        activePianoVoices_.clear();
-        pianoReady_ = false;
-        liveAudio_->releaseLocalNotes();
-    }
     reloadActive_ = true;
     activePreservesLiveValues_ = preserveLiveValues;
     activeExpectedFields_ = expectedFields;
@@ -1672,13 +1664,11 @@ void HostService::finishReload()
         auto document = std::move(pendingDocument_);
         auto fields = std::move(pendingExpectedFields_);
         pendingExpectedFields_.clear();
-        const auto isReplacement = pendingIsReplacement_ || fields.empty();
-        pendingIsReplacement_ = false;
         const auto preserve = pendingPreservesLiveValues_;
         nextPresetContext_ = std::move(pendingPresetContext_);
         pendingPresetContext_ = {};
         pendingPreservesLiveValues_ = true;
-        startReload(std::move(document), std::move(fields), preserve, 0, isReplacement);
+        startReload(std::move(document), std::move(fields), preserve, 0);
         return;
     }
     if (debouncePending_ && ! debounceTimer_.active())
@@ -1688,7 +1678,7 @@ void HostService::finishReload()
         const auto preserve = debouncedPreservesLiveValues_;
         nextPresetContext_ = std::move(debouncedPresetContext_);
         clearDebounce();
-        startReload(std::move(document), std::move(fields), preserve, 0, false);
+        startReload(std::move(document), std::move(fields), preserve, 0);
     }
 }
 
@@ -1880,6 +1870,34 @@ void HostService::discardCandidateMetadata()
     candidateMpeParameters_ = {};
 }
 
+void HostService::beginPresetTransition(const bool nativeEngine)
+{
+    const auto name = std::filesystem::u8path(nextPresetContext_.basename)
+        .stem()
+        .u8string();
+    nativePresetName_ = name;
+    presetTransitionActive_ = true;
+    pianoReady_ = false;
+    ignoredPianoVoices_.insert(
+        activePianoVoices_.begin(), activePianoVoices_.end());
+    activePianoVoices_.clear();
+    liveAudio_->suspendMidi();
+    showStatus(
+        ui::HostState::Loading,
+        nativeEngine ? "Solstice Loading" : "VST3 Loading",
+        juce::String::fromUTF8(
+            ("Loading " + presetLabel(name) + ".").c_str()));
+}
+
+void HostService::finishPresetTransition()
+{
+    const bool resume = presetTransitionActive_;
+    presetTransitionActive_ = false;
+    pianoReady_ = true;
+    if (resume)
+        liveAudio_->resumeMidi();
+}
+
 void HostService::showError(std::string detail)
 {
     if (reloadActive_)
@@ -1913,7 +1931,8 @@ void HostService::showError(std::string detail)
         stopAndClose();
     }
     showStatus(ui::HostState::Error, "VST3 Error",
-               juce::String(std::move(detail)));
+               juce::String(std::move(detail)),
+               presetTransitionActive_);
 }
 
 void HostService::showNativeEngineError(std::string detail)
@@ -1922,6 +1941,7 @@ void HostService::showNativeEngineError(std::string detail)
     detail = "Solstice cannot load " + presetLabel(nativePresetName_) + ". " + detail;
     audioEnginePhase_ = AudioEnginePhase::Error;
     audioEngineError_ = detail;
+    pianoReady_ = false;
     nativeErrorShown_ = true;
     if (log_ != nullptr)
         log_->write("native_engine", {{ "outcome", "error" }, { "error", detail }});

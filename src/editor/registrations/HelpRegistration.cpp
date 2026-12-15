@@ -51,14 +51,20 @@ std::string_view pageTopicId(const juce::String& pageName)
 
 std::vector<ui::HelpNotice> auditionNotices(const EditorEngine& engine, const ShellProfile profile)
 {
-    if (engine.liveMacros().available)
+    if (engine.pianoReady())
         return {};
+    const auto status = engine.status();
+    const auto reason = !status.detail.empty()
+        ? status.detail
+        : profile == ShellProfile::Plugin
+            ? "The Equator2 engine is not ready, so the macros and the piano send no sound."
+            : "The audition engine is not ready, so the macros and the piano send no sound.";
     if (profile == ShellProfile::Plugin)
         return { { ui::HelpNoticeKind::LivePerformance,
-                   "The Equator2 engine is not ready, so the macros and the piano send no sound.",
+                   reason,
                    "Wait for Equator2 Ready, or click Retry in the top bar." } };
     return { { ui::HelpNoticeKind::LivePerformance,
-               "The VST3 audition engine is not ready, so the macros and the piano send no sound.",
+               reason,
                "Wait for VST3 Ready, or use Select VST3 to choose the Equator2 plug-in." } };
 }
 

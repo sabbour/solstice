@@ -215,10 +215,13 @@ void EditorController::refresh()
     const auto live = engine_.liveMacros();
     const auto pianoReady = engine_.pianoReady();
     const auto hostState = view.shell().hostStatus().state;
+    const auto hostDetail = view.shell().hostStatus().detail;
     const auto plugin = platform_.profile == ShellProfile::Plugin;
     const juce::String pianoStatus = pianoReady ? juce::String()
-        : hostState == ui::HostState::Error ? juce::String(plugin ? "Engine unavailable" : "VST3 unavailable")
-                                            : juce::String(plugin ? "Waiting for engine..." : "Waiting for VST3...");
+        : hostDetail.isNotEmpty() ? hostDetail
+        : hostState == ui::HostState::Error
+            ? juce::String(plugin ? "Engine unavailable" : "VST3 unavailable")
+            : juce::String(plugin ? "Waiting for engine..." : "Waiting for VST3...");
     view.synth().setModel({ state_.values, state_.synth, true });
     view.workspace().setModel({ state_.values, state_.synth, true, live, pianoReady, pianoStatus });
     view.routing().setModel({ state_.values, true });

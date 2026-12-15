@@ -19,6 +19,7 @@
 #include <iterator>
 #include <mutex>
 #include <memory>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <string>
@@ -49,6 +50,16 @@ public:
 
 private:
     juce::ApplicationProperties settings_;
+};
+
+class TestAudioEngine final : public host::LiveAudioEngine
+{
+public:
+    void prepare(double, int) override {}
+    void processBlock(
+        juce::AudioBuffer<float>&, juce::MidiBuffer&) noexcept override {}
+    void reset() noexcept override {}
+    void release() override {}
 };
 
 // One user preset file in a new temporary folder. The destructor removes the folder.
@@ -132,7 +143,38 @@ private:
 struct Fixture
 {
     // Empty hooks use the real VST3 host. Tests that load a plugin give hooks.
-    explicit Fixture(app::HostService::TestHooks hooks = {}) : hostService { settings.get(), std::move(hooks) }
+    explicit Fixture(
+        app::HostService::TestHooks hooks = {},
+        const bool connectHost = false)
+        : hostService { settings.get(), std::move(hooks) },
+          wiring {
+              session, state,
+              {
+                  [this, connectHost](
+                      std::shared_ptr<const preset::PresetDocument> document,
+                      std::vector<host::PresetReadbackField> fields,
+                      const bool preserveLiveValues)
+                  {
+                      if (connectHost)
+                          static_cast<void>(hostService.reloadDocument(
+                              std::move(document),
+                              std::move(fields),
+                              preserveLiveValues));
+                  },
+                  [this, connectHost](const int macro, const double value)
+                  {
+                      return connectHost
+                          ? hostService.setMacroValue(macro, value)
+                          : host::HostResult {};
+                  },
+                  [this, connectHost]
+                  {
+                      return connectHost
+                          ? hostService.generation()
+                          : std::uint64_t { 1 };
+                  }
+              }
+          }
     {
         shell.setFixedCanvas(true);
         shell.setNavigationVisible(true);
@@ -217,14 +259,9 @@ struct Fixture
     ui::PresetBrowserPage browser;
     app::PresetSession session;
     app::EditorViewState state { app::makeEditorViewState() };
-    app::PresetWiring wiring {
-        session, state,
-        { [](std::shared_ptr<const preset::PresetDocument>, std::vector<host::PresetReadbackField>, bool) {},
-          [](int, double) { return host::HostResult {}; },
-          [] { return std::uint64_t { 1 }; } }
-    };
     app::HostService hostService;
     app::DesktopEditorEngine engine { hostService };
+    app::PresetWiring wiring;
     app::editor::EditorParts parts {
         shell, synth, routing, effects, workspace, global, unsaved, session, state, wiring, engine, {},
         [] {}, [this](const std::string& message) { messages.push_back(message); }
@@ -821,6 +858,120 @@ TEST_CASE("A host status change updates the audition notices of the open browser
         generation, { host::PresetReloadAction::Kind::Failed, generation, currentState, "Test failure." });
     REQUIRE_FALSE(fixture.hostService.liveMacros().available);
     CHECK(fixture.browser.model().auditionNotices.size() == 1);
+}
+
+TEST_CASE("A browser preset load blocks audition until the new engine is ready")
+{
+    std::atomic<int> compileCount { 0 };
+    std::atomic<bool> compileStarted { false };
+    std::atomic<bool> continueCompile { false };
+    int publishCount = 0;
+    int midiCount = 0;
+    std::vector<std::uint64_t> midiGenerations;
+    app::HostService* service = nullptr;
+
+    app::HostService::TestHooks hooks;
+    hooks.compileEngine =
+        [&compileCount, &compileStarted, &continueCompile](
+            const preset::PresetDocument&, double)
+        {
+            if (++compileCount == 2)
+            {
+                compileStarted.store(true);
+                while (!continueCompile.load())
+                    std::this_thread::yield();
+            }
+            return host::LiveAudioEngineResult {
+                std::make_unique<TestAudioEngine>(), {}
+            };
+        };
+    hooks.openEngine =
+        [](std::unique_ptr<host::LiveAudioEngine>)
+        { return host::HostResult {}; };
+    hooks.publishEngine =
+        [&publishCount](
+            std::unique_ptr<host::LiveAudioEngine>, std::uint64_t)
+        {
+            ++publishCount;
+            return host::HostResult {};
+        };
+    hooks.acceptEngine = [](std::uint64_t) { return true; };
+    hooks.rejectEngine = [](std::uint64_t) { return false; };
+    hooks.midi =
+        [&midiCount, &midiGenerations, &service](
+            const host::HostMidiCommand& command)
+        {
+            if (command.kind == host::HostMidiCommand::Kind::NoteStart)
+            {
+                ++midiCount;
+                midiGenerations.push_back(
+                    service->audioEngineStatus().generation);
+            }
+            return host::HostMidiCommandResult {{}, true, {}};
+        };
+
+    Fixture fixture(std::move(hooks), true);
+    service = &fixture.hostService;
+    app::editor::registerTopBar(fixture.parts);
+    REQUIRE(fixture.hostService.setDocument(
+        fixture.session.document()).ok());
+    fixture.hostService.setPresetContext(
+        {"Initial.equatorpreset", "2.0.11", "editable"});
+    fixture.hostService.start("C:\\Missing.vst3");
+    const auto wait = [](const std::function<bool()>& done)
+    {
+        for (int step = 0; step < 1000; ++step)
+        {
+            if (done())
+                return true;
+            MSG message {};
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0)
+            {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return done();
+    };
+    CHECK(wait([&fixture]
+              {
+                  return fixture.hostService.audioEngineStatus().phase
+                      == app::AudioEnginePhase::Ready;
+              }));
+    CHECK(fixture.hostService.pianoReady());
+    fixture.parts.openPresetBrowser();
+    CHECK(fixture.browser.piano().model().enabled);
+
+    fixture.hostService.setPresetContext(
+        {"Browser Load.equatorpreset", "2.0.11", "editable"});
+    fixture.clickRow();
+    CHECK(wait([&compileStarted] { return compileStarted.load(); }));
+    CHECK(fixture.shell.hostStatus().state == ui::HostState::Loading);
+    CHECK(fixture.shell.hostStatus().detail == "Loading Browser Load.");
+    CHECK_FALSE(fixture.browser.piano().model().enabled);
+    CHECK_FALSE(fixture.engine.pianoGesture({
+        "Audition piano", ui::PianoGesturePhase::Start,
+        31, 60, 100, 0, 0.0, 64, 64
+    }).ok());
+    CHECK(midiCount == 0);
+
+    continueCompile.store(true);
+    CHECK(wait([&publishCount] { return publishCount == 1; }));
+    fixture.hostService.engineSwapStepForTesting();
+    REQUIRE(fixture.hostService.audioEngineStatus().phase
+            == app::AudioEnginePhase::Ready);
+    CHECK(fixture.hostService.pianoReady());
+    CHECK(fixture.browser.piano().model().enabled);
+    CHECK(fixture.shell.hostStatus().state == ui::HostState::Ready);
+    CHECK(fixture.engine.pianoGesture({
+        "Audition piano", ui::PianoGesturePhase::Start,
+        32, 62, 100, 0, 0.0, 64, 64
+    }).ok());
+    CHECK(midiCount == 1);
+    REQUIRE(midiGenerations.size() == 1);
+    CHECK(midiGenerations.front()
+          == fixture.hostService.audioEngineStatus().generation);
 }
 
 TEST_CASE("A browser load shows the values of the loaded preset in each control and keeps no fixture structure")

@@ -153,6 +153,30 @@ TEST_CASE("external MIDI input records feedback and preserves values")
     CHECK(notes[0].slide == 33);
 }
 
+TEST_CASE("suspended MIDI accepts no new physical input")
+{
+    solstice::host::LiveAudio liveAudio;
+    liveAudio.receiveExternalMidi (
+        "seaboard",
+        juce::MidiMessage::noteOn (
+            2, 65, static_cast<juce::uint8> (91)));
+    REQUIRE(liveAudio.feedback().noteCount == 1);
+
+    liveAudio.suspendMidi();
+    liveAudio.receiveExternalMidi (
+        "seaboard",
+        juce::MidiMessage::noteOn (
+            3, 67, static_cast<juce::uint8> (92)));
+    CHECK(liveAudio.feedback().noteCount == 0);
+
+    liveAudio.resumeMidi();
+    liveAudio.receiveExternalMidi (
+        "seaboard",
+        juce::MidiMessage::noteOn (
+            4, 69, static_cast<juce::uint8> (93)));
+    CHECK(liveAudio.feedback().noteCount == 1);
+}
+
 TEST_CASE("external channel one stays eligible for held-note replay")
 {
     HostMidiRouter router;

@@ -1228,6 +1228,14 @@ void PresetBrowserPage::update()
     const auto pianoHelp = catalogHelp("browser.piano", std::nullopt, model_.auditionNotices);
     parts.footer.setHelpModel(pianoHelp);
     parts.piano.setDescription(pianoHelp.has_value() ? descriptionText(*pianoHelp) : juce::String());
+    PianoKeyboardModel piano;
+    piano.id = "browser.piano";
+    piano.label = "Audition piano";
+    piano.enabled = model_.auditionNotices.empty();
+    piano.statusCaption = piano.enabled
+        ? juce::String()
+        : juce::String("Audition unavailable");
+    parts.piano.setModel(piano);
 
     const auto presets = view_ == PresetBrowserView::Presets;
     const auto playlists = view_ == PresetBrowserView::Playlists;

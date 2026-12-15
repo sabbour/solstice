@@ -33,7 +33,7 @@ Solstice reads the two folders in a background job when the editor opens. The li
 
 ### Play a preset
 
-When you select a row, Solstice loads that preset into the hosted plugin and shows its values in the editor. Each control, source, and graph shows the loaded preset. No value or preview from the previous preset or from the layout sample stays. The status in the top bar shows `VST3 Loading` until the plugin plays the new preset. Then it shows `VST3 Ready`. You can then play the preset from your MIDI input or the [Keytracking piano](MPE_PIANO.md).
+When you select a row, Solstice loads that preset into the audio engine and shows its values in the editor. Each control, source, and graph shows the loaded preset. No value or preview from the previous preset or from the layout sample stays. The top bar shows a loading state with the preset name. Solstice releases held notes and disables both audition pianos. MIDI input accepts no new note until the new engine is ready. The top bar then shows the ready state, and you can play the preset from a MIDI input or the [Keytracking piano](MPE_PIANO.md).
 
 You can also audition presets from the keyboard while you play. With focus in the list, Up and Down load the previous or next preset in the filtered list, as in Equator2. The highlight always marks the loaded preset. Enter does nothing, and Escape closes the browser and keeps the loaded preset. The [preset browser](EDITOR_UI.md#preset-browser) rules give the full key behavior.
 
