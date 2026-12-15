@@ -569,8 +569,8 @@ std::filesystem::path referenceBinary (const std::filesystem::path& path)
 }
 
 ReferencePlugin inspectReferencePlugin (
-    juce::DynamicLibrary& module, const std::filesystem::path& path,
-    bool studioPlayer)
+    juce::DynamicLibrary& module, const std::filesystem::path& path = referencePath,
+    bool studioPlayer = false)
 {
     const auto binary = referenceBinary (path);
     const auto hash = solstice::win::sha256File (binary);
@@ -3424,12 +3424,24 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
     }
 }
 
+static void runIsolatedTransferCampaign (bool compressor);
+
+TEST_CASE("run isolated Compressor transfer campaign")
+{
+    runIsolatedTransferCampaign (true);
+}
+
 TEST_CASE("run isolated Model and Grain Delay transfer campaign")
+{
+    runIsolatedTransferCampaign (false);
+}
+
+static void runIsolatedTransferCampaign (bool compressor)
 {
     using namespace differential;
     juce::ScopedJuceInitialiser_GUI juce;
     juce::DynamicLibrary referenceModule;
-    const auto reference = inspectReferencePlugin (referenceModule, referencePath, false);
+    const auto reference = inspectReferencePlugin (referenceModule);
     REQUIRE_MESSAGE(reference.error.empty(), reference.error);
     const juce::File root (SOLSTICE_SOURCE_DIR);
     auto baseCase = std::find_if (
@@ -3438,19 +3450,22 @@ TEST_CASE("run isolated Model and Grain Delay transfer campaign")
     REQUIRE(baseCase != differentialManifest().end());
     const auto base = buildPreset (*baseCase);
     REQUIRE_MESSAGE(base.ok(), base.error);
-    const auto artifacts = differential::openArtifactRun ("model-grain-delay-isolated");
+    const auto campaign = compressor ? "compressor-isolated" : "model-grain-delay-isolated";
+    const auto artifacts = differential::openArtifactRun (campaign);
     const synth::LocalAssetResolver assets ({}, {});
     const auto midi = differential::fixedMidi (MidiFixture::Velocity);
     const auto filter = juce::String (
         std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") ? std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") : "");
     std::vector<differential::EffectCase> selected;
     for (const auto& item : differential::effectCases (root))
-        if (modelGrainDelayEffect (item)
+        if ((compressor ? item.type == preset::EffectType::Compressor : modelGrainDelayEffect (item))
             && (filter.isEmpty() || juce::String (item.family).containsIgnoreCase (filter)
                 || juce::String (item.id()).containsIgnoreCase (filter)))
             selected.push_back (item);
     REQUIRE_FALSE(selected.empty());
-    if (filter.isEmpty())
+    if (compressor && filter.isEmpty())
+        REQUIRE(selected.size() == 22);
+    else if (filter.isEmpty())
     {
         REQUIRE(selected.size() == 82);
         REQUIRE(std::count_if (selected.begin(), selected.end(),
@@ -3458,8 +3473,9 @@ TEST_CASE("run isolated Model and Grain Delay transfer campaign")
         REQUIRE(std::count_if (selected.begin(), selected.end(),
             [] (const auto& item) { return item.family == "Grain Delay"; }) == 36);
     }
+    const auto inputName = compressor ? "Compressor rack input" : "Delay rack input";
     const auto dryItem = differential::EffectCase {
-        "Delay rack input", "Effect 1 Type", "0", 1, preset::EffectType::Empty};
+        inputName, "Effect 1 Type", "0", 1, preset::EffectType::Empty};
     auto dryDefinition = delayDefinition (dryItem);
     const auto dryDocument = buildEffectPreset (base.value->document, dryItem);
     ReferenceReadback dryReadback;
@@ -3473,7 +3489,7 @@ TEST_CASE("run isolated Model and Grain Delay transfer campaign")
     REQUIRE(dryReadbackMatches);
     REQUIRE(exactRepeats (dry.renders));
     const auto dryAudio = differential::exportRenderPair (
-        artifacts, "Delay rack input", dry.renders, dry.latency, {}, {},
+        artifacts, inputName, dry.renders, dry.latency, {}, {},
         preRollFrames, frames);
     REQUIRE(dryAudio["equator2"].getArray()->size() == deterministicRepeats);
     REQUIRE(dryAudio["solstice"].getArray()->isEmpty());
@@ -3525,7 +3541,7 @@ TEST_CASE("run isolated Model and Grain Delay transfer campaign")
             row->setProperty ("status", "render-unavailable");
             row->setProperty (
                 "error", juce::String (referenceError.empty()
-                    ? "Equator2 did not return the effective delay state." : referenceError));
+                    ? "Equator2 did not return the expected effect state." : referenceError));
             row->setProperty ("audioFiles", differential::emptyAudioEvidence());
             evidence.add (juce::var (row.release()));
             ++counts[item.family]["render-unavailable"];
@@ -3641,15 +3657,15 @@ TEST_CASE("run isolated Model and Grain Delay transfer campaign")
     REQUIRE(rendered > 0);
     if (filter.isEmpty())
     {
-        REQUIRE(evidence.size() == 82);
-        REQUIRE(rendered == 82);
-        REQUIRE(audioPaths.size() == 328);
+        REQUIRE(evidence.size() == static_cast<int> (selected.size()));
+        REQUIRE(rendered == static_cast<int> (selected.size()));
+        REQUIRE(audioPaths.size() == selected.size() * 2 * deterministicRepeats);
         REQUIRE(
             artifacts.audioDirectory.findChildFiles (
                 juce::File::findFiles, false, "*.wav").size()
             == audioPaths.size() + 2);
         const auto dryFiles = artifacts.audioDirectory.findChildFiles (
-            juce::File::findFiles, false, "Delay_rack_input-*.wav");
+            juce::File::findFiles, false, compressor ? "Compressor_rack_input-*.wav" : "Delay_rack_input-*.wav");
         REQUIRE(dryFiles.size() == 2);
     }
     const auto output = artifacts.directory.getChildFile ("evidence.jsonl");
@@ -3662,7 +3678,8 @@ TEST_CASE("run isolated Model and Grain Delay transfer campaign")
     stream.flush();
     REQUIRE(stream.getStatus().wasOk());
     REQUIRE(differential::writeHtmlReport (
-        artifacts, "Solstice Model and Grain Delay differential report", evidence));
+        artifacts, compressor ? "Solstice Compressor differential report"
+                              : "Solstice Model and Grain Delay differential report", evidence));
     const auto reportFile = artifacts.directory.getChildFile ("report.html");
     const auto reportText = reportFile.loadFileAsString().toStdString();
     const auto occurrences = [&] (const std::string_view needle)
@@ -3693,7 +3710,7 @@ TEST_CASE("run isolated Model and Grain Delay transfer campaign")
     auto index = std::make_unique<juce::DynamicObject>();
     index->setProperty ("schema", "solstice.differential-run-index");
     index->setProperty ("schemaVersion", 2);
-    index->setProperty ("campaign", "model-grain-delay-isolated");
+    index->setProperty ("campaign", campaign);
     index->setProperty ("sourceCommit", juce::String (solstice::buildCommitFull));
     index->setProperty ("sourceCommitShort", juce::String (solstice::buildCommit));
     index->setProperty ("sourceDirty", sourceTreeDirty());
@@ -3782,6 +3799,8 @@ TEST_CASE("run isolated Model and Grain Delay transfer campaign")
             std::cout << " | " << status << ": " << count;
         std::cout << '\n';
     }
+    if (compressor)
+        CHECK(counts["Compressor"]["metric-pass"] == static_cast<int> (selected.size()));
 }
 
 TEST_CASE("run the cross-family differential campaign")

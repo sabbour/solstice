@@ -74,6 +74,8 @@ struct ModMatrixConnection
     AttributeValue weight;
     std::vector<ModMatrixNode> nodes;
     ByteSpan span;
+    /// True for an endpoint pair from an older file. Edits keep this flag in memory.
+    bool inherited = false;
 };
 
 /// One effect slot in EFFECT_CHAIN. The values and span share the source document lifetime.

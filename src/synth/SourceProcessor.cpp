@@ -432,6 +432,8 @@ public:
         config.decaySeconds = bounded (config.decaySeconds, 0.0F, 60.0F);
         config.sustainLevel = bounded (config.sustainLevel, 0.0F, 1.0F, 1.0F);
         config.releaseSeconds = bounded (config.releaseSeconds, 0.0F, 60.0F);
+        config.decayExponent = bounded (config.decayExponent, 0.25F, 4.0F, 1.0F);
+        config.releaseExponent = bounded (config.releaseExponent, 0.25F, 4.0F, 1.0F);
         config.pitchSemitones = bounded (config.pitchSemitones, -49.0F, 49.0F);
         config.wavetablePosition = bounded (config.wavetablePosition, 0.0F, 1.0F);
         config.wavetableSymmetry = bounded (config.wavetableSymmetry, -1.0F, 1.0F);
@@ -804,6 +806,20 @@ private:
         return usesRoutedMinimumAttack (voice) ? level * level : level;
     }
 
+    double decayLevel (const Voice& voice) const noexcept
+    {
+        const auto progress = voice.decayPosition / voice.decaySamples;
+        return 1.0 + (voice.sustainLevel - 1.0)
+            * (config.decayExponent == 1.0F ? progress : std::pow (progress, config.decayExponent));
+    }
+
+    double releaseLevel (const Voice& voice) const noexcept
+    {
+        const auto progress = std::max (0.0, voice.releasePosition) / voice.releaseSamples;
+        return voice.releaseStartEnvelope * (1.0 - (config.releaseExponent == 1.0F
+            ? progress : std::pow (progress, config.releaseExponent)));
+    }
+
     double releaseDuration (const Voice& voice) const noexcept
     {
         const auto samples = static_cast<double> (config.releaseSeconds) * sampleRate;
@@ -833,10 +849,7 @@ private:
             }
             if (voice.releasePosition >= 0.0)
                 voice.releasePosition = std::clamp (progress, 0.0, 1.0) * voice.releaseSamples;
-            voice.envelope =
-                voice.releaseStartEnvelope
-                * (1.0 - std::max (0.0, voice.releasePosition)
-                   / voice.releaseSamples);
+            voice.envelope = releaseLevel (voice);
             return;
         }
 
@@ -863,7 +876,7 @@ private:
             voice.decayPosition = std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
             voice.sustainLevel = config.sustainLevel;
             voice.envelope = voice.decaySamples > 0.0
-                ? 1.0 + (voice.sustainLevel - 1.0) * voice.decayPosition / voice.decaySamples
+                ? decayLevel (voice)
                 : voice.sustainLevel;
         }
         else
@@ -1164,11 +1177,7 @@ private:
             }
             else
             {
-                voice.envelope =
-                    voice.releaseStartEnvelope
-                    * (1.0
-                       - std::max (0.0, voice.releasePosition)
-                             / voice.releaseSamples);
+                voice.envelope = releaseLevel (voice);
             }
         }
         else if (voice.envelopeStage == EnvelopeStage::Attack)
@@ -1194,8 +1203,7 @@ private:
                 voice.decayPosition = 0.0;
             }
             else
-                voice.envelope = 1.0 + (voice.sustainLevel - 1.0)
-                    * voice.decayPosition / voice.decaySamples;
+                voice.envelope = decayLevel (voice);
         }
         else
             voice.envelope = voice.sustainLevel;

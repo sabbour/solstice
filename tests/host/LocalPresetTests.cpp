@@ -77,45 +77,30 @@ Render render(host::LiveAudioEngine& engine)
 }
 } // namespace
 
-TEST_CASE("named local presets compile to different sounds or name the blocked rule")
+TEST_CASE("Alumin Sub Bass, Creep Bell and init MPE produce distinct native audio")
 {
     const auto publicDocuments = solstice::win::knownFolder(solstice::win::KnownFolder::PublicDocuments);
     const auto documents = solstice::win::knownFolder(solstice::win::KnownFolder::Documents);
     if (!publicDocuments.status.ok || !documents.status.ok)
         std::exit(77);
     const auto factory = publicDocuments.path / "ROLI" / "Equator2" / "Factory Library" / "Presets";
-    struct Case
-    {
-        std::filesystem::path path;
-        std::string blockedBy;
-    };
-    const std::vector<Case> cases {
-        { documents.path / "ROLI" / "Equator2" / "Presets" / "init MPE.equatorpreset", {} },
-        { factory / "Electric Himalaya" / "MPE" / "Alumin Sub Bass.equatorpreset",
-          "Effect 10 (Compressor) is unsupported." },
-        { factory / "Rozz3r" / "MPE" / "Creep Bell.equatorpreset",
-          "Effect 12 (Compressor) is unsupported." },
+    const std::filesystem::path paths[] {
+        documents.path / "ROLI" / "Equator2" / "Presets" / "init MPE.equatorpreset",
+        factory / "Electric Himalaya" / "MPE" / "Alumin Sub Bass.equatorpreset",
+        factory / "Rozz3r" / "MPE" / "Creep Bell.equatorpreset",
     };
 
     std::vector<Render> renders;
-    for (const auto& item : cases)
+    for (const auto& path : paths)
     {
-        auto bytes = readFile(item.path);
+        INFO(path.filename().u8string());
+        auto bytes = readFile(path);
         if (!bytes)
             std::exit(77);
         const auto document = sessionDocument(std::move(*bytes));
         REQUIRE(document != nullptr);
         auto compiled = host::compilePresetEngine(*document, 48000.0);
-        INFO(item.path.filename().u8string());
-        INFO(compiled.error);
-        MESSAGE(item.path.filename().u8string() << ": " << (compiled.ok() ? "compiled" : compiled.error));
-        if (!compiled.ok())
-        {
-            // A blocked preset must name the exact rule, so the editor can show why the previous sound continues.
-            REQUIRE_FALSE(item.blockedBy.empty());
-            CHECK(compiled.error == item.blockedBy);
-            continue;
-        }
+        REQUIRE_MESSAGE(compiled.ok(), compiled.error);
         const auto rendered = render(*compiled.engine);
         MESSAGE("hash " << rendered.hash << " rms " << rendered.rms);
         CHECK(rendered.rms > 1.0e-4);
@@ -126,5 +111,4 @@ TEST_CASE("named local presets compile to different sounds or name the blocked r
         }
         renders.push_back(rendered);
     }
-    CHECK_FALSE(renders.empty());
 }

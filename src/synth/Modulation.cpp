@@ -12,7 +12,7 @@ bool ModulationCurveResult::valid() const noexcept
 
 ModulationCurveResult compileModulationCurve (
     const ModulationCurveInput* points, const std::size_t pointCount,
-    const float minimum, const float maximum) noexcept
+    const float minimum, const float maximum, const bool expression) noexcept
 {
     ModulationCurveResult result;
     if (! std::isfinite (minimum) || ! std::isfinite (maximum) || minimum >= maximum)
@@ -47,7 +47,7 @@ ModulationCurveResult compileModulationCurve (
             result.error = ModulationCurveError::InvalidCoordinate;
             return result;
         }
-        if (point.coefficient != 0.0F)
+        if (std::abs (point.coefficient) > (expression ? 1.0F : 0.0F))
         {
             result.error = ModulationCurveError::UnsupportedCoefficient;
             return result;
@@ -77,7 +77,9 @@ float evaluateModulationCurve (
         const auto& second = curve.points[index];
         if (value <= second.x)
         {
-            const auto fraction = (value - first.x) / (second.x - first.x);
+            auto fraction = (value - first.x) / (second.x - first.x);
+            if (first.coefficient != 0.0F)
+                fraction = std::pow (fraction, std::exp2 (2.0F * first.coefficient));
             return first.y + fraction * (second.y - first.y);
         }
     }

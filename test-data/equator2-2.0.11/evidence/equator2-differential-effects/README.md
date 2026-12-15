@@ -35,7 +35,7 @@ Each family follows one cycle: select a representative and a control, confirm or
 | Model Delay | 46 | 34 metric passes | 12 | 0 | Full family completed twice with no protected regressions | Full 82-row reports at `model-grain-delay-isolated-20261215T031925_776-0800` and `model-grain-delay-isolated-20261215T033426_203-0800`; each has 328 case WAV files and 2 dry inputs. Both runs use EffectRack source hash `B9BFC9CE4A36788CA7CBCC8AD7FE8EB550E11C0CAC71AE5DB45B113C5B5D9D6A`. | Resolve the 12 remaining mismatches one at a time. |
 | Grain Delay | 36 | 3 metrics, 874 / 1,512 | 33 | 0 | Exact, hold | Included in the same fresh 82-row report. | Resume after the Model Delay transfer fix. |
 | Big Reverb | 30 + 1 self-control | 1 control | 30 strict | 0 | Late-tail unresolved | Fresh 31-row report at `20261215-081404Z-reverb`; maximum residual is `0.0138705`. | Confirm one tail mechanism, then run the focused control and all 30 strict cases. |
-| Compressor | 22 | Reference captured | Native not rendered | 0 | Queued | 22 setting transfers plus 1 empty control; each has `.f32` audio and metadata. | Add the native DSP, then render the full 22-case family report. |
+| Compressor | 22 | 22 | 0 | 0 | All isolated cases pass | 88 case WAV files and 2 dry inputs. See [Compressor transfer](#compressor-transfer). | Run the isolated campaign after a change to the detector or wet path. |
 | Field ledger | 458 | 0 proven | — | 439 unlinked | Diagnostic | `python tools/schema/parity_ledger.py --summary`; no A/B audio in the ledger. | Prove active mutations with generated or owned assets. |
 | Musical campaign | Not started | — | — | — | Queued | Local report only after implementation. | Add generated tones, chord, pad, bass, pluck, and tails. |
 
@@ -63,6 +63,16 @@ The base compiler accepts 231 cases and rejects 325 cases. The rejected cases in
 | Utility Gain | 6 | 18 | Output RMS mismatch | 0.001059863289 |
 
 The neutral EQ has the same output RMS as the empty rack in each engine. The empty rack mismatch remains after the routing fix. The other default results show differences without isolating a DSP cause.
+
+## Compressor transfer
+
+Run `.\build\x64-release\tests\host\solstice_tests_host_differential.exe '--test-case=run isolated Compressor transfer campaign'` with `SOLSTICE_DIFFERENTIAL_ARTIFACT_ROOT` set to the local report directory. Clear `SOLSTICE_DIFFERENTIAL_FILTER` for the full family.
+
+The campaign tests the default slot and three values for each of seven settings. Both engines use the same input from an empty Equator2 rack. Each case has two reference renders and two native rack renders. The test checks parameter readback, repeat equality, 42 metrics per case, and the residual between the stereo waveforms.
+
+In `compressor-isolated-20261215T132132_932-0800`, all 924 metrics and all 22 residuals passed. The largest residual RMS was `1.34816857e-7` at maximum In Gain and maximum Out Gain in separate cases. The limit was `3.0517578125e-5`. The EffectRack source hash was `C888D798C46D3A89BCFE08B18CD80239A4A9E39C705D3561CF8F34806703B816`. The runner hash was `C2BB37FA51889D61B9DF82492084B4C58250BB917FF4637A80B2D0797ADDBE06`.
+
+The default signal stays below Threshold. Separate captures at a lower threshold drove the detector through Attack and Release. The detector follows the absolute stereo average before In Gain. Its attack and release times set the time to halve the difference between the detector and the input level.
 
 ## Room Reverb transfer
 

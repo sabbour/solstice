@@ -1715,6 +1715,13 @@ TEST_CASE("a shared ADSR envelope controls a sample source")
     CHECK(output.left[39] == doctest::Approx (0.02 * centerGain * 0.992));
     CHECK(std::all_of (output.left.begin() + 40, output.left.end(),
         [] (float sample) { return sample == 0.0F; }));
+
+    config.decayExponent = 2.0F;
+    config.releaseExponent = 0.5F;
+    const auto curved = render (config, events, 50, 1000.0);
+    CHECK(curved.left[15] == doctest::Approx (0.65 * centerGain * 0.992));
+    CHECK(curved.left[35] == doctest::Approx (0.2 * (1.0 - std::sqrt (0.5)) * centerGain * 0.992));
+    CHECK(curved.left[40] == 0.0F);
 }
 
 TEST_CASE("a routed Amp Envelope releases on the voice timing grid")
@@ -1836,6 +1843,50 @@ TEST_CASE("route curves evaluate in fixed storage and report unsupported shapes"
     curved[1].coefficient = 0.1F;
     CHECK(compileModulationCurve (curved.data(), curved.size()).error
         == ModulationCurveError::UnsupportedCoefficient);
+
+    curved[1].coefficient = 0.5F;
+    const auto expression = compileModulationCurve (curved.data(), curved.size(), 0.0F, 1.0F, true);
+    REQUIRE(expression.valid());
+    CHECK(evaluateModulationRoute (expression.curve, 1.0F, 0.75F) == doctest::Approx (0.75));
+    curved[1].coefficient = 1.1F;
+    CHECK_FALSE(compileModulationCurve (curved.data(), curved.size(), 0.0F, 1.0F, true).valid());
+}
+
+TEST_CASE("an upgrade keeps existing routes without accepting new unsupported routes")
+{
+    const GeneratedAssets assets;
+    const auto base = replaceOnce (*graphDocument()->bytes(), "2.0.11", "2.0.9");
+    const auto upgrade = [&] (const std::string& route)
+    {
+        auto bytes = base;
+        bytes.insert (bytes.find ("</MODMATRIX>"), route + connection ("Glidetracking:0", "Source 1:1"));
+        const auto older = preset::parse (std::move (bytes));
+        REQUIRE(older.document);
+        const auto upgraded = preset::upgradeTo2011 (*older.document);
+        REQUIRE(upgraded.valid());
+        return graphEdit (*upgraded.document, "Source 1 Level", "0.5");
+    };
+
+    const auto route = connection ("LFO 1:0", "Source 1:1");
+    const auto edited = upgrade (route);
+    const auto compiled = compileRuntimePreset (*edited, assets);
+    REQUIRE(compiled.preset);
+    REQUIRE(compiled.preset->modulationRouteCount == 1);
+    CHECK(compiled.preset->modulationRoutes[0].source == solstice::synth::RuntimeModulationSource::Glide);
+    const auto plan = preset::planModMatrixAdd (*edited, "LFO 2:0", "Source 1:1");
+    REQUIRE(plan.valid());
+    const auto changed = preset::apply (*edited, plan.plan);
+    REQUIRE(changed.valid());
+    const auto rejected = compileRuntimePreset (*changed.document, assets);
+    REQUIRE_FALSE(rejected.preset);
+    CHECK(rejected.diagnostics.front().error == RuntimePresetError::UnsupportedRoute);
+
+    const auto invalid = upgrade (connection ("LFO 1:0", "Source 99:1"));
+    CHECK_FALSE(compileRuntimePreset (*invalid, assets).preset);
+    const auto curved = upgrade (replaceOnce (route, "coef=\"0.0\"", "coef=\"0.5\""));
+    CHECK_FALSE(compileRuntimePreset (*curved, assets).preset);
+    const auto duplicate = upgrade (route + route);
+    CHECK_FALSE(compileRuntimePreset (*duplicate, assets).preset);
 }
 
 TEST_CASE("the compiler reports unsupported route curves and route rules")
@@ -3016,6 +3067,38 @@ TEST_CASE("the compiler reads Chorus settings for the active slot and uses omitt
     CHECK(chorus.speed == 0.3F);
     CHECK(chorus.stereoWidth == 0.5F);
     CHECK(chorus.dryWet == 0.25F);
+}
+
+TEST_CASE("the compiler reads all Compressor settings and the older Mix field")
+{
+    const auto base = graphDocument (0x3FU, "1", "1", "0", {
+        {"Effect 10 Type", "11"}, {"Effect 10 Enabled", "1"}
+    });
+    auto document = graphEffect (*base, 12, preset::EffectType::Compressor);
+    document = graphEdit (*document, "Effect 12 Compressor In Gain", "0.1");
+    document = graphEdit (*document, "Effect 12 Compressor Threshold", "0.2");
+    document = graphEdit (*document, "Effect 12 Compressor Ratio", "0.3");
+    document = graphEdit (*document, "Effect 12 Compressor Attack", "0.4");
+    document = graphEdit (*document, "Effect 12 Compressor Release", "0.5");
+    document = graphEdit (*document, "Effect 12 Compressor Out Gain", "0.6");
+    document = graphEdit (*document, "Effect 12 Compressor Dry / Wet", "0.7");
+    auto bytes = *document->bytes();
+    bytes.insert (bytes.find ("  <PARAM "), "  <PARAM id=\"Effect 10 Compressor Mix\" value=\"0.25\"/>\r\n");
+    const auto parsed = preset::parse (std::move (bytes));
+    REQUIRE(parsed.valid());
+    const auto compiled = compileRuntimePreset (*parsed.document, GeneratedAssets {});
+    REQUIRE(compiled.preset);
+    const auto& slots = compiled.preset->effects.slots;
+    CHECK(slots[9].compressor.dryWet == 0.25F);
+    CHECK(slots[9].compressor.threshold == 0.8F);
+    const auto& c = slots[11].compressor;
+    CHECK(c.inGain == 0.1F);
+    CHECK(c.threshold == 0.2F);
+    CHECK(c.ratio == 0.3F);
+    CHECK(c.attack == 0.4F);
+    CHECK(c.release == 0.5F);
+    CHECK(c.outGain == 0.6F);
+    CHECK(c.dryWet == 0.7F);
 }
 
 TEST_CASE("the compiler models the measured delay length load state")

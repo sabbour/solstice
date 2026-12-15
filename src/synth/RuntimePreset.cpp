@@ -322,6 +322,38 @@ std::optional<std::size_t> sourceCoarseDestination (
     return static_cast<std::size_t> (numberText[0] - '1');
 }
 
+bool inheritedBaseSetting (const preset::ModMatrixConnection& connection, const Parameters& parameters)
+{
+    if (! connection.inherited)
+        return false;
+    const auto destination = preset::routeDestinationField (connection.destination);
+    if (! destination)
+        return false;
+    // Older effects use different field names. Check the slot, not the current setting name.
+    const auto effect = connection.destination.compare (0, 7, "Effect ") == 0;
+    const auto field = effect
+        ? connection.destination.substr (0, connection.destination.find (':')) + " Type"
+        : destination->field;
+    const auto& defaults = preset::baseline().parameters;
+    if (! parameters.count (field)
+        && std::none_of (defaults.begin(), defaults.end(),
+            [&] (const auto& item) { return item.id == field; }))
+        return false;
+    const std::string_view source = connection.source;
+    if (macroSourceIndex (source) || source == "Amp Envelope:0")
+        return true;
+    const auto instance = [source] (std::string_view prefix, char first, char last)
+    {
+        return source.size() == prefix.size() + 3 && source.substr (0, prefix.size()) == prefix
+            && source[prefix.size()] >= first && source[prefix.size()] <= last
+            && source.substr (prefix.size() + 1) == ":0";
+    };
+    return instance ("Envelope ", '2', '5') || instance ("LFO ", '1', '5')
+        || instance ("Math ", '1', '4') || instance ("Strike ", '1', '4')
+        || instance ("Slide ", '1', '4') || instance ("Press ", '1', '4')
+        || instance ("Glide ", '1', '4') || instance ("Lift ", '1', '4');
+}
+
 void compileMpeCurves (
     const preset::PresetDocument& document, RuntimePreset& runtime,
     RuntimePresetResult& result)
@@ -446,7 +478,7 @@ void compileMpeCurves (
         const auto curve = parsed
             ? compileModulationCurve (
                 points.data(), expression.points.size(),
-                family->minimum, family->maximum)
+                family->minimum, family->maximum, true)
             : ModulationCurveResult { {}, ModulationCurveError::InvalidCoordinate};
         if (! curve.valid())
         {
@@ -464,8 +496,8 @@ std::optional<RuntimeAmpEnvelope> compileAmpEnvelope (const Parameters& paramete
         || number (parameters, "Amp Envelope BPM Sync Enabled") != 0.0)
         return std::nullopt;
     if (number (parameters, "Amp Envelope Attack Slope") != 0.0
-        || number (parameters, "Amp Envelope Decay Slope") != 0.0
-        || number (parameters, "Amp Envelope Release Slope") != 0.0)
+        || std::abs (number (parameters, "Amp Envelope Decay Slope")) > 1.0
+        || std::abs (number (parameters, "Amp Envelope Release Slope")) > 1.0)
         return std::nullopt;
 
     const auto time = [&] (const std::string& field, double offset)
@@ -632,6 +664,18 @@ void compileEffects (EffectRackConfig& effects, const Parameters& parameters,
                                            : EqualizerBandType::Peak;
                 }
                 break;
+            case EffectType::Compressor:
+            {
+                auto& c = slot.compressor;
+                c.inGain = unit ("Compressor In Gain", c.inGain);
+                c.threshold = unit ("Compressor Threshold", c.threshold);
+                c.ratio = unit ("Compressor Ratio", c.ratio);
+                c.attack = unit ("Compressor Attack", c.attack);
+                c.release = unit ("Compressor Release", c.release);
+                c.outGain = unit ("Compressor Out Gain", c.outGain);
+                c.dryWet = unit ("Compressor Dry / Wet", unit ("Compressor Mix", c.dryWet));
+                break;
+            }
             case EffectType::Chorus:
                 slot.chorus = {
                     unit ("Chorus Depth", slot.chorus.depth),
@@ -912,8 +956,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     {
         const bool unsupportedShape =
             number (parameters, "Amp Envelope Attack Slope") != 0.0
-            || number (parameters, "Amp Envelope Decay Slope") != 0.0
-            || number (parameters, "Amp Envelope Release Slope") != 0.0;
+            || std::abs (number (parameters, "Amp Envelope Decay Slope")) > 1.0
+            || std::abs (number (parameters, "Amp Envelope Release Slope")) > 1.0;
         result.diagnostics.push_back ({
             unsupportedShape ? RuntimePresetError::UnsupportedCurveShape
                              : RuntimePresetError::UnsupportedEnvelopeRule,
@@ -922,6 +966,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     else
     {
         runtime.ampEnvelope = *ampEnvelope;
+        const auto decay = std::exp2 (2.0F * static_cast<float> (number (parameters, "Amp Envelope Decay Slope")));
+        const auto release = std::exp2 (2.0F * static_cast<float> (number (parameters, "Amp Envelope Release Slope")));
         for (auto& source : runtime.sources)
         {
             source.config.envelopeLevel = runtime.ampEnvelope.level;
@@ -929,6 +975,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             source.config.decaySeconds = runtime.ampEnvelope.decaySeconds;
             source.config.sustainLevel = runtime.ampEnvelope.sustainLevel;
             source.config.releaseSeconds = runtime.ampEnvelope.releaseSeconds;
+            source.config.decayExponent = decay;
+            source.config.releaseExponent = release;
         }
     }
     runtime.outputGains[0] = static_cast<float> (std::clamp (
@@ -943,28 +991,20 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         result.diagnostics.push_back ({
             RuntimePresetError::RouteLimitExceeded, 0, {}, 0, runtime.modulationRoutes.size() + 1});
     }
-    std::array<bool, 3> ampOutputs {};
-    std::array<bool, 6> glideSources {};
-    std::array<std::array<bool, 6>, performanceControlCount>
-        macroSources {};
-    bool strikeAmpEnvelope = false;
+    std::set<std::pair<std::string_view, std::string_view>> routes;
     for (std::size_t route = 0;
          route < document.connections().size() && route < runtime.modulationRoutes.size();
          ++route)
     {
         const auto& connection = document.connections()[route];
-        RuntimeModulationSource source;
-        RuntimeModulationDestination destination;
+        RuntimeModulationSource source {};
+        RuntimeModulationDestination destination {};
         std::size_t target = 0;
-        if (connection.source == "Amp Envelope:0")
+        bool baseSetting = false;
+        const auto output = outputDestination (connection.destination);
+        const auto targetSource = sourceCoarseDestination (connection.destination);
+        if (connection.source == "Amp Envelope:0" && output)
         {
-            const auto output = outputDestination (connection.destination);
-            if (! output)
-            {
-                result.diagnostics.push_back ({
-                    RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
-                continue;
-            }
             source = RuntimeModulationSource::AmpEnvelope;
             destination = *output;
         }
@@ -974,35 +1014,21 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             source = RuntimeModulationSource::Strike;
             destination = RuntimeModulationDestination::AmpEnvelopeLevel;
         }
-        else if (connection.source == "Glidetracking:0")
+        else if (connection.source == "Glidetracking:0" && targetSource)
         {
-            const auto targetSource =
-                sourceCoarseDestination (connection.destination);
-            if (! targetSource)
-            {
-                result.diagnostics.push_back ({
-                    RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
-                continue;
-            }
             source = RuntimeModulationSource::Glide;
             destination = RuntimeModulationDestination::SourceCoarse;
             target = *targetSource;
         }
-        else if (const auto macro = macroSourceIndex (connection.source))
+        else if (const auto macro = macroSourceIndex (connection.source); macro && targetSource)
         {
-            const auto targetSource =
-                sourceCoarseDestination (connection.destination);
-            if (! targetSource)
-            {
-                result.diagnostics.push_back ({
-                    RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
-                continue;
-            }
             source = static_cast<RuntimeModulationSource> (
                 static_cast<int> (RuntimeModulationSource::Macro1) + *macro);
             destination = RuntimeModulationDestination::SourceCoarse;
             target = *targetSource;
         }
+        else if (inheritedBaseSetting (connection, parameters))
+            baseSetting = true;
         else
         {
             result.diagnostics.push_back ({
@@ -1052,37 +1078,15 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                 RuntimePresetError::UnsupportedCurveShape, 0, {}, 0, route + 1});
             continue;
         }
+        if (! routes.emplace (connection.source, connection.destination).second)
+            result.diagnostics.push_back ({
+                RuntimePresetError::DuplicateRoute, 0, {}, 0, route + 1});
+        // Keep the stored setting when an older file routes a control outside the live graph.
+        if (baseSetting)
+            continue;
         runtime.modulationRoutes[runtime.modulationRouteCount++] = {
             source, destination, target,
             static_cast<float> (*weight), curve.curve};
-        bool duplicate = false;
-        if (source == RuntimeModulationSource::AmpEnvelope)
-        {
-            const auto output = static_cast<std::size_t> (destination);
-            duplicate = ampOutputs[output];
-            ampOutputs[output] = true;
-        }
-        else if (source == RuntimeModulationSource::Strike)
-        {
-            duplicate = strikeAmpEnvelope;
-            strikeAmpEnvelope = true;
-        }
-        else if (source == RuntimeModulationSource::Glide)
-        {
-            duplicate = glideSources[target];
-            glideSources[target] = true;
-        }
-        else if (source >= RuntimeModulationSource::Macro1
-                 && source <= RuntimeModulationSource::Macro5)
-        {
-            const auto macro = static_cast<std::size_t> (source)
-                - static_cast<std::size_t> (RuntimeModulationSource::Macro1);
-            duplicate = macroSources[macro][target];
-            macroSources[macro][target] = true;
-        }
-        if (duplicate)
-            result.diagnostics.push_back ({
-                RuntimePresetError::DuplicateRoute, 0, {}, 0, route + 1});
     }
     if (! result.diagnostics.empty() || assets == nullptr)
         return result;

@@ -30,7 +30,7 @@ struct ModulationCurveInput
 };
 
 /**
- * One compiled linear transfer curve in fixed storage.
+ * One compiled transfer curve in fixed storage.
  * The curve owns all points. The audio thread can evaluate it without allocation or failure.
  */
 struct ModulationCurve
@@ -51,17 +51,18 @@ struct ModulationCurveResult
 };
 
 /**
- * Compiles proven linear points into fixed runtime storage.
+ * Compiles points into fixed runtime storage.
  * The caller keeps the input array alive only for this call. No function in this contract allocates.
  * The coordinate range defaults to 0 to 1. MPE Glide and relative Slide curves use -1 to 1.
- * Nonzero coefficients, coordinates outside the range, and unordered X values return an error.
+ * Expression curves accept coefficients from -1 to 1. Route curves require zero.
+ * Invalid coefficients, coordinates outside the range, and unordered X values return an error.
  */
 [[nodiscard]] ModulationCurveResult compileModulationCurve (
     const ModulationCurveInput* points, std::size_t pointCount,
-    float minimum = 0.0F, float maximum = 1.0F) noexcept;
+    float minimum = 0.0F, float maximum = 1.0F, bool expression = false) noexcept;
 
 /**
- * Evaluates one compiled curve with linear interpolation.
+ * Evaluates one compiled curve. A zero coefficient gives linear interpolation.
  * Values outside the first and last X coordinates use the nearest endpoint.
  * The curve must remain valid for this call. This function cannot fail or allocate.
  */

@@ -309,35 +309,9 @@ UpgradeResult upgradeTo2011(const PresetDocument& document)
     if (!tailInsertions.empty())
         edits.push_back({tailOffset, tailOffset, std::move(tailInsertions), "EQUATOR_PRESET.defaults", ""});
 
-    std::sort(edits.begin(), edits.end(), [](const Edit& left, const Edit& right) {
-        if (left.start != right.start)
-            return left.start < right.start;
-        return left.end < right.end;
-    });
-
-    for (std::size_t index = 1; index < edits.size(); ++index)
-    {
-        if (edits[index].start < edits[index - 1].end
-            || (edits[index].start == edits[index - 1].start && edits[index].end == edits[index - 1].end))
-        {
-            return failure("overlap", "Upgrade edits overlap.", edits[index].start);
-        }
-    }
-
-    std::string candidate;
-    candidate.reserve(bytes.size() + 512);
-    std::size_t cursor = 0;
-    for (const Edit& edit : edits)
-    {
-        candidate.append(bytes, cursor, edit.start - cursor);
-        candidate.append(edit.replacement);
-        cursor = edit.end;
-    }
-    candidate.append(bytes, cursor, bytes.size() - cursor);
-
-    ParseResult parsed = parse(std::move(candidate));
+    auto parsed = apply(document, {document.revision(), std::move(edits)});
     if (!parsed.valid())
-        return {nullptr, parsed.diagnostics()};
+        return {nullptr, std::move(parsed.diagnostics)};
 
     return {std::move(parsed.document), {}};
 }

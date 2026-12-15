@@ -103,6 +103,18 @@ struct ChorusConfig
     float dryWet = 0.25F;
 };
 
+/** Copied Compressor settings in preset units. Any thread can copy them without failure. */
+struct CompressorConfig
+{
+    float inGain = 2.0F / 7.0F;
+    float threshold = 0.8F;
+    float ratio = 0.2168992F;
+    float attack = 0.20006669F;
+    float release = 0.69567633F;
+    float outGain = 2.0F / 7.0F;
+    float dryWet = 1.0F;
+};
+
 /** One compiled Room Reverb setting group. Any thread can copy it without failure. */
 struct RoomReverbConfig
 {
@@ -194,6 +206,7 @@ struct EffectSlotConfig
     // Utility coefficients map left and right input to each output before lane gain.
     std::array<std::array<float, 2>, 2> utilityStereo {{{1.0F, 0.0F}, {0.0F, 1.0F}}};
     ChorusConfig chorus;
+    CompressorConfig compressor;
 };
 
 /**

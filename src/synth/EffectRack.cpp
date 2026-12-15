@@ -265,6 +265,51 @@ struct EqualizerState
     std::array<std::array<detail::Biquad::History, 5>, 2> histories {};
 };
 
+struct CompressorState
+{
+    CompressorState (const CompressorConfig& config, double sampleRate)
+    {
+        const CompressorConfig defaults;
+        const auto pole = [sampleRate] (double value, double low, double high)
+        {
+            const auto seconds = low + (high - low) * value * value * value;
+            return static_cast<float> (std::exp2 (-1.0 / (sampleRate * seconds)));
+        };
+        attack = pole (unit (config.attack, defaults.attack), 0.0001, 0.1);
+        release = pole (unit (config.release, defaults.release), 0.01, 2.0);
+        threshold = std::pow (10.0, 3.0 * (unit (config.threshold, defaults.threshold) - 1.0));
+        const auto ratio = 1.0 + std::pow (50.0, unit (config.ratio, defaults.ratio));
+        exponent = 1.0 - 1.0 / ratio;
+        // The detector reads the original stereo average, so both gains act on the wet signal.
+        const auto gains = unit (config.inGain, defaults.inGain) + unit (config.outGain, defaults.outGain);
+        gain = std::pow (10.0, (70.0 * gains - 40.0) / 20.0);
+        mix = unit (config.dryWet, defaults.dryWet);
+        reset();
+    }
+
+    void reset() noexcept { envelope = std::max (0.25, threshold); }
+
+    void process (float& left, float& right) noexcept
+    {
+        const double l = finiteValue (left), r = finiteValue (right);
+        const auto level = std::max (threshold, std::abs (0.5 * (l + r)));
+        envelope += (level - envelope) * (1.0 - (level > envelope ? attack : release));
+        const auto scale = gain * std::pow (threshold / envelope, exponent);
+        const auto blend = [this, scale] (double dry)
+        {
+            // The measured soft clip reaches a flat peak at twice its output ceiling.
+            constexpr double ceiling = 0.9999843;
+            const auto x = std::clamp (dry * scale / (2.0 * ceiling), -1.0, 1.0);
+            const auto wet = 2.0 * ceiling * x * (1.0 - x * x * (1.0 - 0.5 * std::abs (x)));
+            return finiteSample (dry + mix * (wet - dry));
+        };
+        left = blend (l);
+        right = blend (r);
+    }
+
+    double attack, release, threshold, exponent, gain, mix, envelope;
+};
+
 struct ChorusState
 {
     ChorusState (const ChorusConfig& config, double sampleRate)
@@ -1219,6 +1264,7 @@ struct SlotState
     std::unique_ptr<BitcrusherState> bitcrusher;
     std::unique_ptr<SimpleDistortionState> simpleDistortion;
     std::unique_ptr<EqualizerState> equalizer;
+    std::unique_ptr<CompressorState> compressor;
     std::unique_ptr<ChorusState> chorus;
     std::unique_ptr<RoomReverbState> roomReverb;
     std::unique_ptr<SchroederReverbState> bigReverb;
@@ -1245,6 +1291,9 @@ struct SlotState
                 break;
             case EffectType::Equalizer:
                 equalizer = std::make_unique<EqualizerState> (config.equalizer, sampleRate);
+                break;
+            case EffectType::Compressor:
+                compressor = std::make_unique<CompressorState> (config.compressor, sampleRate);
                 break;
             case EffectType::Chorus:
                 chorus = std::make_unique<ChorusState> (config.chorus, sampleRate);
@@ -1313,6 +1362,10 @@ struct SlotState
                     right[frame] = bitcrusher->process (right[frame], 1);
                     bitcrusher->advance();
                 }
+                break;
+            case EffectType::Compressor:
+                for (std::size_t frame = 0; frame < frames; ++frame)
+                    compressor->process (left[frame], right[frame]);
                 break;
             case EffectType::SimpleDistortion:
                 for (std::size_t frame = 0; frame < frames; ++frame)
@@ -1395,6 +1448,8 @@ struct SlotState
             simpleDistortion->reset();
         if (equalizer)
             equalizer->reset();
+        if (compressor)
+            compressor->reset();
         if (chorus)
             chorus->reset();
         if (roomReverb)

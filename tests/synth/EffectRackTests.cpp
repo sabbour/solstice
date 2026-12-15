@@ -169,6 +169,61 @@ TEST_CASE("effects bypass leaves both lane buffers unchanged")
     CHECK(lanes.fx2Left == expected.fx2Left);
 }
 
+TEST_CASE("Compressor tracks the stereo average across blocks and resets its detector")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::Compressor;
+    slot.enabled = true;
+    slot.compressor.threshold = 2.0F / 3.0F;
+    slot.compressor.ratio = 0.0F;
+    slot.compressor.attack = 0.0F;
+    slot.compressor.release = 0.0F;
+    EffectRack rack (config, 10000.0);
+    const auto block = [&] (float left, float right)
+    {
+        LaneBuffer<100> lanes;
+        lanes.fx1Left.fill (left);
+        lanes.fx1Right.fill (right);
+        rack.processBlock (lanes.fx1Left.data(), lanes.fx1Right.data(),
+                           lanes.fx2Left.data(), lanes.fx2Right.data(), 100);
+        return lanes;
+    };
+
+    // At 10 kHz, one sample halves the attack error. A full block halves the release error.
+    const auto loud = block (0.75F, 0.25F);
+    CHECK(loud.fx1Left.front() == doctest::Approx (0.3741805));
+    CHECK(loud.fx1Right.front() == doctest::Approx (0.1285789));
+    CHECK(loud.fx1Left.back() == doctest::Approx (0.3267675));
+    const auto side = block (0.125F, -0.125F);
+    CHECK(side.fx1Left.back() == doctest::Approx (0.0720765));
+    CHECK(side.fx1Right.back() == -side.fx1Left.back());
+    rack.reset();
+    CHECK(block (0.75F, 0.25F).fx1Left == loud.fx1Left);
+}
+
+TEST_CASE("Compressor applies both gains and soft clipping before the dry mix")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[11];
+    slot.type = EffectType::Compressor;
+    slot.enabled = true;
+    slot.compressor.inGain = 0.5F;
+    slot.compressor.outGain = 0.5F;
+    for (const auto mix : {0.0F, 0.5F, 1.0F})
+    {
+        slot.compressor.dryWet = mix;
+        Lanes lanes;
+        lanes.fx2Left.fill (0.125F);
+        lanes.fx2Right.fill (-0.01F);
+        process (config, lanes);
+        CHECK(lanes.fx2Left.front() == doctest::Approx (0.125 + mix * (0.9999843 - 0.125)));
+        CHECK(lanes.fx2Right.front() == doctest::Approx (-0.01 - mix * 0.298947));
+    }
+}
+
 TEST_CASE("Bitcrusher reduces sample rate and amplitude resolution")
 {
     EffectRackConfig neutral;

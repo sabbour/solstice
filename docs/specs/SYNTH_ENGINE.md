@@ -24,6 +24,8 @@ The Solstice engine compiles the immutable preset document before audio starts. 
 
 The compiler reports a blocked preset when it cannot resolve a required asset or a required sound rule. The active audio engine keeps the last sound until a new compiled preset is ready. The application then swaps the completed runtime state at a safe audio boundary.
 
+An older preset can contain modulation connections that the native engine cannot move. During an upgrade, Solstice keeps those connections and plays their known destinations at the stored settings. It still applies the live routes that it supports. Unknown destinations, invalid curves, and new unsupported connections stop compilation.
+
 Unknown bytes remain part of the saved preset, but they do not enter the runtime graph. A missing optional rule cannot change the saved bytes. The UI marks the affected control or asset as read-only and names the blocked rule.
 
 ### Play a source
@@ -60,11 +62,11 @@ The preset parser exposes each Keytracking mode and point list. It also exposes 
 
 The six source slots share the Amp Envelope settings. The compiler accepts `Amp Envelope:0` routes to `Output Mixer Gain:0`, `Output Mixer Gain:1`, and `Output Mixer Gain:2`. The processor evaluates the curve for each voice. It adds the result to the linear base gain of the bus, then clamps the sum to 0 to 1. The filter sends and direct source sends join before these gains apply.
 
-A route can use a positive or negative amount. Duplicate destinations and unsupported source or destination IDs stop compilation. The compiler accepts the `ADS-R` repeat type, an unsynced envelope, and linear envelope slopes. Other repeat, sync, slope, or curve rules stop compilation. The processor uses fixed voice state.
+A route can use a positive or negative amount. Duplicate connections and unknown source or destination IDs stop compilation. The compiler accepts the `ADS-R` repeat type, an unsynced envelope, and a linear attack. Decay and Release use the same slope curve as the envelope graph. The processor uses fixed voice state.
 
 An Amp Envelope output route gives short nonzero attacks a minimum ramp of 2.25 ms. A longer attack with all output base gains at zero starts with a 2.5 ms hold. Routed release follows a voice timing grid of 109 frames at 48 kHz.
 
-The five MPE curve families use the native `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, and `LIFT` blocks. Each family stores four ordered curves in fixed runtime storage. An empty stored curve gives the identity transfer. The engine applies the observed Slide absolute or relative coordinate mode before the modulation calculation.
+The five MPE curve families use the native `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, and `LIFT` blocks. Each family stores four ordered curves in fixed runtime storage. An empty stored curve gives the identity transfer. Each expression point can bend the next segment with a coefficient from −1 to 1. The engine applies the observed Slide absolute or relative coordinate mode before the modulation calculation.
 
 The processor accepts channel-aware Note-on, Note-off, Pitch Bend, CC 74, Channel Pressure, and Reset events with sample offsets. Each voice keeps Strike, Glide, Slide, Press, and Lift values. Note-on and Note-off keep the note velocity. Glide, Slide, and Press messages update only voices on the message channel.
 
@@ -87,7 +89,9 @@ The effect chain accepts the effect types that the preset schema defines. It use
 
 Slots 1 to 6 process FX 1, and slots 7 to 12 process FX 2. Empty slots and powered-off slots pass audio unchanged. The output VCAs apply to FX 1, FX 2, and Dry before the lanes. Dry bypasses the effect rack.
 
-The runtime effect rack processes Bitcrusher, Simple Distortion, five-band EQ, Chorus, Room Reverb, Big Reverb, Filter, Utility Gain, Simple Delay, Model Delay, and Grain Delay. Bitcrusher and Simple Distortion use the [Source Level curve](FIELD_VALUES.md#sources) for Level. Bitcrusher sets wet level before the Dry / Wet mix. Simple Distortion sets level after the Dry / Wet mix. The EQ uses the documented frequency, Q, and gain mappings for its five bands. Filter applies the shared filter responses and its Dry / Wet value. Each active slot uses stored settings and the native defaults for records that the preset omits.
+The runtime effect rack processes Bitcrusher, Simple Distortion, five-band EQ, Chorus, Room Reverb, Big Reverb, Filter, Compressor, Utility Gain, Simple Delay, Model Delay, and Grain Delay. Bitcrusher and Simple Distortion use the [Source Level curve](FIELD_VALUES.md#sources) for Level. Bitcrusher sets wet level before the Dry / Wet mix. Simple Distortion sets level after the Dry / Wet mix. The EQ uses the documented frequency, Q, and gain mappings for its five bands. Filter applies the shared filter responses and its Dry / Wet value. Each active slot uses stored settings and the native defaults for records that the preset omits.
+
+Compressor measures the absolute value of the stereo average before In Gain. Attack and Release control how fast the detector follows this level down to the Threshold floor. Ratio sets the gain reduction for both channels. The wet signal includes In Gain, gain reduction, Out Gain, and soft clipping. Dry / Wet blends this signal with the original input. Each slot keeps its detector level across blocks. Reset restores the initial level.
 
 Room Reverb maps Delay from 0 to 100 ms. Size controls the feedback time, and Damping controls the loss in each reflection cycle. Big Reverb separates early reflections from the late tail. Decay, Density, Damping Gain, Damping Frequency, Pre Delay, Early Gain, Late Gain, and Stereo Width control the tail. Both reverbs use a linear Dry / Wet mix: `Y(m) = Y(0) + m × (Y(1) - Y(0))`. Their constructor allocates fixed delay lines, and the audio thread keeps only index, filter, and feedback state.
 
