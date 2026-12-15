@@ -355,6 +355,7 @@ public:
         double sampleStep = 0.0;
         bool looping = false;
         double grainClock = 1.0;
+        double grainScanOffset = 0.0;
         bool firstGrain = true;
         std::array<Grain, grainsPerVoice> grains {};
         std::size_t crackleFrames = 0;
@@ -445,6 +446,7 @@ public:
         config.wavetableStereoSpread = bounded (config.wavetableStereoSpread, 0.0F, 1.0F);
         config.sampleStartOffset = bounded (config.sampleStartOffset, 0.0F, 1.0F);
         config.grainPosition = bounded (config.grainPosition, 0.0F, 1.0F);
+        config.grainScanRate = bounded (config.grainScanRate, 0.0F, 1.0F, 0.5F);
         config.grainRateHz = bounded (config.grainRateHz, 0.0F, 200.0F);
         config.grainSizeSeconds = bounded (config.grainSizeSeconds, 0.001F, 16.0F, 0.08F);
         config.grainTilt = bounded (config.grainTilt, 0.0F, 1.0F, 0.5F);
@@ -504,8 +506,8 @@ public:
                     continue;
 
                 const double envelope = advanceEnvelope (voice);
-                const auto frame = renderFilteredVoice (voice, envelope > 0.0);
                 const double voiceLevel = ampEnvelopeLevel (voice);
+                const auto frame = renderFilteredVoice (voice, envelope > 0.0, static_cast<float> (envelope * voiceLevel));
                 const auto velocity = config.mpe.strikeAmpEnvelopeRouted
                     ? 1.0F : voice.velocity;
                 leftOutput += frame.left * velocity * envelope * voiceLevel;
@@ -553,8 +555,9 @@ public:
             voice.sourceOffset = config.sourceControl.offset (voice.strikeValue, envelope2);
             const auto envelope = advanceEnvelope (voice);
             const auto level = static_cast<float> (envelope * ampEnvelopeLevel (voice));
-            const auto frame = renderFilteredVoice (voice, envelope > 0.0
-                || (voice.attackPosition <= 0.0 && routedAttackHold (config.attackSeconds, voice.routedAttack) > 0.0));
+            const auto audible = envelope > 0.0
+                || (voice.attackPosition <= 0.0 && routedAttackHold (config.attackSeconds, voice.routedAttack) > 0.0);
+            const auto frame = renderFilteredVoice (voice, audible, level);
             const auto velocity = hasRoutes || config.mpe.strikeAmpEnvelopeRouted ? 1.0F : voice.velocity;
             auto& out = output[i];
             out.serial = voice.serial;
@@ -1280,7 +1283,6 @@ private:
         const auto& region = *voice.sample;
         const auto last = static_cast<double> (region.end - region.start - 1);
         const auto step = voice.sampleStep * pitch;
-        const auto span = std::min (grainSpan, std::floor (last / step));
         const auto travel = std::min (last, step * grainSpan);
         auto start = config.grainPosition;
         if (config.grainStartRandomDepth > 0.0F)
@@ -1289,8 +1291,16 @@ private:
             const auto upper = std::min (1.0F, start + config.grainStartRandomDepth);
             start = interpolate (lower, upper, 0.5F * (noiseSample (voice.grainStartSeed) + 1.0F));
         }
-        const auto position = static_cast<double> (region.start)
-            + start * (last - travel) + (reverse ? travel : 0.0);
+        auto offset = start * (last - travel) + (reverse ? travel : 0.0) + voice.grainScanOffset;
+        if (offset < 0.0)
+            offset += last + 1.0;
+        else if (offset >= last + 1.0)
+            offset -= last + 1.0;
+        const auto position = static_cast<double> (region.start) + offset;
+        const auto available = reverse ? offset : last - offset;
+        const auto span = available >= step * grainSpan ? grainSpan : std::floor (available / step);
+        if (span < 2.0)
+            return;
         // The launch sample has zero window gain. The next sample starts at age one.
         const auto age = sampleRate >= 40000.0 && voice.firstGrain
             ? grainPeak * span : 1.0;
@@ -1299,7 +1309,7 @@ private:
                   panRandom * config.grainWidth};
     }
 
-    StereoFrame renderGrains (Voice& voice) const noexcept
+    StereoFrame renderGrains (Voice& voice, float ampLevel) const noexcept
     {
         const auto& region = *voice.sample;
         const auto grainPeak = 0.1 + 0.8 * std::clamp (config.grainTilt + voice.sourceOffset, 0.0F, 1.0F);
@@ -1341,6 +1351,11 @@ private:
                 startGrain (voice, grainPeak);
             }
             voice.grainClock += grainIntervalStep;
+            const auto scan = std::clamp (config.grainScanRate + config.ampEnvelopeScan.offset (ampLevel), 0.0F, 1.0F);
+            voice.grainScanOffset += 4.0 * (scan - 0.5);
+            const auto length = static_cast<double> (region.end - region.start);
+            if (std::abs (voice.grainScanOffset) >= length)
+                voice.grainScanOffset = std::fmod (voice.grainScanOffset, length);
         }
         return output;
     }
@@ -1450,9 +1465,9 @@ private:
         return result;
     }
 
-    StereoFrame renderFilteredVoice (Voice& voice, bool audible) noexcept
+    StereoFrame renderFilteredVoice (Voice& voice, bool audible, float ampLevel) noexcept
     {
-        auto frame = renderVoice (voice, audible);
+        auto frame = renderVoice (voice, audible, ampLevel);
         frame.left *= leftBaseGain;
         frame.right *= rightBaseGain;
         if (config.source == SourceType::WavetableAsset && voice.note <= 48
@@ -1513,7 +1528,7 @@ private:
             detail::frequencyAngle (33.0, sampleRate), 1.414, 0.69);
     }
 
-    StereoFrame renderVoice (Voice& voice, bool audible) noexcept
+    StereoFrame renderVoice (Voice& voice, bool audible, float ampLevel) noexcept
     {
         float mono = 0.0F;
         switch (config.source)
@@ -1521,7 +1536,7 @@ private:
         case SourceType::Sampler:
             return voice.sample != nullptr && ! voice.sampleEnded ? renderSample (voice) : StereoFrame {};
         case SourceType::Granular:
-            return voice.sample != nullptr ? renderGrains (voice) : StereoFrame {};
+            return voice.sample != nullptr ? renderGrains (voice, ampLevel) : StereoFrame {};
         case SourceType::Noise:
         {
             voice.phases[0] = std::fmod (voice.phases[0] + voice.phaseStep, 1.0);

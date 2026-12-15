@@ -275,6 +275,7 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
     {
         config.source = SourceType::Granular;
         config.grainPosition = unit ("Granular Position");
+        config.grainScanRate = unit ("Granular Scan Rate", 0.5);
         config.grainRateHz = 1.0F + 99.0F * unit ("Granular Rate", 15.0 / 99.0);
         const auto spanInIntervals = 0.1F + 15.9F * unit ("Granular Grain Size", 7.9 / 15.9);
         config.grainSizeSeconds = spanInIntervals / config.grainRateHz;
@@ -283,7 +284,7 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
         config.grainRandomDepth = unit ("Granular Pitch Random Depth");
         config.grainStartRandomDepth = unit ("Granular Start Position Random Depth", 0.1);
         config.grainWidth = unit ("Granular Stereo Width", 1.0);
-        config.grainReverseChance = unit ("Granular Grain Direction", 0.5);
+        config.grainReverseChance = 1.0F - unit ("Granular Grain Direction", 0.5);
         config.grainDirection = config.grainReverseChance == 0.0F ? GrainDirection::Forward
                               : config.grainReverseChance == 1.0F ? GrainDirection::Reverse
                               : GrainDirection::Random;
@@ -1010,10 +1011,18 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const auto targetSource = sourceDestination (connection.destination, ":1");
         const auto wavetable = sourceDestination (connection.destination, ":4");
         const auto tilt = sourceDestination (connection.destination, ":18");
+        const auto scan = sourceDestination (connection.destination, ":24");
         if (connection.source == "Amp Envelope:0" && output)
         {
             source = RuntimeModulationSource::AmpEnvelope;
             destination = *output;
+        }
+        else if (connection.source == "Amp Envelope:0" && scan)
+        {
+            source = RuntimeModulationSource::AmpEnvelope;
+            destination = RuntimeModulationDestination::GranularScanRate;
+            target = *scan;
+            baseSetting = runtime.sources[target].config.source != SourceType::Granular;
         }
         else if (connection.source == "Strike 1:0" && (connection.destination == "Amp Envelope:4"
                  || connection.destination == "Envelope 2:4"))
@@ -1368,6 +1377,9 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                         ? config.sourceControl.strike : config.sourceControl.envelope2;
                     input = {modulation.curve, modulation.weight};
                 }
+                else if (modulation.target == i
+                         && modulation.destination == RuntimeModulationDestination::GranularScanRate)
+                    config.ampEnvelopeScan = {modulation.curve, modulation.weight};
                 else if (modulation.source == RuntimeModulationSource::Glide
                          && modulation.destination
                              == RuntimeModulationDestination::SourceCoarse

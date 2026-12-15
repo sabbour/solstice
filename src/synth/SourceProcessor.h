@@ -141,6 +141,8 @@ struct SourceProcessorConfig
     float wavetablePosition = 0.0F; // First to last cycle (0 to 1).
     float sampleStartOffset = 0.0F; // First to last frame of the region (0 to 1).
     float grainPosition = 0.0F; // First to last grain position that fits (0 to 1).
+    float grainScanRate = 0.5F; // Backward to forward (0 to 1). The center holds Position.
+    WeightedCurve ampEnvelopeScan;
     float grainRateHz = 20.0F; // Grains per second (0 to 200).
     float grainSizeSeconds = 0.08F; // Requested grain duration in seconds (0.001 to 16).
     float grainTilt = 0.5F; // Early to late envelope peak (0 to 1).

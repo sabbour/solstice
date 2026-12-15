@@ -292,13 +292,18 @@ The family tables cover 434 IDs. This table gives the known values and the open 
 | `Source 3 Granular Grain Size` | Continuous `0..1`. `init MPE` stores `0.4968553781509399`. | Default, slider skew, unit, and display transform | — |
 | `Source 3 Granular Pitch Random Depth` | Continuous `0..1`. Default `1/240`. | Slider skew, unit, and display transform | — |
 | `Source 3 Granular Note or Index` | Enum `0..1`, step 1. Default `0`. | Label for each index | — |
-| `Source 3 Granular Scan Rate`, `Source 3 Granular Grain Direction` | Continuous `0..1`. Default `0.5`. | Unit and display transform | — |
+| `Source 3 Granular Scan Rate` | Continuous `0..1`. Default `0.5` holds Position. The scan moves by `4 × (v − 0.5)` sample frames per output frame. | Display transform | — |
+| `Source 3 Granular Grain Direction` | Continuous `0..1`. Default `0.5`. At `0`, grains play backward. At `1`, grains play forward. | Display transform | — |
 | `<Filter> Comb Delay` | Continuous `0..1`. Default `0.5`. The display uses ms. | Transform to ms | — |
 | `Math N Scale Factor`, N = 1 to 4 | Continuous `0..1`. Default `0.5`. The display uses percent. | Transform to percent | — |
 | `Voice Count` | Integer with minimum `2` and step `1`. A voice limit sets both the maximum and the default. `init MPE` stores `16`. The display adds `Voices`. | Voice limit in each context | — |
 | `Ring Mod Enabled` | Equator2 reads this as a legacy name. `init MPE` stores `0`. In one test, the VST3 kept `1.0` and the render difference RMS was `0` with ring modulation sent to Dry. Changing the ring mod amount changed that render. | Accepted values, default, and behavior in other presets or signal paths | [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) |
 | `FMEnabled` | Equator2 reads this preset field outside its parameter list. `init MPE` stores `0`. In one test, the VST3 kept `1.0` and the render difference RMS was `0` with Source 2 modulating Source 1 at amount `0.5`. Changing the FM amount changed that render. | Accepted values, default, and behavior in other presets or signal paths | [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) |
 | `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend Mapping Coef` | Equator2 reads these fields as MPE settings. `init MPE` stores `0`. One test set all three to `1.0` and recorded render difference RMS `0` for a single note. It did not send Pressure, Strike, or Pitch Bend input. | Accepted values, defaults, and behavior with the named gestures | [help facts readback](../../test-data/equator2-2.0.11/evidence/host-vst3-help-facts/) |
+
+Each Granular voice starts its scan at Position. The Amp Envelope route to `Source N:24` adds its weighted curve to Scan Rate. The engine limits the sum to `0..1` before it advances the scan. The scan wraps inside the sample region. Each new grain uses the current position. Grain Direction changes playback inside a grain without a change to scan speed.
+
+In a 48 kHz Equator2 render, a 327,495-frame region started at Position `0.24`. At Scan Rate `0.25`, the scan reached the start in 1.64 seconds. At `0`, it took 0.82 seconds. A pitch change of one octave and a change of Grain Direction kept the same scan time.
 
 The family tables also leave two display details open. One is the frequency display for LFO and Multi-mod with BPM Sync Enabled On. The other is how the Quantise Resolution display converts a fractional step count to an integer.
 

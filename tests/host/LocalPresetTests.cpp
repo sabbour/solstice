@@ -114,7 +114,7 @@ TEST_CASE("Alumin Sub Bass, Creep Bell and init MPE produce distinct native audi
     }
 }
 
-TEST_CASE("each Envelope 2 and Strike route changes the installed bass or bell sound")
+TEST_CASE("each envelope and Strike route changes the installed bass or bell sound")
 {
     const auto documents = solstice::win::knownFolder(solstice::win::KnownFolder::PublicDocuments);
     if (!documents.status.ok)
@@ -162,5 +162,6 @@ TEST_CASE("each Envelope 2 and Strike route changes the installed bass or bell s
                 {{15, "Envelope 2:0", "Source 1:4"}});
     checkRoutes(factory / "Rozz3r" / "MPE" / "Creep Bell.equatorpreset",
                 {{4, "Strike 1:0", "Envelope 2:4"}, {10, "Envelope 2:0", "Source 1:18"},
+                 {12, "Amp Envelope:0", "Source 1:24"},
                  {22, "Strike 1:0", "Filter 1:0"}, {24, "Envelope 2:0", "Filter 1:0"}});
 }

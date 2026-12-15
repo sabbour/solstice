@@ -1087,6 +1087,17 @@ TEST_CASE("granular position and window controls change the rendered grains")
         config.grainPosition = 1.0F;
         CHECK(render (config, on, 24, 1000.0).left[1] > output.left[1]);
     }
+    SUBCASE("the scan moves one sample frame per output frame and wraps in either direction")
+    {
+        config.grainScanRate = 0.75F;
+        const auto forward = render (config, on, 40, 1000.0);
+        config.grainScanRate = 0.25F;
+        const auto backward = render (config, on, 40, 1000.0);
+        CHECK(forward.left[9] == doctest::Approx (9.0F * output.left[1]));
+        CHECK(backward.left[9] == doctest::Approx (25.0F * output.left[1]));
+        CHECK(forward.left[33] == output.left[1]);
+        CHECK(backward.left[33] == output.left[1]);
+    }
     SUBCASE("the rate can stop grain launches")
     {
         config.grainRateHz = 0.0F;
@@ -1122,6 +1133,7 @@ TEST_CASE("random grains repeat across reset and audio block boundaries")
     config.sampleRegions = &region;
     config.sampleRegionCount = 1;
     config.grainRateHz = 150.0F;
+    config.grainScanRate = 0.73F;
     config.grainSizeSeconds = 0.017F;
     config.grainWidth = 0.8F;
     config.grainRandomDepth = 0.5F;
@@ -1616,7 +1628,7 @@ TEST_CASE("the compiler configures six source slots that each reach the mix")
     CHECK(sources[0].config.wavetableDetune == 0.75F);
     CHECK(sources[0].config.wavetableStereoSpread == 0.5F);
     CHECK(sources[2].instrumentId == granularId);
-    CHECK(sources[2].config.grainReverseChance == 0.75F);
+    CHECK(sources[2].config.grainReverseChance == 0.25F);
     CHECK(sources[2].config.grainStartRandomDepth == 0.5F);
     CHECK(sources[3].instrumentId == samplerId);
     CHECK(sources[3].config.sampleStartOffset == 0.25F);
@@ -2510,6 +2522,43 @@ TEST_CASE("pulse width leaves a sample-based wavetable unchanged")
     CHECK(actual.right == expected.right);
 }
 
+TEST_CASE("the Amp Envelope moves Granular Scan Rate before each new grain")
+{
+    GeneratedAssets assets;
+    for (auto& channel : assets.audio.channels)
+        for (std::size_t frame = 0; frame < channel.size(); ++frame)
+            channel[frame] = static_cast<float> (frame) / channel.size();
+    const auto base = graphDocument (0x04U, "1", "1", "0", {
+        {"Source 3 Granular Rate", "1"}, {"Source 3 Granular Grain Size", "0"},
+        {"Source 3 Granular Grain Direction", "1"}, {"Source 3 Granular Scan Rate", "0.75"},
+        {"Source 3 Granular Pitch Random Depth", "0"}, {"Source 3 Granular Start Position Random Depth", "0"},
+        {"Amp Envelope Level", "0.5"}, {"Amp Envelope Sustain", "1"}
+    });
+    const auto play = [&] (bool routed)
+    {
+        auto bytes = *base->bytes();
+        if (routed)
+            bytes.insert (bytes.find ("</MODMATRIX>"), connection ("Amp Envelope:0", "Source 3:24", "-0.5"));
+        const auto parsed = preset::parse (std::move (bytes));
+        REQUIRE(parsed.valid());
+        auto compiled = compileRuntimePreset (*parsed.document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+        PresetProcessor processor (*compiled.preset, 48000.0);
+        StereoBlock block;
+        allocationCount = 0;
+        countAllocations = true;
+        processor.processBlock (block, &graphNote, 1);
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+        return block.left;
+    };
+    const auto moving = play (false);
+    const auto slowed = play (true);
+    REQUIRE(hasAudio (moving));
+    CHECK(std::equal (moving.begin(), moving.begin() + 496, slowed.begin()));
+    CHECK(moving[508] > slowed[508]);
+}
+
 TEST_CASE("grain size scales with the time between launches")
 {
     const GeneratedAssets assets;
@@ -2519,7 +2568,7 @@ TEST_CASE("grain size scales with the time between launches")
         const auto document = graphDocument (0x04U, "1", "1", "0", {
             {"Source 3 Granular Rate", rate},
             {"Source 3 Granular Grain Size", "0"},
-            {"Source 3 Granular Grain Direction", "0"},
+            {"Source 3 Granular Grain Direction", "1"},
             {"Source 3 Granular Position", "0.5"},
         });
         const auto compiled = compileRuntimePreset (*document, assets);

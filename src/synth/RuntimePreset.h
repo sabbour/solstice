@@ -94,7 +94,8 @@ enum class RuntimeModulationDestination
     Envelope2Level,
     Filter1Cutoff,
     WavetablePosition,
-    GranularTilt
+    GranularTilt,
+    GranularScanRate
 };
 
 /**
