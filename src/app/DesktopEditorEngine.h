@@ -50,6 +50,10 @@ public:
     std::string masterText(double value) const override;
     bool pianoReady() const override;
     int pitchBendRange() const override;
+    /** True while the Solstice engine plays or loads. */
+    bool nativeAudio() const override;
+    /** True while the Solstice engine plays or loads, because it applies each edit to the held notes. */
+    bool livePreview() const override;
 
 private:
     HostService& host_;

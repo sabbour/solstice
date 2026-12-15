@@ -439,7 +439,8 @@ HostResult LiveAudio::openEngine (
 
 HostResult LiveAudio::publish (
     std::unique_ptr<LiveAudioEngine> engine,
-    const std::uint64_t stateGeneration)
+    const std::uint64_t stateGeneration,
+    const bool keepNotes)
 {
     if (impl->handoff.generation() == 0)
         return {"Live audio is not open."};
@@ -470,7 +471,8 @@ HostResult LiveAudio::publish (
             std::move (engine), stateGeneration);
         if (! error.empty())
             return {error};
-        impl->scheduleCurrentMidi(stateGeneration);
+        if (! keepNotes)
+            impl->scheduleCurrentMidi(stateGeneration);
         return {};
     }
     catch (const std::exception& exception)

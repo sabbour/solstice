@@ -6,6 +6,8 @@
 #include "SourceProcessor.h"
 
 #include <array>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -144,6 +146,8 @@ struct RuntimePreset
     std::array<RuntimeModulationRoute, maxRuntimeRoutes> modulationRoutes;
     std::size_t modulationRouteCount = 0;
     EffectRackConfig effects;
+    // A hash of the preset values that set the effects. Equal values let a new processor keep the effect state.
+    std::uint64_t effectsIdentity = 0;
 };
 
 /**
@@ -216,6 +220,14 @@ struct RuntimePresetResult
     const preset::PresetDocument& document, const AssetResolver& assets);
 
 /**
+ * Lists, in sorted order, the parameter IDs that the runtime compiler can read for this document.
+ * The list includes the settings of each source, filter, and effect type, not only the current types.
+ * Asset, route, and expression curve edits are not parameters and are not in the list.
+ * Call it off the audio thread. It reads no files. Allocation errors propagate.
+ */
+[[nodiscard]] std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument& document);
+
+/**
  * One stereo block of 512 frames. The caller owns both channels.
  * Any thread can copy the block without failure. Do not read it during writes.
  */
@@ -256,9 +268,20 @@ public:
                        std::size_t eventCount, std::size_t frameCount,
                        const PerformanceSnapshot& performance) noexcept;
 
+    // Audio thread, before the first block of this processor. Takes the held notes of previous
+    // after a settings change, so the notes continue with the new settings. Voices and filters keep
+    // their state when their type stays the same. If the effect settings are equal, this processor
+    // takes the effect state and tails. Previous must stop and is left in a valid state.
+    // A different sample rate takes nothing. It cannot fail or allocate.
+    void adoptVoicesFrom (PresetProcessor& previous) noexcept;
+
 private:
+    bool sourceActive (std::size_t source) const noexcept;
+
     std::array<SourceProcessor, 6> sources;
-    EffectRack effects;
+    double rate = 48000.0;
+    std::uint64_t effectsIdentity = 0;
+    std::unique_ptr<EffectRack> effects;
     std::array<std::array<std::unique_ptr<FilterProcessor>, 2>, mpeVoiceCount> filters;
     std::array<std::uint64_t, mpeVoiceCount> filterVoiceSerials {};
     std::array<StereoBlock, 3> outputBuses;

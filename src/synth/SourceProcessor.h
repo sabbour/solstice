@@ -342,6 +342,14 @@ private:
         const SourceOutputModulation& modulation, bool hasRoutes,
         const MidiEvent* events, std::size_t eventCount) noexcept;
 
+    // Audio thread. Takes the held notes of a previous processor after a settings change.
+    // same is the previous processor of this source, or null if it was silent. peers are the
+    // previous processors of all audible sources. A voice keeps its phase and envelope if its
+    // source type and sample region stay the same. Another held note starts again in the same
+    // slot. This call cannot allocate or fail.
+    void adoptPresetVoices (const SourceProcessor* same,
+                            const std::array<const SourceProcessor*, 6>& peers) noexcept;
+
     class Impl;
     std::unique_ptr<Impl> impl;
 };

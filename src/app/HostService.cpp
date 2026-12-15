@@ -357,15 +357,8 @@ host::HostResult HostService::reloadDocument(
     }
     if (nativeEngine)
     {
-        mergeFields(debouncedExpectedFields_, expectedFields);
-        debouncedDocument_ = document_;
-        debouncedPresetContext_ = nextPresetContext_;
-        debouncedPreservesLiveValues_ = debouncePending_
-            ? (debouncedPreservesLiveValues_ && preserveLiveValues)
-            : preserveLiveValues;
-        debouncePending_ = true;
-        debounceTimer_.schedule(singleFieldReloadDebounceMilliseconds);
-        return {};
+        clearDebounce();
+        return requestAudioEngine(AudioEngine::Solstice, true);
     }
 
     if (isReplacement)
@@ -402,6 +395,12 @@ host::HostResult HostService::reloadDocument(
 
 host::HostResult HostService::selectAudioEngine(const AudioEngine engine)
 {
+    return requestAudioEngine(engine, false);
+}
+
+host::HostResult HostService::requestAudioEngine(
+    const AudioEngine engine, const bool settingsEdit)
+{
     if (document_ == nullptr)
         return {"No preset is ready for an engine change."};
     if (engine == AudioEngine::RoliStudioPlayer
@@ -409,8 +408,14 @@ host::HostResult HostService::selectAudioEngine(const AudioEngine engine)
         return {"The ROLI Studio Player engine is not loaded."};
 
     const auto requestRevision = ++engineRequestRevision_;
+    latestEngineRequest_.store(requestRevision, std::memory_order_release);
+    // A settings edit on the running native engine keeps the Ready state, so the UI does not show a load.
+    const bool liveEdit = settingsEdit
+        && activeAudioEngine_ == AudioEngine::Solstice;
+    nativeEditRequest_ = liveEdit ? requestRevision : 0;
     requestedAudioEngine_ = engine;
-    audioEnginePhase_ = AudioEnginePhase::Loading;
+    if (! liveEdit || audioEnginePhase_ != AudioEnginePhase::Ready)
+        audioEnginePhase_ = AudioEnginePhase::Loading;
     audioEngineError_.clear();
 
     if (engineSwapGeneration_ != 0)
@@ -459,6 +464,9 @@ host::HostResult HostService::selectAudioEngine(const AudioEngine engine)
         [this, weakLifetime, requestRevision, engine,
          documentRevision, document, sampleRate, compile]
         {
+            if (latestEngineRequest_.load(std::memory_order_acquire)
+                != requestRevision)
+                return;
             auto result = compile
                 ? compile(*document, sampleRate)
                 : host::compilePresetEngine(*document, sampleRate);
@@ -530,9 +538,12 @@ void HostService::publishCompiledEngine(
         return;
     }
 
+    const auto keepNotes = requestRevision == nativeEditRequest_
+        && activeAudioEngine_ == AudioEngine::Solstice;
     const auto published = publishEngineStep_
         ? publishEngineStep_(std::move(result.engine), generation)
-        : liveAudio_->publish(std::move(result.engine), generation);
+        : liveAudio_->publish(
+            std::move(result.engine), generation, keepNotes);
     if (! published.ok())
     {
         audioEnginePhase_ = AudioEnginePhase::Error;

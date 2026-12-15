@@ -70,10 +70,14 @@ public:
      * Message thread. Publishes one prepared candidate for the next audio
      * block. At most one candidate can wait. A duplicate generation or a
      * pending candidate returns an error and retains the active engine.
+     * By default the candidate gets the held notes again after the swap.
+     * With keepNotes, the candidate inherits the sounding notes of the active
+     * engine and no note starts again. Use it for a settings change.
      */
     [[nodiscard]] HostResult publish (
         std::unique_ptr<LiveAudioEngine> engine,
-        std::uint64_t stateGeneration);
+        std::uint64_t stateGeneration,
+        bool keepNotes = false);
 
     /**
      * Message thread. Replays the active held-note state after an in-place

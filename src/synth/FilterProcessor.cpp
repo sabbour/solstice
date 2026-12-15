@@ -289,6 +289,21 @@ struct FilterProcessor::State
             tune (note);
     }
 
+    void continueFrom (const State& previous, int note) noexcept
+    {
+        reset (note);
+        if (previous.type != type)
+            return;
+        channels = previous.channels;
+        startupFrames = previous.startupFrames;
+        if (delay.size() == previous.delay.size())
+        {
+            std::copy (previous.delay.begin(), previous.delay.end(), delay.begin());
+            write = previous.write;
+            validFrames = previous.validFrames;
+        }
+    }
+
     float process (float input, std::size_t index) noexcept
     {
         auto& channel = channels[index];
@@ -424,6 +439,16 @@ FilterProcessor::~FilterProcessor() = default;
 void FilterProcessor::reset (int note) noexcept
 {
     if (state)
+        state->reset (std::clamp (note, 0, 127));
+}
+
+void FilterProcessor::continueFrom (const FilterProcessor& previous, int note) noexcept
+{
+    if (! state)
+        return;
+    if (previous.state)
+        state->continueFrom (*previous.state, std::clamp (note, 0, 127));
+    else
         state->reset (std::clamp (note, 0, 127));
 }
 

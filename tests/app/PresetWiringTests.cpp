@@ -2,6 +2,7 @@
 
 #include "LiveAudio.h"
 #include "PresetHistory.h"
+#include "RuntimePreset.h"
 #include "StructureProjection.h"
 #include "panels/ModulationPopup.h"
 #include "panels/SchemaControls.h"
@@ -141,7 +142,131 @@ std::unique_ptr<editor::EditorEngine> testHost(
         reloads, macroCalls, generation, lastFields, preserveLive);
 }
 
+// A native synth engine that keeps each document the editor sends.
+class NativeEditorEngine final : public editor::EditorEngine
+{
+public:
+    explicit NativeEditorEngine(std::vector<std::shared_ptr<const preset::PresetDocument>>& sent)
+        : sent_(sent)
+    {
+    }
+
+    bool native { true };
+
+    editor::EngineStatus status() const override { return {}; }
+    void setStatusCallback(std::function<void(const editor::EngineStatus&)>) override {}
+    editor::CommitResult applyPreset(editor::DocumentCommit commit, std::vector<std::string>, bool) override
+    {
+        sent_.push_back(commit.document);
+        return {};
+    }
+    void retry() override {}
+    ui::LiveMacros liveMacros() const override { return {}; }
+    editor::CommitResult setPerformance(editor::PerformanceControl, double, editor::GestureEdge) override { return {}; }
+    editor::CommitResult pianoGesture(const ui::PianoGestureAction&) override { return {}; }
+    void resetNotes() override {}
+    editor::EngineFeedback feedback() const override { return {}; }
+    solstice::synth::LiveOutputSnapshot output() const override { return {}; }
+    editor::MpeLayout mpe() const override { return {}; }
+    editor::CommitResult setMpe(const editor::MpeLayout&) override { return {}; }
+    std::uint64_t generation() const noexcept override { return 1; }
+    bool nativeAudio() const override { return native; }
+    bool livePreview() const override { return native; }
+
+private:
+    std::vector<std::shared_ptr<const preset::PresetDocument>>& sent_;
+};
+
 } // namespace
+
+TEST_CASE("native previews reach the engine at once and a cancel sends the stored bytes again")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    std::vector<std::shared_ptr<const preset::PresetDocument>> sent;
+    app::PresetWiring wiring(session, editor, std::make_unique<NativeEditorEngine>(sent));
+    const auto before = *session.document()->bytes();
+    const auto stored = parameter(*session.document(), "Source 1 Level");
+
+    for (const auto value : { 0.25, 0.5, 0.75 })
+        CHECK(wiring.control({ "Source 1 Level", ui::ControlGesture::Preview, value }).ok());
+    REQUIRE(sent.size() == 3);
+    CHECK(parameter(*sent.back(), "Source 1 Level") != stored);
+    CHECK(parameter(*sent.front(), "Source 1 Level") != parameter(*sent.back(), "Source 1 Level"));
+    CHECK(*session.document()->bytes() == before);
+    CHECK_FALSE(session.unsaved());
+
+    CHECK(wiring.control({ "Source 1 Level", ui::ControlGesture::Cancel, 0.75 }).ok());
+    REQUIRE(sent.size() == 4);
+    CHECK(*sent.back()->bytes() == before);
+
+    // A drag that ends on the stored value stores nothing, but the engine gets the stored bytes again.
+    CHECK(wiring.control({ "Source 1 Level", ui::ControlGesture::Preview, 0.75 }).ok());
+    CHECK_FALSE(wiring.control({ "Source 1 Level", ui::ControlGesture::Commit, std::stod(stored) }).changed);
+    REQUIRE(sent.size() == 6);
+    CHECK(*sent.back()->bytes() == before);
+
+    CHECK(wiring.control({ "Source 1 Level", ui::ControlGesture::Preview, 0.75 }).ok());
+    REQUIRE(wiring.control({ "Source 1 Level", ui::ControlGesture::Commit, 0.75 }).changed);
+    REQUIRE(sent.size() == 8);
+    CHECK(*sent.back()->bytes() == *session.document()->bytes());
+}
+
+TEST_CASE("each field that the native synth cannot play is disabled with a reason")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    std::vector<std::shared_ptr<const preset::PresetDocument>> sent;
+    auto engine = std::make_unique<NativeEditorEngine>(sent);
+    auto& native = *engine;
+    native.native = false;
+    app::PresetWiring wiring(session, editor, std::move(engine));
+    for (const auto& [id, field] : editor.values)
+        CHECK_MESSAGE(! field.presetLocked, id.toStdString());
+
+    native.native = true;
+    REQUIRE(wiring.syncAudioEngine());
+    CHECK_FALSE(wiring.syncAudioEngine());
+    const auto heard = solstice::synth::runtimePresetParameterIds(*session.document());
+    std::size_t enabled = 0;
+    std::size_t disabled = 0;
+    for (const auto& [id, field] : editor.values)
+    {
+        if (! field.present)
+            continue;
+        const bool reaches = std::binary_search(heard.begin(), heard.end(), id.toStdString());
+        // An active control must change the native sound. A disabled one must say why.
+        CHECK_MESSAGE(field.presetLocked != reaches, id.toStdString());
+        if (reaches)
+        {
+            ++enabled;
+            continue;
+        }
+        ++disabled;
+        const auto unsupported = std::any_of(field.notices.begin(), field.notices.end(),
+            [](const ui::HelpNotice& notice) { return notice.kind == ui::HelpNoticeKind::Unsupported; });
+        CHECK_MESSAGE(unsupported, id.toStdString());
+    }
+    for (const auto* id : { "Source 1 Level", "Source 1 Type", "Effect 1 Type" })
+    {
+        const auto found = editor.values.find(id);
+        REQUIRE_MESSAGE(found != editor.values.end(), id);
+        CHECK_MESSAGE(! found->second.presetLocked, id);
+    }
+    CHECK(enabled > 0);
+    CHECK(disabled > 0);
+    for (const auto* id : { "LFO 1 Frequency", "Voice Mode" })
+    {
+        const auto found = editor.values.find(id);
+        REQUIRE_MESSAGE(found != editor.values.end(), id);
+        CHECK_MESSAGE(found->second.presetLocked, id);
+    }
+
+    native.native = false;
+    REQUIRE(wiring.syncAudioEngine());
+    for (const auto& [id, field] : editor.values)
+        CHECK_MESSAGE(! field.presetLocked, id.toStdString());
+}
 
 TEST_CASE("every advertised modulation source has native preset route text")
 {

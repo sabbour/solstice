@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <array>
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -283,10 +284,12 @@ public:
     [[nodiscard]] host::HostResult setDocument(
         std::shared_ptr<const solstice::preset::PresetDocument> document);
     /**
-     * Queues one document reload. Single-field edits wait 350 ms and merge
-     * into one reload. Preset replacements cancel pending edits and start after
-     * any active reload finishes. The message thread calls it. Missing host
-     * state keeps the document.
+     * Queues one document reload. With the ROLI engine, single-field edits wait
+     * 350 ms and merge into one reload. With the Solstice engine, an edit
+     * compiles at once and the new engine takes the sounding notes. A newer
+     * edit skips an older compile that has not started. Preset replacements
+     * cancel pending edits and start after any active reload finishes. The
+     * message thread calls it. Missing host state keeps the document.
      */
     [[nodiscard]] host::HostResult reloadDocument(
         std::shared_ptr<const solstice::preset::PresetDocument> document,
@@ -437,6 +440,7 @@ private:
     void timerCallback() override;
     void stepTimer(std::uint64_t revision);
     void onDebounceTimer();
+    host::HostResult requestAudioEngine(AudioEngine engine, bool settingsEdit);
     void publishCompiledEngine(
         std::uint64_t requestRevision,
         AudioEngine engine,
@@ -552,6 +556,10 @@ private:
     std::uint64_t nextReloadOperation_ = 0;
     std::uint64_t activeReloadOperation_ = 0;
     std::uint64_t engineRequestRevision_ = 0;
+    // The worker skips a compile when a newer engine request exists.
+    std::atomic<std::uint64_t> latestEngineRequest_ {0};
+    // The request revision of the latest native settings edit.
+    std::uint64_t nativeEditRequest_ = 0;
     std::uint64_t engineSwapGeneration_ = 0;
     std::uint64_t stateGeneration_ = 0;
     AudioEngine engineSwapTarget_ = AudioEngine::Solstice;

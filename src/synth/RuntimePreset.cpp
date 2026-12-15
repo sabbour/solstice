@@ -5,8 +5,11 @@
 #include <charconv>
 #include <cmath>
 #include <limits>
+#include <optional>
+#include <set>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace solstice::synth
 {
@@ -17,6 +20,60 @@ constexpr std::size_t outputStart = 2;
 constexpr std::size_t performanceControlCount = 5;
 
 using Parameters = std::unordered_map<std::string_view, std::string_view>;
+
+// A compile on one thread records the parameter IDs that it reads in each open log.
+struct ParameterReadLog
+{
+    ParameterReadLog* outer = nullptr;
+    std::uint64_t hash = 14695981039346656037ULL;
+    std::vector<std::string>* names = nullptr;
+};
+
+thread_local ParameterReadLog* parameterReads = nullptr;
+
+class ScopedParameterReads
+{
+public:
+    explicit ScopedParameterReads (ParameterReadLog& log) noexcept
+        : log_ (log)
+    {
+        log_.outer = parameterReads;
+        parameterReads = &log_;
+    }
+
+    ~ScopedParameterReads()
+    {
+        parameterReads = log_.outer;
+    }
+
+    ScopedParameterReads (const ScopedParameterReads&) = delete;
+    ScopedParameterReads& operator= (const ScopedParameterReads&) = delete;
+
+private:
+    ParameterReadLog& log_;
+};
+
+void hashText (std::uint64_t& hash, std::string_view text) noexcept
+{
+    for (const auto character : text)
+    {
+        hash ^= static_cast<unsigned char> (character);
+        hash *= 1099511628211ULL;
+    }
+    hash ^= 0xFFU;
+    hash *= 1099511628211ULL;
+}
+
+void recordRead (std::string_view name, const std::string_view* token)
+{
+    for (auto* log = parameterReads; log != nullptr; log = log->outer)
+    {
+        hashText (log->hash, name);
+        hashText (log->hash, token != nullptr ? *token : std::string_view {"\x01"});
+        if (log->names != nullptr)
+            log->names->emplace_back (name);
+    }
+}
 
 std::optional<std::size_t> macroSourceIndex (const std::string_view source)
 {
@@ -44,6 +101,8 @@ std::optional<double> parsedNumber (std::string_view token)
 double number (const Parameters& parameters, const std::string& name, double fallback = 0.0)
 {
     const auto entry = parameters.find (name);
+    if (parameterReads != nullptr)
+        recordRead (name, entry == parameters.end() ? nullptr : &entry->second);
     if (entry == parameters.end())
         return fallback;
     const auto token = entry->second;
@@ -760,14 +819,9 @@ std::string RuntimePresetResult::errorMessage (const preset::PresetDocument& doc
     return message;
 }
 
-RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document, const AssetResolver& assets)
+static RuntimePresetResult compileParameters (const preset::PresetDocument& document,
+                                       const Parameters& parameters, const AssetResolver* assets)
 {
-    if (! document.valid())
-        return {std::nullopt, {{RuntimePresetError::InvalidDocument, 0, {}}}};
-
-    Parameters parameters;
-    for (const auto& parameter : document.parameters())
-        parameters.emplace (parameter.id, parameter.value.value);
     RuntimePreset runtime;
     runtime.presetGain = mixerGain (static_cast<float> (
         number (parameters, "Preset Level", 0.6615158319473267))) * std::pow (10.0F, 0.3F);
@@ -804,7 +858,12 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
         runtime.filterRouting = FilterRouting::Mixed;
     else if (filterRouting != 1.0)
         result.diagnostics.push_back ({RuntimePresetError::UnsupportedFilterRouting, 0, {}});
-    compileEffects (runtime.effects, parameters, result);
+    {
+        ParameterReadLog effectReads;
+        const ScopedParameterReads scope {effectReads};
+        compileEffects (runtime.effects, parameters, result);
+        runtime.effectsIdentity = effectReads.hash;
+    }
     runtime.mpeSlideRelative =
         number (parameters, "Slide Absolute To Relative Mode Enabled", 1.0) > 0.5;
     compileMpeCurves (document, runtime, result);
@@ -986,7 +1045,7 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
             result.diagnostics.push_back ({
                 RuntimePresetError::DuplicateRoute, 0, {}, 0, route + 1});
     }
-    if (! result.diagnostics.empty())
+    if (! result.diagnostics.empty() || assets == nullptr)
         return result;
 
     const bool soloActive = hasSolo (runtime);
@@ -1002,10 +1061,10 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
         if (! assetId.empty())
         {
             if (wavetable)
-                config.wavetable = assets.resolveWavetable (assetId);
+                config.wavetable = assets->resolveWavetable (assetId);
             else if (config.source == SourceType::Sampler || config.source == SourceType::Granular)
             {
-                const auto sample = assets.resolveSample (assetId);
+                const auto sample = assets->resolveSample (assetId);
                 config.sampleAudio = sample.audio;
                 config.sampleRegions = sample.regions;
                 config.sampleRegionCount = sample.regionCount;
@@ -1019,13 +1078,155 @@ RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document
     return result;
 }
 
+RuntimePresetResult compileRuntimePreset (const preset::PresetDocument& document, const AssetResolver& assets)
+{
+    if (! document.valid())
+        return {std::nullopt, {{RuntimePresetError::InvalidDocument, 0, {}}}};
+
+    Parameters parameters;
+    for (const auto& parameter : document.parameters())
+        parameters.emplace (parameter.id, parameter.value.value);
+    return compileParameters (document, parameters, &assets);
+}
+
+std::vector<std::string> runtimePresetParameterIds (const preset::PresetDocument& document)
+{
+    if (! document.valid())
+        return {};
+
+    static constexpr std::array<std::string_view, 21> choices {
+        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+        "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"};
+    const auto endsWith = [] (std::string_view text, std::string_view suffix)
+    {
+        return text.size() >= suffix.size() && text.substr (text.size() - suffix.size()) == suffix;
+    };
+    Parameters parameters;
+    for (const auto& parameter : document.parameters())
+        parameters.emplace (parameter.id, parameter.value.value);
+    // The map keys borrow these strings. Set nodes do not move when the set grows.
+    std::set<std::string> found;
+    const auto compile = [&]
+    {
+        std::vector<std::string> names;
+        ParameterReadLog log;
+        log.names = &names;
+        const ScopedParameterReads scope {log};
+        static_cast<void> (compileParameters (document, parameters, nullptr));
+        found.insert (names.begin(), names.end());
+    };
+    // Sets one value for a compile, then restores the document value.
+    const auto withValue = [&] (std::string_view name, std::string_view value, const auto& action)
+    {
+        const auto entry = parameters.find (name);
+        const auto previous = entry == parameters.end() ? std::optional<std::string_view> {}
+                                                         : std::optional<std::string_view> {entry->second};
+        parameters[name] = value;
+        action();
+        if (previous)
+            parameters[name] = *previous;
+        else
+            parameters.erase (name);
+    };
+
+    // Each type and switch selects other settings, so try every type with all switches off, then on.
+    compile();
+    std::size_t known = 0;
+    while (found.size() != known)
+    {
+        known = found.size();
+        for (const auto state : {choices[0], choices[1]})
+        {
+            std::vector<std::string_view> switches;
+            std::vector<std::string_view> types;
+            for (const auto& name : found)
+            {
+                if (endsWith (name, " Enabled"))
+                    switches.push_back (name);
+                else if (endsWith (name, " Type"))
+                    types.push_back (name);
+            }
+            std::vector<std::optional<std::string_view>> saved;
+            for (const auto name : switches)
+            {
+                const auto entry = parameters.find (name);
+                saved.push_back (entry == parameters.end() ? std::optional<std::string_view> {}
+                                                           : std::optional<std::string_view> {entry->second});
+                parameters[name] = state;
+            }
+            withValue ("Effects Bypass", choices[0], [&]
+            {
+                compile();
+                for (const auto type : types)
+                    for (const auto choice : choices)
+                        withValue (type, choice, compile);
+            });
+            for (std::size_t i = 0; i < switches.size(); ++i)
+            {
+                if (saved[i])
+                    parameters[switches[i]] = *saved[i];
+                else
+                    parameters.erase (switches[i]);
+            }
+        }
+    }
+    return {found.begin(), found.end()};
+}
+
+bool PresetProcessor::sourceActive (const std::size_t source) const noexcept
+{
+    return std::any_of (sourceSends[source].begin(), sourceSends[source].end(),
+                        [] (float gain) { return gain > 0.0F; });
+}
+
+void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
+{
+    if (&previous == this || previous.rate != rate)
+        return;
+    std::array<const SourceProcessor*, 6> peers {};
+    for (std::size_t i = 0; i < sources.size(); ++i)
+        if (previous.sourceActive (i))
+            peers[i] = &previous.sources[i];
+    for (std::size_t i = 0; i < sources.size(); ++i)
+        if (sourceActive (i))
+            sources[i].adoptPresetVoices (peers[i], peers);
+
+    filterVoiceSerials = previous.filterVoiceSerials;
+    for (std::size_t voice = 0; voice < filters.size(); ++voice)
+    {
+        int note = -1;
+        for (std::size_t i = 0; i < sources.size() && note < 0; ++i)
+        {
+            MpeVoiceSnapshot snapshot;
+            if (sourceActive (i) && sources[i].voiceSnapshot (voice, snapshot) && snapshot.active)
+                note = snapshot.note;
+        }
+        for (std::size_t filter = 0; filter < filters[voice].size(); ++filter)
+        {
+            auto& lane = filters[voice][filter];
+            if (! lane)
+                continue;
+            if (note < 0)
+                lane->reset();
+            else if (const auto& before = previous.filters[voice][filter])
+                lane->continueFrom (*before, note);
+            else
+                lane->reset (note);
+        }
+    }
+    if (effectsIdentity == previous.effectsIdentity)
+        std::swap (effects, previous.effects);
+}
+
 PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate)
-    : effects (preset.effects, sampleRate), filterSends (preset.filterSends),
+    : effectsIdentity (preset.effectsIdentity),
+      effects (std::make_unique<EffectRack> (preset.effects, sampleRate)), filterSends (preset.filterSends),
       filterRouting (preset.filterRouting),
       presetGain (preset.presetGain)
 {
     if (! std::isfinite (sampleRate) || sampleRate < 1.0 || sampleRate > 384000.0)
         sampleRate = 48000.0;
+    rate = sampleRate;
     for (auto& lanes : filters)
         for (std::size_t filter = 0; filter < lanes.size(); ++filter)
             if (preset.filters[filter].enabled)
@@ -1106,7 +1307,7 @@ void PresetProcessor::reset() noexcept
     for (auto& source : sources)
         source.reset();
     filterVoiceSerials = {};
-    effects.reset();
+    effects->reset();
 }
 
 void PresetProcessor::processBlock (StereoBlock& output, const MidiEvent* events,
@@ -1238,7 +1439,7 @@ void PresetProcessor::processBlock (
         }
     }
 
-    effects.processBlock (outputBuses[0].left.data(), outputBuses[0].right.data(),
+    effects->processBlock (outputBuses[0].left.data(), outputBuses[0].right.data(),
                           outputBuses[1].left.data(), outputBuses[1].right.data(), frameCount,
                           performance.tempoBpm);
 

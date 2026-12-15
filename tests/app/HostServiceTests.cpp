@@ -2185,3 +2185,71 @@ TEST_CASE("ROLI candidate parameters stay separate until acceptance")
     CHECK(service.currentPluginBundleForTesting()
           == std::filesystem::path("C:\\Accepted.vst3"));
 }
+
+TEST_CASE("native settings edit publishes at once and stays ready")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    int publishCount = 0;
+    std::vector<std::string> compiledLevels;
+
+    app::HostService::TestHooks hooks;
+    hooks.hash = [](const std::filesystem::path&) { return std::string(); };
+    hooks.compileEngine =
+        [&compiledLevels](const solstice::preset::PresetDocument& document, double)
+        {
+            for (const auto& parameter : document.parameters())
+                if (parameter.id == "Source 1 Level")
+                    compiledLevels.push_back(parameter.value.value);
+            return solstice::host::LiveAudioEngineResult {
+                std::make_unique<TestAudioEngine>(), {}
+            };
+        };
+    hooks.openEngine =
+        [](std::unique_ptr<solstice::host::LiveAudioEngine>)
+        { return solstice::host::HostResult {}; };
+    hooks.publishEngine =
+        [&publishCount](std::unique_ptr<solstice::host::LiveAudioEngine>,
+                        std::uint64_t)
+        {
+            ++publishCount;
+            return solstice::host::HostResult {};
+        };
+    hooks.acceptEngine = [](std::uint64_t) { return true; };
+    hooks.rejectEngine = [](std::uint64_t) { return false; };
+
+    app::PresetSession presetSession;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.start("C:\\Missing.vst3");
+    pumpUntil(
+        [&service]
+        {
+            return service.audioEngineStatus().phase
+                == app::AudioEnginePhase::Ready;
+        },
+        "native engine start");
+
+    const auto edit = preset::planParamValue(
+        *presetSession.document(), "Source 1 Level", "0.25");
+    REQUIRE(presetSession.applyEdit(presetSession.revision(), edit).ok);
+    const auto started = juce::Time::getMillisecondCounterHiRes();
+    REQUIRE(service.reloadDocument(
+                presetSession.document(),
+                {{"PARAM.Source 1 Level.value", "0.25", 1.0}}, true).ok());
+    CHECK(service.audioEngineStatus().phase == app::AudioEnginePhase::Ready);
+    pumpUntil([&publishCount] { return publishCount == 1; }, "native edit publish");
+
+    // The edit does not wait for the 350 ms ROLI reload debounce.
+    CHECK(juce::Time::getMillisecondCounterHiRes() - started < 300.0);
+    REQUIRE(! compiledLevels.empty());
+    CHECK(compiledLevels.back() == "0.25");
+    pumpUntil(
+        [&service]
+        {
+            return service.audioEngineStatus().generation == 2;
+        },
+        "native edit swap");
+    CHECK(service.audioEngineStatus().phase == app::AudioEnginePhase::Ready);
+    CHECK(service.audioEngineStatus().activeEngine == app::AudioEngine::Solstice);
+}

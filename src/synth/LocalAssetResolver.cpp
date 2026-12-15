@@ -8,7 +8,9 @@
 #include <cctype>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -240,21 +242,31 @@ std::optional<std::filesystem::path> confinedSampleFile(
 }
 } // namespace
 
-struct LocalAssetResolver::Impl
+namespace
 {
-    struct LoadedInstrument
-    {
-        std::vector<std::unique_ptr<DecodedAudio>> audio;
-        std::vector<SampleRegion> regions;
-    };
-
-    std::unordered_map<std::string, IndexedFile> wavetableFiles;
-    std::unordered_map<std::string, IndexedFile> instrumentFiles;
-    mutable std::unordered_map<std::string, std::unique_ptr<DecodedWavetable>> wavetables;
-    mutable std::unordered_map<std::string, std::unique_ptr<LoadedInstrument>> instruments;
+struct LoadedInstrument
+{
+    std::vector<std::unique_ptr<DecodedAudio>> audio;
+    std::vector<SampleRegion> regions;
 };
 
-LocalAssetResolver::LocalAssetResolver()
+ResolvedSample resolvedSample(const LoadedInstrument& instrument) noexcept
+{
+    return { nullptr, instrument.regions.data(), instrument.regions.size() };
+}
+} // namespace
+
+struct LocalAssetCatalog::Impl
+{
+    std::unordered_map<std::string, IndexedFile> wavetableFiles;
+    std::unordered_map<std::string, IndexedFile> instrumentFiles;
+    // Weak entries let resolvers share decoded assets. The last resolver that uses an asset frees it.
+    std::mutex mutex;
+    std::unordered_map<std::string, std::weak_ptr<const DecodedWavetable>> wavetables;
+    std::unordered_map<std::string, std::weak_ptr<const LoadedInstrument>> instruments;
+};
+
+LocalAssetCatalog::LocalAssetCatalog()
     : impl_(std::make_unique<Impl>())
 {
     const auto roots = installedRoots();
@@ -262,13 +274,43 @@ LocalAssetResolver::LocalAssetResolver()
     indexRoots(roots.instrument, AssetKind::Instrument, impl_->instrumentFiles);
 }
 
-LocalAssetResolver::LocalAssetResolver(
+LocalAssetCatalog::LocalAssetCatalog(
     std::vector<std::filesystem::path> wavetableRoots,
     std::vector<std::filesystem::path> instrumentRoots)
     : impl_(std::make_unique<Impl>())
 {
     indexRoots(wavetableRoots, AssetKind::Wavetable, impl_->wavetableFiles);
     indexRoots(instrumentRoots, AssetKind::Instrument, impl_->instrumentFiles);
+}
+
+LocalAssetCatalog::~LocalAssetCatalog() = default;
+
+struct LocalAssetResolver::Impl
+{
+    std::shared_ptr<LocalAssetCatalog> catalog;
+    mutable std::unordered_map<std::string, std::shared_ptr<const DecodedWavetable>> wavetables;
+    mutable std::unordered_map<std::string, std::shared_ptr<const LoadedInstrument>> instruments;
+};
+
+LocalAssetResolver::LocalAssetResolver()
+    : LocalAssetResolver(std::make_shared<LocalAssetCatalog>())
+{
+}
+
+LocalAssetResolver::LocalAssetResolver(
+    std::vector<std::filesystem::path> wavetableRoots,
+    std::vector<std::filesystem::path> instrumentRoots)
+    : LocalAssetResolver(std::make_shared<LocalAssetCatalog>(
+          std::move(wavetableRoots), std::move(instrumentRoots)))
+{
+}
+
+LocalAssetResolver::LocalAssetResolver(std::shared_ptr<LocalAssetCatalog> catalog)
+    : impl_(std::make_unique<Impl>())
+{
+    if (!catalog)
+        throw std::invalid_argument("The local asset catalog is missing.");
+    impl_->catalog = std::move(catalog);
 }
 
 LocalAssetResolver::~LocalAssetResolver() = default;
@@ -280,15 +322,25 @@ const DecodedWavetable* LocalAssetResolver::resolveWavetable(std::string_view id
     if (cached != impl_->wavetables.end())
         return cached->second.get();
 
-    const auto file = usableIndexEntry(impl_->wavetableFiles, id);
+    auto& catalog = *impl_->catalog->impl_;
+    std::lock_guard lock(catalog.mutex);
+    if (auto shared = catalog.wavetables[key].lock())
+    {
+        const auto* result = shared.get();
+        impl_->wavetables.emplace(key, std::move(shared));
+        return result;
+    }
+
+    const auto file = usableIndexEntry(catalog.wavetableFiles, id);
     if (!file)
         return nullptr;
     auto decoded = decodeEquatorWavetable(file->file);
     if (!decoded.ok() || decoded.value.id != id)
         return nullptr;
 
-    auto owned = std::make_unique<DecodedWavetable>(std::move(decoded.value));
+    auto owned = std::make_shared<const DecodedWavetable>(std::move(decoded.value));
     const auto* result = owned.get();
+    catalog.wavetables[key] = owned;
     impl_->wavetables.emplace(key, std::move(owned));
     return result;
 }
@@ -298,22 +350,25 @@ ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
     const std::string key(id);
     const auto cached = impl_->instruments.find(key);
     if (cached != impl_->instruments.end())
+        return resolvedSample(*cached->second);
+
+    auto& catalog = *impl_->catalog->impl_;
+    std::lock_guard lock(catalog.mutex);
+    if (auto shared = catalog.instruments[key].lock())
     {
-        return {
-            nullptr,
-            cached->second->regions.data(),
-            cached->second->regions.size()
-        };
+        const auto result = resolvedSample(*shared);
+        impl_->instruments.emplace(key, std::move(shared));
+        return result;
     }
 
-    const auto file = usableIndexEntry(impl_->instrumentFiles, id);
+    const auto file = usableIndexEntry(catalog.instrumentFiles, id);
     if (!file)
         return {};
     auto decoded = decodeRoliInstrument(file->file);
     if (!decoded.ok() || hyphenateUuid(decoded.value.uuid) != id)
         return {};
 
-    auto owned = std::make_unique<Impl::LoadedInstrument>();
+    auto owned = std::make_shared<LoadedInstrument>();
     owned->audio.reserve(decoded.value.regions.size());
     owned->regions.reserve(decoded.value.regions.size());
     std::unordered_map<std::string, DecodedAudio*> decodedFiles;
@@ -353,9 +408,8 @@ ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
         owned->regions.push_back(region);
     }
 
-    const auto result = ResolvedSample {
-        nullptr, owned->regions.data(), owned->regions.size()
-    };
+    const auto result = resolvedSample(*owned);
+    catalog.instruments[key] = owned;
     impl_->instruments.emplace(key, std::move(owned));
     return result;
 }

@@ -398,6 +398,8 @@ void registerTopBar(EditorParts& parts)
         status.text = juce::String(juce::CharPointer_UTF8(value.text.c_str()));
         status.detail = juce::String(juce::CharPointer_UTF8(value.detail.c_str()));
         parts.shell.setHostStatus(status);
+        // A change between the native synth and a hosted engine changes which fields can change the sound.
+        parts.wiring.syncAudioEngine();
         if (parts.refresh)
             parts.refresh();
         else

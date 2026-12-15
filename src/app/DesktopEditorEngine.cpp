@@ -353,6 +353,19 @@ int DesktopEditorEngine::pitchBendRange() const
     return host::HostMidiRouter::pitchBendRange();
 }
 
+bool DesktopEditorEngine::nativeAudio() const
+{
+    const auto status = host_.audioEngineStatus();
+    return status.activeEngine == AudioEngine::Solstice
+        || (status.requestedEngine == AudioEngine::Solstice
+            && status.phase == AudioEnginePhase::Loading);
+}
+
+bool DesktopEditorEngine::livePreview() const
+{
+    return nativeAudio();
+}
+
 std::vector<host::PresetReadbackField> presetReadbackFields(
     const preset::PresetDocument& document,
     const preset::PlanResult& plan)

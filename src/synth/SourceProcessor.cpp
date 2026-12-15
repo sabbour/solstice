@@ -579,7 +579,74 @@ public:
         return true;
     }
 
+    // Audio thread. A held voice keeps its phase, envelope, and filter state
+    // when the source type and the sample region stay the same. Another held
+    // note starts again in the same slot with the new settings. A note in its
+    // release does not start again.
+    void adoptPresetVoices (const Impl* same, const std::array<const Impl*, 6>& peers) noexcept
+    {
+        if (same != nullptr && same->sampleRate != sampleRate)
+            return;
+        for (const auto* peer : peers)
+            if (peer != nullptr)
+                nextVoiceSerial = std::max (nextVoiceSerial, peer->nextVoiceSerial);
+        for (std::size_t slot = 0; slot < voices.size(); ++slot)
+        {
+            const Voice* held = same != nullptr && same->voices[slot].active ? &same->voices[slot] : nullptr;
+            const bool continues = held != nullptr && canContinue (*same, *held);
+            for (std::size_t peer = 0; held == nullptr && peer < peers.size(); ++peer)
+                if (peers[peer] != nullptr && peers[peer]->sampleRate == sampleRate
+                    && peers[peer]->voices[slot].active)
+                    held = &peers[peer]->voices[slot];
+            if (held == nullptr)
+                continue;
+            auto& voice = voices[slot];
+            if (continues)
+            {
+                voice = *held;
+                if (voice.sample != nullptr)
+                    voice.sample = &regions[static_cast<std::size_t> (voice.sample - same->regions.data())];
+                if (filters)
+                {
+                    auto& filter = *(*filters)[slot];
+                    if (same->filters)
+                        filter.continueFrom (*(*same->filters)[slot], voice.note);
+                    else
+                        filter.reset (voice.note);
+                }
+                updateVoiceTiming (voice);
+                continue;
+            }
+            if (held->envelopeStage == EnvelopeStage::Release)
+                continue;
+            const auto velocity = static_cast<int> (std::lround (held->velocity * 127.0F));
+            const PreparedRegion* sample = nullptr;
+            if (! matchRegion (held->note, velocity, held->inPreset, sample))
+                continue;
+            startVoice (voice, held->serial, held->channel, held->note, velocity, held->local,
+                        held->inPreset, held->routedEnvelope, held->routedAttack, sample);
+            voice.strikeInput = held->strikeInput;
+            voice.mpe = held->mpe;
+            updateVoicePitch (voice);
+        }
+    }
+
 private:
+    bool canContinue (const Impl& previous, const Voice& voice) const noexcept
+    {
+        if (previous.config.source != config.source)
+            return false;
+        if (voice.sample == nullptr)
+            return true;
+        const auto index = static_cast<std::size_t> (voice.sample - previous.regions.data());
+        if (index >= previous.regions.size() || index >= regions.size())
+            return false;
+        const auto& before = previous.regions[index];
+        const auto& after = regions[index];
+        return before.left == after.left && before.right == after.right
+            && before.start == after.start && before.end == after.end;
+    }
+
     void prepareWavetable (const DecodedWavetable* table)
     {
         firstCycle = nullptr;
@@ -881,19 +948,8 @@ private:
         const bool routedAttack) noexcept
     {
         const PreparedRegion* sample = nullptr;
-        if (usesSampleRegions (config.source))
-        {
-            const auto match = std::find_if (regions.begin(), regions.end(),
-                [note, velocity] (const PreparedRegion& region)
-                {
-                    return note >= region.lowNote && note <= region.highNote
-                           && velocity >= region.lowVelocity && velocity <= region.highVelocity;
-                });
-            if (match == regions.end() && ! inPreset)
-                return;
-            if (match != regions.end())
-                sample = &*match;
-        }
+        if (! matchRegion (note, velocity, inPreset, sample))
+            return;
 
         Voice* selected = nullptr;
         for (auto& voice : voices)
@@ -926,7 +982,33 @@ private:
                     selected = &voice;
         }
 
-        const auto serial = ++nextVoiceSerial;
+        startVoice (*selected, ++nextVoiceSerial, channel, note, velocity, local, inPreset,
+                    routedEnvelope, routedAttack, sample);
+    }
+
+    bool matchRegion (const int note, const int velocity, const bool inPreset,
+                      const PreparedRegion*& sample) const noexcept
+    {
+        sample = nullptr;
+        if (! usesSampleRegions (config.source))
+            return true;
+        const auto match = std::find_if (regions.begin(), regions.end(),
+            [note, velocity] (const PreparedRegion& region)
+            {
+                return note >= region.lowNote && note <= region.highNote
+                       && velocity >= region.lowVelocity && velocity <= region.highVelocity;
+            });
+        if (match != regions.end())
+            sample = &*match;
+        return match != regions.end() || inPreset;
+    }
+
+    void startVoice (
+        Voice& voice, const std::uint64_t serial, const int channel, const int note,
+        const int velocity, const bool local, const bool inPreset, const bool routedEnvelope,
+        const bool routedAttack, const PreparedRegion* sample) noexcept
+    {
+        auto* selected = &voice;
         *selected = {};
         if (filters)
             (*filters)[static_cast<std::size_t> (selected - voices.data())]->reset (note);
@@ -1504,6 +1586,15 @@ bool SourceProcessor::voiceSnapshot (
     const std::size_t voice, MpeVoiceSnapshot& output) const noexcept
 {
     return impl->voiceSnapshot (voice, output);
+}
+
+void SourceProcessor::adoptPresetVoices (
+    const SourceProcessor* same, const std::array<const SourceProcessor*, 6>& peers) noexcept
+{
+    std::array<const Impl*, 6> peerImpls {};
+    for (std::size_t i = 0; i < peers.size(); ++i)
+        peerImpls[i] = peers[i] != nullptr ? peers[i]->impl.get() : nullptr;
+    impl->adoptPresetVoices (same != nullptr ? same->impl.get() : nullptr, peerImpls);
 }
 
 } // namespace solstice::synth

@@ -401,3 +401,55 @@ TEST_CASE("native compile reports a missing active asset")
     CHECK_FALSE(result.ok());
     CHECK(result.error.find ("unavailable") != std::string::npos);
 }
+
+TEST_CASE("native settings edit changes a held note without a new note")
+{
+    auto running = compileNoise();
+    REQUIRE(running.ok());
+    running.engine->prepare (48000.0, 512);
+    solstice::host::LiveAudioEngineHandoff handoff;
+    handoff.start (std::move (running.engine), 1);
+
+    juce::AudioBuffer<float> buffer (2, 512);
+    for (int block = 0; block < 8; ++block)
+    {
+        juce::MidiBuffer midi;
+        if (block == 0)
+            midi.addEvent (juce::MidiMessage::noteOn (1, 60, 100.0F), 0);
+        handoff.blockEntry()->processBlock (buffer, midi);
+    }
+    const auto before = buffer.getRMSLevel (0, 0, 512);
+    REQUIRE(before > 0.01F);
+
+    const auto plan = solstice::preset::planParamValue (
+        *noiseDocument(), "Source 1 Level", "0.3");
+    REQUIRE(plan.valid());
+    const auto edited = solstice::preset::apply (*noiseDocument(), plan.plan);
+    REQUIRE(edited.valid());
+    auto candidate = solstice::host::compilePresetEngine (
+        *edited.document, 48000.0, {}, {});
+    REQUIRE(candidate.ok());
+    candidate.engine->prepare (48000.0, 512);
+    auto* candidatePointer = candidate.engine.get();
+    REQUIRE(handoff.publish (std::move (candidate.engine), 2).empty());
+
+    juce::MidiBuffer noMidi;
+    REQUIRE(handoff.blockEntry() == candidatePointer);
+    handoff.blockEntry()->processBlock (buffer, noMidi);
+    REQUIRE(handoff.accept (2));
+    const auto after = buffer.getRMSLevel (0, 0, 512);
+
+    // The held note continues with no new note on, and the lower level is audible at once.
+    CHECK(after > 0.001F);
+    CHECK(after < before * 0.7F);
+
+    juce::MidiBuffer release;
+    release.addEvent (juce::MidiMessage::noteOff (1, 60, 0.0F), 0);
+    for (int block = 0; block < 200; ++block)
+    {
+        handoff.blockEntry()->processBlock (buffer, release);
+        release.clear();
+    }
+    // The note off from before the edit still releases the adopted voice.
+    CHECK(buffer.getRMSLevel (0, 0, 512) < after * 0.1F);
+}

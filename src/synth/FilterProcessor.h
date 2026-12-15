@@ -49,6 +49,11 @@ public:
     // It runs in constant time and cannot fail or allocate.
     void reset (int note = 60) noexcept;
 
+    // Audio thread. Resets the lane to note, then takes the filter history of previous if
+    // both lanes have the same type. A settings change then does not restart the sound.
+    // It cannot fail or allocate.
+    void continueFrom (const FilterProcessor& previous, int note) noexcept;
+
     // Audio thread. Borrows and overwrites two distinct arrays of at least frames samples.
     // A disabled lane leaves them unchanged. It cannot fail or allocate.
     void processBlock (float* left, float* right, std::size_t frames) noexcept;

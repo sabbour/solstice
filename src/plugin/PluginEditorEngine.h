@@ -65,6 +65,8 @@ public:
     std::uint64_t generation() const noexcept override;
     std::optional<double> masterLevel() const override;
     bool pianoReady() const override;
+    /** The plugin always plays the native Solstice synth. */
+    bool nativeAudio() const override { return true; }
 
     /**
      * Sets the function that runs when the processor document revision is
