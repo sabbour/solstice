@@ -177,6 +177,15 @@ public:
      */
     juce::Component& modeBox() noexcept;
 
+    /**
+     * Shows the live feedback notes on the audition piano. The app sends the
+     * same notes that it sends to the lower workspace piano. A model update
+     * keeps them. Call it on the message thread. It cannot fail.
+     */
+    void setPianoFeedback(std::vector<PianoNoteFeedback> feedback);
+    /** Returns the audition piano. The page owns it. */
+    PianoKeyboard& piano() noexcept;
+
     /** Draws the column frames. JUCE calls it on the message thread. It cannot fail. */
     void paint(juce::Graphics&) override;
     /** JUCE calls this method on the message thread for layout. It cannot fail. */

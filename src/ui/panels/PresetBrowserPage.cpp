@@ -969,6 +969,16 @@ juce::Component& PresetBrowserPage::modeBox() noexcept
     return parts_->modeBox;
 }
 
+void PresetBrowserPage::setPianoFeedback(std::vector<PianoNoteFeedback> feedback)
+{
+    parts_->piano.setFeedback(std::move(feedback));
+}
+
+PianoKeyboard& PresetBrowserPage::piano() noexcept
+{
+    return parts_->piano;
+}
+
 void PresetBrowserPage::paint(juce::Graphics& graphics)
 {
     graphics.fillAll(colour(tokens::colour::window));

@@ -26,12 +26,17 @@ Each note uses its own MPE member channel. This gives you separate control of ea
 
 For each sounding note, the piano shows Strike, Press, Glide, Slide, and Lift in the [dimension hues](../../DESIGN.md#tokens). You see the same display for a note that you play on the piano or on an MPE MIDI instrument such as a Seaboard.
 
+### Audition in the preset browser
+
+The audition piano at the bottom of the preset browser is the same instrument as the Keytracking piano. It sends its gestures to the same engine and the loaded preset, and it shows the same per-note feedback. A gesture that you play in the browser sounds the same as that gesture on the SYNTH page. If you play a note on one piano and then change the page, the other piano shows the note until it ends.
+
 ## Acceptance
 
 The piano must give the same per-note feedback for both ways of playing:
 
 1. For two notes from the on-screen piano, each note has a separate MPE member channel. The five gestures send the messages in the table to the channel for that note.
 2. The display shows all five gestures in their dimension hues for notes from the on-screen piano and from MPE MIDI input.
+3. One gesture on the browser audition piano and on the SYNTH piano sends the same MIDI to the same preset, gives the same native audio, and shows the same feedback on both pianos.
 
 ## Delivery
 

@@ -320,7 +320,10 @@ void EditorController::timerCallback()
     if (!view.shell().isNavigationVisible() || view.shell().selectedTab() == ui::EditorTab::Install)
         return;
     // Each setter returns at once when the value did not change, so an idle tick does no UI work.
-    view.workspace().setPianoFeedback(pianoFeedback_.map(engine_.feedback(), engine_.pitchBendRange()));
+    // The workspace piano and the browser audition piano play one engine, so both show the same notes.
+    auto feedback = pianoFeedback_.map(engine_.feedback(), engine_.pitchBendRange());
+    view.browser().setPianoFeedback(feedback);
+    view.workspace().setPianoFeedback(std::move(feedback));
     if (view.shell().hostStatus().state == ui::HostState::Ready)
         view.workspace().setLiveMacros(engine_.liveMacros());
     // Only the SYNTH page draws the live output. Another page clears it, so SYNTH never shows an old trace.
