@@ -13,6 +13,10 @@ namespace
 {
 constexpr double butterworth = 0.70710678118654752;
 constexpr double combOutputGain = 1.41421356237309505;
+// Some filter types are silent at the start of each note, as Equator2 is.
+// The output then fades in over startupFadeFrames.
+constexpr std::size_t startupSilenceFrames = 128;
+constexpr std::size_t startupFadeFrames = 128;
 
 using detail::Biquad;
 using Response = detail::BiquadResponse;
@@ -24,7 +28,7 @@ double bounded (double value, double low, double high, double fallback) noexcept
 
 double clean (double value) noexcept
 {
-    return std::abs (value) >= 1.0e-30 && std::isfinite (value) ? value : 0.0;
+    return detail::cleanSample (value);
 }
 
 double angle (double cutoffHz, double rate) noexcept
@@ -278,14 +282,14 @@ struct FilterProcessor::State
         }
     }
 
-    void reset (int note) noexcept
+    void reset (int note, bool noteStart) noexcept
     {
         channels = {};
         write = 0;
         validFrames = 0;
-        startupFrames = type == FilterType::LP12 || type == FilterType::LP24
+        startupFrames = noteStart && (type == FilterType::LP12 || type == FilterType::LP24
             || type == FilterType::Notch || type == FilterType::SvLP12
-            || type == FilterType::SvLP24 ? 128 : 0;
+            || type == FilterType::SvLP24) ? startupSilenceFrames + startupFadeFrames : 0;
         if (cutoffOffset != 0.0 || (keytracking != 0.0 && note != tunedNote))
         {
             cutoffOffset = 0.0;
@@ -303,7 +307,7 @@ struct FilterProcessor::State
 
     void continueFrom (const State& previous, int note) noexcept
     {
-        reset (note);
+        reset (note, true);
         if (previous.type != type)
             return;
         channels = previous.channels;
@@ -363,9 +367,15 @@ struct FilterProcessor::State
             value = corrections[correction].process (
                 value, channel.correction[correction]);
         constexpr double limit = 4.0;
-        return startupFrames == 0 ? static_cast<float> (
-                   std::clamp (clean (value), -limit, limit))
-                 : 0.0F;
+        if (startupFrames > startupFadeFrames)
+            return 0.0F;
+        const double cleaned = std::clamp (clean (value), -limit, limit);
+        if (startupFrames == 0)
+            return static_cast<float> (cleaned);
+        // The filter history runs during the silence. Fade in the output so the
+        // first sound after the silence does not start with a step.
+        const auto faded = static_cast<double> (startupFadeFrames + 1 - startupFrames);
+        return static_cast<float> (cleaned * faded / static_cast<double> (startupFadeFrames));
     }
 
     void advance() noexcept
@@ -452,10 +462,16 @@ FilterProcessor::FilterProcessor (const FilterConfig& config, double sampleRate)
 
 FilterProcessor::~FilterProcessor() = default;
 
-void FilterProcessor::reset (int note) noexcept
+void FilterProcessor::reset() noexcept
 {
     if (state)
-        state->reset (std::clamp (note, 0, 127));
+        state->reset (60, false);
+}
+
+void FilterProcessor::startNote (int note) noexcept
+{
+    if (state)
+        state->reset (std::clamp (note, 0, 127), true);
 }
 
 void FilterProcessor::modulateCutoff (float offset) noexcept
@@ -471,7 +487,7 @@ void FilterProcessor::continueFrom (const FilterProcessor& previous, int note) n
     if (previous.state)
         state->continueFrom (*previous.state, std::clamp (note, 0, 127));
     else
-        state->reset (std::clamp (note, 0, 127));
+        state->reset (std::clamp (note, 0, 127), true);
 }
 
 void FilterProcessor::processBlock (float* left, float* right, std::size_t frames) noexcept

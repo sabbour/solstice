@@ -2,10 +2,23 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace solstice::synth::detail
 {
 inline constexpr double pi = 3.14159265358979323846;
+
+/**
+ * Returns zero for a NaN, an infinity, or a denormal-range value, and returns other values unchanged.
+ * Any thread, including the audio thread, can call it without failure.
+ */
+inline double cleanSample (double value) noexcept
+{
+    // Use plain compares. On some builds std::isfinite is an out-of-line CRT call,
+    // and the audio filters call this function many times for each frame. A NaN fails both compares.
+    const double magnitude = std::abs (value);
+    return magnitude >= 1.0e-30 && magnitude <= std::numeric_limits<double>::max() ? value : 0.0;
+}
 
 /**
  * Returns a bounded digital frequency angle. The caller owns the values.
@@ -138,7 +151,7 @@ struct Biquad
 private:
     static double clean (double value) noexcept
     {
-        return std::abs (value) >= 1.0e-30 && std::isfinite (value) ? value : 0.0;
+        return cleanSample (value);
     }
 };
 } // namespace solstice::synth::detail

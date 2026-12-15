@@ -1393,7 +1393,7 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
             else if (const auto& before = previous.filters[voice][filter])
                 lane->continueFrom (*before, note);
             else
-                lane->reset (note);
+                lane->startNote (note);
         }
     }
     if (effectsIdentity == previous.effectsIdentity)
@@ -1702,7 +1702,7 @@ void PresetProcessor::processBlock (
                 if (auto& lane = filters[voice][filter])
                 {
                     if (filterVoiceSerials[voice] != mix.serial)
-                        lane->reset (mix.note);
+                        lane->startNote (mix.note);
                     lane->modulateCutoff (filter == 0 ? mix.cutoffOffset : cutoff2);
                     lane->processBlock (&mix.left[filter], &mix.right[filter], 1);
                 }

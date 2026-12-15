@@ -44,12 +44,18 @@ public:
     FilterProcessor (const FilterConfig& config, double sampleRate);
     ~FilterProcessor();
 
-    // Audio thread or stopped control thread. Resets both channels and the delay.
-    // Tracks cutoff from MIDI note 60. Notes outside 0 to 127 use the nearest limit.
-    // It runs in constant time and cannot fail or allocate.
-    void reset (int note = 60) noexcept;
+    // Audio thread or stopped control thread. Resets both channels and the delay to the state of
+    // a new processor and tracks cutoff from MIDI note 60. Use it when no note starts, for example
+    // for an effect lane. It runs in constant time and cannot fail or allocate.
+    void reset() noexcept;
 
-    // Audio thread. Resets the lane to note, then takes the filter history of previous if
+    // Audio thread or stopped control thread. Resets the lane as reset() does for the start of a note,
+    // and tracks cutoff from note. Notes outside 0 to 127 use the nearest limit. LP12, LP24, Notch,
+    // SvLP12, and SvLP24 then give 128 frames of silence and fade in over the next 128 frames.
+    // It runs in constant time and cannot fail or allocate.
+    void startNote (int note) noexcept;
+
+    // Audio thread. Starts the lane at note, then takes the filter history of previous if
     // both lanes have the same type. A settings change then does not restart the sound.
     // It cannot fail or allocate.
     void continueFrom (const FilterProcessor& previous, int note) noexcept;

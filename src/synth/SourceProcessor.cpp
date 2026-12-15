@@ -651,7 +651,7 @@ public:
                     if (same->filters)
                         filter.continueFrom (*(*same->filters)[slot], voice.note);
                     else
-                        filter.reset (voice.note);
+                        filter.startNote (voice.note);
                 }
                 updateVoiceTiming (voice);
                 continue;
@@ -1097,7 +1097,7 @@ private:
         auto* selected = &voice;
         *selected = {};
         if (filters)
-            (*filters)[static_cast<std::size_t> (selected - voices.data())]->reset (note);
+            (*filters)[static_cast<std::size_t> (selected - voices.data())]->startNote (note);
         selected->active = true;
         selected->note = note;
         selected->channel = channel;
