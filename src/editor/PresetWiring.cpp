@@ -185,6 +185,14 @@ void PresetWiring::sync()
             entry.second.notices.push_back(*notice);
         }
     }
+    // An older preset opens as 2.0.11 without the fields that its format does not store. An edit adds such a field.
+    else if (session_.editable())
+    {
+        for (auto& [id, field] : editorState_.values)
+            if (! field.present)
+                if (const auto* spec = ui::findSourceControl(id.toStdString()))
+                    field.settable = ui::canAddControlField(*session_.document(), *spec);
+    }
     // The native synth does not hear a field that its compiler does not read, so the field cannot change the sound.
     nativeAudioShown_ = engine_.nativeAudio();
     if (nativeAudioShown_)
@@ -259,7 +267,7 @@ PresetWiringResult PresetWiring::control(
         return effectSetting(event);
 
     // A Knob gives continuous values. The schema accepts only values on the step grid.
-    // A per-source copy has no export evidence, so it changes only a value that the preset stores.
+    // A per-source copy has no export evidence. It uses the same value checks without the evidence check.
     const auto raw = ui::snapControlRawValue(*spec, event.value);
     const auto plan = ui::storedSourceControl(*spec)
         ? ui::planStoredControlRawValue(*session_.document(), *spec, raw)

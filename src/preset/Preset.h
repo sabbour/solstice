@@ -342,6 +342,12 @@ PlanResult planRootPresetType(const PresetDocument& document, PresetType type);
 /// Plans one PARAM value replacement with field ID PARAM.<id>.value.
 /// The planner validates the observed decimal token and returns format errors as diagnostics.
 PlanResult planParamValue(const PresetDocument& document, const std::string& id, std::string replacement);
+/// Plans one new PARAM line before the root close tag with field ID PARAM.<id>.add.
+/// Use it to set a field that an upgraded older preset does not store.
+/// The new line copies the indent of the last PARAM line and the file line ending.
+/// The planner returns a diagnostic when the ID is present or unsafe, when the
+/// value is not a decimal token, or when the insertion point has unknown bytes.
+PlanResult planParamAdd(const PresetDocument& document, const std::string& id, std::string value);
 /// Plans one modulation weight replacement with field ID MODMATRIX.connection.<i>.weight.
 /// The planner returns missing-field or invalid-number diagnostics.
 PlanResult planModMatrixWeight(const PresetDocument& document, std::size_t connectionIndex, std::string replacement);

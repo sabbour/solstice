@@ -1607,4 +1607,27 @@ PlanResult planKeytrackingPointRemove(const PresetDocument& document, std::size_
         "KEYTRACKING." + std::to_string(curve) + ".point.remove")});
 }
 
+PlanResult planParamAdd(const PresetDocument& document, const std::string& id, std::string value)
+{
+    if (id.empty() || !validText(id))
+        return {{}, {blocked("The parameter ID is not valid.")}};
+    if (!validNumber(value))
+        return {{}, {{"invalid-number", "The value is not a decimal token.", 0}}};
+    if (parameter(document, id))
+        return {{}, {blocked("The preset already stores this parameter.")}};
+    const std::size_t insertion = rootInsertion(*document.bytes());
+    const std::size_t close = document.bytes()->rfind("</EQUATOR_PRESET>");
+    if (insertion == std::string::npos || close == std::string::npos)
+        return {{}, {blocked("The root close tag is missing.")}};
+    if (!standaloneLineIndent(*document.bytes(), close, "</EQUATOR_PRESET>"))
+        return {{}, {blocked("The root close tag shares its line with unknown bytes.")}};
+    const auto indent = parameterInsertionIndent(*document.bytes(), insertion);
+    if (!indent)
+        return {{}, {blocked("The parameter insertion has unknown indentation.")}};
+    return plan(document, {replacement(document, {insertion, insertion},
+        *indent + "<PARAM id=\"" + id + "\" value=\"" + value + "\"/>"
+            + newline(*document.bytes(), insertion),
+        "PARAM." + id + ".add")});
+}
+
 } // namespace solstice::preset

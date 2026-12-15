@@ -658,7 +658,7 @@ void FieldControls::apply(Entry& entry, const ControlValues& values, bool enable
     model.label = entry.label;
     model.compact = true;
     model.enabled = model.enabled && enabled;
-    entry.present = field.present;
+    entry.present = field.present || field.settable;
     // A selector clip holds a primitive that is its own help target, so only the glyph buttons need help here.
     if (auto* knob = dynamic_cast<Knob*>(entry.control))
         knob->setModel(std::move(model));

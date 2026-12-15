@@ -296,6 +296,35 @@ TEST_CASE("parameter edit changes only its value span")
     checkSingleSpanDiff(fixture, *applied.document->bytes(), plan.plan.edits[0]);
 }
 
+TEST_CASE("parameter add inserts one PARAM line before the root close tag")
+{
+    const auto fixture = readFixture();
+    const auto parsed = solstice::preset::parse(fixture);
+    REQUIRE(parsed.valid());
+    const auto plan = solstice::preset::planParamAdd(*parsed.document, "Test Added Field", "0.25");
+    REQUIRE(plan.valid());
+    REQUIRE(plan.plan.edits.size() == 1);
+    CHECK(plan.plan.edits[0].start == plan.plan.edits[0].end);
+
+    const auto applied = solstice::preset::apply(*parsed.document, plan.plan);
+    REQUIRE(applied.valid());
+    const auto& bytes = *applied.document->bytes();
+    const auto& added = plan.plan.edits[0].replacement;
+    CHECK(added.find("<PARAM id=\"Test Added Field\" value=\"0.25\"/>") != std::string::npos);
+    CHECK(bytes.substr(0, plan.plan.edits[0].start) == fixture.substr(0, plan.plan.edits[0].start));
+    CHECK(bytes.substr(plan.plan.edits[0].start + added.size()) == fixture.substr(plan.plan.edits[0].start));
+    const auto reparsed = solstice::preset::parse(bytes);
+    REQUIRE(reparsed.valid());
+    CHECK(std::any_of(reparsed.document->parameters().begin(), reparsed.document->parameters().end(),
+        [](const auto& parameter) {
+            return parameter.id == "Test Added Field" && parameter.value.value == "0.25";
+        }));
+
+    CHECK_FALSE(solstice::preset::planParamAdd(*parsed.document, "FMEnabled", "1.0").valid());
+    CHECK_FALSE(solstice::preset::planParamAdd(*parsed.document, "New Field", "1e2").valid());
+    CHECK_FALSE(solstice::preset::planParamAdd(*parsed.document, "New\"Field", "1.0").valid());
+}
+
 TEST_CASE("apply rejects stale mismatched and overlapping plans")
 {
     const auto fixture = readFixture();

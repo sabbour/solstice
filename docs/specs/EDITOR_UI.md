@@ -96,7 +96,7 @@ A knob with an active modulation route shows a movement span. The span starts an
 
 An assistive tool, for example a screen reader, can read and set the text of each editable text field through the Windows UI Automation Value pattern. A new value acts like typed text and then Return, so the owner of the field gets the same commit. A read-only or disabled field reports a read-only value and keeps its text. A click from an assistive tool gives the field keyboard focus.
 
-The editor distinguishes a dimmed module from a disabled, read-only, or invalid control. If a field has a stored value and no display transform, Solstice identifies the value as stored. If a field is absent from the preset, the editor does not show a substitute value. [Tooltips and context help](HELP.md) explains the state and the control.
+The editor distinguishes a dimmed module from a disabled, read-only, or invalid control. If a field has a stored value and no display transform, Solstice identifies the value as stored. If a field is absent from the preset, the editor does not show a substitute value. In an editable preset, for example an older preset that opens as format 2.0.11, an absent field shows `No value`. Its help tells the user to set a value, and the first edit adds the field to the preset. A source field is added only when it belongs to the current type of that source, so a Granular field of a Wavetable source has no control. [Tooltips and context help](HELP.md) explains the state and the control.
 
 ### Equator2 interaction record
 

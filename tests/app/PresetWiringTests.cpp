@@ -13,6 +13,7 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1114,11 +1115,73 @@ TEST_CASE("Sampler and Granular fields edit only the values that the preset stor
     REQUIRE(fields.size() == 1);
     CHECK(fields.front().id == "PARAM.Source 4 Sampler Start Offset.value");
 
-    // Source 1 stores no Granular field, so the edit adds nothing.
+    // Source 1 is not a Granular source, so the edit adds nothing.
     const auto before = *session.document()->bytes();
     const auto missing = wiring.control({ "Source 1 Granular Rate", ui::ControlGesture::Commit, 0.25 });
     CHECK_FALSE(missing.ok());
     CHECK(*session.document()->bytes() == before);
+    const auto* granular = ui::findSourceControl("Source 1 Granular Rate");
+    REQUIRE(granular != nullptr);
+    CHECK_FALSE(ui::fieldValue(editor.values, *granular).settable);
+}
+
+TEST_CASE("an older preset shows a field that its format does not store with no value, and an edit adds it")
+{
+    TestDirectory directory;
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macros = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(
+            reloads, macros, generation, fields, preserve));
+
+    const std::string id = "Source 4 Sampler Start Offset";
+    auto bytes = *session.document()->bytes();
+    const auto version = bytes.find("2.0.11");
+    REQUIRE(version != std::string::npos);
+    bytes.replace(version, 6, "2.0.9");
+    const auto record = bytes.find("<PARAM id=\"" + id + "\"");
+    REQUIRE(record != std::string::npos);
+    const auto start = bytes.rfind('\n', record) + 1;
+    bytes.erase(start, bytes.find('\n', record) + 1 - start);
+    const auto file = directory.path() / "older.equatorpreset";
+    {
+        std::ofstream output(file, std::ios::binary);
+        output << bytes;
+    }
+
+    REQUIRE(session.open(file).ok);
+    REQUIRE(session.editable());
+    REQUIRE(session.upgradedFrom() == "2.0.9");
+    wiring.sync();
+
+    const auto* spec = ui::findSourceControl(id);
+    REQUIRE(spec != nullptr);
+    const auto field = ui::fieldValue(editor.values, *spec);
+    CHECK_FALSE(field.present);
+    CHECK(field.settable);
+    CHECK(ui::fieldEditable(*spec, field));
+    const auto model = ui::makeControlModel(*spec, field);
+    CHECK(model.enabled);
+    CHECK(model.valueText == "No value");
+
+    const auto result = wiring.control({ juce::String(id), ui::ControlGesture::Commit, 0.25 });
+    INFO(result.error);
+    REQUIRE(result.changed);
+    CHECK(std::stod(parameter(*session.document(), id)) == doctest::Approx(0.25));
+    CHECK(ui::fieldValue(editor.values, *spec).present);
+
+    REQUIRE(session.save().ok);
+    std::ifstream input(file, std::ios::binary);
+    const std::string saved { std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
+    const auto reopened = preset::parse(saved);
+    REQUIRE(reopened.valid());
+    CHECK(std::stod(parameter(*reopened.document, id)) == doctest::Approx(0.25));
 }
 
 

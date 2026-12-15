@@ -101,11 +101,19 @@ bool active(const FieldValue& field) noexcept
 {
     return field.dependenciesHold && !field.presetLocked;
 }
+
+// A settable field is not in the preset yet, but an edit adds it.
+bool available(const FieldValue& field) noexcept
+{
+    return field.present || field.settable;
+}
+
+const juce::String noValueText { "No value" };
 } // namespace
 
 bool fieldEditable(const ControlSpec& spec, const FieldValue& field) noexcept
 {
-    return spec.editability == Editability::Editable && field.present && active(field);
+    return spec.editability == Editability::Editable && available(field) && active(field);
 }
 
 namespace
@@ -123,11 +131,20 @@ ControlModel valueModel(const ControlSpec& spec, const FieldValue& field)
 
     const auto editable = spec.editability == Editability::Editable;
     model.readOnly = !editable;
-    model.enabled = field.present && active(field) && spec.editability != Editability::OutOfScope;
+    model.enabled = available(field) && active(field) && spec.editability != Editability::OutOfScope;
     model.invalid = field.error.isNotEmpty();
     model.errorText = field.error;
     model.note = text(spec.studioPlayerNote);
     model.modulation = field.modulation;
+
+    if (!field.present)
+    {
+        model.valueText = noValueText;
+        model.exactText = noValueText;
+        if (editable && active(field) && spec.choices.empty())
+            model.format = [specPointer = &spec](double value) { return text(formatDisplayValue(*specPointer, value)); };
+        return model;
+    }
 
     // A known stored choice shows its label in each state. The label does not make the field editable.
     // A stored token that is not a number, for example "abc", or a value with no choice shows the stored token.
@@ -247,7 +264,10 @@ std::optional<HelpModel> controlHelp(const ControlSpec& spec, const FieldValue& 
                                  "You can still edit the supported fields in an editable preset." });
     else if (spec.editability == Editability::OutOfScope)
         help.notices.push_back({ HelpNoticeKind::Unsupported, "Solstice keeps the stored setting and does not edit this field.", {} });
-    if (!field.present)
+    if (!field.present && field.settable)
+        help.notices.push_back({ HelpNoticeKind::DisabledDependency, "This preset has no value for this field.",
+                                 "Set a value to add the field to the preset." });
+    else if (!field.present)
         help.notices.push_back({ HelpNoticeKind::DisabledDependency, "This preset does not have this field.", {} });
     // A locked preset gives its own reason in the owner notices. A dependency reason then gives a wrong next action.
     else if (!field.dependenciesHold && !field.presetLocked)

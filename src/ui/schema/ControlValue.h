@@ -79,7 +79,20 @@ std::string formatDisplayValue(
     double raw);
 
 /**
- * Plans one scalar edit from a raw value. The function uses planParamValue.
+ * Returns true when an edit can add the field of a spec to the document: the
+ * document does not store the field, and a Source N type field matches the
+ * stored type of Source N. For example, a Granular field of a Wavetable
+ * source returns false. It reads the document on the caller thread and does
+ * not retain it. It cannot fail.
+ */
+bool canAddControlField(
+    const solstice::preset::PresetDocument& document,
+    const ControlSpec& spec);
+
+/**
+ * Plans one scalar edit from a raw value. The function uses planParamValue,
+ * or planParamAdd when the document does not store the field and
+ * canAddControlField accepts it.
  * It returns a diagnostic for a read-only field, missing evidence, an invalid
  * enum, a step mismatch, an unmet dependency, or an out-of-range value. It
  * reads the document on the caller thread and does not retain it.
@@ -90,12 +103,12 @@ solstice::preset::PlanResult planControlRawValue(
     double raw);
 
 /**
- * Plans one scalar edit of a value that the document already stores. It
- * applies the value checks of planControlRawValue, but it does not require
- * export evidence. It returns a diagnostic for a read-only spec and for a
- * field that the document does not store, so it never adds a record. Use it
- * only for a spec from findSourceControl that storedSourceControl accepts. It
- * reads the document on the caller thread and does not retain it.
+ * Plans one scalar edit of a per-source copy. It applies the value checks of
+ * planControlRawValue, but it does not require export evidence. When the
+ * document does not store the field, it adds the record with planParamAdd
+ * when canAddControlField accepts it.
+ * Use it only for a spec from findSourceControl that storedSourceControl
+ * accepts. It reads the document on the caller thread and does not retain it.
  */
 solstice::preset::PlanResult planStoredControlRawValue(
     const solstice::preset::PresetDocument& document,

@@ -43,11 +43,13 @@ FieldValue fieldValue(const ControlValues& values, const ControlSpec& spec);
 /**
  * Projects a preset document into field values. Each catalog field gets an
  * entry. Each source with a Sampler, Noise, or Granular type also gets an
- * entry for each field of sourceTypeControls for that type. A field in the
- * document gets its raw value, its exact token, and the
- * state of its dependencies. A field that the document does not have gets
- * present = false and no value. The function reads the document on the
- * caller thread and does not retain it. Allocation can throw an exception.
+ * entry for each field of sourceTypeControls for that type. Each field gets the
+ * state of its dependencies. A field in the document gets its raw value and
+ * its exact token. A field that the document does not have gets
+ * present = false, no token, and the fixture value as its raw value. The
+ * owner sets settable when an edit can add the field. The function reads the
+ * document on the caller thread and does not retain it. Allocation can throw
+ * an exception.
  */
 ControlValues documentControlValues(const solstice::preset::PresetDocument& document);
 
