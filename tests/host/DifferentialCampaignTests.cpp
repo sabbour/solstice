@@ -111,6 +111,32 @@ TEST_CASE("differential batch records every execution status")
         CHECK(counts->hasProperty (name));
 }
 
+TEST_CASE("differential batch renders Studio Player after the first Equator2 anchor")
+{
+    using namespace differential;
+    std::vector<DifferentialCase> manifest {
+        {"first", CaseFamily::Sources, CaseSource::PinkNoise, CaseEffect::None,
+         MidiFixture::Velocity, {"Field"}},
+        {"global-master-level", CaseFamily::Global, CaseSource::PinkNoise,
+         CaseEffect::None, MidiFixture::Velocity, {"Master Level"}}
+    };
+    std::vector<std::string> order;
+    const auto batch = executeBatch (manifest, [&] (const DifferentialCase& item)
+    {
+        order.push_back (item.id);
+        return completeEvidence (CaseStatus::MetricPass);
+    });
+
+    REQUIRE(order.size() == 4);
+    CHECK(order[0] == anchorCase().id);
+    CHECK(order[1] == "global-master-level");
+    CHECK(order[2] == "first");
+    CHECK(order[3] == anchorCase().id);
+    REQUIRE(batch.cases.size() == manifest.size());
+    CHECK(batch.cases[0].definition.id == "first");
+    CHECK(batch.cases[1].definition.id == "global-master-level");
+}
+
 TEST_CASE("differential evidence enforces the scalar ledger schema")
 {
     using namespace differential;
@@ -161,16 +187,17 @@ TEST_CASE("differential batch continues after a case failure or blocker")
             return completeEvidence (CaseStatus::Mismatch, "metric", "outputRms");
         return completeEvidence (CaseStatus::SilencePass);
     });
-    // The anchor runs first, after every ten cases, and last.
+    // The master runs after the first anchor. Anchors keep the reported case positions.
     CHECK(executed.size() == differentialManifest().size() + 6);
-    CHECK(executed.front() == anchorCase().id);
-    CHECK(executed[11] == anchorCase().id);
+    CHECK(executed[0] == anchorCase().id);
+    CHECK(executed[1] == "global-master-level");
+    CHECK(executed[12] == anchorCase().id);
     CHECK(batch.anchors.size() == 6);
     CHECK(batch.anchors[1].position == 10);
     CHECK(batch.anchors.back().position == differentialManifest().size());
     CHECK(batch.cases.back().definition.id == differentialManifest().back().id);
     CHECK(executed.back() == anchorCase().id);
-    CHECK(executed[executed.size() - 2] == differentialManifest().back().id);
+    CHECK(executed[executed.size() - 2] == "global-preset-level");
     CHECK(batch.cases.front().result.status == CaseStatus::Blocked);
     const auto evidence = campaignEvidence (batch);
     CHECK(validCampaignEvidence (evidence));

@@ -639,25 +639,25 @@ TEST_CASE("performance parameter discovery finds six slots")
 {
     solstice::host::ParameterResult parameters;
     parameters.parameters = {
-        {4, 44, "Volume", 0.2F},
-        {3, 33, "Synth Macro 4", 0.3F},
-        {0, 10, "Synth Macro 1", 0.1F},
-        {5, 55, "Synth Macro 5", 0.5F},
-        {1, 11, "Synth Macro 2", 0.2F},
-        {2, 12, "Synth Macro 3", 0.4F}};
+        {4, 1335647034, "Volume", 0.2F},
+        {3, 659925060, "Synth Macro 4", 0.3F},
+        {0, 659925057, "Synth Macro 1", 0.1F},
+        {5, 659925061, "Synth Macro 5", 0.5F},
+        {1, 659925058, "Synth Macro 2", 0.2F},
+        {2, 659925059, "Synth Macro 3", 0.4F}};
 
     const auto result =
         solstice::host::findPerformanceParameters (parameters);
     REQUIRE(result.ok());
     CHECK(result.macro1.index == 0);
-    CHECK(result.macro1.id == 10);
-    CHECK(result.macro2.id == 11);
-    CHECK(result.macro3.id == 12);
+    CHECK(result.macro1.id == 659925057);
+    CHECK(result.macro2.id == 659925058);
+    CHECK(result.macro3.id == 659925059);
     CHECK(result.x.index == 3);
-    CHECK(result.x.id == 33);
-    CHECK(result.y.id == 55);
+    CHECK(result.x.id == 659925060);
+    CHECK(result.y.id == 659925061);
     CHECK(result.level.index == 4);
-    CHECK(result.level.id == 44);
+    CHECK(result.level.id == 1335647034);
 }
 
 TEST_CASE("performance parameter discovery reports the missing name")
@@ -668,4 +668,21 @@ TEST_CASE("performance parameter discovery reports the missing name")
     CHECK_FALSE(result.ok());
     CHECK(result.error
           == "VST3 parameter is missing: Synth Macro 1.");
+}
+
+TEST_CASE("performance parameter discovery rejects a changed public identity")
+{
+    solstice::host::ParameterResult parameters;
+    parameters.parameters = {
+        {0, 659925057, "Synth Macro 1", 0.0F},
+        {1, 659925058, "Synth Macro 2", 0.0F},
+        {2, 659925059, "Synth Macro 3", 0.0F},
+        {3, 659925060, "Synth Macro 4", 0.0F},
+        {4, 659925061, "Synth Macro 5", 0.0F},
+        {5, 44, "Volume", 1.0F}};
+
+    const auto result =
+        solstice::host::findPerformanceParameters (parameters);
+    CHECK_FALSE(result.ok());
+    CHECK(result.error == "VST3 parameter is missing: Volume.");
 }

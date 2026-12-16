@@ -16,13 +16,13 @@ PerformanceParameters findPerformanceParameters (
         return result;
     }
 
-    const std::array<std::string_view, 6> names {
-        "Synth Macro 1",
-        "Synth Macro 2",
-        "Synth Macro 3",
-        "Synth Macro 4",
-        "Synth Macro 5",
-        "Volume"};
+    const std::array<std::pair<std::string_view, std::int64_t>, 6> identities {{{
+        "Synth Macro 1", 659925057},
+        {"Synth Macro 2", 659925058},
+        {"Synth Macro 3", 659925059},
+        {"Synth Macro 4", 659925060},
+        {"Synth Macro 5", 659925061},
+        {"Volume", 1335647034}}};
     const std::array<PerformanceParameter*, 6> slots {
         &result.macro1,
         &result.macro2,
@@ -31,12 +31,13 @@ PerformanceParameters findPerformanceParameters (
         &result.y,
         &result.level};
 
-    for (std::size_t slot = 0; slot < names.size(); ++slot)
+    for (std::size_t slot = 0; slot < identities.size(); ++slot)
     {
+        const auto& [name, id] = identities[slot];
         bool found = false;
         for (const auto& parameter : parameters.parameters)
         {
-            if (parameter.name != names[slot])
+            if (parameter.name != name || parameter.id != id)
                 continue;
             slots[slot]->index = parameter.index;
             slots[slot]->id = parameter.id;
@@ -46,7 +47,7 @@ PerformanceParameters findPerformanceParameters (
         if (! found)
         {
             result.error =
-                "VST3 parameter is missing: " + std::string (names[slot]) + ".";
+                "VST3 parameter is missing: " + std::string (name) + ".";
             return result;
         }
     }

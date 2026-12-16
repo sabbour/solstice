@@ -35,6 +35,7 @@
 #include <numeric>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -90,6 +91,8 @@ struct PerformanceReadback
 {
     std::array<float, 6> values {};
     bool masterAvailable = false;
+    std::int64_t masterParameterId = 0;
+    std::string masterParameterName;
 };
 
 struct ReferenceState
@@ -112,6 +115,7 @@ struct RenderBatch
     std::vector<RenderResult> renders;
     std::vector<std::string> hash;
     std::vector<int> latency;
+    std::vector<PerformanceReadback> performance;
 };
 
 // Paths are relative to the run folder.
@@ -764,25 +768,35 @@ ValueResult<ReferenceReadback> applyStudioPlayerPreset (
 }
 
 ValueResult<PerformanceReadback> applyPerformance (
-    HostSession& session, const std::optional<differential::PerformanceFixture>& fixture)
+    HostSession& session, const std::optional<differential::PerformanceFixture>& fixture,
+    const std::string_view pluginName, const bool requirePublicIdentities)
 {
     const auto listed = session.listParameters();
     if (! listed.ok())
         return {{}, listed.error};
-    constexpr std::array<std::string_view, 5> macroNames {
-        "Macro 1", "Macro 2", "Macro 3", "Macro 4", "Macro 5"
+    constexpr std::array<std::pair<std::string_view, std::int64_t>, 5> macros {
+        std::pair<std::string_view, std::int64_t> {"Synth Macro 1", 659925057},
+        {"Synth Macro 2", 659925058},
+        {"Synth Macro 3", 659925059},
+        {"Synth Macro 4", 659925060},
+        {"Synth Macro 5", 659925061}
     };
-    std::array<PerformanceParameter, 5> macros {};
+    std::array<PerformanceParameter, 5> discoveredMacros {};
     for (std::size_t index = 0; index < macros.size(); ++index)
     {
+        const auto& [name, id] = macros[index];
+        const auto shortName = name.substr (std::string_view ("Synth ").size());
         const auto found = std::find_if (
             listed.parameters.begin(), listed.parameters.end(),
-            [name = macroNames[index]] (const auto& parameter)
-            { return parameter.name == name
-                || parameter.name == "Synth " + std::string (name); });
+            [&] (const auto& parameter)
+            {
+                return (! requirePublicIdentities || parameter.id == id)
+                    && (parameter.name == name || parameter.name == shortName);
+            });
         if (found == listed.parameters.end())
-            return {{}, "VST3 parameter is missing: " + std::string (macroNames[index]) + "."};
-        macros[index] = {found->index, found->id};
+            return {{}, std::string (pluginName) + " parameter is missing: "
+                + std::string (name) + "."};
+        discoveredMacros[index] = {found->index, found->id};
     }
     const differential::PerformanceFixture defaults;
     const auto& requested = fixture ? *fixture : defaults;
@@ -792,28 +806,31 @@ ValueResult<PerformanceReadback> applyPerformance (
     };
     for (std::size_t i = 0; fixture && i < macros.size(); ++i)
     {
-        const auto applied = session.setParameterValue (macros[i], macroValues[i]);
+        const auto applied =
+            session.setParameterValue (discoveredMacros[i], macroValues[i]);
         if (! applied.ok())
             return {{}, applied.error};
     }
     PerformanceReadback readback;
     for (std::size_t i = 0; i < macros.size(); ++i)
     {
-        const auto read = session.readParameterValue (macros[i]);
+        const auto read = session.readParameterValue (discoveredMacros[i]);
         if (! read.ok())
             return {{}, read.error};
         readback.values[i] = read.value;
     }
+    constexpr std::int64_t volumeId = 1335647034;
     const auto volume = std::find_if (
         listed.parameters.begin(), listed.parameters.end(),
         [] (const auto& parameter)
         {
-            return parameter.name == "Volume" || parameter.name == "Master";
+            return parameter.id == volumeId && parameter.name == "Volume";
         });
     if (volume == listed.parameters.end())
     {
         if (fixture && requested.master != 1.0F)
-            return {{}, "VST3 parameter is missing: Volume or Master."};
+            return {{}, std::string (pluginName)
+                + " parameter is missing: Volume (1335647034)."};
         return {readback, {}};
     }
     const PerformanceParameter master {volume->index, volume->id};
@@ -828,6 +845,8 @@ ValueResult<PerformanceReadback> applyPerformance (
         return {{}, read.error};
     readback.values.back() = read.value;
     readback.masterAvailable = true;
+    readback.masterParameterId = volume->id;
+    readback.masterParameterName = volume->name;
     return {readback, {}};
 }
 
@@ -1402,6 +1421,13 @@ juce::var performanceEvidence (const PerformanceReadback& readback)
             performance->setProperty (name, readback.values[index]);
     }
     performance->setProperty ("masterAvailable", readback.masterAvailable);
+    if (readback.masterAvailable)
+    {
+        performance->setProperty (
+            "masterParameterId", static_cast<std::int64_t> (readback.masterParameterId));
+        performance->setProperty (
+            "masterParameterName", juce::String (readback.masterParameterName));
+    }
     return juce::var (performance.release());
 }
 
@@ -1483,13 +1509,16 @@ juce::var emptyCaseEvidence (const differential::DifferentialCase& definition,
     return juce::var (evidence.release());
 }
 
-bool readbackMatches (const preset::PresetDocument& document,
-                      const differential::DifferentialCase& definition,
-                      const ReferenceReadback& readback, const PerformanceReadback& performance)
+std::string readbackFailure (
+    const preset::PresetDocument& document,
+    const differential::DifferentialCase& definition,
+    const ReferenceReadback& readback, const PerformanceReadback& performance)
 {
     const auto* effectType = parameterValue (document, "Effect 1 Type");
     for (const auto& field : definition.fieldIds)
     {
+        if (field == "Master Level")
+            continue;
         std::string referenceField = field;
         constexpr std::string_view simpleLeft = "Effect 1 Simple Delay Left ";
         if (effectType != nullptr && effectType->value.value == "5.0"
@@ -1501,12 +1530,15 @@ bool readbackMatches (const preset::PresetDocument& document,
             referenceField = "Effect 1 Delay Right Length";
         const auto expected = parameterValue (document, referenceField);
         if (expected == nullptr)
-            return false;
+            return "The requested preset field is missing: " + field + ".";
         const auto found = readback.parameters.find (juce::String (field));
-        if (found == readback.parameters.end()
-            || found->second.getDoubleValue()
-                != doctest::Approx (std::stod (expected->value.value)).epsilon (1e-6))
-            return false;
+        if (found == readback.parameters.end())
+            return "The readback field is missing: " + field + ".";
+        if (found->second.getDoubleValue()
+            != doctest::Approx (std::stod (expected->value.value)).epsilon (1e-6))
+            return "Readback field " + field + " expected "
+                + expected->value.value + " but returned "
+                + found->second.toStdString() + ".";
     }
     const auto* leftLength = parameterValue (document, "Effect 1 Delay Left Length");
     const auto* rightLength = parameterValue (document, "Effect 1 Delay Right Length");
@@ -1518,11 +1550,12 @@ bool readbackMatches (const preset::PresetDocument& document,
         const auto foundRight = readback.parameters.find ("Effect 1 Delay Right Length");
         if (foundLeft == readback.parameters.end()
             || foundRight == readback.parameters.end())
-            return false;
+            return "Studio Player did not return both linked delay lengths.";
         const auto right = std::stod (rightLength->value.value);
         if (foundLeft->second.getDoubleValue() != doctest::Approx (right).epsilon (1e-6)
             || foundRight->second.getDoubleValue() != doctest::Approx (right).epsilon (1e-6))
-            return false;
+            return "Studio Player changed the linked delay lengths from "
+                + std::to_string (right) + ".";
     }
     const auto requested = performanceValues (definition.performance);
     for (std::size_t i = 0; i < requested.size(); ++i)
@@ -1531,13 +1564,44 @@ bool readbackMatches (const preset::PresetDocument& document,
             && ! performance.masterAvailable
             && definition.id != "global-master-level")
             continue;
-        if (! (i == requested.size() - 1 && ! performance.masterAvailable)
+        if (! std::isfinite (performance.values[i])
+            || (! (i == requested.size() - 1 && ! performance.masterAvailable)
             && std::abs (requested[i] - performance.values[i]) > 1.0e-5F)
-            return false;
+        )
+        {
+            constexpr std::array<std::string_view, 6> names {
+                "Macro 1", "Macro 2", "Macro 3", "Macro 4",
+                "Macro 5", "Volume"
+            };
+            return "Live " + std::string (names[i]) + " expected "
+                + std::to_string (requested[i]) + " but returned "
+                + std::to_string (performance.values[i]) + ".";
+        }
     }
-    if (definition.id == "global-master-level" && ! performance.masterAvailable)
-        return false;
-    return routesMatch (document, readback);
+    if (definition.id == "global-master-level")
+    {
+        if (! performance.masterAvailable)
+            return "ROLI Studio Player Volume is unavailable.";
+        if (performance.masterParameterId != 1335647034
+            || performance.masterParameterName != "Volume")
+            return "ROLI Studio Player Volume identity expected 1335647034 but returned "
+                + std::to_string (performance.masterParameterId)
+                + " (" + performance.masterParameterName + ").";
+    }
+    if (! routesMatch (document, readback))
+        return "Readback routes expected "
+            + juce::JSON::toString (routeEvidence (document)).toStdString()
+            + " but returned "
+            + juce::JSON::toString (readbackRouteEvidence (readback)).toStdString()
+            + ".";
+    return {};
+}
+
+bool readbackMatches (const preset::PresetDocument& document,
+                      const differential::DifferentialCase& definition,
+                      const ReferenceReadback& readback, const PerformanceReadback& performance)
+{
+    return readbackFailure (document, definition, readback, performance).empty();
 }
 
 RenderBatch renderReferenceBatch (
@@ -1546,7 +1610,7 @@ RenderBatch renderReferenceBatch (
     const std::vector<solstice::host::MidiRenderEvent>& events,
     ReferenceReadback& firstReadback,
     PerformanceReadback& performanceReadback, std::size_t repeats, std::string& error,
-    bool& readbacksMatch)
+    bool& readbacksMatch, std::string* readbackError = nullptr)
 {
     RenderBatch batch;
     for (std::size_t run = 0; run < repeats; ++run)
@@ -1572,19 +1636,16 @@ RenderBatch renderReferenceBatch (
             error = readback.error;
             return batch;
         }
-        const auto appliedPerformance = applyPerformance (
-            *loaded.session, definition.performance);
+        const auto pluginName = plugin.studioPlayer
+            ? std::string_view {"ROLI Studio Player.vst3"}
+            : std::string_view {"Equator2.vst3"};
+        auto appliedPerformance = applyPerformance (
+            *loaded.session, definition.performance, pluginName,
+            plugin.studioPlayer);
         if (! appliedPerformance.ok())
         {
             error = appliedPerformance.error;
             return batch;
-        }
-        readbacksMatch = readbacksMatch
-            && readbackMatches (document, definition, *readback.value, *appliedPerformance.value);
-        if (run == 0)
-        {
-            firstReadback = std::move (*readback.value);
-            performanceReadback = *appliedPerformance.value;
         }
         if (sampleSource)
         {
@@ -1604,15 +1665,32 @@ RenderBatch renderReferenceBatch (
                     return batch;
                 }
                 const auto primedPerformance = applyPerformance (
-                    *loaded.session, definition.performance);
+                    *loaded.session, definition.performance, pluginName,
+                    plugin.studioPlayer);
                 if (! primedPerformance.ok())
                 {
                     error = primedPerformance.error;
                     return batch;
                 }
+                readback = primed;
+                appliedPerformance = primedPerformance;
             }
             solstice::host::pumpMessages (500);
         }
+        const auto failure = readbackFailure (
+            document, definition, *readback.value, *appliedPerformance.value);
+        readbacksMatch = readbacksMatch && failure.empty();
+        if (! failure.empty() && readbackError != nullptr && readbackError->empty())
+        {
+            *readbackError = std::string (pluginName) + " repeat "
+                + std::to_string (run + 1) + ": " + failure;
+        }
+        if (run == 0)
+        {
+            firstReadback = std::move (*readback.value);
+            performanceReadback = *appliedPerformance.value;
+        }
+        batch.performance.push_back (*appliedPerformance.value);
         auto rendered = std::async (std::launch::async, [&]
         {
             return loaded.session->renderTimeline (events, renderFrames, beatsPerMinute);
@@ -1725,6 +1803,9 @@ juce::var runEvidence (const RenderBatch& batch)
         auto item = std::make_unique<juce::DynamicObject>();
         item->setProperty ("audioSha256", juce::String (batch.hash[run]));
         item->setProperty ("ok", batch.renders[run].ok() && ! batch.hash[run].empty());
+        if (batch.performance.size() == batch.renders.size())
+            item->setProperty (
+                "performance", performanceEvidence (batch.performance[run]));
         if (batch.latency[run] >= 0)
             item->setProperty ("latencyFrames", batch.latency[run]);
         runs.add (juce::var (item.release()));
@@ -1762,10 +1843,75 @@ juce::var protocolEvidence (std::size_t repeats)
     return juce::var (audio.release());
 }
 
-bool selectedCase (const differential::DifferentialCase& definition)
+constexpr std::array<std::string_view, 42> foundationCaseIds {{
+    "source-wavetable-digital",
+    "source-sampler-nylon-guitar",
+    "source-noise-white",
+    "pink-noise-dry-strike",
+    "source-noise-crackle",
+    "source-granular-textures",
+    "filter-lp12",
+    "filter-lp24",
+    "filter-bp",
+    "filter-notch",
+    "filter-hp12",
+    "filter-hp24",
+    "filter-comb",
+    "filter-sv-lp12",
+    "filter-sv-bp12",
+    "filter-sv-hp12",
+    "filter-sv-lp24",
+    "filter-sv-bp24",
+    "filter-sv-hp24",
+    "filter-saturation",
+    "filter-wavefolder",
+    "routing-direct-dry",
+    "routing-filter-1-dry",
+    "routing-filter-2-dry",
+    "routing-fx1-parallel",
+    "routing-fx2-parallel",
+    "routing-fx1-to-fx2-mixed",
+    "effect-bitcrusher",
+    "effect-simple-distortion",
+    "effect-equalizer",
+    "effect-filter",
+    "effect-utility-gain",
+    "modulation-amp-envelope-output",
+    "modulation-macro-1",
+    "modulation-macro-2",
+    "modulation-macro-3",
+    "modulation-macro-4",
+    "modulation-macro-5",
+    "mpe-strike-amp-envelope",
+    "mpe-glide-source-pitch",
+    "global-preset-level",
+    "global-master-level"
+}};
+
+template <std::size_t N>
+std::vector<differential::DifferentialCase> selectedOrderedManifest (
+    const std::vector<differential::DifferentialCase>& catalog,
+    const std::array<std::string_view, N>& ids)
 {
-    juce::String filter (
-        std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") ? std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") : "");
+    std::vector<differential::DifferentialCase> selected;
+    selected.reserve (N);
+    for (const auto id : ids)
+    {
+        std::vector<differential::DifferentialCase> matches;
+        std::copy_if (catalog.begin(), catalog.end(), std::back_inserter (matches),
+            [id] (const auto& item) { return item.id == id; });
+        if (matches.size() != 1)
+            throw std::runtime_error (
+                "Differential selection needs one catalog entry for "
+                + std::string (id) + ".");
+        selected.push_back (std::move (matches.front()));
+    }
+    return selected;
+}
+
+bool selectedCase (
+    const differential::DifferentialCase& definition, const juce::String& filter)
+{
     return filter.isEmpty()
         || juce::String (definition.id).containsIgnoreCase (filter)
         || juce::String (familyName (definition.family).data()).containsIgnoreCase (filter);
@@ -1831,22 +1977,39 @@ std::vector<differential::DifferentialCase> selectedModelDistortionManifest()
     return selected;
 }
 
-std::vector<differential::DifferentialCase> selectedManifest()
+std::vector<differential::DifferentialCase> selectedManifest (
+    const juce::String& filter)
 {
-    const juce::String filter (
-        std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER")
-            ? std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") : "");
     if (filter.equalsIgnoreCase ("chorus"))
         return selectedChorusManifest();
     if (filter.equalsIgnoreCase ("room reverb"))
         return selectedRoomReverbManifest();
     if (filter.equalsIgnoreCase ("model dist"))
         return selectedModelDistortionManifest();
+    if (filter.equalsIgnoreCase ("modulation-amp-envelope-attack-slope"))
+    {
+        constexpr std::array<std::string_view, 2> ids {{
+            "modulation-amp-envelope-output",
+            "modulation-amp-envelope-attack-slope"}};
+        return selectedOrderedManifest (differential::differentialManifest(), ids);
+    }
+    if (filter.isEmpty())
+        return selectedOrderedManifest (
+            differential::differentialManifest(), foundationCaseIds);
     std::vector<differential::DifferentialCase> selected;
     std::copy_if (differential::differentialManifest().begin(),
                   differential::differentialManifest().end(),
-                  std::back_inserter (selected), selectedCase);
+                  std::back_inserter (selected),
+                  [&] (const auto& item) { return selectedCase (item, filter); });
     return selected;
+}
+
+std::vector<differential::DifferentialCase> selectedManifest()
+{
+    const juce::String filter (
+        std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER")
+            ? std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") : "");
+    return selectedManifest (filter);
 }
 
 bool studioPlayerReference (const differential::DifferentialCase& definition)
@@ -2365,6 +2528,91 @@ TEST_CASE("differential performance evidence uses the native default master")
         differential::PerformanceFixture {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.5F});
     CHECK(halfMaster.master == 0.5F);
     CHECK(halfMaster.masterEnabled);
+}
+
+TEST_CASE("differential campaign selects the fixed foundation and attack control")
+{
+    const auto foundation = selectedManifest (juce::String {});
+    REQUIRE(foundation.size() == foundationCaseIds.size());
+    for (std::size_t index = 0; index < foundation.size(); ++index)
+        CHECK(foundation[index].id == foundationCaseIds[index]);
+    CHECK(std::none_of (foundation.begin(), foundation.end(), [] (const auto& item)
+    {
+        return item.id == "modulation-amp-envelope-attack-slope";
+    }));
+
+    const auto attack = selectedManifest (
+        "modulation-amp-envelope-attack-slope");
+    REQUIRE(attack.size() == 2);
+    CHECK(attack[0].id == "modulation-amp-envelope-output");
+    CHECK(attack[1].id == "modulation-amp-envelope-attack-slope");
+    CHECK(attack[1].controlCaseId == attack[0].id);
+
+    auto duplicateCatalog = differential::differentialManifest();
+    duplicateCatalog.push_back (duplicateCatalog.front());
+    CHECK_THROWS_WITH (
+        selectedOrderedManifest (duplicateCatalog, foundationCaseIds),
+        doctest::Contains ("one catalog entry"));
+    auto missingCatalog = differential::differentialManifest();
+    missingCatalog.erase (std::remove_if (
+        missingCatalog.begin(), missingCatalog.end(),
+        [] (const auto& item) { return item.id == "global-master-level"; }),
+        missingCatalog.end());
+    CHECK_THROWS_WITH (
+        selectedOrderedManifest (missingCatalog, foundationCaseIds),
+        doctest::Contains ("one catalog entry"));
+}
+
+TEST_CASE("differential master readback uses the live Volume identity")
+{
+    const auto& manifest = differential::differentialManifest();
+    const auto master = std::find_if (
+        manifest.begin(), manifest.end(), [] (const auto& item)
+        { return item.id == "global-master-level"; });
+    REQUIRE(master != manifest.end());
+    const auto built = buildCampaignPreset (*master);
+    REQUIRE_MESSAGE(built.ok(), built.error);
+
+    ReferenceReadback readback;
+    for (const auto& connection : built.value->document->connections())
+    {
+        readback.routes.push_back ({
+            juce::String (connection.source),
+            juce::String (connection.destination),
+            juce::String (connection.weight.value)});
+    }
+    PerformanceReadback performance;
+    performance.values.back() = 0.5F;
+    performance.masterAvailable = true;
+    performance.masterParameterId = 1335647034;
+    performance.masterParameterName = "Volume";
+    CHECK(readbackMatches (*built.value->document, *master, readback, performance));
+
+    auto changedValue = performance;
+    changedValue.values.back() = 0.25F;
+    CHECK_FALSE(readbackMatches (
+        *built.value->document, *master, readback, changedValue));
+    auto missingVolume = performance;
+    missingVolume.masterAvailable = false;
+    CHECK_FALSE(readbackMatches (
+        *built.value->document, *master, readback, missingVolume));
+    auto changedIdentity = performance;
+    changedIdentity.masterParameterId = 44;
+    CHECK_FALSE(readbackMatches (
+        *built.value->document, *master, readback, changedIdentity));
+    auto changedRoute = readback;
+    changedRoute.routes.front()[2] = "0.5";
+    CHECK_FALSE(readbackMatches (
+        *built.value->document, *master, changedRoute, performance));
+
+    const auto presetLevel = std::find_if (
+        manifest.begin(), manifest.end(), [] (const auto& item)
+        { return item.id == "global-preset-level"; });
+    REQUIRE(presetLevel != manifest.end());
+    const auto presetBuilt = buildCampaignPreset (*presetLevel);
+    REQUIRE_MESSAGE(presetBuilt.ok(), presetBuilt.error);
+    CHECK_FALSE(readbackMatches (
+        *presetBuilt.value->document, *presetLevel, {}, PerformanceReadback {}));
 }
 
 TEST_CASE("differential evidence keeps each actual reference engine identity")
@@ -4109,10 +4357,12 @@ TEST_CASE("run the cross-family differential campaign")
         ReferenceReadback readback;
         PerformanceReadback performanceReadback;
         std::string referenceError;
+        std::string readbackError;
         bool readbacksMatch = true;
         auto host = renderReferenceBatch (
             caseReference, *built.value->document, definition, midi,
-            readback, performanceReadback, repeats, referenceError, readbacksMatch);
+            readback, performanceReadback, repeats, referenceError,
+            readbacksMatch, &readbackError);
         auto runs = evidence["runs"].getDynamicObject();
         if (! referenceError.empty())
             return CaseResult {CaseStatus::Blocked, "reference-render",
@@ -4213,7 +4463,9 @@ TEST_CASE("run the cross-family differential campaign")
             "performance", performanceEvidence (performanceReadback));
         if (! readbacksMatch)
             return CaseResult {CaseStatus::Blocked, "reference-readback",
-                               "Equator2 did not return the requested controls and routes.",
+                               readbackError.empty()
+                                   ? "The reference did not return the requested controls and routes."
+                                   : readbackError,
                                evidence};
 
         CaseMeasurement measurement;
