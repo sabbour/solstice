@@ -176,7 +176,7 @@ Branch `synth/routing-modulation`. Add filters, source and FX routing, LFOs, env
 
 ### Slice G: effects
 
-Branch `synth/effects`. Add the 12-slot effect chain, one family at a time, with compile failures for unsupported types. The first slice implements Utility Gain level, Mixed and Parallel lane routing, output VCAs, and Dry bypass. The [isolated rack measurements](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md#rack-transfer-follow-up) give the Width, Phase Shift, and Output Config rules. Non-centered Pan and both feedback modes stay blocked.
+Branch `synth/effects`. Add the 12-slot effect chain, one family at a time, with compile failures for unsupported types. The first slice implements Utility Gain level, Mixed and Parallel lane routing, output VCAs, and Dry bypass. The [isolated rack measurements](../../test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md#rack-transfer-follow-up) give the Width, Phase Shift, and Output Config rules. [Utility Gain](phase-323-utility-gain.md) adds the full Pan curve and tests all six settings. Both feedback modes stay blocked.
 
 Chorus reads the four normalized settings from its slot. The defaults for Depth, Speed, Stereo Width, and Dry / Wet are `0.3`, `0.3`, `0.5`, and `0.25`. The rack prepares one stereo delay buffer for each enabled Chorus slot. Audio processing uses the same buffer across blocks. A reset clears the buffer and filter history. It sets the write position, delay ramp, and modulation phase to zero.
 

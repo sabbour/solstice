@@ -182,7 +182,11 @@ Depth sets the Chorus delay range. Speed sets the modulation rate. Stereo Width 
 
 Room Reverb compiles Delay, Size, Damping, and Dry / Wet from the active slot. The control-thread constructor prepares the stereo delay, comb, and allpass state. The audio callback processes the prepared state without allocation. Reset clears the reverb tail.
 
-Utility Gain uses the stored gain curve and a center gain of `0.9920253`. Width sets the side gain to twice the stored value and keeps the mid gain. Output Config selects stereo, left twice, right twice, or swapped channels. Phase Shift L and R invert their output channels after this selection. Non-centered Pan returns a compile error. An active effect outside the supported set also returns a compile error.
+With [Utility Gain](../design/phase-323-utility-gain.md), you can balance a stereo signal in either lane. Gain at zero mutes the slot output. Its midpoint gives 0 dB before Pan. Width preserves the mid signal and scales the side signal by twice the stored value. Zero gives mono, half preserves the original width, and one doubles the side signal.
+
+Pan changes the level of each channel after Width. Negative values favor the left channel. Positive values favor the right channel. At center, each channel has a gain of about `0.9920253`. At either end, the selected channel has a gain of `√2` and the opposite channel falls to the noise floor. An enabled slot at its defaults thus differs from bypass.
+
+Output Config keeps both channels (0), copies the left channel to both outputs (1), copies the right channel (2), or swaps them (3). Phase Shift L and R then invert the polarity of their respective outputs. For example, with Output Config 1 and Phase Shift R on, the outputs have equal levels and opposite signs. Reset restores the selected settings without a tail.
 
 Simple Delay adds the wet signal to the unchanged dry signal. The reference host returns the right time, feedback, and wet values for both channels. Solstice uses those values with Link on or off. Delay tails continue across blocks. Reset discards the tails without reallocating the delay lines.
 
