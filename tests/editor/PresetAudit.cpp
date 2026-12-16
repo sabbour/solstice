@@ -122,28 +122,78 @@ juce::var describe(const preset::PresetDocument& doc, const Diagnostic& diagnost
     return row;
 }
 
-void audit(juce::var& row, const ui::PresetRowModel& entry, const synth::LocalAssetResolver& assets)
+struct RenderAudit
+{
+    double rms = 0.0;
+    bool finite = true;
+};
+
+RenderAudit render(const synth::RuntimePreset& preset)
+{
+    synth::PresetProcessor processor(preset, 48000.0);
+    synth::StereoBlock block;
+    RenderAudit audit;
+    constexpr std::size_t blocks = 94;
+    double energy = 0.0;
+    for (std::size_t index = 0; index < blocks; ++index)
+    {
+        const synth::MidiEvent event {
+            index == 47 ? synth::MidiEvent::Type::NoteOff
+                        : synth::MidiEvent::Type::NoteOn,
+            0, 60, index == 47 ? 0 : 100, 2};
+        processor.processBlock(
+            block, index == 0 || index == 47 ? &event : nullptr,
+            index == 0 || index == 47 ? 1U : 0U);
+        for (const auto sample : block.left)
+        {
+            audit.finite = audit.finite && std::isfinite(sample);
+            energy += static_cast<double>(sample) * sample;
+        }
+        for (const auto sample : block.right)
+        {
+            audit.finite = audit.finite && std::isfinite(sample);
+            energy += static_cast<double>(sample) * sample;
+        }
+    }
+    audit.rms = std::sqrt(
+        energy / static_cast<double>(2 * synth::StereoBlock::frames * blocks));
+    return audit;
+}
+
+void audit(juce::var& row, const ui::PresetRowModel& entry,
+           const synth::LocalAssetResolver& assets)
 {
     auto& object = *row.getDynamicObject();
-    auto bytes = test::readFile(std::filesystem::u8path(entry.id));
-    if (!bytes)
+    auto fileBytes = test::readFile(std::filesystem::u8path(entry.id));
+    if (!fileBytes)
     {
         object.setProperty("error", "read");
         return;
     }
+    const auto original = *fileBytes;
     std::string failure;
-    const auto document = test::sessionDocument(std::move(*bytes), &failure);
+    const auto document = test::sessionDocument(std::move(*fileBytes), &failure);
     if (!failure.empty())
     {
         object.setProperty("error", juce::String(failure));
         return;
+    }
+    if (entry.version == "2.0.11")
+    {
+        const auto exact = *document->bytes() == original;
+        object.setProperty("uneditedSaveExact", exact);
+        if (!exact)
+        {
+            object.setProperty("error", "save:byte-change");
+            return;
+        }
     }
     const auto compiled = synth::compileRuntimePreset(*document, assets);
     if (!compiled.preset)
         object.setProperty("first", describe(*document, compiled.diagnostics.at(0)));
     else if (entry.name == "Hybrid Bass")
     {
-        const auto original = *document->bytes();
+        const auto unchanged = *document->bytes();
         synth::PresetProcessor processor(*compiled.preset, 48000.0);
         synth::StereoBlock output;
         const synth::MidiEvent on {synth::MidiEvent::Type::NoteOn, 0, 60, 127};
@@ -169,12 +219,22 @@ void audit(juce::var& row, const ui::PresetRowModel& entry, const synth::LocalAs
         }
         REQUIRE(finite);
         REQUIRE(peak > 1.0 / 32768.0);
-        REQUIRE(*document->bytes() == original);
+        REQUIRE(*document->bytes() == unchanged);
         object.setProperty("renderPeak", peak);
         object.setProperty("renderBlocks", 128);
         object.setProperty("renderFinite", finite);
         object.setProperty("renderAudible", peak > 1.0 / 32768.0);
         object.setProperty("saveBytesUnchanged", true);
+    }
+    else
+    {
+        const auto audio = render(*compiled.preset);
+        object.setProperty("renderFinite", audio.finite);
+        object.setProperty("renderRms", audio.rms);
+        if (!audio.finite)
+            object.setProperty("error", "render:non-finite");
+        else if (audio.rms <= 1.0e-4)
+            object.setProperty("error", "render:inaudible");
     }
 
     // A reported route can differ from the first failure, or compile after a fix.
@@ -215,6 +275,8 @@ TEST_CASE("audit local factory and Soundpack presets")
         REQUIRE(folder.error.empty());
     }
     REQUIRE_FALSE(scan.rows.empty());
+    const auto renderName = juce::SystemStats::getEnvironmentVariable(
+        "SOLSTICE_PRESET_AUDIT_RENDER_NAME", {});
     auto catalog = std::make_shared<synth::LocalAssetCatalog>();
     const auto filter = juce::SystemStats::getEnvironmentVariable(
         "SOLSTICE_PRESET_AUDIT_FILTER", {}).toStdString();
@@ -224,6 +286,8 @@ TEST_CASE("audit local factory and Soundpack presets")
     for (const auto& entry : scan.rows)
     {
         if (!filter.empty() && entry.id.find(filter) == std::string::npos)
+            continue;
+        if (renderName.isNotEmpty() && entry.name != renderName.toStdString())
             continue;
         ++selected;
         INFO(entry.id);

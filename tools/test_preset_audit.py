@@ -41,6 +41,22 @@ class PresetAuditTests(unittest.TestCase):
         self.assertEqual(detail, {"field": "weight", "token": "exponent", "route": 2,
                                   "source": "Macro:2", "destination": "Source 3:2"})
 
+    def test_flanger_acceptance_reports_the_installed_path_and_render(self):
+        data = preset_audit.report([{
+            "name": "Sychronized",
+            "path": r"C:\Public\ROLI\Factory Library\Sychronized.equatorpreset",
+            "format": "2.0.11",
+            "library": "Factory",
+            "uneditedSaveExact": True,
+            "renderFinite": True,
+            "renderRms": 0.125,
+        }])
+        self.assertEqual(data["counts"]["pass"], 1)
+        text = preset_audit.markdown(data)
+        self.assertIn("Sychronized.equatorpreset", text)
+        self.assertIn("finite=true", text)
+        self.assertIn("uneditedSaveExact=true", text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter, defaultdict
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -160,7 +161,8 @@ def example(row, key):
 
 def markdown(data):
     lines = ["# Native preset compatibility", "",
-             "Each file contributes one result. Pass means the native compiler accepted the preset.", "",
+             "Each file contributes one result. Pass means the compiler, unedited save, and asset resolution "
+             "passed. The Flanger row also records native render evidence.", "",
              "| Library or format | Files | Pass | Fail | Unsupported |", "|---|---:|---:|---:|---:|"]
     for name, totals in [("All", data["counts"]), ("Factory and Soundpacks", data["withoutTemplates"]),
                          *data["library"].items(), *data["format"].items()]:
@@ -174,6 +176,17 @@ def markdown(data):
     for row in data["presets"]:
         if "anchor" in row:
             lines.append(f"- {example(row, 'anchor')}: {row['anchor']['cause']}.")
+    lines += ["", "## Flanger acceptance", ""]
+    matches = [row for row in data["presets"] if row.get("name") == "Sychronized"]
+    if not matches:
+        lines.append("The installed library does not contain `Sychronized`.")
+    for row in matches:
+        exact = str(row.get("uneditedSaveExact", "not-applicable")).lower()
+        lines.append(
+            f"- `{row['path']}`: {row['status']}, "
+            f"finite={str(row.get('renderFinite', False)).lower()}, "
+            f"rms={row.get('renderRms', 0):.8g}, "
+            f"uneditedSaveExact={exact}.")
     return "\n".join(lines) + "\n"
 
 
@@ -188,8 +201,16 @@ def write_reports(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preset", choices=("x64-release", "x64-debug"), default="x64-release")
-    build = Path(__file__).resolve().parents[1] / "build" / parser.parse_args().preset
+    parser.add_argument("--render-name", help="audit one installed preset by exact name")
+    arguments = parser.parse_args()
+    build = Path(__file__).resolve().parents[1] / "build" / arguments.preset
     folder = build / "preset-audit"
     folder.mkdir(parents=True, exist_ok=True)
-    subprocess.run([build / "tests" / "editor" / "solstice_tests_preset_audit.exe"], cwd=folder, check=True)
+    environment = dict(os.environ)
+    environment.pop("SOLSTICE_PRESET_AUDIT_RENDER_NAME", None)
+    if arguments.render_name:
+        environment["SOLSTICE_PRESET_AUDIT_RENDER_NAME"] = arguments.render_name
+    subprocess.run(
+        [build / "tests" / "editor" / "solstice_tests_preset_audit.exe"],
+        cwd=folder, env=environment, check=True)
     write_reports(folder)

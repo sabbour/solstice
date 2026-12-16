@@ -10,6 +10,9 @@ run writes a new folder `<root>/<UTC time>Z-<Git revision>` with aligned WAV
 pairs, `index.json`, `campaign.json`, and `report.html`. The WAV files stay on
 the local computer. Do not commit or upload them.
 
+`--filter flanger` runs the 24 end-to-end cases and eight audible controls.
+`--isolated` runs the matching 24-case transfer proof with three repeats.
+
 By default, ffmpeg also writes a 320 kbps MP3 copy of each WAV file for the
 players, and the tool writes the public-safe bundle `public/`. The bundle has
 only the rows that use no asset file. These files also stay on the local
@@ -25,6 +28,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -213,6 +217,50 @@ EXPECTED_UTILITY_CONTROLS = {
     EXPECTED_UTILITY_GAIN_CASE_IDS[15]: EXPECTED_UTILITY_GAIN_CASE_IDS[14],
     EXPECTED_UTILITY_GAIN_CASE_IDS[16]: EXPECTED_UTILITY_GAIN_CASE_IDS[14],
     EXPECTED_UTILITY_GAIN_CASE_IDS[17]: EXPECTED_UTILITY_GAIN_CASE_IDS[14],
+}
+EXPECTED_FLANGER_CASE_IDS = (
+    "Flanger/slot-1/Effect 1 Type/13",
+    "Flanger/slot-1/Effect 1 Flanger Rate/0",
+    "Flanger/slot-1/Effect 1 Flanger Rate/0.5",
+    "Flanger/slot-1/Effect 1 Flanger Rate/1",
+    "Flanger/slot-1/Effect 1 Flanger Depth/0",
+    "Flanger/slot-1/Effect 1 Flanger Depth/0.5",
+    "Flanger/slot-1/Effect 1 Flanger Depth/1",
+    "Flanger/slot-1/Effect 1 Flanger Position/0",
+    "Flanger/slot-1/Effect 1 Flanger Position/0.5",
+    "Flanger/slot-1/Effect 1 Flanger Position/1",
+    "Flanger/slot-1/Effect 1 Flanger Feedback/0",
+    "Flanger/slot-1/Effect 1 Flanger Feedback/0.5",
+    "Flanger/slot-1/Effect 1 Flanger Feedback/1",
+    "Flanger/slot-1/Effect 1 Flanger Stereo Width/0",
+    "Flanger/slot-1/Effect 1 Flanger Stereo Width/0.5",
+    "Flanger/slot-1/Effect 1 Flanger Stereo Width/1",
+    "Flanger/slot-1/Effect 1 Flanger Phase/0",
+    "Flanger/slot-1/Effect 1 Flanger Phase/0.5",
+    "Flanger/slot-1/Effect 1 Flanger Phase/1",
+    "Flanger/slot-1/Effect 1 Flanger Mode/0",
+    "Flanger/slot-1/Effect 1 Flanger Mode/1",
+    "Flanger/slot-1/Effect 1 Flanger Dry / Wet/0",
+    "Flanger/slot-1/Effect 1 Flanger Dry / Wet/0.5",
+    "Flanger/slot-1/Effect 1 Flanger Dry / Wet/1",
+)
+EXPECTED_FLANGER_CONTROLS = {
+    "Flanger/slot-1/Effect 1 Flanger Rate/1":
+        "Flanger/slot-1/Effect 1 Flanger Rate/0",
+    "Flanger/slot-1/Effect 1 Flanger Depth/1":
+        "Flanger/slot-1/Effect 1 Flanger Depth/0",
+    "Flanger/slot-1/Effect 1 Flanger Position/1":
+        "Flanger/slot-1/Effect 1 Flanger Position/0",
+    "Flanger/slot-1/Effect 1 Flanger Feedback/1":
+        "Flanger/slot-1/Effect 1 Flanger Feedback/0",
+    "Flanger/slot-1/Effect 1 Flanger Stereo Width/1":
+        "Flanger/slot-1/Effect 1 Flanger Stereo Width/0",
+    "Flanger/slot-1/Effect 1 Flanger Phase/0.5":
+        "Flanger/slot-1/Effect 1 Flanger Phase/0",
+    "Flanger/slot-1/Effect 1 Flanger Mode/1":
+        "Flanger/slot-1/Effect 1 Flanger Mode/0",
+    "Flanger/slot-1/Effect 1 Flanger Dry / Wet/1":
+        "Flanger/slot-1/Effect 1 Flanger Dry / Wet/0",
 }
 EXPECTED_ANCHORS = (
     ("anchor-wavetable-default", 0),
@@ -455,7 +503,9 @@ def validate_campaign(campaign, filtered=False):
                | set(EXPECTED_CHORUS_CASE_IDS)
                | set(EXPECTED_ROOM_REVERB_CASE_IDS)
                | set(EXPECTED_MODEL_DISTORTION_CASE_IDS)
-               | set(EXPECTED_UTILITY_GAIN_CASE_IDS))
+               | set(EXPECTED_UTILITY_GAIN_CASE_IDS)
+               | set(EXPECTED_FLANGER_CASE_IDS))
+    flanger = ids == list(EXPECTED_FLANGER_CASE_IDS)
     if any(case_id not in allowed for case_id in ids):
         raise ValueError("The campaign has an unknown case ID.")
     if chorus and not filtered:
@@ -478,6 +528,10 @@ def validate_campaign(campaign, filtered=False):
             and utility_expected_ids is None):
         raise ValueError(
             "The Utility Gain campaign does not contain an exact frozen case group.")
+    if flanger and not filtered:
+        raise ValueError("The Flanger matrix is a filtered family run.")
+    if any(case_id in EXPECTED_FLANGER_CASE_IDS for case_id in ids) and not flanger:
+        raise ValueError("The Flanger campaign does not contain the exact 24 frozen cases.")
     expected_reference = {
         case_id: (
             "ROLI Studio Player.vst3 1.4.1"
@@ -516,6 +570,8 @@ def validate_campaign(campaign, filtered=False):
             validate_model_distortion_campaign(campaign)
         if utility_expected_ids:
             validate_utility_gain_campaign(campaign, utility_expected_ids)
+        if flanger:
+            validate_flanger_campaign(campaign)
         return
     provenance = campaign.get("provenance")
     if provenance.get("sourceDirty") is not False:
@@ -556,6 +612,8 @@ def validate_index(index, campaign, filtered=False):
         EXPECTED_ROOM_REVERB_CASE_IDS)
     model_distortion = [case.get("id") for case in campaign["cases"]] == list(
         EXPECTED_MODEL_DISTORTION_CASE_IDS)
+    flanger = [case.get("id") for case in campaign["cases"]] == list(
+        EXPECTED_FLANGER_CASE_IDS)
     for entry in entries:
         runs = entry.get("runs")
         if not isinstance(runs, list):
@@ -668,6 +726,33 @@ def validate_index(index, campaign, filtered=False):
                     "The Model Distortion campaign needs 132 case and 18 anchor pairs.")
             if index["wavFileCount"] != 300:
                 raise ValueError("The Model Distortion campaign needs 300 WAV files.")
+        if flanger:
+            flanger_ids = set(EXPECTED_FLANGER_CASE_IDS)
+            case_entries = [
+                entry for entry in entries if entry.get("caseId") in flanger_ids]
+            if len(case_entries) != 24 or any(
+                    entry.get("pairCount") != 3 or len(entry.get("runs") or []) != 3
+                    for entry in case_entries):
+                raise ValueError(
+                    "The Flanger campaign needs 24 cases with three pairs each.")
+            anchors = [
+                entry for entry in entries if entry.get("kind") == "anchor"]
+            expected_anchors = (
+                ("anchor-wavetable-default-1", 0),
+                ("anchor-wavetable-default-2", 10),
+                ("anchor-wavetable-default-3", 20),
+                ("anchor-wavetable-default-4", 24),
+            )
+            if [(entry.get("caseId"), entry.get("position"))
+                    for entry in anchors] != list(expected_anchors):
+                raise ValueError("The Flanger index anchor schedule is incomplete.")
+            if any(
+                    entry.get("pairCount") != 2 or len(entry.get("runs") or []) != 2
+                    for entry in anchors):
+                raise ValueError("Each Flanger anchor needs exactly two pairs.")
+            if expected_pairs != 80 or completed != 80 or index["wavFileCount"] != 160:
+                raise ValueError(
+                    "The Flanger campaign needs 80 A/B pairs and 160 WAV files.")
     else:
         index["expectedPairs"] = EXPECTED_PAIR_COUNT
         index["minimumPairs"] = EXPECTED_PAIR_COUNT
@@ -771,6 +856,372 @@ def _compare_direct_isolated_metric(case_id, direct, isolated):
     if any(direct.get(key) != isolated.get(key) for key in raw):
         raise ValueError(
             f"{case_id} direct and isolated metric measurements disagree.")
+
+
+def flanger_fixture_hashes():
+    hashes = {}
+    with EFFECT_FIXTURE_PATH.open(encoding="utf-8") as source:
+        for line in source:
+            row = json.loads(line)
+            case_id = row.get("case")
+            if case_id in EXPECTED_FLANGER_CASE_IDS:
+                hashes[case_id] = row.get("presetSha256")
+    if set(hashes) != set(EXPECTED_FLANGER_CASE_IDS):
+        raise ValueError("The frozen Flanger preset hashes are incomplete.")
+    return hashes
+
+
+def validate_flanger_campaign(campaign):
+    cases = campaign.get("cases")
+    if not isinstance(cases, list) or len(cases) != 24:
+        raise ValueError("The Flanger campaign does not contain the exact 24 cases.")
+    if campaign.get("caseCount") != 24:
+        raise ValueError("The Flanger campaign caseCount is not 24.")
+    if [case.get("id") for case in cases] != list(EXPECTED_FLANGER_CASE_IDS):
+        raise ValueError("The Flanger campaign case IDs changed.")
+    anchors = campaign.get("anchors")
+    expected_anchors = (
+        ("anchor-wavetable-default", 0),
+        ("anchor-wavetable-default", 10),
+        ("anchor-wavetable-default", 20),
+        ("anchor-wavetable-default", 24),
+    )
+    if (not isinstance(anchors, list)
+            or [(anchor.get("id"), anchor.get("position"))
+                for anchor in anchors] != list(expected_anchors)):
+        raise ValueError("The Flanger anchor schedule is incomplete.")
+    for anchor in anchors:
+        if anchor.get("measured") is not True:
+            raise ValueError("A Flanger anchor was not measured.")
+        _same_run_hashes(anchor, "equator2", 2, require_equal=False)
+        _same_run_hashes(anchor, "solstice", 2)
+
+    expected_hashes = flanger_fixture_hashes()
+    audible_count = 0
+    for case in cases:
+        case_id = case.get("id")
+        preset_hash = case.get("preset", {}).get("sha256")
+        if (not isinstance(preset_hash, str)
+                or parity_report.SHA256_PATTERN.fullmatch(preset_hash) is None):
+            raise ValueError(f"{case_id} has no valid preset SHA-256 identity.")
+        if preset_hash != expected_hashes[case_id]:
+            raise ValueError(f"{case_id} does not match its frozen preset SHA-256.")
+        if case.get("audio", {}).get("repeatsPerEngine") != 3:
+            raise ValueError(f"{case_id} does not have three repeats per engine.")
+        if case.get("runs", {}).get("exactSolsticeRepeats") is not True:
+            raise ValueError(f"{case_id} does not have sample-identical Solstice repeats.")
+        _same_run_hashes(case, "equator2", 3, require_equal=False)
+        _same_run_hashes(case, "solstice", 3)
+        expected_control = EXPECTED_FLANGER_CONTROLS.get(case_id, "")
+        if case.get("controlCaseId") != expected_control:
+            raise ValueError(f"{case_id} has the wrong audible control.")
+        if expected_control:
+            audible = case.get("audibleChange")
+            if (case.get("status") != "audible-pass"
+                    or not isinstance(audible, dict)
+                    or audible.get("controlCaseId") != expected_control
+                    or not isinstance(audible.get("metric"), str)
+                    or not _finite_number(audible, "difference", case_id)
+                    > _finite_number(audible, "tolerance", case_id)):
+                raise ValueError(f"{case_id} has no audible control pass.")
+            audible_count += 1
+        elif case.get("status") != "metric-pass":
+            raise ValueError(f"{case_id} is not a metric pass.")
+        metrics = case.get("metrics")
+        if not isinstance(metrics, dict) or not metrics:
+            raise ValueError(f"{case_id} has no complete metric evidence.")
+        if any(metric.get("matches") is not True
+               for metric in metrics.values() if isinstance(metric, dict)):
+            raise ValueError(f"{case_id} has a failing end-to-end metric.")
+    if audible_count != 8:
+        raise ValueError("The Flanger campaign does not contain eight audible controls.")
+    expected_counts = {
+        "silence-pass": 0,
+        "metric-pass": 16,
+        "audible-pass": 8,
+        "mismatch": 0,
+        "blocked": 0,
+    }
+    if campaign.get("statusCounts") != expected_counts:
+        raise ValueError("The Flanger campaign status counts changed.")
+
+
+def validate_flanger_isolated(run_dir):
+    indexes = sorted(run_dir.glob("**/index.json"))
+    shards = []
+    for path in indexes:
+        index = json.loads(path.read_text(encoding="utf-8"))
+        if index.get("campaign") == "flanger-isolated":
+            shards.append((path, index))
+    if len(shards) == 1 and shards[0][1].get("selectedCases") == 24:
+        index = shards[0][1]
+        rows = index.get("cases")
+        run = shards[0][0].parent
+        runs = [(run.relative_to(run_dir).as_posix(), index)]
+    elif len(shards) == 24:
+        rows = []
+        runs = []
+        for path, index in shards:
+            case_rows = index.get("cases")
+            if (index.get("selectedCases") != 1 or index.get("renderedCases") != 1
+                    or index.get("reportRows") != 1 or index.get("repeatsPerEngine") != 3
+                    or index.get("closePassCount") != 1
+                    or not isinstance(case_rows, list) or len(case_rows) != 1):
+                raise ValueError("A Flanger isolated shard is incomplete.")
+            rows.append(case_rows[0])
+            runs.append((path.parent.relative_to(run_dir).as_posix(), index))
+        rows.sort(key=lambda row: EXPECTED_FLANGER_CASE_IDS.index(row.get("case")))
+        runs.sort(key=lambda item: EXPECTED_FLANGER_CASE_IDS.index(
+            item[1]["cases"][0]["case"]))
+        index = {"cases": rows, "strictPassCount": 0, "closePassCount": 0}
+    else:
+        raise ValueError("The Flanger isolated run has no complete indexed campaign.")
+    if [row.get("case") for row in rows] != list(EXPECTED_FLANGER_CASE_IDS):
+        raise ValueError("The Flanger isolated case IDs or order changed.")
+    expected_hashes = flanger_fixture_hashes()
+    strict_count = 0
+    for row in rows:
+        case_id = row.get("case")
+        if row.get("presetSha256") != expected_hashes[case_id]:
+            raise ValueError(f"{case_id} does not match its frozen preset SHA-256.")
+        if (row.get("status") not in {"metric-pass", "silence-pass"}
+                or row.get("closePass") is not True
+                or row.get("strictResidualTolerance") != 1.0 / 32768.0):
+            raise ValueError(f"{case_id} has no close family pass.")
+        strict_count += int(row.get("strictPass") is True)
+        residual = _finite_number(row, "residualRms", case_id)
+        reference_rms = _finite_number(row, "referenceRms", case_id)
+        close_limit = max(1.0 / 32768.0, 0.03162277660168379 * reference_rms)
+        if (not math.isclose(
+                _finite_number(row, "residualTolerance", case_id),
+                close_limit, rel_tol=1.0e-12, abs_tol=1.0e-15)
+                or residual > close_limit):
+            raise ValueError(f"{case_id} exceeds its close residual limit.")
+        audio = row.get("audioFiles") or {}
+        if (len(audio.get("equator2") or []) != 3
+                or len(audio.get("solstice") or []) != 3):
+            raise ValueError(f"{case_id} has no three-repeat A/B audio.")
+        if case_id.endswith("Dry / Wet/0"):
+            if "pairedDryAudio" in row:
+                raise ValueError(f"{case_id} has a redundant paired dry control.")
+        elif len((row.get("pairedDryAudio") or {}).get("equator2") or []) != 3:
+            raise ValueError(f"{case_id} has no complete paired input.")
+    if strict_count != sum(
+            int(case.get("strictPassCount") or 0) for _, case in runs):
+        raise ValueError("The Flanger strict count disagrees with its rows.")
+    expected_manifest = file_hash(EFFECT_FIXTURE_PATH)
+    for path, case_index in runs:
+        folder = run_dir / path
+        if file_hash(folder / case_index["evidence"]) != case_index.get("evidenceSha256"):
+            raise ValueError("The Flanger isolated evidence hash changed.")
+        if file_hash(folder / case_index["report"]) != case_index.get("reportSha256"):
+            raise ValueError("The Flanger isolated report hash changed.")
+        if case_index.get("inputs", {}).get("manifestSha256") != expected_manifest:
+            raise ValueError("The Flanger isolated manifest hash changed.")
+    summary = {
+        "schema": "solstice.flanger-isolated-index",
+        "schemaVersion": 1,
+        "caseCount": 24,
+        "closePassCount": len(rows),
+        "strictPassCount": strict_count,
+        "repeatsPerEngine": 3,
+        "manifestSha256": expected_manifest,
+        "maximumResidualRms": max(float(row["residualRms"]) for row in rows),
+        "cases": rows,
+        "runs": [path for path, _ in runs],
+    }
+    (run_dir / "index.json").write_text(
+        json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return summary
+
+
+def run_flanger_isolated_shards(executable, run_dir):
+    run_dir.mkdir(parents=True, exist_ok=True)
+    for number, case_id in enumerate(EXPECTED_FLANGER_CASE_IDS, 1):
+        shard = run_dir / f"{number:02d}"
+        existing = list(shard.glob("**/index.json"))
+        if len(existing) == 1:
+            try:
+                previous = json.loads(existing[0].read_text(encoding="utf-8"))
+                rows = previous.get("cases") or []
+                if (previous.get("selectedCases") == 1
+                        and len(rows) == 1 and rows[0].get("case") == case_id):
+                    print(f"Resume: {case_id}", flush=True)
+                    continue
+            except (OSError, json.JSONDecodeError):
+                pass
+        print(f"[{number}/24] {case_id}", flush=True)
+        code = -1
+        for attempt in range(1, 4):
+            shutil.rmtree(shard, ignore_errors=True)
+            shard.mkdir(parents=True, exist_ok=True)
+            environment = dict(os.environ)
+            environment["SOLSTICE_DIFFERENTIAL_ARTIFACT_ROOT"] = str(shard)
+            environment["SOLSTICE_DIFFERENTIAL_FILTER"] = case_id
+            environment["SOLSTICE_DIFFERENTIAL_EXACT_FILTER"] = "1"
+            code = subprocess.run([
+                str(executable),
+                "--test-case=run isolated Flanger transfer campaign",
+            ], env=environment, check=False).returncode
+            if code == 0:
+                break
+            print(f"Retry {attempt}/3 after host exit {code}.", flush=True)
+        if code != 0:
+            raise RuntimeError(f"The Flanger isolated shard failed: {case_id}.")
+    return validate_flanger_isolated(run_dir)
+
+
+def run_flanger_end_to_end_shards(executable, run_dir):
+    run_dir.mkdir(parents=True, exist_ok=True)
+    expected_hashes = flanger_fixture_hashes()
+    provenance = campaign_provenance(executable)
+    cases = {}
+    artifact_folders = {}
+    reference_hashes = {}
+    expected_runner = parity_report.validate_campaign_provenance(provenance)
+    for number, case_id in enumerate(EXPECTED_FLANGER_CASE_IDS, 1):
+        shard = run_dir / f"{number:02d}"
+        identifier = f"flanger-{number:02d}"
+        existing = list(shard.glob("**/campaign.json"))
+        if len(existing) == 1:
+            try:
+                previous = json.loads(existing[0].read_text(encoding="utf-8"))
+                rows = previous.get("cases") or []
+                if (previous.get("caseCount") == 1
+                        and len(rows) == 1 and rows[0].get("id") == case_id):
+                    row = rows[0]
+                    if (row.get("status") != "metric-pass"
+                            or row.get("preset", {}).get("sha256")
+                            != expected_hashes[case_id]
+                            or row.get("audio", {}).get("repeatsPerEngine") != 3
+                            or row.get("runs", {}).get("exactSolsticeRepeats") is not True):
+                        raise ValueError(f"{case_id} has no completed metric pass.")
+                    _same_run_hashes(row, "equator2", 3, require_equal=False)
+                    _same_run_hashes(row, "solstice", 3)
+                    if (not isinstance(row.get("metrics"), dict) or not row["metrics"]
+                            or any(metric.get("matches") is not True
+                                   for metric in row["metrics"].values()
+                                   if isinstance(metric, dict))):
+                        raise ValueError(f"{case_id} has incomplete completed metrics.")
+                    solstice = row.get("engines", {}).get("solstice") or {}
+                    parity_report.validate_engine_identities(
+                        case_id, row.get("referenceEngine"),
+                        row.get("engines", {}).get("equator2"),
+                        solstice.get("runnerSha256"), expected_runner, reference_hashes)
+                    cases[case_id] = row
+                    artifact_folders[case_id] = existing[0].parent
+                    print(f"Resume: {case_id}", flush=True)
+                    continue
+            except (OSError, json.JSONDecodeError):
+                pass
+        print(f"[{number}/24] {case_id}", flush=True)
+        code = -1
+        for attempt in range(1, 4):
+            shutil.rmtree(shard, ignore_errors=True)
+            shard.mkdir(parents=True, exist_ok=True)
+            environment = campaign_environment(
+                os.environ, shard, identifier, case_id)
+            environment["SOLSTICE_DIFFERENTIAL_EXACT_FILTER"] = "1"
+            code = subprocess.run([
+                str(executable), CAMPAIGN_TEST,
+            ], env=environment, check=False).returncode
+            if code == 0:
+                break
+            print(f"Retry {attempt}/3 after host exit {code}.", flush=True)
+        if code != 0:
+            raise RuntimeError(f"The Flanger end-to-end shard failed: {case_id}.")
+        campaign_paths = list(shard.glob("**/campaign.json"))
+        index_paths = list(shard.glob("**/index.json"))
+        if len(campaign_paths) != 1 or len(index_paths) != 1:
+            raise ValueError(f"{case_id} has no complete campaign artifact.")
+        campaign = json.loads(campaign_paths[0].read_text(encoding="utf-8"))
+        index = json.loads(index_paths[0].read_text(encoding="utf-8"))
+        rows = campaign.get("cases")
+        if (campaign.get("caseCount") != 1
+                or not isinstance(rows, list) or len(rows) != 1
+                or rows[0].get("id") != case_id):
+            raise ValueError(f"{case_id} selected the wrong end-to-end row.")
+        row = rows[0]
+        if (row.get("status") != "metric-pass"
+                or row.get("preset", {}).get("sha256") != expected_hashes[case_id]
+                or row.get("audio", {}).get("repeatsPerEngine") != 3
+                or row.get("runs", {}).get("exactSolsticeRepeats") is not True):
+            raise ValueError(f"{case_id} has no exact three-repeat metric pass.")
+        _same_run_hashes(row, "equator2", 3, require_equal=False)
+        _same_run_hashes(row, "solstice", 3)
+        if not isinstance(row.get("metrics"), dict) or not row["metrics"]:
+            raise ValueError(f"{case_id} has no end-to-end metrics.")
+        if any(metric.get("matches") is not True
+               for metric in row["metrics"].values()
+               if isinstance(metric, dict)):
+            raise ValueError(f"{case_id} has a failing end-to-end metric.")
+        solstice = row.get("engines", {}).get("solstice") or {}
+        parity_report.validate_engine_identities(
+            case_id, row.get("referenceEngine"), row.get("engines", {}).get("equator2"),
+            solstice.get("runnerSha256"), expected_runner, reference_hashes)
+        cases[case_id] = row
+        artifact_folders[case_id] = index_paths[0].parent
+        if len(index.get("cases") or []) != 3:
+            raise ValueError(f"{case_id} has no case and anchor WAV index rows.")
+    controls = []
+    for case_id, control_id in EXPECTED_FLANGER_CONTROLS.items():
+        case_index = json.loads(
+            (artifact_folders[case_id] / "index.json").read_text(encoding="utf-8"))
+        control_index = json.loads(
+            (artifact_folders[control_id] / "index.json").read_text(encoding="utf-8"))
+        case_runs = case_index["cases"][0]["runs"]
+        control_runs = control_index["cases"][0]["runs"]
+        residuals = []
+        for case_run, control_run in zip(case_runs, control_runs):
+            case_path = artifact_folders[case_id] / case_run["equator2A"]
+            control_path = artifact_folders[control_id] / control_run["equator2A"]
+            _, case_channels, case_values, _ = (
+                parity_report.read_float_wav_payload(case_path))
+            _, control_channels, control_values, _ = (
+                parity_report.read_float_wav_payload(control_path))
+            if (case_channels != 2 or case_channels != control_channels
+                    or len(case_values) != len(control_values)):
+                raise ValueError(f"{case_id} has incompatible audible control audio.")
+            residuals.append(math.sqrt(
+                sum((left - right) ** 2
+                    for left, right in zip(case_values, control_values))
+                / len(case_values)))
+        if min(residuals) <= 1.0 / 32768.0:
+            raise ValueError(f"{case_id} has no audible setting change.")
+        audible = {
+            "controlCaseId": control_id,
+            "metric": "alignedResidualRms",
+            "difference": max(residuals),
+            "tolerance": 1.0 / 32768.0,
+        }
+        cases[case_id]["status"] = "audible-pass"
+        cases[case_id]["audibleChange"] = audible
+        controls.append(audible)
+    ordered = [cases[case_id] for case_id in EXPECTED_FLANGER_CASE_IDS]
+    counts = {
+        "silence-pass": 0,
+        "metric-pass": 16,
+        "audible-pass": 8,
+        "mismatch": 0,
+        "blocked": 0,
+    }
+    summary = {
+        "schema": "solstice.differential-campaign",
+        "schemaVersion": 2,
+        "caseCount": 24,
+        "statusCounts": counts,
+        "provenance": provenance,
+        "cases": ordered,
+        "audibleControlCount": len(controls),
+        "audibleControlRuns": controls,
+        "shards": [
+            artifact_folders[case_id].relative_to(run_dir).as_posix()
+            for case_id in EXPECTED_FLANGER_CASE_IDS
+        ],
+    }
+    (run_dir / "campaign.json").write_text(
+        json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return summary
 
 
 def room_fixture_hashes():
@@ -1293,6 +1744,8 @@ def bind_campaign(run_dir, executable, filtered=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--filter", help="case ID or family part (default: all cases)")
+    parser.add_argument("--isolated", action="store_true",
+                        help="run the exact Flanger isolated transfer campaign")
     parser.add_argument("--root", type=Path,
                         default=Path(os.environ.get("SOLSTICE_DIFFERENTIAL_EXPORT_ROOT")
                                      or DEFAULT_ROOT),
@@ -1316,6 +1769,29 @@ def main(argv=None):
     except (FileNotFoundError, RuntimeError, ValueError) as error:
         parser.error(str(error))
     print(f"Run folder: {run_dir}", flush=True)
+    if arguments.isolated:
+        if arguments.filter and arguments.filter.lower() != "flanger":
+            parser.error("--isolated accepts only the Flanger family.")
+        try:
+            index = run_flanger_isolated_shards(executable, run_dir)
+        except (OSError, RuntimeError, ValueError, json.JSONDecodeError) as error:
+            print(f"The isolated proof is incomplete: {error}", file=sys.stderr)
+            return 1
+        print(
+            f"Flanger isolated: {index['closePassCount']}/24 close, "
+            f"{index['strictPassCount']}/24 strict, 3 repeats.")
+        return 0
+    if arguments.filter and arguments.filter.lower() == "flanger":
+        try:
+            campaign = run_flanger_end_to_end_shards(executable, run_dir)
+        except (OSError, RuntimeError, ValueError, json.JSONDecodeError) as error:
+            print(f"The Flanger end-to-end proof is incomplete: {error}", file=sys.stderr)
+            return 1
+        print(
+            "Flanger end-to-end: "
+            f"{campaign['caseCount']}/24 rows, "
+            f"{campaign['audibleControlCount']}/8 audible controls.")
+        return 0
     environment = campaign_environment(os.environ, root, identifier, arguments.filter)
     code = subprocess.run([str(executable), CAMPAIGN_TEST], env=environment,
                           check=False).returncode
