@@ -31,7 +31,7 @@ using solstice::test::readFile;
 using solstice::test::sessionDocument;
 
 Render render(host::LiveAudioEngine& engine, bool expression = false,
-              int strikes = 1)
+              int strikes = 1, int releaseVelocity = 0)
 {
     constexpr double sampleRate = 48000.0;
     constexpr int block = 512;
@@ -55,8 +55,11 @@ Render render(host::LiveAudioEngine& engine, bool expression = false,
             midi.addEvent(juce::MidiMessage::controllerEvent(2, 74, 127), 64);
             midi.addEvent(juce::MidiMessage::channelPressureChange(2, 120), 100);
         }
+        if (expression && index == 0)
+            midi.addEvent(juce::MidiMessage::channelPressureChange(2, 120), 0);
         if (index == blocks / 2)
-            midi.addEvent(juce::MidiMessage::noteOff(2, 60), 0);
+            midi.addEvent(juce::MidiMessage::noteOff(
+                2, 60, static_cast<juce::uint8>(releaseVelocity)), 0);
         buffer.clear();
         engine.processBlock(buffer, midi);
         for (int channel = 0; channel < 2; ++channel)
@@ -366,5 +369,103 @@ TEST_CASE("installed native note modulation presets compile and produce live rou
             CHECK(controlRender.hash != reference.hash);
             CHECK(controlRender.rms > 1.0e-4);
         }
+    }
+}
+
+TEST_CASE("installed Amp Envelope routes move audio or report the next blocker")
+{
+        const auto publicDocuments = solstice::win::knownFolder(
+            solstice::win::KnownFolder::PublicDocuments);
+        if (!publicDocuments.status.ok)
+            std::exit(77);
+        const auto factory =
+            publicDocuments.path / "ROLI" / "Equator2" / "Factory Library" / "Presets";
+        const auto soundpacks =
+            publicDocuments.path / "ROLI" / "Soundpacks";
+        struct Case
+        {
+            std::filesystem::path path;
+            const char* source;
+            const char* destination;
+            int releaseVelocity = 0;
+            const char* blocker = nullptr;
+        };
+        const std::array cases {
+            Case {soundpacks / "Granular Motion" / "Equator2" / "Presets" / "MPE"
+                      / "Dark Tunnels.equatorpreset",
+                  "Macro:0", "Amp Envelope:0", 0,
+                  "Press 1:0 to Math 1:0"},
+            Case {soundpacks / "Granular Motion" / "Equator2" / "Presets" / "MPE"
+                      / "A Billion Light Years.equatorpreset",
+                  "Macro:0", "Amp Envelope:3", 0,
+                  "Press 1:0 to Math 1:0"},
+            Case {soundpacks / "Veridis Quo" / "Equator2" / "Presets" / "MPE"
+                      / "Veridis Quo - Arpeggiator.equatorpreset",
+                  "Press 1:0", "Amp Envelope:0"},
+            Case {factory / "Yuli Yolo" / "MPE" / "Balcony.equatorpreset",
+                  "Macro:0", "Amp Envelope:2", 0,
+                  "cannot play preset format 2.0.9"},
+            Case {soundpacks / "Granular Motion" / "Equator2" / "Presets" / "MPE"
+                      / "Dreaming of Bali.equatorpreset",
+                  "Lift 2:0", "Amp Envelope:3", 100,
+                  "Macro:0 to LFO 4:1"},
+            Case {factory / "Rozz3r" / "MPE" / "Creep Bell.equatorpreset",
+                  "Macro:2", "Amp Envelope:0"},
+            Case {factory / "Rozz3r" / "MPE" / "Creep Bell.equatorpreset",
+                  "Strike 1:0", "Amp Envelope:4"},
+        };
+        for (const auto& test : cases)
+        {
+            INFO(test.path.filename().u8string());
+            CAPTURE(test.source);
+            CAPTURE(test.destination);
+            auto bytes = readFile(test.path);
+            if (!bytes)
+                std::exit(77);
+            const auto document = sessionDocument(std::move(*bytes));
+            REQUIRE(document != nullptr);
+            const auto original = *document->bytes();
+            const auto route = std::find_if (
+                document->connections().begin(), document->connections().end(),
+                [&test] (const preset::ModMatrixConnection& connection)
+                {
+                    return connection.source == test.source
+                        && connection.destination == test.destination;
+                });
+            REQUIRE(route != document->connections().end());
+            Render reference;
+            {
+                auto compiled = host::compilePresetEngine(*document, 48000.0);
+                if (test.blocker != nullptr)
+                {
+                    REQUIRE_FALSE(compiled.ok());
+                    CHECK(compiled.error.find(test.blocker) != std::string::npos);
+                    CHECK(*document->bytes() == original);
+                    continue;
+                }
+                REQUIRE_MESSAGE(compiled.ok(), compiled.error);
+                reference = render(
+                    *compiled.engine, true, 1, test.releaseVelocity);
+            }
+            REQUIRE(reference.finite);
+            REQUIRE(reference.rms > 1.0e-4);
+            CHECK(*document->bytes() == original);
+            auto plan = preset::planModMatrixWeight(
+                *document, static_cast<std::size_t> (
+                    route - document->connections().begin()), "0.0");
+            REQUIRE(plan.valid());
+            const auto muted = preset::apply(*document, std::move(plan.plan));
+            REQUIRE(muted.valid());
+            Render control;
+            {
+                auto compiled = host::compilePresetEngine(*muted.document, 48000.0);
+                REQUIRE_MESSAGE(compiled.ok(), compiled.error);
+                control = render(
+                    *compiled.engine, true, 1, test.releaseVelocity);
+            }
+            REQUIRE(control.finite);
+            CHECK(control.hash != reference.hash);
+            CHECK(control.rms > 1.0e-4);
+            CHECK(*muted.document->bytes() != *document->bytes());
     }
 }

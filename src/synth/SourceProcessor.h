@@ -115,8 +115,8 @@ struct PerformanceSourceModulation
     std::array<ModulationCurve, 5> sourcePitchCurves {};
     std::array<float, 5> sourcePitchWeights {};
     std::array<bool, 5> sourcePitchRouted {};
-    WeightedCurve level, grainRate, grainSize, attack;
-    float normalizedLevel = 0.0F, normalizedAttack = 0.0F;
+    WeightedCurve level, grainRate, grainSize;
+    float normalizedLevel = 0.0F;
     float normalizedRate = 0.0F, normalizedSize = 0.0F;
 };
 
@@ -147,6 +147,7 @@ struct SourceProcessorConfig
     bool envelopeSync = false;
     float normalizedAttack = 0.0F;
     float normalizedDecay = 0.0F;
+    float normalizedRelease = 0.0F;
     const DecodedWavetable* wavetable = nullptr;
     const SampleRegion* sampleRegions = nullptr;
     std::size_t sampleRegionCount = 0;
@@ -191,9 +192,13 @@ struct SourceProcessorConfig
     const RuntimeKeytracking* keytracking = nullptr;
     const bool* multiModBipolar = nullptr;
     std::array<bool, 4> randomiseBipolar {};
+    std::array<bool, 5> lfoBipolar {};
     bool flipFlopBipolar = false;
     std::array<float, 5> sourceSendValues {};
     std::array<float, 3> filter1SendValues {};
+    bool ampAttackRouted = false;
+    bool ampReleaseRouted = false;
+    bool ampSustainRouted = false;
 
     // Control thread. Returns false if this source requires an asset and has no usable asset.
     // Reads borrowed data without allocation. It cannot fail.

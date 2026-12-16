@@ -335,6 +335,8 @@ public:
         float fineValue = 0.0F;
         float pan = 0.0F;
         float ampEnvelopeOffset = 0.0F;
+        double ampAttackSeconds = 0.0;
+        double ampReleaseSeconds = 0.0;
         float normalizedLevelOffset = 0.0F;
         float cutoffOffset = 0.0F;
         std::array<float, 3> outputValues {};
@@ -463,6 +465,7 @@ public:
         config.pluckWidthSeconds = bounded (config.pluckWidthSeconds, 0.0F, 60.0F);
         config.normalizedAttack = bounded (config.normalizedAttack, 0.0F, 1.0F);
         config.normalizedDecay = bounded (config.normalizedDecay, 0.0F, 1.0F);
+        config.normalizedRelease = bounded (config.normalizedRelease, 0.0F, 1.0F);
         config.pitchSemitones = bounded (config.pitchSemitones, -49.0F, 49.0F);
         config.wavetablePosition = bounded (config.wavetablePosition, 0.0F, 1.0F);
         config.wavetableSymmetry = bounded (config.wavetableSymmetry, -1.0F, 1.0F);
@@ -549,6 +552,8 @@ public:
         for (std::size_t i = 0; i < performanceValues.size(); ++i)
             performanceValues[i] = std::isfinite (performance[i])
                 ? std::clamp (performance[i], 0.0F, 1.0F) : 0.0F;
+        currentTempoBpm = std::isfinite (tempoBpm) && tempoBpm > 0.0
+            ? tempoBpm : 120.0;
         const auto& routes = config.performance;
         normalizedLevel = routes.normalizedLevel;
         if (routes.level.weight != 0.0F)
@@ -565,15 +570,6 @@ public:
         }
         const auto previousAttack = config.attackSeconds;
         const auto previousDecay = config.decaySeconds;
-        if (routes.attack.weight != 0.0F)
-        {
-            if (config.envelopeSync)
-                config.normalizedAttack =
-                    routes.attack.apply (routes.normalizedAttack, performanceValues[2]);
-            else
-                config.attackSeconds =
-                    routes.attack.attackSeconds (routes.normalizedAttack, performanceValues[2]);
-        }
         if (config.envelopeSync)
         {
             config.attackSeconds = static_cast<float> (
@@ -587,7 +583,13 @@ public:
             if (voice.active)
             {
                 if (timingChanged)
+                {
+                    if (! config.ampAttackRouted)
+                        voice.ampAttackSeconds = config.attackSeconds;
+                    if (! config.ampReleaseRouted)
+                        voice.ampReleaseSeconds = config.releaseSeconds;
                     updateVoiceTiming (voice);
+                }
                 else
                     updateVoicePitch (voice);
             }
@@ -622,7 +624,8 @@ public:
             const auto envelope = advanceEnvelope (voice);
             const auto level = static_cast<float> (envelope * ampEnvelopeLevel (voice));
             const auto audible = envelope > 0.0
-                || (voice.attackPosition <= 0.0 && routedAttackHold (config.attackSeconds, voice.routedAttack) > 0.0);
+                || (voice.attackPosition <= 0.0 && routedAttackHold (
+                    static_cast<float> (voice.ampAttackSeconds), voice.routedAttack) > 0.0);
             const auto frame = renderFilteredVoice (voice, audible, level);
             const auto velocity = hasRoutes || config.mpe.strikeAmpEnvelopeRouted ? 1.0F : voice.velocity;
             auto& out = output[i];
@@ -941,17 +944,18 @@ private:
 
     bool usesRoutedMinimumAttack (const Voice& voice) const noexcept
     {
-        return voice.routedEnvelope && config.attackSeconds > 0.0F
-            && config.attackSeconds < routedMinimumAttackSeconds;
+        return voice.routedEnvelope && voice.ampAttackSeconds > 0.0
+            && voice.ampAttackSeconds < routedMinimumAttackSeconds;
     }
 
     double attackDuration (const Voice& voice) const noexcept
     {
-        const auto hold = routedAttackHold (config.attackSeconds, voice.routedAttack);
-        if (config.envelopeSync && config.attackSeconds <= 0.0F)
+        const auto hold = routedAttackHold (
+            static_cast<float> (voice.ampAttackSeconds), voice.routedAttack);
+        if (config.envelopeSync && voice.ampAttackSeconds <= 0.0)
             return 1.0;
         return (usesRoutedMinimumAttack (voice) ? routedMinimumAttackSeconds
-            : config.attackSeconds - hold * 0.5) * sampleRate;
+            : voice.ampAttackSeconds - hold * 0.5) * sampleRate;
     }
 
     double attackLevel (const Voice& voice) const noexcept
@@ -995,7 +999,7 @@ private:
 
     double releaseDuration (const Voice& voice) const noexcept
     {
-        const auto samples = static_cast<double> (config.releaseSeconds) * sampleRate;
+        const auto samples = voice.ampReleaseSeconds * sampleRate;
         if (config.envelopeSync && samples <= 0.0)
             return 1.0;
         if (! voice.routedEnvelope)
@@ -1048,7 +1052,8 @@ private:
 
         if (voice.envelopeStage == EnvelopeStage::Attack)
         {
-            const auto hold = routedAttackHold (config.attackSeconds, voice.routedAttack);
+            const auto hold = routedAttackHold (
+                static_cast<float> (voice.ampAttackSeconds), voice.routedAttack);
             const double progress =
                 voice.attackSamples > 0.0
                     ? voice.attackPosition / voice.attackSamples
@@ -1260,7 +1265,10 @@ private:
         }
         selected->routedEnvelope = routedEnvelope;
         selected->attackStartEnvelope = 0.0;
-        selected->attackPosition = -routedAttackHold (config.attackSeconds, routedAttack) * sampleRate;
+        selected->ampAttackSeconds = config.attackSeconds;
+        selected->ampReleaseSeconds = config.releaseSeconds;
+        selected->attackPosition = -routedAttackHold (
+            static_cast<float> (selected->ampAttackSeconds), routedAttack) * sampleRate;
         selected->attackSamples = attackDuration (*selected);
         selected->decaySamples =
             static_cast<double> (config.decaySeconds)
@@ -1389,6 +1397,31 @@ private:
         bipolar = false;
         switch (route.source)
         {
+        case RuntimeModulationSource::Macro1:
+        case RuntimeModulationSource::Macro2:
+        case RuntimeModulationSource::Macro3:
+        case RuntimeModulationSource::Macro4:
+        case RuntimeModulationSource::Macro5:
+            return performanceValues[
+                static_cast<std::size_t> (route.source)
+                - static_cast<std::size_t> (RuntimeModulationSource::Macro1)];
+        case RuntimeModulationSource::Strike:
+            return route.sourceTarget < values.strike.size()
+                ? values.strike[route.sourceTarget] : 0.0F;
+        case RuntimeModulationSource::Glide:
+            bipolar = true;
+            return route.sourceTarget < values.glide.size()
+                ? values.glide[route.sourceTarget] : values.glideTracking;
+        case RuntimeModulationSource::Slide:
+            bipolar = values.slideBipolar;
+            return route.sourceTarget < values.slide.size()
+                ? values.slide[route.sourceTarget] : 0.0F;
+        case RuntimeModulationSource::Press:
+            return route.sourceTarget < values.press.size()
+                ? values.press[route.sourceTarget] : 0.0F;
+        case RuntimeModulationSource::Lift:
+            return route.sourceTarget < values.lift.size()
+                ? values.lift[route.sourceTarget] : 0.0F;
         case RuntimeModulationSource::Keytracking:
             if (config.keytracking == nullptr || route.sourceTarget >= 4)
                 return 0.0F;
@@ -1412,6 +1445,17 @@ private:
             return config.flipFlopBipolar
                 ? (values.flipFlop ? 1.0F : -1.0F)
                 : (values.flipFlop ? 1.0F : 0.0F);
+        case RuntimeModulationSource::Envelope:
+            return route.sourceTarget < values.envelopes.size()
+                ? values.envelopes[route.sourceTarget] : 0.0F;
+        case RuntimeModulationSource::Lfo:
+            bipolar = route.sourceTarget < config.lfoBipolar.size()
+                && config.lfoBipolar[route.sourceTarget];
+            return route.sourceTarget < values.lfos.size()
+                ? values.lfos[route.sourceTarget] : 0.0F;
+        case RuntimeModulationSource::Math:
+            return route.sourceTarget < values.maths.size()
+                ? values.maths[route.sourceTarget] : 0.0F;
         default:
             return 0.0F;
         }
@@ -1432,7 +1476,17 @@ private:
         for (std::size_t index = 0; index < config.noteModulationRouteCount; ++index)
         {
             const auto& route = config.noteModulationRoutes[index];
-            if (route.source < RuntimeModulationSource::Keytracking)
+            const bool ampInput =
+                destination == RuntimeModulationDestination::AmpAttack
+                || destination == RuntimeModulationDestination::AmpEnvelopeRelease
+                || destination == RuntimeModulationDestination::AmpEnvelopeSustain
+                || destination == RuntimeModulationDestination::AmpEnvelopeLevel;
+            if (! ampInput && route.source < RuntimeModulationSource::Keytracking)
+                continue;
+            if (destination == RuntimeModulationDestination::AmpEnvelopeLevel
+                && route.source == RuntimeModulationSource::Strike
+                && route.sourceTarget == 0
+                && config.mpe.strikeAmpEnvelopeRouted)
                 continue;
             const bool sourceSpecific =
                 destination == RuntimeModulationDestination::SourceLevel
@@ -1476,6 +1530,71 @@ private:
         return std::clamp (result, minimum, maximum);
     }
 
+    void updateAmpEnvelopeTargets (
+        Voice& voice, const VoiceModulationFrame& values) noexcept
+    {
+        const auto normalizedAttack = std::clamp (
+            routedValue (RuntimeModulationDestination::AmpAttack, 0, 0,
+                         values, config.normalizedAttack),
+            0.0F, 1.0F);
+        const auto attackSeconds = config.envelopeSync
+            ? static_cast<float> (syncedEnvelopeSeconds (
+                normalizedAttack, currentTempoBpm))
+            : static_cast<float> (0.0001 + 31.9999
+                * normalizedAttack * normalizedAttack);
+        if (voice.ampAttackSeconds != attackSeconds
+            && voice.envelopeStage == EnvelopeStage::Attack)
+        {
+            const auto progress = voice.attackSamples > 0.0
+                ? std::max (0.0, voice.attackPosition) / voice.attackSamples
+                : 1.0;
+            voice.ampAttackSeconds = attackSeconds;
+            voice.attackSamples = attackDuration (voice);
+            if (voice.attackPosition >= 0.0)
+                voice.attackPosition = std::clamp (progress, 0.0, 1.0)
+                    * voice.attackSamples;
+            voice.envelope = attackLevel (voice);
+        }
+        else
+            voice.ampAttackSeconds = attackSeconds;
+
+        const auto normalizedRelease = std::clamp (
+            routedValue (RuntimeModulationDestination::AmpEnvelopeRelease, 0, 0,
+                         values, config.normalizedRelease),
+            0.0F, 1.0F);
+        const auto releaseSeconds = 0.005 + 31.995
+            * static_cast<double> (normalizedRelease)
+            * static_cast<double> (normalizedRelease);
+        if (voice.ampReleaseSeconds != releaseSeconds
+            && voice.envelopeStage == EnvelopeStage::Release)
+        {
+            const auto progress = voice.releaseSamples > 0.0
+                ? std::max (0.0, voice.releasePosition) / voice.releaseSamples
+                : 1.0;
+            voice.ampReleaseSeconds = releaseSeconds;
+            voice.releaseSamples = releaseDuration (voice);
+            if (voice.releasePosition >= 0.0)
+                voice.releasePosition = std::clamp (progress, 0.0, 1.0)
+                    * voice.releaseSamples;
+            voice.envelope = releaseLevel (voice);
+        }
+        else
+            voice.ampReleaseSeconds = releaseSeconds;
+
+        if (voice.gate && voice.envelopeStage != EnvelopeStage::Release
+            && voice.envelopeStage != EnvelopeStage::Pluck)
+        {
+            voice.sustainLevel = std::clamp (
+                routedValue (RuntimeModulationDestination::AmpEnvelopeSustain, 0, 0,
+                             values, config.sustainLevel),
+                0.0F, 1.0F);
+            if (voice.envelopeStage == EnvelopeStage::Decay)
+                voice.envelope = decayLevel (voice);
+            else if (voice.envelopeStage == EnvelopeStage::Sustain)
+                voice.envelope = voice.sustainLevel;
+        }
+    }
+
     void updateNoteModulation (
         Voice& voice, const VoiceModulationFrame& values,
         const SourceOutputModulation& outputModulation) noexcept
@@ -1506,8 +1625,10 @@ private:
         voice.normalizedLevelOffset =
             std::clamp (routedValue (RuntimeModulationDestination::SourceLevel,
                                      0, 0, values, baseLevel), 0.0F, 1.0F) - baseLevel;
+        updateAmpEnvelopeTargets (voice, values);
         const auto strikeLevel = config.mpe.strikeAmpEnvelopeRouted
-            ? evaluateModulationCurve (config.mpe.strikeAmpEnvelope, voice.strikeValue)
+            ? evaluateModulationCurve (
+                config.mpe.strikeAmpEnvelope, voice.strikeValue)
                 * config.mpe.strikeAmpEnvelopeWeight
             : 0.0F;
         voice.ampEnvelopeOffset =
@@ -1547,7 +1668,8 @@ private:
     {
         auto level = config.envelopeLevel;
         if (config.mpe.strikeAmpEnvelopeRouted)
-            level += evaluateModulationCurve (config.mpe.strikeAmpEnvelope, voice.strikeValue)
+            level += evaluateModulationCurve (
+                config.mpe.strikeAmpEnvelope, voice.strikeValue)
                 * config.mpe.strikeAmpEnvelopeWeight;
         level += voice.ampEnvelopeOffset;
         return std::clamp (level, 0.0F, 1.0F);
@@ -2022,6 +2144,7 @@ private:
     std::array<detail::Biquad, 2> wavetableShape;
     std::array<detail::Biquad, 3> granularLow;
     std::array<float, 5> performanceValues {};
+    double currentTempoBpm = 120.0;
     float leftBaseGain = 0.0F;
     float rightBaseGain = 0.0F;
     float normalizedLevel = 0.0F;

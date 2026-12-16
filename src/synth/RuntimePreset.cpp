@@ -488,6 +488,73 @@ std::optional<IndexedSource> indexedSource (std::string_view source) noexcept
     return std::nullopt;
 }
 
+std::optional<IndexedSource> indexedAmpSource (std::string_view source) noexcept
+{
+    if (const auto macro = macroSourceIndex (source))
+        return IndexedSource {
+            static_cast<RuntimeModulationSource> (
+                static_cast<int> (RuntimeModulationSource::Macro1) + *macro),
+            0};
+    if (source == "Glidetracking:0")
+        return IndexedSource {RuntimeModulationSource::Glide, 4};
+    const auto indexed = [] (std::string_view text, std::string_view prefix,
+                            std::size_t maximum)
+        -> std::optional<std::size_t>
+    {
+        constexpr std::string_view suffix {":0"};
+        if (text.size() <= prefix.size() + suffix.size()
+            || text.substr (0, prefix.size()) != prefix
+            || text.substr (text.size() - suffix.size()) != suffix)
+            return std::nullopt;
+        unsigned instance = 0;
+        const auto number = text.substr (
+            prefix.size(), text.size() - prefix.size() - suffix.size());
+        const auto end = number.data() + number.size();
+        if (number.empty() || number.front() == '0')
+            return std::nullopt;
+        const auto parsed = std::from_chars (number.data(), end, instance);
+        if (parsed.ec != std::errc {} || parsed.ptr != end
+            || instance == 0 || instance > maximum)
+            return std::nullopt;
+        return static_cast<std::size_t> (instance - 1);
+    };
+    if (const auto strike = indexed (source, "Strike ", 4))
+        return IndexedSource {RuntimeModulationSource::Strike, *strike};
+    if (const auto glide = indexed (source, "Glide ", 4))
+        return IndexedSource {RuntimeModulationSource::Glide, *glide};
+    if (const auto slide = indexed (source, "Slide ", 4))
+        return IndexedSource {RuntimeModulationSource::Slide, *slide};
+    if (const auto press = indexed (source, "Press ", 4))
+        return IndexedSource {RuntimeModulationSource::Press, *press};
+    if (const auto lift = indexed (source, "Lift ", 4))
+        return IndexedSource {RuntimeModulationSource::Lift, *lift};
+    if (const auto envelope = indexed (source, "Envelope ", 5))
+    {
+        if (*envelope >= 1)
+            return IndexedSource {RuntimeModulationSource::Envelope, *envelope - 1};
+        return std::nullopt;
+    }
+    if (const auto lfo = indexed (source, "LFO ", 5))
+        return IndexedSource {RuntimeModulationSource::Lfo, *lfo};
+    if (const auto math = indexed (source, "Math ", 4))
+        return IndexedSource {RuntimeModulationSource::Math, *math};
+    return indexedSource (source);
+}
+
+std::optional<RuntimeModulationDestination> ampDestination (
+    const std::string_view destination) noexcept
+{
+    if (destination == "Amp Envelope:0")
+        return RuntimeModulationDestination::AmpAttack;
+    if (destination == "Amp Envelope:2")
+        return RuntimeModulationDestination::AmpEnvelopeSustain;
+    if (destination == "Amp Envelope:3")
+        return RuntimeModulationDestination::AmpEnvelopeRelease;
+    if (destination == "Amp Envelope:4")
+        return RuntimeModulationDestination::AmpEnvelopeLevel;
+    return std::nullopt;
+}
+
 std::optional<std::pair<std::size_t, std::size_t>> mixerDestination (
     std::string_view destination, std::string_view prefix,
     std::size_t slotMaximum, std::size_t parameterMaximum) noexcept
@@ -828,6 +895,67 @@ bool compileMultiModLane (
     return true;
 }
 
+bool compileLfoLane (
+    const Parameters& parameters, const std::size_t instance, RuntimeLfo& runtime)
+{
+    const auto prefix = "LFO " + std::to_string (instance + 1) + " ";
+    const auto raw = [&parameters, &prefix] (const char* field)
+    {
+        return requiredNumber (parameters, prefix + field);
+    };
+    const auto sync = raw ("BPM Sync Enabled");
+    const auto trigger = raw ("Trigger");
+    const auto frequency = raw ("Frequency");
+    const auto fade = raw ("Fade");
+    const auto level = raw ("Level");
+    const auto polarity = raw ("Polarity");
+    const auto shape = raw ("Wave Shape");
+    const auto unit = [] (const std::optional<float>& value)
+    {
+        return value && *value >= 0.0F && *value <= 1.0F;
+    };
+    const auto toggle = [] (const std::optional<float>& value)
+    {
+        return value && (*value == 0.0F || *value == 1.0F);
+    };
+    if (! toggle (sync) || *sync != 0.0F || ! toggle (trigger)
+        || ! unit (frequency) || ! unit (fade) || ! unit (level)
+        || ! toggle (polarity) || ! shape || *shape != std::floor (*shape)
+        || *shape < 0.0F || *shape > 6.0F)
+        return false;
+    runtime = {
+        static_cast<RuntimeLfo::Shape> (static_cast<int> (*shape)),
+        *trigger > 0.5F, *polarity > 0.5F, *frequency, *level,
+        0.0001F + 4.9999F * *fade};
+    return true;
+}
+
+bool compileMathLane (
+    const Parameters& parameters, const std::size_t instance, RuntimeMath& runtime)
+{
+    const auto prefix = "Math " + std::to_string (instance + 1) + " ";
+    const auto raw = [&parameters, &prefix] (const char* field)
+    {
+        return requiredNumber (parameters, prefix + field);
+    };
+    const auto mode = raw ("Mode");
+    const auto first = raw ("Source 1 Amount");
+    const auto second = raw ("Source 2 Amount");
+    const auto lag = raw ("Lag Amount");
+    const auto quantise = raw ("Quantise Resolution");
+    const auto unit = [] (const std::optional<float>& value)
+    {
+        return value && *value >= 0.0F && *value <= 1.0F;
+    };
+    if (! mode || *mode != std::floor (*mode) || *mode < 0.0F || *mode > 6.0F
+        || ! unit (first) || ! unit (second) || ! unit (lag) || ! unit (quantise))
+        return false;
+    runtime = {
+        static_cast<RuntimeMath::Mode> (static_cast<int> (*mode)),
+        *first, *second, *lag, *quantise};
+    return true;
+}
+
 std::optional<EnvelopeSettings> compileEnvelope (
     const Parameters& parameters, const std::string& prefix,
     const bool ampEnvelope, std::string& rejected)
@@ -914,6 +1042,7 @@ std::optional<EnvelopeSettings> compileEnvelope (
         seconds (*pluckWidth, 0.0001, 2.0),
         *syncValue == 1.0,
         static_cast<float> (*decay),
+        static_cast<float> (*release),
     };
     if (result.sync)
     {
@@ -1432,6 +1561,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             source.config.envelopeSync = runtime.ampEnvelope.sync;
             source.config.normalizedAttack = runtime.ampEnvelope.normalizedAttack;
             source.config.normalizedDecay = runtime.ampEnvelope.normalizedDecay;
+            source.config.normalizedRelease = runtime.ampEnvelope.normalizedRelease;
         }
     }
     runtime.outputValues = {{
@@ -1461,6 +1591,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     std::set<std::pair<std::string_view, std::string_view>> routes;
     std::array<bool, 4> keytrackingCompiled {};
     std::array<bool, 2> multiModCompiled {};
+    std::array<bool, 4> envelopeCompiled {};
+    std::array<bool, 5> lfoCompiled {};
+    std::array<bool, 4> mathCompiled {};
     for (std::size_t route = 0;
          route < document.connections().size() && route < runtime.modulationRoutes.size();
          ++route)
@@ -1495,7 +1628,15 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             connection.destination, ":0", "Multi-mod ");
         const auto multiLevel = slotDestination (
             connection.destination, ":1", "Multi-mod ");
-        if (connection.source == "Amp Envelope:0" && output)
+        const auto ampInput = indexedAmpSource (connection.source);
+        const auto ampOutput = ampDestination (connection.destination);
+        if (ampInput && ampOutput)
+        {
+            source = ampInput->kind;
+            sourceTarget = ampInput->target;
+            destination = *ampOutput;
+        }
+        else if (connection.source == "Amp Envelope:0" && output)
         {
             source = RuntimeModulationSource::AmpEnvelope;
             destination = *output;
@@ -1760,6 +1901,62 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             }
             runtime.noteSources->flipFlopBipolar = *polarity == 0.0F;
         }
+        else if (source == RuntimeModulationSource::Envelope)
+        {
+            if (! envelopeCompiled[sourceTarget])
+            {
+                std::string rejected;
+                const auto envelope = compileEnvelope (
+                    parameters, "Envelope " + std::to_string (sourceTarget + 2) + " ",
+                    false, rejected);
+                if (envelope)
+                {
+                    runtime.noteSources->envelopes[sourceTarget] = *envelope;
+                    envelopeCompiled[sourceTarget] = true;
+                    runtime.noteSources->envelopeCompiled[sourceTarget] = true;
+                }
+            }
+            if (! envelopeCompiled[sourceTarget])
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
+                continue;
+            }
+        }
+        else if (source == RuntimeModulationSource::Lfo)
+        {
+            if (! lfoCompiled[sourceTarget]
+                && compileLfoLane (
+                    parameters, sourceTarget,
+                    runtime.noteSources->lfos[sourceTarget]))
+            {
+                lfoCompiled[sourceTarget] = true;
+                runtime.noteSources->lfoCompiled[sourceTarget] = true;
+            }
+            if (! lfoCompiled[sourceTarget])
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
+                continue;
+            }
+        }
+        else if (source == RuntimeModulationSource::Math)
+        {
+            if (! mathCompiled[sourceTarget]
+                && compileMathLane (
+                    parameters, sourceTarget,
+                    runtime.noteSources->maths[sourceTarget]))
+            {
+                mathCompiled[sourceTarget] = true;
+                runtime.noteSources->mathCompiled[sourceTarget] = true;
+            }
+            if (! mathCompiled[sourceTarget])
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
+                continue;
+            }
+        }
         const auto multiTarget =
             source == RuntimeModulationSource::MultiMod
                 ? std::optional<std::size_t> {sourceTarget}
@@ -1975,6 +2172,10 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     {
         noteModulation = {};
         freeMultiMod = {};
+        for (std::size_t lane = 0; lane < freeLfos.size(); ++lane)
+            freeLfos[lane] = {
+                0.0, 0.0, 0.0F,
+                0x9E3779B9U ^ static_cast<std::uint32_t> (lane + 1) * 0x85EBCA6BU};
         for (std::size_t stream = 0; stream < streams.size(); ++stream)
             for (std::size_t lane = 0; lane < streams[stream].randomise.size(); ++lane)
                 streams[stream].randomise[lane] =
@@ -1987,6 +2188,28 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     }
     if (event.channel < 1 || event.channel > 16)
         return annotated;
+    if (event.type == MidiEvent::Type::PitchBend)
+    {
+        if (event.value < 0 || event.value > 16383)
+            return annotated;
+        const auto glide = static_cast<float> (event.value - 8192) / 8192.0F;
+        for (auto& voice : noteModulation)
+            if (voice.active && ! voice.release && voice.channel == event.channel)
+                voice.glide = glide;
+        return annotated;
+    }
+    if (event.type == MidiEvent::Type::ControlChange)
+    {
+        if (event.controller != 74 || event.value < 0 || event.value > 127)
+            return annotated;
+        const auto slide = mpeSlideRelative
+            ? static_cast<float> (event.value - 64) / 64.0F
+            : static_cast<float> (event.value) / 127.0F;
+        for (auto& voice : noteModulation)
+            if (voice.active && ! voice.release && voice.channel == event.channel)
+                voice.slide = slide;
+        return annotated;
+    }
     if (event.type == MidiEvent::Type::ChannelPressure)
     {
         if (event.value < 0 || event.value > 127)
@@ -2021,6 +2244,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
                 || voice.note != event.note || voice.local != event.local)
                 continue;
             voice.release = true;
+            voice.lift = static_cast<float> (event.velocity) / 127.0F;
             for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
             {
                 auto& playhead = voice.multiMod[lane];
@@ -2069,6 +2293,14 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     selected->stream = event.stream;
     selected->serial = ++nextModulationSerial;
     selected->strike = static_cast<float> (event.velocity) / 127.0F;
+    selected->slide = mpeSlideRelative ? 0.0F : 64.0F / 127.0F;
+    for (std::size_t lane = 0; lane < selected->lfos.size(); ++lane)
+    {
+        selected->lfos[lane].random =
+            0x6D2B79F5U ^ static_cast<std::uint32_t> (selected->serial * (lane + 1));
+        selected->lfos[lane].sample =
+            detail::noteRandomiseValue (selected->lfos[lane].random);
+    }
     for (std::size_t lane = 0; lane < stream.randomise.size(); ++lane)
     {
         stream.randomise[lane] =
@@ -2085,7 +2317,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
 
 std::array<VoiceModulationFrame, mpeVoiceCount>
 PresetProcessor::modulationFrames (
-    const PerformanceSnapshot& performance) const noexcept
+    const PerformanceSnapshot& performance) noexcept
 {
     std::array<VoiceModulationFrame, mpeVoiceCount> frames {};
     const std::array<float, 5> performanceValues {{
@@ -2096,16 +2328,118 @@ PresetProcessor::modulationFrames (
         std::isfinite (performance.y) ? std::clamp (performance.y, 0.0F, 1.0F) : 0.0F}};
     for (std::size_t voiceIndex = 0; voiceIndex < noteModulation.size(); ++voiceIndex)
     {
-        const auto& voice = noteModulation[voiceIndex];
+        auto& voice = noteModulation[voiceIndex];
         auto& frame = frames[voiceIndex];
         frame.active = voice.active;
         frame.note = voice.note;
-        frame.strike = voice.strike;
-        frame.press = voice.press;
+        frame.performance = performanceValues;
+        frame.slideBipolar = mpeSlideRelative;
         frame.randomise = voice.randomise;
         frame.flipFlop = voice.flipFlop;
         if (! voice.active)
             continue;
+        for (std::size_t lane = 0; lane < frame.strike.size(); ++lane)
+        {
+            frame.strike[lane] = evaluateModulationCurve (
+                mpeCurves.strike[lane], voice.strike);
+            frame.glide[lane] = evaluateModulationCurve (
+                mpeCurves.glide[lane], voice.glide);
+            frame.slide[lane] = evaluateModulationCurve (
+                mpeCurves.slide[lane], voice.slide);
+            frame.press[lane] = evaluateModulationCurve (
+                mpeCurves.press[lane], voice.press);
+            frame.lift[lane] = evaluateModulationCurve (
+                mpeCurves.lift[lane], voice.lift);
+        }
+        frame.glideTracking = voice.glide;
+
+        for (std::size_t lane = 0; lane < modulationEnvelopes.size(); ++lane)
+            if (envelopeCompiled[lane])
+                frame.envelopes[lane] = modulationEnvelopes[lane].level
+                    * voice.envelopes[lane].next (
+                        modulationEnvelopes[lane], rate, voice.release);
+
+        const auto wave = [] (const RuntimeLfo::Shape shape, const double phase)
+        {
+            switch (shape)
+            {
+            case RuntimeLfo::Shape::Square:
+                return phase < 0.5 ? 0.0F : 1.0F;
+            case RuntimeLfo::Shape::SawRise:
+                return static_cast<float> (phase);
+            case RuntimeLfo::Shape::SawFall:
+                return static_cast<float> (1.0 - phase);
+            case RuntimeLfo::Shape::Sine:
+                return static_cast<float> (
+                    0.5 + 0.5 * std::sin (2.0 * 3.141592653589793 * phase));
+            case RuntimeLfo::Shape::Triangle:
+                return static_cast<float> (1.0 - 4.0 * std::abs (phase - 0.5));
+            case RuntimeLfo::Shape::Random:
+            case RuntimeLfo::Shape::SampleHold:
+                return 0.0F;
+            }
+            return 0.0F;
+        };
+        for (std::size_t lane = 0; lane < lfos.size(); ++lane)
+        {
+            if (! lfoCompiled[lane])
+                continue;
+            const auto& config = lfos[lane];
+            const auto& playhead = config.trigger
+                ? voice.lfos[lane] : freeLfos[lane];
+            const auto raw = config.shape == RuntimeLfo::Shape::Random
+                    || config.shape == RuntimeLfo::Shape::SampleHold
+                ? playhead.sample : wave (config.shape, playhead.phase);
+            const auto fade = std::clamp (
+                static_cast<float> (playhead.age / config.fadeSeconds), 0.0F, 1.0F);
+            const auto value = config.bipolar ? 2.0F * raw - 1.0F : raw;
+            frame.lfos[lane] = config.level * fade * value;
+        }
+
+        for (std::size_t lane = 0; lane < maths.size(); ++lane)
+        {
+            if (! mathCompiled[lane])
+                continue;
+            const auto& config = maths[lane];
+            auto& state = voice.maths[lane];
+            float value = 0.0F;
+            switch (config.mode)
+            {
+            case RuntimeMath::Mode::Add:
+                value = config.first + config.second;
+                break;
+            case RuntimeMath::Mode::Multiply:
+                value = config.first * config.second;
+                break;
+            case RuntimeMath::Mode::Quantise:
+            {
+                const auto steps = std::max (2.0F, std::round (253.0F * config.quantise + 2.0F));
+                value = std::round (config.first * (steps - 1.0F)) / (steps - 1.0F);
+                break;
+            }
+            case RuntimeMath::Mode::MaxThreshold:
+                value = config.first >= config.second ? 1.0F : 0.0F;
+                break;
+            case RuntimeMath::Mode::MinThreshold:
+                value = config.first <= config.second ? 1.0F : 0.0F;
+                break;
+            case RuntimeMath::Mode::Lag:
+            {
+                const auto amount = std::clamp (
+                    1.0F - std::exp (-1.0F / std::max (
+                        1.0F, config.lag * static_cast<float> (rate))), 0.0F, 1.0F);
+                state.previous += amount * (config.first - state.previous);
+                value = state.previous;
+                break;
+            }
+            case RuntimeMath::Mode::RateOfChange:
+                value = state.valid ? std::abs (config.first - state.previous) : 0.0F;
+                break;
+            }
+            state.previous = value;
+            state.valid = true;
+            frame.maths[lane] = std::clamp (value, 0.0F, 1.0F);
+        }
 
         const auto sourceValue = [&] (
             const RuntimeModulationRoute& route,
@@ -2182,6 +2516,34 @@ void PresetProcessor::advanceModulation (
 {
     if (std::isfinite (performance.tempoBpm) && performance.tempoBpm > 0.0)
         lastTempoBpm = performance.tempoBpm;
+    const auto advanceLfo = [this] (
+        const RuntimeLfo& config, LfoPlayhead& playhead)
+    {
+        playhead.age += 1.0 / rate;
+        playhead.phase += 40.0 * static_cast<double> (config.frequency) / rate;
+        const bool wrapped = playhead.phase >= 1.0;
+        playhead.phase -= std::floor (playhead.phase);
+        if (config.shape == RuntimeLfo::Shape::Random || wrapped)
+        {
+            playhead.random =
+                detail::nextNoteRandomise (playhead.random);
+            playhead.sample =
+                detail::noteRandomiseValue (playhead.random);
+        }
+    };
+    for (std::size_t lane = 0; lane < lfos.size(); ++lane)
+    {
+        if (! lfoCompiled[lane])
+            continue;
+        if (! lfos[lane].trigger)
+        {
+            advanceLfo (lfos[lane], freeLfos[lane]);
+            continue;
+        }
+        for (auto& voice : noteModulation)
+            if (voice.active)
+                advanceLfo (lfos[lane], voice.lfos[lane]);
+    }
     const auto advanceLane = [this, &performance] (
         const std::size_t lane, MultiModPlayhead& playhead,
         const NoteModulationState* voice)
@@ -2343,6 +2705,7 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
     streams = previous.streams;
     noteModulation = previous.noteModulation;
     freeMultiMod = previous.freeMultiMod;
+    freeLfos = previous.freeLfos;
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
     {
         if (multiMods[lane].mode == previous.multiMods[lane].mode
@@ -2371,9 +2734,17 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     {
         keytracking = preset.noteSources->keytracking;
         multiMods = preset.noteSources->multiMods;
+        modulationEnvelopes = preset.noteSources->envelopes;
+        lfos = preset.noteSources->lfos;
+        maths = preset.noteSources->maths;
+        envelopeCompiled = preset.noteSources->envelopeCompiled;
+        lfoCompiled = preset.noteSources->lfoCompiled;
+        mathCompiled = preset.noteSources->mathCompiled;
         randomiseBipolar = preset.noteSources->randomiseBipolar;
         flipFlopBipolar = preset.noteSources->flipFlopBipolar;
     }
+    mpeCurves = preset.mpeCurves;
+    mpeSlideRelative = preset.mpeSlideRelative;
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
         multiModBipolar[lane] = multiMods[lane].bipolar;
     modulationRoutes =
@@ -2450,7 +2821,6 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             config.mpe.curves = preset.mpeCurves;
             config.mpe.lfoLevel = preset.lfo1Level;
             config.mpe.lfoHz = preset.lfo1Hz;
-            config.performance.normalizedAttack = preset.ampEnvelope.normalizedAttack;
             config.keytracking = keytracking.data();
             config.multiModBipolar = multiModBipolar.data();
             config.randomiseBipolar = randomiseBipolar;
@@ -2460,6 +2830,9 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             config.noteModulationRoutes = modulationRoutes->data();
             config.noteModulationRouteCount = modulationRouteCount;
             config.noteModulationTarget = i;
+            config.normalizedRelease = preset.ampEnvelope.normalizedRelease;
+            for (std::size_t lane = 0; lane < lfos.size(); ++lane)
+                config.lfoBipolar[lane] = lfos[lane].bipolar;
             for (std::size_t route = 0;
                  route < preset.modulationRouteCount;
                  ++route)
@@ -2469,10 +2842,19 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                     && modulation.destination
                         == RuntimeModulationDestination::AmpEnvelopeLevel)
                 {
-                    config.mpe.strikeAmpEnvelope = modulation.curve;
-                    config.mpe.strikeAmpEnvelopeWeight = modulation.weight;
                     config.mpe.strikeAmpEnvelopeRouted = true;
+                    if (modulation.sourceTarget == 0)
+                    {
+                        config.mpe.strikeAmpEnvelope = modulation.curve;
+                        config.mpe.strikeAmpEnvelopeWeight = modulation.weight;
+                    }
                 }
+                if (modulation.destination == RuntimeModulationDestination::AmpAttack)
+                    config.ampAttackRouted = true;
+                else if (modulation.destination == RuntimeModulationDestination::AmpEnvelopeRelease)
+                    config.ampReleaseRouted = true;
+                else if (modulation.destination == RuntimeModulationDestination::AmpEnvelopeSustain)
+                    config.ampSustainRouted = true;
                 else if (modulation.target == i
                          && ((modulation.destination == RuntimeModulationDestination::WavetablePosition
                               && config.source == SourceType::WavetableAsset)
@@ -2490,8 +2872,6 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                 else if (modulation.target == i
                          && modulation.destination == RuntimeModulationDestination::GranularScanRate)
                     config.ampEnvelopeScan = {modulation.curve, modulation.weight};
-                else if (modulation.destination == RuntimeModulationDestination::AmpAttack)
-                    config.performance.attack = {modulation.curve, modulation.weight};
                 else if (modulation.destination == RuntimeModulationDestination::Lfo1Level)
                     config.mpe.slideLfoLevel = {modulation.curve, modulation.weight};
                 else if (modulation.target == i && modulation.source == RuntimeModulationSource::Lfo1)
@@ -2557,6 +2937,10 @@ void PresetProcessor::reset() noexcept
     effects->reset();
     noteModulation = {};
     freeMultiMod = {};
+    for (std::size_t lane = 0; lane < freeLfos.size(); ++lane)
+        freeLfos[lane] = {
+            0.0, 0.0, 0.0F,
+            0x9E3779B9U ^ static_cast<std::uint32_t> (lane + 1) * 0x85EBCA6BU};
     for (std::size_t stream = 0; stream < streams.size(); ++stream)
         for (std::size_t lane = 0; lane < streams[stream].randomise.size(); ++lane)
             streams[stream].randomise[lane] =
