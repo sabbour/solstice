@@ -14,6 +14,8 @@ Solstice is a Windows desktop application with MIT code and JUCE 8 binaries unde
 
 [Solstice synth engine](SYNTH_ENGINE.md) describes the independent source, routing, modulation, MPE, and effect path. It also owns measured comparison with Equator2.
 
+[Note and Multi-mod sources](MODULATION_SOURCES.md) defines Keytracking, Note On Randomise, Multi-mod and Note On Flip Flop playback.
+
 [Solstice VST3](SOLSTICE_VST3.md) describes the DAW instrument that runs the original Solstice processor and shows the full standalone editor. It owns plug-in state, stable performance controls, MIDI, local asset resolution, the plug-in shell, and project restore.
 
 [MPE piano](MPE_PIANO.md) describes how you play the five ROLI gestures on the Keytracking piano. It also describes how the piano shows the gestures from your MIDI instrument.
@@ -59,6 +61,7 @@ The phase issues track delivery. Each feature specification contains its accepta
 | CI and acceptance | [#8](https://github.com/sabbour/solstice/issues/8) | [CI, architecture docs, and host acceptance](../design/phase-6-ci-release.md) | Build and test automation, host acceptance, contributor documentation, application versioning, and release checks |
 | Complete synthesis | [#237](https://github.com/sabbour/solstice/issues/237) | [Full synthesis and feedback](../design/full-synthesis.md) | Complete source editing, MPE Expression curves, sound feedback, and an independent engine. |
 | Native effect compatibility | [#287](https://github.com/sabbour/solstice/issues/287), [#288](https://github.com/sabbour/solstice/issues/288), [#289](https://github.com/sabbour/solstice/issues/289) | [Three native effects](../design/phase-286-effects.md) | [Phaser, Model Distortion, and Flanger](SYNTH_ENGINE.md#native-phaser-model-distortion-and-flanger) in both effect lanes. |
+| Note and Multi-mod sources | [#286](https://github.com/sabbour/solstice/issues/286) | [Designs for #290 to #293](MODULATION_SOURCES.md#delivery) | Live modulation from active routes in older and current presets. |
 | Solstice VST3 | [#237](https://github.com/sabbour/solstice/issues/237) | [Solstice VST3](../design/solstice-vst3.md) | A DAW instrument that uses the same original processor and local assets. |
 | Full plug-in editor | [#262](https://github.com/sabbour/solstice/issues/262) | [Solstice VST3](../design/solstice-vst3.md#share-one-editor) | The standalone editor, preset browser, and file commands in the Solstice VST3. |
 

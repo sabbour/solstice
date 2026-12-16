@@ -50,6 +50,8 @@ The engine resolves each asset on an active signal path before it prepares voice
 
 The engine applies the same source sends, filter sends, FX sends, Dry sends, and feedback values as the preset routing graph. The amp envelope and the five LFO sources, Multi-mod, Math, Random, macros, MPE Expression, and Keytracking can drive the proven destinations in the route matrix. A stored route with an inactive destination stays in the preset and produces no runtime write.
 
+[Note and Multi-mod sources](MODULATION_SOURCES.md) defines Keytracking, Note On Randomise, Multi-mod and Note On Flip Flop playback. Each source shapes its value before the connection applies its own transfer curve.
+
 Source Level and Pan apply before the source filter. Each source send uses its stored value as a linear gain. The source filter affects direct sends and sends to the shared filters. A new voice starts with empty filter history.
 
 Shared filters process the mix of source sends for each voice. When a filter is off, audio passes through it unchanged. In Serial, Filter 1 feeds Filter 2 and the result goes to Input 1. In Parallel, each filter feeds its own mixer input. In Summed, both filters feed Input 1. In Mixed, Filter 1 feeds Input 1 and adds its signal to Filter 2, which feeds Input 2.
