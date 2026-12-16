@@ -38,6 +38,67 @@ struct InstalledRoots
     std::vector<std::filesystem::path> instrument;
 };
 
+const DecodedWavetable* builtInWavetable(std::string_view id)
+{
+    constexpr std::size_t cycleLength = 2048;
+    constexpr double tau = 6.2831853071795864769;
+    static const auto tables = []
+    {
+        std::unordered_map<std::string, DecodedWavetable> result;
+        constexpr std::array<std::string_view, 6> ids {
+            "sine", "sawtooth", "square", "triangle", "pulse", "digital_12",
+        };
+        for (const auto tableId : ids)
+        {
+            DecodedWavetable table;
+            table.id = tableId;
+            table.cycleLength = cycleLength;
+            table.samples.resize(cycleLength);
+            for (std::size_t index = 0; index < cycleLength; ++index)
+            {
+                const double phase = static_cast<double>(index) / cycleLength;
+                double sample = 0.0;
+                if (tableId == "sine")
+                    sample = std::sin(tau * phase);
+                else if (tableId == "sawtooth")
+                    sample = 2.0 * phase - 1.0;
+                else if (tableId == "square")
+                    sample = phase < 0.5 ? 1.0 : -1.0;
+                else if (tableId == "triangle")
+                    sample = 1.0 - 4.0 * std::abs(phase - 0.5);
+                else if (tableId == "pulse")
+                    sample = phase < 0.25 ? 1.0 : -1.0;
+                else
+                {
+                    constexpr std::array<std::pair<std::size_t, double>, 12> harmonics {{
+                        {1, 0.670}, {2, 0.195}, {3, 0.035}, {4, 0.003},
+                        {7, 0.003}, {8, 0.017}, {9, 0.184}, {10, 0.874},
+                        {12, 1.000}, {13, 0.162}, {14, 0.017}, {15, 0.003},
+                    }};
+                    for (const auto& [harmonic, ratio] : harmonics)
+                        sample += ratio * std::sin(tau * phase * harmonic);
+                }
+                table.samples[index] = static_cast<float>(sample);
+            }
+            if (tableId == "digital_12")
+            {
+                const float peak = *std::max_element(
+                    table.samples.begin(), table.samples.end(),
+                    [](const float left, const float right) {
+                        return std::abs(left) < std::abs(right);
+                    });
+                const float scale = std::abs(peak);
+                for (auto& sample : table.samples)
+                    sample /= scale;
+            }
+            result.emplace(table.id, std::move(table));
+        }
+        return result;
+    }();
+    const auto found = tables.find(std::string(id));
+    return found == tables.end() ? nullptr : &found->second;
+}
+
 std::optional<std::pair<std::uint32_t, std::string>> readIdentity(
     const std::filesystem::path& file)
 {
@@ -318,21 +379,8 @@ LocalAssetResolver::~LocalAssetResolver() = default;
 
 const DecodedWavetable* LocalAssetResolver::resolveWavetable(std::string_view id) const
 {
-    if (id == "sine")
-    {
-        // The built-in table has no catalog UUID. Keep the wavetable path for unison and detune.
-        static const auto sine = []
-        {
-            DecodedWavetable table;
-            table.id = "sine";
-            table.cycleLength = 2048;
-            table.samples.resize(table.cycleLength);
-            for (std::size_t i = 0; i < table.samples.size(); ++i)
-                table.samples[i] = static_cast<float>(std::sin(6.283185307179586 * i / table.cycleLength));
-            return table;
-        }();
-        return &sine;
-    }
+    if (const auto* builtIn = builtInWavetable(id))
+        return builtIn;
     const std::string key(id);
     const auto cached = impl_->wavetables.find(key);
     if (cached != impl_->wavetables.end())
