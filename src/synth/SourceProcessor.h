@@ -137,8 +137,8 @@ struct SourceProcessorConfig
     float decaySeconds = 0.0F;
     float sustainLevel = 1.0F; // 0 to 1.
     float releaseSeconds = 0.1F;
-    float decayExponent = 1.0F; // 0.25 to 4. A value of 1 gives a linear stage.
-    float releaseExponent = 1.0F;
+    EnvelopeCurve decayCurve;
+    EnvelopeCurve releaseCurve;
     const DecodedWavetable* wavetable = nullptr;
     const SampleRegion* sampleRegions = nullptr;
     std::size_t sampleRegionCount = 0;

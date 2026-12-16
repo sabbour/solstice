@@ -64,6 +64,7 @@ namespace
 {
 using solstice::synth::DecodedAudio;
 using solstice::synth::DecodedWavetable;
+using solstice::synth::EnvelopeCurve;
 using solstice::synth::GrainDirection;
 using solstice::synth::MidiEvent;
 using solstice::synth::MpeVoiceSnapshot;
@@ -1944,12 +1945,35 @@ TEST_CASE("a shared ADSR envelope controls a sample source")
     CHECK(std::all_of (output.left.begin() + 40, output.left.end(),
         [] (float sample) { return sample == 0.0F; }));
 
-    config.decayExponent = 2.0F;
-    config.releaseExponent = 0.5F;
+    config.decayCurve = EnvelopeCurve (0.5);
+    config.releaseCurve = EnvelopeCurve (-0.5);
     const auto curved = render (config, events, 50, 1000.0);
-    CHECK(curved.left[15] == doctest::Approx (0.65 * centerGain * 0.992));
-    CHECK(curved.left[35] == doctest::Approx (0.2 * (1.0 - std::sqrt (0.5)) * centerGain * 0.992));
+    CHECK(curved.left[15] == doctest::Approx (0.754485 * centerGain * 0.992));
+    CHECK(curved.left[35] == doctest::Approx (0.2 * 0.075858 * centerGain * 0.992));
     CHECK(curved.left[40] == 0.0F);
+}
+
+TEST_CASE("Creep Bell releases from the current decay level along the measured Amp Envelope")
+{
+    GeneratedAssets assets;
+    assets.audio.channels = {std::vector<float> (300000, 1.0F)};
+    const auto document = graphDocument (0x08U, "0", "0", "0", {
+        {"Source 4 Sampler Start Offset", "0"}, {"Amp Envelope Attack", "0"},
+        {"Amp Envelope Decay", "0.4525991380214691"}, {"Amp Envelope Decay Slope", "-0.3015075325965881"},
+        {"Amp Envelope Sustain", "0.070220947265625"}, {"Amp Envelope Release", "0.4652101993560791"},
+        {"Amp Envelope Release Slope", "-0.4088889360427856"}
+    });
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    const auto output = render (compiled.preset->sources[3].config,
+        {{MidiEvent::Type::NoteOn, 0, 60, 127}, {MidiEvent::Type::NoteOff, 24000, 60, 64}}, 280000);
+    const auto level = output.left[24000];
+    REQUIRE(level > 0.0F);
+    CHECK(level / output.left[5] == doctest::Approx (0.8012).epsilon (0.005));
+    // Equator2 sine amplitude at one quarter, one half, and three quarters of release.
+    CHECK(level * 0.34868 == doctest::Approx (output.left[24000 + 83152]).epsilon (0.005));
+    CHECK(level * 0.11442 == doctest::Approx (output.left[24000 + 166305]).epsilon (0.005));
+    CHECK(level * 0.03025 == doctest::Approx (output.left[24000 + 249457]).epsilon (0.005));
 }
 
 TEST_CASE("a routed Amp Envelope releases on the voice timing grid")
@@ -2519,18 +2543,19 @@ TEST_CASE("Amp Envelope output routes keep held and releasing voice envelopes se
 
 TEST_CASE("Envelope 2 follows each note through decay and releases from its current value")
 {
-    const solstice::synth::EnvelopeSettings shape {1.0F, 0.25F, 0.5F, 0.25F, 0.25F, 2.0F, 0.5F};
+    const solstice::synth::EnvelopeSettings shape {
+        1.0F, 0.25F, 0.5F, 0.25F, 0.25F, EnvelopeCurve (0.5), EnvelopeCurve (-0.5)};
     solstice::synth::VoiceEnvelope held, released;
     CHECK(held.next (shape, 8, false) == 0.0F);
     CHECK(held.next (shape, 8, false) == 0.5F);
     CHECK(held.next (shape, 8, false) == 1.0F);
     CHECK(released.next (shape, 8, false) == 0.0F);
     CHECK(released.next (shape, 8, true) == 0.5F);
-    CHECK(released.next (shape, 8, true) == doctest::Approx (0.5 * (1.0 - std::sqrt (0.5))));
+    CHECK(released.next (shape, 8, true) == doctest::Approx (0.5 * 0.075858));
     CHECK(released.next (shape, 8, true) == 0.0F);
-    CHECK(held.next (shape, 8, false) == 0.953125F);
-    CHECK(held.next (shape, 8, false) == 0.8125F);
-    CHECK(held.next (shape, 8, false) == 0.578125F);
+    CHECK(held.next (shape, 8, false) == doctest::Approx (0.987330));
+    CHECK(held.next (shape, 8, false) == doctest::Approx (0.943106));
+    CHECK(held.next (shape, 8, false) == doctest::Approx (0.788751));
     CHECK(held.next (shape, 8, false) == 0.25F);
     auto slower = shape;
     slower.attackSeconds = 4.0F;
@@ -2566,7 +2591,7 @@ TEST_CASE("Strike and Envelope 2 move the active source controls and Filter 1 wi
     REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
     auto& runtime = *compiled.preset;
     REQUIRE(runtime.modulationRouteCount == 9);
-    CHECK(runtime.envelope2.decayExponent == 0.5F);
+    CHECK(runtime.envelope2.decayCurve.progress (0.5) == doctest::Approx (0.924142));
     CHECK(runtime.modulationRoutes[3].target == 2);
     PresetProcessor processor (runtime, 48000.0);
     StereoBlock reference;

@@ -89,6 +89,10 @@ Cutoff, Tone HPF, and Tone LPF show integer Hz below 1 kHz and one decimal in kH
 
 The envelope table gives the established values for shape, level, and time. Here, `<Envelope>` stands for `Amp Envelope` or `Envelope N` with N = 2 to 5.
 
+For decay and release, the slope changes the progress from the start level to the end level. At slope zero, progress equals the elapsed fraction `t`. At other slopes `s`, progress equals `expm1(10 × s × t) / expm1(10 × s)`. Release starts at the current envelope level.
+
+At 48 kHz, the Creep Bell release slope of `−0.408888936` leaves about 11.4% of the initial amplitude halfway through release. In the same Equator2 sine test, slopes `−0.5` and `+0.5` leave 7.6% and 92.4% at that point.
+
 | Field ID or pattern | Stored type and range | Step | Default | Display | Confirmed by export |
 | --- | --- | --- | --- | --- | --- |
 | `<Envelope> Repeat Type` | Enum `0..3` | 1 | 0 | ADS-R, ADR, ADADR, ADS-PR | — |

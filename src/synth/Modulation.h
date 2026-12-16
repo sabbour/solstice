@@ -39,7 +39,23 @@ struct ModulationCurve
     std::size_t pointCount = 0;
 };
 
-/** Copied ADS-R settings. The compiler bounds the levels, times, and exponents before audio starts. */
+/** A decay or release curve owns its coefficients. Any thread can copy it without failure. */
+class EnvelopeCurve
+{
+public:
+    // Control thread. Limits slope to -1 through 1. A nonfinite slope gives a straight line.
+    EnvelopeCurve() = default;
+    explicit EnvelopeCurve (double slope) noexcept;
+
+    // Audio thread. Maps elapsed time in 0 through 1 to progress without allocation or failure.
+    [[nodiscard]] double progress (double fraction) const noexcept;
+
+private:
+    double rate = 0.0;
+    double scale = 1.0;
+};
+
+/** Copied ADS-R settings. The compiler bounds the levels, times, and slopes before audio starts. */
 struct EnvelopeSettings
 {
     float level = 1.0F;
@@ -47,8 +63,8 @@ struct EnvelopeSettings
     float decaySeconds = 0.0F;
     float sustainLevel = 1.0F;
     float releaseSeconds = 0.0F;
-    float decayExponent = 1.0F;
-    float releaseExponent = 1.0F;
+    EnvelopeCurve decayCurve;
+    EnvelopeCurve releaseCurve;
     float normalizedAttack = 0.0F;
 };
 

@@ -5,12 +5,22 @@
 
 namespace solstice::synth
 {
+EnvelopeCurve::EnvelopeCurve (double slope) noexcept
+{
+    if (std::isfinite (slope) && std::abs (slope) > 1.0e-12)
+    {
+        rate = 10.0 * std::clamp (slope, -1.0, 1.0);
+        scale = 1.0 / std::expm1 (rate);
+    }
+}
+
+double EnvelopeCurve::progress (double fraction) const noexcept
+{
+    return rate == 0.0 ? fraction : std::expm1 (rate * fraction) * scale;
+}
+
 float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool released) noexcept
 {
-    const auto progress = [] (double fraction, float exponent)
-    {
-        return exponent == 1.0F ? fraction : std::pow (fraction, exponent);
-    };
     if (releaseStart < 0.0)
     {
         if (previousAttack >= 0.0F && previousAttack != settings.attackSeconds)
@@ -28,7 +38,7 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
             value = elapsed / settings.attackSeconds;
         else if (decayTime < settings.decaySeconds)
             value = 1.0 + (settings.sustainLevel - 1.0)
-                * progress (decayTime / settings.decaySeconds, settings.decayExponent);
+                * settings.decayCurve.progress (decayTime / settings.decaySeconds);
         if (! released)
         {
             elapsed += 1.0 / rate;
@@ -40,7 +50,7 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
     if (elapsed >= settings.releaseSeconds)
         return 0.0F;
     const auto value = releaseStart
-        * (1.0 - progress (elapsed / settings.releaseSeconds, settings.releaseExponent));
+        * (1.0 - settings.releaseCurve.progress (elapsed / settings.releaseSeconds));
     elapsed += 1.0 / rate;
     return static_cast<float> (value);
 }

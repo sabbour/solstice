@@ -443,8 +443,6 @@ public:
         config.decaySeconds = bounded (config.decaySeconds, 0.0F, 60.0F);
         config.sustainLevel = bounded (config.sustainLevel, 0.0F, 1.0F, 1.0F);
         config.releaseSeconds = bounded (config.releaseSeconds, 0.0F, 60.0F);
-        config.decayExponent = bounded (config.decayExponent, 0.25F, 4.0F, 1.0F);
-        config.releaseExponent = bounded (config.releaseExponent, 0.25F, 4.0F, 1.0F);
         config.pitchSemitones = bounded (config.pitchSemitones, -49.0F, 49.0F);
         config.wavetablePosition = bounded (config.wavetablePosition, 0.0F, 1.0F);
         config.wavetableSymmetry = bounded (config.wavetableSymmetry, -1.0F, 1.0F);
@@ -886,14 +884,13 @@ private:
     {
         const auto progress = voice.decayPosition / voice.decaySamples;
         return 1.0 + (voice.sustainLevel - 1.0)
-            * (config.decayExponent == 1.0F ? progress : std::pow (progress, config.decayExponent));
+            * config.decayCurve.progress (progress);
     }
 
     double releaseLevel (const Voice& voice) const noexcept
     {
         const auto progress = std::max (0.0, voice.releasePosition) / voice.releaseSamples;
-        return voice.releaseStartEnvelope * (1.0 - (config.releaseExponent == 1.0F
-            ? progress : std::pow (progress, config.releaseExponent)));
+        return voice.releaseStartEnvelope * (1.0 - config.releaseCurve.progress (progress));
     }
 
     double releaseDuration (const Voice& voice) const noexcept

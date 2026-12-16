@@ -528,8 +528,8 @@ std::optional<EnvelopeSettings> compileEnvelope (const Parameters& parameters, c
         time ("Decay", 0.0001),
         static_cast<float> (std::clamp (number (parameters, prefix + "Sustain", 1.0), 0.0, 1.0)),
         time ("Release", 0.005),
-        std::exp2 (2.0F * static_cast<float> (decaySlope)),
-        std::exp2 (2.0F * static_cast<float> (releaseSlope)),
+        EnvelopeCurve (decaySlope),
+        EnvelopeCurve (releaseSlope),
         static_cast<float> (std::clamp (number (parameters, prefix + "Attack"), 0.0, 1.0)),
     };
 }
@@ -995,8 +995,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             source.config.decaySeconds = runtime.ampEnvelope.decaySeconds;
             source.config.sustainLevel = runtime.ampEnvelope.sustainLevel;
             source.config.releaseSeconds = runtime.ampEnvelope.releaseSeconds;
-            source.config.decayExponent = runtime.ampEnvelope.decayExponent;
-            source.config.releaseExponent = runtime.ampEnvelope.releaseExponent;
+            source.config.decayCurve = runtime.ampEnvelope.decayCurve;
+            source.config.releaseCurve = runtime.ampEnvelope.releaseCurve;
         }
     }
     runtime.outputGains[0] = static_cast<float> (std::clamp (
