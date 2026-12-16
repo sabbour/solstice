@@ -16,10 +16,12 @@ import uuid
 
 MODEL = "run isolated Model and Grain Delay transfer campaign"
 SIMPLE = "run isolated Simple Delay transfer campaign"
+NOISE_GATE = "run isolated Noise Gate transfer campaign"
 EFFECTS = "compare Equator2 and Solstice effects"
 CASES = {
     MODEL: "model-grain-delay-isolated",
     SIMPLE: "simple-delay-isolated",
+    NOISE_GATE: "noise-gate-isolated",
     EFFECTS: "equator2-differential-effects",
 }
 PING = "Model Delay/slot-1/Effect 1 Model Delay Ping Pong Enabled/1"
@@ -334,7 +336,8 @@ def launch(a):
     block = source_number(proof, "blockSize")
     manifest = tree / "test-data" / "equator2-2.0.11" / "evidence" / "equator2-differential-effects" / "equator2-effect-fixtures.jsonl"
     families = None if a.case == EFFECTS else (
-        ("Model Delay", "Grain Delay") if a.case == MODEL else ("Simple Delay",))
+        ("Model Delay", "Grain Delay") if a.case == MODEL
+        else ("Simple Delay",) if a.case == SIMPLE else ("Noise Gate",))
     filt = a.filter.strip().casefold()
     cases = [
         row for line in manifest.read_text(encoding="utf-8-sig").splitlines() if line.strip()
@@ -362,7 +365,8 @@ def launch(a):
         max_repeat = repeats
     else:
         header = proof.with_name("DifferentialCampaign.h")
-        repeats = source_number(proof, "deterministicRepeats")
+        repeats = source_number(
+            proof, "noiseGateRepeats" if a.case == NOISE_GATE else "deterministicRepeats")
         pre = source_number(header, "preRollFrames")
         max_repeat = 2 * repeats
     check(0 < block <= 8192 and 0 <= a.offset < block and 0 <= a.right_offset < block,
