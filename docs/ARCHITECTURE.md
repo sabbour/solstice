@@ -103,6 +103,14 @@ Compilation, file reads, and asset decoding run off the audio thread. `RuntimePr
 
 The VST3 engine and the Solstice engine share no proprietary implementation. The VST3 state remains opaque compatibility data. The Solstice engine implements the behavior that [Solstice synth engine](specs/SYNTH_ENGINE.md) defines from controlled exports and audio observations.
 
+### Native performance
+
+The [performance layers](specs/PERFORMANCE.md) belong to `synth`. The desktop application and Solstice VST3 supply the same typed inputs through `PresetProcessorAdapter`. The shared `editor` sends settings and live values through `EditorEngine`. Each instrument instance owns its `PerformanceConfig` independently of its editor window and preset bytes.
+
+The [performance design](design/performance-layers.md) puts one `MidiTransformer` in `PresetProcessor` before voice allocation and `SourceProcessor`. The audio thread advances the note clock from sample offsets and tempo. The worker compiles `MacroRoute` records in the existing modulation table and typed `RuntimeEffectChain` settings for `EffectRack`. The processor owns all mutable voice and rack state. A rejected candidate leaves the accepted processor active.
+
+The desktop `host` owns optional Studio Player comparison and fallback. The native players share no runtime dependency on that plug-in.
+
 ### Onboarding
 
 ```text
@@ -187,6 +195,7 @@ Windows x64 CI runs the build and the tests that use project fixtures. The `real
   - `ONBOARDING.md`: first launch, binary patching, and folder setup.
   - `EDITOR_UI.md`: the editor pages, the shell, and the visual system.
   - `VST3_HOST.md`: hosting ROLI Studio Player and live audio.
+  - [PERFORMANCE.md](specs/PERFORMANCE.md): shared native note tools, macros and effects.
   - `MPE_PIANO.md`: the Keytracking piano as an MPE instrument.
   - `PRESET_EDITING.md`: open, edit, and save Equator2 presets.
   - `PRESET_LIBRARY.md`: find and play Equator2 factory presets and your own presets.
