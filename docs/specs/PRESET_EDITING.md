@@ -68,6 +68,8 @@ If you open and save a preset without changes, the output is byte-identical to t
 
 A supported older preset opens as a `2.0.11` copy in memory. The [import rules](PRESET_FORMAT.md#native-import-compatibility) define the conversion. Conversion alone does not mark the preset unsaved. If you make no edit, **Save** keeps the older file intact. After an edit, **Save** writes the `2.0.11` copy to the same file and keeps the UUID. If another app changed the file, **Save** stops. **Save As** writes a `2.0.11` copy with a new UUID and leaves the source unchanged.
 
+Many presets in formats 2.0.6 through 2.0.8 store the Big Reverb settings with the older `Reverb2` names, for example `Effect 12 Reverb2 Mix`. Equator2 plays these settings, but format 2.0.11 reads only the `Big Reverb` names. Without a change, the upgraded form plays the Big Reverb defaults, so a preset with `Reverb2 Mix` 0 plays the default Dry / Wet 0.4 and gets reverb that Equator2 does not play. Thus the upgrade adds a `Big Reverb` record with the same value text for each `Reverb2` record. `Mix` becomes `Dry / Wet`. `Room Size`, `Decay`, `Density`, `Damping Gain`, `Damping Frequency`, `Pre Delay`, `Early Gain`, `Late Gain`, and `Stereo Width` keep their names. If the preset already has the `Big Reverb` record, the upgrade keeps that record and adds nothing. The `Reverb2` records stay in the file with their bytes unchanged, so the editor, the Solstice engine, and Equator2 all read the same `Big Reverb` values after a save.
+
 ## Rules
 
 Solstice writes the exact preset format 2.0.11. The editor uses this format for every editable document. Equator2 2.5.1 and patched Studio Player 1.4.1 must accept every field, tag, value, block, and sequence that Solstice writes.

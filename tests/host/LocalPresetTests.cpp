@@ -105,6 +105,56 @@ TEST_CASE("Alumin Sub Bass, Creep Bell and init MPE produce distinct native audi
     }
 }
 
+TEST_CASE("Alumin Sub Bass plays its stored Reverb2 Mix of 0 with no Big Reverb wet sound")
+{
+    const auto documents = solstice::win::knownFolder(solstice::win::KnownFolder::PublicDocuments);
+    if (!documents.status.ok)
+        std::exit(77);
+    auto bytes = readFile(documents.path / "ROLI" / "Equator2" / "Factory Library" / "Presets"
+                          / "Electric Himalaya" / "MPE" / "Alumin Sub Bass.equatorpreset");
+    if (!bytes)
+        std::exit(77);
+    REQUIRE(bytes->find("<PARAM id=\"Effect 12 Reverb2 Mix\" value=\"0.0\"/>") != std::string::npos);
+    REQUIRE(bytes->find("Effect 12 Big Reverb") == std::string::npos);
+    const auto document = sessionDocument(std::move(*bytes));
+    REQUIRE(document != nullptr);
+    REQUIRE(document->valid());
+    const auto value = [&](const preset::PresetDocument& source, const std::string& id)
+    {
+        for (const auto& param : source.parameters())
+            if (param.id == id)
+                return param.value.value;
+        return std::string();
+    };
+    REQUIRE(value(*document, "Effect 12 Type") == "9.0");
+    REQUIRE(value(*document, "Effect 12 Enabled") == "1.0");
+    CHECK(value(*document, "Effect 12 Big Reverb Dry / Wet") == "0.0");
+    CHECK(value(*document, "Effect 12 Big Reverb Late Gain") == "0.0");
+
+    const auto edited = [&](const std::string& id, const std::string& replacement)
+    {
+        auto plan = preset::planParamValue(*document, id, replacement);
+        REQUIRE(plan.valid());
+        auto applied = preset::apply(*document, std::move(plan.plan));
+        REQUIRE(applied.valid());
+        return applied.document;
+    };
+    const auto play = [](const preset::PresetDocument& source)
+    {
+        auto compiled = host::compilePresetEngine(source, 48000.0);
+        REQUIRE_MESSAGE(compiled.ok(), compiled.error);
+        return render(*compiled.engine);
+    };
+    const auto stored = play(*document);
+    REQUIRE(stored.rms > 1.0e-4);
+    const auto bypassed = play(*edited("Effect 12 Enabled", "0.0"));
+    CHECK(stored.hash == bypassed.hash);
+    CHECK(stored.rms == bypassed.rms);
+    // 0.4 is the Big Reverb default that played before the upgrade copied Reverb2 Mix.
+    const auto defaultMix = play(*edited("Effect 12 Big Reverb Dry / Wet", "0.4000000059604645"));
+    CHECK(defaultMix.hash != stored.hash);
+}
+
 TEST_CASE("each expression and macro route changes the installed bass or bell sound")
 {
     const auto documents = solstice::win::knownFolder(solstice::win::KnownFolder::PublicDocuments);

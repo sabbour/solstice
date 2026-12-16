@@ -177,6 +177,38 @@ bool hasParameter(const PresetDocument& document, std::string_view id)
         [id](const ParameterRecord& param) { return param.id == id; });
 }
 
+// Returns the 2.0.11 Big Reverb ID for an older "Effect N Reverb2 <setting>" ID, or an empty string.
+std::string bigReverbId(std::string_view id)
+{
+    static constexpr std::string_view effect = "Effect ";
+    static constexpr std::string_view reverb2 = " Reverb2 ";
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 10> settings = {{
+        {"Room Size", "Room Size"},
+        {"Decay", "Decay"},
+        {"Density", "Density"},
+        {"Damping Gain", "Damping Gain"},
+        {"Damping Frequency", "Damping Frequency"},
+        {"Pre Delay", "Pre Delay"},
+        {"Early Gain", "Early Gain"},
+        {"Late Gain", "Late Gain"},
+        {"Stereo Width", "Stereo Width"},
+        {"Mix", "Dry / Wet"},
+    }};
+    if (id.substr(0, effect.size()) != effect)
+        return {};
+    const std::size_t marker = id.find(reverb2, effect.size());
+    if (marker == std::string_view::npos || marker == effect.size())
+        return {};
+    for (std::size_t cursor = effect.size(); cursor < marker; ++cursor)
+        if (id[cursor] < '0' || id[cursor] > '9')
+            return {};
+    const std::string_view setting = id.substr(marker + reverb2.size());
+    for (const auto& [older, current] : settings)
+        if (setting == older)
+            return std::string(id.substr(0, marker)) + " Big Reverb " + std::string(current);
+    return {};
+}
+
 UpgradeResult failure(std::string code, std::string message, std::size_t offset = 0)
 {
     return {nullptr, {{std::move(code), std::move(message), offset}}};
@@ -305,6 +337,20 @@ UpgradeResult upgradeTo2011(const PresetDocument& document)
     }
     if (!hasParameter(document, "Effects Bypass"))
         tailInsertions += indent + "<PARAM id=\"Effects Bypass\" value=\"0.0\"/>" + lineEnd;
+
+    // 5. Copy each older Reverb2 setting to its Big Reverb ID. Format 2.0.11 reads only the
+    // Big Reverb IDs, so without the copy Big Reverb uses its defaults. A stored Big Reverb
+    // record takes priority, and the Reverb2 record stays unchanged.
+    std::set<std::string> copiedIds;
+    for (const ParameterRecord& param : document.parameters())
+    {
+        std::string id = bigReverbId(param.id);
+        if (id.empty() || hasParameter(document, id) || !copiedIds.insert(id).second)
+            continue;
+        const ByteSpan& value = param.value.valueSpan;
+        tailInsertions += indent + "<PARAM id=\"" + id + "\" value=\""
+            + bytes.substr(value.start, value.end - value.start) + "\"/>" + lineEnd;
+    }
 
     if (!tailInsertions.empty())
         edits.push_back({tailOffset, tailOffset, std::move(tailInsertions), "EQUATOR_PRESET.defaults", ""});
