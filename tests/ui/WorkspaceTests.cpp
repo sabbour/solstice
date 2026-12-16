@@ -1284,6 +1284,32 @@ TEST_CASE("C-workspace unavailable workspace controls give the reason and the ne
     CHECK(workspaceHelpAt(fixture->workspace().macroPad())->notices.empty());
 }
 
+TEST_CASE("Synced envelope times show musical divisions and stay editable")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture();
+    auto model = fixture->workspace().model();
+    model.values["Amp Envelope Attack"] = ui::FieldValue(0.5);
+    model.values["Amp Envelope Release"] = ui::FieldValue(0.4);
+    model.values["Amp Envelope BPM Sync Enabled"] = ui::FieldValue(1.0);
+    fixture->workspace().setModel(model);
+
+    auto* attack = dynamic_cast<ui::Knob*>(
+        &control(*fixture, "Amp Envelope Attack"));
+    REQUIRE(attack != nullptr);
+    CHECK(attack->isEnabled());
+    CHECK(attack->model().valueText == "2/3 beats");
+    CHECK(attack->model().format(0.6) == "4/3 beats");
+    auto* release = dynamic_cast<ui::Knob*>(
+        &control(*fixture, "Amp Envelope Release"));
+    REQUIRE(release != nullptr);
+    CHECK(release->model().valueText.endsWith(" s"));
+
+    model.values["Amp Envelope BPM Sync Enabled"] = ui::FieldValue(0.0);
+    fixture->workspace().setModel(model);
+    CHECK(attack->model().valueText.endsWith(" s"));
+}
+
 TEST_CASE("Each macro shows the name that the preset stores, and a macro without a name keeps its default label")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;

@@ -39,7 +39,7 @@ struct ModulationCurve
     std::size_t pointCount = 0;
 };
 
-/** A decay or release curve owns its coefficients. Any thread can copy it without failure. */
+/** An envelope curve owns its coefficients. Any thread can copy it without failure. */
 class EnvelopeCurve
 {
 public:
@@ -55,7 +55,16 @@ private:
     double scale = 1.0;
 };
 
-/** Copied ADS-R settings. The compiler bounds the levels, times, and slopes before audio starts. */
+/** The four Amp Envelope repeat behaviors. */
+enum class EnvelopeRepeat
+{
+    AdsR,
+    Adr,
+    AdAdr,
+    AdsPr
+};
+
+/** Copied envelope settings. The compiler bounds values before audio starts. */
 struct EnvelopeSettings
 {
     float level = 1.0F;
@@ -66,7 +75,26 @@ struct EnvelopeSettings
     EnvelopeCurve decayCurve;
     EnvelopeCurve releaseCurve;
     float normalizedAttack = 0.0F;
+    EnvelopeCurve attackCurve;
+    EnvelopeRepeat repeat = EnvelopeRepeat::AdsR;
+    float pluckLevel = 1.0F;
+    float pluckWidthSeconds = 0.0201F;
+    bool sync = false;
+    float normalizedDecay = 0.0F;
 };
+
+/**
+ * Returns the measured musical division for a raw envelope time.
+ * Any thread can call it. It clamps finite values to 0 through 1 and treats a
+ * nonfinite value as the first division. It cannot fail or allocate.
+ */
+[[nodiscard]] double envelopeBeats (double raw) noexcept;
+
+/**
+ * Returns the envelope time at one tempo. The raw control selects a measured
+ * division. A nonfinite or nonpositive tempo selects 120 BPM. It cannot fail.
+ */
+[[nodiscard]] double syncedEnvelopeSeconds (double raw, double tempoBpm) noexcept;
 
 /** One note owns this envelope. A new note starts with a fresh value. */
 class VoiceEnvelope

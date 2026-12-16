@@ -175,6 +175,18 @@ std::vector<DifferentialCase> makeManifest()
                            "Amp Envelope Release"});
         cases.push_back (std::move (item));
     }
+    {
+        auto item = base ("modulation-amp-envelope-attack-slope",
+                          CaseFamily::Modulation,
+                          {"Amp Envelope Attack", "Amp Envelope Attack Slope"});
+        item.parameters = {
+            {"Amp Envelope Attack", "0.15"},
+            {"Amp Envelope Attack Slope", "0.5"},
+            {"Amp Envelope Decay", "0"}
+        };
+        item.controlCaseId = "modulation-amp-envelope-output";
+        cases.push_back (std::move (item));
+    }
     for (std::size_t macro = 1; macro <= 5; ++macro)
     {
         auto item = base ("modulation-macro-" + std::to_string (macro),

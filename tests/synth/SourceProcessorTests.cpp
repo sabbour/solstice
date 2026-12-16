@@ -65,6 +65,7 @@ namespace
 using solstice::synth::DecodedAudio;
 using solstice::synth::DecodedWavetable;
 using solstice::synth::EnvelopeCurve;
+using solstice::synth::EnvelopeRepeat;
 using solstice::synth::GrainDirection;
 using solstice::synth::MidiEvent;
 using solstice::synth::MpeVoiceSnapshot;
@@ -1953,6 +1954,85 @@ TEST_CASE("a shared ADSR envelope controls a sample source")
     CHECK(curved.left[40] == 0.0F);
 }
 
+TEST_CASE("the shared Amp Envelope applies the measured attack curve to every source")
+{
+    const GeneratedAssets assets;
+    const auto document = graphDocument (0x3FU, "1", "1", "0", {
+        {"Amp Envelope Attack", "0.5"},
+        {"Amp Envelope Attack Slope", "1"}
+    });
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    for (const auto& source : compiled.preset->sources)
+    {
+        CHECK(source.config.attackCurve.progress (0.25)
+            == doctest::Approx (0.93).epsilon (0.01));
+        CHECK(source.config.attackCurve.progress (0.5)
+            == doctest::Approx (0.99).epsilon (0.01));
+        CHECK(source.config.attackCurve.progress (0.75) > 0.999);
+    }
+
+    DecodedAudio audio;
+    audio.sampleRate = 1000.0;
+    audio.channels = {std::vector<float> (100, 1.0F)};
+    const SampleRegion region {&audio};
+    SourceProcessorConfig config;
+    config.source = SourceType::Sampler;
+    config.sampleRegions = &region;
+    config.sampleRegionCount = 1;
+    config.level = 1.0F;
+    config.attackSeconds = 0.01F;
+    config.attackCurve = EnvelopeCurve (-1.0);
+    const auto output = render (
+        config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 10, 1000.0);
+    CHECK(output.left[0] == 0.0F);
+    CHECK(output.left[2] > 0.5F);
+    CHECK(output.left[9] > output.left[5]);
+}
+
+TEST_CASE("Amp Envelope repeat modes keep independent stage and gate state")
+{
+    DecodedAudio audio;
+    audio.sampleRate = 1000.0;
+    audio.channels = {std::vector<float> (200, 1.0F)};
+    const SampleRegion region {&audio};
+    const auto make = [&] (EnvelopeRepeat repeat)
+    {
+        SourceProcessorConfig config;
+        config.source = SourceType::Sampler;
+        config.sampleRegions = &region;
+        config.sampleRegionCount = 1;
+        config.level = 1.0F;
+        config.attackSeconds = 0.01F;
+        config.decaySeconds = 0.01F;
+        config.sustainLevel = 0.4F;
+        config.releaseSeconds = 0.01F;
+        config.envelopeRepeat = repeat;
+        config.pluckLevel = 0.2F;
+        config.pluckWidthSeconds = 0.01F;
+        return config;
+    };
+
+    const auto adr = render (make (EnvelopeRepeat::Adr),
+        {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 31, 1000.0);
+    CHECK(adr.left[20] > 0.0F);
+    CHECK(adr.left[30] == 0.0F);
+
+    const auto loop = render (make (EnvelopeRepeat::AdAdr),
+        {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 61, 1000.0);
+    CHECK(loop.left[21] < loop.left[30]);
+    CHECK(loop.left[41] < loop.left[50]);
+
+    const auto pluck = render (make (EnvelopeRepeat::AdsPr),
+        {{MidiEvent::Type::NoteOn, 0, 60, 127},
+         {MidiEvent::Type::NoteOff, 20, 60, 64}}, 45, 1000.0);
+    REQUIRE(pluck.left[20] > 0.0F);
+    CHECK(*std::max_element (pluck.left.begin() + 21, pluck.left.begin() + 30)
+          > 1.2F * pluck.left[20]);
+    CHECK(pluck.left[30] == doctest::Approx (pluck.left[20]));
+    CHECK(pluck.left[40] == 0.0F);
+}
+
 TEST_CASE("Creep Bell releases from the current decay level along the measured Amp Envelope")
 {
     GeneratedAssets assets;
@@ -2707,29 +2787,127 @@ TEST_CASE("the compiler reports unsupported Amp Envelope rules and slopes")
     const GeneratedAssets assets;
     const auto synced = compileRuntimePreset (
         *graphDocument (0x3FU, "1", "1", "0", {
-            {"Amp Envelope BPM Sync Enabled", "1"}
+            {"Amp Envelope BPM Sync Enabled", "1"},
+            {"Amp Envelope Release", "0.4"}
         }), assets);
-    REQUIRE_FALSE(synced.preset);
-    REQUIRE(synced.diagnostics.size() == 1);
-    CHECK(synced.diagnostics.front().error == RuntimePresetError::UnsupportedEnvelopeRule);
-    CHECK(synced.diagnostics.front().field == "Amp Envelope BPM Sync Enabled");
+    REQUIRE(synced.preset);
+    CHECK(synced.preset->ampEnvelope.sync);
+    CHECK(synced.preset->ampEnvelope.repeat == EnvelopeRepeat::AdsR);
+    CHECK(synced.preset->sources[0].config.releaseSeconds
+          == doctest::Approx (0.005 + 31.995 * 0.4 * 0.4));
 
     const auto sloped = compileRuntimePreset (
         *graphDocument (0x3FU, "1", "1", "0", {
             {"Amp Envelope Attack Slope", "0.5"}
         }), assets);
-    REQUIRE_FALSE(sloped.preset);
-    REQUIRE(sloped.diagnostics.size() == 1);
-    CHECK(sloped.diagnostics.front().error == RuntimePresetError::UnsupportedCurveShape);
-    CHECK(sloped.diagnostics.front().field == "Amp Envelope Attack Slope");
+    REQUIRE(sloped.preset);
+    CHECK(sloped.preset->ampEnvelope.attackCurve.progress (0.5)
+          > 0.92);
+
+    const auto invalid = compileRuntimePreset (
+        *graphDocument (0x3FU, "1", "1", "0", {
+            {"Amp Envelope Repeat Type", "1.5"}
+        }), assets);
+    REQUIRE_FALSE(invalid.preset);
+    REQUIRE(invalid.diagnostics.size() == 1);
+    CHECK(invalid.diagnostics.front().error == RuntimePresetError::UnsupportedEnvelopeRule);
+    CHECK(invalid.diagnostics.front().field == "Amp Envelope Repeat Type");
+    CHECK(invalid.errorMessage (
+        *graphDocument (0x3FU, "1", "1", "0"))
+        == "The Amp Envelope field Amp Envelope Repeat Type has an unsupported value.");
+}
+
+TEST_CASE("the Amp Envelope uses measured musical divisions at the block tempo")
+{
+    CHECK(solstice::synth::envelopeBeats (0.0) == 0.0);
+    CHECK(solstice::synth::envelopeBeats (0.5) == doctest::Approx (2.0 / 3.0));
+    CHECK(solstice::synth::envelopeBeats (0.6) == doctest::Approx (4.0 / 3.0));
+    CHECK(solstice::synth::envelopeBeats (0.7) == doctest::Approx (8.0 / 3.0));
+    CHECK(solstice::synth::envelopeBeats (0.8) == doctest::Approx (4.0));
+    CHECK(solstice::synth::envelopeBeats (0.9) == doctest::Approx (8.0));
+    CHECK(solstice::synth::envelopeBeats (1.0) == doctest::Approx (16.0));
+    CHECK(solstice::synth::syncedEnvelopeSeconds (0.6, 120.0)
+          == doctest::Approx (2.0 / 3.0));
+    CHECK(solstice::synth::syncedEnvelopeSeconds (0.6, 60.0)
+          == doctest::Approx (4.0 / 3.0));
+    CHECK(solstice::synth::syncedEnvelopeSeconds (0.6, 0.0)
+          == doctest::Approx (2.0 / 3.0));
+}
+
+TEST_CASE("a tempo step keeps the Amp Envelope stage position")
+{
+    DecodedAudio audio;
+    audio.sampleRate = 48000.0;
+    audio.channels = {std::vector<float> (50000, 1.0F)};
+    solstice::synth::RuntimePreset preset;
+    auto& source = preset.sources[0];
+    source.enabled = true;
+    source.sends[4] = 1.0F;
+    source.config.source = SourceType::Sampler;
+    source.config.sampleAudio = &audio;
+    source.config.level = 1.0F;
+    source.config.envelopeSync = true;
+    source.config.normalizedAttack = 16.0F / 28.0F;
+    source.config.attackSeconds = 0.5F;
+    source.config.decaySeconds = 0.0F;
+    source.config.sustainLevel = 1.0F;
+    preset.outputGains[2] = 1.0F;
+
+    solstice::synth::PresetProcessor processor (preset, 48000.0);
+    std::array<float, 37000> envelope {};
+    constexpr MidiEvent on {MidiEvent::Type::NoteOn, 0, 60, 127};
+    PerformanceSnapshot performance;
+    for (std::size_t frame = 0; frame < envelope.size(); frame += StereoBlock::frames)
+    {
+        performance.tempoBpm = frame < 12000 ? 120.0 : 60.0;
+        StereoBlock block;
+        const auto count = std::min (
+            StereoBlock::frames, envelope.size() - frame);
+        processor.processBlock (
+            block, frame == 0 ? &on : nullptr, frame == 0 ? 1 : 0,
+            count, performance);
+        std::copy (block.left.begin(), block.left.begin() + count,
+                   envelope.begin() + frame);
+    }
+    CHECK(envelope[12000] == doctest::Approx (0.5F * envelope.back()));
+    CHECK(envelope[24000] == doctest::Approx (0.755F * envelope.back()).epsilon (0.005));
+    CHECK(envelope[36000] == doctest::Approx (envelope.back()).epsilon (0.02));
+}
+
+TEST_CASE("all supported old preset formats map the Amp Envelope fields directly")
+{
+    const GeneratedAssets assets;
+    const auto current = graphDocument (0x3FU, "1", "1", "0", {
+        {"Amp Envelope Attack", "0.5"},
+        {"Amp Envelope Attack Slope", "-0.5"},
+        {"Amp Envelope Repeat Type", "3"},
+        {"Amp Envelope BPM Sync Enabled", "1"}
+    });
+    for (const char* version : {"2.0.6", "2.0.7", "2.0.8", "2.0.9", "2.0.10"})
+    {
+        CAPTURE(version);
+        const auto older = preset::parse (
+            replaceOnce (*current->bytes(), "2.0.11", version));
+        REQUIRE(older.document);
+        REQUIRE(preset::playable (*older.document));
+        const auto compiled = compileRuntimePreset (*older.document, assets);
+        REQUIRE(compiled.preset);
+        CHECK(compiled.preset->ampEnvelope.normalizedAttack
+              == doctest::Approx (0.5));
+        CHECK(compiled.preset->ampEnvelope.attackCurve.progress (0.5)
+              < 0.1);
+        CHECK(compiled.preset->ampEnvelope.repeat == EnvelopeRepeat::AdsPr);
+        CHECK(compiled.preset->ampEnvelope.sync);
+    }
 }
 
 TEST_CASE("the shared envelope graph repeats after reset without audio allocations")
 {
     GeneratedAssets assets;
     const auto document = graphDocument (0x02U, "1", "1", "0", {
-        {"Amp Envelope Attack", "0.1"},
-        {"Amp Envelope Decay", "0.15"},
+        {"Amp Envelope Repeat Type", "2"},
+        {"Amp Envelope Attack", "0.001"},
+        {"Amp Envelope Decay", "0.001"},
         {"Amp Envelope Sustain", "0.4"},
         {"Amp Envelope Release", "0.1"}
     });

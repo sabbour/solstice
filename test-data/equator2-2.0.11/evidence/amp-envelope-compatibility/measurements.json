@@ -1,0 +1,84 @@
+{
+  "reference": {
+    "plugin": "ROLI Studio Player.vst3",
+    "version": "1.4.1",
+    "binarySha256": "3A8E62F879649039870902CAB4196ACC39F0C61A7E8E86F066C51AF6111B7EA5"
+  },
+  "sampleRate": 48000,
+  "blockFrames": 512,
+  "syncDivisions": {
+    "quantization": "round(raw * 28)",
+    "beats": [
+      0, 0.03125, 0.041666666666666664, 0.046875, 0.0625,
+      0.08333333333333333, 0.09375, 0.125, 0.16666666666666666,
+      0.1875, 0.25, 0.3333333333333333, 0.375, 0.5,
+      0.6666666666666666, 0.75, 1, 1.3333333333333333, 1.5, 2,
+      2.6666666666666665, 3, 4, 5.333333333333333, 6, 8,
+      10.666666666666666, 12, 16
+    ],
+    "fields": ["Amp Envelope Attack", "Amp Envelope Decay"]
+  },
+  "syncChecks": [
+    {
+      "raw": 0.5,
+      "bpm": 120,
+      "beats": 0.6666666666666666,
+      "seconds": 0.3333333333333333
+    },
+    {
+      "raw": 0.6,
+      "bpm": 120,
+      "beats": 1.3333333333333333,
+      "seconds": 0.6666666666666666
+    },
+    {
+      "raw": 0.6,
+      "bpm": 120,
+      "matchesRaw": 0.5,
+      "matchesBpm": 60,
+      "byteExact": true
+    }
+  ],
+  "pluck": {
+    "unsyncedWidthSeconds": "0.0001 + 1.9999 * raw^2",
+    "rawWidth": 0.1,
+    "widthSeconds": 0.020099,
+    "peakFrameAfterNoteOff": {
+      "minimum": 488,
+      "maximum": 536,
+      "windowFrames": 184
+    },
+    "peak": "captured + (1 - captured) * rawPluckOffLevel",
+    "return": "captured",
+    "observations": [
+      {
+        "captured": 0.4,
+        "pluckOffLevel": 0.2,
+        "measuredPeak": 0.5124
+      },
+      {
+        "captured": 0.4,
+        "pluckOffLevel": 0.5,
+        "measuredPeak": 0.6802
+      },
+      {
+        "captured": 0.4,
+        "pluckOffLevel": 0.8,
+        "measuredPeak": 0.848
+      },
+      {
+        "captured": 0.4,
+        "pluckOffLevel": 1,
+        "measuredPeak": 0.9598
+      }
+    ]
+  },
+  "fixedSeconds": {
+    "fields": [
+      "Amp Envelope Release",
+      "Amp Envelope Pluck Off Width"
+    ],
+    "tempoBpm": [60, 120],
+    "syncIndependent": true
+  }
+}

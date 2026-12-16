@@ -137,8 +137,15 @@ struct SourceProcessorConfig
     float decaySeconds = 0.0F;
     float sustainLevel = 1.0F; // 0 to 1.
     float releaseSeconds = 0.1F;
+    EnvelopeCurve attackCurve;
     EnvelopeCurve decayCurve;
     EnvelopeCurve releaseCurve;
+    EnvelopeRepeat envelopeRepeat = EnvelopeRepeat::AdsR;
+    float pluckLevel = 1.0F;
+    float pluckWidthSeconds = 0.0201F;
+    bool envelopeSync = false;
+    float normalizedAttack = 0.0F;
+    float normalizedDecay = 0.0F;
     const DecodedWavetable* wavetable = nullptr;
     const SampleRegion* sampleRegions = nullptr;
     std::size_t sampleRegionCount = 0;
@@ -351,7 +358,7 @@ private:
     friend class PresetProcessor;
 
     // Audio thread. Copies performance values and updates active voice pitches. Cannot fail.
-    void beginPresetBlock (const std::array<float, 5>& performance) noexcept;
+    void beginPresetBlock (const std::array<float, 5>& performance, double tempoBpm) noexcept;
 
     // Audio thread. Borrows the MIDI events for one frame and fills the fixed voice slots.
     // Preset sources keep the same note slots even when a sample ends or has no region.

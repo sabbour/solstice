@@ -314,6 +314,7 @@ public:
         Attack,
         Decay,
         Sustain,
+        Pluck,
         Release
     };
 
@@ -321,6 +322,8 @@ public:
     {
         bool active = false;
         EnvelopeStage envelopeStage = EnvelopeStage::Sustain;
+        EnvelopeRepeat envelopeRepeat = EnvelopeRepeat::AdsR;
+        bool gate = false;
         int note = 0;
         int channel = 1;
         float velocity = 0.0F;
@@ -337,6 +340,7 @@ public:
         double envelope = 0.0;
         bool routedEnvelope = false;
         double envelopeStepPosition = 0.0;
+        double attackStartEnvelope = 0.0;
         double attackSamples = 0.0;
         double attackPosition = 0.0;
         double decaySamples = 0.0;
@@ -345,6 +349,9 @@ public:
         double releaseSamples = 0.0;
         double releasePosition = 0.0;
         double releaseStartEnvelope = 0.0;
+        double pluckSamples = 0.0;
+        double pluckPosition = 0.0;
+        double pluckStartEnvelope = 0.0;
         std::uint32_t noiseState = 1;
         std::uint32_t grainStartSeed = 1;
         NoiseChannel leftNoise;
@@ -443,6 +450,10 @@ public:
         config.decaySeconds = bounded (config.decaySeconds, 0.0F, 60.0F);
         config.sustainLevel = bounded (config.sustainLevel, 0.0F, 1.0F, 1.0F);
         config.releaseSeconds = bounded (config.releaseSeconds, 0.0F, 60.0F);
+        config.pluckLevel = bounded (config.pluckLevel, 0.0F, 1.0F, 1.0F);
+        config.pluckWidthSeconds = bounded (config.pluckWidthSeconds, 0.0F, 60.0F);
+        config.normalizedAttack = bounded (config.normalizedAttack, 0.0F, 1.0F);
+        config.normalizedDecay = bounded (config.normalizedDecay, 0.0F, 1.0F);
         config.pitchSemitones = bounded (config.pitchSemitones, -49.0F, 49.0F);
         config.wavetablePosition = bounded (config.wavetablePosition, 0.0F, 1.0F);
         config.wavetableSymmetry = bounded (config.wavetableSymmetry, -1.0F, 1.0F);
@@ -524,7 +535,7 @@ public:
         }
     }
 
-    void beginPresetBlock (const std::array<float, 5>& performance) noexcept
+    void beginPresetBlock (const std::array<float, 5>& performance, const double tempoBpm) noexcept
     {
         for (std::size_t i = 0; i < performanceValues.size(); ++i)
             performanceValues[i] = std::isfinite (performance[i])
@@ -539,12 +550,29 @@ public:
             updateGrains (rate, size / rate);
         }
         const auto previousAttack = config.attackSeconds;
+        const auto previousDecay = config.decaySeconds;
         if (routes.attack.weight != 0.0F)
-            config.attackSeconds = routes.attack.attackSeconds (routes.normalizedAttack, performanceValues[2]);
+        {
+            if (config.envelopeSync)
+                config.normalizedAttack =
+                    routes.attack.apply (routes.normalizedAttack, performanceValues[2]);
+            else
+                config.attackSeconds =
+                    routes.attack.attackSeconds (routes.normalizedAttack, performanceValues[2]);
+        }
+        if (config.envelopeSync)
+        {
+            config.attackSeconds = static_cast<float> (
+                syncedEnvelopeSeconds (config.normalizedAttack, tempoBpm));
+            config.decaySeconds = static_cast<float> (
+                syncedEnvelopeSeconds (config.normalizedDecay, tempoBpm));
+        }
+        const bool timingChanged = previousAttack != config.attackSeconds
+            || previousDecay != config.decaySeconds;
         for (auto& voice : voices)
             if (voice.active)
             {
-                if (previousAttack != config.attackSeconds && voice.envelopeStage == EnvelopeStage::Attack)
+                if (timingChanged)
                     updateVoiceTiming (voice);
                 else
                     updateVoicePitch (voice);
@@ -572,7 +600,7 @@ public:
                 const auto level = std::clamp (modulation.envelope2.level
                     + modulation.strikeEnvelope2.offset (voice.strikeValue), 0.0F, 1.0F);
                 envelope2 = level * voice.envelope2.next (modulation.envelope2, sampleRate,
-                    voice.envelopeStage == EnvelopeStage::Release);
+                    ! voice.gate);
             }
             voice.sourceOffset = config.sourceControl.offset (voice.strikeValue, envelope2);
             const auto envelope = advanceEnvelope (voice);
@@ -659,7 +687,8 @@ public:
                 updateVoiceTiming (voice);
                 continue;
             }
-            if (held->envelopeStage == EnvelopeStage::Release)
+            if (! held->gate || held->envelopeStage == EnvelopeStage::Release
+                || held->envelopeStage == EnvelopeStage::Pluck)
                 continue;
             const auto velocity = static_cast<int> (std::lround (held->velocity * 127.0F));
             const PreparedRegion* sample = nullptr;
@@ -869,6 +898,8 @@ private:
     double attackDuration (const Voice& voice) const noexcept
     {
         const auto hold = routedAttackHold (config.attackSeconds, voice.routedAttack);
+        if (config.envelopeSync && config.attackSeconds <= 0.0F)
+            return 1.0;
         return (usesRoutedMinimumAttack (voice) ? routedMinimumAttackSeconds
             : config.attackSeconds - hold * 0.5) * sampleRate;
     }
@@ -877,7 +908,10 @@ private:
     {
         const auto level = voice.attackSamples > 0.0
             ? std::max (0.0, voice.attackPosition) / voice.attackSamples : 1.0;
-        return usesRoutedMinimumAttack (voice) ? level * level : level;
+        const auto input = usesRoutedMinimumAttack (voice) ? level * level : level;
+        const auto progress = config.attackCurve.progress (
+            std::clamp (input, 0.0, 1.0));
+        return voice.attackStartEnvelope + (1.0 - voice.attackStartEnvelope) * progress;
     }
 
     double decayLevel (const Voice& voice) const noexcept
@@ -893,13 +927,36 @@ private:
         return voice.releaseStartEnvelope * (1.0 - config.releaseCurve.progress (progress));
     }
 
+    double pluckLevel (const Voice& voice) const noexcept
+    {
+        const auto progress = std::clamp (
+            voice.pluckSamples > 0.0
+                ? voice.pluckPosition / voice.pluckSamples
+                : 1.0,
+            0.0, 1.0);
+        const auto rising = progress <= 0.5;
+        const auto fraction = rising ? 2.0 * progress : 2.0 * (1.0 - progress);
+        const auto peak = voice.pluckStartEnvelope
+            + (1.0 - voice.pluckStartEnvelope) * config.pluckLevel;
+        const auto end = rising ? peak : voice.pluckStartEnvelope;
+        const auto start = rising ? voice.pluckStartEnvelope : peak;
+        return start + (end - start) * fraction;
+    }
+
     double releaseDuration (const Voice& voice) const noexcept
     {
         const auto samples = static_cast<double> (config.releaseSeconds) * sampleRate;
+        if (config.envelopeSync && samples <= 0.0)
+            return 1.0;
         if (! voice.routedEnvelope)
             return samples;
         return samples < routedEnvelopeStep ? samples
             : std::floor (samples / routedEnvelopeStep) * routedEnvelopeStep;
+    }
+
+    double pluckDuration() const noexcept
+    {
+        return std::max (1.0, static_cast<double> (config.pluckWidthSeconds) * sampleRate);
     }
 
     void updateVoiceTiming (Voice& voice) const noexcept
@@ -910,6 +967,17 @@ private:
         voice.strikeValue = transferCurveValue (config.mpe.curves.strike[0], voice.strikeInput);
         voice.slideValue = transferCurveValue (config.mpe.curves.slide[0], voice.mpe.slide);
         updateVoicePitch (voice);
+        if (voice.envelopeStage == EnvelopeStage::Pluck)
+        {
+            const double progress =
+                voice.pluckSamples > 0.0
+                    ? voice.pluckPosition / voice.pluckSamples
+                    : 1.0;
+            voice.pluckSamples = pluckDuration();
+            voice.pluckPosition = std::clamp (progress, 0.0, 1.0) * voice.pluckSamples;
+            voice.envelope = pluckLevel (voice);
+            return;
+        }
         if (voice.envelopeStage == EnvelopeStage::Release)
         {
             const double progress =
@@ -948,6 +1016,8 @@ private:
                     ? voice.decayPosition / voice.decaySamples
                     : 1.0;
             voice.decaySamples = static_cast<double> (config.decaySeconds) * sampleRate;
+            if (config.envelopeSync && voice.decaySamples <= 0.0)
+                voice.decaySamples = 1.0;
             voice.decayPosition = std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
             voice.sustainLevel = config.sustainLevel;
             voice.envelope = voice.decaySamples > 0.0
@@ -1023,8 +1093,7 @@ private:
     void noteOffChannel (const int channel, const int velocity) noexcept
     {
         for (auto& voice : voices)
-            if (voice.active && voice.envelopeStage != EnvelopeStage::Release
-                && voice.channel == channel)
+            if (voice.active && voice.gate && voice.channel == channel)
                 releaseVoice (voice, std::clamp (velocity, 0, 127));
     }
 
@@ -1043,6 +1112,7 @@ private:
         for (auto& voice : voices)
         {
             if (voice.active
+                && voice.gate
                 && voice.envelopeStage != EnvelopeStage::Release
                 && voice.channel == channel && voice.note == note
                 && voice.local == local)
@@ -1101,6 +1171,8 @@ private:
         if (filters)
             (*filters)[static_cast<std::size_t> (selected - voices.data())]->startNote (note);
         selected->active = true;
+        selected->gate = true;
+        selected->envelopeRepeat = config.envelopeRepeat;
         selected->note = note;
         selected->channel = channel;
         selected->local = local;
@@ -1127,17 +1199,25 @@ private:
             selected->looping = selected->samplePosition < static_cast<double> (sample->loopEnd);
         }
         selected->routedEnvelope = routedEnvelope;
+        selected->attackStartEnvelope = 0.0;
         selected->attackPosition = -routedAttackHold (config.attackSeconds, routedAttack) * sampleRate;
         selected->attackSamples = attackDuration (*selected);
         selected->decaySamples =
             static_cast<double> (config.decaySeconds)
             * sampleRate;
+        if (config.envelopeSync && selected->decaySamples <= 0.0)
+            selected->decaySamples = 1.0;
         selected->sustainLevel = config.sustainLevel;
+        if (selected->envelopeRepeat == EnvelopeRepeat::AdAdr
+            && selected->attackSamples <= 0.0 && selected->decaySamples <= 0.0)
+            selected->attackSamples = 1.0;
         selected->envelopeStage = selected->attackSamples > 0.0
-            ? EnvelopeStage::Attack
-            : selected->decaySamples > 0.0 ? EnvelopeStage::Decay : EnvelopeStage::Sustain;
+            ? EnvelopeStage::Attack : selected->decaySamples > 0.0
+                ? EnvelopeStage::Decay : afterDecayStage (*selected);
         selected->envelope = selected->attackSamples > 0.0 ? 0.0
             : selected->decaySamples > 0.0 ? 1.0 : selected->sustainLevel;
+        if (selected->envelopeStage == EnvelopeStage::Release)
+            beginRelease (*selected);
         selected->noiseState =
             0x9E3779B9U
             ^ static_cast<std::uint32_t> (note) * 0x85EBCA6BU
@@ -1164,7 +1244,7 @@ private:
     {
         for (auto& voice : voices)
         {
-            if (! voice.active || voice.envelopeStage == EnvelopeStage::Release
+            if (! voice.active || ! voice.gate
                 || voice.channel != channel || voice.note != note
                 || voice.local != local)
                 continue;
@@ -1174,7 +1254,26 @@ private:
 
     void releaseVoice (Voice& voice, const int velocity) noexcept
     {
+        if (! voice.gate)
+            return;
         voice.mpe.lift = static_cast<float> (velocity) / 127.0F;
+        voice.gate = false;
+        if (voice.envelopeRepeat == EnvelopeRepeat::AdsPr)
+        {
+            voice.pluckSamples = pluckDuration();
+            voice.pluckPosition = 0.0;
+            voice.pluckStartEnvelope = voice.envelope;
+            voice.releaseSamples = releaseDuration (voice);
+            voice.envelopeStage = EnvelopeStage::Pluck;
+            return;
+        }
+        if (voice.envelopeStage == EnvelopeStage::Release)
+            return;
+        beginRelease (voice);
+    }
+
+    void beginRelease (Voice& voice) const noexcept
+    {
         voice.releaseSamples = releaseDuration (voice);
         if (voice.releaseSamples <= 0.0
             || voice.envelope <= 0.0)
@@ -1194,8 +1293,7 @@ private:
     {
         const auto bend = static_cast<float> (value - 8192) / 8192.0F;
         for (auto& voice : voices)
-            if (voice.active && voice.envelopeStage != EnvelopeStage::Release
-                && voice.channel == channel)
+            if (voice.active && voice.gate && voice.channel == channel)
             {
                 voice.mpe.glide = bend;
                 updateVoicePitch (voice);
@@ -1208,8 +1306,7 @@ private:
             ? static_cast<float> (value - 64) / 64.0F
             : static_cast<float> (value) / 127.0F;
         for (auto& voice : voices)
-            if (voice.active && voice.envelopeStage != EnvelopeStage::Release
-                && voice.channel == channel)
+            if (voice.active && voice.gate && voice.channel == channel)
             {
                 voice.mpe.slide = std::clamp (position, -1.0F, 1.0F);
                 voice.slideValue = transferCurveValue (config.mpe.curves.slide[0], voice.mpe.slide);
@@ -1220,8 +1317,7 @@ private:
     {
         const auto amount = static_cast<float> (value) / 127.0F;
         for (auto& voice : voices)
-            if (voice.active && voice.envelopeStage != EnvelopeStage::Release
-                && voice.channel == channel)
+            if (voice.active && voice.gate && voice.channel == channel)
                 voice.mpe.press = amount;
     }
 
@@ -1237,10 +1333,22 @@ private:
     [[nodiscard]] double advanceEnvelope (Voice& voice) const noexcept
     {
         const double output = voice.envelope;
-        if (voice.routedEnvelope && voice.envelopeStage != EnvelopeStage::Release
+        if (voice.routedEnvelope && voice.envelopeStage != EnvelopeStage::Pluck
+            && voice.envelopeStage != EnvelopeStage::Release
             && ++voice.envelopeStepPosition >= routedEnvelopeStep)
             voice.envelopeStepPosition = 0.0;
-        if (voice.envelopeStage == EnvelopeStage::Release)
+        if (voice.envelopeStage == EnvelopeStage::Pluck)
+        {
+            voice.pluckPosition += 1.0;
+            if (voice.pluckPosition >= voice.pluckSamples)
+            {
+                voice.envelope = voice.pluckStartEnvelope;
+                beginRelease (voice);
+            }
+            else
+                voice.envelope = pluckLevel (voice);
+        }
+        else if (voice.envelopeStage == EnvelopeStage::Release)
         {
             voice.releasePosition += 1.0;
             if (voice.releasePosition >= voice.releaseSamples)
@@ -1260,8 +1368,16 @@ private:
             {
                 voice.envelope = 1.0;
                 voice.envelopeStage = voice.decaySamples > 0.0
-                    ? EnvelopeStage::Decay : EnvelopeStage::Sustain;
+                    ? EnvelopeStage::Decay : afterDecayStage (voice);
                 voice.attackPosition = 0.0;
+                voice.decayPosition = 0.0;
+                if (voice.envelopeStage == EnvelopeStage::Attack)
+                    restartAttack (voice);
+                else if (voice.envelopeStage == EnvelopeStage::Release)
+                {
+                    beginRelease (voice);
+                    return output;
+                }
             }
             else
                 voice.envelope = attackLevel (voice);
@@ -1272,8 +1388,12 @@ private:
             if (voice.decayPosition >= voice.decaySamples)
             {
                 voice.envelope = voice.sustainLevel;
-                voice.envelopeStage = EnvelopeStage::Sustain;
                 voice.decayPosition = 0.0;
+                voice.envelopeStage = afterDecayStage (voice);
+                if (voice.envelopeStage == EnvelopeStage::Attack)
+                    restartAttack (voice);
+                else if (voice.envelopeStage == EnvelopeStage::Release)
+                    beginRelease (voice);
             }
             else
                 voice.envelope = decayLevel (voice);
@@ -1281,6 +1401,23 @@ private:
         else
             voice.envelope = voice.sustainLevel;
         return output;
+    }
+
+    [[nodiscard]] EnvelopeStage afterDecayStage (const Voice& voice) const noexcept
+    {
+        if (voice.envelopeRepeat == EnvelopeRepeat::Adr)
+            return EnvelopeStage::Release;
+        if (voice.envelopeRepeat == EnvelopeRepeat::AdAdr)
+            return EnvelopeStage::Attack;
+        return EnvelopeStage::Sustain;
+    }
+
+    void restartAttack (Voice& voice) const noexcept
+    {
+        voice.attackStartEnvelope = voice.envelope;
+        voice.attackPosition = 0.0;
+        voice.decayPosition = 0.0;
+        voice.attackSamples = attackDuration (voice);
     }
 
     static StereoFrame renderSample (Voice& voice) noexcept
@@ -1693,9 +1830,10 @@ void SourceProcessor::processBlock (
         eventCount);
 }
 
-void SourceProcessor::beginPresetBlock (const std::array<float, 5>& performance) noexcept
+void SourceProcessor::beginPresetBlock (
+    const std::array<float, 5>& performance, const double tempoBpm) noexcept
 {
-    impl->beginPresetBlock (performance);
+    impl->beginPresetBlock (performance, tempoBpm);
 }
 
 std::array<SourceVoiceFrame, mpeVoiceCount> SourceProcessor::renderPresetFrame (

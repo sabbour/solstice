@@ -19,6 +19,26 @@ double EnvelopeCurve::progress (double fraction) const noexcept
     return rate == 0.0 ? fraction : std::expm1 (rate * fraction) * scale;
 }
 
+double envelopeBeats (double raw) noexcept
+{
+    static constexpr std::array<double, 29> beats {
+        0.0, 1.0 / 32.0, 1.0 / 24.0, 3.0 / 64.0, 1.0 / 16.0,
+        1.0 / 12.0, 3.0 / 32.0, 1.0 / 8.0, 1.0 / 6.0, 3.0 / 16.0,
+        1.0 / 4.0, 1.0 / 3.0, 3.0 / 8.0, 1.0 / 2.0, 2.0 / 3.0,
+        3.0 / 4.0, 1.0, 4.0 / 3.0, 1.5, 2.0, 8.0 / 3.0, 3.0, 4.0,
+        16.0 / 3.0, 6.0, 8.0, 32.0 / 3.0, 12.0, 16.0};
+    const auto unit = std::isfinite (raw) ? std::clamp (raw, 0.0, 1.0) : 0.0;
+    return beats[static_cast<std::size_t> (
+        std::round (unit * static_cast<double> (beats.size() - 1)))];
+}
+
+double syncedEnvelopeSeconds (const double raw, const double requestedTempo) noexcept
+{
+    const auto tempo = std::isfinite (requestedTempo) && requestedTempo > 0.0
+        ? requestedTempo : 120.0;
+    return envelopeBeats (raw) * 60.0 / tempo;
+}
+
 float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool released) noexcept
 {
     if (releaseStart < 0.0)
