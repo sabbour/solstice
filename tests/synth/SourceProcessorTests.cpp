@@ -1612,11 +1612,238 @@ StereoBlock renderGraph (
     return output;
 }
 
+StereoBlock renderGraph (
+    const solstice::synth::RuntimePreset& preset,
+    const MidiEvent* events, std::size_t eventCount,
+    const PerformanceSnapshot& performance)
+{
+    PresetProcessor processor (preset, 48000.0);
+    StereoBlock output;
+    processor.processBlock (
+        output, events, eventCount, StereoBlock::frames, performance);
+    return output;
+}
+
 bool hasAudio (const std::array<float, StereoBlock::frames>& channel)
 {
     return std::any_of (channel.begin(), channel.end(), [] (float value) { return std::abs (value) > 0.001F; });
 }
 } // namespace
+
+TEST_CASE("the compiler accepts every historical live connection endpoint")
+{
+    GeneratedAssets assets;
+    const auto base = graphDocument();
+    std::size_t checked = 0;
+    const auto check = [&] (std::string source, std::string destination)
+    {
+        CAPTURE(source);
+        CAPTURE(destination);
+        const auto document = withRoute (*base, source, destination);
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        REQUIRE(compiled.preset->modulationRouteCount == 1);
+        ++checked;
+    };
+    for (std::size_t macro = 0; macro < 5; ++macro)
+    {
+        const auto source = "Macro:" + std::to_string (macro);
+        check (source, "Amp Envelope:0");
+        check (source, "Amp Envelope:3");
+        for (std::size_t envelope = 2; envelope <= 5; ++envelope)
+            check (source, "Envelope " + std::to_string (envelope) + ":2");
+        for (std::size_t lfo = 1; lfo <= 5; ++lfo)
+        {
+            check (source, "LFO " + std::to_string (lfo) + ":0");
+            check (source, "LFO " + std::to_string (lfo) + ":1");
+        }
+        for (std::size_t sourceSlot = 1; sourceSlot <= 6; ++sourceSlot)
+            check (source, "Source " + std::to_string (sourceSlot) + ":0");
+        for (std::size_t multi = 1; multi <= 2; ++multi)
+            check (source, "Multi-mod " + std::to_string (multi) + ":1");
+    }
+    for (std::size_t press = 1; press <= 4; ++press)
+    {
+        const auto source = "Press " + std::to_string (press) + ":0";
+        check (source, "Amp Envelope:0");
+        for (std::size_t math = 1; math <= 4; ++math)
+            check (source, "Math " + std::to_string (math) + ":0");
+    }
+    for (std::size_t slide = 1; slide <= 4; ++slide)
+        for (std::size_t lfo = 1; lfo <= 5; ++lfo)
+            check ("Slide " + std::to_string (slide) + ":0",
+                   "LFO " + std::to_string (lfo) + ":1");
+    for (std::size_t lfo = 1; lfo <= 5; ++lfo)
+        for (std::size_t sourceSlot = 1; sourceSlot <= 6; ++sourceSlot)
+            check ("LFO " + std::to_string (lfo) + ":0",
+                   "Source " + std::to_string (sourceSlot) + ":2");
+    CHECK(checked == 190);
+}
+
+TEST_CASE("historical module connections change downstream audio")
+{
+    const GeneratedAssets assets;
+    const auto compile = [&] (const preset::PresetDocument& document)
+    {
+        const auto result = compileRuntimePreset (document, assets);
+        REQUIRE_MESSAGE(result.preset, result.errorMessage (document));
+        return *result.preset;
+    };
+    const auto proves = [&] (
+        const char* label,
+        const std::shared_ptr<const preset::PresetDocument>& active,
+        const std::shared_ptr<const preset::PresetDocument>& control,
+        const std::vector<MidiEvent>& events,
+        const PerformanceSnapshot& performance = {})
+    {
+        INFO(std::string (label));
+        const auto activeRuntime = compile (*active);
+        const auto controlRuntime = compile (*control);
+        const auto first = renderGraph (
+            activeRuntime, events.data(), events.size(), performance);
+        const auto repeat = renderGraph (
+            activeRuntime, events.data(), events.size(), performance);
+        const auto muted = renderGraph (
+            controlRuntime, events.data(), events.size(), performance);
+        CHECK(first.left == repeat.left);
+        CHECK(first.right == repeat.right);
+        REQUIRE(std::all_of (first.left.begin(), first.left.end(),
+            [] (float value) { return std::isfinite (value); }));
+        REQUIRE(std::all_of (first.right.begin(), first.right.end(),
+            [] (float value) { return std::isfinite (value); }));
+        const bool audible = hasAudio (first.left) || hasAudio (first.right)
+            || hasAudio (muted.left) || hasAudio (muted.right);
+        const bool changed = first.left != muted.left || first.right != muted.right;
+        REQUIRE(audible);
+        CHECK(changed);
+    };
+
+    auto base = graphDocument (0x02U, "0", "1", "1", {
+        {"Source 2 Level", "0"},
+        {"Math 1 Mode", "5"},
+        {"Math 1 Source 1 Amount", "0"},
+        {"Math 1 Lag Amount", "0"}});
+    auto active = withRoute (*base, "Press 1:0", "Math 1:0");
+    active = withRoute (*active, "Math 1:0", "Source 2:0");
+    auto control = withRoute (*base, "Press 1:0", "Math 1:0", "0");
+    control = withRoute (*control, "Math 1:0", "Source 2:0");
+    const std::vector<MidiEvent> pressure {
+        graphNote,
+        {MidiEvent::Type::ChannelPressure, 16, 0, 0, 1, 0, 127}};
+    proves ("Press to Math to Source Level", active, control, pressure);
+
+    base = graphDocument (0x01U, "1", "0", "0", {
+        {"LFO 1 Level", "0"},
+        {"LFO 1 Frequency", "0.1"},
+        {"LFO 1 Wave Shape", "4"},
+        {"LFO 1 Polarity", "1"}});
+    active = withRoute (*base, "Slide 1:0", "LFO 1:1");
+    active = withRoute (*active, "LFO 1:0", "Source 1:2");
+    control = withRoute (*base, "Slide 1:0", "LFO 1:1", "0");
+    control = withRoute (*control, "LFO 1:0", "Source 1:2");
+    const std::vector<MidiEvent> slide {
+        graphNote,
+        {MidiEvent::Type::ControlChange, 16, 0, 0, 1, 74, 127}};
+    proves ("Slide to LFO Level to Source Fine", active, control, slide);
+
+    base = graphDocument (0x01U, "1", "0", "0", {
+        {"LFO 2 Level", "0"},
+        {"LFO 2 Frequency", "0.1"},
+        {"LFO 2 Wave Shape", "4"},
+        {"LFO 2 Polarity", "1"}});
+    active = withRoute (*base, "Macro:4", "LFO 2:1");
+    active = withRoute (*active, "LFO 2:0", "Source 1:2");
+    control = withRoute (*base, "Macro:4", "LFO 2:1", "0");
+    control = withRoute (*control, "LFO 2:0", "Source 1:2");
+    proves ("Macro to LFO Level to Source Fine", active, control,
+            {graphNote}, PerformanceSnapshot {0, 0, 0, 0, 1});
+
+    base = graphDocument (0x02U, "0", "1", "1", {
+        {"Source 2 Level", "0"},
+        {"Envelope 4 Sustain", "0"},
+        {"Envelope 4 Level", "1"}});
+    active = withRoute (*base, "Macro:0", "Envelope 4:2");
+    active = withRoute (*active, "Envelope 4:0", "Source 2:0");
+    control = withRoute (*base, "Macro:0", "Envelope 4:2", "0");
+    control = withRoute (*control, "Envelope 4:0", "Source 2:0");
+    proves ("Macro to Envelope Sustain to Source Level", active, control,
+            {graphNote}, PerformanceSnapshot {1, 0, 0, 0, 0});
+
+    base = graphDocument (0x02U, "0", "1", "1", {
+        {"Source 2 Level", "0"},
+        {"Envelope 2 Sustain", "0"},
+        {"Envelope 2 Level", "1"}});
+    active = withRoute (*base, "Macro:0", "Envelope 2:2");
+    active = withRoute (*active, "Envelope 2:0", "Source 2:0");
+    control = withRoute (*base, "Macro:0", "Envelope 2:2", "0");
+    control = withRoute (*control, "Envelope 2:0", "Source 2:0");
+    proves ("Macro to Envelope 2 Sustain to Source Level", active, control,
+            {graphNote}, PerformanceSnapshot {1, 0, 0, 0, 0});
+
+    base = graphDocument (0x02U, "0", "1", "1", {
+        {"Source 2 Level", "0"},
+        {"Multi-mod 1 Level", "0"}});
+    active = withRoute (*base, "Macro:3", "Multi-mod 1:1");
+    active = withRoute (*active, "Multi-mod 1:0", "Source 2:0");
+    control = withRoute (*base, "Macro:3", "Multi-mod 1:1", "0");
+    control = withRoute (*control, "Multi-mod 1:0", "Source 2:0");
+    proves ("Macro to Multi-mod Level to Source Level", active, control,
+            {graphNote}, PerformanceSnapshot {0, 0, 0, 1, 0});
+
+    base = graphDocument (0x01U, "1", "0", "0", {{"Source 1 Level", "0"}});
+    active = withRoute (*base, "Macro:1", "Source 1:0");
+    control = withRoute (*base, "Macro:1", "Source 1:0", "0");
+    proves ("Macro to Source Level", active, control,
+            {graphNote}, PerformanceSnapshot {0, 1, 0, 0, 0});
+
+    base = graphDocument (0x01U, "1", "0", "0", {
+        {"Amp Envelope Attack", "0"}});
+    active = withRoute (*base, "Macro:2", "Amp Envelope:0");
+    control = withRoute (*base, "Macro:2", "Amp Envelope:0", "0");
+    proves ("Macro to Amp Envelope Attack", active, control,
+            {graphNote}, PerformanceSnapshot {0, 0, 1, 0, 0});
+
+    base = graphDocument (0x01U, "1", "0", "0", {
+        {"Amp Envelope Attack", "0"},
+        {"Amp Envelope Release", "0"}});
+    active = withRoute (*base, "Macro:0", "Amp Envelope:3");
+    control = withRoute (*base, "Macro:0", "Amp Envelope:3", "0");
+    const std::vector<MidiEvent> release {
+        graphNote,
+        {MidiEvent::Type::NoteOff, 128, 60, 0, 1}};
+    proves ("Macro to Amp Envelope Release", active, control,
+            release, PerformanceSnapshot {1, 0, 0, 0, 0});
+
+    active = withRoute (*base, "Press 1:0", "Amp Envelope:0");
+    control = withRoute (*base, "Press 1:0", "Amp Envelope:0", "0");
+    proves ("Press to Amp Envelope Attack", active, control, pressure);
+
+    base = graphDocument (0x01U, "1", "0", "0", {
+        {"LFO 3 Level", "1"},
+        {"LFO 3 Frequency", "0"},
+        {"LFO 3 Wave Shape", "4"},
+        {"LFO 3 Polarity", "1"}});
+    active = withRoute (*base, "Macro:3", "LFO 3:0");
+    active = withRoute (*active, "LFO 3:0", "Source 1:2");
+    control = withRoute (*base, "Macro:3", "LFO 3:0", "0");
+    control = withRoute (*control, "LFO 3:0", "Source 1:2");
+    proves ("Macro to LFO Frequency to Source Fine", active, control,
+            {graphNote}, PerformanceSnapshot {0, 0, 0, 1, 0});
+}
+
+TEST_CASE("LFO sync uses every measured division")
+{
+    static constexpr std::array<double, 17> expected {
+        1.0 / 128.0, 1.0 / 96.0, 1.0 / 64.0, 1.0 / 48.0, 1.0 / 32.0,
+        1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 1.0 / 6.0,
+        1.0 / 4.0, 1.0 / 3.0, 1.0 / 2.0, 2.0 / 3.0, 1.0, 1.5, 2.0};
+    for (std::size_t index = 0; index < expected.size(); ++index)
+        CHECK(solstice::synth::modulationSyncBeats (
+                  static_cast<double> (index) / 16.0)
+              == doctest::Approx (expected[index]));
+    CHECK(solstice::synth::modulationSyncBeats (std::numeric_limits<double>::quiet_NaN())
+          == expected.front());
+}
 
 TEST_CASE("named built-in wavetables render distinct owned waveforms")
 {

@@ -39,6 +39,17 @@ double syncedEnvelopeSeconds (const double raw, const double requestedTempo) noe
     return envelopeBeats (raw) * 60.0 / tempo;
 }
 
+double modulationSyncBeats (const double raw) noexcept
+{
+    static constexpr std::array<double, 17> beats {
+        1.0 / 128.0, 1.0 / 96.0, 1.0 / 64.0, 1.0 / 48.0, 1.0 / 32.0,
+        1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 1.0 / 6.0,
+        1.0 / 4.0, 1.0 / 3.0, 1.0 / 2.0, 2.0 / 3.0, 1.0, 1.5, 2.0};
+    const auto value = std::isfinite (raw) ? std::clamp (raw, 0.0, 1.0) : 0.0;
+    return beats[static_cast<std::size_t> (
+        std::round (value * static_cast<double> (beats.size() - 1)))];
+}
+
 float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool released) noexcept
 {
     if (releaseStart < 0.0)
