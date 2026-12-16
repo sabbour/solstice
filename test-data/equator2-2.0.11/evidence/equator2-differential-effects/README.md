@@ -140,6 +140,18 @@ Remove-Item Env:\SOLSTICE_DIFFERENTIAL_FILTER
 
 The [Utility Gain sweep](utility-gain.jsonl) adds three cases. Both engines mute at `0`. Both increase their own RMS by 36 dB from `0.5` to `1`. Their absolute RMS differs at both nonzero values.
 
+### Utility Gain completion
+
+Revision `f5c75a7d05e4a1acc605f228e04df1c2433ba2d4` passes all 18 frozen Utility Gain cases. The three-repeat run uses five clean case groups. It records one silence pass, seven metric passes and 10 audible passes.
+
+Every isolated transfer passes the original close gate. The maximum residual RMS is `0.000000449855`. The maximum peak difference is `0.000004118 dB`. The maximum side RMS difference is `0.000003669 dB`.
+
+All 11 one-field controls pass. The signed residual for channel copies, swaps and inversions is zero. Every case has exact reference, paired-input, isolated and Solstice repeats. All 18 paired inputs have the same samples.
+
+The full native source path remains separate from the isolated transfer. Gain zero passes there. The other 17 cases retain the Pink Noise source mismatch. The maximum end-to-end residual RMS is `3.259123938`.
+
+Run the five groups with `SOLSTICE_DIFFERENTIAL_FILTER` set to `Utility Gain Gain`, `Utility Gain Pan`, `Utility Gain Width`, `Utility Gain Phase` and `Utility Gain Output`. Keep each group in a new local run folder.
+
 The focused run has 24 cases. It records two silence matches, 11 audio mismatches, and 11 native rejections. The remaining 218 cases that compile have no audio result.
 
 ## Rack transfer follow-up
