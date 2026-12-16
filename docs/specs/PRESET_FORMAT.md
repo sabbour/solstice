@@ -118,11 +118,26 @@ The same attribute links a preset to its [Soundpack manifest](SOUNDPACK_FORMAT.m
 
 ## Modulation and Curves
 
-The parser reads `MODMATRIX` as connections and curves. Each connection has `source` and `dest` strings, a `weight` value, and an ordered sequence of curve nodes. Each node has `x`, `y`, and `coef` values. The parser reads `coef` as optional. In the preset format 2.0.11 fixture, each `MODMATRIX` node has `coef`. But the last node of each `CURVE_STATE` outside `MODMATRIX` omits it, for example in `GLIDE0` and `MM_INSTANCE1`. Solstice keeps unknown connection attributes and blocks as raw bytes.
+An imported route keeps its position in `MODMATRIX`. The parser reads the following structure in format `2.0.11` and during the upgrade from `2.0.6` through `2.0.10`. The example shows the required attributes and one optional `coef`.
+
+```text
+<CONNECTION source="Strike 1:0" dest="Filter 1:0" weight="-0.5">
+  <CURVE_STATE>
+    <NODE x="0" y="0" coef="0.5"/>
+    <NODE x="1" y="1"/>
+  </CURVE_STATE>
+</CONNECTION>
+```
+
+Each `CONNECTION` has one `CURVE_STATE`. The empty form is `<CURVE_STATE/>`. A populated curve holds self-closing `NODE` records in file order. The 20 MPE Expression blocks use the same curve grammar. A missing `coef` means zero for playback. An empty `coef` is an invalid number. The parser keeps the difference between an absent token and a stored zero.
+
+Each endpoint has the form `name:index`. The name includes the instance where applicable, as in `Source 1:4`. The index uses unsigned decimal digits. Solstice compares the full stored IDs, including case and spaces. The [route index evidence](../../test-data/equator2-2.0.11/evidence/mpe-init-route-indexes/README.md) identifies settings. `No Modulation:0` identifies an empty endpoint, not a setting that the editor can select.
+
+The parser requires `source`, `dest`, and `weight` on a connection and `x` and `y` on a node. The decimal form for `weight`, `x`, `y`, and a present `coef` is `-?[0-9]+(\.[0-9]+)?` for the whole token. A missing required attribute, invalid number, or broken tag structure gives a parse error at the source span. An unknown endpoint or an unsupported curve shape stays in the document. The [native compiler](SYNTH_ENGINE.md#route-and-expression-curves) decides whether the preset can play.
 
 Each edit owns the span of one connection, one curve node, or one scalar attribute. Add and remove operations keep the order of the other connections. An amount edit keeps the curve nodes in order.
 
-For a route with more than two nodes, conversion preserves the exact node list, including its order and values. Solstice rejects the conversion if it cannot keep the full list in `2.0.11`.
+An upgrade keeps the complete connection and Expression bytes, including repeated coordinates, unknown attributes, and opaque blocks. It never sorts, combines, or truncates nodes. If conversion cannot keep the full list in `2.0.11`, Solstice rejects the conversion. A no-edit round trip returns the original bytes. An explicit [format upgrade on save](PRESET_EDITING.md#save-or-make-a-copy) changes the required format fields, not the curves.
 
 ## Non-Parameter Sections
 

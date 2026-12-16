@@ -58,7 +58,7 @@ A modulation connection has an amount and an ordered transfer curve. The current
 
 If a modulation route blocks compilation, the desktop engine and Solstice VST3 name its position in `MODMATRIX` and both stored endpoint IDs. The message distinguishes an unsupported route, a duplicate route, an unsupported curve or amount, and the route limit. Solstice retains the preset bytes and the accepted processor.
 
-The preset parser exposes each Keytracking mode and point list. It also exposes both Multi-mod point lists and both `MULTI_MOD` references. Open and save preserve these blocks byte for byte. The runtime compiler copies each proven modulation curve into fixed storage. It uses linear interpolation and applies the stored route amount. A nonzero coefficient stops compilation. The compiler also stops when a curve has fewer than two points, more than 16 points, or an unordered X axis. An unproven route destination stops compilation.
+The preset parser exposes each Keytracking mode and point list. It also exposes both Multi-mod point lists and both `MULTI_MOD` references. Open and save preserve these blocks byte for byte. The runtime compiler copies [route and Expression curves](#route-and-expression-curves) into fixed storage.
 
 The six source slots share the Amp Envelope settings. The compiler accepts `Amp Envelope:0` routes to `Output Mixer Gain:0`, `Output Mixer Gain:1`, and `Output Mixer Gain:2`. The processor evaluates the curve for each voice. It adds the result to the linear base gain of the bus, then clamps the sum to 0 to 1. The filter sends and direct source sends join before these gains apply.
 
@@ -73,6 +73,52 @@ The processor accepts channel-aware Note-on, Note-off, Pitch Bend, CC 74, Channe
 Glide (`Glidetracking:0` to `Source N:1`) bends source pitch over a 48-semitone range. Strike 1 changes the level of the Amp Envelope (`Amp Envelope:4`) or Envelope 2 (`Envelope 2:4`). Each note starts its own Envelope 2. It uses the same unsynced ADS-R settings and slope rules as the Amp Envelope. At note-off, Envelope 2 starts its release from its current value. Its release does not stop the voice.
 
 Strike 1 and Envelope 2 can both move Filter 1 Cutoff (`Filter 1:0`), Wavetable Position (`Source N:4`), and Granular Grain Tilt (`Source N:18`). The engine applies the Strike expression curve before the route curve. It adds the weighted route values to the normalized base setting and limits the sum to 0 through 1. Cutoff then follows the logarithmic frequency scale. Each voice reads the current wavetable cycles or grain window without a change to other notes. If a preset omits Wavetable Position, the engine reads the older Oscillator Wavetable Position field.
+
+### Route and Expression curves
+
+The native engine plays bends and vertical steps in both upgraded presets and current `2.0.11` presets. The [preset format](PRESET_FORMAT.md#modulation-and-curves) defines the stored tokens. The same transfer rule applies to a live route and to each of the four curves per MPE dimension.
+
+#### Empty endpoints and curves
+
+An inherited connection with exactly one `No Modulation:0` endpoint reserves an empty slot. The other endpoint must be a known source or destination in its own role. For example, `Lift 1:0` to `No Modulation:0` and `No Modulation:0` to `Source 1:15` produce no runtime route. An empty slot never reads a source, writes a destination, or changes another route. This holds even with a nonzero weight and a constant nonzero curve.
+
+This exception follows the [inherited endpoint pair](PRESET_FORMAT.md#imported-preset-path), not the position of the route. A new pair or a reopened `2.0.11` file has no such exception. The compiler rejects a placeholder in a current route, two empty endpoints, and variants such as `No Modulation:1`. Unknown endpoints never become empty slots.
+
+An empty Expression curve passes its input unchanged. With zero weight, including signed zero, an empty route curve produces no runtime route. A nonzero weight requires a populated route curve. Zero weight does not excuse an unsupported pair or an invalid populated curve.
+
+Each stored connection counts toward the limit of 128, including empty slots. The compiler rejects a repeated source and destination pair. It checks the endpoints, weight, and curve even for a connection that makes no runtime write. The weight must be finite and fit in a runtime float. The coefficient limits do not limit the weight.
+
+#### Point ranges and order
+
+A populated curve has 2 through 16 points. Each coordinate and coefficient must be finite. Both coordinates use the inclusive range in this table:
+
+| Curve | Minimum | Maximum |
+| --- | ---: | ---: |
+| Route, Strike, Press, Lift, absolute Slide | 0 | 1 |
+| Glide, relative Slide | −1 | 1 |
+
+For Slide, the first stored X selects the stored range: `0` means absolute and `−1` means relative. A different first X fails compilation. The [Slide conversion](PRESET_FORMAT.md#load-time-changes) maps both coordinates into the selected mode before evaluation. It keeps the order and coefficients, so equal X values remain equal.
+
+X can stay equal or increase. Y can rise or fall. Each `coef` must be in `[-1, 1]`, including the final coefficient and those on vertical segments. The compiler rejects a decrease in X, an invalid count, or a value outside its range. It never repairs a curve by sorting or clipping. A bad Expression curve blocks the candidate even without a live route. A failed compile leaves the accepted sound and the document intact.
+
+#### Transfer rule
+
+For an input below the first X, the result is the first Y. For an input above the last X, the result is the last Y. At an exact X, the first point at that X supplies the result. This rule includes repeated first and last coordinates and a curve with all X values equal.
+
+Between distinct X values, the left point is the last point at the lower X. The right point is the first point at the higher X. Thus the curve approaches the first Y of a step and leaves from its last Y. No calculation divides by a vertical segment's width.
+
+For left point `(x0, y0)` and right point `(x1, y1)`, the left coefficient `c` bends the segment:
+
+```text
+t = (input - x0) / (x1 - x0)
+f = t                         for c = 0
+f = t ^ (2 ^ (2 * c))         otherwise
+output = y0 + (y1 - y0) * f
+```
+
+Here `^` means exponentiation. Zero gives a straight line. On a rising segment, positive coefficients delay the rise and negative coefficients advance it. A vertical segment and the final point have no outgoing interval of positive width, so their coefficients add no bend.
+
+For an MPE source, the Expression output feeds the route curve. The engine multiplies the route output by the signed stored `weight` once. The destination then applies its existing range and sum rules. The amount scale of the MOD MATRIX display does not rescale the stored weight.
 
 ### Process voices and effects
 
@@ -189,6 +235,7 @@ ctest --preset x64-release -R '^solstice_tests_(synth|host|plugin)$'
 | Native effect compatibility | [#287](https://github.com/sabbour/solstice/issues/287), [#288](https://github.com/sabbour/solstice/issues/288), [#289](https://github.com/sabbour/solstice/issues/289) | [Three native effects](../design/phase-286-effects.md) | Phaser, Model Distortion, and Flanger in both lanes. |
 | Sampler and Granular | [#232](https://github.com/sabbour/solstice/issues/232) | [Full synthesis and feedback](../design/full-synthesis.md) | Asset discovery and all source transition and edit paths. |
 | MPE curves | [#231](https://github.com/sabbour/solstice/issues/231) | [Full synthesis and feedback](../design/full-synthesis.md) | Editable MPE Expression curves and VST3 proof. |
+| Route compatibility | [#294](https://github.com/sabbour/solstice/issues/294), [#295](https://github.com/sabbour/solstice/issues/295), [#296](https://github.com/sabbour/solstice/issues/296) | [Route and Expression compatibility](../design/route-curve-compatibility.md) | Empty endpoints, bends, and vertical steps. |
 | Real-host render contexts | [#219](https://github.com/sabbour/solstice/issues/219) | [Full synthesis and feedback](../design/full-synthesis.md) | Stable render contexts for every editable control. |
 
 ## Related documents
