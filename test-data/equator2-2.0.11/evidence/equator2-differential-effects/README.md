@@ -32,7 +32,7 @@ Each family follows one cycle: select a representative and a control, confirm or
 | Chorus | 13 | 13 | 0 | 0 | Merged #279 | 39 case pairs plus anchors. Run `python tools\differential\parity_run.py --filter chorus`. | Hold. Trace only on regression. |
 | Simple Delay | 23 + 3 Link-off | 26 | 0 | 0 | Merged #280 | 104 A/B WAV files plus 2 dry inputs. Run the isolated Simple Delay campaign. | Hold. |
 | Room Reverb | 12 + 1 self-control | 13 | 0 | 0 | Merged #281 | 45 pairs, 90 WAV files. Run `python tools\differential\parity_run.py --filter "Room Reverb"`. | Hold. |
-| Model Delay | 46 | 34 metric passes | 12 | 0 | Full family completed twice with no protected regressions | Full 82-row reports at `model-grain-delay-isolated-20261215T031925_776-0800` and `model-grain-delay-isolated-20261215T033426_203-0800`; each has 328 case WAV files and 2 dry inputs. Both runs use EffectRack source hash `B9BFC9CE4A36788CA7CBCC8AD7FE8EB550E11C0CAC71AE5DB45B113C5B5D9D6A`. | Resolve the 12 remaining mismatches one at a time. |
+| Model Delay | 46 | 35 strict | 11 | 0 | 45 close passes | [Tap and input clock](#model-delay-tap-and-input-clock) covers all 82 rows. | Model 2 exceeds the close limit across reference repeats. |
 | Grain Delay | 36 | 3 metrics, 874 / 1,512 | 33 | 0 | Exact, hold | Included in the same fresh 82-row report. | Resume after the Model Delay transfer fix. |
 | Big Reverb | 30 + 1 self-control | 31 | 0 | 0 | All isolated cases pass | 93 A/B pairs. The maximum residual is `0.000013894885889`. | Run the [Big Reverb proof](#big-reverb-parity) after a change to either path. |
 | Compressor | 22 | 22 | 0 | 0 | All isolated cases pass | 88 case WAV files and 2 dry inputs. See [Compressor transfer](#compressor-transfer). | Run the isolated campaign after a change to the detector or wet path. |
@@ -305,6 +305,18 @@ The tap moves by a fraction of the remaining distance each frame. The fitted ste
 The Model 0 return has its largest correlation with the input at lags of 241, 241, 385, 481, 961 and 1921 frames. The corresponding Right Length values are 0, 0.001, 0.004, 0.005, 0.01 and 0.02. These measurements include the filter delay. The 5 ms minimum replaces the gain adjustment at zero length and half mix.
 
 The `583b4aa1` Model 2 reference pair differs by `0.01218546` RMS. For identical native repeats, at least one error must reach half that difference. The lower bound of `0.00609273` exceeds the close limit of `0.00074441`.
+
+### Result at `04c09f2f`
+
+The clean run `model-grain-delay-isolated-20261215T222917_338-0800` contains all 82 cases, 328 case WAV files and two dry inputs. Its evidence SHA-256 is `99EF41928E9FBB940C413E4D2040D790D840F834CCF680F74D9BD09741708473`. The runner SHA-256 is `D0CE51F42B1952080E1FEDAC3FFF57B768212F37004E1FCCC4BF18332FD77EF3`.
+
+All 36 previous Model Delay close passes remain. The seven Model 1 cases and both Model 0 timing cases now pass the close check. Slew 0 also passes the strict check. The totals are 45 close passes and 35 strict passes. Every strict pass also passes the close check. All 36 Grain Delay cases keep their previous metrics, status and sample hashes for both engines.
+
+At Slew 0, 0.5 and 1, both engines start the left return at aligned frames 25027, 24951 and 23482. The measurement subtracts half the dry input and uses a wet threshold of `0.000001`. As Tone increases, the RMS of successive wet sample differences increases in both engines.
+
+Model 2 has an RMS error of `0.021353323` against a limit of `0.000743735`. The reference repeats differ by `0.014290038` RMS. The lower bound for identical native repeats is `0.007145019` RMS. The peak and side differences are `0.365595` dB and `0.030687` dB.
+
+### Original matrix
 
 The frozen matrix has 46 Model Delay cases and 36 Grain Delay cases. It keeps the control renders that prove the fixed source and routing state.
 
