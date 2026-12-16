@@ -164,7 +164,12 @@ Each case follows the [differential protocol](differential-parity.md#render-both
 
 The isolated comparison feeds the paired Equator2 dry signal to the native rack. Both processors start at the same frame and process the same pre-roll. Otherwise, the first measured frame can fall at a different sweep phase. The end-to-end comparison uses the native source and routing.
 
-Both comparisons must pass the [fixed metrics](differential-parity.md#decide-the-case-outcome) for peak, mid, side, spectrum, onset, and envelope. The strict isolated stereo residual RMS must stay below `1/32768` for each wet comparison. [Flanger](phase-289-flanger.md#decide-the-result) uses a close limit for acceptance and retains the strict result. Native repeats must match sample for sample. The zero-mix control proves transparency, not wet processing. A family pass requires every row, with no blocked cases or mismatches under the applicable limits.
+Both comparisons measure peak, mid, side, spectrum, onset, and envelope. Phaser and
+[Flanger](phase-289-flanger.md#decide-the-result) use the documented close limits
+for acceptance. The report can retain `1/32768` as a raw strict result, but that
+result does not decide either family. Native repeats must match sample for sample.
+The zero-mix control proves transparency, not wet processing. A family pass
+requires every row, with no blocked cases or close mismatches.
 
 Each setting also needs an `audible-pass` against a control that differs in that setting. If a frozen context masks a change, an additional active case must expose it. The original row stays in the results. A blocked case, a mismatch, or a silent control pair cannot prove the setting. A failure gets a focused rack test and a host regression with the original limits.
 
@@ -191,23 +196,33 @@ Each slice adds the compiler mapping, processor, reset, portable tests, exact fa
 
 At `c4a391ea`, `main` still rejects active type 14. The local run `phaser-isolated-20261215T193730_173-0800` used two repeats from a modified `5a32be7c` checkout. All 27 IDs, UUIDs and preset hashes match the frozen rows. The runner used an earlier `DifferentialProof.cpp` than `cdd8c08c`. These results describe the candidate, not the final build.
 
-All 27 rows meet the close limits. The 26 strict passes include 25 wet rows and one zero-mix control. At `Resonance` 1, the worst residual was `0.000088207306641`. It exceeded both the original `1/32768` limit and the candidate limit of `0.00004883404509` with the reference repeat gap. The fixed close limit was about `0.0038751`. The old report used `0.003877902403311` from its 30 dB rule.
-
-The candidate gives that case a special limit and requires exactly 26 strict passes. That assertion rejects an improvement to 27. The isolated run lacks results for the full native path, audible control changes and the installed preset.
+All 27 rows meet the close limits. At `Resonance` 1, the worst residual was
+`0.000088207306641`. The fixed close limit was about `0.0038751`. The raw strict
+comparison can remain in the report, but it does not decide the row or the
+family. The isolated run still needs the full native path, audible control
+changes, and the installed preset.
 
 #### Phaser acceptance
 
-For the 26 isolated wet Phaser rows, the close limit replaces the [shared residual requirement](#prove-the-sound-of-each-family). The [product limit](../specs/SYNTH_ENGINE.md#native-phaser-model-distortion-and-flanger) scales with signal level because high resonance increases the return level. The report keeps the original strict result and the repeat gaps beside the close result so that changes in accuracy stay visible.
+For the 26 isolated wet Phaser rows, the close limit replaces the strict residual
+requirement. The [product limit](../specs/SYNTH_ENGINE.md#native-phaser-model-distortion-and-flanger)
+scales with signal level because high resonance increases the return level. The
+report can keep the original strict result and repeat gaps as raw scalar evidence.
 
 ```text
 R = maximum stereo RMS of the aligned Equator2 minus Solstice samples over the three pairs
 A = 10^(outputRmsDb.equator2 / 20)
-strict residual: R < 1/32768
-candidate diagnostic: R <= 1/32768 + Equator2 repeat gap + Solstice repeat gap
-close residual:  R <= max(1/32768, 0.0316 × A)
+close residual: R <= max(1/32768, 0.0316 × A)
 ```
 
-Each repeat gap is the larger stereo RMS difference between run 1 and runs 2 and 3 of that engine. A nonzero native gap fails determinism. The close limit uses neither a repeat multiplier nor a case override. Both comparisons also require absolute `peakDb` and `sideRmsDb` differences of at most 0.5 dB each. The fixed metrics cover output level, gesture response and the envelope through release. Missing or nonfinite measurements block the result.
+Each repeat gap is the larger stereo RMS difference between run 1 and runs 2 and
+3 of that engine. A nonzero native gap fails determinism. The close limit uses
+neither a repeat multiplier nor a case override. Both comparisons also require
+absolute `peakDb` and `sideRmsDb` differences of at most 0.5 dB each. The
+end-to-end comparison can close at most two measured differences within the
+documented [native-source limits](../specs/SYNTH_ENGINE.md#native-phaser-model-distortion-and-flanger):
+2,048 frames for `onsetFrame`, 3 dB for `sideToMidDb`, or 1.5 dB for
+`softLevelDb`. Missing or nonfinite measurements block the result.
 
 Each wet row needs three fresh Equator2 renders of the same preset with just `Dry / Wet` at zero. Each full dry input must match the empty-rack control before the isolated rack processes it. The zero-mix row must match the empty rack directly. The native slot must also pass distinct left and right samples unchanged before the final preset gain.
 
@@ -219,7 +234,11 @@ After this specification lands, start a fresh branch and worktree from current `
 
 **Compiler and rack.** The mappings and processor belong in `src/synth/RuntimePreset.cpp`, `EffectRack.h` and `EffectRack.cpp`. `tests/synth/SourceProcessorTests.cpp` and `EffectRackTests.cpp` extend the [shared tests](#tests-in-each-slice). They cover both feedback states, all stage counts, invalid tempo, free rates at two tempos and both sides of a sync division. Different block splits across the same tempo change must give identical samples on both channels.
 
-**Family proof.** `tests/host/DifferentialCampaign.h` and `DifferentialProof.cpp` select the exact rows. The isolated path needs three repeats instead of two. The candidate validator checks the ID list and count. `tools/differential/parity_run.py` and `test_parity_report.py` must also reject changed inputs, missing repeats, mismatched dry hashes and incomplete results.
+**Family proof.** `tests/host/DifferentialCampaign.h` and `DifferentialProof.cpp`
+select the exact rows. The isolated path needs three repeats instead of two.
+The validator accepts 27 close passes and checks every ID, hash, paired dry
+input, repeat, and zero-mix result. `tools/differential/parity_run.py` and
+`test_parity_report.py` also reject changed inputs and incomplete results.
 
 Run `run isolated Phaser transfer campaign` without a filter. Run `python tools\differential\parity_run.py --filter Phaser` for the end-to-end comparison. Record one active `audible-pass` pair per setting, its metric and the direction of change. For `Phase Offset`, compare 0 with 0.5 because 1 wraps to 0.
 

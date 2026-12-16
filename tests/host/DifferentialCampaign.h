@@ -43,6 +43,7 @@ enum class CaseEffect
     RoomReverb,
     ModelDistortion,
     Flanger,
+    Phaser,
     Filter,
     UtilityGain
 };

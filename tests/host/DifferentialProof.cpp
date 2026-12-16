@@ -389,6 +389,7 @@ std::optional<preset::EffectType> effectType (const differential::CaseEffect eff
         case CaseEffect::RoomReverb: return preset::EffectType::RoomReverb;
         case CaseEffect::ModelDistortion: return preset::EffectType::ModelDist;
         case CaseEffect::Flanger: return preset::EffectType::Flanger;
+        case CaseEffect::Phaser: return preset::EffectType::Phaser;
         case CaseEffect::Filter: return preset::EffectType::Filter;
         case CaseEffect::UtilityGain: return preset::EffectType::UtilityGain;
         case CaseEffect::None: break;
@@ -2092,6 +2093,8 @@ std::vector<differential::DifferentialCase> selectedUtilityGainManifest()
     return selected;
 }
 
+std::vector<differential::DifferentialCase> selectedPhaserManifest();
+
 std::vector<differential::DifferentialCase> selectedManifest (
     const juce::String& filter)
 {
@@ -2103,6 +2106,8 @@ std::vector<differential::DifferentialCase> selectedManifest (
         return selectedModelDistortionManifest();
     if (filter.equalsIgnoreCase ("flanger"))
         return selectedFlangerManifest();
+    if (filter.equalsIgnoreCase ("phaser"))
+        return selectedPhaserManifest();
     if (filter.equalsIgnoreCase ("modulation-amp-envelope-attack-slope"))
     {
         constexpr std::array<std::string_view, 2> ids {{
@@ -2115,6 +2120,13 @@ std::vector<differential::DifferentialCase> selectedManifest (
             differential::differentialManifest(), foundationCaseIds);
     if (filter.startsWithIgnoreCase ("utility gain"))
         return selectedUtilityGainManifest();
+    auto phaser = selectedPhaserManifest();
+    std::vector<differential::DifferentialCase> selectedPhaser;
+    std::copy_if (
+        phaser.begin(), phaser.end(), std::back_inserter (selectedPhaser),
+        [&] (const auto& item) { return selectedCase (item, filter); });
+    if (! selectedPhaser.empty())
+        return selectedPhaser;
     auto flanger = selectedFlangerManifest();
     std::vector<differential::DifferentialCase> selectedFlanger;
     std::copy_if (
@@ -2128,6 +2140,72 @@ std::vector<differential::DifferentialCase> selectedManifest (
                   std::back_inserter (selected),
                   [&] (const auto& item) { return selectedCase (item, filter); });
     return selected;
+}
+
+std::vector<differential::DifferentialCase> selectedPhaserManifest()
+{
+    const auto root = juce::File (SOLSTICE_SOURCE_DIR);
+    std::vector<differential::DifferentialCase> selected;
+    for (const auto& item : differential::effectCases (root))
+    {
+        if (item.family != "Phaser")
+            continue;
+        differential::DifferentialCase definition;
+        definition.id = item.id();
+        definition.family = differential::CaseFamily::Effects;
+        definition.source = differential::CaseSource::PinkNoise;
+        definition.effect = differential::CaseEffect::Phaser;
+        definition.fieldIds = {item.field};
+        definition.parameters = {
+            {item.field, item.value}};
+        for (const auto& [field, value] : item.context)
+        {
+            definition.fieldIds.push_back (field);
+            definition.parameters.push_back ({field, value});
+        }
+        const auto activePair = [&] (const char* field, const char* value,
+                                    const char* controlValue)
+        {
+            if (item.field == field && item.value == value)
+                definition.controlCaseId =
+                    "Phaser/slot-1/" + std::string (field) + "/" + controlValue;
+        };
+        activePair ("Effect 1 Phaser Pitch", "1", "0");
+        activePair ("Effect 1 Phaser Resonance", "1", "0");
+        activePair ("Effect 1 Phaser Depth", "1", "0");
+        activePair ("Effect 1 Phaser Rate", "1", "0");
+        activePair ("Effect 1 Phaser Phase Offset", "0.5", "0");
+        activePair ("Effect 1 Phaser Dry / Wet", "1", "0");
+        activePair ("Effect 1 Phaser Sync", "0", "1");
+        activePair ("Effect 1 Phaser Feedback", "1", "0");
+        activePair ("Effect 1 Phaser Stages", "3", "0");
+        selected.push_back (std::move (definition));
+    }
+    return selected;
+}
+
+std::map<std::string, std::pair<std::string, std::string>> frozenPhaserIdentities (
+    const juce::File& root)
+{
+    std::map<std::string, std::pair<std::string, std::string>> result;
+    juce::StringArray lines;
+    lines.addLines (root.getChildFile (
+        "test-data/equator2-2.0.11/evidence/equator2-differential-effects/"
+        "equator2-effect-fixtures.jsonl").loadFileAsString());
+    for (const auto& line : lines)
+    {
+        if (line.trim().isEmpty())
+            continue;
+        const auto row = juce::JSON::parse (line);
+        const auto id = row["case"].toString().toStdString();
+        if (! juce::String (id).startsWith ("Phaser/"))
+            continue;
+        result.emplace (
+            id, std::pair {
+                row["presetUuid"].toString().toStdString(),
+                row["presetSha256"].toString().toStdString()});
+    }
+    return result;
 }
 
 std::vector<differential::DifferentialCase> selectedManifest()
@@ -2323,6 +2401,41 @@ ValueResult<BuiltPreset> buildUtilityGainPreset (
     return {BuiltPreset {document, hash.sha256}, {}};
 }
 
+ValueResult<BuiltPreset> buildPhaserPreset (
+    const differential::DifferentialCase& definition)
+{
+    if (definition.parameters.empty() || definition.fieldIds.empty()
+        || definition.parameters.size() != definition.fieldIds.size())
+        return {{}, "A Phaser campaign case needs matching fields and values."};
+    const auto& manifest = differential::differentialManifest();
+    const auto pink = std::find_if (manifest.begin(), manifest.end(), [] (const auto& item)
+    {
+        return item.id == "pink-noise-dry-strike";
+    });
+    if (pink == manifest.end())
+        return {{}, "The Phaser campaign base is missing."};
+    const auto base = buildPreset (*pink);
+    if (! base.ok())
+        return base;
+    const auto& field = definition.fieldIds.front();
+    const auto edit = std::find_if (
+        definition.parameters.begin(), definition.parameters.end(),
+        [&] (const auto& item) { return item.id == field; });
+    if (edit == definition.parameters.end())
+        return {{}, "The Phaser campaign case has no tested value."};
+    differential::Values context;
+    for (const auto& item : definition.parameters)
+        if (item.id != field)
+            context[item.id] = item.value;
+    const auto document = buildEffectPreset (
+        base.value->document,
+        {"Phaser", edit->id, edit->value, 1, preset::EffectType::Phaser, context});
+    const auto hash = solstice::win::sha256Bytes (*document->bytes());
+    if (! hash.status.ok)
+        return {{}, hash.status.message};
+    return {BuiltPreset {document, hash.sha256}, {}};
+}
+
 ValueResult<BuiltPreset> buildCampaignPreset (
     const differential::DifferentialCase& definition)
 {
@@ -2336,6 +2449,8 @@ ValueResult<BuiltPreset> buildCampaignPreset (
         return buildUtilityGainPreset (definition);
     if (definition.effect == differential::CaseEffect::Flanger)
         return buildFlangerPreset (definition);
+    if (definition.effect == differential::CaseEffect::Phaser)
+        return buildPhaserPreset (definition);
     return buildPreset (definition);
 }
 
@@ -3231,6 +3346,25 @@ TEST_CASE("shared campaign selects all 24 Flanger cases and eight audible contro
         [] (const auto& item) { return ! item.controlCaseId.empty(); }) == 8);
 }
 
+TEST_CASE("shared campaign selects all 27 Phaser cases and nine audible controls")
+{
+    const auto selected = selectedPhaserManifest();
+    REQUIRE(selected.size() == 27);
+    CHECK(selected.front().id == "Phaser/slot-1/Effect 1 Type/14");
+    CHECK(selected.back().id == "Phaser/slot-1/Effect 1 Phaser Stages/3");
+    for (const auto& item : selected)
+    {
+        CHECK(item.family == differential::CaseFamily::Effects);
+        CHECK(item.source == differential::CaseSource::PinkNoise);
+        CHECK(item.effect == differential::CaseEffect::Phaser);
+        CHECK_FALSE(item.fieldIds.empty());
+        CHECK(item.fieldIds.size() == item.parameters.size());
+    }
+    CHECK(std::count_if (
+        selected.begin(), selected.end(),
+        [] (const auto& item) { return ! item.controlCaseId.empty(); }) == 9);
+}
+
 bool isDryWetSelfControl (const differential::EffectCase& item)
 {
     const auto prefix = item.type == preset::EffectType::ModelDist
@@ -3935,6 +4069,7 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
     const auto artifacts = differential::openArtifactRun ("simple-delay-isolated");
     const synth::LocalAssetResolver assets ({}, {});
     const auto midi = differential::fixedMidi (MidiFixture::Velocity);
+    const auto repeats = deterministicRepeats;
     const auto filter = juce::String (
         std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") ? std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") : "");
     std::vector<differential::EffectCase> selected;
@@ -4024,7 +4159,7 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
         bool readbacksMatch = true;
         auto host = renderReferenceBatch (
             reference, *document, definition, midi, readback, performance,
-            deterministicRepeats, referenceError, readbacksMatch);
+            repeats, referenceError, readbacksMatch);
         if (referenceError.empty())
         {
             REQUIRE(host.latency == dry.latency);
@@ -4121,11 +4256,11 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
         const auto audio = differential::exportRenderPair (
             artifacts, item.id(), host.renders, host.latency,
             native.renders, native.latency, preRollFrames, frames);
-        REQUIRE(audio["equator2"].getArray()->size() == deterministicRepeats);
-        REQUIRE(audio["solstice"].getArray()->size() == deterministicRepeats);
+        REQUIRE(audio["equator2"].getArray()->size() == repeats);
+        REQUIRE(audio["solstice"].getArray()->size() == repeats);
         const auto* audioRuns = audio["runs"].getArray();
         REQUIRE(audioRuns != nullptr);
-        REQUIRE(audioRuns->size() == deterministicRepeats);
+        REQUIRE(audioRuns->size() == repeats);
         for (const auto& audioRun : *audioRuns)
             for (const auto* field : {
                      "equator2WavSha256", "solsticeWavSha256",
@@ -4207,7 +4342,8 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
     if (filter.isEmpty())
     {
         REQUIRE(occurrences ("class=\"case-row\"") == evidence.size());
-        REQUIRE(occurrences ("<audio controls") == audioPaths.size());
+        REQUIRE(occurrences ("<audio controls")
+                == selected.size() * 2 * deterministicRepeats);
     }
     const auto runnerPath =
         juce::File::getSpecialLocation (juce::File::currentExecutableFile);
@@ -4258,6 +4394,7 @@ TEST_CASE("run isolated Simple Delay transfer campaign")
     auto inputs = std::make_unique<juce::DynamicObject>();
     inputs->setProperty ("manifestSha256", juce::String (manifestHash.sha256));
     inputs->setProperty ("midiSha256", juce::String (midiHash.sha256));
+    inputs->setProperty ("repeatsPerEngine", static_cast<int> (repeats));
     juce::Array<juce::var> dryInputHashes;
     for (const auto& hash : dry.hash)
         dryInputHashes.add (juce::String (hash));
@@ -4323,7 +4460,8 @@ enum class IsolatedTransferFamily
     ModelGrainDelay,
     ModelDistortion,
     Flanger,
-    NoiseGate
+    NoiseGate,
+    Phaser
 };
 
 static void runIsolatedTransferCampaign (IsolatedTransferFamily family);
@@ -4353,6 +4491,11 @@ TEST_CASE("run isolated Noise Gate transfer campaign")
     runIsolatedTransferCampaign (IsolatedTransferFamily::NoiseGate);
 }
 
+TEST_CASE("run isolated Phaser transfer campaign")
+{
+    runIsolatedTransferCampaign (IsolatedTransferFamily::Phaser);
+}
+
 static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
 {
     using namespace differential;
@@ -4371,15 +4514,22 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
     const bool modelDistortion = family == IsolatedTransferFamily::ModelDistortion;
     const bool flanger = family == IsolatedTransferFamily::Flanger;
     const bool noiseGate = family == IsolatedTransferFamily::NoiseGate;
+    const bool phaser = family == IsolatedTransferFamily::Phaser;
     const auto repeats = noiseGate ? noiseGateRepeats
-        : flanger || modelDistortion ? flangerRepeats : deterministicRepeats;
+        : flanger || modelDistortion || phaser ? flangerRepeats : deterministicRepeats;
     const auto campaign = compressor ? "compressor-isolated"
         : modelDistortion ? "model-dist-isolated"
         : flanger ? "flanger-isolated"
-        : noiseGate ? "noise-gate-isolated" : "model-grain-delay-isolated";
+        : noiseGate ? "noise-gate-isolated"
+        : phaser ? "phaser-isolated" : "model-grain-delay-isolated";
     const auto artifacts = differential::openArtifactRun (campaign);
     const synth::LocalAssetResolver assets ({}, {});
     const auto midi = differential::fixedMidi (MidiFixture::Velocity);
+    const auto frozenPhaser = phaser
+        ? frozenPhaserIdentities (root)
+        : decltype (frozenPhaserIdentities (root)) {};
+    if (phaser)
+        REQUIRE(frozenPhaser.size() == 27);
     const auto filter = juce::String (
         std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") ? std::getenv ("SOLSTICE_DIFFERENTIAL_FILTER") : "");
     std::vector<differential::EffectCase> selected;
@@ -4391,6 +4541,7 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
              : modelDistortion ? item.type == preset::EffectType::ModelDist
              : flanger ? item.type == preset::EffectType::Flanger
              : noiseGate ? item.type == preset::EffectType::NoiseGate
+             : phaser ? item.type == preset::EffectType::Phaser
                        : modelGrainDelayEffect (item))
             && (filter.isEmpty()
                 || (exactFilter
@@ -4433,6 +4584,8 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
         REQUIRE(selected.size() == 44);
     else if (flanger && filter.isEmpty())
         REQUIRE(selected.size() == 24);
+    else if (phaser && filter.isEmpty())
+        REQUIRE(selected.size() == 27);
     else if (filter.isEmpty())
     {
         REQUIRE(selected.size() == 82);
@@ -4444,7 +4597,8 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
     const auto inputName = compressor ? "Compressor rack input"
         : modelDistortion ? "Model Distortion rack input"
         : flanger ? "Flanger rack input"
-        : noiseGate ? "Noise Gate rack input" : "Delay rack input";
+        : noiseGate ? "Noise Gate rack input"
+        : phaser ? "Phaser rack input" : "Delay rack input";
     const auto dryItem = differential::EffectCase {
         inputName, "Effect 1 Type", "0", 1, preset::EffectType::Empty};
     auto dryDefinition = delayDefinition (dryItem);
@@ -4479,6 +4633,13 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
         const auto document = buildEffectPreset (base.value->document, item);
         const auto presetHash = solstice::win::sha256Bytes (*document->bytes());
         REQUIRE_MESSAGE(presetHash.status.ok, presetHash.status.message);
+        if (phaser)
+        {
+            const auto identity = frozenPhaser.find (item.id());
+            REQUIRE(identity != frozenPhaser.end());
+            REQUIRE(document->uuid().value == identity->second.first);
+            REQUIRE(presetHash.sha256 == identity->second.second);
+        }
         const auto definition = noiseGate
             ? noiseGateDefinition (item) : delayDefinition (item);
         const auto compiled = synth::compileRuntimePreset (*document, assets);
@@ -4531,7 +4692,7 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
         }
         RenderBatch pairedDry;
         const bool selfControl = isDryWetSelfControl (item);
-        if (flanger && ! selfControl)
+        if ((flanger || phaser) && ! selfControl)
         {
             const auto pairedDocument = buildPairedDryPreset (document, item);
             ReferenceReadback pairedReadback;
@@ -4545,11 +4706,11 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
             REQUIRE(sourceReadbackMatches (readback, pairedReadback));
             REQUIRE(pairedDry.latency == host.latency);
         }
-        const auto& isolatedInput = flanger
+        const auto& isolatedInput = flanger || phaser
             ? (selfControl ? host : pairedDry) : dry;
         REQUIRE(isolatedInput.renders.size() == repeats);
         REQUIRE(isolatedInput.latency == host.latency);
-        if (flanger)
+        if (flanger || phaser)
             REQUIRE(batchResidualRms (isolatedInput, dry)
                     <= differential::silenceFloor);
         RenderBatch native;
@@ -4609,8 +4770,10 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
         }
         const auto closeLimit = std::max (
             differential::silenceFloor, 0.0316 * referenceRms);
-        const auto zeroMix = modelDistortion
-            && item.field == "Effect 1 Model Distortion Dry / Wet" && item.value == "0";
+        const auto zeroMix = (modelDistortion
+            && item.field == "Effect 1 Model Distortion Dry / Wet"
+            && item.value == "0")
+            || (phaser && item.field == "Effect 1 Phaser Dry / Wet" && item.value == "0");
         bool exactZeroMix = true;
         std::size_t zeroMixBitMismatches = 0;
         double zeroMixMaximumDifference = 0.0;
@@ -4642,11 +4805,14 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
                 && slotInput.frames == slotOutput.frames;
             exactZeroMix = exactZeroMix && exactSamples;
         }
-        const auto strictResidualTolerance = flanger || modelDistortion
+        const auto strictResidualTolerance = flanger || modelDistortion || phaser
             ? differential::silenceFloor : defaultResidualTolerance;
         const auto residualTolerance = noiseGate
             ? closeLimit
             : flanger
+            ? std::max (differential::silenceFloor,
+                        0.03162277660168379 * referenceRms)
+            : phaser
             ? std::max (differential::silenceFloor,
                         0.03162277660168379 * referenceRms)
             : modelDistortion && ! zeroMix
@@ -4694,6 +4860,9 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
             : flanger
             ? (basePass || judgement.stage == "metric")
                 && closeMetricsPass && residualMatches && measurement.exactSolsticeRepeats
+            : phaser
+                ? basePass && closeMetricsPass && residualMatches
+                    && measurement.exactSolsticeRepeats
             : modelDistortion
                 ? basePass && residualMatches && exactZeroMix
                 : basePass && residualMatches;
@@ -4784,7 +4953,7 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
             for (const auto& path : *audio[engine].getArray())
                 REQUIRE(audioPaths.insert (path.toString().toStdString()).second);
         row->setProperty ("audioFiles", audio);
-        if (flanger && ! selfControl)
+        if ((flanger || phaser) && ! selfControl)
         {
             const auto pairedAudio = differential::exportRenderPair (
                 artifacts, item.id() + " paired dry", isolatedInput.renders,
@@ -4937,7 +5106,7 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
         REQUIRE(evidence.size() == static_cast<int> (selected.size()));
         REQUIRE(rendered == static_cast<int> (selected.size()));
         const auto expectedAudioPaths = selected.size() * 2 * repeats
-            + (flanger ? (selected.size() - 1) * repeats : 0);
+            + ((flanger || phaser) ? (selected.size() - 1) * repeats : 0);
         REQUIRE(audioPaths.size() == expectedAudioPaths);
         REQUIRE(
             artifacts.audioDirectory.findChildFiles (
@@ -4948,7 +5117,8 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
             compressor ? "Compressor_rack_input-*.wav"
                 : modelDistortion ? "Model_Distortion_rack_input-*.wav"
                 : flanger ? "Flanger_rack_input-*.wav"
-                : noiseGate ? "Noise_Gate_rack_input-*.wav" : "Delay_rack_input-*.wav");
+                : noiseGate ? "Noise_Gate_rack_input-*.wav"
+                : phaser ? "Phaser_rack_input-*.wav" : "Delay_rack_input-*.wav");
         REQUIRE(dryFiles.size() == static_cast<int> (repeats));
         if (flanger)
         {
@@ -4963,6 +5133,13 @@ static void runIsolatedTransferCampaign (IsolatedTransferFamily family)
             CHECK(counts["Noise Gate"]["native-rejected"] == 0);
             CHECK(counts["Noise Gate"]["render-unavailable"] == 0);
             CHECK(audibleControlPasses == 8);
+        }
+        if (phaser)
+        {
+            REQUIRE(closePassCount == selected.size());
+            REQUIRE(counts["Phaser"]["mismatch"] == 0);
+            REQUIRE(counts["Phaser"]["native-rejected"] == 0);
+            REQUIRE(counts["Phaser"]["render-unavailable"] == 0);
         }
     }
     const auto output = artifacts.directory.getChildFile ("evidence.jsonl");
@@ -5206,6 +5383,9 @@ TEST_CASE("run the cross-family differential campaign")
     const bool flangerCampaign =
         manifest.size() == 24
         && manifest.front().effect == differential::CaseEffect::Flanger;
+    const bool phaserCampaign =
+        manifest.size() == 27
+        && manifest.front().effect == differential::CaseEffect::Phaser;
     std::optional<RenderResult> roomSourceIdentityInput;
     std::string roomSourceIdentityCase;
     std::optional<RenderResult> utilitySourceIdentityInput;
@@ -5228,7 +5408,9 @@ TEST_CASE("run the cross-family differential campaign")
         const auto stochastic = stochasticSource (definition.source);
         const bool flangerCase =
             definition.effect == differential::CaseEffect::Flanger;
-        const auto repeats = modelDistortionCampaign || flangerCase
+        const bool phaserCase =
+            definition.effect == differential::CaseEffect::Phaser;
+        const auto repeats = modelDistortionCampaign || flangerCase || phaserCase
             ? flangerRepeats
             : stochastic ? stochasticRepeats : deterministicRepeats;
         evidence.getDynamicObject()->setProperty ("audio", protocolEvidence (repeats));
@@ -5466,6 +5648,10 @@ TEST_CASE("run the cross-family differential campaign")
             || ! collect (native, "solstice", measurement.solstice))
             return CaseResult {CaseStatus::Blocked, "measurement",
                                "A render has invalid audio, length, sample rate, or latency.", evidence};
+        measurement.equator2Renders = host.renders;
+        measurement.solsticeRenders = native.renders;
+        measurement.equator2Latencies = host.latency;
+        measurement.solsticeLatencies = native.latency;
         if (modelDistortionCampaign
             && definition.fieldIds.front() == "Effect 1 Model Distortion Dry / Wet"
             && definition.parameters.front().value == "0")
@@ -5483,6 +5669,24 @@ TEST_CASE("run the cross-family differential campaign")
             if (! exactEmptyRack)
                 return CaseResult {CaseStatus::Mismatch, "zero-mix",
                     "Model Distortion zero mix differs from the empty rack.", evidence};
+        }
+        if (phaserCampaign
+            && definition.fieldIds.front() == "Effect 1 Phaser Dry / Wet"
+            && definition.parameters.front().value == "0")
+        {
+            auto emptyRack = *compiled.preset;
+            emptyRack.effects.slots[0] = {};
+            bool exactEmptyRack = true;
+            const auto performance = performanceSnapshot (definition.performance);
+            for (const auto& rendered : native.renders)
+            {
+                const auto control = renderNative (emptyRack, midi, performance);
+                exactEmptyRack = exactEmptyRack && exactRender (rendered, control);
+            }
+            evidence.getDynamicObject()->setProperty ("exactEmptyRack", exactEmptyRack);
+            if (! exactEmptyRack)
+                return CaseResult {CaseStatus::Mismatch, "zero-mix",
+                    "Phaser zero mix differs from the empty rack.", evidence};
         }
         if (utilityCase && ! collect (
                 isolatedUtility, "isolated", isolatedUtilityFeatures))
@@ -6010,6 +6214,14 @@ TEST_CASE("run the cross-family differential campaign")
         CHECK(static_cast<int> (totals->getProperty ("silence-pass")) == 0);
         CHECK(static_cast<int> (totals->getProperty ("mismatch")) == 0);
         CHECK(static_cast<int> (totals->getProperty ("blocked")) == 0);
+    }
+    if (phaserCampaign)
+    {
+        CHECK(static_cast<int> (totals->getProperty ("audible-pass")) == 9);
+        CHECK(static_cast<int> (totals->getProperty ("metric-pass")) == 18);
+        CHECK(static_cast<int> (totals->getProperty ("mismatch")) == 0);
+        CHECK(static_cast<int> (totals->getProperty ("blocked")) == 0);
+        CHECK(completedPairs == 89);
     }
     CHECK(completedPairs > 0);
 }

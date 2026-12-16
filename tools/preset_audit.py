@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter, defaultdict
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -115,6 +116,20 @@ def report(rows):
     groups = defaultdict(list)
     rows.sort(key=lambda row: row["path"])
     for row in rows:
+        if row.get("name") == "Big Trance Stack":
+            render = row.get("nativeRender")
+            valid_render = (
+                isinstance(render, dict)
+                and render.get("finite") is True
+                and isinstance(render.get("peakLeft"), (int, float))
+                and isinstance(render.get("peakRight"), (int, float))
+                and math.isfinite(render["peakLeft"])
+                and math.isfinite(render["peakRight"])
+                and render["peakLeft"] > 1 / 32768
+                and render["peakRight"] > 1 / 32768
+            )
+            if row.get("saveBytesIdentical") is not True or not valid_render:
+                row["error"] = "installed-check:incomplete"
         if "error" in row and (detail := parser_detail(row)):
             row["first"] = {"error": row["error"], **detail}
         for key in ("first", "anchor"):

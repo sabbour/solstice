@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <set>
 #include <string_view>
@@ -1130,6 +1131,174 @@ TEST_CASE("Chorus pulse transfer follows delay depth and stereo modulation phase
     CHECK(std::get<3> (phasedRepeat) == std::get<3> (phased));
 }
 
+TEST_CASE("Phaser keeps sample state across blocks and restores it on reset")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::Phaser;
+    slot.enabled = true;
+    slot.phaser = {0.6F, 0.6F, 0.8F, 0.36F, 0.35F, 1.0F, true, true, 2};
+    LaneBuffer<4096> input, whole, split;
+    sine (input.fx1Left, 293.6648, 48000.0);
+    input.fx1Right = input.fx1Left;
+    whole = input;
+    split = input;
+    process (config, whole, 48000.0, 120.0);
+
+    EffectRack rack (config, 48000.0);
+    const auto run = [&] (LaneBuffer<4096>& lanes, std::size_t start, std::size_t frames)
+    {
+        rack.processBlock (
+            lanes.fx1Left.data() + start, lanes.fx1Right.data() + start,
+            lanes.fx2Left.data() + start, lanes.fx2Right.data() + start,
+            frames, 120.0);
+    };
+    run (split, 0, 511);
+    run (split, 511, 64);
+    run (split, 575, split.fx1Left.size() - 575);
+    CHECK(split.fx1Left == whole.fx1Left);
+    CHECK(split.fx1Right == whole.fx1Right);
+
+    rack.reset();
+    split = input;
+    run (split, 0, split.fx1Left.size());
+    CHECK(split.fx1Left == whole.fx1Left);
+    CHECK(split.fx1Right == whole.fx1Right);
+
+    auto steady = input;
+    auto tempo = input;
+    EffectRack steadyRack (config, 48000.0), tempoRack (config, 48000.0);
+    const auto processRange = [] (EffectRack& selected, LaneBuffer<4096>& lanes,
+                                  std::size_t start, std::size_t frames, double bpm)
+    {
+        selected.processBlock (
+            lanes.fx1Left.data() + start, lanes.fx1Right.data() + start,
+            lanes.fx2Left.data() + start, lanes.fx2Right.data() + start,
+            frames, bpm);
+    };
+    processRange (steadyRack, steady, 0, steady.fx1Left.size(), 120.0);
+    processRange (tempoRack, tempo, 0, 513, 120.0);
+    processRange (tempoRack, tempo, 513, tempo.fx1Left.size() - 513, 180.0);
+    CHECK(tempo.fx1Left != steady.fx1Left);
+}
+
+TEST_CASE("Phaser tempo keeps free rates fixed and preserves a split tempo change")
+{
+    LaneBuffer<2048> input;
+    sine (input.fx1Left, 293.6648, 48000.0);
+    input.fx1Right = input.fx1Left;
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::Phaser;
+    slot.enabled = true;
+    slot.phaser = {0.6F, 0.3F, 0.8F, 0.36F, 0.25F, 1.0F, false, false, 2};
+
+    auto render = [&] (bool sync, double firstTempo, double secondTempo,
+                       const std::array<std::size_t, 3>& splits)
+    {
+        slot.phaser.sync = sync;
+        EffectRack rack (config, 48000.0);
+        LaneBuffer<2048> output = input;
+        std::size_t start = 0;
+        const std::array tempos {firstTempo, secondTempo, secondTempo};
+        for (std::size_t index = 0; index < splits.size(); ++index)
+        {
+            rack.processBlock (
+                output.fx1Left.data() + start, output.fx1Right.data() + start,
+                output.fx2Left.data() + start, output.fx2Right.data() + start,
+                splits[index], tempos[index]);
+            start += splits[index];
+        }
+        return output;
+    };
+    const auto freeSlow = render (false, 60.0, 120.0, {513, 511, 1024});
+    const auto freeFast = render (false, 180.0, 240.0, {513, 511, 1024});
+    CHECK(freeSlow.fx1Left == freeFast.fx1Left);
+    CHECK(freeSlow.fx1Right == freeFast.fx1Right);
+
+    const std::array<std::size_t, 3> splits {513, 575, 960};
+    const auto syncedWhole = render (true, 120.0, 180.0, {513, 1535, 0});
+    const auto syncedSplit = render (true, 120.0, 180.0, splits);
+    CHECK(syncedWhole.fx1Left == syncedSplit.fx1Left);
+    CHECK(syncedWhole.fx1Right == syncedSplit.fx1Right);
+    const auto invalid = render (
+        true, std::numeric_limits<double>::quiet_NaN(), 120.0,
+        {513, 511, 1024});
+    const auto fallback = render (true, 120.0, 120.0, {513, 511, 1024});
+    CHECK(invalid.fx1Left == fallback.fx1Left);
+    CHECK(invalid.fx1Right == fallback.fx1Right);
+}
+
+TEST_CASE("Phaser maps four stage counts and keeps Dry Wet zero exact")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::Phaser;
+    slot.enabled = true;
+    slot.phaser = {0.6F, 0.3F, 0.8F, 0.36F, 0.0F, 1.0F, false, false, 0};
+    LaneBuffer<1024> input;
+    sine (input.fx1Left, 180.0, 48000.0);
+    sine (input.fx1Right, 311.0, 48000.0);
+
+    slot.phaser.dryWet = 0.0F;
+    auto dry = input;
+    process (config, dry);
+    CHECK(dry.fx1Left == input.fx1Left);
+    CHECK(dry.fx1Right == input.fx1Right);
+
+    slot.phaser.dryWet = 1.0F;
+    std::array<std::array<float, 1024>, 4> stages {};
+    for (int index = 0; index < 4; ++index)
+    {
+        slot.phaser.stages = index;
+        auto output = input;
+        process (config, output);
+        stages[static_cast<std::size_t> (index)] = output.fx1Left;
+        CHECK(std::all_of (
+            output.fx1Left.begin(), output.fx1Left.end(),
+            [] (const float value) { return std::isfinite (value); }));
+    }
+    CHECK(stages[0] != stages[1]);
+    CHECK(stages[1] != stages[2]);
+    CHECK(stages[2] != stages[3]);
+}
+
+TEST_CASE("Phaser uses left wet input and retains each dry channel")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& slot = config.slots[0];
+    slot.type = EffectType::Phaser;
+    slot.enabled = true;
+    slot.phaser = {0.6F, 0.3F, 0.8F, 0.36F, 0.0F, 1.0F, false, false, 2};
+    LaneBuffer<2048> leftOnly;
+    sine (leftOnly.fx1Left, 293.6648, 48000.0);
+    LaneBuffer<2048> rightOnly;
+    rightOnly.fx1Right = leftOnly.fx1Left;
+    process (config, leftOnly);
+    process (config, rightOnly);
+    CHECK(hasAudio (leftOnly.fx1Left));
+    CHECK(hasAudio (leftOnly.fx1Right));
+    CHECK(rms (rightOnly.fx1Left) < 1.0e-8);
+    CHECK(rms (rightOnly.fx1Right) < 1.0e-8);
+
+    LaneBuffer<2048> halfDry;
+    sine (halfDry.fx1Left, 293.6648, 48000.0);
+    halfDry.fx1Right.fill (0.25F);
+    const auto input = halfDry;
+    slot.phaser.dryWet = 1.0F;
+    auto wetOnly = input;
+    process (config, wetOnly);
+    slot.phaser.dryWet = 0.5F;
+    process (config, halfDry);
+    for (std::size_t index = 0; index < halfDry.fx1Right.size(); ++index)
+        CHECK(halfDry.fx1Right[index]
+              == doctest::Approx (0.5F * (input.fx1Right[index] + wetOnly.fx1Right[index])));
+}
+
 TEST_CASE("Effect Filter attenuates high frequencies and supports Dry / Wet")
 {
     EffectRackConfig config;
@@ -1158,7 +1327,7 @@ TEST_CASE("implemented effects accept a deterministic musical note and release t
                             EffectType::Equalizer, EffectType::Chorus,
                             EffectType::RoomReverb, EffectType::Filter,
                             EffectType::SimpleDelay, EffectType::ModelDelay,
-                            EffectType::GrainDelay, EffectType::Flanger,
+                            EffectType::GrainDelay, EffectType::Phaser, EffectType::Flanger,
                             EffectType::UtilityGain})
     {
         CAPTURE(static_cast<int> (type));

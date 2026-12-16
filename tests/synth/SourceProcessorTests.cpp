@@ -4943,6 +4943,66 @@ TEST_CASE("the compiler reads Chorus settings for the active slot and uses omitt
     CHECK(chorus.dryWet == 0.25F);
 }
 
+TEST_CASE("the compiler reads all Phaser settings and rejects invalid choices")
+{
+    const GeneratedAssets assets;
+    auto document = graphEffect (*graphDocument(), 8, preset::EffectType::Phaser);
+    for (const auto& [field, value] : {
+             std::pair {"Effect 8 Phaser Pitch", "0.11"},
+             std::pair {"Effect 8 Phaser Resonance", "0.22"},
+             std::pair {"Effect 8 Phaser Depth", "0.33"},
+             std::pair {"Effect 8 Phaser Rate", "0.44"},
+             std::pair {"Effect 8 Phaser Phase Offset", "0.55"},
+             std::pair {"Effect 8 Phaser Dry / Wet", "0.66"},
+             std::pair {"Effect 8 Phaser Sync", "0"},
+             std::pair {"Effect 8 Phaser Feedback", "1"},
+             std::pair {"Effect 8 Phaser Stages", "3"}})
+        document = graphEdit (*document, field, value);
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    const auto& slot = compiled.preset->effects.slots[7];
+    REQUIRE(slot.type == solstice::synth::EffectType::Phaser);
+    REQUIRE(slot.enabled);
+    CHECK(slot.phaser.pitch == doctest::Approx (0.11F));
+    CHECK(slot.phaser.resonance == doctest::Approx (0.22F));
+    CHECK(slot.phaser.depth == doctest::Approx (0.33F));
+    CHECK(slot.phaser.rate == doctest::Approx (0.44F));
+    CHECK(slot.phaser.phaseOffset == doctest::Approx (0.55F));
+    CHECK(slot.phaser.dryWet == doctest::Approx (0.66F));
+    CHECK_FALSE(slot.phaser.sync);
+    CHECK(slot.phaser.feedback);
+    CHECK(slot.phaser.stages == 3);
+
+    document = graphEdit (*document, "Effect 8 Phaser Stages", "1.5");
+    const auto invalid = compileRuntimePreset (*document, assets);
+    CHECK_FALSE(invalid.preset);
+    REQUIRE(invalid.diagnostics.size() == 1);
+    CHECK(invalid.diagnostics.front().error
+          == RuntimePresetError::UnsupportedEffectSetting);
+    CHECK(invalid.diagnostics.front().effectSlot == 8);
+
+    document = graphEdit (*document, "Effect 8 Phaser Stages", "2");
+    document = graphEdit (*document, "Effect 8 Phaser Sync", "0.5");
+    const auto invalidToggle = compileRuntimePreset (*document, assets);
+    CHECK_FALSE(invalidToggle.preset);
+    REQUIRE(invalidToggle.diagnostics.size() == 1);
+    CHECK(invalidToggle.diagnostics.front().field == "Effect 8 Phaser Sync");
+
+    const auto omitted = compileRuntimePreset (
+        *graphDocument (0x3FU, "1", "1", "0", {
+            {"Effect 8 Type", "14"}, {"Effect 8 Enabled", "1"}}),
+        assets);
+    REQUIRE(omitted.preset);
+    const auto& defaults = omitted.preset->effects.slots[7].phaser;
+    CHECK(defaults.pitch == doctest::Approx (0.56632334F));
+    CHECK(defaults.resonance == 0.3F);
+    CHECK(defaults.depth == doctest::Approx (0.52083331F));
+    CHECK(defaults.rate == 0.36F);
+    CHECK(defaults.sync);
+    CHECK_FALSE(defaults.feedback);
+    CHECK(defaults.stages == 2);
+}
+
 TEST_CASE("the compiler reads every Flanger setting and rejects invalid Mode")
 {
     const GeneratedAssets assets;
@@ -5386,6 +5446,7 @@ TEST_CASE("stateful effects process and reset without audio allocations")
              solstice::synth::EffectType::NoiseGate,
              solstice::synth::EffectType::RoomReverb,
              solstice::synth::EffectType::BigReverb,
+             solstice::synth::EffectType::Phaser,
              solstice::synth::EffectType::Flanger})
     {
         CAPTURE(static_cast<int> (type));
