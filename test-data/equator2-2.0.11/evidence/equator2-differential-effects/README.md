@@ -39,7 +39,7 @@ Each family follows one cycle: select a representative and a control, confirm or
 | Model Distortion | 44 | 42 metric, 2 silence | 0 | 0 | 37 strict and 5 close end-to-end cases | 264 isolated case WAV files and 300 end-to-end WAV files. See [Model Distortion transfer](#model-distortion-transfer). | Run both families after a change to oversampling, a Kind response, the filter path, or the mix path. |
 | Flanger | 24 + 24 end-to-end | 24 strict, 24 end-to-end, 8 controls | 0 | 0 | Complete | Three fresh renders per engine. The maximum isolated residual is `0.000017404618`. | Hold. Re-run the [Flanger proof](#flanger-transfer) after a change to the delay, clock, feedback, or mix path. |
 | Noise Gate | 25 + 2 active Hold rows | 27 close, 8 audible controls | 1 strict | 0 | Isolated proof passes | 165 WAV files. See [Noise Gate transfer](#noise-gate-transfer). | Run the isolated campaign after a change to the gate path. |
-| Phaser | 27 isolated | 27 close | 0 | 0 | End-to-end close recompute pending | 243 isolated WAV files. See [Phaser transfer](#phaser-transfer). | Recompute the full path and all nine audible controls after the integrated rebase. |
+| Phaser | 27 isolated + 27 end-to-end | 27 close, 18 metric, 9 audible | 0 | 0 | Complete close proof | 243 isolated and 178 end-to-end WAV files. See [Phaser transfer](#phaser-transfer). | Hold. Re-run after a change to the allpass, sweep, reset, mix, or proof path. |
 | Field ledger | 458 | 0 proven | — | 439 unlinked | Diagnostic | `python tools/schema/parity_ledger.py --summary`; no A/B audio in the ledger. | Prove active mutations with generated or owned assets. |
 | Musical campaign | Not started | — | — | — | Queued | Local report only after implementation. | Add generated tones, chord, pad, bass, pluck, and tails. |
 
@@ -155,26 +155,50 @@ The clean end-to-end run completed 150 A/B pairs and 300 WAV files from source r
 
 ## Phaser transfer
 
-The clean run `phaser-isolated-20261216T041515_222-0800` renders all 27 frozen
+The clean run `phaser-isolated-20261216T144658_501-0800` renders all 27 frozen
 rows three times per engine. All 27 rows pass the close residual limit. The
-zero-mix row passes sample for sample. The maximum residual RMS is
-`0.000088099474133`. Strict residual values stay in the raw evidence only.
+zero-mix row passes sample for sample. Native repeats match sample for sample.
+The maximum residual RMS is `0.000088062113509`.
 
-The run uses commit `cc4556b73cca627827ecea73b43dcd7fa3df9a2f`. The runner
+The run uses commit `266d65621e632b0e5cfb668d24cb53da0c6a1201`. The runner
 SHA-256 is
-`C98141836B8BB3CB4133414B83342B0CCEFB8375820F677B2DD42DCEEF40E295`.
+`8CFA84000B4C8D00F30F82092A7E2075DF49CC9DE4930CF2BAD062E783D6B17E`.
 It writes 162 case WAV files, 78 paired-dry WAV files, and three common
 dry-input WAV files. The manifest SHA-256 and every preset UUID and hash stay
 frozen.
 
-The close-only acceptance also allows at most two end-to-end native-source
-differences within 2,048 onset frames, 3 dB side-to-mid, or 1.5 dB soft-level.
-The full-path run and its nine audible same-direction controls must be
-recomputed after the integrated rebase.
+The clean run `20261216-150159Z-457e9557d1aa` renders the full native path
+three times per engine. It writes 89 A/B pairs and 178 WAV files for 27 cases
+and four anchors. Eighteen rows are metric passes and nine are audible
+passes. There are no mismatches or blocked rows.
+
+Eleven rows use the close onset limit. Each has a 128-frame difference against
+the fixed 64-frame metric and the documented 2,048-frame close limit. No row
+uses a side-to-mid or soft-level close exception. Exact native repeats pass in
+all 27 rows. The zero-mix row matches the native empty rack exactly.
+
+All nine controls move in the same reference direction. The measured output
+RMS changes in Equator2 and Solstice are:
+
+| Control | Equator2 dB | Solstice dB | Direction |
+| --- | ---: | ---: | --- |
+| Pitch | 0.073335287440361 | 0.155715611783190 | Higher |
+| Resonance | 12.793818991179798 | 12.067424696643890 | Higher |
+| Depth | -1.107999782628518 | -0.087004506074152 | Lower |
+| Rate | 0.484185844257151 | 0.046435267887649 | Higher |
+| Phase Offset | -0.123694929426200 | -0.015703890683383 | Lower |
+| Dry / Wet | 0.514880647821091 | 0.408045679738784 | Higher |
+| Sync | 0.006032718781693 | 0.007304517653598 | Higher |
+| Feedback | -2.183352208163996 | -2.671778617814610 | Lower |
+| Stages | -1.027335293848424 | -0.616692427378542 | Lower |
+
+The end-to-end run uses commit
+`457e9557d1aaa1833049a93af76459522c939d16`. Its runner SHA-256 is
+`345F13B16803F1F104DC03C38F62885F07D9003F11C37FEF670C03BC3666BE90`.
 
 The installed audit renders **Big Trance Stack** for 81,920 frames. Both
-channels stay finite. The peaks are `0.373879015445709` and
-`0.399989247322083`. The unedited in-memory save is byte-identical.
+channels stay finite. The peaks are `0.375389844179153` and
+`0.417429685592651`. The unedited in-memory save is byte-identical.
 
 ## Room Reverb transfer
 
