@@ -14,21 +14,29 @@ For example, a pressure change belongs to the finger that holds a chord. The mix
 
 Smart Chords and the Arpeggiator start off. With both off, notes and gestures play unchanged. With Smart Chords on, each key plays a major or minor triad. A major triad adds four and seven semitones to the key. A minor triad adds three and seven. Solstice omits pitches above MIDI note 127.
 
+By default, all tones start together. With Spread on, the root starts at the key press. Each higher tone starts one subdivision after the preceding tone and stays on until release. An early release cancels tones that have not started.
+
 Each tone takes the strike velocity and channel of its key. Glide, Slide and Press affect the tones on that channel together. A second finger on another MPE member channel keeps its own expression, even at the same pitch. The piano still shows the keys that you hold.
 
 When you release a key, its tones take the release velocity for Lift. Two chords on the same input and channel can share a tone. That tone sounds once and ends with the last key that holds it. A new strike on the same key replaces the previous strike.
 
 ### Play a pattern
 
-The Arpeggiator plays one tone per step in ascending or descending pitch order. With Smart Chords on, it uses the chord tones instead of the original keys. For example, ascending C major plays C, E, G, then C again. Each step uses the strike velocity and current gestures of its key.
+The Arpeggiator plays one tone per step in ascending or descending pitch order. With Smart Chords on, it uses the whole chord immediately and replaces Spread. This keeps each tone on a single grid. For example, ascending C major plays C, E, G, then C again. Each step uses the strike velocity and current gestures of its key.
 
 Each [note stream](MODULATION_SOURCES.md#start-and-release-a-note) starts on the first held key. The first step sounds at that sample. Other keys join the pattern at the next step. A release stops the current tone at the release sample unless another key still holds that tone. When you release the last key, the pattern stops. The next key starts a new pattern.
 
-The rate selects eighth or sixteenth notes. The gate sets the part of each step that sounds, from 1% to 100%. At 100%, the old note ends before the next strike at the same sample. A gate that ends before key release uses zero Lift. The envelope and effects can still produce a tail.
-
-The desktop application uses 120 BPM. Solstice VST3 follows the DAW tempo and uses 120 BPM without a valid tempo. A tempo change keeps the elapsed fraction of the step. A change to rate, gate or direction starts at the next step. A change to either switch or the active chord type releases the old notes. The held keys start again at the next audio block.
+The gate sets the part of each step that sounds, from 1% to 100%. At 100%, the old note ends before the next strike at the same sample. A gate that ends before key release uses zero Lift. The envelope and effects can still produce a tail.
 
 All Notes Off releases the affected notes and removes their keys from the pattern. All Sound Off stops those voices immediately. Reset clears all keys, patterns, voices and effect tails. These actions also cancel future strikes from the affected keys.
+
+### Set the subdivision
+
+Smart Chords and the Arpeggiator share one Subdivision control. Each choice gives an exact fraction or multiple of a beat, from 1/128 beat to 2 beats. The grid includes triplets. One beat is a quarter note, so 1/2 beat gives eighth notes and 1/3 beat gives eighth-note triplets. Double-click Subdivision to restore 1/2 beat.
+
+With Sync on, the desktop application uses 120 BPM. Solstice VST3 follows the DAW tempo and uses 120 BPM without a valid tempo. With Sync off, you set the beat duration from 50 to 2,000 milliseconds. A DAW tempo change then has no effect. Both modes place each event at the first sample at or after its deadline. Short steps retain fractional samples, so the pattern stays in time.
+
+A tempo change keeps the elapsed fraction of the step. A change to the grid, clock mode, free duration, gate or direction starts at the next interval. A change to either note tool, the active Spread switch or the active chord type releases the old notes. The held keys start again at the next audio block.
 
 ### Shape the sound with macros
 
@@ -37,6 +45,20 @@ The [macro dials, faders and X/Y pad](EDITOR_UI.md#lower-workspace) control five
 One macro can reach several destinations. Each [connection](MODULATION_CONNECTIONS.md#apply-the-curve-and-amount) shapes the value with its curve and applies its signed amount. A positive amount raises the destination from its base. A negative amount lowers it. The destination combines the offsets before it limits the result to its range.
 
 Each voice combines the macro with its own gestures and note values. A shared destination receives the macro once for the whole instrument. The destination knob keeps its base mark and shows the movement span and current native value. A held note responds without another strike.
+
+### Edit a transfer curve
+
+The route and Expression graphs share the same normalized transfer curve as the sound engine. The horizontal axis shows input and the vertical axis shows output. A populated curve has 2 to 16 points in order from left to right. The graph uses 0 to 1 on each axis and shows bipolar values in their own units.
+
+Click a point to select it. Drag the point from where you pressed to move it without a jump. An inner point can move between its neighbors. Route endpoints move vertically. Expression endpoints stay fixed. The arrow keys move the selection and Shift gives finer steps.
+
+Each point controls the bend of the segment to its right. Drag the segment handle vertically to bend the line without moving either point. The curvature ranges from −1 to 1. Zero gives a straight segment. On a rising segment, positive curvature delays the rise and negative curvature advances it. Double-click the handle to reset just that segment to zero.
+
+Double-click an empty position inside the graph to add one point there. Insert divides the selected segment at its horizontal midpoint. Delete or Backspace removes the selected inner point. A double-click on a point selects it without adding another point. The graph refuses a seventeenth point and protects both endpoints from deletion.
+
+Points at the same input form a vertical step. At that input, the first point gives the output. The curve leaves the step from the last point at that input. Outside the point range, the nearest endpoint holds its value. Vertical segments and the last point have no bend handle.
+
+During a drag, the graph and native sound follow the preview. Release commits one undo step. Escape restores the original curve without an edit. A save and reopen preserves the point order and bends. Read-only graphs show the same shape without edit actions.
 
 ### Change an effect
 
@@ -67,6 +89,9 @@ An invalid setting or unsupported edit identifies the affected control, route or
 5. A live effect change preserves the tail in both lane modes. A rejected slot change preserves the sound. Cancel restores the base and an unedited save returns the original bytes.
 6. A restored project repeats the pattern from the first new key with the saved settings. Closing the editor leaves DAW notes and automation active.
 7. Native playback works without the reference. A comparison distinguishes the notes sent, the values read back and the sound measured. An unavailable reference gives a reason instead of a match.
+8. At 48 kHz and 120 BPM, 1/128 beat gives offsets 0, 188 and 375 for a spread triad. The Arpeggiator continues at 563 and 750. At a free duration of 500 ms, the same offsets survive a DAW tempo change.
+9. A rising line from `(0,0)` to `(1,1)` with curvature `0.5` gives `0.25` at input `0.5`. The graph, live marker and sound follow the bend. A handle reset restores `0.5` at that input.
+10. A point drag, insertion and deletion each give one undo step. Escape cancels a drag. After a save and reopen, a vertical step gives the first output at the tie and the last output immediately after it.
 
 ## Delivery
 
