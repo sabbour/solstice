@@ -208,7 +208,9 @@ The desktop application and Solstice VST3 must play presets with these three eff
 
 With `Sync` off, `Rate` sets the speed independently of the host tempo. With `Sync` on, `Rate` selects a beat interval. The sweep follows tempo changes without a restart. Without a valid host tempo, Solstice uses 120 BPM.
 
-**Model Distortion (type 12)** gives the user all 25 responses that `Kind` selects. `Input Gain` changes the level into the effect and `Drive` changes the nonlinear response. `Low Cut` and `High Cut` set the frequency limits. `Output Gain` sets the output level.
+**Model Distortion (type 12)** uses `Kind` 0 through 24 to select a response. `Input Gain` changes how hard the sound drives that response. `Drive` changes its shape, quantization, or sample rate. After distortion, `Low Cut` sets the low-pass cutoff and `High Cut` sets the high-pass cutoff. `Output Gain` changes the wet level alone.
+
+At zero `Dry / Wet`, Model Distortion returns the original stereo samples without filtering or delay. This gives the player the same sound as a powered-off slot. At a positive mix, the dry and wet signals share one oversampling path. A half mix gives each signal equal weight. At full mix, the player hears the wet signal alone. A reset restores the prepared state, so the tube response starts without a transient from a cold filter.
 
 **Flanger (type 13)** mixes a short variable delay with the input. `Position` centers the delay sweep, `Depth` sets its range, and `Rate` sets its speed. `Feedback` returns part of the delayed signal to the delay. `Mode` selects the `INVERT` state. `Phase` and `Stereo Width` control the motion of the two channels.
 
@@ -224,6 +226,8 @@ Each family must give these results:
 2. After reset, the same input produces the same samples as a fresh rack. Two copies of an effect keep independent histories.
 3. Each family passes its [exact Equator2 comparison](../design/phase-286-effects.md#prove-the-sound-of-each-family). Each sound control has an audible reference change. A successful load alone gives no sound result.
 4. The installed preset audit covers **Big Trance Stack**, **Hybrid Bass**, and **Sychronized**. A compatible file must compile, resolve its required assets, render native audio, and retain its original bytes. A later failure in the same file remains a failure.
+
+For Model Distortion, the [44-case comparison](../design/phase-286-effects.md#model-distortion-proof) separates 43 wet cases from one transparency control. Both the isolated rack and the complete engine must pass three fresh renders per case. Zero mix must match the native empty rack sample for sample, even though Equator2 filters its dry signal.
 
 ### Show source playback
 

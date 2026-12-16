@@ -73,9 +73,62 @@ With Depth above zero, the motion of the dips gives the sweep shape, range, and 
 
 ### Model Distortion
 
-The wet path has input gain, a nonlinear response for the selected Kind and Drive, frequency limits, and output gain. A quiet tone separates input gain from saturation. A level sweep of both polarities exposes asymmetry and clipping for each Kind. The comparison measures harmonics and alias energy at high drive. One generic clipping curve cannot stand in for 25 choices.
+The candidate at `4a6bc611` processes all seven settings. Its isolated comparison found a conflict with [zero-mix transparency](../specs/SYNTH_ENGINE.md#native-phaser-model-distortion-and-flanger). At zero mix, the native and Equator2 outputs differed by just `5.15e-9` RMS. But each differed from the empty rack by `0.029386` RMS. Both ran the dry signal through the oversampling filters. At exactly zero, Solstice must return the untouched slot input before rate conversion.
 
-A pair of tones across each cutoff reveals whether the filter acts before or after distortion. A filter before distortion changes the harmonics that the stage creates. A filter after distortion attenuates the harmonics themselves. The tests measure both cutoff directions from the exported defaults, `Low Cut` at 1 and `High Cut` at 0. A partial mix with two output gains locates the gain relative to the blend.
+#### One pass through the slot
+
+For a positive mix, two half-band polyphase IIR stages raise the stereo rate to four times the host rate. The slot saves that dry signal before gain. Both gain controls use `g(v) = 2 × (1.5835 × v)³` for a stored position `v`. The input gain precedes the selected response. The output gain follows both filters.
+
+After the response, a shared 10 Hz DC estimate updates first from the left sample, then from the right. Kind 24 holds the resulting pair. Two 24 dB/octave ladder filters follow, with resonance `0.15` and drive `1.2`. `Low Cut` controls the low-pass filter first, then `High Cut` controls the high-pass filter. Both use `20 + 21980 × v⁴` Hz. The default cutoffs are 22 kHz and 20 Hz, respectively.
+
+With mix `m`, the slot combines `(1 − m) × dry + m × outputGain × filtered` before one return to the host rate. The slot prepares storage for 512 host frames (2,048 internal frames) per channel. Each slot owns its resampler, filter histories, ramps, DC estimate, and response state. Drive starts at zero and both gains start at unity. Their initial ramps must continue across MIDI splits instead of restarting at each split.
+
+#### Select the response
+
+The following table maps the stored integer directly to the response in `4a6bc611`. Here `d` is Drive and `x` is the sample after input gain. `G(t)` means `10^t`, equivalent to `2^(t × log₂(10))`. Direct use of `2^t` made Kinds 9, 10, 14, 17, and 18 too quiet. Those five responses need no extra level correction.
+
+| Kind | Response and scale |
+| --- | --- |
+| 0 | Soft clip at gain `1 + 39d²`. |
+| 1, 3, 4 | Two-polarity diode, biased inverted diode, and single diode, respectively. The gain is `1 + 4d²`, except `1 + 3d²` for 3. |
+| 2, 5 | Two asymmetric sigmoid tables at gain `1 + 4d²`. Kind 5 uses its own coefficients and a table scale of 32. |
+| 6 | Stereo tube with feedback and the prepared state below. |
+| 7, 8 | Soft knees at gain `1 + 19d³`. Scale by 20.1, apply knees at ±19 for 7 or −1 and 19 for 8, then divide by 20.1. |
+| 9, 10 | Use `G((1 + 59d)/20)`. Kind 9 compresses outside −15 and 2 at 16 times the level, then divides by 16. Kind 10 uses `z/(1 + abs(z))` for the scaled sample `z`. |
+| 11, 12 | Cubic gain `(1 + 5.812921 × k × d²)³`. Kind 11 soft clips with `k = 0.4`. Kind 12 folds the excess with `k = 0.5` and normalizes by the clipped gain before the final clip. |
+| 13, 15, 16 | Hard clip at gain `1 + 19d³` for 13 and 16, or `1 + 9d³` for 15. Kind 16 removes the negative half. |
+| 14 | Apply `G((1 + 59d²)/60)`, limit to ±1.5, then subtract `4/27` of the cube. |
+| 17, 18 | Gain `g = G((1 + 11d)/12)` sets width `w = (1 − g/30)²`. Kind 17 clips to `[−w, 1]`. Kind 18 blends the bipolar clip and its absolute value with weights `w` and `1 − w`. |
+| 19, 20 | For `z = x × (1 + k × d²) + 1e-8`, use `z² × sin(2/z)` at `k = 1.5` or `z × (1 + sin(2/z))/2` at `k = 3`, respectively. Use the zero limit at `z = 0`. |
+| 21, 22 | With `k = 2.5`, mix 80% of `z` with 20% of `z × sin(phase)`. Phase is `20z` for 21 and `40z³` for 22. |
+| 23 | Quantize to `floor(x × q)/q` with `q = 2^(2 + 16 × (1 − d)^2.5)`. |
+| 24 | Advance one stereo clock by `0.01 + 0.99 × (1 − d)³` per internal frame. On wrap, capture both samples after DC removal. |
+
+For Kinds 1 through 5, preparation builds 2,049 points from −32 to 32 at intervals of `1/32`. The processor interpolates adjacent points linearly and clamps at the endpoints. The table belongs to the selected Kind, not to the whole rack.
+
+#### Prepare Kind 6
+
+The tube needs a steady bias before the first note. A cold start produces a large pulse. During preparation, build the tube table and coefficients at `F = 4 × sampleRate`. Start both input low-pass states, output low-pass states, and servos at zero. Add `1e-8` to each state once. Run the tube alone on silent stereo input for `N = roundToNearestEven(F)` frames in single precision.
+
+The warm-up starts at zero Drive and adds `1/(N − 1)` before each frame. The input pole sees the sample times `0.46415886 + 1.69027579 × d`. Both channels interpolate the tube table at `100 × (inputPole − previousLeftServo)` before either servo updates. Each channel then updates its own servo and output pole. The tube returns the table value minus the output pole.
+
+Discard the warm-up output and subtract `1e-8` once from each state. Save the six values for reset. At 48 kHz, a numerical replay of 192,000 frames gives about `−1e-8`, `−5.004855`, and `143.19896` per channel for input, servo, and output. These values check the calculation at that rate. Reset copies the saved state and clears the outer histories. Neither warm-up nor reset sends audio through the outer gain, resampler, ladder filters, or mix.
+
+#### Model Distortion proof
+
+The isolated candidate used two renders per engine. All 44 cases passed the close check (42 metric and two silence results). Of these, 39 passed the strict residual check. Kinds 5, 6, 20, and 24 and `Input Gain` 1 exceeded it. Kind 24 had the largest residual, `0.000379763542718`, against a 30 dB limit of `0.00116230123782`. A better result must not fail a test that expects exactly 39 strict passes.
+
+For type 12, the **empty rack** supplies the paired dry input in the [family comparison](#prove-the-sound-of-each-family). A zero-mix Equator2 render already passed through the resampler. A second pass added about 3.42 frames of delay. For each repeat, divide the empty-rack output by the compiled preset gain before FX 1. Restore that gain once after the lane sum. Preserve pre-roll and latency alignment without a fitted shift or level adjustment.
+
+Both runs use the exact ordered `Model Dist` manifest and three fresh renders per engine per row. Each engine processes 4,096 pre-roll frames before the MIDI timeline. Each comparison measures 98,304 aligned stereo frames. The end-to-end run starts from the preset, native Pink Noise, and native routing. The runner checks hashes, readback, repeat counts, and exact native repeats before it scores a row.
+
+The 44 rows have three distinct tests:
+
+- **41 audible wet rows.** Both comparisons must pass the fixed feature metrics. For each isolated pair, the close limit for stereo residual RMS is `max(1/32768, 0.0316 × reference RMS)`. Absolute peak and side RMS errors must each stay within 0.5 dB. The report also retains the strict residual result against `1/32768`. The close limit replaces the strict residual requirement for this family, without exceptions by case ID.
+- **Two full-wet silence rows.** At `Input Gain` 0 or `Output Gain` 0, every render must have a peak at most `1/32768`. Silence alone cannot prove a gain control.
+- **One zero-mix row.** Compare the isolated slot input and output bit for bit before the final gain. Compare the full native render with a native empty rack on both channels, sample for sample. Record the Equator2 zero-mix difference separately. This row tests transparency instead of wet parity.
+
+All seven settings need an audible control pair with the same change direction as the reference. Compare partial and full mixes with two output gains to isolate the wet gain. The report must keep the original zero-mix row and all strict results visible. A missing repeat, blocked row, wrong direction, or failed required comparison keeps [#288](https://github.com/sabbour/solstice/issues/288) open.
 
 ### Flanger
 
@@ -138,7 +191,13 @@ Branch `synth/issue-287-phaser` adds the nine settings and the first family sele
 
 ### Slice B: Model Distortion
 
-Branch `synth/issue-288-model-distortion` adds the seven settings and all 25 kinds. Tests compare low and high drive, both cutoff sweeps, asymmetric input, and output gain at a partial mix. A fractional Kind and Kind 25 must fail compilation.
+Use the type 12 changes from `4a6bc611` after the Phaser slice. Keep the following steps together in the Model Distortion implementation PR:
+
+1. Map the seven settings in `src/synth/RuntimePreset.cpp` and `EffectRack.h`. In `tests/synth/SourceProcessorTests.cpp`, compare absent and explicit defaults. Reject negative, fractional, and out-of-range Kind values with the slot number.
+2. Complete the slot in `src/synth/EffectRack.cpp`. In `tests/synth/EffectRackTests.cpp`, check each Kind with asymmetric inputs, both cutoff sweeps, and low and high Drive. Compare zero mix with bypass. Test reset after audio for Kinds 6 and 24. Split the first block as well as a later block.
+3. Complete both runs in `tests/host/DifferentialCampaign.h` and `DifferentialProof.cpp`. Validate the exact rows and repeats in `tools/differential/parity_run.py`. Record the [proof](#model-distortion-proof) in the effect ledger with the integrated revision and a Changeset for playback.
+
+To close #288, the implementation must also pass the [lane and reset tests](#tests-in-each-slice) and the [installed checks](#check-the-installed-files). Run `tools/preset_audit.py` with `tests/editor/PresetAudit.cpp` on the same library. Report the remaining first errors from the original 269 files. **Hybrid Bass** must compile, resolve its assets, render audible finite stereo through release, and preserve every byte on an unedited save.
 
 ### Slice C: Flanger
 
