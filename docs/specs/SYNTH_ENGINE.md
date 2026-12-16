@@ -166,7 +166,11 @@ The runtime effect rack processes Bitcrusher, Simple Distortion, five-band EQ, C
 
 Compressor measures the absolute value of the stereo average before In Gain. Attack and Release control how fast the detector follows this level down to the Threshold floor. Ratio sets the gain reduction for both channels. The wet signal includes In Gain, gain reduction, Out Gain, and soft clipping. Dry / Wet blends this signal with the original input. Each slot keeps its detector level across blocks. Reset restores the initial level.
 
-Room Reverb maps Delay from 0 to 100 ms. Size controls the feedback time, and Damping controls the loss in each reflection cycle. Big Reverb separates early reflections from the late tail. Decay, Density, Damping Gain, Damping Frequency, Pre Delay, Early Gain, Late Gain, and Stereo Width control the tail. Both reverbs use a linear Dry / Wet mix: `Y(m) = Y(0) + m × (Y(1) - Y(0))`. Their constructor allocates fixed delay lines, and the audio thread keeps only index, filter, and feedback state.
+Room Reverb maps Delay from 0 to 100 ms. Size controls the feedback time, and Damping controls the loss in each reflection cycle. Both reverbs use a linear Dry / Wet mix: `Y(m) = Y(0) + m × (Y(1) - Y(0))`. The constructor allocates the delay lines before audio starts.
+
+Big Reverb has 16 pairs of early reflections and a separate late tail. Room Size sets the travel times for both paths. Pre Delay adds `0.1 + 119.9 × Pre Delay²` ms to the early reflections. Decay sets the early reflection levels and the feedback in both paths.
+
+The late path mixes the direct signal with four delay stages. Each stage has two modulated allpass filters and a fixed delay. Density sets the allpass gain. Damping Gain and Damping Frequency shape the high frequencies in the feedback between pairs of stages. Early Gain, Late Gain, and Stereo Width change the output mix without a change to the feedback.
 
 Depth sets the Chorus delay range. Speed sets the modulation rate. Stereo Width changes the phase of the right delay relative to the left delay. At zero Dry / Wet, Chorus passes both channels unchanged. The wet path uses a band limit and a small gain correction near 2.25 kHz. Chorus keeps separate state in each slot. A processor reset clears the delay and restarts the modulation.
 

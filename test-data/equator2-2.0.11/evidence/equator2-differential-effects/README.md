@@ -34,7 +34,7 @@ Each family follows one cycle: select a representative and a control, confirm or
 | Room Reverb | 12 + 1 self-control | 13 | 0 | 0 | Merged #281 | 45 pairs, 90 WAV files. Run `python tools\differential\parity_run.py --filter "Room Reverb"`. | Hold. |
 | Model Delay | 46 | 34 metric passes | 12 | 0 | Full family completed twice with no protected regressions | Full 82-row reports at `model-grain-delay-isolated-20261215T031925_776-0800` and `model-grain-delay-isolated-20261215T033426_203-0800`; each has 328 case WAV files and 2 dry inputs. Both runs use EffectRack source hash `B9BFC9CE4A36788CA7CBCC8AD7FE8EB550E11C0CAC71AE5DB45B113C5B5D9D6A`. | Resolve the 12 remaining mismatches one at a time. |
 | Grain Delay | 36 | 3 metrics, 874 / 1,512 | 33 | 0 | Exact, hold | Included in the same fresh 82-row report. | Resume after the Model Delay transfer fix. |
-| Big Reverb | 30 + 1 self-control | 1 control | 30 strict | 0 | Late-tail unresolved | Fresh 31-row report at `20261215-081404Z-reverb`; maximum residual is `0.0138705`. | Confirm one tail mechanism, then run the focused control and all 30 strict cases. |
+| Big Reverb | 30 + 1 self-control | 31 | 0 | 0 | All isolated cases pass | 93 A/B pairs. The maximum residual is `0.000013894885889`. | Run the [Big Reverb proof](#big-reverb-parity) after a change to either path. |
 | Compressor | 22 | 22 | 0 | 0 | All isolated cases pass | 88 case WAV files and 2 dry inputs. See [Compressor transfer](#compressor-transfer). | Run the isolated campaign after a change to the detector or wet path. |
 | Field ledger | 458 | 0 proven | — | 439 unlinked | Diagnostic | `python tools/schema/parity_ledger.py --summary`; no A/B audio in the ledger. | Prove active mutations with generated or owned assets. |
 | Musical campaign | Not started | — | — | — | Queued | Local report only after implementation. | Add generated tones, chord, pad, bass, pluck, and tails. |
@@ -84,7 +84,7 @@ Run `python tools\differential\parity_run.py --filter "Room Reverb" --no-web-aud
 
 ## Big Reverb parity
 
-The [strict Big reverb report](reverb-family-matrix.json) reruns all frozen 31 Big Reverb cases. Each case uses three fresh Equator2 and Solstice renders. The valid parity matrix excludes the Dry / Wet zero self-control. It contains 30 Big cases. The native compiler accepts all 31 cases, and the frozen preset hashes remain unchanged.
+The [Big Reverb report](reverb-family-matrix.json) records 30 strict isolated passes and one separate Dry / Wet zero self-control pass. Each case uses three fresh Equator2 and Solstice renders. The preset hashes and paired dry render hashes match the original 31 cases.
 
 The Big matrix contains one type case, Room Size, Decay, Density, Damping Gain, Damping Frequency, Pre Delay, Early Gain, Late Gain, and Stereo Width at `0`, `0.5`, and `1`, plus Dry / Wet at `0.5` and `1`.
 
@@ -92,13 +92,33 @@ Each valid case uses a fresh Equator2 Dry / Wet zero render as the rack input. I
 
 For case `c`, the isolated rack residual is `R(c) = RMS(E2(c) - Rack(E2(dry), c))`. A valid case must be audible, complete every paired and render-level transfer metric, and match every metric. Each note-off tail has four consecutive 4,096-frame segments. Each segment records level and decay from its first half to its second half. The residual must not exceed the measured repeat-noise sum plus the silence floor. The resulting bound is `0.000030517578125`.
 
-The 30 Big cases complete the new 20-metric tail contract and still fail every strict case. Big feeds its late comb bank with independent left and right inputs and no allpass lattice. Four sparse late taps use cross-channel coefficients. Endpoint tap timing corrects Room Size 0 and 1, and endpoint early taps correct Late Gain 0. The Room Size 0 case places its first sparse tap at 7,656 frames. The zero Density, 0.5 Pre Delay, and maximum Late Gain cases use lighter early reflections. A 3 Hz direct-path low cut applies where the endpoint probes show a lower residual. Zero Decay and zero Density use a 4 Hz low cut for their low-band response. Long pre-delay, zero-decay, and maximum-decay cases use their measured fourth tap. All 30 cases improve on the direct comb-tail baseline, and 98 more metrics pass. Mean residual falls from `0.006653554876515` to `0.006153839803782`, and maximum residual falls from `0.015136742894358` to `0.013870539298368`. Tail 1 segment level and decay pass counts are `[2, 2, 19, 19]` and `[0, 3, 3, 1]`. Tail 2 counts are `[1, 1, 18, 17]` and `[1, 20, 5, 1]`.
+Late Gain zero isolates 16 stereo reflection pairs. At 48 kHz, the first pair arrives 6,345 and 6,802 frames after the input. Early Gain zero isolates the direct signal and the late feedback loop. The first two returns span frames 1,580–1,581 and 1,724–1,725. At minimum Density, each return has 0.09 times the direct mono gain. At maximum Density, the ratio is 0.49. Two modulated allpass filters in each stage account for this gain and the later echoes.
+
+All 2,250 isolated transfer metrics pass, including 600 tail metrics. Maximum Decay gives the largest residual in both the focused run and the full run. The end-to-end comparison uses the native noise source and remains a separate mismatch.
 
 | Family | Valid cases | Strict passes | Mean residual | Maximum residual | Maximum residual ratio |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Big Reverb | 30 | 0 | 0.006153839803782 | 0.013870539298368 | 0.784128232427738 |
+| Big Reverb | 30 | 30 | 0.000002942167329 | 0.000013894885889 | 0.000512249461266 |
 
-The residual ratio remains diagnostic. It is no longer an acceptance threshold. This run proves the 30-case deterministic single-realization matrix. Independent noise realizations, end-to-end source parity, and the other 512 effect fixtures remain outside this proof.
+The local run `big-proof-389483baae8648b98ce1e4f53000ccff-reverb` contains 93 A/B pairs. The x64 Release runner used Equator2 2.5.2.
+
+| File | SHA-256 |
+| --- | --- |
+| `EffectRack.cpp` | `2FD9BB4DAB8243998C9091378F7F615299ABE207FAB1916AA2E5C64FCD3BCC9E` |
+| `solstice_tests_host_differential.exe` | `3A6B2BFADFDD5755735D718BE96A90E05C3053825606DCD1E7BE892E63DCCE18` |
+| `Equator2.vst3` | `CE44F48D4A9FDE9272E8AF87702786659A3354F55AF9BB3F4F6DF3DAD1233280` |
+
+Run the maximum Decay case and its control first. Then clear the filter for the full family.
+
+```powershell
+$env:SOLSTICE_REAL_HOST = '1'
+$runner = '.\build\x64-release\tests\host\solstice_tests_host_differential.exe'
+$env:SOLSTICE_DIFFERENTIAL_FILTER = 'Big Reverb Decay/1'
+& $runner '--test-case=Big Reverb family matrix diagnostic'
+Remove-Item Env:\SOLSTICE_DIFFERENTIAL_FILTER
+& $runner '--test-case=Big Reverb family matrix diagnostic'
+```
+
 The [Utility Gain sweep](utility-gain.jsonl) adds three cases. Both engines mute at `0`. Both increase their own RMS by 36 dB from `0.5` to `1`. Their absolute RMS differs at both nonzero values.
 
 The focused run has 24 cases. It records two silence matches, 11 audio mismatches, and 11 native rejections. The remaining 218 cases that compile have no audio result.
