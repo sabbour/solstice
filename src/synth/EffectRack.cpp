@@ -1,6 +1,7 @@
 #include "EffectRack.h"
 #include "Biquad.h"
 #include "Modulation.h"
+#include "RuntimePreset.h"
 
 #include <algorithm>
 #include <array>
@@ -413,6 +414,7 @@ constexpr double minimumTempo = 30.0;
 constexpr std::array<double, 17> delayBeats {
     0.0, 1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 3.0 / 16.0, 1.0 / 4.0,
     3.0 / 8.0, 2.0 / 3.0, 1.0, 1.5, 2.0, 3.0, 16.0 / 3.0, 8.0, 12.0, 16.0};
+constexpr double minimumModelSeconds = 0.005;
 
 // Keep the synth's 512-frame history origin when a caller splits a render block.
 constexpr int grainBlockFrames = 512;
@@ -464,7 +466,9 @@ std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate) noe
             config.type == EffectType::SimpleDelay || config.delay.link ? 1 : channel], 0.25);
         const auto beats = delayBeats[static_cast<std::size_t> (
             std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
-        const auto seconds = config.delay.sync ? beats * 60.0 / minimumTempo : 2.0 * raw;
+        auto seconds = config.delay.sync ? beats * 60.0 / minimumTempo : 2.0 * raw;
+        if (config.type == EffectType::ModelDelay && config.modelDelay.model != 2)
+            seconds = std::max (minimumModelSeconds, seconds);
         frames = std::max (frames, rate * seconds);
     }
     return static_cast<std::size_t> (std::ceil (frames)) + 3;
@@ -507,7 +511,7 @@ struct DelayLine
     {
     }
 
-    double read (std::size_t channel, double frames) const noexcept
+    double read (std::size_t channel, double frames, std::size_t currentBlockFrames = 0) const noexcept
     {
         const auto size = history.size();
         frames = std::clamp (frames, 1.0, static_cast<double> (size - 2));
@@ -515,9 +519,9 @@ struct DelayLine
         const auto fraction = frames - static_cast<double> (offset);
         const auto index = head >= offset ? head - offset : head + size - offset;
         const auto next = (index == 0 ? size : index) - 1;
-        // Unwritten samples read as silence, including after a reset or at a longer tap.
-        const double a = offset <= valid ? history[index][channel] : 0.0;
-        const double b = offset < valid ? history[next][channel] : 0.0;
+        // Model taps read the preceding blocks. Check both sides of a fractional tap.
+        const double a = offset <= valid && offset > currentBlockFrames ? history[index][channel] : 0.0;
+        const double b = offset < valid && offset >= currentBlockFrames ? history[next][channel] : 0.0;
         return a + fraction * (b - a);
     }
 
@@ -708,8 +712,6 @@ double loopGain (double raw, double fallback) noexcept
     return std::min (0.999, unit (raw, fallback));
 }
 
-constexpr double modelZeroLengthMidGain = 0.324;
-constexpr double modelZeroLengthSideGain = 0.285;
 constexpr double modelPingPongFeedbackGain = 0.8;
 constexpr double modelPassQ = 1.212;
 
@@ -738,31 +740,34 @@ struct DelayState
             cross = unit (model.crossover, 0.0) * (modelType == 0 ? 0.5 : 1.0);
             width = unit (model.width, 1.0);
             driveGain = std::pow (10.0, unit (model.drive, 0.0));
-            inputGain = std::pow (modelType == 0 ? 10.0 : 10.3, unit (model.inputGain, 0.0));
+            inputGain = std::pow (modelType == 2 ? 10.3 : 10.0, unit (model.inputGain, 0.0));
             const auto slew = unit (model.slew, 0.5);
-            slewAmount = slew;
-            tapSpeed = 1.0 / (1.0 + rate * 0.1 * slew);
+            // At 48 kHz the Model 1 glide changes in steps of 16 frames.
+            const auto slewFrames = modelType == 0 ? 1229.0 : 81.0 + 16.0 * std::floor (624.0 * slew);
+            tapSpeed = modelType == 2 ? 1.0 / (1.0 + rate * 0.1 * slew)
+                                      : std::min (1.0, 48000.0 / (rate * slewFrames));
             const auto filterAngle = [this] (double raw)
             {
-                const auto frequency = 20.0 * std::pow (modelType == 0 ? 750.0 : 1037.5, raw);
+                const auto frequency = 20.0 * std::pow (modelType == 2 ? 1037.5 : 750.0, raw);
                 return detail::frequencyAngle (frequency, rate);
             };
-            const auto q = modelType == 0 ? modelPassQ : butterworth;
+            const auto q = modelType == 2 ? butterworth : modelPassQ;
             highPass = detail::Biquad (detail::BiquadResponse::Highpass,
                 filterAngle (unit (model.highPass, 0.0)), q);
             lowPass = detail::Biquad (detail::BiquadResponse::Lowpass,
                 filterAngle (unit (model.lowPass, 1.0)), q);
-            if (modelType == 0)
+            if (modelType != 2)
             {
                 modelDcCoefficient = 1.0 - std::exp (-2.0 * detail::pi * 10.0 / rate);
-                // The first echo and the repeat both contain a second low pass at 19.2 kHz at 48 kHz.
-                tone = detail::Biquad (detail::BiquadResponse::Lowpass, 0.8 * detail::pi, butterworth);
+                if (modelType == 1)
+                    holdFrames = static_cast<int> (32.0 / (1.0 + 15.0 * unit (model.tone, 1.0)));
+                const auto angle = modelType == 1 ? detail::frequencyAngle (10000.0, rate) : 0.8 * detail::pi;
+                tone = detail::Biquad (detail::BiquadResponse::Lowpass, angle, butterworth);
                 driveSlope = std::hypot (0.3, 0.6 * driveGain);
             }
             else
             {
-                const auto cutoff = (modelType == 1 ? 12000.0 : 6000.0)
-                    * std::pow (0.05, 1.0 - unit (model.tone, 1.0));
+                const auto cutoff = 6000.0 * std::pow (0.05, 1.0 - unit (model.tone, 1.0));
                 tone = detail::Biquad (detail::BiquadResponse::Lowpass,
                     detail::frequencyAngle (cutoff, rate), butterworth);
             }
@@ -783,24 +788,16 @@ struct DelayState
             const auto beats = delayBeats[static_cast<std::size_t> (
                 std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
             const auto delay = rate * (timing.sync ? beats * 60.0 / bpm : 2.0 * raw);
-            if (kind == EffectType::ModelDelay && modelType == 2)
-                target[ch] = delay / detail::pi;
+            if (kind == EffectType::ModelDelay)
+                target[ch] = modelType == 2 ? delay / detail::pi : std::max (rate * minimumModelSeconds, delay);
             else
-            {
-                const auto offset = kind == EffectType::ModelDelay && modelType == 0 ? 0.0 : 1.0;
-                target[ch] = offset + delay;
-            }
+                target[ch] = 1.0 + delay;
         }
-        if (line.valid == 0)
-        {
+        if (line.valid == 0 && (kind != EffectType::ModelDelay || modelType == 2))
             tap = target;
-            if (kind == EffectType::ModelDelay && modelType == 1)
-                for (auto& value : tap)
-                    value *= 1.0 - 0.1 * std::pow (slewAmount, 4.0);
-        }
     }
 
-    // Equator2 model 0 shares one DC state between its left and right samples.
+    // Models 0 and 1 share one DC state between their left and right samples.
     // This removes only mid-channel DC and leaks low frequencies to the other side.
     void blockSharedDc (std::array<double, 2>& value, double& state) const noexcept
     {
@@ -811,7 +808,28 @@ struct DelayState
         }
     }
 
-    void process (float& left, float& right) noexcept
+    void clockInput (std::array<double, 2>& value) noexcept
+    {
+        if (++holdPhase == holdFrames)
+        {
+            previous = held;
+            held = value;
+            holdPhase = 0;
+        }
+        // The input blends a held sample with a ramp from the previous sample.
+        const double mix = 0.5 * (1.0 - static_cast<double> (holdPhase) / holdFrames);
+        for (std::size_t ch = 0; ch < 2; ++ch)
+            value[ch] = held[ch] + mix * (previous[ch] - held[ch]);
+    }
+
+    double filter (double signal, std::size_t ch) noexcept
+    {
+        signal = highPass.process (signal, highHistory[ch]);
+        signal = lowPass.process (signal, lowHistory[ch]);
+        return tone.process (signal, toneHistory[ch]);
+    }
+
+    void process (float& left, float& right, std::size_t frame) noexcept
     {
         if (kind == EffectType::SimpleDelay)
         {
@@ -834,53 +852,55 @@ struct DelayState
         std::array<double, 2> delayed {};
         for (std::size_t ch = 0; ch < 2; ++ch)
         {
-            tap[ch] += (target[ch] - tap[ch]) * tapSpeed;
-            delayed[ch] = line.read (ch, tap[ch]);
+            const auto distance = target[ch] - tap[ch];
+            if (modelType == 2)
+            {
+                tap[ch] += distance * tapSpeed;
+                delayed[ch] = line.read (ch, tap[ch]);
+                continue;
+            }
+            // The tap advances in thousandths of a frame, even at the end of the glide.
+            const auto step = std::ceil (std::abs (distance) * tapSpeed * 1000.0) / 1000.0;
+            tap[ch] += std::copysign (std::min (step, std::abs (distance)), distance);
+            const auto raw = line.read (ch, tap[ch], frame % StereoBlock::frames);
+            delayed[ch] = (driveGain / driveSlope) * std::tanh (driveSlope * filter (raw, ch));
         }
 
         std::array<double, 2> next = input;
         if (kind == EffectType::ModelDelay)
         {
-            // Ping Pong copies the raw left tap to the right line. Feedback uses the DC-blocked return.
+            // Ping Pong sends the left return to the right line before DC removal.
             const auto leftTap = delayed[0];
-            if (modelType == 0)
+            if (modelType != 2)
             {
-                blockSharedDc (next, modelInputDcState);
+                if (modelType == 0)
+                    blockSharedDc (next, modelInputDcState);
                 blockSharedDc (delayed, modelOutputDcState);
             }
             const auto mono = 0.5 * (next[0] + next[1]);
             for (std::size_t ch = 0; ch < 2; ++ch)
             {
-                double signal = pingPong
+                next[ch] = pingPong
                     ? (ch == 0 ? inputGain * mono
                                      + modelPingPongFeedbackGain * feedback[0] * delayed[1]
                                : leftTap)
                     : inputGain * next[ch] + feedback[ch]
                         * ((1.0 - cross) * delayed[ch] + cross * delayed[1 - ch]);
-                if (modelType == 0)
-                    signal = std::tanh (0.8 * signal) / 0.8;
-                else
-                {
-                    const auto saturationAmount = 1.0 + 0.5 * modelType;
-                    signal = std::tanh (signal * driveGain * saturationAmount) / saturationAmount;
-                }
-                signal = highPass.process (signal, highHistory[ch]);
-                signal = lowPass.process (signal, lowHistory[ch]);
-                next[ch] = tone.process (signal, toneHistory[ch]);
-                if (modelType == 0)
-                    next[ch] = (driveGain / driveSlope) * std::tanh (driveSlope * next[ch]);
             }
+            if (modelType == 1)
+            {
+                clockInput (next);
+                blockSharedDc (next, modelInputDcState);
+            }
+            for (std::size_t ch = 0; ch < 2; ++ch)
+                next[ch] = modelType == 2 ? filter (std::tanh (next[ch] * driveGain * 2.0) / 2.0, ch)
+                                          : std::tanh (0.8 * next[ch]) / 0.8;
         }
         line.write (next[0], next[1]);
         if (kind == EffectType::ModelDelay && ! pingPong)
         {
-            auto mid = 0.5 * (delayed[0] + delayed[1]);
-            auto side = 0.5 * width * (delayed[0] - delayed[1]);
-            if (modelType == 0 && target[0] == 0.0 && target[1] == 0.0 && wet[0] == 0.5)
-            {
-                mid *= modelZeroLengthMidGain;
-                side *= modelZeroLengthSideGain;
-            }
+            const auto mid = 0.5 * (delayed[0] + delayed[1]);
+            const auto side = 0.5 * width * (delayed[0] - delayed[1]);
             delayed = {mid + side, mid - side};
         }
         left = finiteSample (dry[0] * input[0] + wet[0] * delayed[0]);
@@ -891,6 +911,10 @@ struct DelayState
     {
         line.reset();
         tap = target;
+        if (kind == EffectType::ModelDelay && modelType != 2)
+            tap = {};
+        held = previous = {};
+        holdPhase = 0;
         lowHistory = highHistory = toneHistory = {};
         modelInputDcState = modelOutputDcState = 0.0;
     }
@@ -900,7 +924,9 @@ struct DelayState
     DelayTimingConfig timing;
     double rate, tempo = 0.0, tapSpeed = 1.0;
     std::array<double, 2> dry {}, wet {}, feedback {}, target {}, tap {};
-    double cross = 0.0, width = 1.0, driveGain = 1.0, slewAmount = 0.5;
+    double cross = 0.0, width = 1.0, driveGain = 1.0;
+    int holdFrames = 1, holdPhase = 0;
+    std::array<double, 2> previous {}, held {};
     double inputGain = 1.0, driveSlope = 1.0;
     bool pingPong = false;
     int modelType = 0;
@@ -1436,7 +1462,7 @@ struct SlotState
             case EffectType::ModelDelay:
                 delay->prepareTempo (bpm);
                 for (std::size_t frame = 0; frame < frames; ++frame)
-                    delay->process (left[frame], right[frame]);
+                    delay->process (left[frame], right[frame], frame);
                 break;
             case EffectType::GrainDelay:
                 grainDelay->prepareTempo (bpm);

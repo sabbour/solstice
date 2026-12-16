@@ -782,6 +782,23 @@ TEST_CASE("Room Reverb Dry Wet follows the sample mix law")
     }
 }
 
+namespace
+{
+template<std::size_t Frames>
+void settledModelDelay (const EffectRackConfig& config, LaneBuffer<Frames>& lanes, double rate = 48000.0)
+{
+    EffectRack rack (config, rate);
+    LaneBuffer<64> silence;
+    for (int block = 0; block < 512; ++block)
+        rack.processBlock (silence.fx1Left.data(), silence.fx1Right.data(),
+                           silence.fx2Left.data(), silence.fx2Right.data(), 64);
+    for (std::size_t start = 0; start < Frames; start += 64)
+        rack.processBlock (lanes.fx1Left.data() + start, lanes.fx1Right.data() + start,
+                           lanes.fx2Left.data() + start, lanes.fx2Right.data() + start,
+                           std::min<std::size_t> (64, Frames - start));
+}
+}
+
 TEST_CASE("Model Delay filters wet audio and can send feedback to the other channel")
 {
     EffectRackConfig config;
@@ -794,20 +811,20 @@ TEST_CASE("Model Delay filters wet audio and can send feedback to the other chan
     effect.modelDelay.feedback = 0.5;
     effect.modelDelay.pingPong = true;
     effect.modelDelay.lowPass = 1.0;
-    LaneBuffer<256> echoes;
+    LaneBuffer<1024> echoes;
     echoes.fx1Left[0] = 1.0F;
-    process (config, echoes);
+    settledModelDelay (config, echoes);
     CHECK(echoes.fx1Left[0] == 0.0F);
-    CHECK(echoes.fx1Left[1] > 0.1F);
-    CHECK(echoes.fx1Right[2] > 0.01F);
-    CHECK(echoes.fx1Left[3] > 0.05F);
+    CHECK(echoes.fx1Left[240] > 0.1F);
+    CHECK(echoes.fx1Right[480] > 0.01F);
+    CHECK(echoes.fx1Left[723] > 0.05F);
 
     effect.modelDelay.drive = 1.0;
-    LaneBuffer<256> driven;
+    LaneBuffer<512> driven;
     driven.fx1Left[0] = 0.01F;
-    process (config, driven);
-    CHECK(driven.fx1Left[1] > 0.01F);
-    CHECK(driven.fx1Right[2] > 0.01F);
+    settledModelDelay (config, driven);
+    CHECK(driven.fx1Left[240] > 0.01F);
+    CHECK(driven.fx1Right[480] > 0.01F);
 
     effect.modelDelay.drive = 0.0;
     effect.modelDelay.lowPass = 0.2;
@@ -815,8 +832,8 @@ TEST_CASE("Model Delay filters wet audio and can send feedback to the other chan
     LaneBuffer<4096> low, high;
     sine (low.fx1Left, 40.0, 48000.0);
     sine (high.fx1Left, 8000.0, 48000.0);
-    process (config, low);
-    process (config, high);
+    settledModelDelay (config, low);
+    settledModelDelay (config, high);
     CHECK(rms (high.fx1Left, 512) < 0.1 * rms (low.fx1Left, 512));
 }
 
@@ -832,7 +849,7 @@ TEST_CASE("Model Delay uses the measured full-range transfer at 48 kHz")
     effect.modelDelay.feedback = 0.0;
     LaneBuffer<2048> lanes;
     lanes.fx1Left[0] = 0.1F;
-    process (config, lanes);
+    settledModelDelay (config, lanes);
     CHECK(lanes.fx1Left[1919] == 0.0F);
     CHECK(lanes.fx1Left[1920] == doctest::Approx (0.0318756).epsilon (1.0e-5));
     CHECK(lanes.fx1Left[1921] == doctest::Approx (0.0732050).epsilon (1.0e-5));
@@ -852,9 +869,9 @@ TEST_CASE("Model Delay Ping Pong returns the right channel after DC removal")
     LaneBuffer<4096> direct, feedback;
     direct.fx1Left[0] = feedback.fx1Left[0] = 0.1F;
     effect.modelDelay.feedback = 0.0;
-    process (config, direct);
+    settledModelDelay (config, direct);
     effect.modelDelay.feedback = 0.5;
-    process (config, feedback);
+    settledModelDelay (config, feedback);
 
     constexpr std::size_t echo = 1920;
     CHECK(feedback.fx1Left[echo + 1] == direct.fx1Left[echo + 1]);
@@ -863,7 +880,7 @@ TEST_CASE("Model Delay Ping Pong returns the right channel after DC removal")
           == doctest::Approx (-0.0000326765).epsilon (1.0e-4));
 }
 
-TEST_CASE("Model Delay uses the measured zero-length wet state")
+TEST_CASE("Model Delay keeps a five millisecond minimum tap at every mix")
 {
     EffectRackConfig config;
     config.routing = EffectRouting::Parallel;
@@ -873,12 +890,102 @@ TEST_CASE("Model Delay uses the measured zero-length wet state")
     effect.delay.length = {0.0, 0.0};
     effect.modelDelay.wet = 0.5;
     effect.modelDelay.feedback = 0.0;
-    LaneBuffer<8> lanes;
+    LaneBuffer<512> lanes;
     lanes.fx1Left[0] = 1.0F;
-    process (config, lanes);
+    settledModelDelay (config, lanes);
     CHECK(lanes.fx1Left[0] == 0.5F);
-    CHECK(lanes.fx1Left[1] == doctest::Approx (0.0399467).epsilon (1.0e-5));
-    CHECK(lanes.fx1Left[2] == doctest::Approx (0.0878986).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[239] == 0.0F);
+    CHECK(lanes.fx1Left[240] == doctest::Approx (0.5 * 0.262424).epsilon (1.0e-5));
+    effect.modelDelay.wet = 1.0;
+    LaneBuffer<512> twice;
+    twice.fx1Left[0] = 1.0F;
+    settledModelDelay (config, twice, 96000.0);
+    CHECK(twice.fx1Left[479] == 0.0F);
+    CHECK(twice.fx1Left[480] > 0.0F);
+}
+
+TEST_CASE("Model Delay reads the previous block before it filters the short return")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::ModelDelay;
+    effect.enabled = true;
+    effect.delay.length.fill (0.001);
+    effect.modelDelay.wet = 1.0;
+    effect.modelDelay.feedback = 0.0;
+    EffectRack rack (config);
+    LaneBuffer<512> lanes;
+    const auto block = [&]
+    {
+        rack.processBlock (lanes.fx1Left.data(), lanes.fx1Right.data(),
+                           lanes.fx2Left.data(), lanes.fx2Right.data(), 512);
+    };
+    for (int i = 0; i < 16; ++i)
+        block();
+    lanes.fx1Left[511] = 0.1F;
+    block();
+    CHECK_FALSE(hasAudio (lanes.fx1Left));
+    block();
+    CHECK(lanes.fx1Left[239] == doctest::Approx (0.0318756).epsilon (1.0e-5));
+    CHECK(lanes.fx1Left[240] > 0.07F);
+    LaneBuffer<1024> combined;
+    combined.fx1Left[511] = 0.1F;
+    rack.reset();
+    lanes = {};
+    for (int i = 0; i < 16; ++i)
+        block();
+    rack.processBlock (combined.fx1Left.data(), combined.fx1Right.data(),
+                       combined.fx2Left.data(), combined.fx2Right.data(), 1024);
+    CHECK(combined.fx1Left[512 + 239] == doctest::Approx (0.0318756).epsilon (1.0e-5));
+}
+
+TEST_CASE("Model Delay Tone clocks the input across blocks and Slew moves the first echo")
+{
+    const auto firstEcho = [] (double tone, double slew, std::size_t impulse)
+    {
+        EffectRackConfig config;
+        config.routing = EffectRouting::Parallel;
+        auto& effect = config.slots[0];
+        effect.type = EffectType::ModelDelay;
+        effect.enabled = true;
+        effect.modelDelay.model = 1;
+        effect.modelDelay.tone = tone;
+        effect.modelDelay.slew = slew;
+        effect.modelDelay.wet = 1.0;
+        effect.modelDelay.feedback = 0.0;
+        EffectRack rack (config);
+        const auto run = [&]
+        {
+            std::size_t echo = 0;
+            for (std::size_t start = 0; start < 31000; start += 511)
+            {
+                LaneBuffer<511> lanes;
+                if (impulse >= start && impulse < start + 511)
+                    lanes.fx1Left[impulse - start] = 0.1F;
+                rack.processBlock (lanes.fx1Left.data(), lanes.fx1Right.data(),
+                                   lanes.fx2Left.data(), lanes.fx2Right.data(), 511);
+                for (std::size_t i = 0; i < 511 && echo == 0; ++i)
+                    if (std::abs (lanes.fx1Left[i]) > 1.0e-6F)
+                        echo = start + i;
+            }
+            return echo;
+        };
+        const auto first = run();
+        rack.reset();
+        CHECK(run() == first);
+        return first;
+    };
+    CHECK(firstEcho (1.0, 0.0, 5121) == 29121);
+    CHECK(firstEcho (0.5, 0.0, 5121) == 0);
+    CHECK(firstEcho (0.5, 0.0, 5120) == 29120);
+    CHECK(firstEcho (0.0, 0.0, 5151) == 29151);
+    const auto medium = firstEcho (1.0, 0.5, 5121);
+    const auto slow = firstEcho (1.0, 1.0, 5121);
+    CHECK(medium > 29030);
+    CHECK(medium < 29060);
+    CHECK(slow > 27500);
+    CHECK(slow < 27650);
 }
 
 TEST_CASE("Model Delay applies measured Input Gain softening")
@@ -894,10 +1001,10 @@ TEST_CASE("Model Delay applies measured Input Gain softening")
         effect.modelDelay.inputGain = inputGain;
         effect.modelDelay.wet = 1.0;
         effect.modelDelay.feedback = 0.0;
-        LaneBuffer<8> lanes;
+        LaneBuffer<256> lanes;
         lanes.fx1Left[0] = 1.0F;
-        process (config, lanes);
-        return std::array<float, 2> {lanes.fx1Left[1], lanes.fx1Left[2]};
+        settledModelDelay (config, lanes);
+        return std::array<float, 2> {lanes.fx1Left[240], lanes.fx1Left[241]};
     };
     CHECK(render (0.5)[0] == doctest::Approx (0.385371).epsilon (1.0e-5));
     CHECK(render (0.5)[1] == doctest::Approx (0.808205).epsilon (1.0e-5));
@@ -920,10 +1027,10 @@ TEST_CASE("Model Delay keeps its transfer continuous across rates and near defau
         effect.modelDelay.lowPass = lowPass;
         effect.modelDelay.highPass = highPass;
         effect.modelDelay.slew = slew;
-        LaneBuffer<8> lanes;
+        LaneBuffer<512> lanes;
         lanes.fx1Left[0] = 1.0F;
-        process (config, lanes, rate);
-        return lanes.fx1Left[1];
+        settledModelDelay (config, lanes, rate);
+        return lanes.fx1Left[static_cast<std::size_t> (0.005 * rate)];
     };
     const auto defaultValue = render (48000.0, 1.0, 0.0, 0.5);
     CHECK(defaultValue == doctest::Approx (0.262424).epsilon (1.0e-5));
@@ -950,10 +1057,10 @@ TEST_CASE("Model Delay applies Drive after the measured transfer")
         effect.modelDelay.drive = drive;
         effect.modelDelay.wet = 1.0;
         effect.modelDelay.feedback = 0.0;
-        LaneBuffer<8> lanes;
+        LaneBuffer<256> lanes;
         lanes.fx1Left[0] = 1.0F;
-        process (config, lanes);
-        return lanes.fx1Left[1];
+        settledModelDelay (config, lanes);
+        return lanes.fx1Left[240];
     };
     CHECK(driveRender (0.0) == doctest::Approx (0.262424).epsilon (1.0e-5));
     CHECK(driveRender (0.5)
@@ -976,13 +1083,13 @@ TEST_CASE("Model Delay ping pong injects mono audio left and alternates feedback
     effect.modelDelay.feedback = 0.5;
     effect.modelDelay.pingPong = true;
     effect.modelDelay.lowPass = 1.0;
-    LaneBuffer<8> lanes;
+    LaneBuffer<512> lanes;
     lanes.fx1Left[0] = 1.0F;
-    process (config, lanes);
-    CHECK(lanes.fx1Left[1] > 0.1F);
-    CHECK(std::abs (lanes.fx1Right[1]) < 1.0e-3F);
-    CHECK(lanes.fx1Left[2] > 0.0F);
-    CHECK(lanes.fx1Right[2] > 0.01F);
+    settledModelDelay (config, lanes);
+    CHECK(lanes.fx1Left[240] > 0.1F);
+    CHECK(std::abs (lanes.fx1Right[240]) < 1.0e-3F);
+    CHECK(lanes.fx1Left[241] > 0.0F);
+    CHECK(lanes.fx1Right[480] > 0.01F);
 }
 
 TEST_CASE("Model Delay ping pong right line repeats the left output without feedback")
@@ -998,7 +1105,7 @@ TEST_CASE("Model Delay ping pong right line repeats the left output without feed
     effect.modelDelay.pingPong = true;
     LaneBuffer<8192> lanes;
     lanes.fx1Left[0] = 1.0F;
-    process (config, lanes);
+    settledModelDelay (config, lanes);
     constexpr std::size_t length = 1920;
     const auto energy = [] (const std::array<float, 8192>& samples, std::size_t pass)
     {
@@ -1031,7 +1138,7 @@ TEST_CASE("Model Delay ping pong separates mono injection from crossfeed")
         LaneBuffer<8192> lanes;
         lanes.fx1Left[0] = rightInput ? 0.0F : 1.0F;
         lanes.fx1Right[0] = rightInput ? 1.0F : 0.0F;
-        process (config, lanes);
+        settledModelDelay (config, lanes);
         return lanes;
     };
     const auto energy = [] (const std::array<float, 8192>& samples, std::size_t pass)
