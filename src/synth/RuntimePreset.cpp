@@ -294,6 +294,7 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
         config.grainTilt = unit ("Granular Grain Tilt", 0.5);
         config.grainShape = unit ("Granular Grain Shape", 0.5);
         config.grainRandomDepth = unit ("Granular Pitch Random Depth");
+        config.updateGrainPitch = unit ("Granular Update Grain Pitch") > 0.5F;
         config.grainStartRandomDepth = unit ("Granular Start Position Random Depth", 0.1);
         config.grainWidth = unit ("Granular Stereo Width", 1.0);
         config.grainReverseChance = 1.0F - unit ("Granular Grain Direction", 0.5);
@@ -1087,7 +1088,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         }
         else if (connection.source == "LFO 1:0" && targetSource && triggeredTriangle()
                  && runtime.sources[*targetSource].config.source == SourceType::Granular
-                 && number (parameters, "Source " + std::to_string (*targetSource + 1) + " Granular Update Grain Pitch") == 0.0)
+                 && ! runtime.sources[*targetSource].config.updateGrainPitch)
         {
             runtime.lfo1Level = static_cast<float> (std::clamp (number (parameters, "LFO 1 Level", 1.0), 0.0, 1.0));
             runtime.lfo1Hz = static_cast<float> (40.0 * std::clamp (number (parameters, "LFO 1 Frequency", 0.1), 0.0, 1.0));

@@ -309,6 +309,8 @@ Each Granular voice starts its scan at Position. The Amp Envelope route to `Sour
 
 At note-off, the voice continues to scan the sample and start grains until the Amp Envelope release ends. This keeps long releases audible after the last grain from the held note ends.
 
+With Update Grain Pitch off, each grain keeps its pitch at launch. In the 48 kHz Granular test, MIDI note 60 starts at frame 0. Channel 2 receives an octave bend at frame 1000. At 16 grains per second, the first sample that differs from the unbent note is at frame 3000.
+
 In Creep Bell, Slide 1 sets the level of a bipolar triangle in LFO 1. Each note starts its own 4 Hz cycle. With Update Grain Pitch off, each new grain takes its pitch from that cycle and its pitch variation from Press 1. Slide 1 also moves Filter 1 Cutoff and the Big Reverb mix. The shared reverb uses the highest Slide 1 curve value across the voices.
 
 Macro 1 raises Source 2 Level from zero and moves Filter 2 Cutoff. Solstice prepares the built-in `sine` wavetable before the note starts. Macro 2 increases Granular Rate and decreases Grain Size. Macro 3 changes the attacks of the Amp Envelope and Envelope 2. Macros 4 and 5 change Chorus Speed and Dry / Wet. The engine applies each amount to the stored value before it converts the result to gain, time, or frequency.

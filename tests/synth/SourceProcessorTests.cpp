@@ -1607,6 +1607,55 @@ TEST_CASE("a level route resolves a silent wavetable before the first macro chan
     CHECK_FALSE(hasAudio (block.left));
 }
 
+TEST_CASE("a pitch bend changes the next grain when Update Grain Pitch is off")
+{
+    GeneratedAssets assets;
+    for (auto& channel : assets.audio.channels)
+    {
+        channel.resize (65536);
+        for (std::size_t i = 0; i < channel.size(); ++i)
+            channel[i] = static_cast<float> (std::sin (0.031 * i));
+    }
+    const auto base = graphDocument (0x04U, "0", "0", "0", {
+        {"Source 3 Granular Rate", "0.1515151560306549"}, {"Source 3 Granular Grain Size", "0.4968553781509399"},
+        {"Source 3 Granular Grain Direction", "1"}, {"Source 3 Granular Scan Rate", "0.5"},
+        {"Source 3 Granular Pitch Random Depth", "0"}, {"Source 3 Granular Start Position Random Depth", "0"},
+        {"Source 3 Granular Position", "0"}, {"Source 3 Granular Stereo Width", "0"}
+    });
+    auto bytes = *base->bytes();
+    bytes.insert (bytes.find ("</MODMATRIX>"), connection ("Glidetracking:0", "Source 3:1"));
+    const auto parsed = preset::parse (std::move (bytes));
+    REQUIRE(parsed.valid());
+    for (const bool update : {false, true})
+    {
+        const auto doc = graphEdit (*parsed.document, "Source 3 Granular Update Grain Pitch", update ? "1" : "0");
+        const auto compiled = compileRuntimePreset (*doc, assets);
+        REQUIRE(compiled.preset);
+        const auto play = [&] (int bend)
+        {
+            PresetProcessor processor (*compiled.preset, 48000.0);
+            std::array<float, 7 * StereoBlock::frames> samples {};
+            for (std::size_t i = 0; i < samples.size(); i += StereoBlock::frames)
+            {
+                StereoBlock output;
+                const MidiEvent event = i == 0 ? MidiEvent {MidiEvent::Type::NoteOn, 0, 60, 100, 2}
+                    : MidiEvent {MidiEvent::Type::PitchBend, 1000 - StereoBlock::frames, 0, 0, 2, 0, bend};
+                processor.processBlock (output, &event, i < 1000 ? 1 : 0);
+                std::copy (output.left.begin(), output.left.end(), samples.begin() + i);
+            }
+            return samples;
+        };
+        const auto held = play (8192);
+        const auto bent = play (10240);
+        const auto change = std::mismatch (held.begin(), held.end(), bent.begin()).first - held.begin();
+        REQUIRE(change >= 1000);
+        if (update)
+            CHECK(change < 3000);
+        else
+            CHECK(change == 3000);
+    }
+}
+
 TEST_CASE("Slide and Press change the next grain on their own channel")
 {
     GeneratedAssets assets;

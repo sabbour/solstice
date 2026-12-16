@@ -292,6 +292,7 @@ public:
         double span = 0.0;
         double start = 0.0;
         double pitch = 0.0;
+        double launchStep = 0.0;
         float pan = 0.0F;
     };
 
@@ -354,7 +355,7 @@ public:
         double samplePosition = 0.0;
         double sampleStep = 0.0;
         bool looping = false;
-        double grainClock = 1.0;
+        double grainClock = 0.0;
         double grainScanOffset = 0.0;
         double lfoPhase = 0.0;
         float slideValue = 0.0F;
@@ -395,12 +396,16 @@ public:
         {
             const double scale = nextRate / sampleRate;
             for (auto& voice : voices)
+            {
+                voice.grainClock *= scale;
                 for (auto& grain : voice.grains)
                     if (grain.age < grain.span)
                     {
                         grain.age *= scale;
                         grain.span *= scale;
+                        grain.launchStep /= scale;
                     }
+            }
         }
         const auto nextEnvelopeStep = std::max (1.0, std::round (routedReleaseStepSeconds * nextRate));
         for (auto& voice : voices)
@@ -795,7 +800,7 @@ private:
 
     void updateGrains (float rate, float seconds) noexcept
     {
-        grainIntervalStep = std::min (1.0, rate / sampleRate);
+        grainRate = std::min (sampleRate, static_cast<double> (rate));
         grainSpan = std::max (2.0, std::round (seconds * sampleRate) - 1.0);
         grainGain = 1.0F / std::clamp (rate * seconds, 1.0F, static_cast<float> (grainsPerVoice));
     }
@@ -1348,11 +1353,10 @@ private:
         const auto span = available >= step * grainSpan ? grainSpan : std::floor (available / step);
         if (span < 2.0)
             return;
-        // The launch sample has zero window gain. The next sample starts at age one.
         const auto age = sampleRate >= 40000.0 && voice.firstGrain
             ? grainPeak * span : 1.0;
         voice.firstGrain = false;
-        *grain = {age, span, position, reverse ? -pitch : pitch,
+        *grain = {age, span, position, reverse ? -pitch : pitch, voice.sampleStep,
                   panRandom * config.grainWidth};
     }
 
@@ -1360,12 +1364,19 @@ private:
     {
         const auto& region = *voice.sample;
         const auto grainPeak = 0.1 + 0.8 * std::clamp (config.grainTilt + voice.sourceOffset, 0.0F, 1.0F);
+        const bool running = voice.active && grainRate > 0.0;
+        const bool launch = running && voice.grainClock <= 0.0;
+        // The first grain starts after the silent onset. Later grains sound on the clock tick.
+        const bool onTick = sampleRate >= 40000.0 && ! voice.firstGrain;
+        if (launch && onTick)
+            startGrain (voice, grainPeak);
         StereoFrame output;
         for (auto& grain : voice.grains)
         {
             if (grain.age >= grain.span)
                 continue;
-            const auto position = grain.start + grain.age * (voice.sampleStep * grain.pitch);
+            const auto step = config.updateGrainPitch ? voice.sampleStep : grain.launchStep;
+            const auto position = grain.start + grain.age * (step * grain.pitch);
             if (! (position >= static_cast<double> (region.start)
                    && position < static_cast<double> (region.end)))
             {
@@ -1390,14 +1401,16 @@ private:
             grain.age += 1.0;
         }
 
-        if (voice.active && grainIntervalStep > 0.0)
+        if (running)
         {
-            if (voice.grainClock >= 1.0)
+            if (launch)
             {
-                voice.grainClock -= 1.0;
-                startGrain (voice, grainPeak);
+                if (! onTick)
+                    startGrain (voice, grainPeak);
+                voice.grainClock += sampleRate;
             }
-            voice.grainClock += grainIntervalStep;
+            // Count in rate units. Adding 16 / 48000 to a fraction can miss frame 3000.
+            voice.grainClock -= grainRate;
             if (config.mpe.lfoPitch.weight != 0.0F)
             {
                 voice.lfoPhase += config.mpe.lfoHz / sampleRate;
@@ -1626,7 +1639,7 @@ private:
     std::size_t cycleLength = 0;
     std::vector<float> wavetableBands;
     std::array<WavetableOscillator, maxUnison> wavetableOscillators {};
-    double grainIntervalStep = 0.0;
+    double grainRate = 0.0;
     double grainSpan = 0.0;
     float grainGain = 1.0F;
     float whiteNoiseThreshold = 0.0F;
