@@ -70,11 +70,11 @@ cmake --build --preset x64-release --target solstice_tests_preset_audit
 python tools\preset_audit.py
 ```
 
-The audit scans both folders under Public Documents, upgrades older presets in memory, and resolves the active assets. It counts files, not unique names. The [audit summary](test-data/equator2-2.0.11/evidence/preset-audit.md) lists the first failures by cause.
+The audit scans both folders under Public Documents. It upgrades older presets in memory and resolves active assets. It compares an unedited format 2.0.11 save in memory. It renders each accepted preset through note release and checks finite stereo output. Use `--render-name Sychronized` to audit only the installed presets with that exact name. The audit counts files, not unique names. The [audit summary](test-data/equator2-2.0.11/evidence/preset-audit.md) lists the first failures by cause.
 
 Set `SOLSTICE_PRESET_AUDIT_FILTER` to one case-sensitive path part when the audit needs selected installed files.
 
-`build\x64-release\preset-audit\report.json` contains each file path and its result. `report.md` gives counts, examples, and the reported routes. Keep both files local. Run `python tools\test_preset_audit.py` to check the report logic without installed content.
+`build\x64-release\preset-audit\report.json` contains each file path and its result. `report.md` gives counts, examples, the reported routes, and the installed Flanger acceptance result. Keep both files local. Run `python tools\test_preset_audit.py` to check the report logic without installed content.
 
 ### Local host acceptance
 

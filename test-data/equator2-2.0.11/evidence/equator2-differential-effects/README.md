@@ -37,6 +37,7 @@ Each family follows one cycle: select a representative and a control, confirm or
 | Big Reverb | 30 + 1 self-control | 31 | 0 | 0 | All isolated cases pass | 93 A/B pairs. The maximum residual is `0.000013894885889`. | Run the [Big Reverb proof](#big-reverb-parity) after a change to either path. |
 | Compressor | 22 | 22 | 0 | 0 | All isolated cases pass | 88 case WAV files and 2 dry inputs. See [Compressor transfer](#compressor-transfer). | Run the isolated campaign after a change to the detector or wet path. |
 | Model Distortion | 44 | 42 metric, 2 silence | 0 | 0 | 37 strict and 5 close end-to-end cases | 264 isolated case WAV files and 300 end-to-end WAV files. See [Model Distortion transfer](#model-distortion-transfer). | Run both families after a change to oversampling, a Kind response, the filter path, or the mix path. |
+| Flanger | 24 + 24 end-to-end | 24 strict, 24 end-to-end, 8 controls | 0 | 0 | Complete | Three fresh renders per engine. The maximum isolated residual is `0.000017404618`. | Hold. Re-run the [Flanger proof](#flanger-transfer) after a change to the delay, clock, feedback, or mix path. |
 | Field ledger | 458 | 0 proven | — | 439 unlinked | Diagnostic | `python tools/schema/parity_ledger.py --summary`; no A/B audio in the ledger. | Prove active mutations with generated or owned assets. |
 | Musical campaign | Not started | — | — | — | Queued | Local report only after implementation. | Add generated tones, chord, pad, bass, pluck, and tails. |
 
@@ -58,12 +59,34 @@ The base compiler accepts 231 cases and rejects 325 cases. The rejected cases in
 | Filter | 14 | 53 | Output RMS mismatch | 0.006286246261 |
 | Compressor | 7 | 22 | Native rejects effect 1 | — |
 | Model Dist | 7 | 44 | 42 metric, 2 silence | `0.0003798408501` maximum isolated residual |
-| Flanger | 8 | 24 | Native rejects effect 1 | — |
+| Flanger | 8 | 24 | All strict isolated cases pass | 0.000017404618 |
 | Phaser | 9 | 27 | Native rejects effect 1 | — |
 | Noise Gate | 8 | 25 | Native rejects effect 1 | — |
 | Utility Gain | 6 | 18 | Output RMS mismatch | 0.001059863289 |
 
 The neutral EQ has the same output RMS as the empty rack in each engine. The empty rack mismatch remains after the routing fix. The other default results show differences without isolating a DSP cause.
+
+## Flanger transfer
+
+Run `python tools\differential\parity_run.py --isolated --no-web-audio` from the repository root. The command runs each of the 24 frozen Flanger IDs in a fresh process. Each process renders the default type and eight settings with three fresh Equator2 and Solstice repeats. The paired Dry / Wet zero render supplies the complete pre-roll and note timeline to the native rack.
+
+All 24 rows pass the fixed metrics and the strict residual limit. Solstice repeats match sample for sample. The maximum residual is `0.000017404617787` at `Flanger Feedback/1`. The strict limit is `1/32768`. The close limit for that row is `0.001259536827852`.
+
+The maximum peak difference is `0.000839418688129` dB at `Flanger Feedback/1`. The maximum side RMS difference is `0.000405578125793` dB in the same row. The zero-mix row matches the empty rack. No row has a first failure.
+
+Run `python tools\differential\parity_run.py --filter flanger --no-web-audio` for the end-to-end proof. All 24 rows pass. Sixteen rows are metric passes and eight are audible passes. There are no blocked rows and no mismatches. The audible control residuals range from `0.00214882830514` for Stereo Width to `0.0364342782989` for Dry / Wet. The limit is `3.0517578125e-5`.
+
+The 24 end-to-end cases and all controls use three fresh renders per engine. Native repeats match sample for sample. The proof checks type 13, enabled state, rack bypass, lane routing, every frozen value, source readback, latency, and preset identity. The local run writes sharded `campaign.json` and `index.json` files outside Git.
+
+The frozen input manifest SHA-256 is `BBC19E939892CFF2580EB8055C182EC9CDD2E0C80E129DAF3DC904794C5DED06`. The Equator2 2.5.2 SHA-256 is `CE44F48D4A9FDE9272E8AF87702786659A3354F55AF9BB3F4F6DF3DAD1233280`. The x64 Release runner SHA-256 is `8A25452CE83FBBBC6CDDC4757BC301CDB483CAABFFEC72F2764AAA57CE0A1D27`.
+
+| File | SHA-256 |
+| --- | --- |
+| `EffectRack.cpp` | `BF086EB878A9F7AADC74A086CB9517F0252BA22C25E3346A2D468A96CD022C6E` |
+| `EffectRack.h` | `AF3DEF261374E2CF883D78AD3074DD21E86D6C2B3D2CECAB75CF2A253E851A4E` |
+| `RuntimePreset.cpp` | `D3DDFE1155FFEB5C2D9D907D351541A6DE5985BABE2160511D40403E25528C34` |
+
+The installed `Sychronized.equatorpreset` format 2.0.9 audit passes compilation and asset resolution. The release render is finite and audible with RMS `0.021014504779157`. The audit scans the installed path and keeps the report local.
 
 ## Compressor transfer
 
