@@ -98,7 +98,7 @@ local report folder. Clear `SOLSTICE_DIFFERENTIAL_FILTER` for the campaign.
 .\build\x64-release\tests\host\solstice_tests_host_differential.exe '--test-case=run isolated Noise Gate transfer campaign'
 ```
 
-The clean run at `f101cde4` processes all 25 frozen cases and two active Hold
+The clean run at `e1bb685a` processes all 25 frozen cases and two active Hold
 rows. Every row uses three fresh reference and native renders. The source,
 route, effect state, latency, and slot power match before each comparison.
 
@@ -120,9 +120,9 @@ rebuilds the active type 15 preset and checks `Effect 1 Enabled` in the
 document, native compiler, and reference readback. That power state is true
 for every Noise Gate row.
 
-The source commit is `f101cde4cf8cf3471b6b98a9510f62ca3b0dea63`. The runner
-hash is `FD54C57312B08D233171BF81DF37D50C8452F992F5B57B708962F3CFFF3860CF`.
-The clean run is `noise-gate-isolated-20261216T061349_174-0800`.
+The source commit is `e1bb685aa65a2d9b91975e6abca7230101e52c23`. The runner
+hash is `2B1AFECA7DD09F8794A29794DD74D2AF1C3642410F95F971A621E0EB4D5AA11E`.
+The clean run is `noise-gate-isolated-20261216T120433_026-0800`.
 
 ## Compressor transfer
 
