@@ -10,7 +10,9 @@ You can hear an Equator2 preset through the patched `ROLI Studio Player.vst3` wh
 
 ### Start the host
 
-When you enter the editor, Solstice locates the patched plugin and opens it with JUCE `VST3PluginFormat`. The top bar shows `VST3 Loading` while the plugin loads the `init MPE` preset. Once the preset is ready, Solstice connects the audio output and the MIDI inputs. The top bar then shows `VST3 Ready`.
+When you enter the editor, the desktop application starts the [Solstice engine](SYNTH_ENGINE.md#select-an-engine). The top bar shows `Solstice Loading` while the engine compiles the `init MPE` preset, and then `Solstice Ready`. If the engine cannot compile a preset, the top bar shows `Solstice Error`, the reason, and a `Select VST3` button.
+
+The VST3 path starts only after you select a bundle with `Select VST3`. Solstice opens the patched plugin with JUCE `VST3PluginFormat`. The top bar shows `VST3 Loading` while the plugin loads the preset. Once the preset is ready, Solstice connects the audio output and the MIDI inputs. The top bar then shows `VST3 Ready`.
 
 Solstice uses the default audio output and turns on each MIDI input until you change them in `Audio and MIDI Settings`. All inputs and the piano strip use one MPE layout. Its default is the Studio Player default: MPE on, the lower zone, and 15 member channels. Solstice sends the MPE Configuration Message of the layout when live audio opens and when the layout changes. It also sets the MPE parameters of the plugin after each load, so the plugin keeps the same layout as Solstice. It stores the driver, the device, the sample rate, the buffer size, and the inputs that you turn off, and it uses them at the next start. If the stored device does not open, Solstice uses the default output. `Reset to Defaults` clears the stored choices, opens the default output, and turns each input on again.
 

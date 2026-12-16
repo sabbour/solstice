@@ -33,7 +33,7 @@ Each family follows one cycle: select a representative and a control, confirm or
 | Simple Delay | 23 + 3 Link-off | 26 | 0 | 0 | Merged #280 | 104 A/B WAV files plus 2 dry inputs. Run the isolated Simple Delay campaign. | Hold. |
 | Room Reverb | 12 + 1 self-control | 13 | 0 | 0 | Merged #281 | 45 pairs, 90 WAV files. Run `python tools\differential\parity_run.py --filter "Room Reverb"`. | Hold. |
 | Model Delay | 46 | 35 strict | 11 | 0 | 45 close passes | [Tap and input clock](#model-delay-tap-and-input-clock) covers all 82 rows. | Model 2 exceeds the close limit across reference repeats. |
-| Grain Delay | 36 | 3 metrics, 874 / 1,512 | 33 | 0 | Exact, hold | Included in the same fresh 82-row report. | Resume after the Model Delay transfer fix. |
+| Grain Delay | 36 | 36 strict | 0 | 0 | Merged #317, 36 close passes | The 82-row run on `f022eeaf` gives a maximum residual RMS of `2.12e-8`. The run at `04c09f2f` keeps all 36 sample hashes. | Hold. Run the 82-row campaign after a change to the grain path. |
 | Big Reverb | 30 + 1 self-control | 31 | 0 | 0 | All isolated cases pass | 93 A/B pairs. The maximum residual is `0.000013894885889`. | Run the [Big Reverb proof](#big-reverb-parity) after a change to either path. |
 | Compressor | 22 | 22 | 0 | 0 | All isolated cases pass | 88 case WAV files and 2 dry inputs. See [Compressor transfer](#compressor-transfer). | Run the isolated campaign after a change to the detector or wet path. |
 | Field ledger | 458 | 0 proven | — | 439 unlinked | Diagnostic | `python tools/schema/parity_ledger.py --summary`; no A/B audio in the ledger. | Prove active mutations with generated or owned assets. |

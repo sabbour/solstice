@@ -42,7 +42,7 @@ Supported sends and VCA levels are **Editable**. `FILTER CONFIGURATION` and the 
 
 ### Example: Hear what the filter adds
 
-1. Select `NEW` and create `init MPE`. Wait for `VST3 Ready`.
+1. Select `NEW` and create `init MPE`. Wait for `Solstice Ready`.
 2. On `SYNTH`, turn on `FILTER 1`. Select `LP24`. Set `Cut` near `450 Hz`.
 3. Open `ROUTING`. Leave `OUTPUTS (VCAS)` at the stored values.
 4. Play a note through the stored Source 1 `Filter 1` send. Listen to the dark tone.

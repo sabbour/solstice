@@ -3,16 +3,17 @@
 </p>
 
 
-Solstice is a Windows desktop MPE preset editor and Soundpack builder. It hosts `ROLI Studio Player.vst3` configured to load presets and soundpacks from Solstice for live audio output instead of implementing a separate synth engine.
+Solstice is a Windows desktop MPE preset editor and Soundpack builder. It plays presets with its own synth engine. The patched `ROLI Studio Player.vst3` stays available as the compatibility reference for Equator2 behavior.
 
 Read the [Solstice user guide](https://sabbour.me/solstice/) for setup, editing, and Soundpack instructions.
 
 ## What Solstice does
 
 - **Onboarding and setup:** Checks ROLI Studio Player 1.4.1 hashes, creates backups, configures `ROLI Studio Player.exe` and `ROLI Studio Player.vst3` to load presets and soundpacks from Solstice on user confirmation, and recovers interrupted setup steps.
-- **Preset editing:** Reads, edits, and creates preset format 2.0.11 `.equatorpreset` files with byte-range patches so unknown content stays unchanged. Supports Wavetable and Noise sources, Filter 1 and Filter 2, Routing, Effects inspection, Global settings, Macros, Envelopes, LFOs, Math, Random, and MPE expression curves.
-- **Live MPE audition:** Plays notes from the on-screen Keytracking piano or external MIDI and MPE controllers. Updates the five live macros immediately and reloads full preset state on control release.
-- **Preset library:** Browses factory presets and **My presets**, filters by location, type, and tags, manages favorites and `.rolicollection` playlists, plays older formats read-only, and saves editable copies with `SAVE AS`.
+- **Preset editing:** Reads, edits, and creates preset format 2.0.11 `.equatorpreset` files with byte-range patches so unknown content stays unchanged. Opens formats 2.0.6 to 2.0.10 as editable 2.0.11 documents, and `SAVE` writes format 2.0.11. Supports Wavetable, Sampler, Granular, and Noise sources, Filter 1 and Filter 2, Routing, Effects, Global settings, Macros, Envelopes, LFOs, Math, Random, and MPE expression curves.
+- **Solstice engine:** Plays the six sources, both filters, the routes, the envelopes, the note modulation sources, and the MPE expression curves. The effect rack plays Bitcrusher, Simple Distortion, EQ, Chorus, Room Reverb, Big Reverb, Filter, Compressor, Utility Gain, Simple Delay, Model Delay, and Grain Delay. If a preset uses a feature that the engine does not play, the top bar shows `Solstice Error` and the reason. `Select VST3` plays the preset through ROLI Studio Player. The [differential status table](test-data/equator2-2.0.11/evidence/equator2-differential-effects/README.md#active-workstream) records the measured match with Equator2.
+- **Live MPE audition:** Plays notes from the on-screen Keytracking piano or external MIDI and MPE controllers. A control edit changes the sound of held notes while you drag. A preset change holds new notes until the new sound is ready, and then swaps the sound in one step.
+- **Preset library:** Browses factory presets and **My presets**, filters by location, type, and tags, and marks each row with an MPE or Standard type icon. Manages favorites and `.rolicollection` playlists, edits factory presets in place or as copies with `SAVE AS`, and plays presets before format 2.0.6 with read-only controls.
 - **Soundpack builder:** Organizes presets and original or custom 13:20 cover art into saved drafts, validates manifests and UUIDs, and installs packs atomically to `%PUBLIC%\Documents\ROLI\Soundpacks` with per-pack backup and recovery.
 - **Context help and diagnostics:** Shows tooltips and the `F1` Info panel for controls and pages, and records isolated session logs and crash dumps under `%LOCALAPPDATA%\Solstice\`.
 

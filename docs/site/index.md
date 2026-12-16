@@ -28,9 +28,9 @@ Solstice 0.1.0 is in pre-release. No release ZIP is published yet. Check [GitHub
 <figure class="sol-hero-stage">
   <div class="sol-hero-bar">
     <span>SYNTH</span>
-    <span class="sol-hero-status">VST3 Ready</span>
+    <span class="sol-hero-status">Solstice Ready</span>
   </div>
-  <img src="/images/hero-synth.png" alt="The Solstice SYNTH page with six source rows, the center panel, the filters, and the lower workspace">
+  <img src="/images/hero-synth.png" alt="The Solstice SYNTH page with a format 2.0.9 factory preset open as format 2.0.11, six source rows, the center panel, the filters, the lower workspace, and the Solstice Ready status">
 </figure>
 
 <section class="sol-band">
@@ -76,7 +76,7 @@ The lower workspace holds the macros, the modulation panels, the Mod Matrix, Mat
 
 ## Audition live with MPE
 
-Solstice hosts the ROLI Studio Player VST3 engine. When you release a control, Solstice applies the edit and reloads the sound. The five live macros move the sound without a change to the preset file.
+Solstice plays each preset with its own synth engine. While you drag a control, you hear the change on the notes that you hold. When you select a preset, Solstice holds new notes until the sound is ready, and then plays the new preset. The five live macros move the sound without a change to the preset file.
 
 The on-screen piano sends Strike, Glide, Slide, Press, and Lift on separate MIDI channels. Connect an MPE controller in `Audio and MIDI Settings` to play with your own hands.
 
@@ -114,9 +114,9 @@ Solstice targets Windows 10 or 11 (x64). When published, each release provides a
 </div>
 <dl class="sol-specs">
   <div class="sol-spec"><dt>Operating system</dt><dd>Windows 10 or 11, x64</dd></div>
-  <div class="sol-spec"><dt>Sound engine</dt><dd>ROLI Studio Player 1.4.1, EXE and VST3</dd></div>
-  <div class="sol-spec"><dt>Editable presets</dt><dd>Preset format 2.0.11</dd></div>
-  <div class="sol-spec"><dt>Older presets</dt><dd>Play with read-only controls</dd></div>
+  <div class="sol-spec"><dt>Sound engine</dt><dd>Solstice engine. ROLI Studio Player 1.4.1 VST3 as the reference.</dd></div>
+  <div class="sol-spec"><dt>Editable presets</dt><dd>Format 2.0.11. Formats 2.0.6 to 2.0.10 open as 2.0.11.</dd></div>
+  <div class="sol-spec"><dt>Older presets</dt><dd>Before 2.0.6: play with read-only controls</dd></div>
   <div class="sol-spec"><dt>Sources</dt><dd>Switch each source among Wavetable, Sampler, Noise, and Granular.</dd></div>
   <div class="sol-spec"><dt>Input</dt><dd>On-screen MPE piano or any MIDI and MPE controller</dd></div>
   <div class="sol-spec"><dt>Minimum display</dt><dd>1280 × 720 px or higher, scales with window</dd></div>
@@ -131,7 +131,7 @@ Solstice targets Windows 10 or 11 (x64). When published, each release provides a
 <div class="sol-faq-grid">
 <div class="sol-faq-item">
 <h3>Does Solstice have its own synth engine?</h3>
-<p>No. Solstice hosts the ROLI Studio Player VST3 and plays your preset through it. The sound you hear is the sound that ROLI Studio Player plays.</p>
+<p>Yes. The Solstice engine plays your preset and reads the wavetables and samples on your computer. The ROLI Studio Player VST3 is the reference for the Equator2 sound. If the Solstice engine cannot play a preset, the top bar shows <code>Solstice Error</code> and the reason. Use <code>Select VST3</code> to play the preset through ROLI Studio Player.</p>
 </div>
 
 <div class="sol-faq-item">
@@ -141,7 +141,7 @@ Solstice targets Windows 10 or 11 (x64). When published, each release provides a
 
 <div class="sol-faq-item">
 <h3>Which presets can Solstice edit?</h3>
-<p>Solstice edits presets in format 2.0.11. It plays older presets with read-only controls. A factory preset is read-only. Use <code>Save As</code> to make an editable copy.</p>
+<p>Solstice edits presets in format 2.0.11. It opens a preset in format 2.0.6 to 2.0.10 as format 2.0.11, and <code>Save</code> writes format 2.0.11. You can edit a factory preset. <code>Save</code> replaces the factory file, and <code>Save As</code> keeps the original and writes a copy in My presets. A preset before format 2.0.6 plays with read-only controls.</p>
 </div>
 
 <div class="sol-faq-item">

@@ -14,7 +14,7 @@ The site uses the colors, typography, and brand assets defined in [the Solstice 
 
 ### Landing page
 
-At `https://sabbour.me/solstice/`, the visitor sees the Solstice wordmark, a short summary of what Solstice does, and a real capture of the desktop editor. Overview cards explain preset editing with live VST3 audio, MPE gestures on the Keytracking piano, and Soundpack building and installation.
+At `https://sabbour.me/solstice/`, the visitor sees the Solstice wordmark, a short summary of what Solstice does, and a real capture of the desktop editor. Overview cards explain preset editing with live audio from the Solstice engine, MPE gestures on the Keytracking piano, and Soundpack building and installation.
 
 Until a signed 0.1.0 release is published on GitHub Releases, the landing page hides all download links and shows a release status notice that links to the releases page. After the signed 0.1.0 release is published, a follow-up update enables the Windows installer download button and links the checksum and portable archive.
 

@@ -4,13 +4,17 @@
 
 Open `Audio and MIDI Settings…` from the menu and play the test tone. If the test tone is silent, select a working audio driver and output device.
 
-If the test tone plays but the piano is silent, check the VST3 status in the top bar. Wait for `VST3 Ready`, check `MASTER` level, and click the MIDI reset button if notes are stuck.
+If the test tone plays but the piano is silent, check the engine status in the top bar. Wait for `Solstice Ready`, check `MASTER` level, and click the MIDI reset button if notes are stuck.
+
+## Solstice Error
+
+`Solstice Error` tells you that the engine cannot play the selected preset. Point at the status or press F1 to read the reason. A missing wavetable or sample shows `Asset unavailable`. An effect that the engine does not play yet, such as Phaser, Model Distortion, Flanger, or Noise Gate, also stops the preset. The previous sound continues. Select `Select VST3` to play the preset through ROLI Studio Player.
 
 ## VST3 does not load
 
-Open the setup page from the menu and check `ROLI Studio Player.vst3`. Both `ROLI Studio Player.exe` and `ROLI Studio Player.vst3` must be configured to load presets and soundpacks from Solstice (`patched`).
+This section applies after you select `Select VST3`. Open the setup page from the menu and check `ROLI Studio Player.vst3`. Both `ROLI Studio Player.exe` and `ROLI Studio Player.vst3` must be configured to load presets and soundpacks from Solstice (`patched`).
 
-If the VST3 status shows an error after setup, inspect the log files in `%LOCALAPPDATA%\Solstice\logs\`.
+If the top bar shows `VST3 Error` after setup, inspect the log files in `%LOCALAPPDATA%\Solstice\logs\`.
 
 ## Preset does not appear
 
@@ -22,7 +26,7 @@ In Solstice, open the setup page and verify that the preset folder matches your 
   <img src="/images/help-f1.png" alt="A control tooltip and the Info panel with the help of a control">
 </figure>
 
-If a control does not accept edits, point at the control or press F1 to read its help. A factory or older preset is read-only. Use `Save As` to make an editable copy.
+If a control does not accept edits, point at the control or press F1 to read its help. A preset in a format before 2.0.6 plays with read-only controls.
 
 ## Setup cannot run
 
