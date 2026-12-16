@@ -69,7 +69,7 @@ struct RuntimeSource
 enum class FilterRouting { Serial, Parallel, Summed, Mixed };
 
 /**
- * Copied source shapes and polarity switches shared by RuntimePreset copies.
+ * Copied source shapes and settings shared by RuntimePreset copies.
  * The control thread prepares this value before audio starts and never changes
  * it after publication. Audio threads only read it and cannot fail.
  */
@@ -77,6 +77,12 @@ struct RuntimeModulationSources
 {
     std::array<RuntimeKeytracking, 4> keytracking;
     std::array<RuntimeMultiMod, 2> multiMods;
+    std::array<EnvelopeSettings, 4> envelopes;
+    std::array<RuntimeLfo, 5> lfos;
+    std::array<RuntimeMath, 4> maths;
+    std::array<bool, 4> envelopeCompiled {};
+    std::array<bool, 5> lfoCompiled {};
+    std::array<bool, 4> mathCompiled {};
     std::array<bool, 4> randomiseBipolar {};
     bool flipFlopBipolar = false;
 };
@@ -257,6 +263,18 @@ private:
         bool release = false;
         bool complete = false;
     };
+    struct LfoPlayhead
+    {
+        double phase = 0.0;
+        double age = 0.0;
+        float sample = 0.0F;
+        std::uint32_t random = 1;
+    };
+    struct MathState
+    {
+        float previous = 0.0F;
+        bool valid = false;
+    };
     struct NoteModulationState
     {
         bool active = false;
@@ -267,16 +285,22 @@ private:
         std::uint8_t stream = 0;
         std::uint64_t serial = 0;
         float strike = 0.0F;
+        float glide = 0.0F;
+        float slide = 0.0F;
         float press = 0.0F;
+        float lift = 0.0F;
         std::array<float, 4> randomise {};
         bool flipFlop = false;
         std::array<MultiModPlayhead, 2> multiMod;
+        std::array<VoiceEnvelope, 4> envelopes;
+        std::array<LfoPlayhead, 5> lfos;
+        std::array<MathState, 4> maths;
     };
 
     [[nodiscard]] MidiEvent annotateModulationEvent (const MidiEvent& event) noexcept;
     void releaseModulationChannel (int channel, bool allSoundOff) noexcept;
     [[nodiscard]] std::array<VoiceModulationFrame, mpeVoiceCount>
-        modulationFrames (const PerformanceSnapshot& performance) const noexcept;
+        modulationFrames (const PerformanceSnapshot& performance) noexcept;
     void advanceModulation (const PerformanceSnapshot& performance) noexcept;
 
     std::array<SourceProcessor, 6> sources;
@@ -306,6 +330,12 @@ private:
     float presetGain = 1.0F;
     std::array<RuntimeKeytracking, 4> keytracking;
     std::array<RuntimeMultiMod, 2> multiMods;
+    std::array<EnvelopeSettings, 4> modulationEnvelopes;
+    std::array<RuntimeLfo, 5> lfos;
+    std::array<RuntimeMath, 4> maths;
+    std::array<bool, 4> envelopeCompiled {};
+    std::array<bool, 5> lfoCompiled {};
+    std::array<bool, 4> mathCompiled {};
     std::array<bool, 2> multiModBipolar {};
     std::unique_ptr<std::array<RuntimeModulationRoute, maxRuntimeRoutes>> modulationRoutes;
     std::size_t modulationRouteCount = 0;
@@ -314,7 +344,10 @@ private:
     std::array<StreamModulationState, 32> streams;
     std::array<NoteModulationState, mpeVoiceCount> noteModulation;
     std::array<MultiModPlayhead, 2> freeMultiMod;
+    std::array<LfoPlayhead, 5> freeLfos;
     std::uint64_t nextModulationSerial = 0;
     double lastTempoBpm = 120.0;
+    MpeTransferCurves mpeCurves;
+    bool mpeSlideRelative = true;
 };
 } // namespace solstice::synth

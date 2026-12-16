@@ -2491,6 +2491,82 @@ TEST_CASE("all MPE curves compile empty curves and repeated X coordinates")
     CHECK_FALSE(compileRuntimePreset (*invalidDocument.document, assets).preset);
 }
 
+TEST_CASE("every independent source drives all four live Amp Envelope controls")
+{
+    const GeneratedAssets assets;
+    constexpr std::array sources {
+        "Macro:0", "Macro:1", "Macro:2", "Macro:3", "Macro:4",
+        "Press 1:0", "Press 2:0", "Press 3:0", "Press 4:0",
+        "Strike 1:0", "Strike 2:0", "Strike 3:0", "Strike 4:0",
+        "Keytracking 1:0", "Keytracking 2:0", "Keytracking 3:0", "Keytracking 4:0",
+        "Note On Randomise 1:0", "Note On Randomise 2:0",
+        "Note On Randomise 3:0", "Note On Randomise 4:0",
+        "Multi-mod 1:0", "Multi-mod 2:0", "Note On Flip Flop 1:0",
+        "Slide 1:0", "Slide 2:0", "Slide 3:0", "Slide 4:0",
+        "Glide 1:0", "Glide 2:0", "Glide 3:0", "Glide 4:0",
+        "Lift 1:0", "Lift 2:0", "Lift 3:0", "Lift 4:0", "Glidetracking:0",
+        "Envelope 2:0", "Envelope 3:0", "Envelope 4:0", "Envelope 5:0",
+        "LFO 1:0", "LFO 2:0", "LFO 3:0", "LFO 4:0", "LFO 5:0",
+        "Math 1:0", "Math 2:0", "Math 3:0", "Math 4:0"};
+    constexpr std::array destinations {
+        "Amp Envelope:0", "Amp Envelope:3",
+        "Amp Envelope:2", "Amp Envelope:4"};
+    static_assert (sources.size() == 50);
+    std::size_t livePairs = 0;
+    for (const auto source : sources)
+    {
+        for (const auto destination : destinations)
+        {
+            CAPTURE(source);
+            CAPTURE(destination);
+            const auto document = withRoute (
+                *graphDocument(), source, destination, "1");
+            const auto compiled = compileRuntimePreset (*document, assets);
+            REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+            REQUIRE(compiled.preset->modulationRouteCount == 1);
+            ++livePairs;
+        }
+    }
+    CHECK(livePairs == 200);
+}
+
+TEST_CASE("Amp feedback keeps fallback only for inherited routes")
+{
+    const GeneratedAssets assets;
+    constexpr std::array destinations {
+        "Amp Envelope:0", "Amp Envelope:3",
+        "Amp Envelope:2", "Amp Envelope:4"};
+    for (const auto destination : destinations)
+    {
+        CAPTURE(destination);
+        const auto current = withRoute (
+            *graphDocument(), "Amp Envelope:0", destination);
+        CHECK_FALSE(compileRuntimePreset (*current, assets).preset);
+
+        auto bytes = replaceOnce (
+            *graphDocument()->bytes(), "2.0.11", "2.0.9");
+        bytes.insert (
+            bytes.find ("</MODMATRIX>"),
+            connection ("Amp Envelope:0", destination));
+        const auto parsed = preset::parse (std::move (bytes));
+        REQUIRE(parsed.document);
+        const auto compiled = compileRuntimePreset (*parsed.document, assets);
+        REQUIRE(compiled.preset);
+        CHECK(compiled.preset->modulationRouteCount == 0);
+    }
+
+    auto liveBytes = replaceOnce (
+        *graphDocument()->bytes(), "2.0.11", "2.0.9");
+    liveBytes.insert (
+        liveBytes.find ("</MODMATRIX>"),
+        connection ("Macro:0", "Amp Envelope:2"));
+    const auto inherited = preset::parse (std::move (liveBytes));
+    REQUIRE(inherited.document);
+    const auto live = compileRuntimePreset (*inherited.document, assets);
+    REQUIRE(live.preset);
+    CHECK(live.preset->modulationRouteCount == 1);
+}
+
 TEST_CASE("an upgrade keeps existing routes without accepting new unsupported routes")
 {
     const GeneratedAssets assets;
@@ -2798,10 +2874,12 @@ TEST_CASE("the compiler keeps five MPE curve families and proven route rules")
         connection ("Slide 1:0", "Amp Envelope:4"));
     const auto slide = preset::parse (std::move (bytes));
     REQUIRE(slide.valid());
-    const auto unproven = compileRuntimePreset (*slide.document, assets);
-    REQUIRE_FALSE(unproven.preset);
-    CHECK(unproven.diagnostics.front().error
-        == RuntimePresetError::UnsupportedRoute);
+    const auto slideRoute = compileRuntimePreset (*slide.document, assets);
+    REQUIRE(slideRoute.preset);
+    CHECK(slideRoute.preset->modulationRoutes[0].source
+        == solstice::synth::RuntimeModulationSource::Slide);
+    CHECK(slideRoute.preset->modulationRoutes[0].destination
+        == solstice::synth::RuntimeModulationDestination::AmpEnvelopeLevel);
 }
 
 TEST_CASE("the runtime converts stored Slide curves to the preset mode")
@@ -2912,6 +2990,68 @@ TEST_CASE("compiled Amp Envelope routes retain endpoints and change rendered out
         const auto render = renderGraph (*other.preset);
         CHECK_FALSE(hasAudio (render.left));
         CHECK_FALSE(hasAudio (render.right));
+    }
+}
+
+TEST_CASE("live inputs move Amp Attack Release Sustain and Level")
+{
+    const GeneratedAssets assets;
+    const auto document = graphDocument (0x01U, "1", "0", "0", {
+        {"Amp Envelope Level", "1"},
+        {"Amp Envelope Attack", "0"},
+        {"Amp Envelope Decay", "0"},
+        {"Amp Envelope Sustain", "1"},
+        {"Amp Envelope Release", "0"}});
+    const auto render = [&] (
+        const solstice::synth::RuntimePreset& runtime, const bool release)
+    {
+        PresetProcessor processor (runtime, 48000.0);
+        PerformanceSnapshot performance;
+        performance.macro1 = 1.0F;
+        const std::array<MidiEvent, 2> events {{
+            {MidiEvent::Type::NoteOn, 0, 60, 127},
+            {MidiEvent::Type::NoteOff, release ? 100U : 511U, 60, 64}
+        }};
+        StereoBlock output;
+        processor.processBlock (
+            output, events.data(), events.size(),
+            StereoBlock::frames, performance);
+        double energy = 0.0;
+        for (const auto sample : output.left)
+            energy += static_cast<double> (sample) * sample;
+        return std::sqrt (energy);
+    };
+    constexpr std::array destinations {
+        "Amp Envelope:0", "Amp Envelope:3",
+        "Amp Envelope:2", "Amp Envelope:4"};
+    for (std::size_t index = 0; index < destinations.size(); ++index)
+    {
+        CAPTURE(destinations[index]);
+        auto routedDocument = withRoute (
+            *document, "Macro:0", destinations[index], "1");
+        auto controlDocument = withRoute (
+            *document, "Macro:0", destinations[index], "0");
+        if (index == 2)
+        {
+            routedDocument = graphEdit (
+                *routedDocument, "Amp Envelope Sustain", "0");
+            controlDocument = graphEdit (
+                *controlDocument, "Amp Envelope Sustain", "0");
+        }
+        else if (index == 3)
+        {
+            routedDocument = graphEdit (
+                *routedDocument, "Amp Envelope Level", "0");
+            controlDocument = graphEdit (
+                *controlDocument, "Amp Envelope Level", "0");
+        }
+        const auto routed = compileRuntimePreset (*routedDocument, assets);
+        const auto control = compileRuntimePreset (*controlDocument, assets);
+        REQUIRE(routed.preset);
+        REQUIRE(control.preset);
+        const auto changed = render (*routed.preset, index == 1);
+        const auto reference = render (*control.preset, index == 1);
+        CHECK(changed != doctest::Approx (reference).epsilon (0.001));
     }
 }
 

@@ -70,7 +70,10 @@ enum class RuntimeModulationSource
     Keytracking,
     Randomise,
     MultiMod,
-    FlipFlop
+    FlipFlop,
+    Envelope,
+    Lfo,
+    Math
 };
 
 /** The route outputs accepted by the runtime compiler. */
@@ -102,7 +105,9 @@ enum class RuntimeModulationDestination
     SourceSend,
     Filter1Send,
     MultiModFrequency,
-    MultiModLevel
+    MultiModLevel,
+    AmpEnvelopeRelease,
+    AmpEnvelopeSustain
 };
 
 /** Selects how Keytracking combines with another destination contribution. */
@@ -151,6 +156,36 @@ struct RuntimeMultiMod
 };
 
 /**
+ * Copied LFO source settings.
+ * The control thread validates every field. Audio threads only read them and cannot fail.
+ */
+struct RuntimeLfo
+{
+    enum class Shape { Square, SawRise, SawFall, Sine, Triangle, Random, SampleHold };
+    Shape shape = Shape::Square;
+    bool trigger = true;
+    bool bipolar = false;
+    float frequency = 0.5F;
+    float level = 1.0F;
+    float fadeSeconds = 0.0001F;
+};
+
+/**
+ * Copied Math source settings.
+ * The control thread prepares them. The processor owns Lag and Rate Of Change state.
+ * Audio threads only read settings and update their own state.
+ */
+struct RuntimeMath
+{
+    enum class Mode { Add, Multiply, Quantise, MaxThreshold, MinThreshold, Lag, RateOfChange };
+    Mode mode = Mode::Add;
+    float first = 0.0F;
+    float second = 0.0F;
+    float lag = 0.05F;
+    float quantise = 0.25F;
+};
+
+/**
  * One compiled modulation route in fixed storage.
  * The control thread copies document order. The audio thread can evaluate it without allocation.
  */
@@ -170,11 +205,20 @@ struct VoiceModulationFrame
 {
     bool active = false;
     int note = 60;
-    float strike = 0.0F;
-    float press = 0.0F;
+    std::array<float, 5> performance {};
+    std::array<float, 4> strike {};
+    std::array<float, 4> glide {};
+    std::array<float, 4> slide {};
+    std::array<float, 4> press {};
+    std::array<float, 4> lift {};
+    float glideTracking = 0.0F;
     std::array<float, 4> randomise {};
     bool flipFlop = false;
     std::array<float, 2> multiMod {};
+    std::array<float, 4> envelopes {};
+    std::array<float, 5> lfos {};
+    std::array<float, 4> maths {};
+    bool slideBipolar = false;
 };
 
 /** An envelope curve owns its coefficients. Any thread can copy it without failure. */
@@ -219,6 +263,7 @@ struct EnvelopeSettings
     float pluckWidthSeconds = 0.0201F;
     bool sync = false;
     float normalizedDecay = 0.0F;
+    float normalizedRelease = 0.0F;
 };
 
 /**
