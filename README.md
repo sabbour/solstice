@@ -122,6 +122,8 @@ The default Soundpack covers in [`assets/soundpack-covers/`](assets/soundpack-co
 
 ## Development model usage
 
+AI agents helped build Solstice.
+
 Snapshot: 2026-12-16. The percentages use AIU, the relative compute unit in the local session ledger.
 
 | Family | Group | AIU share | Calls | Input | Output | Cache read | Cache write |
