@@ -165,3 +165,25 @@ TEST_CASE("each expression and macro route changes the installed bass or bell so
                  {21, "Slide 1:0", "Effect 9:57"}, {23, "Slide 1:0", "Filter 1:0"},
                  {25, "Macro:0", "Filter 2:0"}}, true);
 }
+
+TEST_CASE("older presets with curved and inactive routes compile and play")
+{
+    const auto documents = solstice::win::knownFolder(solstice::win::KnownFolder::PublicDocuments);
+    if (!documents.status.ok)
+        std::exit(77);
+    const auto factory = documents.path / "ROLI" / "Equator2" / "Factory Library" / "Presets";
+    // Trigger Happy route 38 has a curved Macro 5 route. Triple Suns route 6 starts from Note On Randomise 4.
+    for (const auto& path : {factory / "biomechanoid" / "MPE" / "Trigger Happy.equatorpreset",
+                             factory / "Rozz3r" / "MPE" / "Triple Suns.equatorpreset"})
+    {
+        INFO(path.filename().u8string());
+        auto bytes = readFile(path);
+        if (!bytes)
+            std::exit(77);
+        const auto document = sessionDocument(std::move(*bytes));
+        REQUIRE(document != nullptr);
+        auto compiled = host::compilePresetEngine(*document, 48000.0);
+        REQUIRE_MESSAGE(compiled.ok(), compiled.error);
+        CHECK(render(*compiled.engine).rms > 1.0e-4);
+    }
+}

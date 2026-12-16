@@ -2092,16 +2092,29 @@ TEST_CASE("route curves evaluate in fixed storage and report unsupported shapes"
     CHECK(evaluateModulationRoute (curve.curve, 0.5F, 2.0F) == 0.0F);
 
     auto curved = points;
-    curved[1].coefficient = 0.1F;
+    curved[1].coefficient = 0.5F;
+    const auto bent = compileModulationCurve (curved.data(), curved.size());
+    REQUIRE(bent.valid());
+    CHECK(evaluateModulationRoute (bent.curve, 1.0F, 0.75F) == doctest::Approx (0.75));
+    curved[1].coefficient = 1.1F;
     CHECK(compileModulationCurve (curved.data(), curved.size()).error
         == ModulationCurveError::UnsupportedCoefficient);
 
-    curved[1].coefficient = 0.5F;
-    const auto expression = compileModulationCurve (curved.data(), curved.size(), 0.0F, 1.0F, true);
-    REQUIRE(expression.valid());
-    CHECK(evaluateModulationRoute (expression.curve, 1.0F, 0.75F) == doctest::Approx (0.75));
-    curved[1].coefficient = 1.1F;
-    CHECK_FALSE(compileModulationCurve (curved.data(), curved.size(), 0.0F, 1.0F, true).valid());
+    const std::array<ModulationCurveInput, 4> step {{
+        {0.0F, 0.0F, 0.0F},
+        {0.5F, 0.0F, 0.0F},
+        {0.5F, 1.0F, 0.0F},
+        {1.0F, 1.0F, 0.0F},
+    }};
+    const auto stepped = compileModulationCurve (step.data(), step.size());
+    REQUIRE(stepped.valid());
+    CHECK(evaluateModulationCurve (stepped.curve, 0.25F) == 0.0F);
+    CHECK(evaluateModulationCurve (stepped.curve, 0.5F) == 0.0F);
+    CHECK(evaluateModulationCurve (stepped.curve, 0.75F) == 1.0F);
+    auto backwards = step;
+    backwards[2].x = 0.4F;
+    CHECK(compileModulationCurve (backwards.data(), backwards.size()).error
+        == ModulationCurveError::UnorderedPoints);
 }
 
 TEST_CASE("an upgrade keeps existing routes without accepting new unsupported routes")
@@ -2133,12 +2146,28 @@ TEST_CASE("an upgrade keeps existing routes without accepting new unsupported ro
     REQUIRE_FALSE(rejected.preset);
     CHECK(rejected.diagnostics.front().error == RuntimePresetError::UnsupportedRoute);
 
+    // Returns an empty string when the document compiles.
+    const auto failure = [&assets] (const preset::PresetDocument& document)
+    {
+        const auto result = compileRuntimePreset (document, assets);
+        return result.preset ? std::string {} : result.errorMessage (document);
+    };
     const auto invalid = upgrade (connection ("LFO 1:0", "Source 99:1"));
-    CHECK_FALSE(compileRuntimePreset (*invalid, assets).preset);
+    CHECK_FALSE(failure (*invalid).empty());
     const auto curved = upgrade (replaceOnce (route, "coef=\"0.0\"", "coef=\"0.5\""));
-    CHECK_FALSE(compileRuntimePreset (*curved, assets).preset);
+    CHECK(failure (*curved) == "");
+    const auto overBent = upgrade (replaceOnce (route, "coef=\"0.0\"", "coef=\"1.5\""));
+    CHECK_FALSE(failure (*overBent).empty());
     const auto duplicate = upgrade (route + route);
-    CHECK_FALSE(compileRuntimePreset (*duplicate, assets).preset);
+    CHECK_FALSE(failure (*duplicate).empty());
+
+    const auto olderSources = upgrade (connection ("Note On Randomise 4:0", "Source 1:2")
+        + connection ("Keytracking 1:0", "Source 1:7") + connection ("Multi-mod 1:0", "Source 2:6")
+        + connection ("Note On Flip Flop 1:0", "Source 1:4") + connection ("Lift 1:0", "No Modulation:0")
+        + connection ("No Modulation:0", "Source 1:15"));
+    CHECK(failure (*olderSources) == "");
+    const auto bothEmpty = upgrade (connection ("No Modulation:0", "No Modulation:0"));
+    CHECK_FALSE(failure (*bothEmpty).empty());
 }
 
 TEST_CASE("the compiler reports unsupported route curves and route rules")
@@ -2146,7 +2175,7 @@ TEST_CASE("the compiler reports unsupported route curves and route rules")
     const GeneratedAssets assets;
     auto bytes = withAmpEnvelopeRoutes (*graphDocument()->bytes());
     bytes = replaceOnce (
-        bytes, "coef=\"0.0\"", "coef=\"0.5\"");
+        bytes, "coef=\"0.0\"", "coef=\"1.5\"");
     const auto curved = preset::parse (std::move (bytes));
     REQUIRE(curved.valid());
     const auto curveResult = compileRuntimePreset (*curved.document, assets);
@@ -2168,7 +2197,7 @@ TEST_CASE("the compiler reports unsupported route curves and route rules")
     CHECK(routeResult.diagnostics.front().field == "pair");
 }
 
-TEST_CASE("Trombone Ensemble Brass 2.0.9 route 32 rejects the Random source before the curve")
+TEST_CASE("Trombone Ensemble Brass 2.0.9 route 32 keeps Fine until the Random source plays")
 {
     const GeneratedAssets assets;
     auto bytes = replaceOnce (*graphDocument()->bytes(), "2.0.11", "2.0.9");
@@ -2179,15 +2208,20 @@ TEST_CASE("Trombone Ensemble Brass 2.0.9 route 32 rejects the Random source befo
     routes += connection ("Note On Randomise 1:0", "Source 3:2");
     bytes.insert (bytes.find ("</MODMATRIX>"), routes);
     const auto parsed = preset::parse (std::move (bytes));
-    const auto result = compileRuntimePreset (*parsed.document, assets);
+    const auto inherited = compileRuntimePreset (*parsed.document, assets);
+    CHECK(inherited.diagnostics.empty());
+    CHECK(inherited.preset);
+
+    // A current pair has no inherited fallback.
+    auto current = *graphDocument()->bytes();
+    current.insert (current.find ("</MODMATRIX>"), connection ("Note On Randomise 1:0", "Source 3:2"));
+    const auto reopened = preset::parse (std::move (current));
+    const auto result = compileRuntimePreset (*reopened.document, assets);
     REQUIRE(result.diagnostics.size() == 1);
     const auto& issue = result.diagnostics.front();
     CHECK(issue.error == RuntimePresetError::UnsupportedRoute);
-    CHECK(issue.route == 32);
-    CHECK(issue.field == "source");
+    CHECK(issue.field == "pair");
     CHECK(issue.curve == ModulationCurveError::None);
-    CHECK(result.errorMessage (*parsed.document)
-        == "Modulation route 32 (Note On Randomise 1:0 to Source 3:2) is unsupported.");
 }
 
 TEST_CASE("the compiler distinguishes duplicate routes from the route limit")

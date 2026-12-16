@@ -24,7 +24,7 @@ The Solstice engine compiles the immutable preset document before audio starts. 
 
 The compiler reports a blocked preset when it cannot resolve a required asset or a required sound rule. The active audio engine keeps the last sound until a new compiled preset is ready. The application then swaps the completed runtime state at a safe audio boundary.
 
-An older preset can contain modulation connections that the native engine cannot move. During an upgrade, Solstice keeps those connections and plays their known destinations at the stored settings. It still applies the live routes that it supports. Unknown destinations, invalid curves, and new unsupported connections stop compilation.
+An older preset can contain modulation connections that the native engine cannot move. During an upgrade, Solstice keeps those connections and plays their known destinations at the stored settings. It still applies the live routes that it supports. Until the engine plays the [note and Multi-mod sources](MODULATION_SOURCES.md), an inherited route from Keytracking, Note On Randomise, Multi-mod, or Note On Flip Flop keeps its destination at the stored setting. An inherited route to a setting of a source or effect type that the slot does not use also keeps the stored setting. [Empty endpoints and curves](#empty-endpoints-and-curves) produce no runtime route. Unknown destinations, invalid curves, and new unsupported connections stop compilation.
 
 Unknown bytes remain part of the saved preset, but they do not enter the runtime graph. A missing optional rule cannot change the saved bytes. The UI marks the affected control or asset as read-only and names the blocked rule.
 
