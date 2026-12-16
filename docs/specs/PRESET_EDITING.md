@@ -12,7 +12,7 @@ The starting sound comes from a user-created `init MPE` export with 458 `<PARAM>
 
 ### Open or start a preset
 
-**Open** reads an Equator2 `.equatorpreset` file and keeps its original bytes, including the UUID. A playable file in a format other than `2.0.11` opens with read-only controls. The [preset library](PRESET_LIBRARY.md#edit-and-save) defines which older presets you can save as editable copies.
+**Open** reads an Equator2 `.equatorpreset` file and keeps its original bytes, including the UUID. The [preset library](PRESET_LIBRARY.md#edit-and-save) defines which older presets support an upgrade. Other playable files open with read-only controls.
 
 **New** starts from the canonical `init MPE` baseline and assigns one unique UUID of 32 lowercase hexadecimal characters. The new file uses the same native preset format 2.0.11 as an imported file.
 
@@ -66,7 +66,7 @@ If you open and save a preset without changes, the output is byte-identical to t
 
 **Save** keeps the UUID. A new copy from **Save As** gets one new UUID in the same form that **New** uses. If you copy a `2.0.11` preset without other edits, the file name and UUID change. The other bytes stay the same.
 
-A preset in format 2.0.6 through 2.0.10 opens as its `2.0.11` form and is not unsaved. The upgrade adds only the fields that format 2.0.11 requires and keeps all other bytes. A setting that the older format does not store has no value until you set it. **Save** writes the `2.0.11` form to the same file and keeps the UUID. **Save** does not write if another app changed the file after Solstice read it. **Save As** writes a `2.0.11` copy and leaves the source file unchanged. After the first save, the normal `2.0.11` rules apply.
+A supported older preset opens as a `2.0.11` copy in memory. The [import rules](PRESET_FORMAT.md#native-import-compatibility) define the conversion. Conversion alone does not mark the preset unsaved. If you make no edit, **Save** keeps the older file intact. After an edit, **Save** writes the `2.0.11` copy to the same file and keeps the UUID. If another app changed the file, **Save** stops. **Save As** writes a `2.0.11` copy with a new UUID and leaves the source unchanged.
 
 ## Rules
 

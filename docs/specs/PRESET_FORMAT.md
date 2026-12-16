@@ -102,6 +102,83 @@ An [older preset upgrade](../design/older-preset-editing.md) is a separate path.
 
 During an upgrade, the editor tracks the original modulation source and destination pairs in memory. Edits keep that information for unchanged pairs. The editor writes no extra fields. When you reopen a saved `2.0.11` copy, the native compiler checks all routes as current routes.
 
+### Native import compatibility
+
+You can play an older sound without converting the file on disk. Solstice reads the original root `version` before it interprets a field. Formats `2.0.6`, `2.0.7`, `2.0.8`, `2.0.9`, and `2.0.10` use an editable `2.0.11` copy in memory. A `2.0.11` file goes straight to current validation. Other versions have no native upgrade.
+
+The [import design](../design/preset-import-compatibility.md) covers issues #300 through #304. The rules below distinguish a stored number, an empty string, a missing attribute, and a missing record. Only a stored number supplies an explicit value. In particular, zero never requests a default.
+
+#### Stored numbers
+
+For all six formats, a stored number in `PARAM.value` or `MODMATRIX` connection `weight` must match this entire ASCII grammar:
+
+```text
+digits   = [0-9]+
+decimal  = "-"? digits ("." digits)?
+number   = decimal ([eE] [+-]? digits)?
+```
+
+Spaces in the grammar separate terms. The token contains no whitespace. Examples include `0`, `-0.0`, `2.98e-8`, `-5E-1`, and `1e+0`. Invalid examples include `+1`, `.5`, `1.`, `1e`, `1e+`, `1,5`, `0x10`, `NaN`, `inf`, and `2e3x`.
+
+Conversion uses a period in every locale. The result must fit a finite binary64 value. Overflow and a nonzero number that rounds to zero fail. Field ranges, integer and choice rules, route limits, and finite runtime storage still apply. A bad number never selects a default.
+
+Other numeric attributes keep their existing grammar. New values and replacements use `decimal`. An unchanged value keeps its original spelling, including the exponent and signed zero.
+
+#### Field identity and precedence
+
+An alias is a stored ID for a current field in the same slot. Solstice matches complete, case-sensitive IDs on direct, self-closing `PARAM` children of `EQUATOR_PRESET`. It validates each record before selection. A valid current ID takes priority over its alias in either order. An invalid current value stops the load instead of exposing the alias. If neither ID exists, the original format sets the default. An absent optional record stays absent unless conversion needs an explicit value to preserve the sound.
+
+These mappings retain the raw number. `N` is the original source number from 1 to 6 or effect number from 1 to 12. `S` represents one exact suffix from the corresponding row.
+
+| Original format | Stored ID | Current ID | Suffixes |
+| --- | --- | --- | --- |
+| `2.0.6` through `2.0.8` | `Source N Oscillator S` | `Source N Wavetable S` | `Pulse Width`, `Detune`, `Symmetry`, `Stereo Spread`, `Unison` |
+| `2.0.6` through `2.0.8` | `Source N Oscillator Wavetable S` | `Source N Wavetable S` | `Morph`, `Position` |
+| `2.0.6` through `2.0.8` | `Effect N Reverb2 Mix` | `Effect N Big Reverb Dry / Wet` | None |
+| `2.0.6` through `2.0.8` | `Effect N Reverb2 S` | `Effect N Big Reverb S` | `Room Size`, `Decay`, `Density`, `Damping Gain`, `Damping Frequency`, `Pre Delay`, `Early Gain`, `Late Gain`, `Stereo Width` |
+
+For example, `Reverb2 Mix` at zero keeps the Big Reverb output dry. A default wet level changes that sound. The [existing position fallback](SYNTH_ENGINE.md#route-and-modulate-sound) still applies to current files. [#283](https://github.com/sabbour/solstice/issues/283) owns the full version map and the evidence for each changed name and absent setting. An unlisted name does not authorize a prefix substitution.
+
+#### Repeated Math records
+
+An older file can store an initial Math value and a later value for the same ID. The native rule keeps the **last** of two valid records in file order. For example, `0.25` followed by `0.0` selects `0.0`, even though the first value matches the control default. Equal values follow the same rule. The supported pairs are:
+
+| Original format | Repeated IDs |
+| --- | --- |
+| `2.0.6`, `2.0.9` | `Math N Quantise Resolution`, where `N` is 1 through 4 |
+| `2.0.9` | `Math 1 Mode`, `Math 1 Lag Amount`, `Math 1 Source 1 Amount` |
+
+The editable copy keeps the winning record at its own position. Both records must have exactly one `id` and one `value` and no other attributes. A third occurrence, another repeated ID, or a duplicate in `2.0.11` fails. A pair with a malformed number fails even when the other value is valid. This rule does not merge routes.
+
+#### Empty values in 2.0.9
+
+Some effect settings in `2.0.9` contain `value=""`. The following exact IDs and slot types select the Solstice compatibility defaults. The [effect defaults](../../src/preset/StructuralDefaults.inc) supply the setting tokens. The empty slot stays off.
+
+| ID | Required `Effect N Type` in the same slot | Replacement token |
+| --- | --- | --- |
+| `Effect 1 Chorus Speed` | `4` (Chorus) | `0.300000011920929` |
+| `Effect 1 Chorus Stereo Width` | `4` (Chorus) | `0.5` |
+| `Effect 6 Enabled` | `0` (Empty) | `0.0` |
+| `Effect 10 Grain Delay Feedback` | `7` (Grain Delay) | `0.1500000059604645` |
+
+Solstice compares the numeric type even when the type record follows the setting. The upgrade fills the empty value span, including for a powered-off Chorus. A missing type, another slot, another format, or a space between the quotes fails. This table never supplies a missing `value` attribute or an empty route weight.
+
+#### Template records without a value
+
+The `2.0.11` FM Pluck templates use `<PARAM id="Lift Mapping Coef"/>` and twelve more records with just an `id`. The other IDs have the form `D Mapping Coef N`. `D` is `Pressure`, `Strike`, `Lift`, or `Pitch Bend`. `N` is `2`, `3`, or `4`.
+
+The template form has all 13 distinct ID-only records, once each, in any order. The three unnumbered Pressure, Strike, and Pitch Bend fields still require numbers when present. Recognition uses the document structure so that a copy or a restored project works without the template folder. A partial set, a repeated ID, an extra attribute on a placeholder, or another valueless `PARAM` fails.
+
+Each placeholder means an absent optional coefficient. It contributes no adjustment and never replaces an Expression curve. Solstice preserves the tag and supplies no editable value span. It never inserts `value="0"` on save.
+
+#### File and error contracts
+
+**Open** and **Save** without an edit preserve the entire original file, including its version, repeated records, empty strings, and unknown bytes. An undo to the opened state gives the same result. An edited save or a new copy uses the [save rules](PRESET_EDITING.md#save-or-make-a-copy). Conversion changes the required structure and the owned compatibility spans. It keeps unrelated tokens, routes, asset references, and opaque bytes in order. If removing a record discards unknown data, conversion fails.
+
+An error identifies the source version, stage, and first failing field or route. `invalid-number` locates the value, `invalid-param` locates a malformed or incomplete record, and `duplicate-param` locates the offending ID. Offsets count bytes from zero in the input. A route error gives its one-based position and both endpoint IDs. An unsafe conversion returns `unsupported-structure`.
+
+Solstice never publishes a partial conversion. If compilation or [asset resolution](SYNTH_ENGINE.md#play-a-source) fails, the previous sound stays active.
+
 ### Canonical Baseline and New Preset Path
 
 The canonical fixture is a user-created blank export. It contains no sample or wavetable payload. The test corpus keeps the fixture and its SHA-256. At build time, the schema compiler reads the fixture and the versioned document schema. It produces deterministic C++ or binary data for the complete preset format 2.0.11 baseline. A separate provenance manifest records the fixture hash and the generated baseline hash.
@@ -190,13 +267,15 @@ Phase 0 and Phase 4 require golden fixtures, single-field edits, deterministic r
 | Load two deterministic generated fixtures in the same VST3 instance. | The state and rendered output differ as expected. |
 | Use Save As with no metadata edits. | The UUID and file name change. The other bytes stay the same. |
 
+The [native import cases](../design/preset-import-compatibility.md#starting-point) use the common installed library audit. A pass requires byte-identical output without an edit, native compilation, resolution of all active assets, and finite, audible output. A new first error stays a failure. A separate render for each built-in wavetable must give a distinct waveform under identical MIDI.
+
 ## Structural blocks
 
 Solstice learned this format from `init MPE`, which has no effects. Solstice can change which effects, routes, source types, wavetables, and Keytracking points a preset contains. For this, it needs the grammar of each structure in real files. A structure is a group of records that an edit adds, removes, or moves together. The [survey](#survey-results) of factory and Soundpack presets gives the grammar in this section. Each paragraph that follows describes one structure as it occurs in format 2.0.11.
 
 An effect occupies two places in the file. The `EFFECT_CHAIN` block holds 12 self-closing slot tags, `EFFECT_SLOT0` through `EFFECT_SLOT11`, in that order. Each slot tag has the attributes `uuid`, `categoryId`, and `modified`. The chain tag can also have a `modified` attribute. The type, the power state, and the settings of the effect are top-level `PARAM` records, outside the slot tags.
 
-A `PARAM` record is a one-line, self-closing tag with an `id` and a `value`. The effect records use one-based slot numbers: `Effect N Type`, `Effect N Enabled`, and `Effect N <setting>`. Thus a loaded slot adds `Effect N …` records that `init MPE` does not have. The `Effect N Type` value tells which effect is active. Some settings can stay in an empty slot, so the presence of a setting record does not tell the active type.
+A `PARAM` record is a one-line, self-closing tag with an `id` and a `value`, except for [template placeholders](#template-records-without-a-value). The effect records use one-based slot numbers: `Effect N Type`, `Effect N Enabled`, and `Effect N <setting>`. Thus a loaded slot adds `Effect N …` records that `init MPE` does not have. The `Effect N Type` value tells which effect is active. Some settings can stay in an empty slot, so the presence of a setting record does not tell the active type.
 
 `MODMATRIX` holds the modulation routes as ordered `CONNECTION` elements. Each connection has the attributes `source`, `dest`, and `weight`. The source and destination IDs are colon-delimited text. In the `2.0.11` survey, each connection contains a `CURVE_STATE` with two `NODE` records (`x`, `y`, `coef`), or a self-closing empty curve.
 
