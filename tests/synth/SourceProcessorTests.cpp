@@ -2151,6 +2151,7 @@ TEST_CASE("the compiler reports unsupported route curves and route rules")
     REQUIRE(curved.valid());
     const auto curveResult = compileRuntimePreset (*curved.document, assets);
     REQUIRE_FALSE(curveResult.preset);
+    CHECK(curveResult.diagnostics.front().curve == ModulationCurveError::UnsupportedCoefficient);
     CHECK(curveResult.errorMessage (*curved.document)
         == "Modulation route 1 (Amp Envelope:0 to Output Mixer Gain:0) has an unsupported curve or amount.");
 
@@ -2164,6 +2165,29 @@ TEST_CASE("the compiler reports unsupported route curves and route rules")
     REQUIRE_FALSE(routeResult.preset);
     REQUIRE(routeResult.diagnostics.size() == 1);
     CHECK(routeResult.diagnostics.front().error == RuntimePresetError::UnsupportedRoute);
+    CHECK(routeResult.diagnostics.front().field == "pair");
+}
+
+TEST_CASE("Trombone Ensemble Brass 2.0.9 route 32 rejects the Random source before the curve")
+{
+    const GeneratedAssets assets;
+    auto bytes = replaceOnce (*graphDocument()->bytes(), "2.0.11", "2.0.9");
+    std::string routes;
+    for (int n = 0; n < 31; ++n)
+        routes += connection ("Macro:" + std::to_string (n / 7),
+            "Source 1:" + std::to_string (n % 7));
+    routes += connection ("Note On Randomise 1:0", "Source 3:2");
+    bytes.insert (bytes.find ("</MODMATRIX>"), routes);
+    const auto parsed = preset::parse (std::move (bytes));
+    const auto result = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE(result.diagnostics.size() == 1);
+    const auto& issue = result.diagnostics.front();
+    CHECK(issue.error == RuntimePresetError::UnsupportedRoute);
+    CHECK(issue.route == 32);
+    CHECK(issue.field == "source");
+    CHECK(issue.curve == ModulationCurveError::None);
+    CHECK(result.errorMessage (*parsed.document)
+        == "Modulation route 32 (Note On Randomise 1:0 to Source 3:2) is unsupported.");
 }
 
 TEST_CASE("the compiler distinguishes duplicate routes from the route limit")
@@ -2654,6 +2678,7 @@ TEST_CASE("the compiler reports unsupported Amp Envelope rules and slopes")
     REQUIRE_FALSE(synced.preset);
     REQUIRE(synced.diagnostics.size() == 1);
     CHECK(synced.diagnostics.front().error == RuntimePresetError::UnsupportedEnvelopeRule);
+    CHECK(synced.diagnostics.front().field == "Amp Envelope BPM Sync Enabled");
 
     const auto sloped = compileRuntimePreset (
         *graphDocument (0x3FU, "1", "1", "0", {
@@ -2662,6 +2687,7 @@ TEST_CASE("the compiler reports unsupported Amp Envelope rules and slopes")
     REQUIRE_FALSE(sloped.preset);
     REQUIRE(sloped.diagnostics.size() == 1);
     CHECK(sloped.diagnostics.front().error == RuntimePresetError::UnsupportedCurveShape);
+    CHECK(sloped.diagnostics.front().field == "Amp Envelope Attack Slope");
 }
 
 TEST_CASE("the shared envelope graph repeats after reset without audio allocations")
@@ -3557,6 +3583,7 @@ TEST_CASE("the compiler reports every unsupported active effect type and setting
     REQUIRE(setting.diagnostics.size() == 1);
     CHECK(setting.diagnostics.front().error == RuntimePresetError::UnsupportedEffectSetting);
     CHECK(setting.diagnostics.front().effectSlot == 4);
+    CHECK(setting.diagnostics.front().field == "Effect 4 Utility Pan");
 }
 
 TEST_CASE("a bypassed effect rack ignores unsupported effect settings and routing")

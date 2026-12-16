@@ -1,4 +1,5 @@
 #include "LiveAudioEngine.h"
+#include "LocalPreset.h"
 #include "Preset.h"
 #include "Win.h"
 
@@ -9,10 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <initializer_list>
-#include <iterator>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -27,22 +25,8 @@ struct Render
     double rms = 0.0;
 };
 
-std::optional<std::string> readFile(const std::filesystem::path& path)
-{
-    std::ifstream file(path, std::ios::binary);
-    if (!file)
-        return std::nullopt;
-    return std::string(std::istreambuf_iterator<char>(file), {});
-}
-
-// The editor session opens an older factory preset as its 2.0.11 copy, so the engine gets the same document here.
-std::shared_ptr<const preset::PresetDocument> sessionDocument(std::string bytes)
-{
-    auto parsed = preset::parse(std::move(bytes));
-    if (parsed.document == nullptr || parsed.document->valid() || !preset::canUpgradeTo2011(*parsed.document))
-        return parsed.document;
-    return preset::upgradeTo2011(*parsed.document).document;
-}
+using solstice::test::readFile;
+using solstice::test::sessionDocument;
 
 Render render(host::LiveAudioEngine& engine, bool expression = false)
 {
