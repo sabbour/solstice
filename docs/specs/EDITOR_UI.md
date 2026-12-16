@@ -413,7 +413,7 @@ The card uses the same frame, title row, and close icon as the knob pop-up. The 
 
 All edits use the same writers as the knob pop-up: a new destination replaces the route and keeps its weight, the new route starts with the default transfer function, `DELETE` removes it, and an amount change writes its weight. The pop-up reads the document after each edit, so a saved and opened preset shows the same rows. In a read-only preset, the selectors, `Edit` graph, amount sliders, and buttons are disabled.
 
-Solstice cannot yet add or remove a transfer function node, load or save an `.equatorcurve` file, or edit the curvature of a segment. The graph moves only the nodes that the preset stores.
+The [performance curve gestures](PERFORMANCE.md#edit-a-transfer-curve) extend this graph with point insertion, deletion and a bend handle for each segment of positive width. A double-click on a handle resets its bend. The graph edits the preset directly. Separate `.equatorcurve` files remain outside this workflow.
 
 ### INSTALL
 
